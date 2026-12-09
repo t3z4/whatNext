@@ -1641,11 +1641,11 @@ fn composer_left_follows_the_layout_mode() {
 fn layout_mode_decides_on_budget_points() {
     use super::layout_mode_for_content;
     use egui::Vec2;
-    // A portrait phone at the portrait density (0.9):
-    // the content rect is 433x938 points, recovering to
-    // 390x844 in budget space, still portrait.
+    // A portrait phone at the portrait density (0.94):
+    // the content rect recovers to 390x844 in budget
+    // space, still portrait.
     assert_eq!(
-        layout_mode_for_content(Vec2::new(390.0 / 0.9, 844.0 / 0.9), 0.9),
+        layout_mode_for_content(Vec2::new(390.0 / 0.94, 844.0 / 0.94), 0.94),
         LayoutMode::Portrait
     );
     // The scaled-desktop crush: a window of 1000 physical
@@ -1655,13 +1655,19 @@ fn layout_mode_decides_on_budget_points() {
     // clears the breakpoint.
     assert_eq!(layout_mode_for_content(Vec2::new(800.0, 700.0), 1.0), LayoutMode::SinglePane);
     // Stability from the single-pane side: at the
-    // single-pane density (0.95) the same window renders
-    // at 840 points, which must NOT flip it back to
-    // two-pane (840 x 0.95 = 798, still under).
-    assert_eq!(layout_mode_for_content(Vec2::new(840.0, 700.0), 0.95), LayoutMode::SinglePane);
+    // single-pane density (0.97) the same window renders
+    // wider in points, which must NOT flip it back to
+    // two-pane (the recovered size is still 800).
+    assert_eq!(
+        layout_mode_for_content(Vec2::new(800.0 / 0.97, 700.0 / 0.97), 0.97),
+        LayoutMode::SinglePane
+    );
     // Just past the breakpoint in budget space it does
-    // switch (1220 x 0.95 = 1159).
-    assert_eq!(layout_mode_for_content(Vec2::new(1220.0, 700.0), 0.95), LayoutMode::TwoPane);
+    // switch.
+    assert_eq!(
+        layout_mode_for_content(Vec2::new(900.0 / 0.97, 700.0 / 0.97), 0.97),
+        LayoutMode::TwoPane
+    );
     // At 1.0 the content size is the budget size.
     assert_eq!(layout_mode_for_content(Vec2::new(800.0, 390.0), 1.0), LayoutMode::SinglePane);
 }
@@ -1676,6 +1682,43 @@ fn density_factor_steps_down_in_small_modes() {
     assert_eq!(LayoutMode::TwoPane.density_factor(), 1.0);
     assert_eq!(LayoutMode::SinglePane.density_factor(), 0.97);
     assert_eq!(LayoutMode::Portrait.density_factor(), 0.94);
+}
+
+/// The Advanced render scale (75 to 150 percent) composes
+/// over the mode density as the egui zoom factor, so the
+/// layout decision sees the window at the chosen scale:
+/// raising the scale on a fixed window moves it toward
+/// single-pane exactly like narrowing the window, lowering
+/// it can earn the second pane back, and the decision is
+/// the same whichever mode's density rendered the frame
+/// (no oscillation at the breakpoint). Portrait shape is
+/// scale-invariant because both axes divide together.
+#[test]
+fn layout_mode_follows_the_render_scale() {
+    use super::layout_mode_for_content;
+    use egui::Vec2;
+    let decide = |w: f32, h: f32, scale_pct: f32, density: f32| {
+        let zoom = density * scale_pct / 100.0;
+        layout_mode_for_content(Vec2::new(w / zoom, h / zoom), density)
+    };
+    // A 1200 pt window keeps two panes up to 125 percent
+    // and goes single-pane at 150 (1200 / 1.5 = 800, under
+    // the 804 breakpoint), from either density side.
+    for density in [1.0, 0.97] {
+        for scale in [75.0, 90.0, 100.0, 110.0, 125.0] {
+            assert_eq!(decide(1200.0, 800.0, scale, density), LayoutMode::TwoPane);
+        }
+        assert_eq!(decide(1200.0, 800.0, 150.0, density), LayoutMode::SinglePane);
+    }
+    // A 900 pt window earns two panes at 75 percent and
+    // loses them at 125.
+    assert_eq!(decide(900.0, 700.0, 75.0, 1.0), LayoutMode::TwoPane);
+    assert_eq!(decide(900.0, 700.0, 125.0, 1.0), LayoutMode::SinglePane);
+    // A phone-shaped window stays portrait at both ends
+    // of the scale range.
+    for scale in [75.0, 100.0, 150.0] {
+        assert_eq!(decide(450.0, 900.0, scale, 0.94), LayoutMode::Portrait);
+    }
 }
 
 /// Single-pane chrome: the bottom navigation bar shows on

@@ -98,6 +98,21 @@ fn pictogram_for(icon: crate::icons::Icon) -> Pictogram {
     }
 }
 
+/// Scales a pictogram down to the surface it stands on,
+/// keeping its aspect: the wide illustrations (the Lists
+/// intro at 240 pt, the generated set at 168 pt) otherwise
+/// clip at both edges inside a narrow picker or a
+/// single-pane panel, where the title under them already
+/// wraps to the surface.
+fn fit_pictogram(size: Vec2, available_width: f32) -> Vec2 {
+    let cap = (available_width - 32.0).max(0.0);
+    if size.x <= cap || size.x <= 0.0 {
+        size
+    } else {
+        size * (cap / size.x)
+    }
+}
+
 /// The one empty-state anatomy: the illustration bare and
 /// centred, the title under it, then the caption. The
 /// surface's action, when it has one, follows below.
@@ -110,7 +125,7 @@ pub(crate) fn illustrated(
 ) {
     ui.add_space(crate::theme::SP_4);
     ui.vertical_centered(|ui| {
-        let size = pictogram.display_size();
+        let size = fit_pictogram(pictogram.display_size(), ui.available_width());
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         paint_pictogram(ui, pictogram, rect);
         ui.add_space(crate::theme::SP_3);
@@ -128,7 +143,7 @@ pub(crate) fn illustrated(
 pub(crate) fn inline(ui: &mut egui::Ui, t: Tokens, pictogram: Pictogram, text: &str) {
     ui.add_space(crate::theme::SP_3);
     ui.vertical_centered(|ui| {
-        let size = pictogram.display_size() * 0.55;
+        let size = fit_pictogram(pictogram.display_size() * 0.55, ui.available_width());
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         paint_pictogram(ui, pictogram, rect);
         ui.add_space(crate::theme::SP_2);
@@ -153,7 +168,7 @@ fn empty_label(ui: &mut egui::Ui, text: &str, font: FontId, color: egui::Color32
     ui.painter().galley(pos, galley, color);
 }
 use crate::theme::rgb;
-use core::theme::{Rgb, Tokens};
+use core::theme::Tokens;
 use eframe::egui::{self, Align2, FontId, Pos2, Sense, Vec2};
 
 /// One shortcut on an empty state. Every variant performs the
@@ -505,8 +520,9 @@ pub(crate) fn paint_panel_e2ee_footer_under(
     paint_e2ee_line(painter, strip, t, prefix, true, rgb(t.bg_panel));
 }
 
-/// One shortcut circle: a filled disc on the top ladder rung
-/// (`bg_search`) with its glyph, and its label centred under it.
+/// One shortcut circle: a filled disc stepped off the app
+/// ground (see `ground_step_fill`) with its glyph, and its
+/// label centred under it.
 /// Returns true on click.
 fn shortcut_circle(
     ui: &mut egui::Ui,
@@ -521,7 +537,7 @@ fn shortcut_circle(
     let rect = egui::Rect::from_min_size(Pos2::new(center_x - D / 2.0, top), Vec2::splat(D));
     let resp = ui.interact(rect, egui::Id::unique(("empty_circle", id)), Sense::click());
     let hov = crate::anim::hover_factor(ui, ("empty_circle_hov", id), resp.hovered());
-    let fill = rgb(core::theme::mix(t.bg_search, t.text_primary, 0.07 * hov));
+    let fill = crate::theme::ground_step_fill(t, 0.08, hov);
     ui.painter().circle_filled(rect.center(), D / 2.0, fill);
     crate::icons::draw(ui.painter(), icon, rect.center(), 24.0, rgb(t.text_primary), fill);
     ui.painter().text(
@@ -534,31 +550,39 @@ fn shortcut_circle(
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
-/// One Calls tile: a large square on a tile rung, its glyph
-/// centred inside, and its label outside and below it in
-/// secondary grey, the native construction (S10). The first
-/// tile rests on `bg_tile` (#262828); the second and third
-/// rest one step higher on `bg_tile_alt` (#343636), the two
-/// fills S10 measures. Returns true on click.
-/// What one Calls tile shows and the rung it rests on.
+/// One Calls tile: a large square stepped off the app
+/// ground, its glyph centred inside, and its label outside
+/// and below it in secondary grey, the native construction
+/// (S10). The first tile rests one step up, the second and
+/// third a step higher again: the steps land on the two
+/// fills S10 measures in the dark scheme (#262828, then
+/// #343636) and stay distinct on the light ground, where
+/// the tile rungs collapse to one tone. Returns true on
+/// click.
+/// What one Calls tile shows and the ground step it rests on.
 struct TileSpec<'a> {
     id: &'a str,
     icon: crate::icons::Icon,
     label: &'a str,
-    rung: Rgb,
+    step: f32,
 }
 
-fn shortcut_tile(ui: &mut egui::Ui, t: Tokens, spec: TileSpec<'_>, left: f32, top: f32) -> bool {
-    const W: f32 = 120.0;
-    const H: f32 = 120.0;
-    let rect = egui::Rect::from_min_size(Pos2::new(left, top), Vec2::new(W, H));
+fn shortcut_tile(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    spec: TileSpec<'_>,
+    left: f32,
+    top: f32,
+    tile: f32,
+) -> bool {
+    let rect = egui::Rect::from_min_size(Pos2::new(left, top), Vec2::splat(tile));
     let resp = ui.interact(rect, egui::Id::unique(("empty_tile", spec.id)), Sense::click());
     let hov = crate::anim::hover_factor(ui, ("empty_tile_hov", spec.id), resp.hovered());
-    let fill = rgb(core::theme::mix(spec.rung, t.text_primary, 0.07 * hov));
+    let fill = crate::theme::ground_step_fill(t, spec.step, hov);
     ui.painter().rect_filled(rect, egui::CornerRadius::same(TILE_RADIUS), fill);
     crate::icons::draw(ui.painter(), spec.icon, rect.center(), 26.0, rgb(t.text_primary), fill);
     ui.painter().text(
-        Pos2::new(rect.center().x, top + H + 25.0),
+        Pos2::new(rect.center().x, top + tile + 25.0),
         Align2::CENTER_CENTER,
         spec.label,
         FontId::proportional(CAPTION_SIZE),
@@ -571,9 +595,32 @@ fn shortcut_tile(ui: &mut egui::Ui, t: Tokens, spec: TileSpec<'_>, left: f32, to
 /// centred below, each label under its tile (S10's measured
 /// geometry: 120pt tiles, a 90pt gap in the row, the second
 /// row 116pt below the first row's foot).
-fn calls_tiles(ui: &mut egui::Ui, t: Tokens, cx: f32, y: f32) -> Option<EmptyAction> {
+/// The Calls tile block's scale at a pane width: the
+/// measured 330 pt row (two 120 pt tiles, a 90 pt gap)
+/// shrinks as one piece inside a narrower pane instead of
+/// clipping the outer tiles, and never grows past the
+/// measured size in a wide one.
+fn calls_tiles_scale(pane_width: f32) -> f32 {
+    ((pane_width - 32.0) / 330.0).clamp(0.0, 1.0)
+}
+
+/// The Calls action block: two tiles on the top
+/// row, one centred below, each label under its
+/// tile (S10's measured geometry: 120pt tiles, a
+/// 90pt gap in the row, the second row 116pt
+/// below the first row's foot).
+fn calls_tiles(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    cx: f32,
+    y: f32,
+    pane_width: f32,
+) -> Option<EmptyAction> {
     let mut action = None;
-    let row_w = 120.0 * 2.0 + 90.0;
+    let scale = calls_tiles_scale(pane_width);
+    let tile = 120.0 * scale;
+    let gap = 90.0 * scale;
+    let row_w = tile * 2.0 + gap;
     let mut x = cx - row_w / 2.0;
     if shortcut_tile(
         ui,
@@ -582,14 +629,15 @@ fn calls_tiles(ui: &mut egui::Ui, t: Tokens, cx: f32, y: f32) -> Option<EmptyAct
             id: "calls_start",
             icon: crate::icons::Icon::VideoCall,
             label: &crate::i18n::t("empty.calls_start"),
-            rung: t.bg_tile,
+            step: 0.045,
         },
         x,
         y,
+        tile,
     ) {
         action = Some(EmptyAction::StartCall);
     }
-    x += 120.0 + 90.0;
+    x += tile + gap;
     if shortcut_tile(
         ui,
         t,
@@ -597,10 +645,11 @@ fn calls_tiles(ui: &mut egui::Ui, t: Tokens, cx: f32, y: f32) -> Option<EmptyAct
             id: "calls_link",
             icon: crate::icons::Icon::Link,
             label: &crate::i18n::t("empty.calls_link"),
-            rung: t.bg_tile_alt,
+            step: 0.10,
         },
         x,
         y,
+        tile,
     ) {
         action = Some(EmptyAction::NewCallLink);
     }
@@ -611,10 +660,11 @@ fn calls_tiles(ui: &mut egui::Ui, t: Tokens, cx: f32, y: f32) -> Option<EmptyAct
             id: "calls_dial",
             icon: crate::icons::Icon::Dialpad,
             label: &crate::i18n::t("empty.calls_dial"),
-            rung: t.bg_tile_alt,
+            step: 0.10,
         },
-        cx - 60.0,
-        y + 120.0 + 116.0,
+        cx - tile / 2.0,
+        y + tile + 116.0 * scale,
+        tile,
     ) {
         action = Some(EmptyAction::CallNumber);
     }
@@ -695,7 +745,7 @@ impl App {
                         s.clone(),
                         FontId::proportional(BODY2),
                         rgb(t.text_secondary),
-                        420.0,
+                        (rect.width() - 32.0).clamp(0.0, 420.0),
                     )
                 });
                 // The Calls action block: two tiles on the top
@@ -703,7 +753,8 @@ impl App {
                 // tile (S10's measured geometry: 120pt tiles, a
                 // 90pt gap in the row, the second row 116pt
                 // below the first row's foot).
-                const CALLS_BLOCK_H: f32 = 120.0 + 116.0 + 120.0 + 38.0;
+                let calls_block_h =
+                    (120.0 + 116.0 + 120.0) * calls_tiles_scale(rect.width()) + 38.0;
                 let mut block_h = 0.0;
                 if let Some(p) = pictogram {
                     block_h += p.display_size().y + 18.0;
@@ -714,7 +765,7 @@ impl App {
                 if let Some(g) = &sub_galley {
                     block_h += g.size().y + 20.0;
                 }
-                block_h += if screen == Screen::Calls { CALLS_BLOCK_H } else { 56.0 + 28.0 };
+                block_h += if screen == Screen::Calls { calls_block_h } else { 56.0 + 28.0 };
                 // The pane footer (Calls, Communities) reserves
                 // its strip at the foot; the block centres in
                 // what remains above it.
@@ -742,10 +793,15 @@ impl App {
                     ui.painter().galley(Pos2::new(cx - size.x / 2.0, y), g, rgb(t.text_secondary));
                     y += size.y + 20.0;
                 }
-                // The action row, per destination.
+                // The action row, per destination. The
+                // three-circle row keeps its measured 144 pt
+                // pitch in a wide pane and tightens inside a
+                // narrow one, so the outer circles (56 pt)
+                // never clip at the pane edges.
+                let circle_offset = 144.0_f32.min((rect.width() / 2.0 - 36.0).max(64.0));
                 match screen {
                     Screen::Calls => {
-                        if let Some(a) = calls_tiles(ui, t, cx, y) {
+                        if let Some(a) = calls_tiles(ui, t, cx, y, rect.width()) {
                             action = Some(a);
                         }
                     }
@@ -788,7 +844,7 @@ impl App {
                             "chats_document",
                             crate::icons::Icon::Document,
                             &crate::i18n::t("empty.chats_document"),
-                            cx - 144.0,
+                            cx - circle_offset,
                             y,
                         ) {
                             action = Some(EmptyAction::NewChatPicker);
@@ -810,7 +866,7 @@ impl App {
                             "chats_invite",
                             crate::icons::Icon::Mail,
                             &crate::i18n::t("empty.chats_invite"),
-                            cx + 144.0,
+                            cx + circle_offset,
                             y,
                         ) {
                             action = Some(EmptyAction::InviteFriends);

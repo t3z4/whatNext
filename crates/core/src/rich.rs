@@ -25,7 +25,12 @@ pub fn apply_vote(
     idx: usize,
 ) -> (Vec<(String, u32)>, Vec<usize>) {
     let mut options = options.to_vec();
-    let mut mine: Vec<usize> = my_votes.to_vec();
+    // A stored selection with duplicates or indices outside
+    // the poll is normalized first, so one vote can never
+    // decrement an option twice on its way out.
+    let mut mine: Vec<usize> = my_votes.iter().copied().filter(|i| *i < options.len()).collect();
+    mine.sort_unstable();
+    mine.dedup();
     if idx >= options.len() {
         return (options, mine);
     }
@@ -82,8 +87,25 @@ pub fn apply_poll_ballot(
     selected: &[usize],
 ) -> PollTally {
     let mut options = options.to_vec();
-    let mut mine: Vec<usize> = my_votes.to_vec();
-    let mut ballots: Vec<(String, Vec<usize>)> = ballots.to_vec();
+    let mut mine: Vec<usize> = my_votes.iter().copied().filter(|i| *i < options.len()).collect();
+    mine.sort_unstable();
+    mine.dedup();
+    // One ballot per voter, last one wins, each selection
+    // deduplicated and in range: a duplicated stored ballot
+    // must not decrement its options twice when replaced.
+    let mut normalized: Vec<(String, Vec<usize>)> = Vec::new();
+    for (name, selection) in ballots {
+        let mut selection: Vec<usize> =
+            selection.iter().copied().filter(|i| *i < options.len()).collect();
+        selection.sort_unstable();
+        selection.dedup();
+        if let Some(entry) = normalized.iter_mut().find(|(v, _)| v == name) {
+            entry.1 = selection;
+        } else {
+            normalized.push((name.clone(), selection));
+        }
+    }
+    let mut ballots = normalized;
     let mut selected: Vec<usize> =
         selected.iter().copied().filter(|i| *i < options.len()).collect();
     selected.sort_unstable();
@@ -131,6 +153,22 @@ pub struct EventTally {
     pub ballots: Vec<(String, crate::model::EventRsvp)>,
 }
 
+/// One response per responder, last one wins: a duplicated
+/// stored ballot counts once, never twice.
+fn dedup_event_ballots(
+    ballots: &[(String, crate::model::EventRsvp)],
+) -> Vec<(String, crate::model::EventRsvp)> {
+    let mut out: Vec<(String, crate::model::EventRsvp)> = Vec::new();
+    for (responder, response) in ballots {
+        if let Some(entry) = out.iter_mut().find(|(v, _)| v == responder) {
+            entry.1 = *response;
+        } else {
+            out.push((responder.clone(), *response));
+        }
+    }
+    out
+}
+
 /// Applies one responder's answer to an event's tallies,
 /// replacing that responder's previous answer (last-response-
 /// wins, the protocol's rule: a response message carries the
@@ -149,7 +187,7 @@ pub fn apply_event_response(
     response: crate::model::EventRsvp,
 ) -> EventTally {
     let mut mine = my_rsvp;
-    let mut ballots: Vec<(String, crate::model::EventRsvp)> = ballots.to_vec();
+    let mut ballots = dedup_event_ballots(ballots);
     if from_me {
         mine = Some(response);
     } else if let Some(entry) = ballots.iter_mut().find(|(v, _)| v == responder) {
@@ -177,15 +215,16 @@ pub fn apply_event_response(
 /// tallies are recomputed from the remaining ballots.
 #[must_use]
 pub fn retract_event_response(ballots: &[(String, crate::model::EventRsvp)]) -> EventTally {
+    let ballots = dedup_event_ballots(ballots);
     let (mut going, mut maybe, mut not_going) = (0_u32, 0_u32, 0_u32);
-    for (_, r) in ballots {
+    for (_, r) in &ballots {
         match r {
             crate::model::EventRsvp::Going => going += 1,
             crate::model::EventRsvp::Maybe => maybe += 1,
             crate::model::EventRsvp::NotGoing => not_going += 1,
         }
     }
-    EventTally { going, maybe, not_going, my_rsvp: None, ballots: ballots.to_vec() }
+    EventTally { going, maybe, not_going, my_rsvp: None, ballots }
 }
 
 /// Days since the unix epoch for a civil date (Howard
@@ -291,14 +330,20 @@ pub fn shift_calendar_month(year: i64, month: u32, months: i64) -> Option<(i64, 
 
 /// Shifts a strict `YYYY-MM-DD` date by whole days for the
 /// event form's date stepper; None when the text is not a
-/// real date or the shift leaves the years the form's parser
-/// accepts, so the stepper never invents one.
+/// real date or the shifted date leaves the years the parser
+/// accepts (1 to 9999), so the stepper never invents one.
 #[must_use]
 pub fn shift_event_date(date: &str, days: i64) -> Option<String> {
     let secs = parse_event_datetime(date, "00:00")?;
-    let shifted = secs.div_euclid(86_400).checked_add(days)?;
-    let (y, m, d) = civil_from_days(shifted);
-    (1..=9999).contains(&y).then(|| format!("{y:04}-{m:02}-{d:02}"))
+    let day = secs.div_euclid(86_400).checked_add(days)?;
+    // The shifted date must stay inside the years the parser
+    // accepts, so a step past either end is None rather than
+    // text the form itself would reject on the way back in.
+    if !(days_from_civil(1, 1, 1)..=days_from_civil(9999, 12, 31)).contains(&day) {
+        return None;
+    }
+    let (y, m, d) = civil_from_days(day);
+    Some(format!("{y:04}-{m:02}-{d:02}"))
 }
 
 /// Shifts a strict `HH:MM` time by minutes for the event
@@ -361,13 +406,14 @@ pub fn apply_my_reaction(
 /// previews). Trailing punctuation is trimmed.
 #[must_use]
 pub fn first_url(text: &str) -> Option<String> {
-    for word in text.split_whitespace() {
-        if word.starts_with("https://") || word.starts_with("http://") {
-            let trimmed = word.trim_end_matches(['.', ',', ')', ']', '!', '?']);
-            return Some(trimmed.to_string());
-        }
-    }
-    None
+    // Scan for the scheme itself, not a word that starts with
+    // it: a link in parentheses or quotes is still the first
+    // link, and the earlier of an http and an https link wins.
+    let start = [text.find("https://"), text.find("http://")].into_iter().flatten().min()?;
+    let rest = &text[start..];
+    let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+    let trimmed = rest[..end].trim_end_matches(['.', ',', ')', ']', '!', '?', '"', '\'', '>']);
+    (!trimmed.is_empty()).then(|| trimmed.to_string())
 }
 
 /// A parsed OpenGraph preview (title + optional description).
@@ -747,6 +793,55 @@ mod tests {
     }
 
     #[test]
+    fn calendar_month_shifts_stay_inside_the_accepted_years() {
+        assert_eq!(shift_calendar_month(2026, 6, 0), Some((2026, 6)));
+        assert_eq!(shift_calendar_month(2026, 6, 25), Some((2028, 7)));
+        assert_eq!(shift_calendar_month(2026, 6, -25), Some((2024, 5)));
+        assert_eq!(shift_calendar_month(1, 1, -1), None);
+        assert_eq!(shift_calendar_month(2026, 0, 1), None);
+        assert_eq!(shift_calendar_month(2026, 13, 1), None);
+        assert_eq!(shift_calendar_month(0, 6, 1), None);
+        assert_eq!(shift_calendar_month(10_000, 6, -1), None);
+        assert_eq!(shift_calendar_month(2026, 6, i64::MAX), None);
+        assert_eq!(shift_calendar_month(2026, 6, i64::MIN), None);
+    }
+
+    #[test]
+    fn event_date_shifts_cross_leap_and_year_edges_only_inside_range() {
+        assert_eq!(shift_event_date("2024-02-29", 365).as_deref(), Some("2025-02-28"));
+        assert_eq!(shift_event_date("2026-01-31", 1).as_deref(), Some("2026-02-01"));
+        assert_eq!(shift_event_date("2026-12-31", 0).as_deref(), Some("2026-12-31"));
+        assert_eq!(shift_event_date("9999-12-31", 1), None);
+        assert_eq!(shift_event_date("0001-01-01", -1), None);
+        assert_eq!(shift_event_date("2026-06-15", i64::MAX), None);
+        assert_eq!(shift_event_date("2026-06-15", i64::MIN), None);
+        assert_eq!(shift_event_date("2026-02-29", 1), None);
+        // Every shifted date parses back to the same parts.
+        let shifted = shift_event_date("2026-06-15", 200).expect("in range");
+        assert_eq!(event_date_parts(&shifted), Some((2027, 1, 1)));
+    }
+
+    #[test]
+    fn event_time_shifts_wrap_the_day_for_any_step() {
+        assert_eq!(shift_event_time("12:30", 0).as_deref(), Some("12:30"));
+        assert_eq!(shift_event_time("12:30", 24 * 60).as_deref(), Some("12:30"));
+        assert_eq!(shift_event_time("12:30", -24 * 60 - 30).as_deref(), Some("12:00"));
+        assert_eq!(shift_event_time("00:00", i64::MAX).as_deref(), Some("18:07"));
+        assert_eq!(shift_event_time("00:00", i64::MIN).as_deref(), Some("05:52"));
+        assert_eq!(shift_event_time("24:00", 15), None);
+        assert_eq!(shift_event_time("12:60", 15), None);
+        assert_eq!(shift_event_time("", 15), None);
+    }
+
+    #[test]
+    fn retracting_with_no_ballots_is_an_empty_tally() {
+        let t = retract_event_response(&[]);
+        assert_eq!((t.going, t.maybe, t.not_going), (0, 0, 0));
+        assert_eq!(t.my_rsvp, None);
+        assert!(t.ballots.is_empty());
+    }
+
+    #[test]
     fn open_graph_parses_fixture_variants() {
         let html = r#"<html><head>
             <meta property="og:title" content="Judul &amp; Berita">
@@ -763,5 +858,166 @@ mod tests {
         let html3 = "<html><head><title>  Hanya Title  </title></head></html>";
         assert_eq!(parse_open_graph(html3).expect("og3").title, "Hanya Title");
         assert_eq!(parse_open_graph("<p>kosong</p>"), None);
+    }
+    #[test]
+    fn poll_reducers_normalize_duplicated_stored_selections() {
+        let options = vec![("A".to_owned(), 2u32), ("B".to_owned(), 1u32), ("C".to_owned(), 0u32)];
+        // My stored selection repeats A and points outside
+        // the poll: moving my vote decrements A once only.
+        let (options, mine) = apply_vote(&options, &[0, 0, 99], false, 1);
+        assert_eq!(options[0].1, 1);
+        assert_eq!(options[1].1, 2);
+        assert_eq!(mine, [1]);
+        // Retracting a duplicated selection also moves once.
+        let (options, mine) = apply_vote(&options, &[1, 1], false, 1);
+        assert_eq!(options[1].1, 1);
+        assert!(mine.is_empty());
+        // An out-of-range vote changes no counts and still
+        // returns a normalized selection.
+        let (options, mine) = apply_vote(&options, &[2, 2, 7], true, 99);
+        assert_eq!(options[2].1, 0);
+        assert_eq!(mine, [2]);
+    }
+
+    #[test]
+    fn poll_ballots_are_idempotent_and_count_each_voter_once() {
+        let options = vec![("A".to_owned(), 0u32), ("B".to_owned(), 0u32)];
+        // Unsorted, duplicated, out-of-range selections
+        // normalize; re-applying the same ballot is a no-op.
+        let tally = apply_poll_ballot(&options, &[], &[], "ana", false, &[1, 0, 1, 42]);
+        assert_eq!(tally.options[0].1, 1);
+        assert_eq!(tally.options[1].1, 1);
+        let again = apply_poll_ballot(
+            &tally.options,
+            &tally.my_votes,
+            &tally.ballots,
+            "ana",
+            false,
+            &[0, 1],
+        );
+        assert_eq!(again.options, tally.options);
+        assert_eq!(again.ballots, tally.ballots);
+        // A duplicated stored ballot for one voter counts
+        // once when that voter clears their vote.
+        let duplicated =
+            vec![("ana".to_owned(), vec![0usize]), ("ana".to_owned(), vec![0usize, 1])];
+        let cleared = apply_poll_ballot(&again.options, &[], &duplicated, "ana", false, &[]);
+        assert_eq!(cleared.options[0].1, 0);
+        assert_eq!(cleared.options[1].1, 0);
+        assert!(cleared.ballots.is_empty());
+        // Total votes always equal the sum of ballot sizes
+        // plus my own selection.
+        let tally = apply_poll_ballot(&cleared.options, &[0], &[], "me", true, &[1]);
+        let tally = apply_poll_ballot(
+            &tally.options,
+            &tally.my_votes,
+            &tally.ballots,
+            "bima",
+            false,
+            &[0, 1],
+        );
+        let total: u32 = tally.options.iter().map(|(_, n)| n).sum();
+        let ballots: usize = tally.ballots.iter().map(|(_, s)| s.len()).sum();
+        assert_eq!(total as usize, ballots + tally.my_votes.len());
+    }
+
+    #[test]
+    fn event_tallies_count_each_responder_once() {
+        use crate::model::EventRsvp::{Going, Maybe, NotGoing};
+        // A duplicated stored ballot: last answer wins and
+        // the responder counts once.
+        let duplicated = vec![
+            ("ana".to_owned(), Going),
+            ("bima".to_owned(), Maybe),
+            ("ana".to_owned(), NotGoing),
+        ];
+        let tally = apply_event_response(None, &duplicated, "citra", false, Going);
+        assert_eq!((tally.going, tally.maybe, tally.not_going), (1, 1, 1));
+        assert_eq!(tally.ballots.len(), 3);
+        // Re-applying the same answers is a no-op.
+        let again = apply_event_response(tally.my_rsvp, &tally.ballots, "ana", false, NotGoing);
+        assert_eq!(again, tally);
+        // Retraction also deduplicates what it keeps.
+        let retracted = retract_event_response(&duplicated);
+        assert_eq!((retracted.going, retracted.maybe, retracted.not_going), (0, 1, 1));
+        assert_eq!(retracted.ballots.len(), 2);
+    }
+
+    #[test]
+    fn first_url_finds_wrapped_and_earlier_links() {
+        assert_eq!(
+            first_url("look (https://example.com/page).").as_deref(),
+            Some("https://example.com/page")
+        );
+        assert_eq!(
+            first_url("say \"https://example.com/a\" ok").as_deref(),
+            Some("https://example.com/a")
+        );
+        assert_eq!(
+            first_url("http://first.example/a https://second.example/b").as_deref(),
+            Some("http://first.example/a")
+        );
+        assert_eq!(first_url("no scheme example.com/a"), None);
+        assert_eq!(first_url(""), None);
+    }
+
+    #[test]
+    fn event_datetime_calendar_edges() {
+        // Leap years follow the Gregorian rule, including the
+        // century exceptions.
+        assert!(parse_event_datetime("2024-02-29", "12:00").is_some());
+        assert!(parse_event_datetime("2000-02-29", "12:00").is_some());
+        assert!(parse_event_datetime("1900-02-29", "12:00").is_none());
+        assert!(parse_event_datetime("2026-02-29", "12:00").is_none());
+        assert!(parse_event_datetime("2026-04-31", "12:00").is_none());
+        assert!(parse_event_datetime("2026-01-01", "24:00").is_none());
+        assert!(parse_event_datetime("2026-01-01", "23:60").is_none());
+        assert!(parse_event_datetime("0000-01-01", "00:00").is_none());
+        assert!(parse_event_datetime("10000-01-01", "00:00").is_none());
+        // The epoch itself, and one minute before it.
+        assert_eq!(parse_event_datetime("1970-01-01", "00:00"), Some(0));
+        assert_eq!(parse_event_datetime("1969-12-31", "23:59"), Some(-60));
+        assert_eq!(event_date_parts("2026-12-09"), Some((2026, 12, 9)));
+        assert_eq!(event_date_parts("2026-13-01"), None);
+    }
+
+    #[test]
+    fn calendar_shift_edges() {
+        assert_eq!(month_calendar(2024, 2).unwrap().1, 29);
+        assert_eq!(month_calendar(1900, 2).unwrap().1, 28);
+        assert_eq!(month_calendar(2026, 13), None);
+        assert_eq!(month_calendar(0, 1), None);
+        assert_eq!(shift_calendar_month(2026, 12, 1), Some((2027, 1)));
+        assert_eq!(shift_calendar_month(2026, 1, -1), Some((2025, 12)));
+        assert_eq!(shift_calendar_month(9999, 12, 1), None);
+        assert_eq!(shift_calendar_month(1, 1, -1), None);
+        assert_eq!(shift_calendar_month(2026, 6, i64::MAX), None);
+        assert_eq!(shift_event_date("2026-12-31", 1).as_deref(), Some("2027-01-01"));
+        assert_eq!(shift_event_date("2024-02-28", 1).as_deref(), Some("2024-02-29"));
+        assert_eq!(shift_event_date("9999-12-31", 1), None);
+        assert_eq!(shift_event_date("not a date", 1), None);
+        assert_eq!(shift_event_time("23:59", 1).as_deref(), Some("00:00"));
+        assert_eq!(shift_event_time("00:00", -1).as_deref(), Some("23:59"));
+        assert_eq!(shift_event_time("12:00", i64::MAX).as_deref(), Some("06:07"));
+        assert_eq!(shift_event_time("25:00", 1), None);
+    }
+
+    #[test]
+    fn poll_percents_and_reaction_edges() {
+        let options = vec![("a".to_owned(), 1), ("b".to_owned(), 1), ("c".to_owned(), 1)];
+        assert_eq!(poll_percents(&options), vec![33, 33, 33]);
+        assert_eq!(poll_percents(&[]), Vec::<u32>::new());
+        assert_eq!(
+            poll_percents(&[("a".to_owned(), u32::MAX), ("b".to_owned(), u32::MAX)]),
+            vec![50, 50]
+        );
+        // A saturated count stays saturated instead of wrapping.
+        let (out, mine) = apply_my_reaction(&[("x".to_owned(), u32::MAX)], None, "x");
+        assert_eq!(out, vec![("x".to_owned(), u32::MAX)]);
+        assert_eq!(mine.as_deref(), Some("x"));
+        // Removing my only reaction drops the entry entirely.
+        let (out, mine) = apply_my_reaction(&[("x".to_owned(), 1)], Some("x"), "x");
+        assert!(out.is_empty());
+        assert_eq!(mine, None);
     }
 }

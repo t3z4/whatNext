@@ -718,7 +718,12 @@ fn bottom_tab(ui: &mut egui::Ui, t: core::theme::Tokens, slot: Rect, tab: Bottom
     let clicked = response.clicked();
     let pop = crate::anim::activation_pop(ui, ("portrait_tab", key), selected, selected && clicked);
     let icon_center = Pos2::new(slot.center().x, slot.top() + 26.0);
-    let pill = egui::Rect::from_center_size(icon_center, Vec2::new(64.0, 32.0));
+    // The selected pill keeps its native 64 pt width until
+    // the slot itself is narrower than that, then it yields
+    // inside the slot instead of painting over the
+    // neighbouring tab.
+    let pill_w = 64.0_f32.min((slot.width() - 8.0).max(0.0));
+    let pill = egui::Rect::from_center_size(icon_center, Vec2::new(pill_w, 32.0));
     // The background actually behind the glyph, handed to the
     // icon painter so knocked-out details (the chats bubble's
     // lines) open onto the surface the user sees: the selected
@@ -747,10 +752,16 @@ fn bottom_tab(ui: &mut egui::Ui, t: core::theme::Tokens, slot: Rect, tab: Bottom
     } else {
         (crate::theme::medium(12.0), rgb(t.text_secondary))
     };
+    // The label ellipsizes inside its own slot: a long tab
+    // name on a narrow phone window ends with the mark
+    // instead of painting into the neighbouring tab. The
+    // hover text below keeps the full name.
+    let shown_label =
+        crate::widgets::ellipsize(ui, label, label_font.clone(), (slot.width() - 8.0).max(0.0));
     ui.painter().text(
         Pos2::new(slot.center().x, slot.top() + 62.0),
         Align2::CENTER_CENTER,
-        label,
+        shown_label,
         label_font,
         label_color,
     );

@@ -141,6 +141,14 @@ pub const TEXT_BODY: f32 = 16.0;
 pub const TEXT_HEADING: f32 = 22.0;
 pub const TEXT_HEADLINE1: f32 = 24.0;
 pub const TEXT_TITLE: f32 = 28.0;
+/// The centered dialog's headline step (20 pt strong): the
+/// WDS dialog title size the confirmation modal wears, off
+/// the body ladder by design and named so dialog titles
+/// cannot drift per surface.
+pub const TEXT_DIALOG_TITLE: f32 = 20.0;
+/// The centered dialog's body step (15 pt): the WDS dialog
+/// body size, named beside its title step.
+pub const TEXT_DIALOG_BODY: f32 = 15.0;
 /// WDS LargeTitle1, the top of the ladder.
 pub const TEXT_LARGE_TITLE: f32 = 32.0;
 
@@ -170,6 +178,22 @@ pub fn card_fill(t: Tokens) -> Color32 {
 /// an inner grouping that must read softer than a full card.
 pub fn card_soft(t: Tokens) -> Color32 {
     rgb(core::theme::mix(t.bg_panel, t.bg_panel_alt, 0.52))
+}
+
+/// A filled action shape resting on the app ground (the
+/// empty-state shortcut discs, the status share ovals, the
+/// calls tiles): the ground stepped toward the ink by
+/// `step`, then toward the ink again by the hover factor.
+/// Derived from the ground it sits on, not from the search
+/// rung: in the light scheme the search rung (#F0F2F5) and
+/// the cream ground (#F7F5F3) are the same luminance, so a
+/// disc wearing the search rung vanished into the pane and
+/// only its glyph showed. The dark steps land on the
+/// measured rungs (0.08 is the search tone, 0.045 the tile
+/// tone), so the dark scheme keeps its measured fills.
+pub fn ground_step_fill(t: Tokens, step: f32, hover: f32) -> Color32 {
+    let base = core::theme::mix(t.bg_app, t.text_primary, step);
+    rgb(core::theme::mix(base, t.text_primary, 0.07 * hover))
 }
 
 /// The popup fill: floating surfaces (menus, popovers, modals)
