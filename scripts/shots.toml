@@ -964,7 +964,7 @@ notes = "Settings > Privacy on the default message timer sub-page."
 name = "connect"
 group = "connect"
 mode = "demo"
-args = ["--screen", "connect"]
+args = ["--screen", "connect", "--theme", "light"]
 notes = "The connect (link a device) screen in demo mode. Demo mode never links; the surface is the pre-link form."
 
 [[scenario]]
@@ -1050,7 +1050,7 @@ group = "connect"
 mode = "demo"
 width = 420
 height = 800
-args = ["--screen", "connect"]
+args = ["--screen", "connect", "--theme", "light"]
 notes = "The connect screen at a narrow width: steps, QR slot and demo entry stack inside the card."
 
 [[scenario]]
