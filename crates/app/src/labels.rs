@@ -92,7 +92,7 @@ fn draw_label_row(
     ui.painter().text(
         Pos2::new(rect.left() + crate::widgets::TEXT_X, rect.top() + crate::widgets::SNIPPET_DY),
         egui::Align2::LEFT_CENTER,
-        count_text,
+        count_text.clone(),
         FontId::proportional(12.0),
         rgb(t.text_faint),
     );
@@ -117,6 +117,12 @@ fn draw_label_row(
         )
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(crate::i18n::t("conversation.more_options"));
+    let kebab_label = format!(
+        "{}, {}",
+        crate::i18n::t("conversation.more_options"),
+        label.name
+    );
+    kebab.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, kebab_label));
     // The kebab answers the pointer like the shared icon
     // button (hover wash disc, press step, focus ring); a
     // painted glyph with no wash read as decoration.
@@ -191,14 +197,17 @@ fn draw_label_row(
         },
     );
     let body_rect = egui::Rect::from_min_max(rect.min, Pos2::new(kebab_rect.left(), rect.bottom()));
-    if ui
-        .interact(
-            body_rect,
-            egui::Id::unique(("label_row_body", label.id.as_str())),
-            Sense::click(),
-        )
-        .clicked()
-    {
+    let body = ui.interact(
+        body_rect,
+        egui::Id::unique(("label_row_body", label.id.as_str())),
+        Sense::click(),
+    );
+    let body_label = format!("{}, {}", label.name, count_text);
+    body.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, body_label));
+    if body.has_focus() {
+        crate::widgets::paint_row_focus_ring(ui, t, body_rect);
+    }
+    if body.clicked() {
         action = Some(LabelRowAction::Filter);
     }
     action
@@ -663,6 +672,10 @@ fn label_picker_row(
             rgb(t.bg_panel),
         );
     }
+    let row_label = label.name.clone();
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, row_label)
+    });
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -790,6 +803,15 @@ fn draw_label_color_grid(ui: &mut egui::Ui, t: Tokens, current: Option<i32>) -> 
                     );
                 }
                 ui.add_space(10.0);
+                let swatch_label = format!("{} {}", crate::i18n::t("labels.color"), index + 1);
+                resp.widget_info(|| {
+                    egui::WidgetInfo::selected(
+                        egui::Role::RadioButton,
+                        true,
+                        current == Some(index),
+                        swatch_label,
+                    )
+                });
                 if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                     picked = Some(index);
                 }
