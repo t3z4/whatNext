@@ -52,7 +52,7 @@ sees `App`, session state, or the backend.
 | `settings/` | `mod.rs` is the panel rows and shared row grammar, `shell.rs` the panel shell, one file per settings section | `SettingsState` | `cargo test -p app settings::` |
 | `profile/` | profile panel, contact dock, disappearing messages, business card (the profile dock split into `panel/dock_parts.rs`, `panel/dock_group.rs` and `panel/dock_intents.rs`; the my-profile editor's About dialog and inline-editor state in `my_profile/about_dialog.rs` and `my_profile/editor.rs`) | `PanelState` | `cargo test -p app profile::` |
 | `live/` | session lifecycle, event handlers per domain in `live/events/`, actions, message model | `SessionState` | `cargo test -p app live::` |
-| `rich_ui/` | rich-message surfaces and flows: `pickers.rs`, `picker_cells.rs`, `menus.rs`, `poll.rs`, `interactive.rs`, the create and confirm dialogs | `ConversationState`, `PanelState` | `cargo test -p app rich_ui::` |
+| `rich_ui/` | rich-message surfaces and flows: `pickers.rs`, `picker_cells.rs`, `picker_panel.rs`, `menus.rs`, `poll.rs`, `interactive.rs`, the create and confirm dialogs | `ConversationState`, `PanelState` | `cargo test -p app rich_ui::` |
 | `call_ui.rs` | the call overlay: incoming-call prompt and in-call controls, driven by backend call events (overlay sections in `call_ui/call_overlay_parts.rs`) | `CallState` | `cargo test -p app call_ui::` |
 | `video.rs` | received-video playback: the MP4 demuxer, the OpenH264 decode session, and the worker-thread player | `MediaState` | `cargo test -p app video::` |
 | `attach.rs` + `attach/editor.rs` | the attach flow: portal file picking, staging above the composer, media sends; also the location form and the voice recorder wiring; the full-window photo editor stage lives in `attach/editor.rs` | `ConversationState` | `cargo test -p app attach::` |
@@ -344,7 +344,7 @@ boundaries: `Store::init`, `Store::scrub_view_once_captions_once`,
 (schema), `Store::parse_message_data` (messages), and
 `Store::set_meta_raw` (settings_kv). No public signature
 changed. Split plan for the one successor file over 1,500
-lines (rule 6): `messages.rs` (1,575) splits the read path
+lines (rule 6): `messages.rs` (1,648) splits the read path
 (messages, newest, before, reporting, starred) from the write
 path if it grows past its ceiling.
 

@@ -22,6 +22,10 @@ use crate::theme::rgb;
 use core::theme::{Rgb, Tokens};
 use egui::{self, FontId};
 
+#[path = "menus_nav.rs"]
+mod nav;
+use nav::{menu_nav_begin, menu_nav_close, menu_nav_end, menu_nav_register};
+
 /// The narrowest a popup menu's inner width (inside the frame)
 /// may be. The native kebab is compact and vertical: it hugs
 /// its longest label (owner, 9 Dec 2026, the 200 pt floor read
@@ -158,14 +162,25 @@ fn menu_wash(ui: &mut egui::Ui, t: Tokens, rect: egui::Rect, resp: &egui::Respon
     });
     let hov = crate::anim::hover_factor(ui, ("menu_row", key), resp.hovered());
     let press = crate::anim::press_factor(ui, ("menu_row", key), resp.is_pointer_button_down_on());
-    if press > 0.001 {
-        let pressed = core::theme::pressed_step(t.bg_panel_alt);
-        let fill = core::theme::mix(t.bg_panel_alt, pressed, press);
-        ui.painter().rect_filled(rect, egui::CornerRadius::same(t.radius.micro), rgb(fill));
-    } else if hov > 0.001 {
-        let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
+    if let Some(fill) = menu_wash_fill(t, hov, press) {
         ui.painter().rect_filled(rect, egui::CornerRadius::same(t.radius.micro), rgb(fill));
     }
+}
+
+/// The wash fill for one menu row state, mixed off the
+/// popup surface the row actually sits on toward the
+/// search rung. The panel-to-panel-alt mix it replaces
+/// painted white on white in the light scheme (both rungs
+/// are white there), so kebab and popup rows gave no
+/// hover feedback at all in that scheme. The mixes chain
+/// rest to hover to pressed, so releasing a press or
+/// dragging off a held row crossfades instead of snapping.
+fn menu_wash_fill(t: Tokens, hov: f32, press: f32) -> Option<Rgb> {
+    if hov <= 0.001 && press <= 0.001 {
+        return None;
+    }
+    let surface = if t.is_light() { t.bg_panel } else { t.bg_app };
+    Some(super::wash_fill(surface, t.bg_search, core::theme::pressed_step(t.bg_search), hov, press))
 }
 
 /// The keyboard focus ring on a menu row: the text fields'
@@ -192,11 +207,13 @@ pub fn menu_separator(ui: &mut egui::Ui, t: Tokens) {
     ui.add_space(crate::theme::SP_1);
     let width = menu_row_width(ui, MENU_MIN_W, MENU_MAX_W);
     let (line, _) = ui.allocate_exact_size(egui::vec2(width, 1.0), egui::Sense::hover());
-    let c = rgb(t.border);
+    // The full readable hairline: the border token at
+    // partial alpha dissolved into the menu fill in both
+    // schemes, so grouped menus read as one unbroken list.
     ui.painter().hline(
         (line.left() + 16.0)..=(line.right() - 16.0),
         line.center().y,
-        egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 100)),
+        egui::Stroke::new(1.0_f32, crate::theme::hairline(t)),
     );
     ui.add_space(crate::theme::SP_1);
 }
@@ -263,6 +280,7 @@ fn menu_item_text_row(ui: &mut egui::Ui, t: Tokens, label: &str, danger: bool) -
     let content_w = 32.0 + text_w(ui, label, crate::theme::medium(12.0));
     let width = menu_row_width(ui, content_w, MENU_MAX_W);
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, MENU_ROW_H), menu_sense(ui));
+    menu_nav_register(ui, &resp);
     menu_wash(ui, t, rect, &resp, label);
     menu_focus_ring(ui, t, rect, &resp);
     paint_row_label(
@@ -316,6 +334,7 @@ fn menu_item_context_row(
 ) -> egui::Response {
     let width = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 41.0), menu_sense(ui));
+    menu_nav_register(ui, &resp);
     context_wash(ui, t, rect, &resp, label);
     menu_focus_ring(
         ui,
@@ -344,11 +363,22 @@ fn menu_item_context_row(
         ink,
         crate::theme::context_menu_fill(t),
     );
-    ui.painter().text(
-        egui::pos2(rect.left() + 52.0, rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        label,
-        FontId::proportional(14.0),
+    // Truncate inside the menu like every other row
+    // family: a long localized label otherwise paints
+    // past the menu edge (and under the submenu chevron).
+    let label_budget = (width - 52.0 - if submenu { 36.0 } else { 16.0 }).max(0.0);
+    let mut job = egui::text::LayoutJob::single_section(
+        label.to_owned(),
+        egui::TextFormat { font_id: FontId::proportional(14.0), color: ink, ..Default::default() },
+    );
+    job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
+        egui::TextWrapMode::Truncate,
+        label_budget,
+    );
+    let galley = ui.painter().layout_job(job);
+    ui.painter().galley(
+        egui::pos2(rect.left() + 52.0, rect.center().y - galley.size().y / 2.0),
+        galley,
         ink,
     );
     if submenu {
@@ -382,13 +412,15 @@ fn context_wash(ui: &mut egui::Ui, t: Tokens, rect: egui::Rect, resp: &egui::Res
         egui::pos2(rect.left() + 6.0, rect.top()),
         egui::pos2(rect.right() - 6.0, rect.bottom()),
     );
-    if press > 0.001 {
+    if hov > 0.001 || press > 0.001 {
         let target = if t.is_light() { t.bg_panel_alt } else { Rgb(0xFF, 0xFF, 0xFF) };
-        let fill_now = core::theme::mix(fill, target, 0.14 * press);
-        ui.painter().rect_filled(wash, egui::CornerRadius::same(t.radius.micro), rgb(fill_now));
-    } else if hov > 0.001 {
-        let target = if t.is_light() { t.bg_panel_alt } else { Rgb(0xFF, 0xFF, 0xFF) };
-        let fill_now = core::theme::mix(fill, target, 0.08 * hov);
+        let fill_now = super::wash_fill(
+            fill,
+            core::theme::mix(fill, target, 0.08),
+            core::theme::mix(fill, target, 0.14),
+            hov,
+            press,
+        );
         ui.painter().rect_filled(wash, egui::CornerRadius::same(t.radius.micro), rgb(fill_now));
     }
 }
@@ -451,7 +483,7 @@ pub fn menu_item_stacked(
         Some(ui.painter().layout_job(wrap_job(
             description,
             FontId::proportional(12.0),
-            t.text_faint,
+            t.text_secondary,
         )))
     };
     let height = match &desc_galley {
@@ -459,6 +491,7 @@ pub fn menu_item_stacked(
         Some(galley) => title_galley.size().y + galley.size().y + 23.0,
     };
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, height), menu_sense(ui));
+    menu_nav_register(ui, &resp);
     menu_wash(ui, t, rect, &resp, title);
     menu_focus_ring(ui, t, rect, &resp);
     let x = rect.left() + 16.0;
@@ -474,7 +507,7 @@ pub fn menu_item_stacked(
                 title_galley,
                 rgb(t.text_primary),
             );
-            ui.painter().galley(egui::pos2(x, desc_y), galley.clone(), rgb(t.text_faint));
+            ui.painter().galley(egui::pos2(x, desc_y), galley.clone(), rgb(t.text_secondary));
         }
     }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -498,6 +531,7 @@ fn menu_item_row(
     };
     let width = menu_row_width(ui, content_w, MENU_MAX_W);
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, MENU_ROW_H), menu_sense(ui));
+    menu_nav_register(ui, &resp);
     menu_wash(ui, t, rect, &resp, label);
     menu_focus_ring(ui, t, rect, &resp);
     if let Some((icon, color)) = icon {
@@ -507,7 +541,7 @@ fn menu_item_row(
             egui::pos2(rect.left() + 19.0, rect.center().y),
             crate::icons::SIZE_MENU,
             rgb(color),
-            rgb(t.bg_panel),
+            crate::theme::popup_fill(t),
         );
     }
     let label_max_w = match hint {
@@ -530,7 +564,7 @@ fn menu_item_row(
             egui::Align2::RIGHT_CENTER,
             hint,
             FontId::proportional(12.0),
-            rgb(t.text_faint),
+            rgb(t.text_secondary),
         );
     }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -554,6 +588,7 @@ fn menu_item_disc_row(
     let content_w = 52.0 + label_w + 16.0;
     let width = menu_row_width(ui, content_w, MENU_MAX_W);
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, MENU_DISC_ROW_H), menu_sense(ui));
+    menu_nav_register(ui, &resp);
     menu_wash(ui, t, rect, &resp, label);
     menu_focus_ring(ui, t, rect, &resp);
     let hov = crate::anim::hover_factor(ui, ("menu_row", label), resp.hovered());
@@ -579,6 +614,9 @@ fn menu_item_disc_row(
         t.text_primary,
         FontId::proportional(14.0),
     );
+    resp.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::MenuItem, ui.is_enabled(), label.to_owned())
+    });
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -680,6 +718,7 @@ pub fn menu_popup<R>(
         MenuAnchor::At(pos) => area.fixed_pos(pos),
         MenuAnchor::Pivot(pivot, pos) => area.pivot(pivot).fixed_pos(pos),
     };
+    let nav_id = egui::Id::unique(("menu_nav", key));
     let out = area.show(ctx, |ui| {
         if phase < 0.999 {
             ui.set_opacity(phase);
@@ -687,9 +726,24 @@ pub fn menu_popup<R>(
         // The frame and the disabled scope each wrap the
         // content's return in their own response, so the
         // content value sits two inners down from the
-        // frame's response.
-        crate::theme::popup_frame(t).show(ui, |ui| ui.add_enabled_ui(!exiting, add)).inner.inner
+        // frame's response. The navigation scope wraps the
+        // rows so arrows, Home, End and Tab move inside
+        // the menu while it stands open.
+        crate::theme::popup_frame(t)
+            .show(ui, |ui| {
+                ui.add_enabled_ui(!exiting, |ui| {
+                    menu_nav_begin(ui.ctx(), nav_id, None, !exiting);
+                    let value = add(ui);
+                    menu_nav_end(ui.ctx(), nav_id);
+                    value
+                })
+            })
+            .inner
+            .inner
     });
+    if dismissed || exiting {
+        menu_nav_close(ctx, nav_id, None);
+    }
     menu_transform(ctx, egui::Id::unique(key), transform_origin, phase);
     (out.inner, MenuPopup { rect: out.response.rect, dismissed })
 }
@@ -759,6 +813,13 @@ fn stock_menu_frame(t: Tokens, frame: StockMenuFrame) -> egui::Frame {
     }
 }
 
+/// A padded menu's width at a window width: the caller's
+/// preference, yielded inside an 8 pt margin on each side
+/// of a narrow window. Pure, pinned by tests.
+fn padded_menu_width(window_width: f32, preferred: f32) -> f32 {
+    preferred.min((window_width - 16.0).max(0.0))
+}
+
 fn stock_menu_popup_open<R>(
     anchor: &egui::Response,
     t: Tokens,
@@ -774,12 +835,25 @@ fn stock_menu_popup_open<R>(
     // content (grids, filters) is not rows, so it keeps the
     // caller's explicit width.
     if let (Some(width), StockMenuFrame::Padded) = (width, frame) {
-        popup = popup.width(width);
+        // Padded content keeps the caller's width on desktop
+        // widths and yields inside an 8 pt window margin on
+        // a narrow window instead of running off the edge.
+        let window_w = anchor.ctx.content_rect().width();
+        popup = popup.width(padded_menu_width(window_w, width));
     }
     if force_open {
         popup = popup.open(true);
     }
-    let out = popup.show(add);
+    let nav_id = egui::Id::unique(("menu_nav", egui::Popup::default_response_id(anchor)));
+    let out = popup.show(|ui| {
+        menu_nav_begin(ui.ctx(), nav_id, Some(anchor.id), true);
+        let value = add(ui);
+        menu_nav_end(ui.ctx(), nav_id);
+        value
+    });
+    if out.is_none() {
+        menu_nav_close(&anchor.ctx, nav_id, Some(anchor.id));
+    }
     crate::anim::stock_popup_enter(
         &anchor.ctx,
         egui::Popup::default_response_id(anchor),
@@ -791,8 +865,8 @@ fn stock_menu_popup_open<R>(
 #[cfg(test)]
 mod tests {
     use super::{
-        resolve_menu_width, stock_menu_frame, StockMenuFrame, MENU_DISC_D, MENU_DISC_ROW_H,
-        MENU_MAX_W, MENU_MIN_W, MENU_ROW_H, MENU_WIDE_MAX_W,
+        padded_menu_width, resolve_menu_width, stock_menu_frame, StockMenuFrame, MENU_DISC_D,
+        MENU_DISC_ROW_H, MENU_MAX_W, MENU_MIN_W, MENU_ROW_H, MENU_WIDE_MAX_W,
     };
 
     #[test]
@@ -860,6 +934,26 @@ mod tests {
             assert_eq!(menu.corner_radius, padded.corner_radius);
             assert_eq!(menu.inner_margin, egui::Margin::ZERO);
             assert_eq!(padded.inner_margin, egui::Margin::symmetric(12, 10));
+        }
+    }
+
+    #[test]
+    fn padded_menu_width_yields_inside_a_narrow_window() {
+        assert_eq!(padded_menu_width(1440.0, 272.0), 272.0);
+        assert_eq!(padded_menu_width(320.0, 272.0), 272.0);
+        assert_eq!(padded_menu_width(240.0, 272.0), 224.0);
+        assert_eq!(padded_menu_width(10.0, 272.0), 0.0);
+    }
+
+    #[test]
+    fn menu_row_wash_reads_in_both_schemes() {
+        for t in [core::theme::Tokens::dark(), core::theme::Tokens::light()] {
+            let surface = if t.is_light() { t.bg_panel } else { t.bg_app };
+            assert_eq!(super::menu_wash_fill(t, 0.0, 0.0), None);
+            let hover = super::menu_wash_fill(t, 1.0, 0.0).expect("hover paints");
+            assert_ne!(hover, surface, "hover separates from the menu surface");
+            let pressed = super::menu_wash_fill(t, 1.0, 1.0).expect("press paints");
+            assert_ne!(pressed, hover, "press steps past hover");
         }
     }
 }

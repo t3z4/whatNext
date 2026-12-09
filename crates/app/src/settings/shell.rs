@@ -1,6 +1,7 @@
 use super::*;
 use crate::state::App;
 use crate::theme::{rgb, SP_1, SP_2, SP_2_5, SP_3, SP_3_5, SP_SECTION};
+use crate::tokens;
 
 /// The sentence a failed settings save shows. The error
 /// rides along so the notice names the cause instead of
@@ -84,7 +85,7 @@ impl App {
                         Pos2::new(text_x, rect.center().y),
                         egui::Align2::LEFT_CENTER,
                         tab_label(item),
-                        FontId::proportional(15.0),
+                        FontId::proportional(tokens::settings::ROW_SIZE),
                         label_color,
                     );
                 }
@@ -187,14 +188,15 @@ impl App {
     /// the shared back header (chevron plus the row's title)
     /// over the page, and its back step closes the
     /// destination so the panel shows the menu list again.
-    /// The Chats and Notifications pages and the
-    /// blocked-contacts page draw their own back headers, so
-    /// the shared one is skipped for them, the same rule the
-    /// single-pane layout uses.
+    /// The Chats, Notifications and Privacy pages and the
+    /// blocked-contacts page draw their own native back
+    /// headers, so the shared one is skipped for them, the
+    /// same rule the single-pane layout uses.
     fn settings_panel_page(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         if !self.panels.settings_blocked_open
             && self.settings.settings_tab.tab != "Chats"
             && self.settings.settings_tab.tab != "Notifications"
+            && self.settings.settings_tab.tab != "Privacy & Security"
         {
             ui.horizontal(|ui| {
                 if crate::widgets::icon_button(
@@ -212,7 +214,7 @@ impl App {
                 ui.add_space(SP_1);
                 ui.label(
                     RichText::new(tab_label(self.settings.settings_tab.tab))
-                        .font(crate::theme::semibold(19.0)),
+                        .font(crate::theme::semibold(tokens::settings::HEADING_SIZE)),
                 );
             });
             ui.add_space(SP_3_5);
@@ -277,12 +279,14 @@ impl App {
                     )
                 };
                 self.with_panel_slide(ui, page_key, page_depth, |this, ui| {
-                    // The Chats and Notifications pages draw
-                    // their own native headers, so the shared
-                    // single-pane header would double them;
-                    // every other page keeps the shared header.
+                    // The Chats, Notifications and Privacy
+                    // pages draw their own native headers, so
+                    // the shared single-pane header would
+                    // double them; every other page keeps the
+                    // shared header.
                     if this.settings.settings_tab.tab != "Chats"
                         && this.settings.settings_tab.tab != "Notifications"
+                        && this.settings.settings_tab.tab != "Privacy & Security"
                     {
                         ui.horizontal(|ui| {
                             if crate::widgets::icon_button(
@@ -300,7 +304,7 @@ impl App {
                             ui.add_space(SP_1);
                             ui.label(
                                 RichText::new(tab_label(this.settings.settings_tab.tab))
-                                    .font(crate::theme::semibold(19.0)),
+                                    .font(crate::theme::semibold(tokens::settings::HEADING_SIZE)),
                             );
                         });
                         ui.add_space(SP_3_5);
@@ -446,6 +450,9 @@ impl App {
         if intents.own_business_fetch_categories {
             self.ensure_business_categories();
         }
+        if intents.own_business_retry_profile {
+            self.retry_own_business_profile();
+        }
         if intents.open_about_visibility {
             self.panels.my_profile_open = false;
             self.settings.settings_tab.parents.clear();
@@ -504,10 +511,10 @@ impl App {
         let name = crate::widgets::ellipsize(
             ui,
             &name,
-            crate::theme::semibold(22.0),
+            crate::theme::semibold(tokens::TEXT_HEADING),
             ui.available_width(),
         );
-        ui.label(RichText::new(name).font(crate::theme::semibold(22.0)));
+        ui.label(RichText::new(name).font(crate::theme::semibold(tokens::TEXT_HEADING)));
         ui.add_space(SP_2_5);
         crate::widgets::text_field(
             ui,
@@ -588,7 +595,7 @@ impl App {
         } else {
             about.to_owned()
         };
-        let bubble_font = FontId::proportional(14.0);
+        let bubble_font = FontId::proportional(tokens::TEXT_BODY2);
         let text_w = ui.ctx().fonts_mut(|f| {
             f.layout_no_wrap(bubble_text.clone(), bubble_font.clone(), egui::Color32::WHITE)
                 .size()
@@ -913,7 +920,7 @@ pub(super) fn settings_sync_paused_row(ui: &mut egui::Ui, t: core::theme::Tokens
         Pos2::new(center.x, center.y + 3.0),
         egui::Align2::CENTER_CENTER,
         "!",
-        crate::theme::semibold(13.0),
+        crate::theme::semibold(tokens::settings::META_SIZE),
         rgb(t.bg_panel),
     );
     let text_x = rect.left() + 52.0;
@@ -921,27 +928,27 @@ pub(super) fn settings_sync_paused_row(ui: &mut egui::Ui, t: core::theme::Tokens
     let title = crate::widgets::ellipsize(
         ui,
         &crate::i18n::t("settings.sync_paused"),
-        crate::theme::medium(16.0),
+        crate::theme::medium(tokens::TEXT_BODY),
         wrap,
     );
     ui.painter().text(
         Pos2::new(text_x, rect.top() + 8.0),
         egui::Align2::LEFT_TOP,
         title,
-        crate::theme::medium(16.0),
+        crate::theme::medium(tokens::TEXT_BODY),
         rgb(t.text_primary),
     );
     let sub = crate::widgets::ellipsize(
         ui,
         &crate::i18n::t("settings.sync_paused_sub"),
-        FontId::proportional(14.0),
+        FontId::proportional(tokens::TEXT_BODY2),
         wrap,
     );
     ui.painter().text(
         Pos2::new(text_x, rect.top() + 30.0),
         egui::Align2::LEFT_TOP,
         sub,
-        FontId::proportional(14.0),
+        FontId::proportional(tokens::TEXT_BODY2),
         rgb(t.text_secondary),
     );
 }

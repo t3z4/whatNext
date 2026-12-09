@@ -108,16 +108,18 @@ pub(crate) fn is_placeholder_time(time: &str) -> bool {
 pub(crate) fn meta_display_text(failed: bool, edited: bool, time: &str) -> String {
     let time = if is_placeholder_time(time) { "" } else { time };
     if failed {
+        let label = crate::i18n::t("message.not_sent");
         if time.is_empty() {
-            "Not sent".to_owned()
+            label
         } else {
-            format!("Not sent  {time}")
+            format!("{label}  {time}")
         }
     } else if edited {
+        let label = crate::i18n::t("message.edited");
         if time.is_empty() {
-            "edited".to_owned()
+            label
         } else {
-            format!("edited  {time}")
+            format!("{label}  {time}")
         }
     } else {
         time.to_owned()

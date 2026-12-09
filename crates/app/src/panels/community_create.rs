@@ -16,6 +16,7 @@
 
 use crate::state::{App, Notice};
 use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_6};
+use crate::tokens;
 use core::model::{Chat, ChatKind, Community};
 use core::theme::Tokens;
 use eframe::egui::{self, RichText, Sense, Vec2};
@@ -129,8 +130,20 @@ fn create_community_photo_step(app: &mut App, ui: &mut egui::Ui, t: Tokens) -> b
         }
         ui.add_space(SP_1);
         ui.label(
-            RichText::new(crate::i18n::t("community.add_photo")).size(12.5).color(rgb(t.accent)),
+            RichText::new(crate::i18n::t("community.add_photo"))
+                .size(tokens::community::CAPTION_SIZE)
+                .color(rgb(t.accent)),
         );
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Button,
+                true,
+                crate::i18n::t("community.add_photo"),
+            )
+        });
+        if resp.has_focus() {
+            ui.painter().circle_stroke(rect.center(), 35.25, egui::Stroke::new(1.5, rgb(t.accent)));
+        }
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             pick = true;
         }
@@ -159,7 +172,9 @@ fn create_community_notes(ui: &mut egui::Ui, t: Tokens) {
             ui.add_space(4.0);
             ui.add(
                 egui::Label::new(
-                    RichText::new(crate::i18n::t(key)).size(12.0).color(rgb(t.text_secondary)),
+                    RichText::new(crate::i18n::t(key))
+                        .size(tokens::TEXT_CAPTION)
+                        .color(rgb(t.text_secondary)),
                 )
                 .wrap(),
             );
@@ -240,7 +255,7 @@ fn pick_community_create_picture(app: &mut App, ctx: &egui::Context) {
         return;
     };
     let prepared = std::fs::read(&path)
-        .map_err(|e| format!("Could not read that file: {e}"))
+        .map_err(|e| crate::i18n::tf("channels.photo_read_error", "error", &e.to_string()))
         .and_then(|bytes| crate::profile::prepare_profile_jpeg(&bytes));
     match prepared {
         Ok(jpeg) => match image::load_from_memory(&jpeg) {
@@ -255,7 +270,11 @@ fn pick_community_create_picture(app: &mut App, ctx: &egui::Context) {
                 app.panels.community_create_picture = Some((jpeg, tex));
             }
             Err(e) => {
-                app.shell.notice = Some(Notice::error(format!("That image cannot be used: {e}")));
+                app.shell.notice = Some(Notice::error(crate::i18n::tf(
+                    "channels.photo_unusable",
+                    "error",
+                    &e.to_string(),
+                )));
             }
         },
         Err(e) => {
@@ -285,7 +304,7 @@ fn create_community_form(
     }
     ui.label(
         RichText::new(crate::i18n::t("community.name_label"))
-            .size(12.0)
+            .size(tokens::TEXT_CAPTION)
             .color(rgb(t.text_secondary)),
     );
     crate::widgets::text_field(
@@ -298,7 +317,7 @@ fn create_community_form(
     ui.add_space(SP_1_5);
     ui.label(
         RichText::new(crate::i18n::t("community.description_label"))
-            .size(12.0)
+            .size(tokens::TEXT_CAPTION)
             .color(rgb(t.text_secondary)),
     );
     crate::widgets::text_field_multiline(
@@ -313,7 +332,7 @@ fn create_community_form(
     create_community_notes(ui, t);
     if let Some(error) = app.panels.community_create_error.clone() {
         ui.add_space(SP_1);
-        ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
+        ui.label(RichText::new(error.clone()).size(tokens::TEXT_CAPTION).color(rgb(t.danger)));
     }
     ui.add_space(SP_6);
     ui.horizontal(|ui| {

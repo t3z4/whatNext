@@ -60,6 +60,16 @@ pub(crate) struct CatalogState {
     pub(crate) landed: bool,
 }
 
+/// The catalog view's four honest states; see
+/// [`CatalogState::view_kind`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CatalogView {
+    Loading,
+    Failed,
+    Empty,
+    Content,
+}
+
 impl CatalogState {
     /// Which fetches opening the catalog must dispatch for
     /// this state, as (catalog page, collections): a failed
@@ -85,6 +95,33 @@ impl CatalogState {
             !self.loading && (!self.landed || (self.failed.is_some() && self.products.is_empty()));
         let collections = self.collections.is_none() && !self.collections_loading;
         (catalog, collections)
+    }
+
+    /// What the catalog view paints for this state. The
+    /// order is the honesty rule: content already on
+    /// screen wins over every later failure, a fetch in
+    /// flight (or one that has not answered at all) reads
+    /// as loading and never as an empty catalog, a landed
+    /// failure with nothing to show reads as failed, and
+    /// empty is reserved for both legs landed with
+    /// nothing customer-facing in either.
+    pub(crate) fn view_kind(&self) -> CatalogView {
+        let has_content = self.products.iter().any(|p| !p.hidden)
+            || self
+                .collections
+                .as_ref()
+                .is_some_and(|c| c.iter().any(|c| c.products.iter().any(|p| !p.hidden)));
+        if has_content {
+            CatalogView::Content
+        } else if self.loading || self.collections_loading {
+            CatalogView::Loading
+        } else if self.failed.is_some() || self.collections_failed.is_some() {
+            CatalogView::Failed
+        } else if !self.landed || self.collections.is_none() {
+            CatalogView::Loading
+        } else {
+            CatalogView::Empty
+        }
     }
 
     /// Whether the load-more row must be offered: a next
@@ -227,4 +264,62 @@ pub(crate) struct OrderDialog {
     pub(crate) status: String,
     /// Load state.
     pub(crate) state: OrderDialogState,
+}
+
+#[cfg(test)]
+mod catalog_view_tests {
+    use super::*;
+
+    fn state() -> CatalogState {
+        CatalogState {
+            products: Vec::new(),
+            after: None,
+            loading: false,
+            failed: None,
+            collections: None,
+            collections_failed: None,
+            collections_loading: false,
+            landed: false,
+        }
+    }
+
+    fn product(hidden: bool) -> backend::LiveProduct {
+        backend::LiveProduct {
+            id: "p1".to_owned(),
+            name: Some("Beans".to_owned()),
+            description: None,
+            price_amount_1000: None,
+            sale_amount_1000: None,
+            price_currency: None,
+            availability: None,
+            hidden,
+            image_url: None,
+        }
+    }
+
+    #[test]
+    fn a_catalog_still_loading_never_reads_as_empty() {
+        let mut s = state();
+        s.loading = true;
+        assert_eq!(s.view_kind(), CatalogView::Loading);
+        // Landed empty on one leg while the other has not
+        // answered is still loading, not empty.
+        s.loading = false;
+        s.landed = true;
+        assert_eq!(s.view_kind(), CatalogView::Loading);
+        s.collections = Some(Vec::new());
+        assert_eq!(s.view_kind(), CatalogView::Empty, "both legs landed empty");
+    }
+
+    #[test]
+    fn failure_and_content_outrank_empty() {
+        let mut s = state();
+        s.landed = true;
+        s.collections_failed = Some("boom".to_owned());
+        assert_eq!(s.view_kind(), CatalogView::Failed);
+        s.products.push(product(false));
+        assert_eq!(s.view_kind(), CatalogView::Content, "content survives a partial failure");
+        s.products[0].hidden = true;
+        assert_eq!(s.view_kind(), CatalogView::Failed, "hidden-only is not content");
+    }
 }

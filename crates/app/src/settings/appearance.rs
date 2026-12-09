@@ -11,15 +11,6 @@
 
 use super::*;
 
-/// The theme dialog's card width at a window width: the
-/// reference 320 where the window offers it, shrinking
-/// with a 16 px margin each side below that, so at the
-/// minimum window the card and its shadow stay inside
-/// the window instead of touching both edges.
-fn theme_dialog_width(window_w: f32) -> f32 {
-    (window_w - 32.0).clamp(240.0, 320.0)
-}
-
 impl App {
     /// Opens the theme chooser dialog with the current
     /// choice staged. The native client offers this choice
@@ -79,10 +70,11 @@ impl App {
             )
             .show(ctx, |ui| {
                 ui.set_opacity(p);
-                let width = theme_dialog_width(ui.ctx().content_rect().width());
-                ui.set_width(width);
                 crate::widgets::dialog_frame(t).show(ui, |ui| {
-                    ui.set_width(width - 48.0);
+                    ui.set_width(crate::widgets::dialog_content_width_for(
+                        ui.ctx().content_rect().width(),
+                        272.0,
+                    ));
                     crate::widgets::dialog_title(ui, &crate::i18n::t("appearance.theme"));
                     ui.add_space(8.0);
                     for id in [ThemeId::Light, ThemeId::Dark, ThemeId::Auto] {
@@ -164,12 +156,5 @@ mod tests {
         app.shell.theme_dialog_pick = before;
         app.commit_theme_dialog(&ctx);
         assert_eq!(app.shell.theme_choice, before);
-    }
-
-    #[test]
-    fn theme_dialog_width_fits_the_minimum_window() {
-        assert_eq!(theme_dialog_width(320.0), 288.0);
-        assert_eq!(theme_dialog_width(352.0), 320.0);
-        assert_eq!(theme_dialog_width(1280.0), 320.0);
     }
 }

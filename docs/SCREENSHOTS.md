@@ -92,8 +92,12 @@ Known limits, stated plainly:
 `scripts/shots.toml` is the inventory. It declares every flag the
 Args parser accepts (`crates/app/src/state/args.rs`), grouped as mode
 flags, surface flags, and treatment-sweep modifiers, and one
-`[[scenario]]` entry per named capture, grouped by surface: chatlist,
-parser accepts 117 flags and the catalog carries 193 scenarios.
+`[[scenario]]` entry per named capture, grouped by surface. The
+parser accepts 118 flags and the catalog carries 213 scenarios.
+Dialog, menu, toast, status and calls surfaces carry light-theme
+twins (`confirm-clear-chat-light`, `chats-list-menu-light`,
+`error-notice-light`, `status-feed-light`, `calls-light`) so the
+light scheme is captured on those surfaces, not only read in code.
 
 The catalog cannot drift silently:
 
@@ -154,15 +158,15 @@ it adds no QA hooks to the app.
 - `attach-menu` opens the composer's attach menu over the first
   demo chat (`--attach-menu`): the eight native rows in native
   order at the context menu's 41 pt pitch, each a white glyph
-  on its coloured disc. `attach-menu-light` and
+  on its colored disc. `attach-menu-light` and
   `picker-emoji-light` capture the same surfaces in the light
   scheme.
 - `status-feed` opens the Updates screen with the seeded demo
   feed (`--status-feed`): segmented rings, time-only subtitles,
   the Recent/Viewed split, and the share empty state (the
-  plain grey native status ring glyph, circular creation
+  plain gray native status ring glyph, circular creation
   actions). `status-composer` opens the
-  full-screen text composer on its coloured stage, and
+  full-screen text composer on its colored stage, and
   `WHATNEXT_STATUS_COMPOSER_SURFACE` opens its emoji sheet, Status
   privacy sheet, exclusion picker, or staged-photo stage
   (`status-composer-emoji`, `status-composer-privacy`,

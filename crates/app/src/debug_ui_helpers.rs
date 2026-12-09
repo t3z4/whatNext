@@ -14,7 +14,19 @@ pub(super) fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Re
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::write(path, bytes)?;
+    // Owner-only from creation (0600 open mode on Unix), not
+    // a chmod after a default-permissions write: the bytes
+    // must never sit readable while the write is in flight.
+    use std::io::Write as _;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts.open(path)?;
+    file.write_all(bytes)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -113,6 +125,16 @@ pub(super) fn parse_vmrss(status: &str) -> Option<u64> {
     None
 }
 
+/// Section heading with an honest count: a capped list says
+/// how much of the whole it shows instead of looking complete.
+pub(super) fn count_heading(title: &str, shown: usize, total: usize) -> String {
+    if shown < total {
+        format!("{title} (showing {shown} of {total})")
+    } else {
+        format!("{title} ({total})")
+    }
+}
+
 /// Trace summary for a sync progress report.
 pub(super) fn sync_progress_summary(percent: &Option<u32>) -> String {
     match percent {
@@ -123,13 +145,15 @@ pub(super) fn sync_progress_summary(percent: &Option<u32>) -> String {
 
 /// Trace summary for media byte/ready/failed events, split
 /// from `trace_event` so neither function grows past its fence.
+/// Saved-file paths stay out: they carry the local account name
+/// and media file names, and redaction cannot mask either.
 pub(super) fn trace_media_summary(
     event: &backend::BackendEvent,
 ) -> Option<(&'static str, String, Option<String>)> {
     use backend::BackendEvent;
     Some(match event {
-        BackendEvent::MediaSaved { chat_jid, path, .. } => {
-            ("backend", format!("MediaSaved for {chat_jid} -> {path}"), None)
+        BackendEvent::MediaSaved { chat_jid, .. } => {
+            ("backend", format!("MediaSaved for {chat_jid} (path redacted)"), None)
         }
         BackendEvent::PhotoBytes { chat_jid, bytes, .. } => {
             ("backend", format!("PhotoBytes for {chat_jid}: {} bytes", bytes.len()), None)
@@ -146,8 +170,8 @@ pub(super) fn trace_media_summary(
         BackendEvent::VideoBytes { chat_jid, bytes, .. } => {
             ("backend", format!("VideoBytes for {chat_jid}: {} bytes", bytes.len()), None)
         }
-        BackendEvent::VideoReady { chat_jid, path, .. } => {
-            ("backend", format!("VideoReady for {chat_jid} -> {path}"), None)
+        BackendEvent::VideoReady { chat_jid, .. } => {
+            ("backend", format!("VideoReady for {chat_jid} (path redacted)"), None)
         }
         BackendEvent::VideoFetchFailed { chat_jid, message, .. } => {
             ("backend", format!("VideoFetchFailed for {chat_jid}: {message}"), None)

@@ -112,6 +112,82 @@ pub(crate) fn draw_chat_list_visible(
     ChatListRows { visible_idx, row_heights, scroll, no_visible, community_avatars }
 }
 
+/// Keyboard navigation state for the chat list, kept in egui
+/// temp data: the chat an arrow key asked to focus (applied
+/// on the frame its row paints, which for a row outside the
+/// virtualized range is the frame after the scroll lands),
+/// and the last painted viewport, which the scroll offset
+/// for an off-screen target is computed from.
+#[derive(Clone, Default)]
+struct ChatListNav {
+    pending: Option<u64>,
+    viewport_h: f32,
+    offset: f32,
+}
+
+fn chat_list_nav_id() -> egui::Id {
+    egui::Id::unique("chat_list_nav")
+}
+
+/// The keys the chat list answers while a row holds focus.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ChatNavKey {
+    Down,
+    Up,
+    Home,
+    End,
+    PageDown,
+    PageUp,
+}
+
+/// Where one navigation key lands in a list of `len` rows
+/// from row `current`, a page being `page` rows. The list
+/// clamps at both ends instead of wrapping: it is a roster
+/// the user walks, not a menu, and the native list rests on
+/// its first and last rows the same way.
+fn chat_nav_target(len: usize, current: usize, key: ChatNavKey, page: usize) -> usize {
+    if len == 0 {
+        return 0;
+    }
+    let last = len - 1;
+    let page = page.max(1);
+    match key {
+        ChatNavKey::Down => (current + 1).min(last),
+        ChatNavKey::Up => current.saturating_sub(1),
+        ChatNavKey::Home => 0,
+        ChatNavKey::End => last,
+        ChatNavKey::PageDown => (current + page).min(last),
+        ChatNavKey::PageUp => current.saturating_sub(page),
+    }
+}
+
+/// The scroll offset that brings row `target` of the height
+/// table into a viewport of `viewport_h` resting at
+/// `offset`, or `None` while the row already stands inside
+/// it. Rows stack with the theme's item spacing between
+/// them, the same prefix walk the virtualized strip paints
+/// by, so the offset lands on the row the strip then draws.
+fn chat_nav_scroll_offset(
+    row_heights: &[f32],
+    spacing_y: f32,
+    target: usize,
+    viewport_h: f32,
+    offset: f32,
+) -> Option<f32> {
+    if viewport_h <= 0.0 || target >= row_heights.len() {
+        return None;
+    }
+    let top: f32 = row_heights[..target].iter().map(|h| h + spacing_y).sum();
+    let bottom = top + row_heights[target];
+    if top < offset {
+        Some(top)
+    } else if bottom > offset + viewport_h {
+        Some((bottom - viewport_h).max(0.0))
+    } else {
+        None
+    }
+}
+
 /// What the row strip hands back to the orchestrator: the clicked
 /// chat, the row-menu action cell, and whether no row was visible.
 pub(crate) struct ChatListRowStrip {
@@ -137,8 +213,32 @@ pub(crate) fn draw_chat_list_row_strip(
     // the archived list.
     let row_action = std::cell::Cell::new(None::<(u64, RowPick)>);
     let search_query = app.chatlist.search.trim().to_owned();
-    let ChatListRows { visible_idx, row_heights, scroll, no_visible, community_avatars } = rows;
-    crate::widgets::show_scroll_rows_variable_at_panel_edge(
+    let ChatListRows { visible_idx, row_heights, mut scroll, no_visible, community_avatars } = rows;
+    // Keyboard navigation: a pending focus target from the
+    // last arrow key scrolls into the viewport first when
+    // it stands outside it, then takes focus on the frame
+    // its row paints.
+    let nav =
+        ui.ctx().data_mut(|d| d.get_temp_mut_or_default::<ChatListNav>(chat_list_nav_id()).clone());
+    if let Some(pending) = nav.pending {
+        if let Some(target) = visible_idx
+            .iter()
+            .position(|&i| app.chatlist.chats.get(i).is_some_and(|chat| chat.id == pending))
+        {
+            if let Some(offset) = chat_nav_scroll_offset(
+                &row_heights,
+                ui.spacing().item_spacing.y,
+                target,
+                nav.viewport_h,
+                nav.offset,
+            ) {
+                scroll = scroll.vertical_scroll_offset(offset);
+            }
+        }
+    }
+    let mut drawn_rows: Vec<(usize, u64, egui::Id)> = Vec::new();
+    let mut pending_applied = false;
+    let strip = crate::widgets::show_scroll_rows_variable_at_panel_edge(
         ui,
         "chat_rows",
         scroll,
@@ -193,6 +293,11 @@ pub(crate) fn draw_chat_list_row_strip(
                     &search_query,
                 );
                 let resp = outcome.response;
+                drawn_rows.push((idx, chat.id, resp.id));
+                if nav.pending == Some(chat.id) {
+                    resp.request_focus();
+                    pending_applied = true;
+                }
                 if super::select::chat_selection_active(ui.ctx()) {
                     super::select::chat_selection_overlay(ui, t, chat.id, resp.rect);
                     if resp.clicked() {
@@ -232,6 +337,75 @@ pub(crate) fn draw_chat_list_row_strip(
             }
         },
     );
+    // Record the painted viewport for the next arrow key's
+    // scroll arithmetic, clear a pending target that just
+    // took focus, and answer this frame's navigation keys
+    // against the rows that painted. ArrowDown also enters
+    // the list from the search field, the native walk from
+    // searching to picking a result.
+    let focused = ui.ctx().memory(|m| m.focused());
+    let current = focused.and_then(|id| {
+        drawn_rows.iter().find(|(_, _, row_id)| *row_id == id).map(|(idx, _, _)| *idx)
+    });
+    let from_search = focused == Some(egui::Id::unique("chat_search"));
+    let page = (strip.inner_rect.height() / ROW_H).floor().max(1.0) as usize;
+    // A pending target the current filter no longer lists
+    // expires instead of taking focus whenever the chat
+    // happens to reappear.
+    let pending_listed = nav.pending.is_some_and(|pending| {
+        visible_idx
+            .iter()
+            .any(|&i| app.chatlist.chats.get(i).is_some_and(|chat| chat.id == pending))
+    });
+    let mut next_pending = if pending_applied || !pending_listed { None } else { nav.pending };
+    if !visible_idx.is_empty() && (current.is_some() || from_search) {
+        let pressed = ui.ctx().input(|i| {
+            [
+                (egui::Key::ArrowDown, ChatNavKey::Down),
+                (egui::Key::ArrowUp, ChatNavKey::Up),
+                (egui::Key::Home, ChatNavKey::Home),
+                (egui::Key::End, ChatNavKey::End),
+                (egui::Key::PageDown, ChatNavKey::PageDown),
+                (egui::Key::PageUp, ChatNavKey::PageUp),
+            ]
+            .into_iter()
+            .find(|(key, _)| {
+                i.events.iter().any(|event| {
+                    matches!(
+                        event,
+                        egui::Event::Key { key: pressed, pressed: true, modifiers, .. }
+                            if pressed == key && modifiers.matches_logically(egui::Modifiers::NONE)
+                    )
+                })
+            })
+        });
+        if let Some((key, nav_key)) = pressed {
+            let target = match current {
+                Some(idx) => Some(chat_nav_target(visible_idx.len(), idx, nav_key, page)),
+                None if nav_key == ChatNavKey::Down => Some(0),
+                None => None,
+            };
+            if let Some(target) = target {
+                ui.ctx().input_mut(|i| {
+                    i.consume_key(egui::Modifiers::NONE, key);
+                });
+                // egui read the same key as a spatial focus
+                // move at the start of the pass; the list
+                // owns the landing, so cancel the spatial
+                // move and focus the target row next frame.
+                ui.ctx().memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+                next_pending = app.chatlist.chats.get(visible_idx[target]).map(|chat| chat.id);
+                ui.ctx().request_repaint();
+            }
+        }
+    }
+    ui.ctx().data_mut(|d| {
+        *d.get_temp_mut_or_default::<ChatListNav>(chat_list_nav_id()) = ChatListNav {
+            pending: next_pending,
+            viewport_h: strip.inner_rect.height(),
+            offset: strip.state.clamped_offset().y,
+        };
+    });
     ChatListRowStrip { clicked, row_action, no_visible }
 }
 
@@ -361,27 +535,9 @@ pub(crate) fn draw_chat_list_qa_menus(
         // settled run of the last one.
         let _ = crate::anim::popup_phase(ui.ctx(), "chat_row_menu", false);
     }
-    if app.chatlist.qa_list_menu {
-        // QA hook (--list-menu): stage the chat-list
-        // kebab menu open in an area, so the screenshot
-        // rig can capture the surface the kebab opens
-        // (the rig cannot click it). The body is the
-        // kebab menu's own, drawn through the same
-        // helper the popup uses; a pick here goes
-        // nowhere, the staging is for capture only.
-        egui::Area::new(egui::Id::unique("qa_list_menu"))
-            .order(egui::Order::Foreground)
-            .fixed_pos(Pos2::new(272.0, 92.0))
-            .show(ui.ctx(), |ui| {
-                crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL).show(ui, |ui| {
-                    let _ = kebab::list_kebab_menu(
-                        ui,
-                        t,
-                        matches!(app.panels.business.own_profile, Some(Some(_))),
-                    );
-                });
-            });
-    }
+    // The --list-menu QA hook stages the kebab menu at
+    // the kebab itself (list_kebab's forced popup), so
+    // nothing is drawn here.
 }
 
 pub(crate) fn apply_chat_row_action(app: &mut App, row_action: Option<(u64, RowPick)>) {
@@ -465,17 +621,39 @@ pub(crate) fn draw_chat_list_empty(app: &mut App, ui: &mut egui::Ui, t: Tokens, 
     });
     let filter_name = filters::filter_empty_name(app.chatlist.filter, label_name.as_deref());
     let mut show_all = false;
+    let mut clear_search = false;
     if roster_empty || searching || filter_name.is_none() {
         // The composed native anatomy: glyph disc,
         // title, caption. A search names the search
         // glyph; an empty roster the chat glyph.
+        // Each cause names itself: an empty roster has
+        // nothing to search yet, so the search caption would
+        // mislead there; a search that found nothing is not
+        // a filter mismatch and must not say it is.
+        let (title_key, caption_key) = if roster_empty {
+            ("chats.none_yet", "chats.none_yet_caption")
+        } else if searching {
+            ("chats.no_search_match", "chats.no_search_match_caption")
+        } else {
+            ("chats.no_match", "chats.no_match_caption")
+        };
         crate::empty_states::composed_icon(
             ui,
             t,
             if searching { crate::icons::Icon::Search } else { crate::icons::Icon::Chat },
-            &crate::i18n::t(if roster_empty { "chats.none_yet" } else { "chats.no_match" }),
-            &crate::i18n::t("chats.no_match_caption"),
+            &crate::i18n::t(title_key),
+            &crate::i18n::t(caption_key),
         );
+        if searching {
+            // The way out of a dead search sits with the
+            // empty state, not only in the field above it.
+            ui.vertical_centered(|ui| {
+                ui.add_space(SP_1);
+                if ui.link(crate::i18n::t("search.clear")).clicked() {
+                    clear_search = true;
+                }
+            });
+        }
     } else {
         // The native filter empty state: the
         // message names the filter and centers in
@@ -509,9 +687,51 @@ pub(crate) fn draw_chat_list_empty(app: &mut App, ui: &mut egui::Ui, t: Tokens, 
             }
         });
     }
+    if clear_search {
+        app.chatlist.search.clear();
+    }
     if show_all {
         app.panels.business.label_filter = None;
         app.shell.screen = crate::state::Screen::Chats;
         app.chatlist.filter = ChatFilter::All;
+    }
+}
+
+#[cfg(test)]
+mod nav_tests {
+    use super::{chat_nav_scroll_offset, chat_nav_target, ChatNavKey};
+
+    #[test]
+    fn chat_arrows_clamp_and_page_by_the_viewport() {
+        assert_eq!(chat_nav_target(10, 0, ChatNavKey::Down, 4), 1);
+        assert_eq!(chat_nav_target(10, 9, ChatNavKey::Down, 4), 9);
+        assert_eq!(chat_nav_target(10, 0, ChatNavKey::Up, 4), 0);
+        assert_eq!(chat_nav_target(10, 5, ChatNavKey::Home, 4), 0);
+        assert_eq!(chat_nav_target(10, 5, ChatNavKey::End, 4), 9);
+        assert_eq!(chat_nav_target(10, 5, ChatNavKey::PageDown, 4), 9);
+        assert_eq!(chat_nav_target(10, 5, ChatNavKey::PageUp, 4), 1);
+        assert_eq!(chat_nav_target(10, 5, ChatNavKey::PageDown, 0), 6);
+        assert_eq!(chat_nav_target(0, 0, ChatNavKey::Down, 4), 0);
+    }
+
+    #[test]
+    fn chat_scroll_offset_only_moves_for_offscreen_rows() {
+        // Four 64 pt rows with 4 pt spacing: tops at 0, 68,
+        // 136, 204; a 200 pt viewport at rest shows rows 0
+        // to 2 whole and row 3 not at all.
+        let heights = [64.0, 64.0, 64.0, 64.0];
+        assert_eq!(chat_nav_scroll_offset(&heights, 4.0, 1, 200.0, 0.0), None);
+        assert_eq!(
+            chat_nav_scroll_offset(&heights, 4.0, 3, 200.0, 0.0),
+            Some(68.0),
+            "the last row's bottom rests on the viewport edge"
+        );
+        assert_eq!(
+            chat_nav_scroll_offset(&heights, 4.0, 0, 200.0, 68.0),
+            Some(0.0),
+            "walking back up rests the first row on the top edge"
+        );
+        assert_eq!(chat_nav_scroll_offset(&heights, 4.0, 9, 200.0, 0.0), None);
+        assert_eq!(chat_nav_scroll_offset(&heights, 4.0, 1, 0.0, 0.0), None);
     }
 }

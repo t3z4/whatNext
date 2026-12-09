@@ -3,6 +3,7 @@
 //! Split from `location_map` (the map surface) so each
 //! file stays under the module ceiling.
 
+use crate::tokens;
 use eframe::egui::{self, FontId, RichText, Stroke};
 
 use crate::theme::{rgb, SP_1, SP_2, SP_3};
@@ -28,13 +29,13 @@ pub(crate) fn location_footer(
     ui.horizontal(|ui| {
         ui.label(
             RichText::new(crate::i18n::t("attach.location_name"))
-                .font(crate::theme::medium(13.0))
+                .font(crate::theme::medium(tokens::rich::BODY_SIZE))
                 .color(rgb(t.text_primary)),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.label(
                 RichText::new(format!("{:.5}, {:.5}", draft.pin_latitude, draft.pin_longitude))
-                    .size(11.5)
+                    .size(tokens::rich::LOCATION_CAPTION_SIZE)
                     .color(rgb(t.text_faint)),
             );
         });
@@ -42,12 +43,26 @@ pub(crate) fn location_footer(
     ui.add_space(SP_1);
     place_name_field(ui, t, draft, content_w);
     ui.add_space(SP_3);
-    ui.horizontal(|ui| {
+    // On a narrow dialog the hint cannot share the row
+    // with Cancel and Send location without squeezing the
+    // actions past the card edge: it stacks above them,
+    // and the actions keep their right-aligned anatomy.
+    if location_footer_stacked(content_w) {
         ui.label(
             RichText::new(crate::i18n::t("attach.location_map_hint"))
-                .size(12.5)
+                .size(tokens::rich::LOCATION_LABEL_SIZE)
                 .color(rgb(t.text_secondary)),
         );
+        ui.add_space(SP_2);
+    }
+    ui.horizontal(|ui| {
+        if !location_footer_stacked(content_w) {
+            ui.label(
+                RichText::new(crate::i18n::t("attach.location_map_hint"))
+                    .size(tokens::rich::LOCATION_LABEL_SIZE)
+                    .color(rgb(t.text_secondary)),
+            );
+        }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             // Right-to-left: Send is added first so it
             // lands rightmost, Cancel to its left, in
@@ -99,7 +114,7 @@ fn place_name_field(
         ui.add(
             egui::TextEdit::singleline(&mut draft.name)
                 .hint_text(crate::i18n::t("attach.location_name_hint"))
-                .font(FontId::proportional(14.5))
+                .font(FontId::proportional(tokens::rich::LOCATION_BODY_SIZE))
                 .frame(egui::Frame::NONE)
                 .desired_width((width - 28.0).max(60.0)),
         )
@@ -111,5 +126,24 @@ fn place_name_field(
             Stroke::new(1.5_f32, rgb(t.accent)),
             egui::StrokeKind::Inside,
         );
+    }
+}
+
+/// Whether the footer stacks its hint above the actions:
+/// below this width the hint plus Cancel and Send location
+/// no longer fit one row inside the card.
+fn location_footer_stacked(content_w: f32) -> bool {
+    content_w < 520.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::location_footer_stacked;
+
+    #[test]
+    fn narrow_footers_stack_the_hint_above_the_actions() {
+        assert!(location_footer_stacked(280.0), "the narrowest dialog stacks");
+        assert!(location_footer_stacked(384.0));
+        assert!(!location_footer_stacked(832.0), "the wide dialog keeps one row");
     }
 }

@@ -46,8 +46,8 @@ impl App {
             .show(ctx, |ui| {
                 ui.set_opacity(p);
                 let screen = ui.ctx().content_rect();
-                let width = (screen.width() - 32.0).clamp(240.0, 880.0);
-                let height = (screen.height() - 48.0).clamp(280.0, 640.0);
+                let width = (screen.width() - 32.0).clamp(0.0, 880.0);
+                let height = (screen.height() - 48.0).clamp(0.0, 640.0);
                 crate::widgets::dialog_frame(t).inner_margin(Margin::symmetric(28, 24)).show(
                     ui,
                     |ui| {

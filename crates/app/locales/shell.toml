@@ -58,6 +58,7 @@
 "connect.disclaimer" = "Unofficial client. Using it may be against WhatsApp's terms of service."
 "connect.get_pairing_code" = "Next"
 "connect.enter_number_first" = "Enter your phone number first."
+"connect.code_expired" = "That pairing code expired. Request a new one."
 "connect.search_country" = "Search country"
 "connect.enter_code_on_phone" = "Enter this code on your phone"
 "connect.enter_phone_number" = "Enter your phone number"
@@ -132,3 +133,13 @@
 "shell.frame_failed_title" = "The window could not be drawn"
 "shell.frame_failed_body" = "whatNext is still running and your chats are safe. Try drawing the window again, or restart whatNext if this keeps happening."
 "shell.frame_retry" = "Try again"
+
+# ---- tray notices ----
+"tray.still_running_title" = "whatNext is still running"
+"tray.still_running_body" = "whatNext moved to the system tray. Open it again from the tray icon, or quit from the tray icon's menu."
+"tray.hide_failed_title" = "whatNext cannot hide to the tray on this desktop"
+"tray.hide_failed_body" = "The window stayed visible when whatNext tried to move it to the tray, so closing the window now quits whatNext instead."
+"shell.link_not_openable" = "That link is not a whatNext link this build can open."
+"shell.link_demo" = "Links open in the live client; the demo cannot follow them."
+"shell.link_chat_missing" = "That link points at a chat this account does not have: {jid}"
+"shell.link_chat_locked" = "That chat sits in the locked folder; unlock the folder first."

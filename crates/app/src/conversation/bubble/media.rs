@@ -420,12 +420,23 @@ pub(super) fn doc_sub_line(
     view_once: bool,
     opened: bool,
 ) -> String {
-    let mut line = if size_bytes > 0 { human_size(size_bytes) } else { "Document".to_owned() };
+    let mut line =
+        if size_bytes > 0 { human_size(size_bytes) } else { crate::i18n::t("attach.document") };
     if let Some(pages) = page_count {
-        line.push_str(&format!(" · {pages} pages"));
+        if pages == 1 {
+            line.push_str(&format!(" · {}", crate::i18n::t("message.page_one")));
+        } else {
+            line.push_str(&format!(
+                " · {}",
+                crate::i18n::tf("message.pages", "count", &pages.to_string())
+            ));
+        }
     }
     if view_once {
-        line.push_str(if opened { " · Opened" } else { " · View once" });
+        line.push_str(&format!(
+            " · {}",
+            crate::i18n::t(if opened { "message.opened" } else { "view_once.label" })
+        ));
     }
     line
 }
@@ -532,7 +543,7 @@ pub(super) fn paint_view_once_row(
     if !opened {
         let g = layout_text(
             ui,
-            "View once",
+            &crate::i18n::t("view_once.label"),
             FontId::proportional(10.0),
             rgb(t.text_faint),
             inner_w - (text_x - x),
@@ -608,8 +619,27 @@ pub(super) fn paint_opened_receipt(
         faint,
         faint,
     );
-    let g = layout_text(ui, "Opened", FontId::proportional(15.0), faint, inner_w - 34.0);
+    let g = layout_text(
+        ui,
+        &crate::i18n::t("message.opened"),
+        FontId::proportional(15.0),
+        faint,
+        inner_w - 34.0,
+    );
     painter.galley(Pos2::new(x + 32.0, y + 3.0), g, faint);
+}
+
+/// A document or audio card's display name: the file's own
+/// name when the payload carried one, else the localized
+/// kind label (`fallback_key`). The model keeps an unnamed
+/// file's name empty so the label follows the interface
+/// language instead of the language at conversion time.
+pub(super) fn card_display_name(name: &str, fallback_key: &str) -> String {
+    if name.is_empty() {
+        crate::i18n::t(fallback_key)
+    } else {
+        name.to_owned()
+    }
 }
 
 /// An audio file card's sub-line: its duration and honest
@@ -624,7 +654,7 @@ pub(super) fn audio_sub_line(secs: u32, size_bytes: u64) -> String {
         parts.push(human_size(size_bytes));
     }
     if parts.is_empty() {
-        "Audio file".to_owned()
+        crate::i18n::t("message.audio_file")
     } else {
         parts.join(" · ")
     }
