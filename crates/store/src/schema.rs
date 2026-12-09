@@ -350,14 +350,6 @@ impl Store {
         Ok(())
     }
 
-    /// Flushes the WAL into the database file and truncates
-    /// the WAL to zero length, so frames written before a
-    /// deletion do not linger for the rest of the session.
-    pub(crate) fn checkpoint_truncate(&self) -> Result<(), StoreError> {
-        self.conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
-        Ok(())
-    }
-
     /// The schema version stored in the database file.
     ///
     /// # Errors

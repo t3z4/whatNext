@@ -17,6 +17,10 @@ versioning.
 - Bubble labels (forwarded, edited, not sent, view-once
   receipts, pinned and kept strips) and the scroll to
   bottom button follow the interface language
+- Dialogs, menus and the toast share one scrim, hairline
+  and pill anatomy that reads in both colour schemes
+- The location picker stacks its footer hint above the
+  actions on narrow windows instead of squeezing them
 
 ## [0.1.0] - 2026-12-09
 
