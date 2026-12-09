@@ -260,7 +260,7 @@ impl App {
         let has_query = !self.conversation.chat_search.query.is_empty();
         // Reserve the count, arrows and close button so the
         // field takes the rest of the strip.
-        let field_w = (ui.available_width() - 220.0).max(120.0);
+        let field_w = (ui.available_width() - 220.0).max(72.0);
         let frame = egui::Frame::new()
             .fill(theme::glass_tint(t, t.bg_search))
             .corner_radius(20.0)

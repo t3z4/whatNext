@@ -62,7 +62,10 @@ pub(super) fn nav_row(
     value: &str,
 ) -> bool {
     let width = ui.available_width();
-    let label_w = (width - 208.0).max(120.0);
+    // Only the chevron rides the right edge, so the label
+    // keeps everything but its slot; the old 208 reserve
+    // starved labels into narrow wraps on small screens.
+    let label_w = (width - 40.0).max(80.0);
     let height = row_height(ui, title, value, label_w);
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
     let hov = crate::anim::hover_factor(ui, ("nav_row", id), response.hovered());
@@ -437,9 +440,11 @@ fn row_with(
     // rows keep one rhythm whatever their control is; a
     // right-to-left outer layout would claim the card's full
     // available height and stretch the row to fill it.
-    let reserve = 208.0;
     let width = ui.available_width();
-    let label_w = (width - reserve).max(120.0);
+    // The reserve shrinks with the row: a fixed 208 left
+    // narrow rows a sliver of label beside a small control.
+    let reserve = (width * 0.38).clamp(72.0, 208.0);
+    let label_w = (width - reserve).max(80.0);
     let height = row_height(ui, title, desc, label_w);
     let resp = ui.allocate_ui_with_layout(
         Vec2::new(width, height),
@@ -695,7 +700,7 @@ pub(super) fn switch_row(
     on: &mut bool,
 ) {
     let width = ui.available_width();
-    let label_w = (width - 208.0).max(120.0);
+    let label_w = (width - crate::widgets::SWITCH_W - 16.0).max(80.0);
     let height = row_height(ui, title, desc, label_w);
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
     let hov = crate::anim::hover_factor(ui, ("switch_row", id), response.hovered());

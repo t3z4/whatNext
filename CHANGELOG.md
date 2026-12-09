@@ -27,6 +27,15 @@ versioning.
 
 ### Fixed
 
+- Small screens stay usable: the unknown-business safety
+  card stacks its text over the Block and Continue pills
+  instead of wrapping word per line, the conversation
+  header reserves its real action row so long names never
+  paint through the call buttons, settings labels keep the
+  width their control does not use, popups fit narrow
+  windows, and the small layout modes scale type with the
+  UI
+
 - Business information editing now saves in place like
   WhatsApp: the second website box stays open, the
   opening-hours editor fits the panel column, categories

@@ -193,7 +193,7 @@ impl App {
         let desc = crate::i18n::t("privacy.disable_link_previews_desc");
         let learn = crate::i18n::t("privacy.learn_more");
         let width = ui.available_width();
-        let label_w = (width - 208.0).max(120.0);
+        let label_w = (width - crate::widgets::SWITCH_W - 16.0).max(80.0);
         let height = row_height(ui, &title, &format!("{desc} {learn}"), label_w);
         let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
         let id = "privacy.link_previews";

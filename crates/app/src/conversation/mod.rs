@@ -684,8 +684,23 @@ impl App {
                                     // width widens the whole
                                     // conversation column with it.
                                     let badge_w = if chat.verified { 20.0 } else { 0.0 };
+                                    // Reserve the real action row:
+                                    // four 28-point buttons plus
+                                    // the 9-point rule and spacing
+                                    // (two buttons on a channel).
+                                    // The old flat 112 under-
+                                    // reserved and the title
+                                    // painted through the video
+                                    // button at narrow widths.
+                                    let actions_w = if chat.kind
+                                        == core::model::ChatKind::Channel
+                                    {
+                                        72.0
+                                    } else {
+                                        168.0
+                                    };
                                     let title_budget =
-                                        (ui.available_width() - 112.0 - badge_w).max(48.0);
+                                        (ui.available_width() - actions_w - badge_w).max(48.0);
                                     // The header title is the
                                     // shared display title (the
                                     // self chat's "(You)" form);
@@ -781,7 +796,15 @@ impl App {
                                         ui,
                                         &subtitle,
                                         FontId::proportional(13.0),
-                                        ui.available_width().max(48.0),
+                                        (ui.available_width()
+                                            - if chat.kind
+                                                == core::model::ChatKind::Channel
+                                            {
+                                                72.0
+                                            } else {
+                                                168.0
+                                            })
+                                        .max(48.0),
                                     );
                                     ui.label(
                                         RichText::new(subtitle_text)

@@ -1633,18 +1633,17 @@ fn layout_mode_decides_on_budget_points() {
     assert_eq!(layout_mode_for_content(Vec2::new(800.0, 390.0), 1.0), LayoutMode::SinglePane);
 }
 
-/// Text size never depends on the layout mode: the mode's
-/// density factor is pinned at 1.0 in two-pane, single-pane
-/// and portrait, so the chat-list title and chat rows render
-/// at the same size in every mode and a smaller window shows
-/// less content instead of smaller text. The app carries no
-/// render zoom of its own either; zoom belongs to the OS.
+/// Small modes scale type with the UI (owner, 9 Dec 2026):
+/// two-pane renders at 1.0, single-pane and portrait step
+/// down modestly, so narrow windows are one scaled surface
+/// instead of desktop labels crushed into phone width.
 #[test]
-fn density_factor_is_one_in_every_mode() {
+fn density_factor_steps_down_in_small_modes() {
     use super::LayoutMode;
-    for mode in [LayoutMode::TwoPane, LayoutMode::SinglePane, LayoutMode::Portrait] {
-        assert_eq!(mode.density_factor(), 1.0);
-    }
+    assert_eq!(LayoutMode::TwoPane.density_factor(), 1.0);
+    assert_eq!(LayoutMode::SinglePane.density_factor(), 0.97);
+    assert_eq!(LayoutMode::Portrait.density_factor(), 0.94);
+}
 }
 
 /// Single-pane chrome: the bottom navigation bar shows on

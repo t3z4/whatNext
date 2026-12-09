@@ -157,19 +157,16 @@ impl App {
         let mode = layout_mode_for_content(ctx.content_rect().size(), density_now);
         self.shell.single_pane = mode != LayoutMode::TwoPane;
         self.shell.portrait = mode == LayoutMode::Portrait;
-        // The render scale: the mode's density factor (1.0 in
-        // every mode, so text size never depends on the mode;
-        // see state.rs), applied as egui's zoom factor so it
+        // The render scale: the mode's density factor (the
+        // small modes step down, type included; see
+        // state/layout.rs), applied as egui's zoom factor so it
         // composes OVER the platform's native pixels-per-point
         // instead of replacing it (setting the absolute
         // pixels-per-point discarded the display's own scaling,
         // so a fractionally scaled desktop rendered at 1.0 and
-        // everything read too small). The app has no zoom of
-        // its own; zoom belongs to the OS.
-        // The Advanced render scale composes over the
-        // density factor: 100 percent is exactly the
-        // native scale, lower renders smaller and
-        // sharper-edged UI, higher renders larger.
+        // everything read too small). The Advanced render
+        // scale composes over the density factor: 100
+        // percent is exactly the native scale.
         ctx.set_zoom_factor(
             mode.density_factor() * self.settings.advanced_render_scale as f32 / 100.0,
         );
