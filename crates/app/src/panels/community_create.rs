@@ -16,6 +16,7 @@
 
 use crate::state::{App, Notice};
 use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_6};
+use crate::tokens;
 use core::model::{Chat, ChatKind, Community};
 use core::theme::Tokens;
 use eframe::egui::{self, RichText, Sense, Vec2};
@@ -129,7 +130,9 @@ fn create_community_photo_step(app: &mut App, ui: &mut egui::Ui, t: Tokens) -> b
         }
         ui.add_space(SP_1);
         ui.label(
-            RichText::new(crate::i18n::t("community.add_photo")).size(12.5).color(rgb(t.accent)),
+            RichText::new(crate::i18n::t("community.add_photo"))
+                .size(tokens::community::CAPTION_SIZE)
+                .color(rgb(t.accent)),
         );
         resp.widget_info(|| {
             egui::WidgetInfo::labeled(
@@ -169,7 +172,9 @@ fn create_community_notes(ui: &mut egui::Ui, t: Tokens) {
             ui.add_space(4.0);
             ui.add(
                 egui::Label::new(
-                    RichText::new(crate::i18n::t(key)).size(12.0).color(rgb(t.text_secondary)),
+                    RichText::new(crate::i18n::t(key))
+                        .size(tokens::TEXT_CAPTION)
+                        .color(rgb(t.text_secondary)),
                 )
                 .wrap(),
             );
@@ -299,7 +304,7 @@ fn create_community_form(
     }
     ui.label(
         RichText::new(crate::i18n::t("community.name_label"))
-            .size(12.0)
+            .size(tokens::TEXT_CAPTION)
             .color(rgb(t.text_secondary)),
     );
     crate::widgets::text_field(
@@ -312,7 +317,7 @@ fn create_community_form(
     ui.add_space(SP_1_5);
     ui.label(
         RichText::new(crate::i18n::t("community.description_label"))
-            .size(12.0)
+            .size(tokens::TEXT_CAPTION)
             .color(rgb(t.text_secondary)),
     );
     crate::widgets::text_field_multiline(
@@ -327,7 +332,7 @@ fn create_community_form(
     create_community_notes(ui, t);
     if let Some(error) = app.panels.community_create_error.clone() {
         ui.add_space(SP_1);
-        ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
+        ui.label(RichText::new(error.clone()).size(tokens::TEXT_CAPTION).color(rgb(t.danger)));
     }
     ui.add_space(SP_6);
     ui.horizontal(|ui| {

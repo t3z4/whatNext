@@ -15,6 +15,7 @@
 //! their captions say; the rest apply live.
 
 use super::*;
+use crate::tokens;
 
 /// One choice group: the section label with the current
 /// value read out at its right edge, then one segmented
@@ -60,12 +61,16 @@ fn segmented_track(
     let title = crate::i18n::t(label_key);
     ui.horizontal(|ui| {
         ui.label(
-            RichText::new(&title).font(crate::theme::semibold(14.0)).color(rgb(t.text_secondary)),
+            RichText::new(&title)
+                .font(crate::theme::semibold(tokens::TEXT_BODY2))
+                .color(rgb(t.text_secondary)),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if let Some(current) = labels.get(current_idx) {
                 ui.label(
-                    RichText::new(current).font(crate::theme::semibold(13.0)).color(rgb(t.accent)),
+                    RichText::new(current)
+                        .font(crate::theme::semibold(tokens::settings::META_SIZE))
+                        .color(rgb(t.accent)),
                 );
             }
         });
@@ -111,8 +116,11 @@ fn segmented_track(
                 painter.rect_filled(seg.shrink(4.0), CornerRadius::same(t.radius.small), rgb(wash));
             }
             let selected = idx == current_idx;
-            let font =
-                if selected { crate::theme::semibold(13.5) } else { FontId::proportional(13.5) };
+            let font = if selected {
+                crate::theme::semibold(tokens::settings::OPTION_SIZE)
+            } else {
+                FontId::proportional(tokens::settings::OPTION_SIZE)
+            };
             let shown = crate::widgets::ellipsize(ui, label, font.clone(), seg_w - 16.0);
             painter.text(
                 Pos2::new(seg.center().x, seg.center().y - 3.0),
@@ -153,7 +161,7 @@ pub(super) fn page_advanced(app: &mut App, ui: &mut egui::Ui, t: core::theme::To
     page_header(ui, &crate::i18n::t("advanced_page.title"));
     ui.label(
         RichText::new(crate::i18n::t("advanced_page.intro"))
-            .size(14.0)
+            .size(tokens::TEXT_BODY2)
             .color(rgb(t.text_secondary)),
     );
     ui.add_space(SP_4);
@@ -255,7 +263,7 @@ fn advanced_language(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
             Pos2::new(rect.left() + 16.0, rect.center().y),
             egui::Align2::LEFT_CENTER,
             &current_label,
-            FontId::proportional(15.0),
+            FontId::proportional(tokens::settings::ROW_SIZE),
             rgb(t.text_primary),
         );
         crate::icons::draw(
@@ -322,7 +330,7 @@ fn advanced_renderer(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
     // the choice applies on restart.
     ui.label(
         RichText::new(crate::i18n::t("advanced_page.renderer_note"))
-            .size(13.0)
+            .size(tokens::settings::META_SIZE)
             .color(rgb(t.text_secondary)),
     );
     ui.add_space(SP_4);

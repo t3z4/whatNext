@@ -24,6 +24,7 @@ mod poll;
 mod popup;
 mod sticker_pack;
 
+use crate::tokens;
 use backend::BackendCommand;
 use core::model::{Message, MessageKind};
 use eframe::egui::{self, Align2, CornerRadius, Margin, RichText, Vec2};
@@ -689,7 +690,9 @@ impl App {
                                         rgb(t.bg_panel_alt),
                                     );
                                     ui.label(
-                                        RichText::new(text).size(12.0).color(rgb(t.text_secondary)),
+                                        RichText::new(text)
+                                            .size(tokens::TEXT_CAPTION)
+                                            .color(rgb(t.text_secondary)),
                                     );
                                 });
                             });
@@ -964,7 +967,7 @@ impl App {
                 ui,
                 &row,
                 name,
-                crate::theme::medium(17.0),
+                crate::theme::medium(tokens::rich::TITLE_SIZE),
                 rgb(t.text_primary),
                 row.rect.width() - 86.0,
             );
@@ -972,7 +975,7 @@ impl App {
                 ui,
                 &row,
                 &format!("+{phone}"),
-                egui::FontId::proportional(14.0),
+                egui::FontId::proportional(tokens::TEXT_BODY2),
                 rgb(t.text_secondary),
                 row.rect.right() - 14.0,
             );
@@ -1187,14 +1190,18 @@ impl App {
                 show_popup(frame, t, ui, |ui| {
                     ui.set_width(crate::widgets::dialog_content_width(ctx));
                     ui.add_enabled_ui(!exiting, |ui| {
-                        ui.label(RichText::new(&title).size(20.0).strong());
+                        ui.label(RichText::new(&title).size(tokens::rich::DISPLAY_SIZE).strong());
                         if !body.is_empty() {
                             // Dialogs whose native form carries
                             // no body render the title alone; an
                             // empty label would leave a phantom
                             // gap under it.
                             ui.add_space(SP_2);
-                            ui.label(RichText::new(&body).size(15.0).color(rgb(t.text_secondary)));
+                            ui.label(
+                                RichText::new(&body)
+                                    .size(tokens::rich::ROW_SIZE)
+                                    .color(rgb(t.text_secondary)),
+                            );
                         }
                         if matches!(confirm, UiConfirm::ClearChat { .. }) {
                             // The keep-starred choice the wire

@@ -18,6 +18,7 @@
 use super::*;
 use crate::empty_states::composed as empty;
 use crate::icons::Icon;
+use crate::tokens;
 
 impl App {
     pub(crate) fn page_privacy(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
@@ -45,7 +46,15 @@ impl App {
     /// sections below them): what page_privacy shows while no
     /// sub-page is open.
     fn privacy_home(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
-        page_header(ui, &crate::i18n::t("settings.panel_privacy"));
+        // The native header, the Chats and Notifications
+        // pages' anatomy: a back arrow returning to the
+        // settings panel list and the page title on one
+        // line. The shell draws no second header over this
+        // page, so the title paints exactly once.
+        if privacy_back_header(ui, t, &crate::i18n::t("settings.panel_privacy")) {
+            self.settings_back();
+            return;
+        }
         let state = self.session.privacy_state.clone();
         let status_value = self.status_audience_label();
         let mut open: Option<&'static str> = None;
@@ -227,15 +236,21 @@ impl App {
                         / 2.0,
                 );
                 ui.vertical(|ui| {
-                    ui.label(RichText::new(&title).size(16.0));
+                    ui.label(RichText::new(&title).size(tokens::TEXT_BODY));
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing.x = 0.0;
-                        ui.label(RichText::new(&desc).size(14.0).color(rgb(t.text_secondary)));
-                        ui.label(RichText::new(" ").size(14.0));
+                        ui.label(
+                            RichText::new(&desc)
+                                .size(tokens::TEXT_BODY2)
+                                .color(rgb(t.text_secondary)),
+                        );
+                        ui.label(RichText::new(" ").size(tokens::TEXT_BODY2));
                         let link = ui
                             .add(
                                 egui::Label::new(
-                                    RichText::new(&learn).size(14.0).color(rgb(t.accent)),
+                                    RichText::new(&learn)
+                                        .size(tokens::TEXT_BODY2)
+                                        .color(rgb(t.accent)),
                                 )
                                 .sense(Sense::click()),
                             )
@@ -288,9 +303,9 @@ impl App {
         }
     }
 
-    /// A sub-page's header: a back chevron to the Privacy
-    /// row list and the page's own title, the blocked
-    /// page's pattern. Returns true when back was clicked;
+    /// A sub-page's header: a back arrow to the Privacy
+    /// row list and the page's own title, the home page's
+    /// header anatomy. Returns true when back was clicked;
     /// the caller closes the sub-page and returns.
     fn privacy_subpage_header(
         &mut self,
@@ -298,23 +313,7 @@ impl App {
         t: core::theme::Tokens,
         title: &str,
     ) -> bool {
-        let mut back = false;
-        ui.horizontal(|ui| {
-            if crate::widgets::icon_button(
-                ui,
-                t,
-                crate::icons::Icon::ChevronLeft,
-                28.0,
-                &crate::i18n::t("common.back"),
-                None,
-            )
-            .clicked()
-            {
-                back = true;
-            }
-            ui.label(RichText::new(title).font(crate::theme::semibold(crate::theme::TEXT_HEADING)));
-        });
-        ui.add_space(SP_4);
+        let back = privacy_back_header(ui, t, title);
         if back {
             self.session.privacy_exceptions_open = None;
         }
@@ -344,7 +343,7 @@ impl App {
         });
         ui.label(
             RichText::new(crate::i18n::t("privacy.last_seen_footnote"))
-                .size(14.0)
+                .size(tokens::TEXT_BODY2)
                 .color(rgb(t.text_secondary)),
         );
     }
@@ -452,7 +451,7 @@ impl App {
             ui.add_space(SP_1);
             ui.label(
                 RichText::new(crate::i18n::tf("privacy.status_excluded_count", "count", &count))
-                    .size(14.0)
+                    .size(tokens::TEXT_BODY2)
                     .color(rgb(t.text_secondary)),
             );
         }
@@ -486,7 +485,7 @@ impl App {
         }
         ui.label(
             RichText::new(crate::i18n::t("privacy.exceptions_caption"))
-                .size(14.0)
+                .size(tokens::TEXT_BODY2)
                 .color(rgb(t.text_secondary)),
         );
         ui.add_space(SP_2);
@@ -534,7 +533,7 @@ impl App {
         settings_card(ui, t, |ui| {
             ui.label(
                 RichText::new(crate::i18n::t("privacy.default_timer_caption"))
-                    .size(14.0)
+                    .size(tokens::TEXT_BODY2)
                     .color(rgb(t.text_secondary)),
             );
             ui.add_space(SP_1);
@@ -574,7 +573,7 @@ impl App {
         settings_card(ui, t, |ui| {
             ui.label(
                 RichText::new(crate::i18n::t("app_lock.privacy_pointer"))
-                    .size(14.0)
+                    .size(tokens::TEXT_BODY2)
                     .color(rgb(t.text_secondary)),
             );
             ui.add_space(SP_2);
@@ -635,7 +634,7 @@ impl App {
             settings_card(ui, t, |ui| {
                 ui.label(
                     RichText::new(crate::i18n::t("privacy.status_privacy_caption"))
-                        .size(14.0)
+                        .size(tokens::TEXT_BODY2)
                         .color(rgb(t.text_secondary)),
                 );
                 ui.add_space(SP_1);
@@ -678,7 +677,7 @@ impl App {
                 ui.add_space(SP_1);
                 ui.label(
                     RichText::new(crate::i18n::t("privacy.status_privacy_footnote"))
-                        .size(13.0)
+                        .size(tokens::settings::META_SIZE)
                         .color(rgb(t.text_secondary)),
                 );
             });
@@ -695,6 +694,33 @@ impl App {
             self.panels.updates.privacy_picker = Some(mode);
         }
     }
+}
+
+/// The Privacy pages' native header: the back arrow
+/// (32 px slot, the Chats and Notifications pages' back
+/// affordance) and the title at the heading step on one
+/// line, SP_4 of air under it. Returns true when the
+/// arrow was clicked; the caller owns the back step.
+fn privacy_back_header(ui: &mut egui::Ui, t: core::theme::Tokens, title: &str) -> bool {
+    let mut back = false;
+    ui.horizontal(|ui| {
+        if crate::widgets::icon_button(
+            ui,
+            t,
+            crate::icons::Icon::ArrowBack,
+            32.0,
+            &crate::i18n::t("common.back"),
+            None,
+        )
+        .clicked()
+        {
+            back = true;
+        }
+        ui.add_space(SP_1);
+        ui.label(RichText::new(title).font(crate::theme::semibold(crate::theme::TEXT_HEADING)));
+    });
+    ui.add_space(SP_4);
+    back
 }
 
 /// One audience row's value line: the fetched value's

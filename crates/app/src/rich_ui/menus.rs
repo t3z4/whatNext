@@ -89,6 +89,7 @@ fn panel_back_or_close(step: crate::state::NewChatStep, close: &mut bool, back: 
 use super::*;
 use crate::conversation::{mute_apply, mute_sheet, pin_sheet};
 use crate::state::MenuChoice;
+use crate::tokens::{rich::*, TEXT_BODY2 as BODY2, TEXT_CAPTION as CAPTION, TEXT_MICRO as MICRO};
 
 mod menu_rows;
 mod new_chat;
@@ -114,7 +115,7 @@ fn receipt_state_row(
             rgb(color),
             rgb(t.bg_panel),
         );
-        ui.label(RichText::new(text).size(12.0).color(rgb(t.text_secondary)));
+        ui.label(RichText::new(text).size(CAPTION).color(rgb(t.text_secondary)));
     });
 }
 
@@ -132,7 +133,7 @@ fn message_info_header(ui: &mut egui::Ui, t: core::theme::Tokens, msg: &Message,
     ui.horizontal(|ui| {
         ui.label(
             RichText::new(crate::i18n::t("menu.message_info"))
-                .font(crate::theme::semibold(15.0))
+                .font(crate::theme::semibold(ROW_SIZE))
                 .color(rgb(t.text_primary)),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -160,9 +161,9 @@ fn message_info_header(ui: &mut egui::Ui, t: core::theme::Tokens, msg: &Message,
         .corner_radius(CornerRadius::same(t.radius.micro))
         .inner_margin(Margin::symmetric(10, 8))
         .show(ui, |ui| {
-            ui.label(RichText::new(msg.preview_text()).size(13.0).color(rgb(t.text_primary)));
+            ui.label(RichText::new(msg.preview_text()).size(BODY_SIZE).color(rgb(t.text_primary)));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                ui.label(RichText::new(msg.time.clone()).size(11.0).color(rgb(t.text_faint)));
+                ui.label(RichText::new(msg.time.clone()).size(META_SIZE).color(rgb(t.text_faint)));
             });
         });
     ui.add_space(SP_2);
@@ -184,16 +185,18 @@ fn message_info_receipt_sections(
         }
         any_section = true;
         ui.label(
-            RichText::new(crate::i18n::t(key)).size(12.0).strong().color(rgb(t.text_secondary)),
+            RichText::new(crate::i18n::t(key)).size(CAPTION).strong().color(rgb(t.text_secondary)),
         );
         ui.add_space(SP_1);
         for row in rows {
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     ui.label(
-                        RichText::new(row.label.clone()).size(13.0).color(rgb(t.text_primary)),
+                        RichText::new(row.label.clone()).size(BODY_SIZE).color(rgb(t.text_primary)),
                     );
-                    ui.label(RichText::new(row.at.clone()).size(11.0).color(rgb(t.text_faint)));
+                    ui.label(
+                        RichText::new(row.at.clone()).size(META_SIZE).color(rgb(t.text_faint)),
+                    );
                 });
                 let _ = (icon, color);
             });
@@ -256,12 +259,12 @@ fn message_info_delivery_fallback(ui: &mut egui::Ui, t: core::theme::Tokens, msg
     match state {
         Some((icon, color, word)) => receipt_state_row(ui, t, icon, color, &word),
         None => {
-            ui.label(RichText::new("-").size(12.0).color(rgb(t.text_secondary)));
+            ui.label(RichText::new("-").size(CAPTION).color(rgb(t.text_secondary)));
         }
     }
     ui.label(
         RichText::new(crate::i18n::t("menu.message_info_live_only"))
-            .size(12.0)
+            .size(CAPTION)
             .color(rgb(t.text_faint)),
     );
 }
@@ -1073,7 +1076,7 @@ impl App {
                     ui.add_enabled_ui(!exiting, |ui| {
                         if let Some((title, sections)) = list_data {
                             ui.horizontal(|ui| {
-                                ui.label(RichText::new(title).size(15.0).strong());
+                                ui.label(RichText::new(title).size(ROW_SIZE).strong());
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
@@ -1101,7 +1104,7 @@ impl App {
                                         if !section.title.is_empty() {
                                             ui.label(
                                                 RichText::new(&section.title)
-                                                    .size(12.0)
+                                                    .size(CAPTION)
                                                     .color(rgb(t.text_faint)),
                                             );
                                             ui.add_space(SP_1);
@@ -1249,7 +1252,7 @@ impl App {
                                             if ui
                                                 .add(
                                                     egui::Button::new(
-                                                        RichText::new(*emoji).size(19.0),
+                                                        RichText::new(*emoji).size(HEADING_SIZE),
                                                     )
                                                     .frame(false),
                                                 )
@@ -1268,7 +1271,7 @@ impl App {
                             for emoji in QUICK_REACTIONS {
                                 if ui
                                     .add(
-                                        egui::Button::new(RichText::new(emoji).size(19.0))
+                                        egui::Button::new(RichText::new(emoji).size(HEADING_SIZE))
                                             .frame(false),
                                     )
                                     .clicked()
@@ -1642,7 +1645,7 @@ impl App {
                         ui.add_space(SP_2);
                         ui.label(
                             RichText::new(crate::i18n::t("groups.join_label"))
-                                .size(12.0)
+                                .size(CAPTION)
                                 .color(rgb(t.text_secondary)),
                         );
                         crate::widgets::text_field(
@@ -1655,14 +1658,16 @@ impl App {
                         if !self.session.live_mode {
                             ui.label(
                                 RichText::new(crate::i18n::t("groups.join_live_only"))
-                                    .size(10.0)
+                                    .size(MICRO)
                                     .color(rgb(t.text_faint)),
                             );
                         }
                         super::group_join::draw_join_preview(self, t, ui);
                         if let Some(error) = &self.panels.groups.join_link_error {
                             ui.add_space(SP_1);
-                            ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
+                            ui.label(
+                                RichText::new(error.clone()).size(CAPTION).color(rgb(t.danger)),
+                            );
                         }
                         ui.add_space(SP_6);
                         ui.horizontal(|ui| {
@@ -2152,13 +2157,13 @@ impl App {
                 ui.add_space(SP_1);
                 ui.label(
                     RichText::new(crate::i18n::tf("chats.not_on_whatsapp", "phone", phone))
-                        .size(12.0)
+                        .size(CAPTION)
                         .color(rgb(t.text_secondary)),
                 );
             }
             if let Some(error) = &lookup_error {
                 ui.add_space(SP_1);
-                ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
+                ui.label(RichText::new(error.clone()).size(CAPTION).color(rgb(t.danger)));
             }
             // The self-chat entry: always present, as in the
             // native panel.
@@ -2174,7 +2179,7 @@ impl App {
                 ui,
                 &row,
                 &self_title,
-                crate::theme::medium(17.0),
+                crate::theme::medium(TITLE_SIZE),
                 rgb(t.text_primary),
                 row.rect.width() - 86.0,
             );
@@ -2182,7 +2187,7 @@ impl App {
                 ui,
                 &row,
                 &crate::i18n::t("chats.message_yourself"),
-                egui::FontId::proportional(14.0),
+                egui::FontId::proportional(BODY2),
                 rgb(t.text_secondary),
                 row.rect.right() - 14.0,
             );
@@ -2215,7 +2220,9 @@ impl App {
                         section = Some(key);
                         ui.add_space(SP_2);
                         ui.label(
-                            RichText::new(key.to_string()).size(13.0).color(rgb(t.text_secondary)),
+                            RichText::new(key.to_string())
+                                .size(BODY_SIZE)
+                                .color(rgb(t.text_secondary)),
                         );
                         ui.add_space(SP_1);
                     }
@@ -2356,7 +2363,7 @@ impl App {
                         egui::pos2(label_rect.left() + 2.0, label_rect.center().y),
                         egui::Align2::LEFT_CENTER,
                         crate::i18n::t("chats.country"),
-                        egui::FontId::proportional(12.0),
+                        egui::FontId::proportional(CAPTION),
                         rgb(t.text_secondary),
                     );
                     let (row_rect, row_resp) =
@@ -2365,14 +2372,14 @@ impl App {
                         egui::pos2(row_rect.left() + 2.0, row_rect.center().y),
                         egui::Align2::LEFT_CENTER,
                         crate::countries::flag_emoji(country.iso),
-                        egui::FontId::proportional(20.0),
+                        egui::FontId::proportional(DISPLAY_SIZE),
                         rgb(t.text_primary),
                     );
                     ui.painter().text(
                         egui::pos2(row_rect.left() + 36.0, row_rect.center().y),
                         egui::Align2::LEFT_CENTER,
                         country.name,
-                        crate::theme::medium(15.0),
+                        crate::theme::medium(ROW_SIZE),
                         rgb(t.text_primary),
                     );
                     crate::icons::draw(
@@ -2387,7 +2394,7 @@ impl App {
                         egui::pos2(row_rect.right() - 36.0, row_rect.center().y),
                         egui::Align2::RIGHT_CENTER,
                         format!("+{}", country.dial),
-                        egui::FontId::proportional(14.0),
+                        egui::FontId::proportional(BODY2),
                         rgb(t.text_secondary),
                     );
                     ui.painter().hline(
@@ -2409,7 +2416,7 @@ impl App {
                     let prefix_w = ui.ctx().fonts_mut(|f| {
                         f.layout_no_wrap(
                             prefix.clone(),
-                            egui::FontId::proportional(15.0),
+                            egui::FontId::proportional(ROW_SIZE),
                             egui::Color32::WHITE,
                         )
                         .size()
@@ -2420,7 +2427,7 @@ impl App {
                         ui.horizontal(|ui| {
                             ui.label(
                                 RichText::new(&prefix)
-                                    .font(egui::FontId::proportional(15.0))
+                                    .font(egui::FontId::proportional(ROW_SIZE))
                                     .color(rgb(t.text_primary)),
                             );
                             ui.add(
@@ -2436,7 +2443,7 @@ impl App {
                         egui::pos2(label_rect.left() + 2.0, label_rect.center().y),
                         egui::Align2::LEFT_CENTER,
                         crate::i18n::t("chats.phone"),
-                        egui::FontId::proportional(12.0),
+                        egui::FontId::proportional(CAPTION),
                         rgb(if focused { t.accent } else { t.text_secondary }),
                     );
                     let rect = shown.response.rect;
@@ -2456,7 +2463,7 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.label(
                             RichText::new(crate::i18n::t("chats.sync_contact_to_phone"))
-                                .font(egui::FontId::proportional(15.0))
+                                .font(egui::FontId::proportional(ROW_SIZE))
                                 .color(rgb(t.text_primary)),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -2490,17 +2497,17 @@ impl App {
                     ui.add_space(SP_1);
                     ui.label(
                         RichText::new(crate::i18n::tf("chats.not_on_whatsapp", "phone", phone))
-                            .size(12.0)
+                            .size(CAPTION)
                             .color(rgb(t.text_secondary)),
                     );
                 }
                 if let Some(error) = &self.panels.new_chat.error {
                     ui.add_space(SP_1);
-                    ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
+                    ui.label(RichText::new(error.clone()).size(CAPTION).color(rgb(t.danger)));
                 }
                 if let Some(error) = &self.panels.new_chat.save_error {
                     ui.add_space(SP_1);
-                    ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
+                    ui.label(RichText::new(error.clone()).size(CAPTION).color(rgb(t.danger)));
                 }
             });
         });
@@ -2628,7 +2635,7 @@ fn new_chat_action_row(
         egui::Pos2::new(row.text_left(), row.rect.center().y),
         Align2::LEFT_CENTER,
         label,
-        crate::theme::medium(15.0),
+        crate::theme::medium(ROW_SIZE),
         rgb(t.text_primary),
     );
     row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
@@ -2668,7 +2675,7 @@ fn new_chat_contact_row(
         ui,
         &row,
         &contact.name,
-        crate::theme::medium(17.0),
+        crate::theme::medium(TITLE_SIZE),
         rgb(t.text_primary),
         row.rect.width() - 86.0,
     );
@@ -2677,7 +2684,7 @@ fn new_chat_contact_row(
             ui,
             &row,
             &contact.about,
-            egui::FontId::proportional(14.0),
+            egui::FontId::proportional(BODY2),
             rgb(t.text_secondary),
             row.rect.right() - 14.0,
         );
