@@ -66,16 +66,33 @@ pub fn show_scroll_rows_variable<R>(
         area.show_viewport(ui, |ui, viewport| {
             let spacing_y = ui.spacing().item_spacing.y;
             let total = row_heights.len();
+            // One prefix vector: a row's bottom edge is its
+            // top plus its height, so the second vector the
+            // range search used to build beside this one was
+            // the same numbers restated, allocated per frame
+            // over the whole list.
             let mut tops: Vec<f32> = Vec::with_capacity(total + 1);
-            let mut bottoms: Vec<f32> = Vec::with_capacity(total);
             tops.push(0.0);
             for h in row_heights {
                 let top = *tops.last().unwrap_or(&0.0);
-                bottoms.push(top + h);
                 tops.push(top + h + spacing_y);
             }
             ui.set_height((tops[total] - spacing_y).max(0.0));
-            let mut min_row = bottoms.partition_point(|&b| b <= viewport.min.y);
+            // The first row whose bottom edge passes the
+            // viewport top, by binary search over the same
+            // prefix sums (bottom edges rise with tops).
+            let mut min_row = {
+                let (mut lo, mut hi) = (0, total);
+                while lo < hi {
+                    let mid = lo + (hi - lo) / 2;
+                    if tops[mid] + row_heights[mid] <= viewport.min.y {
+                        lo = mid + 1;
+                    } else {
+                        hi = mid;
+                    }
+                }
+                lo
+            };
             let mut max_row = tops[..total].partition_point(|&t| t < viewport.max.y) + 1;
             if max_row > total {
                 let diff = max_row.saturating_sub(min_row);

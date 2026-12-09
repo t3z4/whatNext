@@ -225,7 +225,7 @@ pub(crate) fn initial_chatlist(chats: Vec<core::model::Chat>, args: &Args) -> Ch
         qa_scroll_top: args.scroll_top,
         qa_scroll_to: args.scroll_to,
         keep_archived: true,
-        filter_memo: std::cell::RefCell::new(None),
+        filter_memo: std::cell::RefCell::new(Default::default()),
         header_menu_open: args.header_menu,
         labels_menu_open: args.labels_menu,
         qa_row_menu: if args.row_menu {
@@ -607,7 +607,7 @@ pub(crate) fn initial_session(args: &Args) -> SessionState {
         privacy_exception_lists: std::collections::BTreeMap::new(),
         privacy_exceptions_open: None,
         protocol_ids: std::collections::HashMap::new(),
-        sender_jids: std::collections::HashMap::new(),
+        sender_jids: std::sync::Arc::default(),
         interactive_answers: std::collections::HashMap::new(),
         sender_msgs: std::collections::HashMap::new(),
         unread_live: std::collections::HashMap::new(),

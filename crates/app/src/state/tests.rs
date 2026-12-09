@@ -1215,7 +1215,8 @@ fn live_quote_for_reply_rejects_a_foreign_target() {
     app.select_chat_now(2);
     app.session.protocol_ids.insert(2001, "proto-2001".to_owned());
     app.session.protocol_ids.insert(3001, "proto-3001".to_owned());
-    app.session.sender_jids.insert(2001, "sarah@s.whatsapp.net".to_owned());
+    std::sync::Arc::make_mut(&mut app.session.sender_jids)
+        .insert(2001, "sarah@s.whatsapp.net".to_owned());
 
     // A target from the open conversation resolves.
     app.conversation.composer.reply_to = Some((2001, "Sarah Miller".to_owned(), "hi".to_owned()));

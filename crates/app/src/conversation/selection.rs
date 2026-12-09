@@ -17,8 +17,13 @@ use std::sync::Arc;
 
 /// One painted body: message id, its galley, the galley's
 /// screen origin, and the string the galley was laid out
-/// from (character indices count into this string).
-pub(crate) type GalleyRegistry = Vec<(u64, Arc<egui::Galley>, egui::Pos2, String)>;
+/// from (character indices count into this string). The text
+/// rides in an `Arc<str>` and the registry itself is stored
+/// in egui temp data behind an `Arc` (see `register`): temp
+/// data hands values out by clone, and the stream reads the
+/// registry twice a frame, so a plain `Vec` of owned strings
+/// deep-cloned every painted body twice per frame.
+pub(crate) type GalleyRegistry = Vec<(u64, Arc<egui::Galley>, egui::Pos2, Arc<str>)>;
 
 /// Per-message highlight ranges (character spans) for the
 /// current selection, computed by the stream from the
@@ -42,15 +47,19 @@ pub(crate) fn register(
     text: &str,
 ) {
     ui.ctx().data_mut(|data| {
-        let registry = data.get_temp_mut_or_default::<GalleyRegistry>(registry_id());
-        registry.push((message_id, galley.clone(), origin, text.to_owned()));
+        let registry = data.get_temp_mut_or_default::<Arc<GalleyRegistry>>(registry_id());
+        Arc::make_mut(registry).push((message_id, galley.clone(), origin, Arc::from(text)));
     });
 }
 
-/// The highlight ranges one message paints this frame.
+/// The highlight ranges one message paints this frame. The
+/// map is stored behind an `Arc`: every painted bubble asks
+/// for its ranges, and temp data clones what it hands out,
+/// so a plain map was deep-cloned once per bubble per frame
+/// to read one small range list out of it.
 pub(crate) fn highlights_for(ui: &egui::Ui, message_id: u64) -> Vec<(usize, usize)> {
     ui.ctx()
-        .data(|data| data.get_temp::<HighlightMap>(highlights_id()))
+        .data(|data| data.get_temp::<Arc<HighlightMap>>(highlights_id()))
         .and_then(|map| map.get(&message_id).cloned())
         .unwrap_or_default()
 }
@@ -170,7 +179,7 @@ pub(crate) fn extract(
 /// gesture can resolve granularity against the exact string
 /// its galley was laid out from.
 pub(crate) fn message_text(registry: &GalleyRegistry, message_id: u64) -> Option<&str> {
-    registry.iter().find(|(id, ..)| *id == message_id).map(|(_, _, _, text)| text.as_str())
+    registry.iter().find(|(id, ..)| *id == message_id).map(|(_, _, _, text)| &**text)
 }
 
 /// The character class a word scan treats as one run: word
@@ -250,9 +259,9 @@ mod tests {
         let galley =
             Arc::new(fonts.layout_uncached(1.0, Arc::new(egui::text::LayoutJob::default())));
         vec![
-            (1, galley.clone(), egui::Pos2::ZERO, "hello world".to_owned()),
-            (2, galley.clone(), egui::Pos2::ZERO, "second message".to_owned()),
-            (3, galley, egui::Pos2::ZERO, "third".to_owned()),
+            (1, galley.clone(), egui::Pos2::ZERO, Arc::from("hello world")),
+            (2, galley.clone(), egui::Pos2::ZERO, Arc::from("second message")),
+            (3, galley, egui::Pos2::ZERO, Arc::from("third")),
         ]
     }
 
