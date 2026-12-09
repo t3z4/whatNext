@@ -560,13 +560,11 @@ fn severity_chip(ui: &mut egui::Ui, t: core::theme::Tokens, severity: Severity) 
     ui.painter().text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
-        label,
+        label.clone(),
         crate::theme::semibold(TEXT_CAPTION),
         rgb(ink),
     );
-    resp.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone())
-    });
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(crate::i18n::t("bug_center.change_severity"))
         .clicked()
@@ -765,8 +763,8 @@ fn developer_detail_body(
                 "{}/{} ({})",
                 origin.subsystem, origin.operation, origin.kind
             )))
-                .size(TEXT_CAPTION)
-                .color(dim),
+            .size(TEXT_CAPTION)
+            .color(dim),
         );
         for (i, cause) in origin.chain.iter().enumerate() {
             ui.label(
