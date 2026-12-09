@@ -269,9 +269,8 @@ pub fn radio_row(
             egui::StrokeKind::Inside,
         );
     }
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::Role::RadioButton, true, label.to_owned())
-    });
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::RadioButton, true, label.to_owned()));
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -472,9 +471,8 @@ pub fn checkbox_row(ui: &mut egui::Ui, t: Tokens, checked: bool, label: &str) ->
             egui::StrokeKind::Inside,
         );
     }
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::Role::CheckBox, true, label.to_owned())
-    });
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::CheckBox, true, label.to_owned()));
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -561,11 +559,7 @@ pub fn search_pill(
                         );
                     }
                     x_resp.widget_info(|| {
-                        egui::WidgetInfo::labeled(
-                            egui::Role::Button,
-                            true,
-                            clear_label.to_owned(),
-                        )
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, clear_label.to_owned())
                     });
                     let x_resp = x_resp
                         .on_hover_cursor(egui::CursorIcon::PointingHand)

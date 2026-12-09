@@ -151,11 +151,7 @@ fn dialpad_keypad(ui: &mut egui::Ui, t: Tokens, id_salt: &'static str) -> Option
                     );
                 }
                 resp.widget_info(|| {
-                    egui::WidgetInfo::labeled(
-                        egui::Role::Button,
-                        true,
-                        (*main).to_owned(),
-                    )
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, (*main).to_owned())
                 });
                 let center = rect.center();
                 if *main == "<" {

@@ -35,11 +35,7 @@ pub fn green_circle_button(
     let fill = rgb(core::theme::mix(hovered, core::theme::pressed_step(t.accent), press));
     ui.painter().circle_filled(rect.center(), 20.0, fill);
     if resp.has_focus() {
-        ui.painter().circle_stroke(
-            rect.center(),
-            19.25,
-            Stroke::new(1.5_f32, rgb(t.on_accent())),
-        );
+        ui.painter().circle_stroke(rect.center(), 19.25, Stroke::new(1.5_f32, rgb(t.on_accent())));
     }
     crate::icons::draw(ui.painter(), icon, rect.center(), 22.0, rgb(t.on_accent()), fill);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tooltip.to_owned()));
@@ -72,8 +68,7 @@ pub fn outline_plus_circle_response(
     ui.painter().circle_filled(rect.center(), 20.0, rgb(base));
     ui.painter().circle_stroke(rect.center(), 20.0, Stroke::new(1.0, rgb(t.border)));
     if resp.has_focus() {
-        ui.painter()
-            .circle_stroke(rect.center(), 19.25, Stroke::new(1.5_f32, rgb(t.accent)));
+        ui.painter().circle_stroke(rect.center(), 19.25, Stroke::new(1.5_f32, rgb(t.accent)));
     }
     crate::icons::draw(
         ui.painter(),
@@ -315,9 +310,8 @@ fn button_impl(
         let mut slot = ui.new_child(egui::UiBuilder::new().max_rect(spinner_rect));
         super::spinner(&mut slot, 14.0);
     }
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::Role::Button, enabled, label.to_owned())
-    });
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label.to_owned()));
     if enabled {
         response.on_hover_cursor(egui::CursorIcon::PointingHand)
     } else {
@@ -521,8 +515,7 @@ pub fn rail_button(
         ui.painter().circle_filled(center, 5.0, accent);
     }
     if response.has_focus() {
-        ui.painter()
-            .circle_stroke(rect.center(), 19.25, Stroke::new(1.5_f32, rgb(t.accent)));
+        ui.painter().circle_stroke(rect.center(), 19.25, Stroke::new(1.5_f32, rgb(t.accent)));
     }
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
     response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label).clicked()
