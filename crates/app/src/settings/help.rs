@@ -10,7 +10,9 @@
 //! sub-page drills in inside the same area (the native
 //! settings drill-in, the Privacy page's pattern). The
 //! About sub-page carries the app facts (version, license,
-//! creator, built with, the unofficial-client note); the
+//! creator, built with, the unofficial-client note) and the
+//! Updates group, so the update dot on the Help row lands on
+//! the status and the action it points at; the
 //! project sub-page carries this project's own doors (the
 //! GitHub repository, its releases, the bug report); the
 //! WhatsApp help sub-page carries WhatsApp's own help (the
@@ -18,9 +20,9 @@
 //! Meta's pages, for the WhatsApp service and the reader's
 //! WhatsApp account, not this app's support). Two owners
 //! stay apart: no sub-page mixes them. The About page
-//! still exists behind the launch screen argument (its
-//! update rows live there); the About sub-page's version,
-//! license and creator rows are the same rows.
+//! still exists behind the launch screen argument; the
+//! About sub-page's version, license and creator rows and
+//! its Updates group are the same rows that page paints.
 
 use super::*;
 use crate::tokens;
@@ -218,7 +220,12 @@ impl App {
     }
 
     /// The About sub-page: the app facts, the same rows
-    /// the About page paints.
+    /// the About page paints, then its Updates group. The
+    /// Help row carries the update dot, so this sub-page is
+    /// where that dot's status, check and offer must answer;
+    /// the rail entry alone left portrait layouts (no rail)
+    /// and dot followers with a version number and no way
+    /// to act on it.
     fn help_about_body(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         settings_card(ui, t, |ui| {
             row_with(ui, t, &crate::i18n::t("about_page.version"), "", |ui| {
@@ -249,6 +256,7 @@ impl App {
                 |_| {},
             );
         });
+        self.updates_section(ui, t);
     }
 
     /// The project sub-page: this project's own doors. The

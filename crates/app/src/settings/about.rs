@@ -32,7 +32,7 @@ impl App {
     /// package installs get a link to the release page instead of a
     /// swap button, because the app cannot (and must not) overwrite
     /// files owned by the system package manager.
-    fn updates_section(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
+    pub(super) fn updates_section(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         use crate::update::UpdatePhase;
         let ctx = ui.ctx().clone();
         let (_, install_kind) = crate::update::install_location();
