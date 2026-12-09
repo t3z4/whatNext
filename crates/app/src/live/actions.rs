@@ -1559,16 +1559,28 @@ pub(crate) fn dialpad_press(phone: &mut String, key: &str) {
                 phone.push('+');
             }
         }
-        digit => phone.push_str(digit),
+        digit => {
+            // Only single digit keys enter, and never past
+            // the E.164 maximum of fifteen digits: a longer
+            // number names nobody, and letting it grow only
+            // defers the failure to the lookup.
+            if digit.len() == 1
+                && digit.bytes().all(|b| b.is_ascii_digit())
+                && phone.bytes().filter(|b| b.is_ascii_digit()).count() < 15
+            {
+                phone.push_str(digit);
+            }
+        }
     }
 }
 
-/// Whether the dialpad's typed number may start a chat: at
-/// least seven digits (any `+` or formatting does not count),
-/// the same threshold the panel's Enter confirm and the
-/// picker's number-to-form handoff both use.
+/// Whether the dialpad's typed number may start a chat:
+/// seven to fifteen digits (any `+` or formatting does not
+/// count; fifteen is the E.164 maximum), the same threshold
+/// the panel's Enter confirm and the picker's
+/// number-to-form handoff both use.
 pub(crate) fn dialpad_can_submit(phone: &str) -> bool {
-    phone.chars().filter(char::is_ascii_digit).count() >= 7
+    (7..=15).contains(&phone.chars().filter(char::is_ascii_digit).count())
 }
 
 /// Splits an international number into the country its dial
