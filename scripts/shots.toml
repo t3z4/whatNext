@@ -90,7 +90,7 @@ name = "chats-list-menu"
 group = "chatlist"
 mode = "demo"
 args = ["--screen", "chats", "--list-menu"]
-notes = "The chat list's kebab menu staged open by the --list-menu QA hook (the rig cannot click the kebab): compact content width, native list menu rows in order, shared divider before Log out."
+notes = "The chat list's kebab menu held open at the kebab by the --list-menu QA hook (the rig cannot click the kebab): the real popup anchor and frame, compact content width, native list menu rows in order, shared divider before Log out."
 
 [[scenario]]
 name = "chats-light"
