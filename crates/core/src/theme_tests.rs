@@ -266,6 +266,10 @@ fn shipped_themes_meet_contrast_floors() {
             ("on_danger on danger", t.on_danger(), t.danger, 4.5),
             ("nav_selected_glyph on chip_active", t.nav_selected_glyph, t.chip_active, 4.5),
             ("tick_read on bubble_out", t.tick_read, t.bubble_out, 3.0),
+            ("focus_ring on bg_panel", t.focus_ring(), t.bg_panel, 3.5),
+            ("focus_ring on bg_app", t.focus_ring(), t.bg_app, 3.5),
+            ("focus_ring on bg_search", t.focus_ring(), t.bg_search, 3.5),
+            ("focus_ring on chip_active", t.focus_ring(), t.chip_active, 3.5),
         ] {
             let ratio = contrast_ratio(fg, bg);
             assert!(ratio >= min, "{name}: {label} is {ratio:.2}:1, needs {min}:1");
@@ -634,4 +638,20 @@ fn blend_endpoints_and_midpoint_switch() {
     b.glow = true;
     assert!(!a.blend(&b, 0.49).glow);
     assert!(a.blend(&b, 0.5).glow);
+}
+
+/// The dark accent already clears every ring surface, so
+/// the focus ring is the accent itself there; the light
+/// ring rests at its accent or steps darker toward the
+/// ink, never toward the paper (the contrast table above
+/// pins the 3.5:1 floor itself).
+#[test]
+fn focus_ring_keeps_the_dark_accent_and_never_lightens_the_light_one() {
+    let dark = Tokens::dark();
+    assert_eq!(dark.focus_ring(), dark.accent);
+    let light = Tokens::light();
+    assert!(
+        relative_luminance(light.focus_ring()) <= relative_luminance(light.accent),
+        "the light ring must not step toward the paper"
+    );
 }
