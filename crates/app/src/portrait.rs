@@ -15,7 +15,6 @@
 
 use crate::state::{App, Screen};
 use crate::theme::rgb;
-use core::filter::total_unread;
 use eframe::egui::{self, Align2, CornerRadius, Pos2, Rect, Sense, Vec2};
 
 /// The bottom bar's own height: the icon on its selected
@@ -321,7 +320,7 @@ impl App {
     /// its edge.
     pub(crate) fn draw_bottom_nav(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
-        let unread = total_unread(&self.chatlist.chats);
+        let unread = self.total_unread_cached();
         let mut go: Option<Screen> = None;
         let bar = nav_bar_rect(root.ctx().content_rect());
         egui::Area::new(egui::Id::unique("bottom_nav"))

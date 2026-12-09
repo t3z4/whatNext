@@ -32,7 +32,7 @@ mod search_highlight;
 mod select;
 
 use filters::{filter_label_key, VerifiedBadgeMemo};
-pub(crate) use filters::{roster_counts, FilterMemo};
+pub(crate) use filters::{roster_counts, CountsMemo, FilterMemo};
 #[cfg(test)]
 use rows::preview_adds_beyond_label;
 #[allow(unused_imports)] // chat_preview_display is called from test code only
@@ -125,7 +125,7 @@ impl App {
         // One pass over the roster for every count
         // the header, the entry rows and the chips
         // below paint (see `roster_counts`).
-        let counts = roster_counts(&self.chatlist.chats);
+        let counts = self.roster_counts_cached();
         draw_chat_list_filter_chips(self, ui, t, &counts, filtered);
         draw_chat_list_archived_row(self, ui, t, &counts);
         draw_chat_list_archived_explainer(self, ui, t);

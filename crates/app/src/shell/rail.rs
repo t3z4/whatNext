@@ -1,7 +1,6 @@
 use crate::state::{App, Screen, RAIL_WIDTH};
 use crate::theme::{rgb, SP_1, SP_2};
 use crate::widgets::rail_button;
-use core::filter::total_unread;
 use core::theme::Tokens;
 use eframe::egui::{self, Align, Layout, Sense, Vec2};
 
@@ -26,7 +25,7 @@ impl App {
     // bug center entry.
     pub(crate) fn draw_rail(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
-        let unread = total_unread(&self.chatlist.chats);
+        let unread = self.total_unread_cached();
         let status_unviewed = self.updates_has_unviewed();
         let panel = egui::Panel::left("rail")
             .exact_size(RAIL_WIDTH)

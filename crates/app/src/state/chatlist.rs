@@ -52,6 +52,10 @@ pub(crate) struct ChatListState {
     /// per-chat lowercase allocations) and allocates no
     /// result Vec.
     pub(crate) filter_memo: std::cell::RefCell<Option<crate::chat_list::FilterMemo>>,
+    /// Memoized roster counts and badge unread total, keyed
+    /// on the live roster generation (see `CountsMemo` in
+    /// the chat list filters).
+    pub(crate) counts_memo: std::cell::RefCell<Option<crate::chat_list::CountsMemo>>,
     pub(crate) header_menu_open: bool,
     /// QA hook (--labels-menu): hold the filter row's
     /// labels dropdown open (screenshots).

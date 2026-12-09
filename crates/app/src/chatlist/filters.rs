@@ -93,13 +93,25 @@ pub(super) struct VerifiedBadgeMemo {
 }
 
 pub(crate) fn roster_counts(chats: &[Chat]) -> RosterCounts {
+    roster_counts_and_unread(chats).0
+}
+
+/// The roster counts and the badge unread total from one
+/// pass: the rail, the bottom bar, the tray and the chat
+/// list header each asked for one of the two every frame,
+/// and each ask walked the whole roster.
+fn roster_counts_and_unread(chats: &[Chat]) -> (RosterCounts, u32) {
     let mut counts = RosterCounts::default();
+    let mut total_unread = 0u32;
     for c in chats {
         if c.archived {
             counts.archived += 1;
         }
         if c.locked {
             counts.locked += 1;
+        }
+        if !c.locked && c.kind != ChatKind::Channel {
+            total_unread = total_unread.saturating_add(c.unread);
         }
         if !c.archived && !c.locked {
             if c.unread > 0 {
@@ -113,7 +125,52 @@ pub(crate) fn roster_counts(chats: &[Chat]) -> RosterCounts {
             }
         }
     }
-    counts
+    (counts, total_unread)
+}
+
+/// The memoized roster counts and unread total, keyed on
+/// the live session's roster generation and the roster
+/// length. Every field either answer reads (unread,
+/// archived, locked, favorite, kind) is a filter input, so
+/// a standing generation proves both answers still stand,
+/// the same witness the filter memo keys on. Demo mode has
+/// no generation and its rosters are small: it computes
+/// directly and stores nothing.
+#[derive(Clone, Copy)]
+pub(crate) struct CountsMemo {
+    key: (u64, usize),
+    counts: RosterCounts,
+    total_unread: u32,
+}
+
+impl App {
+    fn counts_memo(&self) -> (RosterCounts, u32) {
+        let Some(session) = &self.session.live else {
+            return roster_counts_and_unread(&self.chatlist.chats);
+        };
+        let key = (session.roster_generation, self.chatlist.chats.len());
+        if let Some(memo) = self.chatlist.counts_memo.borrow().as_ref() {
+            if memo.key == key {
+                return (memo.counts, memo.total_unread);
+            }
+        }
+        let (counts, total_unread) = roster_counts_and_unread(&self.chatlist.chats);
+        *self.chatlist.counts_memo.borrow_mut() =
+            Some(CountsMemo { key, counts, total_unread });
+        (counts, total_unread)
+    }
+
+    /// The header and chip counts, memoized (see
+    /// [`CountsMemo`]).
+    pub(crate) fn roster_counts_cached(&self) -> RosterCounts {
+        self.counts_memo().0
+    }
+
+    /// The badge unread total, memoized (see
+    /// [`CountsMemo`]).
+    pub(crate) fn total_unread_cached(&self) -> u32 {
+        self.counts_memo().1
+    }
 }
 
 /// What the filter row's labels button produced this
