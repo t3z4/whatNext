@@ -2,7 +2,7 @@
 
 #[cfg(test)]
 mod qr_layout_tests {
-    use super::qr_layout;
+    use super::super::qr_layout;
     use egui::{Pos2, Rect, Vec2};
 
     #[test]
@@ -38,7 +38,7 @@ mod qr_layout_tests {
 
 #[cfg(test)]
 mod connect_flow_tests {
-    use super::{country_name_galley, country_picker_rect, pair_code_tiles, FIELD_W};
+    use super::super::{country_name_galley, country_picker_rect, pair_code_tiles, FIELD_W};
     use egui::{Pos2, Rect, Vec2};
 
     #[test]
