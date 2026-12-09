@@ -950,12 +950,19 @@ impl App {
             .filter(|slot| slot.id != self.session.account_id)
             .count();
         let area = root.max_rect();
+        // Height caps at the window: with several stored
+        // accounts (or at the minimum window) the rows scroll
+        // inside the popup instead of painting past its bottom
+        // edge, where Quit would be unreachable.
         let size = Vec2::new(
             (area.width() - 24.0).min(320.0),
-            (if self.can_log_out() { 384.0 } else { 334.0 })
-                + other_slots as f32 * 50.0
-                + if self.session.demo_active { 50.0 } else { 0.0 }
-                + if self.settings.app_lock_enabled { 50.0 } else { 0.0 },
+            crate::connect_shell::account_menu_height(
+                self.can_log_out(),
+                other_slots,
+                self.session.demo_active,
+                self.settings.app_lock_enabled,
+                area.height(),
+            ),
         );
         let anchor = self.shell.profile_anchor;
         let rect = crate::connect_shell::account_popup_rect(anchor, size, area);
@@ -987,6 +994,10 @@ impl App {
             crate::widgets::MenuDismiss::None,
             |ui| {
                 ui.set_width(size.x - 24.0);
+                egui::ScrollArea::vertical()
+                    .max_height((size.y - 20.0).max(120.0))
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
                 egui::Frame::new()
                     .fill(rgb(t.bg_panel_alt))
                     .corner_radius(CornerRadius::same(t.radius.small))
@@ -1120,6 +1131,7 @@ impl App {
                         });
                     });
                 self.account_menu_actions(ui, t, size, exiting);
+                    });
             },
         );
     }
