@@ -93,18 +93,19 @@ pub fn apply_poll_ballot(
     // One ballot per voter, last one wins, each selection
     // deduplicated and in range: a duplicated stored ballot
     // must not decrement its options twice when replaced.
-    let mut ballots: Vec<(String, Vec<usize>)> = Vec::new();
-    for (voter, selection) in ballots {
+    let mut normalized: Vec<(String, Vec<usize>)> = Vec::new();
+    for (name, selection) in ballots {
         let mut selection: Vec<usize> =
             selection.iter().copied().filter(|i| *i < options.len()).collect();
         selection.sort_unstable();
         selection.dedup();
-        if let Some(entry) = ballots.iter_mut().find(|(v, _)| v == voter) {
+        if let Some(entry) = normalized.iter_mut().find(|(v, _)| v == name) {
             entry.1 = selection;
         } else {
-            ballots.push((voter.clone(), selection));
+            normalized.push((name.clone(), selection));
         }
     }
+    let mut ballots = normalized;
     let mut selected: Vec<usize> =
         selected.iter().copied().filter(|i| *i < options.len()).collect();
     selected.sort_unstable();
