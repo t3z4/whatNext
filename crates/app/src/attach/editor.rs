@@ -704,21 +704,22 @@ impl App {
         // The stage cursor names the drag a press would
         // start for the active tool and zone.
         if resp.hovered() || resp.dragged() {
-            let point = resp
-                .interact_pointer_pos()
-                .or_else(|| resp.hover_pos())
-                .map(|pos| {
-                    [
-                        ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0),
-                        ((pos.y - rect.top()) / rect.height()).clamp(0.0, 1.0),
-                    ]
-                });
+            let point = resp.interact_pointer_pos().or_else(|| resp.hover_pos()).map(|pos| {
+                [
+                    ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0),
+                    ((pos.y - rect.top()) / rect.height()).clamp(0.0, 1.0),
+                ]
+            });
             let over_element = point.is_some_and(|point| {
                 editor.elements.iter().any(|element| overlay::element_hit(element, point))
             });
-            if let Some(cursor) =
-                overlay::editor_cursor(editor.tool, point, editor.crop, over_element, resp.dragged())
-            {
+            if let Some(cursor) = overlay::editor_cursor(
+                editor.tool,
+                point,
+                editor.crop,
+                over_element,
+                resp.dragged(),
+            ) {
                 ui.ctx().set_cursor_icon(cursor);
             }
         }

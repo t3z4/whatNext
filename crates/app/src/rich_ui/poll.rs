@@ -543,8 +543,11 @@ fn poll_option_grip(
     // to Grabbing for the whole drag, including the frames
     // where the pointer has strayed off the grip itself.
     let hov = crate::anim::hover_factor(ui, ("poll_grip", i), grip_resp.hovered());
-    let press =
-        crate::anim::press_factor(ui, ("poll_grip", i), grip_resp.dragged() || grip_resp.is_pointer_button_down_on());
+    let press = crate::anim::press_factor(
+        ui,
+        ("poll_grip", i),
+        grip_resp.dragged() || grip_resp.is_pointer_button_down_on(),
+    );
     if grip_resp.dragged() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
     }

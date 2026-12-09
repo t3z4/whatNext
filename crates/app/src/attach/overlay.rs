@@ -410,11 +410,7 @@ pub(crate) fn editor_cursor(
             } else if (near_x1 && near_y0) || (near_x0 && near_y1) {
                 Some(egui::CursorIcon::ResizeNeSw)
             } else if x >= crop[0] && x <= crop[2] && y >= crop[1] && y <= crop[3] {
-                Some(if dragging {
-                    egui::CursorIcon::Grabbing
-                } else {
-                    egui::CursorIcon::Grab
-                })
+                Some(if dragging { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab })
             } else {
                 Some(egui::CursorIcon::Crosshair)
             }
@@ -716,7 +712,10 @@ mod tests {
             at(EditorTool::Pen, Some([0.5, 0.5]), false, false),
             Some(egui::CursorIcon::Crosshair)
         );
-        assert_eq!(at(EditorTool::Text, Some([0.5, 0.5]), true, false), Some(egui::CursorIcon::Grab));
+        assert_eq!(
+            at(EditorTool::Text, Some([0.5, 0.5]), true, false),
+            Some(egui::CursorIcon::Grab)
+        );
         assert_eq!(
             at(EditorTool::Sticker, Some([0.5, 0.5]), true, true),
             Some(egui::CursorIcon::Grabbing)

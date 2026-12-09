@@ -143,8 +143,7 @@ pub fn text_field_password_reveal(
                     hov,
                     press,
                 );
-                ui.painter()
-                    .circle_filled(irect.center(), 11.0 * (1.0 - 0.08 * dip), rgb(fill));
+                ui.painter().circle_filled(irect.center(), 11.0 * (1.0 - 0.08 * dip), rgb(fill));
             }
             if iresp.has_focus() {
                 ui.painter().circle_stroke(

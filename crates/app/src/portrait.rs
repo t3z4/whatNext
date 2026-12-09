@@ -531,7 +531,6 @@ fn paint_fab(painter: &egui::Painter, t: core::theme::Tokens, r: Rect, fill: egu
     painter.circle_filled(r.center(), radius, fill);
 }
 
-
 /// The FABs' keyboard focus ring: the shared 1.5 px ring in
 /// the on-accent tone just inside the disc, the header
 /// circle button's idiom. The FABs rested with no focus
@@ -587,11 +586,8 @@ fn paint_tab_pill(
     // wash snapped when the tab lost selection under a
     // parked pointer.
     let hov = crate::anim::hover_factor(ui, ("portrait_tab", key), response.hovered());
-    let press = crate::anim::press_factor(
-        ui,
-        ("portrait_tab", key),
-        response.is_pointer_button_down_on(),
-    );
+    let press =
+        crate::anim::press_factor(ui, ("portrait_tab", key), response.is_pointer_button_down_on());
     if !selected && (hov > 0.001 || press > 0.001) {
         // Chained mixes, so releasing a press or dragging
         // off a held tab crossfades instead of snapping.
