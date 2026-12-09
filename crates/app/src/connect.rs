@@ -70,9 +70,9 @@ impl App {
         let t = if pal.dark { Tokens::native_dark() } else { Tokens::native_light() };
         crate::theme::apply_visuals(root.ctx(), t);
         let frame_ctx = root.ctx().clone();
-        egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(rgb(pal.wash)))
-            .show(root, |ui| {
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(pal.wash))).show(
+            root,
+            |ui| {
                 let area = ui.max_rect();
                 let bar = egui::Rect::from_min_size(area.min, Vec2::new(area.width(), 64.0));
                 let mut bar_ui = ui.new_child(
@@ -132,7 +132,8 @@ impl App {
                     .max_height(col_rect.height())
                     .auto_shrink([false, false])
                     .show(&mut col, |ui| self.connect_body(ui, t, pal, card_w));
-            });
+            },
+        );
     }
 
     /// The connect screen's centred column under the brand
@@ -140,7 +141,13 @@ impl App {
     /// the screen's scroll area: at the minimum window the
     /// column is taller than the body, and every control in it
     /// must stay reachable.
-    fn connect_body(&mut self, col: &mut egui::Ui, t: Tokens, pal: crate::connect_shell::Palette, card_w: f32) {
+    fn connect_body(
+        &mut self,
+        col: &mut egui::Ui,
+        t: Tokens,
+        pal: crate::connect_shell::Palette,
+        card_w: f32,
+    ) {
         // The one card: white, the native radius, a soft
         // shadow on the wash. It holds the whole link flow;
         // nothing else on the page is a surface.
@@ -152,10 +159,7 @@ impl App {
             .fill(rgb(pal.card))
             .corner_radius(egui::CornerRadius::same(crate::connect_shell::CARD_RADIUS))
             .shadow(tokens::connect::CARD_SHADOW)
-            .inner_margin(Margin::symmetric(
-                pad_x as i8,
-                crate::connect_shell::CARD_PAD_Y as i8,
-            ))
+            .inner_margin(Margin::symmetric(pad_x as i8, crate::connect_shell::CARD_PAD_Y as i8))
             .show(&mut *col, |ui| {
                 ui.set_width(card_w - 2.0 * pad_x);
                 match self.session.pair_mode {
@@ -178,12 +182,8 @@ impl App {
         // session with no pairing; the banner there marks
         // it as demo and exits back to this screen.
         col.add_space(SP_2);
-        if crate::connect_shell::demo_entry(
-            &mut *col,
-            pal,
-            &crate::i18n::t("connect.try_demo"),
-        )
-        .clicked()
+        if crate::connect_shell::demo_entry(&mut *col, pal, &crate::i18n::t("connect.try_demo"))
+            .clicked()
         {
             self.enter_demo_session();
         }
@@ -205,7 +205,14 @@ impl App {
     /// staying on the card, because WA Web's failure is a
     /// retry prompt on the login card, not a panel of its own
     /// (P6-02).
-    fn connect_qr_card(&mut self, ui: &mut egui::Ui, t: Tokens, pal: crate::connect_shell::Palette, card_w: f32, pad_x: f32) {
+    fn connect_qr_card(
+        &mut self,
+        ui: &mut egui::Ui,
+        t: Tokens,
+        pal: crate::connect_shell::Palette,
+        card_w: f32,
+        pad_x: f32,
+    ) {
         if self.session.live.as_ref().and_then(|s| s.passkey.clone()).is_some() {
             ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
                 self.connect_card_main(ui, t, pal);
@@ -309,7 +316,12 @@ impl App {
     /// pairing entry in code mode. Shared by the narrow card and
     /// the wide card's right pane, so both arrangements present
     /// exactly the same states.
-    fn connect_card_main(&mut self, ui: &mut egui::Ui, t: Tokens, pal: crate::connect_shell::Palette) {
+    fn connect_card_main(
+        &mut self,
+        ui: &mut egui::Ui,
+        t: Tokens,
+        pal: crate::connect_shell::Palette,
+    ) {
         // A passkey gate owns the card in either pair mode: the
         // server interrupted the pairing with a check the
         // QR/code content cannot answer, so that content steps
@@ -451,7 +463,12 @@ impl App {
     /// The pairing entry inside the connect card: first the
     /// phone field, then the eight code boxes, centered in the
     /// column like everything else on this screen.
-    fn connect_code_panel(&mut self, ui: &mut egui::Ui, t: Tokens, pal: crate::connect_shell::Palette) {
+    fn connect_code_panel(
+        &mut self,
+        ui: &mut egui::Ui,
+        t: Tokens,
+        pal: crate::connect_shell::Palette,
+    ) {
         self.connect_code_status_label(ui, t);
         if let Some(message) = self.session.live_start_error.clone() {
             self.connect_start_retry_prompt(ui, t, &message);
@@ -618,29 +635,20 @@ impl App {
         pal: crate::connect_shell::Palette,
         country: &'static crate::countries::Country,
     ) -> bool {
-        let (rect, resp) =
-            ui.allocate_exact_size(Vec2::new(FIELD_W.min(ui.available_width().max(0.0)), tokens::connect::FIELD_H), Sense::click());
+        let (rect, resp) = ui.allocate_exact_size(
+            Vec2::new(FIELD_W.min(ui.available_width().max(0.0)), tokens::connect::FIELD_H),
+            Sense::click(),
+        );
         // The picker anchors to this rect (see
         // draw_country_picker), so it is remembered each frame.
         self.session.country_anchor = Some(rect);
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
         let painter = ui.painter();
-        painter.rect_filled(
-            rect,
-            CornerRadius::same(tokens::connect::FIELD_RADIUS),
-            rgb(pal.card),
-        );
+        painter.rect_filled(rect, CornerRadius::same(tokens::connect::FIELD_RADIUS), rgb(pal.card));
         painter.rect_stroke(
             rect,
             CornerRadius::same(tokens::connect::FIELD_RADIUS),
-            Stroke::new(
-                1.0_f32,
-                rgb(if resp.hovered() {
-                    pal.ink_faint
-                } else {
-                    pal.hairline
-                }),
-            ),
+            Stroke::new(1.0_f32, rgb(if resp.hovered() { pal.ink_faint } else { pal.hairline })),
             egui::StrokeKind::Inside,
         );
         painter.text(
@@ -654,8 +662,7 @@ impl App {
         // fixed form width the longest names otherwise paint
         // across it and the pill's edge.
         let name_max_w = (rect.right() - 48.0 - (rect.left() + 54.0)).max(0.0);
-        let name_galley =
-            country_name_galley(painter, country.name, name_max_w, rgb(pal.ink));
+        let name_galley = country_name_galley(painter, country.name, name_max_w, rgb(pal.ink));
         painter.galley(
             Pos2::new(rect.left() + 54.0, rect.center().y - name_galley.size().y / 2.0),
             name_galley,
@@ -686,14 +693,12 @@ impl App {
         pal: crate::connect_shell::Palette,
         country: &'static crate::countries::Country,
     ) -> bool {
-        let (rect, _) =
-            ui.allocate_exact_size(Vec2::new(FIELD_W.min(ui.available_width().max(0.0)), tokens::connect::FIELD_H), Sense::hover());
-        let painter = ui.painter();
-        painter.rect_filled(
-            rect,
-            CornerRadius::same(tokens::connect::FIELD_RADIUS),
-            rgb(pal.card),
+        let (rect, _) = ui.allocate_exact_size(
+            Vec2::new(FIELD_W.min(ui.available_width().max(0.0)), tokens::connect::FIELD_H),
+            Sense::hover(),
         );
+        let painter = ui.painter();
+        painter.rect_filled(rect, CornerRadius::same(tokens::connect::FIELD_RADIUS), rgb(pal.card));
         painter.rect_stroke(
             rect,
             CornerRadius::same(tokens::connect::FIELD_RADIUS),
@@ -702,10 +707,8 @@ impl App {
         );
         let prefix = format!("+{}", country.dial);
         let prefix_font = FontId::proportional(tokens::connect::PREFIX_SIZE);
-        let prefix_w = painter
-            .layout_no_wrap(prefix.clone(), prefix_font.clone(), rgb(pal.ink))
-            .size()
-            .x;
+        let prefix_w =
+            painter.layout_no_wrap(prefix.clone(), prefix_font.clone(), rgb(pal.ink)).size().x;
         painter.text(
             Pos2::new(rect.left() + 18.0, rect.center().y),
             Align2::LEFT_CENTER,
@@ -1060,7 +1063,10 @@ impl App {
                                     });
                                     (name, sub)
                                 } else {
-                                    (crate::i18n::t("account.demo_session"), crate::i18n::t("account.demo_not_linked"))
+                                    (
+                                        crate::i18n::t("account.demo_session"),
+                                        crate::i18n::t("account.demo_not_linked"),
+                                    )
                                 };
                                 ui.label(
                                     RichText::new(name)
@@ -1174,8 +1180,7 @@ impl App {
                 // the linked account parks untouched and the
                 // connect screen shows a new QR code, never
                 // the existing account's linked state.
-                let (icon_at, clicked) =
-                    row(ui, &crate::i18n::t("account.add_account"), false);
+                let (icon_at, clicked) = row(ui, &crate::i18n::t("account.add_account"), false);
                 draw_icon(
                     ui.painter(),
                     Icon::Plus,
@@ -1186,13 +1191,16 @@ impl App {
                 );
                 if clicked && !exiting {
                     self.shell.account_menu_open = false;
-                    let ctx = ui.ctx().clone();
+                    let ctx = self
+                        .services
+                        .egui_ctx
+                        .clone()
+                        .unwrap_or_else(|| ui.ctx().clone());
                     self.add_account(&ctx);
                 }
                 if self.session.demo_active {
                     ui.add_space(SP_1_5);
-                    let (icon_at, clicked) =
-                        row(ui, &crate::i18n::t("account.exit_demo"), false);
+                    let (icon_at, clicked) = row(ui, &crate::i18n::t("account.exit_demo"), false);
                     draw_icon(
                         ui.painter(),
                         Icon::LogOut,

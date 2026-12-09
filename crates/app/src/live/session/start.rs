@@ -144,7 +144,8 @@ impl crate::state::App {
                 repaint_ctx.request_repaint_after(std::time::Duration::from_secs(3));
             }
         });
-        let config = BackendConfig { data_dir, account_id: self.session.account_id.clone(), db_key };
+        let config =
+            BackendConfig { data_dir, account_id: self.session.account_id.clone(), db_key };
         // The stored-session probe for the first paint: read
         // before the backend spawns, while the
         // answer still describes what the previous run left

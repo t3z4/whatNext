@@ -87,7 +87,11 @@ pub(crate) const DARK: Palette = Palette {
 };
 
 pub(crate) fn palette(dark: bool) -> Palette {
-    if dark { DARK } else { LIGHT }
+    if dark {
+        DARK
+    } else {
+        LIGHT
+    }
 }
 
 /// The card never grows past this, however wide the window:
@@ -123,7 +127,10 @@ pub(crate) fn two_column(card_w: f32) -> bool {
 /// native page carries the WhatsApp logo here; the adaptation
 /// is the app's brand in the same seat, in ink.
 pub(crate) fn brand_row(ui: &mut egui::Ui, pal: Palette) {
-    if let Some(tex) = crate::widgets::brand_texture(ui.ctx(), if pal.dark { Tokens::native_dark() } else { Tokens::native_light() }) {
+    if let Some(tex) = crate::widgets::brand_texture(
+        ui.ctx(),
+        if pal.dark { Tokens::native_dark() } else { Tokens::native_light() },
+    ) {
         let size = Vec2::splat(30.0);
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         ui.painter().image(
@@ -148,7 +155,12 @@ pub(crate) fn brand_row(ui: &mut egui::Ui, pal: Palette) {
 /// the green while the text stays ink. Returns the response;
 /// the caller decides what a click does (an unwired link is
 /// never painted by this function: see [`link_text`]).
-pub(crate) fn link(ui: &mut egui::Ui, pal: Palette, text: &str, glyph: Option<Icon>) -> egui::Response {
+pub(crate) fn link(
+    ui: &mut egui::Ui,
+    pal: Palette,
+    text: &str,
+    glyph: Option<Icon>,
+) -> egui::Response {
     link_impl(ui, pal, text, 15.0, glyph, true)
 }
 
@@ -256,7 +268,8 @@ pub(crate) fn steps(ui: &mut egui::Ui, pal: Palette, items: &[String], complete:
     let galleys: Vec<_> = items
         .iter()
         .map(|text| {
-            ui.ctx().fonts_mut(|f| f.layout(text.clone(), font.clone(), rgb(pal.ink), width - text_x))
+            ui.ctx()
+                .fonts_mut(|f| f.layout(text.clone(), font.clone(), rgb(pal.ink), width - text_x))
         })
         .collect();
     let heights: Vec<f32> = galleys.iter().map(|g| (g.size().y + 22.0).max(54.0)).collect();
@@ -319,7 +332,9 @@ pub(crate) fn footer(ui: &mut egui::Ui, pal: Palette) {
             .max_rect(row1)
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
-    line1.label(RichText::new(no_account).size(tokens::connect::FOOTER_LINE_SIZE).color(rgb(pal.ink)));
+    line1.label(
+        RichText::new(no_account).size(tokens::connect::FOOTER_LINE_SIZE).color(rgb(pal.ink)),
+    );
     line1.add_space(6.0);
     link_text(&mut line1, pal, &get_started);
     ui.add_space(16.0);
@@ -332,7 +347,14 @@ pub(crate) fn footer(ui: &mut egui::Ui, pal: Palette) {
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
     let (icon_rect, _) = line2.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
-    draw_icon(line2.painter(), Icon::Lock, icon_rect.center(), 15.0, rgb(pal.ink_secondary), rgb(pal.wash));
+    draw_icon(
+        line2.painter(),
+        Icon::Lock,
+        icon_rect.center(),
+        15.0,
+        rgb(pal.ink_secondary),
+        rgb(pal.wash),
+    );
     line2.add_space(6.0);
     line2.label(RichText::new(encrypted).size(tokens::TEXT_BODY2).color(rgb(pal.ink_secondary)));
     ui.add_space(12.0);

@@ -124,9 +124,7 @@ impl crate::state::App {
         }
         let data_dir = backend::data_dir();
         let mut slots = discover_accounts(&data_dir);
-        if self.session.live_mode
-            && !slots.iter().any(|slot| slot.id == self.session.account_id)
-        {
+        if self.session.live_mode && !slots.iter().any(|slot| slot.id == self.session.account_id) {
             slots.push(AccountSlot { id: self.session.account_id.clone(), label: String::new() });
         }
         if let Some(session) = &self.session.live {
@@ -138,10 +136,8 @@ impl crate::state::App {
         }
         self.session.known_accounts = slots;
         let _ = std::fs::create_dir_all(&data_dir);
-        let _ = std::fs::write(
-            registry_path(&data_dir),
-            format_registry(&self.session.known_accounts),
-        );
+        let _ =
+            std::fs::write(registry_path(&data_dir), format_registry(&self.session.known_accounts));
     }
 
     /// Parks the running live session without unlinking it:
@@ -268,10 +264,7 @@ mod tests {
         // adding an account while one is linked must never
         // reuse that account's slot.
         assert_eq!(next_account_id(&["default".to_owned()]), "account-2");
-        assert_eq!(
-            next_account_id(&["default".to_owned(), "account-2".to_owned()]),
-            "account-3"
-        );
+        assert_eq!(next_account_id(&["default".to_owned(), "account-2".to_owned()]), "account-3");
         assert_eq!(next_account_id(&[]), "account-2");
     }
 
@@ -279,10 +272,7 @@ mod tests {
     fn each_slot_keeps_its_own_archive() {
         let dir = std::path::Path::new("/data");
         assert_eq!(archive_path_for(dir, "default"), dir.join("archive.db"));
-        assert_eq!(
-            archive_path_for(dir, "account-2"),
-            dir.join("accounts/account-2/archive.db")
-        );
+        assert_eq!(archive_path_for(dir, "account-2"), dir.join("accounts/account-2/archive.db"));
         assert_ne!(archive_path_for(dir, "account-2"), archive_path_for(dir, "account-3"));
     }
 
