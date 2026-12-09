@@ -1,7 +1,7 @@
 //! Tests for the empty-state pictograms: native glyph
 //! scale, raster aspect, and the generated set.
 
-use super::{pictogram_for, Pictogram};
+use super::{calls_tiles_scale, fit_pictogram, pictogram_for, Pictogram};
 use eframe::egui::Vec2;
 
 #[test]
@@ -101,4 +101,19 @@ fn generated_set_stays_raster_for_surfaces_whatsapp_lacks() {
         assert!(pictogram.native_glyph().is_none(), "{pictogram:?}");
         assert!(pictogram.bytes().is_some_and(|b| !b.is_empty()), "{pictogram:?}");
     }
+}
+
+#[test]
+fn pictograms_and_calls_tiles_fit_a_narrow_pane() {
+    // Wide surfaces keep the measured sizes untouched.
+    assert_eq!(fit_pictogram(Vec2::new(240.0, 120.0), 440.0), Vec2::new(240.0, 120.0));
+    assert_eq!(calls_tiles_scale(800.0), 1.0);
+    // A 272 pt pane leaves 240 pt inside the insets: the
+    // Lists intro fits exactly and the Calls row scales
+    // to the same inner width instead of clipping.
+    assert_eq!(fit_pictogram(Vec2::new(240.0, 120.0), 272.0), Vec2::new(240.0, 120.0));
+    let shrunk = fit_pictogram(Vec2::new(240.0, 120.0), 152.0);
+    assert_eq!(shrunk, Vec2::new(120.0, 60.0), "aspect kept while shrinking");
+    assert!((330.0 * calls_tiles_scale(272.0) - 240.0).abs() < 0.01);
+    assert_eq!(calls_tiles_scale(32.0), 0.0);
 }
