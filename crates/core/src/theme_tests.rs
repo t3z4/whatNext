@@ -341,6 +341,13 @@ fn adjust_is_identity_at_defaults() {
 }
 
 #[test]
+fn adjust_ignores_nan_control_values() {
+    let t = Tokens::dark();
+    assert_eq!(t.adjust(f32::NAN, f32::NAN), t);
+    assert_eq!(mix(Rgb(10, 20, 30), Rgb(200, 210, 220), f32::NAN), Rgb(10, 20, 30));
+}
+
+#[test]
 fn adjust_saturation_zero_greys_everything() {
     let t = Tokens::dark().adjust(0.0, 1.0);
     for c in [t.accent, t.bubble_out, t.danger, t.bg_panel] {

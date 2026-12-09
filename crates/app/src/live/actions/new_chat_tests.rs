@@ -346,6 +346,18 @@ fn dialpad_submit_needs_seven_digits() {
     assert!(!dialpad_can_submit("+12345"));
     assert!(dialpad_can_submit("1234567"));
     assert!(dialpad_can_submit("+62 812-3456"), "formatting does not count, digits do");
+    assert!(dialpad_can_submit("+123456789012345"), "fifteen digits is the E.164 maximum");
+    assert!(!dialpad_can_submit("+1234567890123456"), "sixteen digits names nobody");
+    // The keypad itself stops at fifteen digits and ignores
+    // anything that is not a single digit key.
+    let mut phone = String::new();
+    for _ in 0..20 {
+        dialpad_press(&mut phone, "1");
+    }
+    assert_eq!(phone.len(), 15);
+    dialpad_press(&mut phone, "12");
+    dialpad_press(&mut phone, "x");
+    assert_eq!(phone.len(), 15);
 }
 
 /// The form's split: the longest dial code that prefixes

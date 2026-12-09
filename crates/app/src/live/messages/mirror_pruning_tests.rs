@@ -163,7 +163,8 @@ pub(super) fn expiry_prunes_helper_entries_of_the_expired_message_only() {
     for mid in [old_mid, new_mid] {
         let pid = if mid == old_mid { "old-pid" } else { "new-pid" };
         app.session.protocol_ids.insert(mid, pid.to_owned());
-        app.session.sender_jids.insert(mid, "6281234567890@s.whatsapp.net".to_owned());
+        std::sync::Arc::make_mut(&mut app.session.sender_jids)
+            .insert(mid, "6281234567890@s.whatsapp.net".to_owned());
         app.session.receipt_log.insert(
             mid,
             vec![crate::state::ReceiptEntry {
