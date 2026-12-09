@@ -446,9 +446,7 @@ impl crate::state::App {
                     if matches!(session.status, LinkStatus::CodeReady) {
                         session.status = LinkStatus::WaitingQr;
                     }
-                    self.shell.notice = Some(Notice::info(
-                        crate::i18n::t("connect.code_expired"),
-                    ));
+                    self.shell.notice = Some(Notice::info(crate::i18n::t("connect.code_expired")));
                 }
             }
         }

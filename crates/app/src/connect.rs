@@ -1000,139 +1000,143 @@ impl App {
                     .max_height((size.y - 20.0).max(120.0))
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
-                    egui::Frame::new()
-                        .fill(rgb(t.bg_panel_alt))
-                        .corner_radius(CornerRadius::same(t.radius.small))
-                        .inner_margin(Margin::symmetric(10, 8))
-                        .show(ui, |ui| {
-                            ui.set_width(size.x - 48.0);
-                            ui.horizontal(|ui| {
-                                // The account's own photo when
-                                // one is loaded (the same state
-                                // the profile editor edits),
-                                // the generic avatar otherwise.
-                                if self.panels.my_profile.photo_texture.is_some() {
-                                    crate::profile::paint_my_avatar_disc(
-                                        ui.painter(),
-                                        ui.cursor().min + Vec2::new(17.0, 17.0),
-                                        17.0,
-                                        &self.panels.my_profile,
-                                        t,
-                                    );
-                                } else {
-                                    crate::widgets::paint_own_avatar(
-                                        ui.painter(),
-                                        ui.cursor().min + Vec2::new(17.0, 17.0),
-                                        17.0,
-                                    );
-                                }
-                                ui.add_space(42.0);
-                                ui.vertical(|ui| {
-                                    let (name, sub) = if self.session.live_mode {
-                                        let session = self.session.live.as_ref();
-                                        // The header names the
-                                        // account by its real
-                                        // push name once the
-                                        // profile read-back has
-                                        // landed; the session's
-                                        // generic label is only
-                                        // the pre-read-back
-                                        // placeholder.
-                                        let profile_name = self
-                                            .panels
-                                            .my_profile
-                                            .account
-                                            .as_ref()
-                                            .map(|a| a.name.clone())
-                                            .filter(|n| !n.trim().is_empty());
-                                        let name = profile_name.unwrap_or_else(|| {
-                                            session.map_or_else(
-                                                || crate::i18n::t("settings.live_account"),
-                                                |s| {
-                                                    if s.account.is_empty() {
-                                                        crate::i18n::t("settings.live_account")
-                                                    } else {
-                                                        s.account.clone()
-                                                    }
-                                                },
-                                            )
-                                        });
-                                        // Under the name, the
-                                        // account's own number once
-                                        // the read-back carries it;
-                                        // before that, the status line.
-                                        let number = self
-                                            .panels
-                                            .my_profile
-                                            .account
-                                            .as_ref()
-                                            .map(|a| a.jid.as_str())
-                                            .filter(|j| !j.trim().is_empty())
-                                            .and_then(|j| {
-                                                crate::profile::identity::contact_number_line(self, j)
-                                            });
-                                        let sub = number.unwrap_or_else(|| {
-                                            session
-                                                .map(|s| {
-                                                    if s.fake {
-                                                        crate::i18n::tf(
-                                                            "connect.test_mode_line",
-                                                            "status",
-                                                            &s.status.label(),
-                                                        )
-                                                    } else {
-                                                        s.status.label()
-                                                    }
-                                                })
-                                                .unwrap_or_default()
-                                        });
-                                        (name, sub)
+                        egui::Frame::new()
+                            .fill(rgb(t.bg_panel_alt))
+                            .corner_radius(CornerRadius::same(t.radius.small))
+                            .inner_margin(Margin::symmetric(10, 8))
+                            .show(ui, |ui| {
+                                ui.set_width(size.x - 48.0);
+                                ui.horizontal(|ui| {
+                                    // The account's own photo when
+                                    // one is loaded (the same state
+                                    // the profile editor edits),
+                                    // the generic avatar otherwise.
+                                    if self.panels.my_profile.photo_texture.is_some() {
+                                        crate::profile::paint_my_avatar_disc(
+                                            ui.painter(),
+                                            ui.cursor().min + Vec2::new(17.0, 17.0),
+                                            17.0,
+                                            &self.panels.my_profile,
+                                            t,
+                                        );
                                     } else {
-                                        (
-                                            crate::i18n::t("account.demo_session"),
-                                            crate::i18n::t("account.demo_not_linked"),
-                                        )
-                                    };
-                                    // A long push name or number
-                                    // truncates inside the header
-                                    // instead of painting over the
-                                    // check mark beside it.
-                                    ui.set_max_width((size.x - 132.0).max(80.0));
-                                    ui.add(
-                                        egui::Label::new(
-                                            RichText::new(name)
-                                                .size(tokens::connect::ROW_LABEL_SIZE)
-                                                .strong(),
-                                        )
-                                        .truncate(),
-                                    );
-                                    ui.add(
-                                        egui::Label::new(
-                                            RichText::new(sub)
-                                                .size(tokens::TEXT_LABEL)
-                                                .color(rgb(t.text_secondary)),
-                                        )
-                                        .truncate(),
+                                        crate::widgets::paint_own_avatar(
+                                            ui.painter(),
+                                            ui.cursor().min + Vec2::new(17.0, 17.0),
+                                            17.0,
+                                        );
+                                    }
+                                    ui.add_space(42.0);
+                                    ui.vertical(|ui| {
+                                        let (name, sub) = if self.session.live_mode {
+                                            let session = self.session.live.as_ref();
+                                            // The header names the
+                                            // account by its real
+                                            // push name once the
+                                            // profile read-back has
+                                            // landed; the session's
+                                            // generic label is only
+                                            // the pre-read-back
+                                            // placeholder.
+                                            let profile_name = self
+                                                .panels
+                                                .my_profile
+                                                .account
+                                                .as_ref()
+                                                .map(|a| a.name.clone())
+                                                .filter(|n| !n.trim().is_empty());
+                                            let name = profile_name.unwrap_or_else(|| {
+                                                session.map_or_else(
+                                                    || crate::i18n::t("settings.live_account"),
+                                                    |s| {
+                                                        if s.account.is_empty() {
+                                                            crate::i18n::t("settings.live_account")
+                                                        } else {
+                                                            s.account.clone()
+                                                        }
+                                                    },
+                                                )
+                                            });
+                                            // Under the name, the
+                                            // account's own number once
+                                            // the read-back carries it;
+                                            // before that, the status line.
+                                            let number = self
+                                                .panels
+                                                .my_profile
+                                                .account
+                                                .as_ref()
+                                                .map(|a| a.jid.as_str())
+                                                .filter(|j| !j.trim().is_empty())
+                                                .and_then(|j| {
+                                                    crate::profile::identity::contact_number_line(
+                                                        self, j,
+                                                    )
+                                                });
+                                            let sub = number.unwrap_or_else(|| {
+                                                session
+                                                    .map(|s| {
+                                                        if s.fake {
+                                                            crate::i18n::tf(
+                                                                "connect.test_mode_line",
+                                                                "status",
+                                                                &s.status.label(),
+                                                            )
+                                                        } else {
+                                                            s.status.label()
+                                                        }
+                                                    })
+                                                    .unwrap_or_default()
+                                            });
+                                            (name, sub)
+                                        } else {
+                                            (
+                                                crate::i18n::t("account.demo_session"),
+                                                crate::i18n::t("account.demo_not_linked"),
+                                            )
+                                        };
+                                        // A long push name or number
+                                        // truncates inside the header
+                                        // instead of painting over the
+                                        // check mark beside it.
+                                        ui.set_max_width((size.x - 132.0).max(80.0));
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(name)
+                                                    .size(tokens::connect::ROW_LABEL_SIZE)
+                                                    .strong(),
+                                            )
+                                            .truncate(),
+                                        );
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(sub)
+                                                    .size(tokens::TEXT_LABEL)
+                                                    .color(rgb(t.text_secondary)),
+                                            )
+                                            .truncate(),
+                                        );
+                                    });
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            let (crect, _) = ui.allocate_exact_size(
+                                                Vec2::splat(20.0),
+                                                Sense::hover(),
+                                            );
+                                            draw_icon(
+                                                ui.painter(),
+                                                Icon::Check,
+                                                crect.center(),
+                                                crate::icons::SIZE_MENU,
+                                                rgb(t.accent),
+                                                rgb(t.bg_panel_alt),
+                                            );
+                                        },
                                     );
                                 });
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        let (crect, _) =
-                                            ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
-                                        draw_icon(
-                                            ui.painter(),
-                                            Icon::Check,
-                                            crect.center(),
-                                            crate::icons::SIZE_MENU,
-                                            rgb(t.accent),
-                                            rgb(t.bg_panel_alt),
-                                        );
-                                    },
-                                );
                             });
-                        });
-                    self.account_menu_actions(ui, t, size, exiting);
+                        self.account_menu_actions(ui, t, size, exiting);
                     });
             },
         );

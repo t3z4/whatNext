@@ -108,39 +108,40 @@ impl App {
                         .max_height((ctx.content_rect().height() - 96.0).max(240.0))
                         .auto_shrink([false, true])
                         .show(ui, |ui| {
-                        ui.add_enabled_ui(!exiting, |ui| {
-                            let (title, body) = match prompt {
-                                CodePrompt::CreateThenEnableAppLock => (
-                                    crate::i18n::t("app_lock.create_title"),
-                                    crate::i18n::t("app_lock.create_body"),
-                                ),
-                                CodePrompt::DisableAppLock => (
-                                    crate::i18n::t("app_lock.disable_title"),
-                                    crate::i18n::t("app_lock.disable_body"),
-                                ),
-                                _ if create => (
-                                    crate::i18n::t("locked.create_title"),
-                                    crate::i18n::t("locked.create_body"),
-                                ),
-                                _ => {
-                                    (crate::i18n::t("nav.locked"), crate::i18n::t("locked.prompt_body"))
+                            ui.add_enabled_ui(!exiting, |ui| {
+                                let (title, body) = match prompt {
+                                    CodePrompt::CreateThenEnableAppLock => (
+                                        crate::i18n::t("app_lock.create_title"),
+                                        crate::i18n::t("app_lock.create_body"),
+                                    ),
+                                    CodePrompt::DisableAppLock => (
+                                        crate::i18n::t("app_lock.disable_title"),
+                                        crate::i18n::t("app_lock.disable_body"),
+                                    ),
+                                    _ if create => (
+                                        crate::i18n::t("locked.create_title"),
+                                        crate::i18n::t("locked.create_body"),
+                                    ),
+                                    _ => (
+                                        crate::i18n::t("nav.locked"),
+                                        crate::i18n::t("locked.prompt_body"),
+                                    ),
+                                };
+                                if view.password_mode {
+                                    let (c, s) = self.code_prompt_password_form(
+                                        ui, ctx, t, &prompt, create, &title, &body, &mut view,
+                                    );
+                                    cancel |= c;
+                                    submit |= s;
+                                } else {
+                                    let (c, s) = self.code_prompt_pin_form(
+                                        ui, ctx, t, &prompt, create, &title, &body, &mut view,
+                                    );
+                                    cancel |= c;
+                                    submit |= s;
                                 }
-                            };
-                            if view.password_mode {
-                                let (c, s) = self.code_prompt_password_form(
-                                    ui, ctx, t, &prompt, create, &title, &body, &mut view,
-                                );
-                                cancel |= c;
-                                submit |= s;
-                            } else {
-                                let (c, s) = self.code_prompt_pin_form(
-                                    ui, ctx, t, &prompt, create, &title, &body, &mut view,
-                                );
-                                cancel |= c;
-                                submit |= s;
-                            }
-                        });
                             });
+                        });
                 });
             });
         ctx.data_mut(|d| d.insert_temp(view_id, view));
@@ -560,12 +561,9 @@ impl App {
                 // password fallback off the bottom edge: a
                 // lock screen whose way out is off-screen is
                 // not a gate, it is a trap.
-                egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        submit =
-                            self.app_lock_column(ui, t, &ctx, &mut password_mode, &mut reveal);
-                    });
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                    submit = self.app_lock_column(ui, t, &ctx, &mut password_mode, &mut reveal);
+                });
             },
         );
         view = (password_mode, reveal);

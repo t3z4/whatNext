@@ -650,9 +650,7 @@ impl crate::state::App {
     pub(crate) fn request_pair_code(&mut self) -> bool {
         let digits: String = self.session.pair_phone.chars().filter(char::is_ascii_digit).collect();
         if digits.is_empty() {
-            self.shell.notice = Some(Notice::info(
-                crate::i18n::t("connect.enter_number_first"),
-            ));
+            self.shell.notice = Some(Notice::info(crate::i18n::t("connect.enter_number_first")));
             return false;
         }
         self.send_backend_outcome(BackendCommand::ConnectPairCode { phone: digits })

@@ -367,13 +367,10 @@ pub(crate) fn footer(ui: &mut egui::Ui, pal: Palette) {
             rgb(pal.wash),
         );
         line2.add_space(6.0);
-        line2.label(
-            RichText::new(encrypted).size(tokens::TEXT_BODY2).color(rgb(pal.ink_secondary)),
-        );
+        line2
+            .label(RichText::new(encrypted).size(tokens::TEXT_BODY2).color(rgb(pal.ink_secondary)));
     } else {
-        ui.label(
-            RichText::new(encrypted).size(tokens::TEXT_BODY2).color(rgb(pal.ink_secondary)),
-        );
+        ui.label(RichText::new(encrypted).size(tokens::TEXT_BODY2).color(rgb(pal.ink_secondary)));
     }
     ui.add_space(12.0);
     if ui
