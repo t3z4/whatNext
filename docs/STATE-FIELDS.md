@@ -202,10 +202,7 @@ the store, and the clock are not root fields: they live inside
 | `app.community_home_from_overview` | `app.panels.community_home_from_overview` |
 | `app.gallery_section` | `app.panels.gallery_section` |
 | `app.community_origin` | `app.panels.community_origin` |
-| `app.channel_find_open` | `app.panels.channel_find_open` |
 | `app.channel_search` | `app.panels.channel_search` |
-| `app.channel_find_text` | `app.panels.channel_find_text` |
-| `app.channel_found` | `app.panels.channel_found` |
 | `app.channel_panel_notice` | `app.panels.channel_panel_notice` |
 | `app.channel_create_open` | `app.panels.channel_create_open` |
 | `app.channel_create_name` | `app.panels.channel_create_name` |

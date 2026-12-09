@@ -16,6 +16,14 @@ versioning.
 - Arch Linux packaging: a `PKGBUILD` under
   `packaging/arch` builds and installs whatNext with
   makepkg and pacman; Arch is not a release asset yet
+- Bug center issue management: every collected error is an
+  issue with a stable fingerprint, state (new, seen,
+  reported, fixed in a version) and severity, persisted
+  across restarts; issues group by subsystem, search and
+  filter by state, expand into developer detail (origin,
+  cause chain, fingerprint, state controls), and report in
+  one tap, singly or as a whole visible set, as
+  GitHub-ready markdown or an exported diagnostic bundle
 - Advanced settings for whatNext itself, separate from
   the WhatsApp settings: renderer choice (OpenGL or
   Wgpu, applies on restart), render scale, frame rate
@@ -34,6 +42,10 @@ versioning.
 
 ### Changed
 
+- The Meta AI flower in the rail is colored like native
+  WhatsApp, a pink-purple to blue-purple gradient in both
+  the resting and selected states, instead of monochrome
+  gray
 - README gained a technical reference (architecture,
   workspace layout, platform packages, settings split,
   diagnostics) and credits ZapZap as its inspiration and
@@ -48,6 +60,14 @@ versioning.
   copied or reported error details, and repeated identical
   errors dedupe into one entry with a count and first/last
   seen instead of flooding the list
+
+### Removed
+
+- Find Channels and the recommended channel directory are
+  gone: the Channels tab lists only the channels the
+  account follows and the channels it owns or admins, and
+  the directory load (and its failure banner) no longer
+  runs at all
 
 ### Fixed
 
@@ -65,10 +85,6 @@ versioning.
   opening-hours editor fits the panel column, categories
   edit as selectable chips, and no timezone, hours-note,
   or commit/cancel controls are painted
-- Recommended channels load again: the directory request
-  now carries the account country the server requires,
-  and a refused refresh no longer banners over a cached
-  directory
 - Opening Calls no longer hangs on accounts with a long
   call log: caller photos resolve only for the painted
   row window instead of decoding every caller's picture

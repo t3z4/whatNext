@@ -6,7 +6,7 @@
 //! own right-side empty state instead of one generic placeholder:
 //! Chats carries a row of shortcut circles, Calls three large
 //! tiles, Status a pictogram with two shortcut circles,
-//! Channels a pictogram with Create and Explore circles, and
+//! Channels a pictogram with a Create circle, and
 //! Communities a pictogram with no actions.
 //! The Chats circles are Send document, Add contact and Invite
 //! friends; the native fourth circle (Ask Meta AI) follows
@@ -76,8 +76,6 @@ enum EmptyAction {
     NewCallLink,
     /// Open the channel creation page.
     CreateChannel,
-    /// Open the channel directory (Explore).
-    ExploreChannels,
 }
 
 /// The bare pictogram a destination's empty state carries,
@@ -564,31 +562,20 @@ impl App {
                         // paints the pictogram and the lines.
                     }
                     Screen::Channels => {
-                        // The two native action circles
-                        // (RIF-212): Create channel and
-                        // Explore channels, wired to the same
-                        // pages the panel header opens.
+                        // The Create channel action circle,
+                        // wired to the same page the panel
+                        // header opens. There is no Explore
+                        // circle: the directory is removed.
                         if shortcut_circle(
                             ui,
                             t,
                             "channels_create",
                             crate::icons::Icon::Plus,
                             &crate::i18n::t("channels.create"),
-                            cx - 72.0,
+                            cx,
                             y,
                         ) {
                             action = Some(EmptyAction::CreateChannel);
-                        }
-                        if shortcut_circle(
-                            ui,
-                            t,
-                            "channels_explore",
-                            crate::icons::Icon::Search,
-                            &crate::i18n::t("channels.explore_more"),
-                            cx + 72.0,
-                            y,
-                        ) {
-                            action = Some(EmptyAction::ExploreChannels);
                         }
                     }
                     Screen::Communities => {
@@ -688,9 +675,6 @@ impl App {
             }
             Some(EmptyAction::CreateChannel) => {
                 self.panels.channel_create_open = true;
-            }
-            Some(EmptyAction::ExploreChannels) => {
-                self.open_channel_find_page();
             }
             None => {}
         }
