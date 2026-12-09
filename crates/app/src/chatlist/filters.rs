@@ -233,7 +233,9 @@ pub(super) fn filter_labels_button(
     // panel, not mixed into this menu.
     let mut labels: Vec<&backend::LiveLabel> =
         business.labels.iter().filter(|label| is_custom_list(label)).collect();
-    labels.sort_by(|a, b| a.name.cmp(&b.name));
+    labels.sort_by(|a, b| {
+        a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.name.cmp(&b.name))
+    });
     let counts = label_chat_counts(&business.chat_labels);
     let mut pick = FilterLabelPick::None;
     stock_menu_popup_forced(&resp, t, Some(220.0), StockMenuFrame::Menu, force_open, |ui| {

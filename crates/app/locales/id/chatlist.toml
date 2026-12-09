@@ -92,6 +92,8 @@
 "labels.name_required" = "Pilih nama untuk label Anda."
 "labels.name_in_use" = "Nama ini sudah dipakai. Pilih nama lain."
 "labels.color" = "Warna"
+"labels.chat_count_one" = "1 chat"
+"labels.chat_count" = "{count} chat"
 "labels.empty" = "Belum ada label"
 "labels.empty_caption" = "Label menjaga chat dan pesan tetap teratur, tersinkron di semua perangkat Anda."
 "labels.delete_title" = "Hapus label?"
