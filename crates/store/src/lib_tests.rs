@@ -67,8 +67,7 @@ fn synchronous_is_normal_under_wal() {
 #[test]
 fn busy_timeout_waits_for_a_held_lock() {
     let store = Store::open_in_memory().unwrap();
-    let timeout: i64 =
-        store.conn.query_row("PRAGMA busy_timeout", [], |row| row.get(0)).unwrap();
+    let timeout: i64 = store.conn.query_row("PRAGMA busy_timeout", [], |row| row.get(0)).unwrap();
     assert_eq!(timeout, 5000, "writes wait up to five seconds for a held lock");
 }
 
@@ -90,9 +89,7 @@ fn checkpoint_truncate_reports_a_busy_reader() {
     // A second connection holding a read snapshot pins the
     // WAL frames the truncation needs to drop.
     let reader = Connection::open(&path).unwrap();
-    reader
-        .execute_batch(&format!("PRAGMA key = \"{}\";", dbkey::key_pragma(&key)))
-        .unwrap();
+    reader.execute_batch(&format!("PRAGMA key = \"{}\";", dbkey::key_pragma(&key))).unwrap();
     reader.execute_batch("BEGIN; SELECT count(*) FROM messages;").unwrap();
     let outcome = store.delete_message(&chat.jid, "m1");
     assert!(outcome.is_err(), "a busy checkpoint is reported, not hidden: {outcome:?}");
