@@ -138,8 +138,7 @@ fn contains_folded(haystack: &str, needle: &str) -> bool {
 /// channels live under their own preset.
 #[must_use]
 pub fn filter_chats<'a>(chats: &'a [Chat], filter: ChatFilter, query: &str) -> Vec<&'a Chat> {
-    let tokens: Vec<String> =
-        query.split_whitespace().map(str::to_lowercase).collect();
+    let tokens: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
     let mut matched: Vec<&Chat> = chats
         .iter()
         .filter(|c| {

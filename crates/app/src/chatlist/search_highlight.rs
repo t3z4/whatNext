@@ -26,9 +26,20 @@ pub(crate) fn highlight_spans(text: &str, query: &str) -> Vec<(std::ops::Range<u
         return vec![(0..text.len(), false)];
     }
     ranges.sort_by_key(|range| range.start);
+    // Overlapping and adjacent word matches form one
+    // marked run, so a query whose words share letters
+    // paints as a single highlight.
+    let mut merged: Vec<std::ops::Range<usize>> = Vec::new();
+    for range in ranges {
+        if let Some(last) = merged.last_mut().filter(|last| range.start <= last.end) {
+            last.end = last.end.max(range.end);
+        } else {
+            merged.push(range);
+        }
+    }
     let mut spans = Vec::new();
     let mut span_start = 0usize;
-    for range in ranges {
+    for range in merged {
         if range.end <= span_start {
             continue;
         }
