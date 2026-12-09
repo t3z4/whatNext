@@ -38,11 +38,11 @@ crate and the test command that covers each one.
 
 | Platform | Package |
 | --- | --- |
-| Windows | `whatNext-Setup.exe` installer |
-| macOS (Apple silicon) | `.dmg` and bare binary |
-| Debian / Ubuntu | `.deb` (lowercase package name: `whatnext`) |
-| Fedora / RPM distributions | `.rpm`, or the one-line install script |
-| Any Linux (x86_64) | AppImage and bare binary |
+| Windows (x86_64) | `whatNext-Setup.exe` installer |
+| macOS (Apple silicon) | `whatNext-macos-arm64.dmg` and bare binary `whatNext-macos-arm64` |
+| Debian / Ubuntu (x86_64) | `whatnext_<version>_amd64.deb` (lowercase package name: `whatnext`) |
+| Fedora / RPM distributions (x86_64) | `whatNext-linux-x86_64.rpm`, or the one-line install script |
+| Any Linux (x86_64) | `whatNext-linux-x86_64.AppImage` and bare binary `whatNext-linux-x86_64` |
 | Arch Linux | `PKGBUILD` in `packaging/arch/` (not a release asset yet) |
 
 Install steps per platform are in
@@ -66,12 +66,12 @@ accounts can be stored on one device and switched from
 the profile menu, and a demo session with sample data can
 be opened from the link screen without pairing (also
 available offline as `-- --demo`). While content syncs,
-surfaces show the native loading spinner; there are no skeleton screens. Colors and
+surfaces show the native loading spinner. Colors and
 corner radii come from central theme tokens in
 `crates/core/src/theme.rs`, with dark and light schemes.
 Interface text is localized through the locale files
 described in [docs/I18N.md](I18N.md); English and
-Indonesian ship today.
+Indonesian are included, both complete.
 
 ## Diagnostics
 
