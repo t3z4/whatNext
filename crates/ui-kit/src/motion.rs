@@ -832,13 +832,8 @@ mod tests {
         let targetless = Anim::spring_to(0.0, 5.0, 0.0, f64::NAN, Spring::SNAPPY);
         assert_eq!(targetless.target(), 5.0);
         assert!(targetless.done(0.0), "already home");
-        let shapeless = Anim::spring_to(
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-            Spring { stiffness: f64::NAN, zeta: -3.0 },
-        );
+        let shapeless =
+            Anim::spring_to(0.0, 0.0, 0.0, 1.0, Spring { stiffness: f64::NAN, zeta: -3.0 });
         assert!(shapeless.progress(0.1).is_finite());
         assert!(shapeless.done(1.0));
 
