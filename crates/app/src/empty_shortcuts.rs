@@ -3,6 +3,7 @@
 //! the module fences.
 
 use crate::theme::rgb;
+use crate::tokens::empty::TILE_RADIUS;
 use core::theme::{Rgb, Tokens};
 use eframe::egui::{self, Align2, FontId, Pos2, Sense, Vec2};
 
@@ -71,7 +72,7 @@ pub(crate) fn shortcut_tile(
     let resp = ui.interact(rect, egui::Id::unique(("empty_tile", spec.id)), Sense::click());
     let hov = crate::anim::hover_factor(ui, ("empty_tile_hov", spec.id), resp.hovered());
     let fill = rgb(core::theme::mix(spec.rung, t.text_primary, 0.07 * hov));
-    ui.painter().rect_filled(rect, egui::CornerRadius::same(14), fill);
+    ui.painter().rect_filled(rect, egui::CornerRadius::same(TILE_RADIUS), fill);
     crate::icons::draw(ui.painter(), spec.icon, rect.center(), 26.0, rgb(t.text_primary), fill);
     ui.painter().text(
         Pos2::new(rect.center().x, top + H + 25.0),
@@ -85,7 +86,7 @@ pub(crate) fn shortcut_tile(
     if resp.has_focus() {
         ui.painter().rect_stroke(
             rect,
-            egui::CornerRadius::same(14),
+            egui::CornerRadius::same(TILE_RADIUS),
             egui::Stroke::new(1.5_f32, rgb(t.accent)),
             egui::StrokeKind::Inside,
         );
