@@ -207,8 +207,7 @@ pub(crate) fn status_audience_row(
     // so tabbing through the audience list was invisible.
     crate::widgets::paint_list_row_wash(ui, t, rect, &resp, ("status_audience_row", label), false);
     resp.widget_info(|| {
-        let mut info =
-            egui::WidgetInfo::labeled(egui::Role::RadioButton, true, label.to_owned());
+        let mut info = egui::WidgetInfo::labeled(egui::Role::RadioButton, true, label.to_owned());
         info.selected = Some(selected);
         info
     });
@@ -394,8 +393,7 @@ pub(crate) fn status_cross_post_rows(
             ui.allocate_exact_size(Vec2::new(ui.available_width(), 52.0), Sense::click());
         crate::widgets::paint_list_row_wash(ui, t, rect, &resp, ("status_cross_post", key), false);
         resp.widget_info(|| {
-            let mut info =
-                egui::WidgetInfo::labeled(egui::Role::Switch, true, crate::i18n::t(key));
+            let mut info = egui::WidgetInfo::labeled(egui::Role::Switch, true, crate::i18n::t(key));
             info.selected = Some(on);
             info
         });
@@ -1051,9 +1049,7 @@ impl App {
             galley,
             name_color,
         );
-        resp.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Button, true, row.name.clone())
-        });
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row.name.clone()));
         if resp.has_focus() {
             ui.painter().rect_stroke(
                 rect.shrink(0.75),
@@ -1153,11 +1149,7 @@ impl App {
             label_color,
         );
         resp.widget_info(|| {
-            egui::WidgetInfo::labeled(
-                egui::Role::Button,
-                true,
-                crate::i18n::t("updates.my_status"),
-            )
+            egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::t("updates.my_status"))
         });
         if resp.has_focus() {
             ui.painter().rect_stroke(
@@ -1436,9 +1428,8 @@ impl App {
             FontId::proportional(tokens::TEXT_BODY2),
             rgb(t.text_secondary),
         );
-        lrow.response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Button, true, row.name.clone())
-        });
+        lrow.response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row.name.clone()));
         let mut action = FeedRowAction::None;
         lrow.response.context_menu(|ui| {
             let label = crate::i18n::t(if row.muted { "updates.unmute" } else { "updates.mute" });

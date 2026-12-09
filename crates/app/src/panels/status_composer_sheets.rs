@@ -29,9 +29,7 @@ pub(crate) fn emoji_cell(ui: &mut egui::Ui, t: core::theme::Tokens, emoji: &str)
         FontId::proportional(24.0),
         rgb(t.text_primary),
     );
-    resp.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::Role::Button, true, emoji.to_owned())
-    });
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, emoji.to_owned()));
     if resp.has_focus() {
         ui.painter().rect_stroke(
             rect.shrink(0.75),
@@ -41,8 +39,7 @@ pub(crate) fn emoji_cell(ui: &mut egui::Ui, t: core::theme::Tokens, emoji: &str)
         );
     }
     resp.widget_info(|| {
-        let mut info =
-            egui::WidgetInfo::labeled(egui::Role::CheckBox, true, name.to_owned());
+        let mut info = egui::WidgetInfo::labeled(egui::Role::CheckBox, true, name.to_owned());
         info.selected = Some(checked);
         info
     });
@@ -117,8 +114,7 @@ pub(crate) fn picker_contact_row(
         );
     }
     resp.widget_info(|| {
-        let mut info =
-            egui::WidgetInfo::labeled(egui::Role::CheckBox, true, name.to_owned());
+        let mut info = egui::WidgetInfo::labeled(egui::Role::CheckBox, true, name.to_owned());
         info.selected = Some(checked);
         info
     });

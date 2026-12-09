@@ -124,7 +124,8 @@ fn pick_channel_create_picture(app: &mut App, ctx: &egui::Context) {
                 app.panels.channel_create_picture = Some((jpeg, tex));
             }
             Err(e) => {
-                app.shell.notice = Some(Notice::error(crate::i18n::tf("photo.unusable", "error", &e.to_string())));
+                app.shell.notice =
+                    Some(Notice::error(crate::i18n::tf("photo.unusable", "error", &e.to_string())));
             }
         },
         Err(e) => {
@@ -568,9 +569,7 @@ impl App {
             galley,
             rgb(t.accent),
         );
-        resp.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned())
-        });
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
         if resp.has_focus() {
             ui.painter().rect_stroke(
                 rect.shrink(0.75),

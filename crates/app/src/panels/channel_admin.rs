@@ -322,12 +322,11 @@ pub(crate) fn apply_channel_admin_picks(
                     Err(e) => app.shell.notice = Some(Notice::error(e)),
                 },
                 Err(e) => {
-                    app.shell.notice =
-                        Some(Notice::error(crate::i18n::tf(
-                            "photo.read_error",
-                            "error",
-                            &e.to_string(),
-                        )));
+                    app.shell.notice = Some(Notice::error(crate::i18n::tf(
+                        "photo.read_error",
+                        "error",
+                        &e.to_string(),
+                    )));
                 }
             }
         }

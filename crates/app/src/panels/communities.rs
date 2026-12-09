@@ -241,11 +241,7 @@ fn other_group_row(
         rgb(t.accent),
     );
     pill_resp.widget_info(|| {
-        egui::WidgetInfo::labeled(
-            egui::Role::Button,
-            true,
-            format!("{join_label}: {}", chat.title),
-        )
+        egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{join_label}: {}", chat.title))
     });
     if pill_resp.has_focus() {
         painter.rect_stroke(
@@ -346,9 +342,8 @@ fn joinable_group_row(
             rgb(t.text_secondary),
         );
     }
-    row.response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::Role::Button, true, chat.title.clone())
-    });
+    row.response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, chat.title.clone()));
     row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -434,9 +429,8 @@ fn managed_group_row(
     let open_rect = egui::Rect::from_min_max(rect.min, Pos2::new(kebab_rect.left(), rect.bottom()));
     let open_resp =
         ui.interact(open_rect, egui::Id::unique(("managed_group_open", chat.id)), Sense::click());
-    open_resp.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::Role::Button, true, chat.title.clone())
-    });
+    open_resp
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, chat.title.clone()));
     if open_resp.has_focus() {
         painter.rect_stroke(
             open_rect.shrink(0.75),
@@ -455,19 +449,11 @@ fn managed_group_row(
         egui::WidgetInfo::labeled(
             egui::Role::Button,
             true,
-            format!(
-                "{}: {}",
-                crate::i18n::t("conversation.more_options"),
-                chat.title
-            ),
+            format!("{}: {}", crate::i18n::t("conversation.more_options"), chat.title),
         )
     });
     if kebab.has_focus() {
-        painter.circle_stroke(
-            kebab_rect.center(),
-            14.25,
-            egui::Stroke::new(1.5, rgb(t.accent)),
-        );
+        painter.circle_stroke(kebab_rect.center(), 14.25, egui::Stroke::new(1.5, rgb(t.accent)));
     }
     crate::icons::draw(
         painter,
@@ -581,8 +567,8 @@ fn draw_community_admin_sections(
                     "count",
                     &(admin.members.len() - shown).to_string(),
                 ))
-                    .size(tokens::TEXT_LABEL)
-                    .color(rgb(t.text_faint)),
+                .size(tokens::TEXT_LABEL)
+                .color(rgb(t.text_faint)),
             );
         }
     }

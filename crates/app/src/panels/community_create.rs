@@ -139,11 +139,7 @@ fn create_community_photo_step(app: &mut App, ui: &mut egui::Ui, t: Tokens) -> b
             )
         });
         if resp.has_focus() {
-            ui.painter().circle_stroke(
-                rect.center(),
-                35.25,
-                egui::Stroke::new(1.5, rgb(t.accent)),
-            );
+            ui.painter().circle_stroke(rect.center(), 35.25, egui::Stroke::new(1.5, rgb(t.accent)));
         }
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             pick = true;
@@ -269,7 +265,8 @@ fn pick_community_create_picture(app: &mut App, ctx: &egui::Context) {
                 app.panels.community_create_picture = Some((jpeg, tex));
             }
             Err(e) => {
-                app.shell.notice = Some(Notice::error(crate::i18n::tf("photo.unusable", "error", &e.to_string())));
+                app.shell.notice =
+                    Some(Notice::error(crate::i18n::tf("photo.unusable", "error", &e.to_string())));
             }
         },
         Err(e) => {
