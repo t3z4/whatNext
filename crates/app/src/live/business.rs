@@ -2132,14 +2132,14 @@ mod tests {
                 .unwrap_or_else(|| panic!("{needle:?} paints in the section: {texts:?}"))
         };
         let name = at("Business name");
-        let description = at("Description");
-        let address = at("Address");
+        let description = at("The account's own shop.");
+        let address = at("Jl. Kopi No. 8");
         let hours = at("Opening hours");
         let categories = at("Categories");
         let links = at("Links");
-        let websites = at("Website");
+        let websites = at("https://shop.example");
         let contact = at("Contact information");
-        let email = at("Email");
+        let email = at("shop@example.com");
         assert!(
             name < description
                 && description < address
