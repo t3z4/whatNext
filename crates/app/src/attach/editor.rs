@@ -85,12 +85,22 @@ fn editor_is_noop(editor: &state::PhotoEditor) -> bool {
         && clamped_crop(editor.crop) == [0.0, 0.0, 1.0, 1.0]
 }
 
+/// The deepest the undo history grows. Every snapshot
+/// clones the overlay elements (a long pen session carries
+/// thousands of points), so an unbounded stack grows for
+/// as long as the editor stays open; the oldest edits fall
+/// off, the way native editors bound their history.
+const EDITOR_UNDO_LIMIT: usize = 50;
+
 /// Records the pre-edit state on the undo stack and
 /// invalidates redo: every fresh edit (crop drag, aspect
 /// change, rotate) goes through here first.
 pub(crate) fn push_editor_undo(editor: &mut state::PhotoEditor) {
     let snapshot = editor_snapshot(editor);
     editor.undo.push(snapshot);
+    if editor.undo.len() > EDITOR_UNDO_LIMIT {
+        editor.undo.remove(0);
+    }
     editor.redo.clear();
 }
 
@@ -830,7 +840,7 @@ struct EditorActions {
 mod tests {
     use crate::state;
     use super::{
-        add_text_element, clamped_crop, editor_is_noop, editor_preview_size, quarter_turns, reframed_crop,
+        add_text_element, clamped_crop, editor_is_noop, editor_snapshot, push_editor_undo, EDITOR_UNDO_LIMIT, editor_preview_size, quarter_turns, reframed_crop,
         rotated_crop,
     };
 
@@ -963,6 +973,27 @@ mod tests {
         assert_eq!(editor.undo.len(), 1, "no snapshot for a refused add");
         editor.text_draft = "   ".to_owned();
         assert!(!add_text_element(&mut editor), "whitespace-only is blank");
+    }
+    /// The undo history is bounded: past the limit the
+    /// oldest snapshot falls off, and a fresh edit still
+    /// invalidates redo.
+    #[test]
+    fn undo_history_stays_bounded() {
+        let mut editor = bare_editor();
+        for turn in 0..EDITOR_UNDO_LIMIT + 10 {
+            editor.crop = [turn as f32 / 1000.0, 0.0, 1.0, 1.0];
+            push_editor_undo(&mut editor);
+        }
+        assert_eq!(editor.undo.len(), EDITOR_UNDO_LIMIT);
+        let oldest = editor.undo.first().expect("history kept");
+        assert!(
+            (oldest.crop[0] - 0.010).abs() < 1e-6,
+            "the ten oldest snapshots fell off: {:?}",
+            oldest.crop
+        );
+        editor.redo.push(editor_snapshot(&editor));
+        push_editor_undo(&mut editor);
+        assert!(editor.redo.is_empty(), "a fresh edit invalidates redo");
     }
 }
 
