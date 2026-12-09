@@ -220,7 +220,8 @@ impl App {
         let account_label = crate::i18n::t("nav.account");
         let menu_open = self.shell.account_menu_open;
         resp.widget_info(|| {
-            let mut info = egui::WidgetInfo::labeled(egui::Role::Button, true, account_label.clone());
+            let mut info =
+                egui::WidgetInfo::labeled(egui::Role::Button, true, account_label.clone());
             info.selected = Some(menu_open);
             info
         });
