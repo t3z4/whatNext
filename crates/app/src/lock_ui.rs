@@ -100,6 +100,14 @@ impl App {
                 }
                 crate::widgets::dialog_frame(t).show(ui, |ui| {
                     ui.set_width(crate::widgets::dialog_content_width(ctx));
+                    // At the minimum window the dial column is
+                    // taller than the dialog can be: it scrolls
+                    // inside the frame so Cancel and the primary
+                    // action stay reachable.
+                    egui::ScrollArea::vertical()
+                        .max_height((ctx.content_rect().height() - 96.0).max(240.0))
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
                     ui.add_enabled_ui(!exiting, |ui| {
                         let (title, body) = match prompt {
                             CodePrompt::CreateThenEnableAppLock => (
@@ -132,6 +140,7 @@ impl App {
                             submit |= s;
                         }
                     });
+                        });
                 });
             });
         ctx.data_mut(|d| d.insert_temp(view_id, view));
@@ -546,7 +555,17 @@ impl App {
         egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_panel))).show(
             root,
             |ui| {
-                submit = self.app_lock_column(ui, t, &ctx, &mut password_mode, &mut reveal);
+                // The gate column scrolls at the minimum
+                // window instead of pushing Unlock and the
+                // password fallback off the bottom edge: a
+                // lock screen whose way out is off-screen is
+                // not a gate, it is a trap.
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        submit =
+                            self.app_lock_column(ui, t, &ctx, &mut password_mode, &mut reveal);
+                    });
             },
         );
         view = (password_mode, reveal);
@@ -975,6 +994,35 @@ mod tests {
         ] {
             let text = crate::i18n::t(key);
             assert!(text_bounds(&out, &text).is_some(), "the lock screen paints '{key}'");
+        }
+    }
+
+    #[test]
+    fn the_app_lock_screen_opens_at_the_minimum_window() {
+        // 320x480 is the window floor: the gate must paint
+        // its title and PIN prompt inside it (the rest of
+        // the column scrolls) instead of centring a column
+        // taller than the window.
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = App::new(Args::for_test(), &ctx);
+        app.session.app_locked = true;
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(320.0, 480.0));
+        let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+        let mut out = ctx.run_pass(input, |ctx| {
+            let mut root = egui::Ui::new(
+                ctx.clone(),
+                egui::Id::unique("app-lock-min-root"),
+                egui::UiBuilder::new().max_rect(screen),
+            );
+            app.draw_app_lock_screen(&mut root);
+        });
+        out.textures_delta.clear();
+        for key in ["app_lock.title", "app_lock.enter_pin"] {
+            let text = crate::i18n::t(key);
+            let bounds = text_bounds(&out, &text)
+                .unwrap_or_else(|| panic!("the lock screen paints '{key}' at the minimum window"));
+            assert!(screen.contains_rect(bounds), "'{key}' at {bounds:?} inside {screen:?}");
         }
     }
 
