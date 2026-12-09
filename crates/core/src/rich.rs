@@ -438,8 +438,7 @@ pub fn first_url(text: &str) -> Option<String> {
         // Trim trailing sentence punctuation and unbalanced
         // closing brackets, one character at a time so a
         // balanced pair survives.
-        loop {
-            let Some(last) = url.chars().last() else { break };
+        while let Some(last) = url.chars().last() {
             let unbalanced = match last {
                 ')' => url.matches(')').count() > url.matches('(').count(),
                 ']' => url.matches(']').count() > url.matches('[').count(),
