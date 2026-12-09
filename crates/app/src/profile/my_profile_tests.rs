@@ -484,7 +484,7 @@ fn about_dialog_escape_cancels_and_confirm_commits() {
             }
             _ => None,
         })
-        .last()
+        .next_back()
         .expect("the confirm check paints");
     let pos = check_rect.center();
     let btn = |pressed: bool| egui::Event::PointerButton {

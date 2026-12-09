@@ -80,22 +80,35 @@ impl App {
             );
         });
         ui.add_space(SP_4);
-        let categories: [(&'static str, Icon, &'static str, bool); 4] = [
-            ("messages", Icon::Chat, "notifications.messages_row", self.settings.notify_messages),
-            ("groups", Icon::Group, "notifications.groups_row", self.settings.notify_groups),
-            ("status", Icon::Status, "notifications.status_row", self.settings.notify_status),
-            ("calls", Icon::Phone, "notifications.calls_row", self.settings.notify_calls),
+        let categories: [(&'static str, Icon, String, bool); 4] = [
+            (
+                "messages",
+                Icon::Chat,
+                crate::i18n::t("notifications.messages_row"),
+                self.settings.notify_messages,
+            ),
+            (
+                "groups",
+                Icon::Group,
+                crate::i18n::t("notifications.groups_row"),
+                self.settings.notify_groups,
+            ),
+            (
+                "status",
+                Icon::Status,
+                crate::i18n::t("notifications.status_row"),
+                self.settings.notify_status,
+            ),
+            (
+                "calls",
+                Icon::Phone,
+                crate::i18n::t("notifications.calls_row"),
+                self.settings.notify_calls,
+            ),
         ];
         let mut open: Option<&'static str> = None;
-        for (key, icon, title_key, on) in categories {
-            if notify_category_row(
-                ui,
-                t,
-                key,
-                icon,
-                &crate::i18n::t(title_key),
-                &Self::state_word(on),
-            ) {
+        for (key, icon, title, on) in categories {
+            if notify_category_row(ui, t, key, icon, &title, &Self::state_word(on)) {
                 open = Some(key);
             }
         }
@@ -166,18 +179,18 @@ impl App {
     /// switch and its caption. The switch is the same state
     /// the row subline reads.
     fn notify_category_page(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens, sub: &str) {
-        let (title_key, caption) = match sub {
+        let (title, caption) = match sub {
             "messages" => {
-                ("notifications.messages_row", crate::i18n::t("notifications.messages_caption"))
+                (crate::i18n::t("notifications.messages_row"), crate::i18n::t("notifications.messages_caption"))
             }
             "groups" => {
-                ("notifications.groups_row", crate::i18n::t("notifications.groups_caption"))
+                (crate::i18n::t("notifications.groups_row"), crate::i18n::t("notifications.groups_caption"))
             }
             "status" => {
-                ("notifications.status_row", crate::i18n::t("notifications.status_caption"))
+                (crate::i18n::t("notifications.status_row"), crate::i18n::t("notifications.status_caption"))
             }
             "calls" => {
-                ("notifications.calls_row", crate::i18n::t("notifications.calls_caption"))
+                (crate::i18n::t("notifications.calls_row"), crate::i18n::t("notifications.calls_caption"))
             }
             _ => {
                 self.panels.notify_subpage = None;
@@ -199,7 +212,7 @@ impl App {
             }
             ui.add_space(SP_1);
             ui.label(
-                RichText::new(crate::i18n::t(title_key))
+                RichText::new(title)
                     .font(crate::theme::semibold(crate::theme::TEXT_HEADING)),
             );
         });
