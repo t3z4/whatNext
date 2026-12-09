@@ -181,6 +181,11 @@ fn try_mention(
     while j < chars.len() && (chars[j].is_alphanumeric() || chars[j] == '_' || chars[j] == '.') {
         j += 1;
     }
+    // A trailing dot is sentence punctuation, not part of
+    // the name: "hi @alex." mentions @alex.
+    while j > i + 1 && chars[j - 1] == '.' {
+        j -= 1;
+    }
     if j > i + 1 {
         flush_segment(out, cur, Style::default());
         out.push((chars[i..j].iter().collect(), Style { mention: true, ..Style::default() }));

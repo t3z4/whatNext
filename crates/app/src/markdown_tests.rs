@@ -305,6 +305,11 @@ fn parses_number_form_mentions() {
     assert!(parts[0].1.mention);
     let parts = parse("cc @+6283333333333 wokk");
     assert!(parts.iter().any(|p| p.1.mention && p.0 == "@+6283333333333"));
+    // Sentence punctuation after a mention stays plain.
+    let parts = parse("hi @alex. and @samantha...");
+    let mentions: Vec<&str> =
+        parts.iter().filter(|p| p.1.mention).map(|p| p.0.as_str()).collect();
+    assert_eq!(mentions, vec!["@alex", "@samantha"]);
     // A bare `+` or an @ inside a word is still not a mention.
     let parts = parse("a+b and a@b.id");
     assert!(parts.iter().all(|p| !p.1.mention));
