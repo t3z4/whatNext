@@ -13,6 +13,7 @@
 //! calls the updater's own entry points.
 
 use core::update::{InstallKind, ReleaseInfo};
+use crate::tokens;
 
 use crate::state::App;
 
@@ -109,7 +110,7 @@ pub(crate) fn draw(app: &mut App, ctx: &egui::Context) {
             let (title, primary) = title_for(&phase, staged_installer);
             ui.label(
                 egui::RichText::new(title)
-                    .size(20.0)
+                    .size(tokens::update::TITLE_SIZE)
                     .strong()
                     .color(crate::theme::rgb(t.text_primary)),
             );
@@ -227,7 +228,7 @@ fn body(
         UpdatePhase::UpToDate | UpdatePhase::Idle => {
             ui.label(
                 egui::RichText::new(crate::i18n::t("about_page.status_up_to_date"))
-                    .size(15.0)
+                    .size(tokens::update::BODY_SIZE)
                     .color(crate::theme::rgb(t.text_secondary)),
             );
             ui.add_space(crate::theme::SP_2);
@@ -251,7 +252,7 @@ fn body(
                         "version",
                         &release.version.to_string(),
                     ))
-                    .size(15.0)
+                    .size(tokens::update::BODY_SIZE)
                     .color(crate::theme::rgb(t.text_secondary)),
                 );
             }
@@ -259,7 +260,7 @@ fn body(
         UpdatePhase::Failed(failure) => {
             ui.label(
                 egui::RichText::new(failure.user_message())
-                    .size(15.0)
+                    .size(tokens::update::BODY_SIZE)
                     .color(crate::theme::rgb(t.text_secondary)),
             );
         }
@@ -288,7 +289,7 @@ fn offer_body(
         ui.add_space(crate::theme::SP_2);
         ui.label(
             egui::RichText::new(crate::i18n::t("about_page.system_package_body"))
-                .size(15.0)
+                .size(tokens::update::BODY_SIZE)
                 .color(crate::theme::rgb(t.text_secondary)),
         );
         ui.add_space(crate::theme::SP_1);
@@ -298,7 +299,7 @@ fn offer_body(
         ui.add_space(crate::theme::SP_3);
         ui.label(
             egui::RichText::new(crate::i18n::t("about_page.dialog_notes_heading"))
-                .size(13.5)
+                .size(tokens::update::META_SIZE)
                 .strong()
                 .color(crate::theme::rgb(t.text_primary)),
         );
@@ -306,7 +307,7 @@ fn offer_body(
         egui::ScrollArea::vertical().max_height(150.0).auto_shrink([false, true]).show(ui, |ui| {
             ui.label(
                 egui::RichText::new(release.notes.trim())
-                    .size(13.5)
+                    .size(tokens::update::META_SIZE)
                     .color(crate::theme::rgb(t.text_secondary)),
             );
         });
@@ -329,7 +330,7 @@ fn download_body(ui: &mut egui::Ui, t: core::theme::Tokens, progress: Option<(u6
                     "percent",
                     &percent.to_string(),
                 ))
-                .size(15.0)
+                .size(tokens::update::BODY_SIZE)
                 .color(crate::theme::rgb(t.text_secondary)),
             );
             ui.add_space(crate::theme::SP_2);
@@ -401,10 +402,10 @@ fn actions_row(
 /// One "label: version" line of the dialog.
 fn version_line(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str, version: &str) {
     ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(label).size(15.0).color(crate::theme::rgb(t.text_secondary)));
+        ui.label(egui::RichText::new(label).size(tokens::update::BODY_SIZE).color(crate::theme::rgb(t.text_secondary)));
         ui.label(
             egui::RichText::new(version)
-                .size(15.0)
+                .size(tokens::update::BODY_SIZE)
                 .strong()
                 .color(crate::theme::rgb(t.text_primary)),
         );

@@ -443,6 +443,22 @@ pub mod rich {
     pub const LOCATION_BODY_SIZE: f32 = 14.5;
 }
 
+/// Update dialog (`update/dialog.rs`) and document
+/// preview (`doc_preview.rs`): shipped off-ladder steps.
+pub mod update {
+    /// Dialog title (20 pt, shipped; off-ladder).
+    pub const TITLE_SIZE: f32 = 20.0;
+    /// Dialog body (15 pt, shipped; off-ladder).
+    pub const BODY_SIZE: f32 = 15.0;
+    /// Dialog meta (13.5 pt, shipped; off-ladder).
+    pub const META_SIZE: f32 = 13.5;
+}
+pub mod doc {
+    /// Action pill radius (24 pt; the pill is 48 pt tall)
+    /// and send disc radius.
+    pub const PILL_RADIUS: u8 = 24;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -502,6 +518,8 @@ mod tests {
         assert_eq!(rich::TITLE_SIZE, 17.0);
         assert_eq!(rich::CHIP_RADIUS, 14);
         assert_eq!(rich::LOCATION_BODY_SIZE, 14.5);
+        assert_eq!(update::BODY_SIZE, 15.0);
+        assert_eq!(doc::PILL_RADIUS, 24);
         assert_eq!(RADIUS_PANEL, 16);
         assert_eq!(TEXT_BODY2, 14.0);
         assert_eq!(TEXT_MICRO, 10.0);

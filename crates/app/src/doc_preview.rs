@@ -12,6 +12,7 @@
 //! sends through, with the caption riding the first file.
 
 use super::*;
+use crate::tokens;
 use crate::theme::rgb;
 use core::theme::Tokens;
 use eframe::egui::{Align, CornerRadius, Layout, Pos2, Sense, Stroke, Vec2};
@@ -332,7 +333,7 @@ impl App {
             rect.center(),
             egui::Align2::CENTER_CENTER,
             crate::i18n::t("editor.hd"),
-            crate::theme::semibold(13.0),
+            crate::theme::semibold(tokens::rich::BODY_SIZE),
             if on { rgb(t.on_accent()) } else { rgb(t.text_secondary) },
         );
         if resp.clicked() {
@@ -412,7 +413,7 @@ impl App {
             // it carries the accent instead of sitting as
             // plain grey text.
             let galley =
-                ui.painter().layout_no_wrap(ext, crate::theme::semibold(12.0), rgb(t.on_accent()));
+                ui.painter().layout_no_wrap(ext, crate::theme::semibold(tokens::TEXT_CAPTION), rgb(t.on_accent()));
             let pill = egui::Rect::from_center_size(
                 egui::pos2(card.center().x, card.top() + 168.0),
                 galley.size() + Vec2::new(20.0, 10.0),
@@ -421,12 +422,12 @@ impl App {
             ui.painter().galley(pill.min + Vec2::new(10.0, 5.0), galley, rgb(t.on_accent()));
         }
         let name_w = (stage.width() - 96.0).min(460.0);
-        let name = fit_text(ui.painter(), &name, crate::theme::medium(15.0), name_w);
+        let name = fit_text(ui.painter(), &name, crate::theme::medium(tokens::rich::ROW_SIZE), name_w);
         ui.painter().text(
             egui::pos2(stage.center().x, card.bottom() + 22.0),
             egui::Align2::CENTER_CENTER,
             name,
-            crate::theme::medium(15.0),
+            crate::theme::medium(tokens::rich::ROW_SIZE),
             rgb(t.text_primary),
         );
         let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
@@ -434,7 +435,7 @@ impl App {
             egui::pos2(stage.center().x, card.bottom() + 44.0),
             egui::Align2::CENTER_CENTER,
             doc_size_label(size),
-            egui::FontId::proportional(13.0),
+            egui::FontId::proportional(tokens::rich::BODY_SIZE),
             rgb(t.text_secondary),
         );
     }
@@ -623,8 +624,8 @@ impl App {
             egui::pos2(row_x, panel.bottom() - 76.0),
             Vec2::new(pill_w, 48.0),
         );
-        ui.painter().add(crate::theme::overlay_shadow(t).as_shape(pill, CornerRadius::same(24)));
-        ui.painter().rect_filled(pill, CornerRadius::same(24), rgb(t.bg_panel_alt));
+        ui.painter().add(crate::theme::overlay_shadow(t).as_shape(pill, CornerRadius::same(tokens::doc::PILL_RADIUS)));
+        ui.painter().rect_filled(pill, CornerRadius::same(tokens::doc::PILL_RADIUS), rgb(t.bg_panel_alt));
         let inner = pill.shrink2(Vec2::new(16.0, 6.0));
         let mut child = ui.new_child(
             egui::UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)),
@@ -648,7 +649,7 @@ impl App {
             // field states where typing lands.
             ui.painter().rect_stroke(
                 pill,
-                CornerRadius::same(24),
+                CornerRadius::same(tokens::doc::PILL_RADIUS),
                 Stroke::new(1.5, rgb(t.accent)),
                 egui::StrokeKind::Inside,
             );
@@ -725,7 +726,7 @@ fn draw_doc_send_disc(
         core::theme::mix(t.accent, core::theme::hover_step(t.accent), send_hov)
     };
     let send_r = 24.0 - send_press * 1.5;
-    ui.painter().add(crate::theme::overlay_shadow(t).as_shape(disc, CornerRadius::same(24)));
+    ui.painter().add(crate::theme::overlay_shadow(t).as_shape(disc, CornerRadius::same(tokens::doc::PILL_RADIUS)));
     ui.painter().circle_filled(disc_c, send_r, rgb(send_fill));
     if send_resp.has_focus() {
         ui.painter().circle_stroke(disc_c, 27.0, Stroke::new(1.5, rgb(t.accent)));
@@ -746,7 +747,7 @@ fn draw_doc_send_disc(
             badge_c,
             egui::Align2::CENTER_CENTER,
             len.to_string(),
-            crate::theme::semibold(10.0),
+            crate::theme::semibold(tokens::TEXT_MICRO),
             egui::Color32::WHITE,
         );
     }

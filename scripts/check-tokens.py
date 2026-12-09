@@ -86,6 +86,12 @@ MIGRATED = [
     "crates/app/src/rich_ui/menus/new_chat.rs",
     "crates/app/src/rich_ui/sticker_pack.rs",
     "crates/app/src/rich_ui/location_footer.rs",
+    "crates/app/src/panels/calls_link_join.rs",
+    "crates/app/src/panels/calls_favorites.rs",
+    "crates/app/src/update/dialog.rs",
+    "crates/app/src/doc_preview.rs",
+    "crates/app/src/panels/channel_admin.rs",
+    "crates/app/src/panels/community_create.rs",
 ]
 
 PATTERNS = [

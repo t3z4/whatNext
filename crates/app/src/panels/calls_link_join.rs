@@ -5,6 +5,7 @@
 //! the parent keeps only the dialog's entry point.
 
 use crate::theme::{rgb, SP_2, SP_SECTION};
+use crate::tokens;
 use core::model::Chat;
 use eframe::egui::{self, RichText, Sense, Vec2};
 
@@ -174,7 +175,7 @@ pub(super) fn paint_link_preview(
         }
         ui.vertical(|ui| {
             ui.label(
-                RichText::new(name).font(crate::theme::semibold(15.0)).color(rgb(t.text_primary)),
+                RichText::new(name).font(crate::theme::semibold(tokens::rich::ROW_SIZE)).color(rgb(t.text_primary)),
             );
             ui.horizontal(|ui| {
                 let (kind_rect, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
@@ -196,7 +197,7 @@ pub(super) fn paint_link_preview(
                     } else {
                         "call.link_kind_audio"
                     }))
-                    .size(12.0)
+                    .size(tokens::TEXT_CAPTION)
                     .color(rgb(t.text_secondary)),
                 );
             });
@@ -206,7 +207,7 @@ pub(super) fn paint_link_preview(
         ui.add_space(crate::theme::SP_2);
         ui.label(
             RichText::new(crate::i18n::t("call.link_waiting_note"))
-                .size(12.0)
+                .size(tokens::TEXT_CAPTION)
                 .color(rgb(t.text_secondary)),
         );
     }
@@ -381,13 +382,13 @@ pub(super) fn draw_link_join_dialog(app: &mut crate::state::App, ctx: &egui::Con
                 ui.add_space(SP_2);
                 ui.label(
                     RichText::new(crate::i18n::t("call.link_resolving"))
-                        .size(12.0)
+                        .size(tokens::TEXT_CAPTION)
                         .color(rgb(t.text_secondary)),
                 );
             }
             if let Some(error) = &error_state {
                 ui.add_space(SP_2);
-                ui.label(RichText::new(error).size(12.0).color(rgb(t.danger)));
+                ui.label(RichText::new(error).size(tokens::TEXT_CAPTION).color(rgb(t.danger)));
             }
             let (preview_join, preview_share) =
                 join_preview_outcome(ui, t, preview_state.as_ref(), creator.as_ref());

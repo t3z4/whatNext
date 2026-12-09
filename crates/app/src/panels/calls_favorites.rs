@@ -21,6 +21,7 @@
 //! from the chat roster, never from the call log.
 
 use crate::theme::rgb;
+use crate::tokens;
 use core::model::{Chat, ChatKind};
 use eframe::egui::{self, CornerRadius, FontId, Pos2, Sense, Stroke, Vec2};
 
@@ -137,7 +138,7 @@ pub(super) fn set_favorites_all_open(ctx: &egui::Context, open: bool) {
 /// like the shared chips so hover and press crossfade
 /// through the animation helpers instead of snapping.
 fn green_outline_pill(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str) -> egui::Response {
-    let font = FontId::proportional(13.0);
+    let font = FontId::proportional(tokens::rich::BODY_SIZE);
     let text_size = ui
         .ctx()
         .fonts_mut(|f| f.layout_no_wrap(label.to_owned(), font.clone(), rgb(t.accent)).size());
@@ -168,7 +169,7 @@ pub(super) fn section_header(
     ui.horizontal(|ui| {
         ui.label(
             egui::RichText::new(label)
-                .font(crate::theme::semibold(15.0))
+                .font(crate::theme::semibold(tokens::rich::ROW_SIZE))
                 .color(rgb(t.text_primary)),
         );
         if see_all {
@@ -210,12 +211,12 @@ pub(super) fn draw_favorite_row(
     let text_left = rect.left() + crate::chat_list::TEXT_X;
     let name_budget = (rect.right() - 88.0 - text_left).max(0.0);
     let name_text =
-        crate::widgets::ellipsize(ui, &chat.title, crate::theme::medium(15.0), name_budget);
+        crate::widgets::ellipsize(ui, &chat.title, crate::theme::medium(tokens::rich::ROW_SIZE), name_budget);
     painter.text(
         Pos2::new(text_left, rect.center().y),
         egui::Align2::LEFT_CENTER,
         name_text,
-        crate::theme::medium(15.0),
+        crate::theme::medium(tokens::rich::ROW_SIZE),
         rgb(t.text_primary),
     );
     // Trailing actions, phone at the edge and video inside
