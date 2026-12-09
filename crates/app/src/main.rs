@@ -318,8 +318,8 @@ fn acquire_instance_lock_in(dir: &std::path::Path) -> LockOutcome {
 /// unreadable or unrecognized falls back to the defaults
 /// (OpenGL, debug off), never to a failed launch.
 fn advanced_launch_choices() -> (eframe::Renderer, bool) {
-    let text = std::fs::read_to_string(backend::data_dir().join("settings.json"))
-        .unwrap_or_default();
+    let text =
+        std::fs::read_to_string(backend::data_dir().join("settings.json")).unwrap_or_default();
     let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
     let renderer = if v["advanced_renderer"].as_str() == Some("wgpu") {
         eframe::Renderer::Wgpu

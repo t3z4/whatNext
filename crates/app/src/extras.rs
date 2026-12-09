@@ -165,10 +165,7 @@ pub(crate) fn guarded_expiry_now(anchor_wall: u64, elapsed_secs: u64, wall_now: 
 /// ever writes offered values, and the loader holds
 /// hand-edited documents to the same set.
 pub(crate) fn clamp_choice(stored: Option<u64>, choices: &[u32], default: u32) -> u32 {
-    stored
-        .and_then(|n| u32::try_from(n).ok())
-        .filter(|n| choices.contains(n))
-        .unwrap_or(default)
+    stored.and_then(|n| u32::try_from(n).ok()).filter(|n| choices.contains(n)).unwrap_or(default)
 }
 
 impl App {
@@ -254,8 +251,7 @@ impl App {
             clamp_choice(v["advanced_render_scale"].as_u64(), &[75, 90, 100, 110, 125, 150], 100);
         self.settings.advanced_frame_cap =
             clamp_choice(v["advanced_frame_cap"].as_u64(), &[0, 30, 60, 120], 0);
-        self.settings.advanced_animations =
-            v["advanced_animations"].as_bool().unwrap_or(true);
+        self.settings.advanced_animations = v["advanced_animations"].as_bool().unwrap_or(true);
         self.settings.advanced_media_cap =
             clamp_choice(v["advanced_media_cap"].as_u64(), &[512, 1024, 2048], 1024);
         self.settings.advanced_cache_scale =
