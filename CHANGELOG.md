@@ -20,6 +20,43 @@ versioning.
   segmented ring with circular creation actions.
   Palette and font choices ride the post itself
 
++ Channel posts lay out as native lays them out: a wide
+  card in a centered column up to 760 pt, filling the
+  column for text, media, link, album, reaction and
+  forwarded posts alike, instead of a narrow chat bubble
+  hugging one side. Group and direct bubbles keep their
+  two-sided share
++ Message bubbles get the native thin bottom edge: a
+  one-point shadow line under every bubble, album card
+  and system pill, in both schemes, instead of a flat
+  silhouette melting into the chat ground. Stickers stay
+  bare artwork with no shadow
++ Images wear rounded corners everywhere WhatsApp
+  rounds them: chat photo, video and GIF tiles, album
+  cells, view-once and quoted thumbnails, link-preview,
+  document and location banners, gallery cells, catalog
+  product tiles, staged-media tiles and strip, the media
+  viewer and call stage frames, status photos and the
+  profile avatar disc, each cut to its surface's radius
+  token per corner. Stickers, transparent illustrations,
+  the photo editor canvas and map tiles keep their
+  square paint, as native does
++ Call stage, media viewer, document stage and the
+  generic settings dialogs get a directed polish pass:
+  the call stage rises in on the modal spring with a
+  halo seat for the avatar, the status in its own pill,
+  shadowed action discs that dip under a press, a soft
+  ringing ring on Accept and spring reaction discs; the
+  media viewer top bar and caption ride a translucent
+  stage band so they stay readable over bright photos,
+  with spring icon washes, a shadowed overflow menu and
+  a seek knob; the document stage card floats on the
+  modal shadow with an accent extension pill, and its
+  chrome, strip, caption pill and send disc answer the
+  pointer on springs with focus rings; the theme chooser
+  and keyboard shortcuts dialogs move onto the one
+  centered-dialog shell (tinted backdrop, dialog radius,
+  modal shadow, shared action row) and rise with it
 + Date chips and system notices match WhatsApp: 8pt
   rounded-rectangle chips with hairline stroke and soft
   shadow, the encryption notice in WhatsApp's full

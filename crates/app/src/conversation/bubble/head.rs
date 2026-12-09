@@ -129,7 +129,14 @@ pub(super) fn paint_head(
                     .quoted_thumb_size
                     .map(|size| cover_uv(thumb_rect.size(), size))
                     .unwrap_or_else(|| Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)));
-                painter.image(tex, thumb_rect, uv, egui::Color32::WHITE);
+                crate::widgets::paint_rounded_image(
+                    painter,
+                    tex,
+                    thumb_rect,
+                    uv,
+                    CornerRadius { nw: 0, ne: INNER_CARD_RADIUS, se: INNER_CARD_RADIUS, sw: 0 },
+                    egui::Color32::WHITE,
+                );
             }
             if media.quoted_video {
                 let disc_fill = crate::tokens::media::DISC_SCRIM;

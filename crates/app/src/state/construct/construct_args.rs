@@ -596,19 +596,7 @@ pub(crate) fn apply_misc_args(app: &mut App, args: &Args, egui_ctx: &egui::Conte
             });
         }
     }
-    if args.help_page {
-        // QA hook: open Settings on the Help and feedback
-        // page, the state the panel row's click produces.
-        app.settings.settings_tab = "Help";
-        app.shell.settings_dest_open = true;
-        app.shell.settings_page_open = true;
-    }
-    if args.update_stage > 0 {
-        // QA hook: stage one of the sidebar update states
-        // (badge, offer dialog, download progress, restart
-        // ready) on the demo release.
-        app.seed_qa_update(args.update_stage);
-    }
+    apply_settings_qa_args(app, args);
     if let Some(page) = args.group_page {
         // QA hook: open the profile dock on a drilled group
         // management page, the state its dock row's click
@@ -702,4 +690,21 @@ fn seed_location_draft(args: &Args) -> crate::state::LocationDraft {
         _ => {}
     }
     draft
+}
+
+/// The settings-surface QA hooks: the theme chooser dialog,
+/// the Help page, and the staged update states, each the
+/// state its real entry point produces.
+fn apply_settings_qa_args(app: &mut App, args: &Args) {
+    if args.theme_dialog {
+        app.open_theme_dialog();
+    }
+    if args.help_page {
+        app.settings.settings_tab = "Help";
+        app.shell.settings_dest_open = true;
+        app.shell.settings_page_open = true;
+    }
+    if args.update_stage > 0 {
+        app.seed_qa_update(args.update_stage);
+    }
 }

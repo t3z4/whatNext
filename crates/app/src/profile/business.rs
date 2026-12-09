@@ -16,9 +16,7 @@ use backend::{BackendCommand, LiveBusinessProfile, LiveProduct};
 use core::theme::Tokens;
 use eframe::egui::{self, RichText};
 
-/// Starts a product image fetch when the URL has none yet:
-/// the state machine makes repeat calls free, and a failed
-/// or gated URL settles through the failure event.
+/// Starts a product image fetch when the URL has none yet.
 fn ensure_image(business: &mut BusinessState, commands: &mut Vec<BackendCommand>, url: &str) {
     if url.is_empty() || business.product_images.contains_key(url) {
         return;
@@ -27,8 +25,7 @@ fn ensure_image(business: &mut BusinessState, commands: &mut Vec<BackendCommand>
     commands.push(BackendCommand::FetchProductImage { url: url.to_owned() });
 }
 
-/// Lays text out the way the bubble module does (its own
-/// helper is private to it).
+/// Lays text out the way the bubble module does.
 fn layout_text(
     ui: &egui::Ui,
     text: &str,
@@ -498,10 +495,12 @@ fn product_row(
     }
     match business.product_images.get(image_url) {
         Some(ProductImageState::Ready(handle)) => {
-            painter.image(
+            crate::widgets::paint_rounded_image(
+                &painter,
                 handle.id(),
                 tile,
                 egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                egui::CornerRadius::same(t.radius.micro),
                 egui::Color32::WHITE,
             );
         }
@@ -620,10 +619,12 @@ pub(super) fn product_detail_body(
         );
         match business.product_images.get(image_url) {
             Some(ProductImageState::Ready(handle)) => {
-                ui.painter().image(
+                crate::widgets::paint_rounded_image(
+                    ui.painter(),
                     handle.id(),
                     tile,
                     egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                    egui::CornerRadius::same(t.radius.micro),
                     egui::Color32::WHITE,
                 );
             }

@@ -29,11 +29,32 @@ pub(crate) fn viewer_icon_button(
         .interact(rect, egui::Id::unique(("viewer_bar", tooltip.to_owned())), egui::Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(tooltip);
-    if resp.hovered() || active {
+    // The wash springs in and deepens under a press, like
+    // every other control; the starred seat rests at full
+    // wash. The focus ring keeps the bar keyboard-readable
+    // on the dark stage.
+    let hov =
+        crate::anim::hover_factor(ui, ("viewer_bar_wash", tooltip.to_owned()), resp.hovered());
+    let press = crate::anim::press_factor(
+        ui,
+        ("viewer_bar_wash", tooltip.to_owned()),
+        resp.is_pointer_button_down_on(),
+    );
+    let wash = tokens::viewer::WASH;
+    let wash_a =
+        if active { wash.a() } else { (hov * f32::from(wash.a()) + press * 18.0).min(40.0) as u8 };
+    if wash_a > 0 {
         ui.painter().circle_filled(
             rect.center(),
-            tokens::viewer::WASH_RADIUS,
-            tokens::viewer::WASH,
+            tokens::viewer::WASH_RADIUS - press * 1.0,
+            egui::Color32::from_rgba_unmultiplied(wash.r(), wash.g(), wash.b(), wash_a),
+        );
+    }
+    if resp.has_focus() {
+        ui.painter().circle_stroke(
+            rect.center(),
+            tokens::viewer::WASH_RADIUS + 2.0,
+            egui::Stroke::new(1.5, VIEWER_TEXT),
         );
     }
     let color = if active { tokens::viewer::STAR_GLYPH } else { VIEWER_TEXT };
@@ -189,16 +210,26 @@ pub(crate) fn video_transport(
         egui::CornerRadius::same(tokens::RADIUS_HAIRLINE),
         tokens::viewer::SEEK_TRACK,
     );
-    if duration > 0.0 {
-        let frac = (position / duration).clamp(0.0, 1.0) as f32;
-        let filled = egui::Rect::from_min_size(bar.min, egui::Vec2::new(bar.width() * frac, 4.0));
-        painter.rect_filled(filled, egui::CornerRadius::same(tokens::RADIUS_HAIRLINE), accent);
-    }
     let bar_resp = ui.interact(
         bar.expand2(egui::Vec2::new(0.0, 10.0)),
         egui::Id::unique("video_seek"),
         egui::Sense::click_and_drag(),
     );
+    if duration > 0.0 {
+        let frac = (position / duration).clamp(0.0, 1.0) as f32;
+        let filled = egui::Rect::from_min_size(bar.min, egui::Vec2::new(bar.width() * frac, 4.0));
+        painter.rect_filled(filled, egui::CornerRadius::same(tokens::RADIUS_HAIRLINE), accent);
+        // The seek knob at the presented position: the
+        // transport's one grabbable point, growing a touch
+        // on the hover spring while the pointer is on the
+        // bar, as the native transport's thumb does.
+        let knob_hov = crate::anim::hover_factor(ui, ("video_seek_knob",), bar_resp.hovered());
+        painter.circle_filled(
+            egui::Pos2::new(bar.left() + bar.width() * frac, bar.center().y),
+            6.0 + knob_hov * 2.0,
+            accent,
+        );
+    }
     if bar_resp.clicked() || bar_resp.dragged() {
         if let Some(pos) = bar_resp.interact_pointer_pos() {
             let frac = ((pos.x - bar.left()) / bar.width()).clamp(0.0, 1.0);
@@ -213,4 +244,97 @@ pub(crate) fn video_transport(
         egui::Color32::WHITE,
     );
     action
+}
+
+/// The caption pill: the caption galley in its own
+/// translucent stage band, the same band as the top bar,
+/// so a caption over the photo's foot stays readable.
+pub(crate) fn paint_caption_pill(
+    ui: &egui::Ui,
+    galley: std::sync::Arc<egui::Galley>,
+    center_x: f32,
+    cap_y: f32,
+    t: core::theme::Tokens,
+) {
+    let cap_pill = egui::Rect::from_min_size(
+        egui::Pos2::new(center_x - galley.size().x / 2.0 - 14.0, cap_y - 7.0),
+        galley.size() + egui::Vec2::new(28.0, 14.0),
+    );
+    ui.painter().rect_filled(
+        cap_pill,
+        egui::CornerRadius::same(t.radius.panel),
+        tokens::viewer::CONTROL_BAR,
+    );
+    ui.painter().galley(
+        egui::Pos2::new(center_x - galley.size().x / 2.0, cap_y),
+        galley,
+        tokens::viewer::CAPTION_TEXT,
+    );
+}
+
+/// The viewer's overflow menu sheet under the top bar:
+/// message info and delete for me, the remaining real
+/// per-message actions. Returns the chosen row (0 info,
+/// 1 delete), if any. The sheet floats on the overlay
+/// shadow at the panel radius, and its rows wash in on
+/// the hover spring inside a small inset.
+pub(crate) fn paint_overflow_menu(
+    ui: &mut egui::Ui,
+    bar: egui::Rect,
+    t: core::theme::Tokens,
+) -> Option<u8> {
+    let menu_w = 208.0;
+    let menu_rect = egui::Rect::from_min_size(
+        egui::Pos2::new(bar.right() - 12.0 - menu_w, bar.bottom() + 4.0),
+        egui::Vec2::new(menu_w, 84.0),
+    );
+    ui.painter().add(
+        crate::theme::overlay_shadow(t)
+            .as_shape(menu_rect, egui::CornerRadius::same(t.radius.panel)),
+    );
+    ui.painter().rect_filled(
+        menu_rect,
+        egui::CornerRadius::same(t.radius.panel),
+        tokens::viewer::OVERFLOW_MENU_FILL,
+    );
+    let info_label = crate::i18n::t("menu.message_info");
+    let delete_label = crate::i18n::t("menu.delete_for_me");
+    let rows: [(&str, u8); 2] = [(&info_label, 0), (&delete_label, 1)];
+    let mut chosen = None;
+    for (label, which) in rows {
+        let row = egui::Rect::from_min_size(
+            egui::Pos2::new(menu_rect.left(), menu_rect.top() + f32::from(which) * 42.0),
+            egui::Vec2::new(menu_w, 42.0),
+        );
+        let resp = ui.interact(
+            row,
+            egui::Id::unique(("viewer_overflow_row", which)),
+            egui::Sense::click(),
+        );
+        let row_hov = crate::anim::hover_factor(ui, ("viewer_overflow_row", which), resp.hovered());
+        if row_hov > 0.001 {
+            let wash = tokens::viewer::OVERFLOW_ROW_HOVER;
+            ui.painter().rect_filled(
+                row.shrink2(egui::Vec2::new(6.0, 3.0)),
+                egui::CornerRadius::same(t.radius.micro),
+                egui::Color32::from_rgba_unmultiplied(
+                    wash.r(),
+                    wash.g(),
+                    wash.b(),
+                    (row_hov * f32::from(wash.a())) as u8,
+                ),
+            );
+        }
+        ui.painter().text(
+            egui::Pos2::new(row.left() + 14.0, row.center().y),
+            egui::Align2::LEFT_CENTER,
+            label,
+            egui::FontId::proportional(tokens::viewer::ROW_LABEL_SIZE),
+            VIEWER_TEXT,
+        );
+        if resp.clicked() {
+            chosen = Some(which);
+        }
+    }
+    chosen
 }

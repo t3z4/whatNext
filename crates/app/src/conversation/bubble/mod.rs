@@ -339,6 +339,12 @@ const BUBBLE_SHARE: f32 = 0.72;
 /// The widest a bubble may grow, however wide the stream gets.
 const MAX_BUBBLE_W: f32 = 620.0;
 
+/// A channel post is not a chat bubble: native lays it out
+/// as a wide card in a centered column, so the post takes
+/// the column's full width up to this cap and centers in
+/// whatever stream width remains.
+pub(crate) const CHANNEL_POST_MAX_W: f32 = 760.0;
+
 /// Inner cards inside a bubble (the reply quote block, the link
 /// embed, media placeholders) share one radius equal to the
 /// bubble radius itself (both 12, RADIUS_SMALL): no step-in.
@@ -629,7 +635,14 @@ fn paint_embed(
             let uv = aspect.map_or(Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), |a| {
                 cover_uv(img.size(), Vec2::new(a, 1.0))
             });
-            painter.image(tex, img, uv, Color32::WHITE);
+            crate::widgets::paint_rounded_image(
+                painter,
+                tex,
+                img,
+                uv,
+                CornerRadius { nw: INNER_CARD_RADIUS, ne: INNER_CARD_RADIUS, se: 0, sw: 0 },
+                Color32::WHITE,
+            );
         }
         ty += EMBED_WIDE_IMG_H;
     }
@@ -655,7 +668,14 @@ fn paint_embed(
             let uv = aspect.map_or(Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), |a| {
                 cover_uv(thumb.size(), Vec2::new(a, 1.0))
             });
-            painter.image(tex, thumb, uv, Color32::WHITE);
+            crate::widgets::paint_rounded_image(
+                painter,
+                tex,
+                thumb,
+                uv,
+                CornerRadius { nw: INNER_CARD_RADIUS, ne: 0, se: 0, sw: INNER_CARD_RADIUS },
+                Color32::WHITE,
+            );
         }
         x + e.thumb_side + 10.0
     } else {
@@ -772,7 +792,13 @@ pub(crate) fn message_bubble(
     // The cap is clamped at zero like the album grid's: a
     // pane narrower than the avatar column would otherwise
     // hand the width clamp a negative cap.
-    let max_bubble = ((ui.available_width() - avatar_slot) * BUBBLE_SHARE).clamp(0.0, MAX_BUBBLE_W);
+    let channel_post = chat.kind == ChatKind::Channel;
+    let stream_w = ui.available_width();
+    let max_bubble = if channel_post {
+        (stream_w - avatar_slot).clamp(0.0, CHANNEL_POST_MAX_W)
+    } else {
+        ((stream_w - avatar_slot) * BUBBLE_SHARE).clamp(0.0, MAX_BUBBLE_W)
+    };
     let inner_max = max_bubble - pad_x * 2.0;
 
     let body_font = FontId::proportional(15.0);
@@ -1029,7 +1055,14 @@ pub(crate) fn message_bubble(
     }
     // The 84 px floor yields to the cap: demanding the floor
     // in a narrower pane made clamp panic on min > max.
-    let bubble_w = (content_w + pad_x * 2.0).clamp(84.0_f32.min(max_bubble), max_bubble);
+    // A channel post fills its column: the card is the
+    // column, so a short post and a long one share both
+    // edges instead of shrink-wrapping like a chat bubble.
+    let bubble_w = if channel_post {
+        max_bubble
+    } else {
+        (content_w + pad_x * 2.0).clamp(84.0_f32.min(max_bubble), max_bubble)
+    };
     let inner_w = bubble_w - pad_x * 2.0;
 
     // Photo and video heights settle here, at the width the
@@ -1075,8 +1108,13 @@ pub(crate) fn message_bubble(
     let strip_h = if media.tags.is_empty() { 0.0 } else { 30.0 };
     let bubble_h = pad_top + sender_h + fwd_h + quote_h + kind_h + strip_h + meta_h + pad_bottom;
 
-    let align_layout =
-        if mine { Layout::right_to_left(Align::Min) } else { Layout::left_to_right(Align::Min) };
+    let align_layout = if channel_post {
+        Layout::left_to_right(Align::Min)
+    } else if mine {
+        Layout::right_to_left(Align::Min)
+    } else {
+        Layout::left_to_right(Align::Min)
+    };
     let mut action = None;
     // Rows the reaction strip wraps into, learned by the
     // paint pass; extra rows reserve their height below.
@@ -1087,6 +1125,10 @@ pub(crate) fn message_bubble(
     // its right edge stays on the column line.
     let disc_slot = if mine && failed { FAILED_DISC_D + FAILED_DISC_GAP } else { 0.0 };
     ui.with_layout(align_layout, |ui| {
+        if channel_post {
+            // Center the post column in the stream.
+            ui.add_space(((stream_w - bubble_w) / 2.0).max(0.0));
+        }
         // Every bubble senses clicks: primary drives voice /
         // view-once / poll voting, secondary opens the context menu.
         // The allocation covers the avatar column too (and the
@@ -1137,9 +1179,15 @@ pub(crate) fn message_bubble(
         let painter = &painter;
         let bubble_fill = if mine { t.bubble_out } else { t.bubble_in };
         let bubble_color = rgb(bubble_fill);
-        // Flat, like native (RIF-227): the fill step alone
-        // separates the bubble from the chat background. No
-        // under-shadow, no top-edge hairline.
+        // The native bottom edge: the thin bubble shadow
+        // under the fill, painted first so only its lower
+        // line shows past the bubble's silhouette. Stickers
+        // are bare artwork and take no shadow or fill.
+        if !bare_sticker {
+            painter.add(
+                crate::theme::bubble_shadow(t).as_shape(rect, CornerRadius::same(t.radius.bubble)),
+            );
+        }
         if bare_sticker {
             // Transparent: the sticker artwork is the surface.
         } else if mine {
@@ -1160,7 +1208,7 @@ pub(crate) fn message_bubble(
         // Stickers never carry one: in the official client a
         // sticker is bare artwork with no bubble silhouette to
         // grow a tail from.
-        if layout.group_first && msg.kind != MessageKind::Sticker {
+        if layout.group_first && msg.kind != MessageKind::Sticker && !channel_post {
             paint_bubble_tail(painter, rect, mine, bubble_color);
         }
         // The failed-send error disc (RIF-100): a danger-red

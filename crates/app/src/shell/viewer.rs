@@ -235,13 +235,15 @@ impl App {
                             size,
                         );
                         photo_bottom = Some(img_rect.bottom());
-                        ui.painter().image(
+                        crate::widgets::paint_rounded_image(
+                            ui.painter(),
                             tex.id(),
                             img_rect,
                             egui::Rect::from_min_max(
                                 egui::Pos2::new(0.0, 0.0),
                                 egui::Pos2::new(1.0, 1.0),
                             ),
+                            egui::CornerRadius::same(t.radius.panel),
                             egui::Color32::WHITE,
                         );
                     }
@@ -280,10 +282,12 @@ impl App {
                         rgb(t.tick_read),
                         (rect.width() - 120.0).clamp(80.0, 860.0),
                     );
-                    ui.painter().galley(
-                        egui::Pos2::new(rect.center().x - galley.size().x / 2.0, cap_y),
+                    super::viewer_helpers::paint_caption_pill(
+                        ui,
                         galley,
-                        tokens::viewer::CAPTION_TEXT,
+                        rect.center().x,
+                        cap_y,
+                        t,
                     );
                     ui.set_opacity(view_p);
                 }
@@ -296,6 +300,22 @@ impl App {
                 if !exiting {
                     let bar =
                         egui::Rect::from_min_size(rect.min, egui::Vec2::new(rect.width(), 64.0));
+                    // The top bar rides a translucent stage
+                    // band: sender, date and actions stay
+                    // readable over a bright photo instead of
+                    // washing out against it, and the hairline
+                    // under the band separates chrome from
+                    // picture without a card.
+                    ui.painter().rect_filled(
+                        bar,
+                        egui::CornerRadius::ZERO,
+                        tokens::viewer::CONTROL_BAR,
+                    );
+                    ui.painter().hline(
+                        bar.x_range(),
+                        bar.bottom(),
+                        egui::Stroke::new(1.0, tokens::viewer::BAR_HAIRLINE),
+                    );
                     let when = if day_label.is_empty() {
                         time_label.clone()
                     } else {
@@ -396,54 +416,16 @@ impl App {
                     // code as the bubble's context menu). Choosing
                     // one closes the viewer onto that surface.
                     if overflow_open {
-                        let menu_w = 208.0;
-                        let menu_rect = egui::Rect::from_min_size(
-                            egui::Pos2::new(bar.right() - 12.0 - menu_w, bar.bottom() + 4.0),
-                            egui::Vec2::new(menu_w, 84.0),
-                        );
-                        ui.painter().rect_filled(
-                            menu_rect,
-                            egui::CornerRadius::same(t.radius.micro),
-                            tokens::viewer::OVERFLOW_MENU_FILL,
-                        );
-                        let info_label = crate::i18n::t("menu.message_info");
-                        let delete_label = crate::i18n::t("menu.delete_for_me");
-                        let rows: [(&str, u8); 2] = [(&info_label, 0), (&delete_label, 1)];
-                        for (label, which) in rows {
-                            let row = egui::Rect::from_min_size(
-                                egui::Pos2::new(
-                                    menu_rect.left(),
-                                    menu_rect.top() + f32::from(which) * 42.0,
-                                ),
-                                egui::Vec2::new(menu_w, 42.0),
-                            );
-                            let resp = ui.interact(
-                                row,
-                                egui::Id::unique(("viewer_overflow_row", which)),
-                                egui::Sense::click(),
-                            );
-                            if resp.hovered() {
-                                ui.painter().rect_filled(
-                                    row,
-                                    egui::CornerRadius::same(t.radius.micro),
-                                    tokens::viewer::OVERFLOW_ROW_HOVER,
-                                );
-                            }
-                            ui.painter().text(
-                                egui::Pos2::new(row.left() + 14.0, row.center().y),
-                                egui::Align2::LEFT_CENTER,
-                                label,
-                                egui::FontId::proportional(tokens::viewer::ROW_LABEL_SIZE),
-                                VIEWER_TEXT,
-                            );
-                            if resp.clicked() {
+                        match super::viewer_helpers::paint_overflow_menu(ui, bar, t) {
+                            Some(0) => {
                                 overflow_open = false;
-                                if which == 0 {
-                                    info_clicked = true;
-                                } else {
-                                    delete_clicked = true;
-                                }
+                                info_clicked = true;
                             }
+                            Some(_) => {
+                                overflow_open = false;
+                                delete_clicked = true;
+                            }
+                            None => {}
                         }
                     }
                     // Side navigation: the previous and next media
@@ -456,6 +438,7 @@ impl App {
                             egui::Pos2::new(rect.left() + 36.0, rect.center().y),
                             egui::Vec2::splat(40.0),
                         );
+                        ui.painter().circle_filled(r.center(), 20.0, tokens::viewer::CONTROL_BAR);
                         if viewer_icon_button(
                             ui,
                             r,
@@ -471,6 +454,7 @@ impl App {
                             egui::Pos2::new(rect.right() - 36.0, rect.center().y),
                             egui::Vec2::splat(40.0),
                         );
+                        ui.painter().circle_filled(r.center(), 20.0, tokens::viewer::CONTROL_BAR);
                         if viewer_icon_button(
                             ui,
                             r,
@@ -715,18 +699,22 @@ impl App {
             None
         };
         if let Some(tex) = frame_tex {
-            painter.image(
+            crate::widgets::paint_rounded_image(
+                &painter,
                 tex,
                 frame_rect,
                 egui::Rect::from_min_max(egui::Pos2::new(0.0, 0.0), egui::Pos2::new(1.0, 1.0)),
+                egui::CornerRadius::same(t.radius.panel),
                 egui::Color32::WHITE,
             );
             content_a = 1.0;
         } else if let Some(tex) = thumb {
-            painter.image(
+            crate::widgets::paint_rounded_image(
+                &painter,
                 tex,
                 frame_rect,
                 egui::Rect::from_min_max(egui::Pos2::new(0.0, 0.0), egui::Pos2::new(1.0, 1.0)),
+                egui::CornerRadius::same(t.radius.panel),
                 egui::Color32::WHITE,
             );
             content_a = 1.0;

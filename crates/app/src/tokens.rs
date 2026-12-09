@@ -71,6 +71,8 @@ pub mod viewer {
     pub const SEEK_TRACK: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 60);
     /// The video control bar backdrop inside the frame.
     pub const CONTROL_BAR: Color32 = Color32::from_black_alpha(140);
+    /// The hairline under the viewer's top bar band.
+    pub const BAR_HAIRLINE: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 18);
 }
 
 /// Status viewer (`panels/status.rs`): the feed, the stage, the

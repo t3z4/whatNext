@@ -114,6 +114,7 @@ pub(super) fn paint_cover(
     tex: egui::TextureId,
     rect: Rect,
     tex_aspect: f32,
+    radius: u8,
 ) {
     let cell_aspect = rect.width() / rect.height().max(1.0);
     let uv = if tex_aspect > cell_aspect {
@@ -125,7 +126,14 @@ pub(super) fn paint_cover(
         let y0 = (1.0 - h) / 2.0;
         Rect::from_min_max(Pos2::new(0.0, y0), Pos2::new(1.0, y0 + h))
     };
-    painter.image(tex, rect, uv, Color32::WHITE);
+    crate::widgets::paint_rounded_image(
+        painter,
+        tex,
+        rect,
+        uv,
+        CornerRadius::same(radius),
+        Color32::WHITE,
+    );
 }
 
 /// The URL's host for a link row's title line: the scheme and
@@ -373,7 +381,7 @@ pub(crate) fn media_cell(
                     })
                 });
             match tex {
-                Some((id, aspect)) => paint_cover(painter, id, rect, aspect),
+                Some((id, aspect)) => paint_cover(painter, id, rect, aspect, t.radius.micro),
                 None => {
                     // No pixels yet: the photo glyph, and the
                     // display fetch starts (the stream's rule:
@@ -402,7 +410,7 @@ pub(crate) fn media_cell(
             {
                 // The frame's own aspect is the texture's; the
                 // cell crops it like a photo.
-                paint_cover(painter, id, rect, aspect);
+                paint_cover(painter, id, rect, aspect, t.radius.micro);
             } else {
                 crate::widgets::paint_loading_block(
                     painter,

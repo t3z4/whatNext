@@ -770,6 +770,7 @@ impl App {
                                 &self.media.video_textures,
                                 album_demo,
                                 album_group_first,
+                                chat.kind == core::model::ChatKind::Channel,
                             )
                         });
                         let album_rect = album_scope.response.rect;
@@ -2731,7 +2732,7 @@ fn paint_system_pill(ui: &egui::Ui, t: Tokens, rect: egui::Rect, kind: SystemPil
     } else {
         // The system chip tone retires onto the card-soft step
         // (design standard section 1): a resting pill on the
-        // chat ground, no shadow and no frame stroke.
+        // chat ground, with its own thin bottom edge.
         crate::theme::card_soft(t)
     };
     let painter = ui.painter();
