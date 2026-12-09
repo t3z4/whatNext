@@ -82,9 +82,7 @@ pub fn list_packs(root: &Path) -> Result<Vec<Pack>, String> {
                 rd.flatten()
                     .map(|e| e.path())
                     .filter(|p| {
-                        p.is_file()
-                            && p.extension()
-                                .is_some_and(|x| x.eq_ignore_ascii_case("png"))
+                        p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("png"))
                     })
                     .collect()
             })

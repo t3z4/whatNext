@@ -11,10 +11,8 @@ static COUNTER: AtomicU32 = AtomicU32::new(0);
 
 fn temp_root(tag: &str) -> PathBuf {
     let n = COUNTER.fetch_add(1, Ordering::SeqCst);
-    let dir = std::env::temp_dir().join(format!(
-        "whatNext-sticker-edges-{}-{n}-{tag}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir()
+        .join(format!("whatNext-sticker-edges-{}-{n}-{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("mkdir root");
     dir
