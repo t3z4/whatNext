@@ -209,7 +209,7 @@ pub(super) const DOCK_ICON_X: f32 = 19.0;
 pub(super) const DOCK_LABEL_X: f32 = 38.0;
 
 /// The least width a member row's name keeps, however long
-/// the member label beside it runs. At BODY
+/// the member label beside it runs. At TEXT_BODY
 /// (15 px) 72 px fits a short name, or the head of a longer
 /// one plus its ellipsis, so the name always reads as a name
 /// and never as nothing; the geometry leaves the
