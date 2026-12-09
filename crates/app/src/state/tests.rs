@@ -321,6 +321,43 @@ fn reload_from_document(doc: &serde_json::Value) -> App {
 /// must put the choice in the document, and the load path
 /// must bring it back.
 #[test]
+fn advanced_settings_round_trip_and_clamp() {
+    let mut app = demo_app();
+    app.settings.advanced_renderer = "wgpu".to_owned();
+    app.settings.advanced_render_scale = 125;
+    app.settings.advanced_frame_cap = 60;
+    app.settings.advanced_animations = false;
+    app.settings.advanced_media_cap = 2048;
+    app.settings.advanced_cache_scale = 200;
+    app.settings.advanced_debug = true;
+    let doc = app.settings_json();
+    let fresh = reload_from_document(&doc);
+    assert_eq!(fresh.settings.advanced_renderer, "wgpu");
+    assert_eq!(fresh.settings.advanced_render_scale, 125);
+    assert_eq!(fresh.settings.advanced_frame_cap, 60);
+    assert!(!fresh.settings.advanced_animations);
+    assert_eq!(fresh.settings.advanced_media_cap, 2048);
+    assert_eq!(fresh.settings.advanced_cache_scale, 200);
+    assert!(fresh.settings.advanced_debug);
+    assert_eq!(crate::media::display_photo_cap(), 2048);
+    // A hand-edited document cannot leave the offered set.
+    let bad = serde_json::json!({
+        "advanced_renderer": "vulkan-please",
+        "advanced_render_scale": 999,
+        "advanced_frame_cap": 999,
+        "advanced_media_cap": 999,
+        "advanced_cache_scale": 999
+    });
+    let fresh = reload_from_document(&bad);
+    assert_eq!(fresh.settings.advanced_renderer, "glow");
+    assert_eq!(fresh.settings.advanced_render_scale, 100);
+    assert_eq!(fresh.settings.advanced_frame_cap, 0);
+    assert_eq!(fresh.settings.advanced_media_cap, 1024);
+    assert_eq!(fresh.settings.advanced_cache_scale, 100);
+    assert_eq!(crate::media::display_photo_cap(), 1024);
+}
+
+#[test]
 fn theme_choice_round_trips_through_the_settings_document() {
     let ctx = egui::Context::default();
     crate::theme::install_fonts(&ctx);

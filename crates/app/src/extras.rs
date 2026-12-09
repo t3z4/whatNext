@@ -160,7 +160,36 @@ pub(crate) fn guarded_expiry_now(anchor_wall: u64, elapsed_secs: u64, wall_now: 
     monotonic.max(wall_now.min(capped_wall)).max(anchor_wall)
 }
 
+/// The stored value when it is one of the offered
+/// choices, else the default: the Advanced page only
+/// ever writes offered values, and the loader holds
+/// hand-edited documents to the same set.
+pub(crate) fn clamp_choice(stored: Option<u64>, choices: &[u32], default: u32) -> u32 {
+    stored
+        .and_then(|n| u32::try_from(n).ok())
+        .filter(|n| choices.contains(n))
+        .unwrap_or(default)
+}
+
 impl App {
+    /// Applies the Advanced cache-size scale to every GPU
+    /// texture cache: the built-in entry caps times the
+    /// chosen percent, evicting past a shrunken cap.
+    pub(crate) fn apply_cache_scale(&mut self) {
+        let scale = self.settings.advanced_cache_scale as usize;
+        let media = MAX_MEDIA_TEXTURES * scale / 100;
+        let avatar = MAX_AVATAR_TEXTURES * scale / 100;
+        let sticker = MAX_STICKER_TEXTURES * scale / 100;
+        self.media.textures.set_cap(media);
+        self.media.photo_thumb_textures.set_cap(media);
+        self.media.video_textures.set_cap(media);
+        self.media.embedded_textures.set_cap(media);
+        self.media.avatar_textures.set_cap(avatar);
+        self.media.live_avatar_textures.set_cap(avatar);
+        self.conversation.picker.sticker_textures.set_cap(sticker);
+        self.conversation.picker.synced_sticker_textures.set_cap(sticker);
+    }
+
     /// The media picker's feature tabs (Stickers). The host
     /// renders the strip from this list and each tab's content
     /// by tab id; the tab is always present (the feature is
@@ -213,6 +242,30 @@ impl App {
             v["default_ephemeral_secs"].as_u64().unwrap_or(0) as u32;
         self.settings.chat_doodle = v["chat_doodle"].as_bool().unwrap_or(true);
         self.settings.link_previews = v["link_previews"].as_bool().unwrap_or(true);
+        // whatNext advanced settings: every value is
+        // clamped to the offered set on load, so a hand
+        // edited or stale document can never put the app
+        // in a state the Advanced page cannot show.
+        self.settings.advanced_renderer = match v["advanced_renderer"].as_str() {
+            Some("wgpu") => "wgpu".to_owned(),
+            _ => "glow".to_owned(),
+        };
+        self.settings.advanced_render_scale =
+            clamp_choice(v["advanced_render_scale"].as_u64(), &[75, 90, 100, 110, 125, 150], 100);
+        self.settings.advanced_frame_cap =
+            clamp_choice(v["advanced_frame_cap"].as_u64(), &[0, 30, 60, 120], 0);
+        self.settings.advanced_animations =
+            v["advanced_animations"].as_bool().unwrap_or(true);
+        self.settings.advanced_media_cap =
+            clamp_choice(v["advanced_media_cap"].as_u64(), &[512, 1024, 2048], 1024);
+        self.settings.advanced_cache_scale =
+            clamp_choice(v["advanced_cache_scale"].as_u64(), &[50, 100, 200, 400], 100);
+        self.settings.advanced_debug = v["advanced_debug"].as_bool().unwrap_or(false);
+        if self.settings.advanced_debug {
+            self.shell.debug.mode = true;
+        }
+        crate::media::set_display_photo_cap(self.settings.advanced_media_cap);
+        self.apply_cache_scale();
         // A stored "zoom_percent" key (written while the app
         // carried its own 80-120% render zoom) is a retired
         // key now: zoom belongs to the OS, so it is never
@@ -414,6 +467,13 @@ impl App {
             "default_ephemeral_secs": self.settings.default_ephemeral_secs,
             "chat_doodle": self.settings.chat_doodle,
             "link_previews": self.settings.link_previews,
+            "advanced_renderer": self.settings.advanced_renderer,
+            "advanced_render_scale": self.settings.advanced_render_scale,
+            "advanced_frame_cap": self.settings.advanced_frame_cap,
+            "advanced_animations": self.settings.advanced_animations,
+            "advanced_media_cap": self.settings.advanced_media_cap,
+            "advanced_cache_scale": self.settings.advanced_cache_scale,
+            "advanced_debug": self.settings.advanced_debug,
             "theme": self.shell.theme_choice,
             "drafts": crate::comment_drafts::drafts_document(self),
             "draft_comment_targets": crate::comment_drafts::document(self),
@@ -1175,6 +1235,22 @@ impl<K: PartialEq> TextureCache<K> {
         }
     }
 
+    /// Resizes the cap (Settings > Advanced cache size),
+    /// evicting least-recently-used entries past the new cap.
+    pub(crate) fn set_cap(&mut self, cap: usize) {
+        self.cap = cap.max(1);
+        while self.entries.len() > self.cap {
+            let lru = self
+                .entries
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, (_, _, stamp))| stamp.get())
+                .map(|(idx, _)| idx)
+                .expect("a cache over its cap is not empty");
+            let _ = self.entries.remove(lru);
+        }
+    }
+
     /// Removes one entry, freeing its texture. Returns whether an
     /// entry was present.
     pub(crate) fn remove<Q>(&mut self, key: &Q) -> bool
@@ -1271,6 +1347,27 @@ mod tests {
         cache.insert("key".to_owned(), second);
         assert_eq!(cache.get("key").map(|h| h.id()), Some(second_id));
         assert!(cache.contains_key("key"));
+    }
+
+    #[test]
+    fn clamp_choice_holds_stored_values_to_the_offered_set() {
+        assert_eq!(clamp_choice(Some(125), &[75, 100, 125], 100), 125);
+        assert_eq!(clamp_choice(Some(999), &[75, 100, 125], 100), 100);
+        assert_eq!(clamp_choice(None, &[75, 100, 125], 100), 100);
+    }
+
+    #[test]
+    fn texture_cache_set_cap_evicts_past_the_new_cap() {
+        let ctx = egui::Context::default();
+        let mut cache = TextureCache::new(4);
+        for i in 1..=4u64 {
+            cache.insert(i, test_texture(&ctx, "t"));
+        }
+        cache.set_cap(2);
+        assert!(cache.get(&1).is_none());
+        assert!(cache.get(&2).is_none());
+        assert!(cache.get(&3).is_some());
+        assert!(cache.get(&4).is_some());
     }
 
     #[test]
