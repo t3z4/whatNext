@@ -8,6 +8,9 @@ versioning.
 
 ### Added
 
+- Arch Linux packaging: a `PKGBUILD` under
+  `packaging/arch` builds and installs whatNext with
+  makepkg and pacman; Arch is not a release asset yet
 - Advanced settings for whatNext itself, separate from
   the WhatsApp settings: renderer choice (OpenGL or
   Wgpu, applies on restart), render scale, frame rate
