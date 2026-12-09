@@ -70,4 +70,3 @@ pub(super) fn try_apply_directory(app: &mut App, event: BackendEvent) -> Option<
         event => Some(event),
     }
 }
-

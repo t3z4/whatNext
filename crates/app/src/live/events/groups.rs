@@ -4,8 +4,8 @@ use super::*;
 use crate::state::App;
 
 pub(super) mod channel_admin;
-pub(super) mod directory;
 pub(super) mod community_link;
+pub(super) mod directory;
 
 /// Applies one event of this family to the app. Returns the
 /// event back when it belongs to another family; the sets are

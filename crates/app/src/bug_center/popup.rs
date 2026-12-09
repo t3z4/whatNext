@@ -112,7 +112,6 @@ pub(crate) fn draw_bug_center_popup(app: &mut App, ctx: &egui::Context) {
     }
 }
 
-
 /// The popup header: title, clear-all, close.
 fn popup_header(ui: &mut egui::Ui, t: core::theme::Tokens, has_entries: bool) -> (bool, bool) {
     let mut close = false;
@@ -272,4 +271,3 @@ fn report_bug_on_github(app: &mut App, index: usize, entries: &[BugEntry], ctx: 
     };
     crate::crash_ui::open_or_copy_ctx(app, ctx, &url);
 }
-
