@@ -14,7 +14,7 @@ pub(super) async fn try_handle_status(
     cmd: BackendCommand,
 ) -> Result<(), BackendCommand> {
     match cmd {
-        BackendCommand::PostTextStatus { text, recipients, privacy } => {
+        BackendCommand::PostTextStatus { text, recipients, privacy, background_argb, font } => {
             // A status post is a sender-key fan-out to
             // its audience, so the command carries the
             // audience JIDs. Unusable entries are dropped;
@@ -42,6 +42,8 @@ pub(super) async fn try_handle_status(
                     &text,
                     &audience,
                     status_privacy_setting(&privacy),
+                    background_argb,
+                    font,
                 )
                 .await
                 {

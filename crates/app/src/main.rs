@@ -137,6 +137,8 @@ mod tray;
 mod update;
 #[path = "panels/status.rs"]
 mod updates;
+#[path = "panels/status_composer.rs"]
+mod status_composer;
 mod video;
 mod widgets;
 

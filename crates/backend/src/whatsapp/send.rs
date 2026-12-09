@@ -263,10 +263,6 @@ async fn warm_lid_mapping(client: &whatsapp_rust::Client, jid: &Jid) {
     }
 }
 
-/// The background a text status post carries, as an ARGB word:
-/// the house green, the color a text status wears when the user
-/// picks no color of their own.
-pub(super) const STATUS_TEXT_BACKGROUND_ARGB: u32 = 0xFF00_A884;
 
 /// Posts a text status through the library's status API. The
 /// recipients are the post's audience (a status is a sender-key
@@ -279,13 +275,24 @@ pub(super) async fn post_text_status(
     text: &str,
     recipients: &[Jid],
     privacy: whatsapp_rust::StatusPrivacySetting,
+    background_argb: u32,
+    font: u8,
 ) -> Result<SendResult, String> {
+    // The composer's Aa cycle speaks the protocol's FontType
+    // numbering; an unknown value posts in the system font
+    // rather than failing the post over a style.
+    let font = match font {
+        2 => wa::message::extended_text_message::FontType::FB_SCRIPT,
+        3 => wa::message::extended_text_message::FontType::SYSTEM_BOLD,
+        7 => wa::message::extended_text_message::FontType::COURIER_PRIME_BOLD,
+        _ => wa::message::extended_text_message::FontType::SYSTEM,
+    };
     client
         .status()
         .send_text(
             text,
-            STATUS_TEXT_BACKGROUND_ARGB,
-            wa::message::extended_text_message::FontType::SYSTEM,
+            background_argb,
+            font,
             recipients,
             whatsapp_rust::StatusSendOptions::default().with_privacy(privacy),
         )

@@ -376,11 +376,37 @@ pub(crate) struct UpdatesState {
     pub(crate) status_privacy_synced: bool,
     /// The status viewer overlay's state, while it is open.
     pub(crate) viewer: Option<StatusViewer>,
-    /// The status composer modal is open.
+    /// The full-screen status composer is open.
     pub(crate) composer_open: bool,
-    /// The status composer modal's text field: the status
+    /// The status composer's text field: the status
     /// text, or the caption when a media file is staged.
     pub(crate) draft: String,
+    /// The text composer's background palette index (the
+    /// WA Web color cycle); the post carries the ARGB word.
+    pub(crate) composer_bg: usize,
+    /// The text composer's font index (the WA Web Aa cycle);
+    /// the post carries the protocol font value.
+    pub(crate) composer_font: usize,
+    /// The composer's emoji picker sheet is open.
+    pub(crate) composer_emoji_open: bool,
+    /// The emoji picker's search text.
+    pub(crate) composer_emoji_query: String,
+    /// The emoji picker's selected category tab.
+    pub(crate) composer_emoji_tab: usize,
+    /// The composer's Status privacy sheet is open (the
+    /// audience pill's drill-in, over the composer stage).
+    pub(crate) composer_privacy_open: bool,
+    /// The audience list being edited from the composer's
+    /// privacy sheet: the mode spelling, while its contact
+    /// picker is open over the composer. The draft rides
+    /// `privacy_picker_draft`, shared with the panel picker.
+    pub(crate) composer_picker: Option<String>,
+    /// The composer picker's contact search text.
+    pub(crate) composer_picker_query: String,
+    /// The background ARGB of the text post in flight (or
+    /// last posted), so the landed post wears the color the
+    /// composer showed instead of the default green.
+    pub(crate) pending_bg_argb: u32,
     /// A media file staged in the composer (picked, not yet
     /// posted). While one is staged, posting sends it instead
     /// of a text status.

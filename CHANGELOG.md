@@ -8,6 +8,18 @@ versioning.
 
 ### Changed
 
++ Status composer is the WA Web full-screen stage: a
+  coloured text stage with emoji, Aa font and palette
+  tools, a centred type-a-status field, the audience
+  pill and the green send FAB; photo and video post
+  from the same stage with a caption pill. The emoji
+  picker sheet, the Status privacy sheet with the
+  Instagram story toggle, and the exclusion picker
+  with selected chips and a confirm FAB open over the
+  stage, and the share empty state carries the
+  segmented ring with circular creation actions.
+  Palette and font choices ride the post itself
+
 + README is minimal: icon, title, tagline, one visual,
   WhatsApp Features only, literal Install steps, a short
   credit line, and one link to the technical reference,

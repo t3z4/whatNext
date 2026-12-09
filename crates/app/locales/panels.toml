@@ -56,6 +56,14 @@
 "updates.photo_failed" = "This photo could not be loaded. Tap to try again."
 "updates.media_kind_error" = "That file is not a photo or a video."
 "updates.media_read_error" = "That file could not be read."
+"updates.instagram_story" = "Instagram story"
+"updates.picker_search" = "Search contacts"
+"updates.selected_count" = "{count} selected"
+"updates.font_style" = "Font style"
+"updates.background_color" = "Background color"
+"updates.emoji" = "Emoji"
+"updates.send_status" = "Send status"
+"updates.audience" = "Audience"
 
 # ---- channels ----
 "channels.search_hint" = "Search"

@@ -47,7 +47,7 @@ flags = [
     "--update-badge", "--update-available", "--update-downloading", "--update-ready",
     "--pair-code", "--pair-form", "--country-picker", "--own-business-editor",
     "--status-privacy-page", "--status-privacy-picker", "--status-viewer",
-    "--status-feed", "--status-composer", "--tab", "--notify-page", "--about-dialog", "--custom-theme", "--demo-session",
+    "--status-feed", "--status-composer", "--status-composer-surface", "--tab", "--notify-page", "--about-dialog", "--custom-theme", "--demo-session",
 ]
 
 # Treatment sweep flags: restamp the surface treatment for one run.
@@ -513,14 +513,44 @@ name = "status-feed"
 group = "panels"
 mode = "demo"
 args = ["--screen", "updates", "--status-feed"]
-notes = "The Updates (status) screen with a seeded demo feed: segmented rings, time-only subtitles, Recent/Viewed split, and the empty-state ovals on the right."
+notes = "The Updates (status) screen with a seeded demo feed: segmented rings, time-only subtitles, Recent/Viewed split, and the share empty state with its ring and circular actions on the right."
 
 [[scenario]]
 name = "status-composer"
 group = "panels"
 mode = "demo"
 args = ["--screen", "updates", "--status-composer"]
-notes = "The status composer on the shared centered-dialog shell, opened over the Updates screen with a seeded text draft."
+notes = "The full-screen text status composer on its coloured stage: close, emoji, Aa and palette tools, the centred type-a-status field, the audience pill and the send FAB."
+
+[[scenario]]
+name = "status-composer-emoji"
+group = "panels"
+mode = "demo"
+args = ["--screen", "updates", "--status-composer-surface", "emoji"]
+notes = "The status composer with its emoji picker sheet open: search field, category tabs and the emoji grid."
+
+[[scenario]]
+name = "status-composer-privacy"
+group = "panels"
+mode = "fake"
+args = ["--screen", "updates", "--status-composer-surface", "privacy"]
+dismiss_call = true
+notes = "The Status privacy sheet over the composer: radio audiences with Edit sublines and the Instagram story toggle."
+
+[[scenario]]
+name = "status-composer-picker"
+group = "panels"
+mode = "fake"
+args = ["--screen", "updates", "--status-composer-surface", "picker"]
+dismiss_call = true
+notes = "The exclusion contact picker over the composer: selected chips, checkbox rows, footer count and the green confirm FAB."
+
+[[scenario]]
+name = "status-composer-media"
+group = "panels"
+mode = "demo"
+args = ["--screen", "updates", "--status-composer-surface", "media"]
+notes = "The photo status composer: the staged photo on the black stage, caption pill, audience pill and send FAB."
 
 [[scenario]]
 name = "status-privacy"

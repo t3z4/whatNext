@@ -156,7 +156,13 @@ it adds no QA hooks to the app.
   order, each a white glyph on its coloured disc.
 - `status-feed` opens the Updates screen with the seeded demo
   feed (`--status-feed`): segmented rings, time-only subtitles,
-  the Recent/Viewed split, and the empty-state ovals.
+  the Recent/Viewed split, and the share empty state (segmented
+  ring, circular creation actions). `status-composer` opens the
+  full-screen text composer on its coloured stage, and
+  `--status-composer-surface` opens its emoji sheet, Status
+  privacy sheet, exclusion picker, or staged-photo stage
+  (`status-composer-emoji`, `status-composer-privacy`,
+  `status-composer-picker`, `status-composer-media`).
 - `business-catalog` depends on the fake roster's chat order for
   `--select-chat`; if the selected chat is not the business chat the
   shot records the catalog surface as it opens for that chat.

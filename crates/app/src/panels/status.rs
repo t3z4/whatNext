@@ -456,14 +456,29 @@ impl App {
             |ui| {
                 ui.vertical_centered(|ui| {
                     ui.add_space((ui.available_height() * 0.30).max(0.0));
-                    // The bare extracted raster pictogram, no
-                    // disc, at its native display size (NUI-9).
+                    // The status glyph inside the segmented
+                    // ring, the WA Web share empty state's
+                    // mark: the ring reads as the 24-hour
+                    // status circle the subtitle names.
                     let (glyph_rect, _) =
-                        ui.allocate_exact_size(Vec2::new(83.0, 78.0), Sense::hover());
+                        ui.allocate_exact_size(Vec2::new(132.0, 132.0), Sense::hover());
+                    paint_status_ring(
+                        ui.painter(),
+                        t,
+                        glyph_rect.center(),
+                        62.0,
+                        3.0,
+                        &[false; 24],
+                        false,
+                    );
+                    let inner = egui::Rect::from_center_size(
+                        glyph_rect.center(),
+                        Vec2::new(72.0, 68.0),
+                    );
                     crate::empty_states::paint_pictogram(
                         ui,
                         crate::empty_states::Pictogram::Status,
-                        glyph_rect,
+                        inner,
                     );
                     ui.add_space(SP_3);
                     ui.label(
@@ -477,19 +492,19 @@ impl App {
                             .size(tokens::TEXT_BODY2)
                             .color(rgb(t.text_secondary)),
                     );
-                    // The two creation ovals the native empty
-                    // state carries (S11): the pencil "Text
-                    // status" oval and the camera "Photo and
-                    // video" oval, 60x47 pt on a 101 pt pitch,
-                    // labels beneath. The strip is one centred
-                    // allocation; the ovals sit on its left and
-                    // right ends.
+                    // The two circular creation actions the
+                    // WA Web share empty state carries: the
+                    // pencil "Text status" circle and the
+                    // camera "Photo and video" circle, 64 pt
+                    // on a 104 pt pitch, labels beneath. The
+                    // strip is one centred allocation; the
+                    // circles sit on its left and right ends.
                     ui.add_space(28.0);
-                    let (strip, _) = ui.allocate_exact_size(Vec2::new(161.0, 75.0), Sense::hover());
+                    let (strip, _) = ui.allocate_exact_size(Vec2::new(168.0, 92.0), Sense::hover());
                     let oval = |i: usize| {
                         egui::Rect::from_min_size(
-                            Pos2::new(strip.left() + i as f32 * 101.0, strip.top()),
-                            Vec2::new(60.0, 47.0),
+                            Pos2::new(strip.left() + i as f32 * 104.0, strip.top()),
+                            Vec2::splat(64.0),
                         )
                     };
                     if share_oval(
@@ -1750,8 +1765,8 @@ fn status_preview(status: &backend::LiveStatus) -> String {
     }
 }
 
-/// One creation oval on the Status empty state: the measured
-/// native oval (60x47 pt, `bg_search` fill) with its glyph,
+/// One circular creation action on the Status empty state:
+/// the 64 pt circle (`bg_search` fill) with its glyph,
 /// the label beneath it, and the pointer-hand cursor. The
 /// hover wash follows the empty-state circles' mix (toward
 /// the primary text by the hover factor). Returns true on click.
@@ -1766,7 +1781,7 @@ fn share_oval(
     let resp = ui.interact(rect, egui::Id::unique(("status_share_oval", id)), Sense::click());
     let hov = crate::anim::hover_factor(ui, ("status_share_oval_hov", id), resp.hovered());
     let fill = rgb(core::theme::mix(t.bg_search, t.text_primary, 0.07 * hov));
-    ui.painter().rect_filled(rect, CornerRadius::same(tokens::status::SHARE_OVAL_RADIUS), fill);
+    ui.painter().circle_filled(rect.center(), rect.width() / 2.0, fill);
     crate::icons::draw(
         ui.painter(),
         icon,
@@ -2072,7 +2087,7 @@ impl App {
             timestamp: self.status_now(),
             from_me: true,
             kind: backend::LiveMessageKind::Text,
-            background_argb: Some(TEXT_STATUS_BACKGROUND_ARGB),
+            background_argb: Some(self.panels.updates.pending_bg_argb),
             reactions: Vec::new(),
             my_reaction: None,
             photo_ref: None,
@@ -2262,16 +2277,20 @@ impl App {
             // clear it here: no answer can ever arrive for
             // a command that never left, and the composer
             // would stay disabled for the session.
+            self.panels.updates.pending_bg_argb = crate::status_composer::composer_bg_argb(self.panels.updates.composer_bg);
             let dispatched = self.send_backend_outcome(backend::BackendCommand::PostTextStatus {
                 text,
                 recipients,
                 privacy: self.status_post_privacy(),
+                background_argb: self.panels.updates.pending_bg_argb,
+                font: crate::status_composer::composer_font_value(self.panels.updates.composer_font),
             });
             if !dispatched {
                 self.panels.updates.posting = false;
             }
             return;
         }
+        self.panels.updates.pending_bg_argb = crate::status_composer::composer_bg_argb(self.panels.updates.composer_bg);
         self.panels.updates.local_seq += 1;
         let id = format!("local-status-{}", self.panels.updates.local_seq);
         self.apply_status_posted(text, id);
@@ -2751,64 +2770,6 @@ fn count_status_reactions(
     counts
 }
 
-/// The staged file's chip in the status composer: kind icon, name, size, and the remove
-/// action. Returns true when the remove action was clicked.
-fn status_composer_staged_chip(
-    ui: &mut egui::Ui,
-    t: core::theme::Tokens,
-    staged: Option<&StagedStatusMedia>,
-) -> bool {
-    let Some(staged) = staged else {
-        return false;
-    };
-    let mut unstage = false;
-    // The staged file's chip: kind icon,
-    // name, size, and the remove action.
-    ui.horizontal(|ui| {
-        let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
-        crate::icons::draw(
-            ui.painter(),
-            if matches!(staged.kind, backend::MediaKind::Video) {
-                crate::icons::Icon::Video
-            } else {
-                crate::icons::Icon::Image
-            },
-            icon_rect.center(),
-            crate::icons::SIZE_ROW,
-            rgb(t.text_secondary),
-            rgb(t.bg_panel),
-        );
-        ui.label(
-            RichText::new(crate::widgets::ellipsize(
-                ui,
-                &staged.name,
-                FontId::proportional(tokens::TEXT_LABEL),
-                180.0,
-            ))
-            .size(tokens::TEXT_LABEL),
-        );
-        ui.label(
-            RichText::new(crate::shell::video_size(staged.data.len() as u64))
-                .size(tokens::TEXT_LABEL)
-                .color(rgb(t.text_faint)),
-        );
-        if crate::widgets::icon_button(
-            ui,
-            t,
-            crate::icons::Icon::X,
-            22.0,
-            &crate::i18n::t("common.remove"),
-            None,
-        )
-        .clicked()
-        {
-            unstage = true;
-        }
-    });
-    ui.add_space(SP_1_5);
-    unstage
-}
-
 impl App {
     /// Opens the file picker for a status media post and
     /// stages the picked file in the composer: kind and MIME
@@ -2872,134 +2833,7 @@ impl App {
         StatusPickOutcome::Staged
     }
 
-    /// The status composer modal: the house centered-modal
-    /// pattern (the create-group dialog's shape), one text
-    /// field, an optional staged media file, and a Post
-    /// action. Drawn from the shell so it floats over
-    /// whichever layout the Updates screen took.
-    /// The status composer: a text status (or a caption over a
-    /// staged photo/video) on the shared centered-dialog shell
-    /// (the RIF-45/RIF-76 anatomy: tinted WDS backdrop, the
-    /// dialog frame, a 20 pt title, Cancel as the quiet outline
-    /// left and Post as the accent action right, Esc and a
-    /// backdrop click to cancel). The content is unchanged: the
-    /// staged-file chip, the caption field, the media pick, the
-    /// demo note, the error line, the posting state.
-    pub(crate) fn draw_status_composer(&mut self, ctx: &egui::Context) {
-        let Some(p) =
-            crate::anim::popup_phase(ctx, "status_composer", self.panels.updates.composer_open)
-        else {
-            return;
-        };
-        let exiting = !self.panels.updates.composer_open;
-        let t = self.tokens();
-        let mut post = false;
-        let mut close = false;
-        let mut pick = false;
-        let mut unstage = false;
-        if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            close = true;
-        }
-        if crate::widgets::dialog_backdrop(ctx, "status_composer", t, p) && !exiting {
-            close = true;
-        }
-        let content_w = crate::widgets::dialog_content_width(ctx);
-        egui::Area::new(egui::Id::unique("status_composer"))
-            .pivot(Align2::CENTER_CENTER)
-            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-            .order(egui::Order::Foreground)
-            .show(ctx, |ui| {
-                if p < 0.999 {
-                    ui.set_opacity(p);
-                }
-                let _inner = crate::widgets::dialog_frame(t).show(ui, |ui| {
-                    ui.set_width(content_w);
-                    ui.add_enabled_ui(!exiting && !self.panels.updates.posting, |ui| {
-                        crate::widgets::dialog_title(ui, &crate::i18n::t("updates.composer_title"));
-                        ui.add_space(SP_2);
-                        let staged = self.panels.updates.staged.as_ref();
-                        if status_composer_staged_chip(ui, t, staged) {
-                            unstage = true;
-                        }
-                        crate::widgets::text_field(
-                            ui,
-                            t,
-                            &mut self.panels.updates.draft,
-                            &crate::i18n::t(if self.panels.updates.staged.is_some() {
-                                "updates.caption_hint"
-                            } else {
-                                "updates.composer_hint"
-                            }),
-                            content_w,
-                        );
-                        if self.panels.updates.staged.is_none() {
-                            ui.add_space(SP_1_5);
-                            if crate::widgets::button(
-                                ui,
-                                t,
-                                &crate::i18n::t("updates.attach_media"),
-                                crate::widgets::Btn::Secondary,
-                            )
-                            .clicked()
-                            {
-                                pick = true;
-                            }
-                        }
-                        if let Some(error) = &self.panels.updates.error {
-                            ui.add_space(SP_1);
-                            ui.label(
-                                RichText::new(error.clone())
-                                    .size(tokens::TEXT_LABEL)
-                                    .color(rgb(t.danger)),
-                            );
-                        }
-                        if self.panels.updates.posting {
-                            crate::widgets::loading_row(
-                                ui,
-                                &crate::i18n::t("updates.posting"),
-                                14.0,
-                                t.text_secondary,
-                            );
-                        }
-                        let (cancel, post_it) = crate::widgets::dialog_actions(
-                            ui,
-                            t,
-                            &crate::i18n::t("common.cancel"),
-                            &crate::i18n::t("updates.post"),
-                            crate::widgets::Btn::Primary,
-                        );
-                        if cancel {
-                            close = true;
-                        }
-                        if post_it {
-                            post = true;
-                        }
-                    });
-                });
-            });
-        crate::anim::popup_transform(
-            ctx,
-            egui::Id::unique("status_composer"),
-            ctx.content_rect().center(),
-            p,
-        );
-        if pick {
-            self.pick_status_media();
-        }
-        if unstage {
-            self.panels.updates.staged = None;
-        }
-        if post {
-            self.post_my_status();
-        }
-        if close {
-            self.panels.updates.composer_open = false;
-            self.panels.updates.error = None;
-            self.panels.updates.staged = None;
-        }
-    }
 }
-
 impl App {
     /// The status viewer overlay: a full-screen dark stage in
     /// the media viewer's family. The header names the author

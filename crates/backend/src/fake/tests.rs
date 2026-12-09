@@ -615,6 +615,8 @@ fn post_text_status_is_recorded_and_answers_posted() {
             text: "Out for a walk".to_owned(),
             recipients: vec![FAKE_DM_JID.to_owned()],
             privacy: "contacts".to_owned(),
+            background_argb: 0xFF02_7EB5,
+            font: 3,
         })
         .unwrap();
     match next(&ch) {
@@ -634,7 +636,7 @@ fn post_text_status_is_recorded_and_answers_posted() {
         other => panic!("expected the StatusReceived echo, got {other:?}"),
     }
     let recorded = log.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
-    assert_eq!(recorded, ["post_text_status:Out for a walk:1:contacts"]);
+    assert_eq!(recorded, ["post_text_status:Out for a walk:1:contacts:FF027EB5:3"]);
     ch.commands.send(BackendCommand::Shutdown).unwrap();
 }
 
@@ -1617,6 +1619,8 @@ fn post_text_status_refuses_an_empty_text_or_audience() {
             text: "  ".to_owned(),
             recipients: vec![FAKE_DM_JID.to_owned()],
             privacy: "contacts".to_owned(),
+            background_argb: 0xFF00_A884,
+            font: 0,
         })
         .unwrap();
     assert!(
@@ -1628,6 +1632,8 @@ fn post_text_status_refuses_an_empty_text_or_audience() {
             text: "Hello".to_owned(),
             recipients: Vec::new(),
             privacy: "contacts".to_owned(),
+            background_argb: 0xFF00_A884,
+            font: 0,
         })
         .unwrap();
     assert!(
@@ -1651,6 +1657,8 @@ fn post_media_status_is_recorded_and_answers_posted() {
             seconds: 0,
             recipients: vec![FAKE_DM_JID.to_owned()],
             privacy: "contacts".to_owned(),
+            background_argb: 0xFF00_A884,
+            font: 0,
         })
         .unwrap();
     match next(&ch) {
@@ -1748,6 +1756,8 @@ fn business_account_status_mutations_are_refused() {
             text: "Out for a walk".to_owned(),
             recipients: vec![FAKE_DM_JID.to_owned()],
             privacy: "contacts".to_owned(),
+            background_argb: 0xFF00_A884,
+            font: 0,
         })
         .unwrap();
     match next(&ch) {
@@ -1769,6 +1779,8 @@ fn business_account_status_mutations_are_refused() {
             seconds: 0,
             recipients: vec![FAKE_DM_JID.to_owned()],
             privacy: "contacts".to_owned(),
+            background_argb: 0xFF00_A884,
+            font: 0,
         })
         .unwrap();
     assert!(

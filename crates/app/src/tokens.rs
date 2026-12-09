@@ -101,10 +101,7 @@ pub mod status {
     pub const STAGE_TEXT_SIZE: f32 = 23.0;
     /// Status text-preview size (15 pt, shipped; off-ladder).
     pub const PREVIEW_SIZE: f32 = 15.0;
-    /// Share-oval corner radius (23, half the 47 pt oval
-    /// height, measured native S11).
-    pub const SHARE_OVAL_RADIUS: u8 = 23;
-    /// Share-oval label size (12.5 pt, shipped; off-ladder).
+    /// Share-circle label size (12.5 pt, shipped; off-ladder).
     pub const SHARE_OVAL_LABEL_SIZE: f32 = 12.5;
     /// Composer sheet title (15 pt, shipped; off-ladder).
     #[allow(dead_code)]

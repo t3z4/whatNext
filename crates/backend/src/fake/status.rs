@@ -91,11 +91,14 @@ pub(super) fn try_handle_status(
     cmd: BackendCommand,
 ) -> Result<ArmFlow, BackendCommand> {
     match cmd {
-        BackendCommand::PostTextStatus { text, recipients, privacy } => {
+        BackendCommand::PostTextStatus { text, recipients, privacy, background_argb, font } => {
             if let Some(log) = &ctx.command_log {
                 log.lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .push(format!("post_text_status:{text}:{}:{privacy}", recipients.len()));
+                    .push(format!(
+                        "post_text_status:{text}:{}:{privacy}:{background_argb:08X}:{font}",
+                        recipients.len()
+                    ));
             }
             // The recorded success is deterministic, but
             // the refusals are the real backend's too: an
@@ -136,7 +139,7 @@ pub(super) fn try_handle_status(
                         timestamp: 1_700_000_400 + i64::try_from(ctx.status_counter).unwrap_or(0),
                         from_me: true,
                         kind: crate::LiveMessageKind::Text,
-                        background_argb: Some(0xFF00_A884),
+                        background_argb: Some(background_argb),
                         reactions: Vec::new(),
                         my_reaction: None,
                         photo_ref: None,

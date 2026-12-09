@@ -166,12 +166,47 @@ pub(crate) fn apply_status_args(app: &mut App, args: &Args) {
         seed_status_feed_demo(app);
     }
     if args.status_composer && !app.session.live_mode {
-        // QA hook: open the status composer on a seeded
-        // text draft, so screenshots can reach the
-        // composer without clicking through the panel.
-        // Demo mode only: the draft is a rig fixture.
+        // QA hook: open the full-screen status composer on
+        // its empty coloured stage, so screenshots can
+        // reach it without clicking through the panel.
+        // Demo mode only.
         app.panels.updates.composer_open = true;
-        app.panels.updates.draft = "A quiet Sunday morning".to_owned();
+    }
+    if let Some(surface) = args.status_composer_surface {
+        // QA hook: open the composer on one named surface
+        // (emoji sheet, privacy sheet, contact picker, or a
+        // staged photo) for screenshots. The picker seeds
+        // two fake contacts so its chips render; the media
+        // surface stages a bundled demo photo.
+        app.panels.updates.composer_open = true;
+        match surface {
+            "emoji" => app.panels.updates.composer_emoji_open = true,
+            "privacy" => {
+                app.panels.updates.status_privacy_mode = "except".to_owned();
+                app.panels.updates.composer_privacy_open = true;
+            }
+            "picker" => {
+                app.panels.updates.status_privacy_mode = "except".to_owned();
+                app.panels.updates.composer_privacy_open = true;
+                app.panels.updates.privacy_picker_draft = vec![
+                    "10000000001@s.whatsapp.net".to_owned(),
+                    "10000000002@s.whatsapp.net".to_owned(),
+                ];
+                app.panels.updates.composer_picker = Some("except".to_owned());
+            }
+            "media" => {
+                let bytes = include_bytes!("../../../assets/demo-avatars/sarah-miller.png");
+                app.panels.updates.staged = Some(crate::state::StagedStatusMedia {
+                    kind: backend::MediaKind::Photo,
+                    name: "sarah-miller.png".to_owned(),
+                    data: bytes.to_vec(),
+                    mime: "image/png".to_owned(),
+                    thumbnail: bytes.to_vec(),
+                    seconds: 0,
+                });
+            }
+            _ => {}
+        }
     }
 }
 

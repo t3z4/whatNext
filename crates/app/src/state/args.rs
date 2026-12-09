@@ -350,6 +350,10 @@ pub(crate) struct Args {
     /// QA hook (--status-composer): open the status
     /// composer on a seeded text draft (screenshots).
     pub(crate) status_composer: bool,
+    /// QA hook (--status-composer-surface <name>): open the
+    /// full-screen status composer on one of its surfaces
+    /// (emoji, privacy, picker, media) for screenshots.
+    pub(crate) status_composer_surface: Option<&'static str>,
     /// QA hook (--status-privacy-picker <mode>): open the
     /// Status privacy page's contact picker for the named
     /// list audience (screenshots).
@@ -604,6 +608,17 @@ impl Args {
                 }
                 "--status-composer" => {
                     args.status_composer = true;
+                }
+                "--status-composer-surface" => {
+                    if let Some(v) = argv.get(i + 1) {
+                        args.status_composer_surface = match v.as_str() {
+                            "emoji" => Some("emoji"),
+                            "privacy" => Some("privacy"),
+                            "picker" => Some("picker"),
+                            "media" => Some("media"),
+                            _ => None,
+                        };
+                    }
                 }
                 "--status-privacy-picker" => {
                     // QA hook: open the Status privacy page's

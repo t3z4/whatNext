@@ -147,6 +147,11 @@ pub enum BackendCommand {
         /// share with) or `denylist` (my contacts except). It sets the stanza's `status_setting` only; the caller
         /// still supplies the matching recipient list.
         privacy: String,
+        /// The stage background the composer picked, as an ARGB word.
+        background_argb: u32,
+        /// The protocol font value the composer's Aa cycle picked
+        /// (the extended-text FontType numbering).
+        font: u8,
     },
     /// Post a photo or video status update. Like [`BackendCommand::PostTextStatus`] the caller supplies
     /// the audience; the media bytes travel with the command, the way [`BackendCommand::SendMedia`] carries them. The
