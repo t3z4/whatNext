@@ -136,10 +136,8 @@ fn advanced_renderer(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
         // Windows builds carry no wgpu renderer, so the
         // page offers glow only there.
         #[cfg(not(windows))]
-        let options: &[(&str, &str)] = &[
-            ("glow", "advanced_page.renderer_glow"),
-            ("wgpu", "advanced_page.renderer_wgpu"),
-        ];
+        let options: &[(&str, &str)] =
+            &[("glow", "advanced_page.renderer_glow"), ("wgpu", "advanced_page.renderer_wgpu")];
         #[cfg(windows)]
         let options: &[(&str, &str)] = &[("glow", "advanced_page.renderer_glow")];
         for &(value, key) in options {
