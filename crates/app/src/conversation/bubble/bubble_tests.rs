@@ -314,6 +314,7 @@ fn human_size_reads_like_the_reference() {
     assert_eq!(human_size(470 * 1024), "470 KB");
     assert_eq!(human_size(1024 * 1024), "1.0 MB");
     assert_eq!(human_size(1_258_291), "1.2 MB");
+    assert_eq!(human_size(2 * 1024 * 1024 * 1024), "2.0 GB");
 }
 
 #[test]

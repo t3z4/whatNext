@@ -183,6 +183,7 @@ fn mask_labelled_secrets(text: &str) -> String {
     for key in [
         "pair_code",
         "api_key",
+        "api-key",
         "apikey",
         "access_token",
         "refresh_token",
@@ -215,7 +216,7 @@ fn mask_labelled_secrets(text: &str) -> String {
             while matches!(bytes.get(offset), Some(b' ' | b'\t')) {
                 offset += 1;
             }
-            if bytes.get(offset) == Some(&b'"') {
+            if matches!(bytes.get(offset), Some(b'"' | b'\'')) {
                 offset += 1;
             }
             // An Authorization value carries a scheme word

@@ -673,18 +673,18 @@ fn apply_global_style(style: &mut egui::Style) {
 }
 
 pub fn apply_visuals(ctx: &egui::Context, t: Tokens) {
-    // Base the egui visuals on the theme's own luminance: several derived
-    // colors (strong text, widget foregrounds) come from the base, so a
-    // light theme must start from Visuals::light().
+    if crate::tokens::visuals_current(ctx, t) {
+        return;
+    }
+    // Base the egui visuals on the theme's own luminance,
+    // so derived colors come from the right base.
     let mut visuals = if t.is_light() { egui::Visuals::light() } else { egui::Visuals::dark() };
-    // The field fill every input surface shares: the alt panel stepped
-    // toward the app background, so a field reads as recessed against a
-    // card and as a soft well on a panel. Derived, no new theme token.
+    // The shared field fill: the alt panel stepped toward
+    // the app background, so a field reads as recessed.
     let field = core::theme::mix(t.bg_panel_alt, t.bg_app, 0.35);
     visuals.panel_fill = shell_fill(t);
-    // Stock egui popups (context menus, tooltips, unfitted
-    // windows) frame through window_fill: they are floating
-    // surfaces, so they wear the popup fill, not the panel.
+    // Stock egui popups frame through window_fill, so they
+    // wear the popup fill, not the panel.
     visuals.window_fill = popup_fill(t);
     visuals.extreme_bg_color = rgb(field);
     visuals.faint_bg_color = card_fill(t);
@@ -752,23 +752,7 @@ pub fn apply_visuals(ctx: &egui::Context, t: Tokens) {
     ctx.global_style_mut(apply_global_style);
 }
 
-/// The semibold UI family for names and headings: egui has no
-/// weight axis, so weights are separate families. The native
-/// emphasis weight is the Roboto variable `wght` 545
-/// . No variable Roboto face is bundled, so this
-/// family leads with the bundled static Roboto SemiBold face
-/// (600), which brackets 545 from above, with Medium (500)
-/// second for any glyph the SemiBold subset lacks, and Inter
-/// SemiBold (600) behind it per glyph: the rendered emphasis
-/// stays Roboto first, like native, at 600 instead of 500.
-pub fn semibold(size: f32) -> egui::FontId {
-    egui::FontId::new(size, egui::FontFamily::Name("semibold".into()))
-}
-
-/// The medium UI family (Roboto Medium) for emphasised labels.
-pub fn medium(size: f32) -> egui::FontId {
-    egui::FontId::new(size, egui::FontFamily::Name("medium".into()))
-}
+pub use crate::font_family::{bold, medium, named_family, oblique, semibold};
 
 /// Installs the bundled fonts (Roboto for the UI, Inter as its
 /// fallback, markdown bold / oblique subsets) into egui. Called once from `main`. The

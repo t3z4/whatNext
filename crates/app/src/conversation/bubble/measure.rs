@@ -59,7 +59,7 @@ pub(super) fn measure_kind(
             body_galley = layout_text(
                 ui,
                 &crate::i18n::t("message.undecryptable"),
-                FontId::new(crate::theme::TEXT_BODY, egui::FontFamily::Name("oblique".into())),
+                crate::theme::oblique(crate::theme::TEXT_BODY),
                 secondary,
                 inner_max,
             );
