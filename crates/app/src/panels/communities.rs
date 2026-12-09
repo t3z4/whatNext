@@ -1276,6 +1276,38 @@ impl App {
     /// (the shell calls this instead of the screen's own panel
     /// while `open_community` is set; the content area keeps
     /// the conversation) and applies its intents.
+    /// Resolves a community's announcement chat: the chat store
+    /// first (live mode's stand-in is a real listed group), then
+    /// the detached slot (the demo announcement once it has been
+    /// opened), then the session store (a created community's
+    /// announcement), then the demo data itself. It never
+    /// resolves by joining the chat list.
+    fn resolve_announcement_chat(&self, announcement_chat_id: u64) -> Option<Chat> {
+        self.chatlist
+            .chats
+            .iter()
+            .find(|c| c.id == announcement_chat_id)
+            .cloned()
+            .or_else(|| {
+                self.conversation
+                    .detached_chat
+                    .as_ref()
+                    .filter(|c| c.id == announcement_chat_id)
+                    .cloned()
+            })
+            .or_else(|| {
+                self.session
+                    .session_announcements
+                    .iter()
+                    .find(|c| c.id == announcement_chat_id)
+                    .cloned()
+            })
+            .or_else(|| {
+                (!self.session.live_mode && announcement_chat_id == demo_announcement_chat().id)
+                    .then(demo_announcement_chat)
+            })
+    }
+
     pub(crate) fn draw_community_home(&mut self, root: &mut egui::Ui) {
         let Some(open_id) = self.panels.open_community else {
             return;
@@ -1298,49 +1330,14 @@ impl App {
                 .show(root, |_| {});
             return;
         };
-        // Resolve the announcement chat: the chat store first
-        // (live mode's stand-in is a real listed group), then the
-        // detached slot (the demo announcement once it has been
-        // opened), then the session store (a created community's
-        // announcement), then the demo data itself. It never
-        // resolves by joining the chat list.
-        let announcement: Chat = {
-            let resolved = self
-                .chatlist
-                .chats
-                .iter()
-                .find(|c| c.id == community.announcement_chat_id)
-                .cloned()
-                .or_else(|| {
-                    self.conversation
-                        .detached_chat
-                        .as_ref()
-                        .filter(|c| c.id == community.announcement_chat_id)
-                        .cloned()
-                })
-                .or_else(|| {
-                    self.session
-                        .session_announcements
-                        .iter()
-                        .find(|c| c.id == community.announcement_chat_id)
-                        .cloned()
-                })
-                .or_else(|| {
-                    (!self.session.live_mode
-                        && community.announcement_chat_id == demo_announcement_chat().id)
-                        .then(demo_announcement_chat)
-                });
-            match resolved {
-                Some(c) => c,
-                None => {
-                    self.panels.open_community = None;
-                    self.panels.community_home_from_overview = false;
-                    self.list_panel(root)
-                        .frame(egui::Frame::new().fill(rgb(t.bg_panel)))
-                        .show(root, |_| {});
-                    return;
-                }
-            }
+        let Some(announcement) = self.resolve_announcement_chat(community.announcement_chat_id)
+        else {
+            self.panels.open_community = None;
+            self.panels.community_home_from_overview = false;
+            self.list_panel(root)
+                .frame(egui::Frame::new().fill(rgb(t.bg_panel)))
+                .show(root, |_| {});
+            return;
         };
         // Groups you're in: the community's listed groups plus
         // any other groups joined this session, all resolved
