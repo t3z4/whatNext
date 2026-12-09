@@ -177,7 +177,11 @@ fn theme_card(
             crate::theme::paint_gradient_rounded_rect(painter, outgoing, t.radius.bubble, gradient);
         }
         (Some(AccentChoice::Green), _) => {
-            painter.rect_filled(outgoing, CornerRadius::same(t.radius.bubble), rgb(native.bubble_out));
+            painter.rect_filled(
+                outgoing,
+                CornerRadius::same(t.radius.bubble),
+                rgb(native.bubble_out),
+            );
         }
         (Some(_), _) => {
             let bubble = mix(native.bg_panel, accent, if dark { 0.42 } else { 0.24 });
