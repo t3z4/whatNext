@@ -25,6 +25,7 @@ struct PopupActions {
     copy_bundle: bool,
     export_bundle: bool,
     toggle_expand: Option<String>,
+    clear_filters: bool,
     set_state: Option<(usize, IssueState)>,
     cycle_severity: Option<usize>,
 }
@@ -101,6 +102,10 @@ pub(crate) fn draw_bug_center_popup(app: &mut App, ctx: &egui::Context) {
     if exiting {
         return;
     }
+    if actions.clear_filters {
+        query.clear();
+        filter = IssueFilter::All;
+    }
     app.shell.bug_log.query = query;
     app.shell.bug_log.filter = filter;
     apply_actions(app, ctx, &entries, &visible, actions);
@@ -154,15 +159,28 @@ fn popup_controls(
     filter: &mut IssueFilter,
     actions: &mut PopupActions,
 ) {
-    ui.add(
-        egui::TextEdit::singleline(query)
-            .hint_text(crate::i18n::t("bug_center.search_hint"))
-            .desired_width(f32::INFINITY),
-    );
+    ui.horizontal(|ui| {
+        let width = if query.is_empty() {
+            f32::INFINITY
+        } else {
+            (ui.available_width() - 110.0).max(120.0)
+        };
+        ui.add(
+            egui::TextEdit::singleline(query)
+                .hint_text(crate::i18n::t("bug_center.search_hint"))
+                .desired_width(width),
+        );
+        if !query.is_empty()
+            && text_action(ui, t, &crate::i18n::t("bug_center.clear_search"), t.text_secondary)
+        {
+            query.clear();
+        }
+    });
     ui.add_space(SP_2);
     ui.horizontal_wrapped(|ui| {
         for candidate in IssueFilter::ALL {
-            let label = crate::i18n::t(filter_key(candidate));
+            let count = view.entries.iter().filter(|e| candidate.matches(e.state)).count();
+            let label = format!("{} {count}", crate::i18n::t(filter_key(candidate)));
             if crate::widgets::chip(ui, &label, *filter == candidate, t).clicked() {
                 *filter = candidate;
             }
@@ -171,37 +189,46 @@ fn popup_controls(
     });
     ui.add_space(SP_2);
     ui.horizontal_wrapped(|ui| {
-        if crate::widgets::button(
+        let bundle_resp = crate::widgets::button_enabled(
             ui,
             t,
             &crate::i18n::t("bug_center.report_all"),
             crate::widgets::Btn::Primary,
-        )
-        .clicked()
-        {
+            !view.visible.is_empty(),
+        );
+        if bundle_resp.clicked() {
             actions.report_all = true;
         }
+        if view.visible.is_empty() {
+            bundle_resp.on_hover_text(crate::i18n::t("bug_center.nothing_to_report"));
+        }
         ui.add_space(SP_2);
-        if crate::widgets::button(
+        let bundle_resp = crate::widgets::button_enabled(
             ui,
             t,
             &crate::i18n::t("bug_center.copy_bundle"),
             crate::widgets::Btn::Secondary,
-        )
-        .clicked()
-        {
+            !view.visible.is_empty(),
+        );
+        if bundle_resp.clicked() {
             actions.copy_bundle = true;
         }
+        if view.visible.is_empty() {
+            bundle_resp.on_hover_text(crate::i18n::t("bug_center.nothing_to_report"));
+        }
         ui.add_space(SP_2);
-        if crate::widgets::button(
+        let bundle_resp = crate::widgets::button_enabled(
             ui,
             t,
             &crate::i18n::t("bug_center.export_bundle"),
             crate::widgets::Btn::Secondary,
-        )
-        .clicked()
-        {
+            !view.visible.is_empty(),
+        );
+        if bundle_resp.clicked() {
             actions.export_bundle = true;
+        }
+        if view.visible.is_empty() {
+            bundle_resp.on_hover_text(crate::i18n::t("bug_center.nothing_to_report"));
         }
         if view.copied_fresh {
             ui.add_space(SP_2);
@@ -237,6 +264,19 @@ fn popup_list(
             "bug_center.no_matches",
             "chats.no_match_caption",
         );
+        ui.add_space(SP_3);
+        ui.vertical_centered(|ui| {
+            if crate::widgets::button(
+                ui,
+                t,
+                &crate::i18n::t("bug_center.show_all"),
+                crate::widgets::Btn::Secondary,
+            )
+            .clicked()
+            {
+                actions.clear_filters = true;
+            }
+        });
     } else {
         let max_h = (ctx.content_rect().height() - 320.0).clamp(120.0, 520.0);
         egui::ScrollArea::vertical().max_height(max_h).show(ui, |ui| {
