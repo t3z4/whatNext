@@ -177,6 +177,8 @@ fn type_scale_is_the_wds_ladder() {
     assert_eq!(TEXT_HEADING, 22.0);
     assert_eq!(TEXT_HEADLINE1, 24.0);
     assert_eq!(TEXT_TITLE, 28.0);
+    assert_eq!(TEXT_DIALOG_TITLE, 20.0);
+    assert_eq!(TEXT_DIALOG_BODY, 15.0);
     assert_eq!(TEXT_LARGE_TITLE, 32.0);
     assert_eq!(LEADING_BODY1, 24.0);
     assert_eq!(LEADING_BODY2, 20.0);
@@ -195,4 +197,33 @@ fn apply_visuals_pins_the_interaction_contract() {
     assert_eq!(interaction.tooltip_delay, 0.5);
     assert_eq!(interaction.tooltip_grace_time, 0.2);
     assert_eq!(ctx.global_style().visuals.interact_cursor, Some(egui::CursorIcon::PointingHand));
+}
+
+#[test]
+fn ground_step_fill_separates_from_the_ground_in_both_schemes() {
+    // The empty-state discs and tiles rest on the app
+    // ground. In the light scheme the search rung and the
+    // ground share a luminance, so a disc in that rung
+    // vanished; the ground step must separate by a visible
+    // margin in both schemes, and the dark steps must stay
+    // on the measured rungs they replace.
+    for t in [Tokens::dark(), Tokens::light()] {
+        for step in [0.045, 0.08, 0.10] {
+            let fill = ground_step_fill(t, step, 0.0);
+            let ground = rgb(t.bg_app);
+            let gap = (i32::from(fill.r()) - i32::from(ground.r())).abs()
+                + (i32::from(fill.g()) - i32::from(ground.g())).abs()
+                + (i32::from(fill.b()) - i32::from(ground.b())).abs();
+            assert!(gap >= 24, "step {step} fill {fill:?} on ground {ground:?}");
+        }
+    }
+    let dark = Tokens::dark();
+    assert_eq!(ground_step_fill(dark, 0.045, 0.0), rgb(dark.bg_tile));
+    let disc = ground_step_fill(dark, 0.08, 0.0);
+    assert!((i32::from(disc.r()) - i32::from(dark.bg_search.0)).abs() <= 1);
+    assert!((i32::from(disc.g()) - i32::from(dark.bg_search.1)).abs() <= 1);
+    // Hover steps further from the ground, never back.
+    let light = Tokens::light();
+    assert!(ground_step_fill(light, 0.08, 1.0).r() < ground_step_fill(light, 0.08, 0.0).r());
+    assert!(ground_step_fill(dark, 0.08, 1.0).r() > ground_step_fill(dark, 0.08, 0.0).r());
 }

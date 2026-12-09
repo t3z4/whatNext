@@ -154,3 +154,31 @@ fn rekey_merges_an_association_already_on_the_assigned_id() {
     );
     assert!(labels.iter().all(|(_, _, id)| id != "m1"));
 }
+
+/// Chats sharing a timestamp (every chat that has not
+/// exchanged a message yet sits at zero) read back in a
+/// stable order: the timestamp alone leaves ties to the
+/// query plan, so the chat list could reshuffle between
+/// launches with no data change.
+#[test]
+fn chats_with_equal_timestamps_read_in_jid_order() {
+    let store = Store::open_in_memory().unwrap();
+    for jid in ["333@s.whatsapp.net", "111@s.whatsapp.net", "222@s.whatsapp.net"] {
+        let mut chat = titled_chat(jid, "Same");
+        chat.timestamp = 0;
+        store.upsert_chat(&chat).unwrap();
+    }
+    let mut newer = titled_chat("000@s.whatsapp.net", "Newer");
+    newer.timestamp = 10;
+    store.upsert_chat(&newer).unwrap();
+    let order: Vec<String> = store.chats().unwrap().into_iter().map(|c| c.jid).collect();
+    assert_eq!(
+        order,
+        vec![
+            "000@s.whatsapp.net".to_owned(),
+            "111@s.whatsapp.net".to_owned(),
+            "222@s.whatsapp.net".to_owned(),
+            "333@s.whatsapp.net".to_owned(),
+        ]
+    );
+}

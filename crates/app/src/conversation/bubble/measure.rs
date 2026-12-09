@@ -231,7 +231,9 @@ pub(super) fn measure_kind(
             // file) and is not painted twice.
             let col_w =
                 (inner_max - 2.0 * DOC_CARD_PAD_X - DOC_DISC - DOC_GAP - doc_dl_w(mine)).max(80.0);
-            let name_g = layout_text(ui, name, crate::theme::semibold(15.0), text_color, col_w);
+            let display_name = card_display_name(name, "message.document");
+            let name_g =
+                layout_text(ui, &display_name, crate::theme::semibold(15.0), text_color, col_w);
             let size_g = layout_text(
                 ui,
                 frame.derived.doc_sub.as_deref().unwrap_or(""),
@@ -265,7 +267,9 @@ pub(super) fn measure_kind(
             // waveform, no playback pill.
             let col_w =
                 (inner_max - 2.0 * DOC_CARD_PAD_X - DOC_DISC - DOC_GAP - doc_dl_w(mine)).max(80.0);
-            let name_g = layout_text(ui, name, crate::theme::semibold(15.0), text_color, col_w);
+            let display_name = card_display_name(name, "message.audio_file");
+            let name_g =
+                layout_text(ui, &display_name, crate::theme::semibold(15.0), text_color, col_w);
             let size_g = layout_text(
                 ui,
                 frame.derived.audio_sub.as_deref().unwrap_or(""),

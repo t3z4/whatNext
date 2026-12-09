@@ -119,16 +119,18 @@ pub(crate) fn compose(settings: NotifySettings, req: &NotifyRequest) -> (String,
     if req.locked {
         // A locked chat notifies without identifying itself:
         // the app name and the plain body, nothing else.
-        return ("whatNext".to_owned(), "New message".to_owned());
+        return ("whatNext".to_owned(), crate::i18n::t("notice.new_message"));
     }
     let summary = match (&req.sender, req.kind) {
-        (Some(sender), ChatKind::Group) => format!("{sender} in {}", req.title),
+        (Some(sender), ChatKind::Group) => {
+            crate::i18n::tf2("notice.group_sender", ("sender", sender), ("title", &req.title))
+        }
         _ => req.title.clone(),
     };
     let body = if settings.preview && !req.body.is_empty() {
         req.body.clone()
     } else {
-        "New message".to_owned()
+        crate::i18n::t("notice.new_message")
     };
     (summary, body)
 }
@@ -195,12 +197,36 @@ pub(crate) fn plan_popups(
         head.iter().map(|(rep, count)| popup_for(settings, rep, *count)).collect();
     if !tail.is_empty() {
         let messages: usize = tail.iter().map(|(_, count)| count).sum();
-        popups.push((
-            "whatNext".to_owned(),
-            format!("{messages} new messages in {} chats", tail.len()),
-        ));
+        popups.push(("whatNext".to_owned(), overflow_summary(messages, tail.len())));
     }
     popups
+}
+
+/// The coalesced count line, singular and plural forms both
+/// localized (Indonesian keeps one form; English needs both).
+fn new_messages_summary(count: usize) -> String {
+    if count == 1 {
+        crate::i18n::t("notice.new_messages_one")
+    } else {
+        crate::i18n::tf("notice.new_messages", "count", &count.to_string())
+    }
+}
+
+/// The overflow line for chats folded past the popup cap,
+/// with each count's singular/plural form chosen on its own.
+fn overflow_summary(messages: usize, chats: usize) -> String {
+    match (messages, chats) {
+        (1, 1) => crate::i18n::t("notice.new_message_in_one_chat"),
+        (1, _) => crate::i18n::tf("notice.new_message_in_chats", "chats", &chats.to_string()),
+        (_, 1) => {
+            crate::i18n::tf("notice.new_messages_in_one_chat", "messages", &messages.to_string())
+        }
+        _ => crate::i18n::tf2(
+            "notice.new_messages_in_chats",
+            ("messages", &messages.to_string()),
+            ("chats", &chats.to_string()),
+        ),
+    }
 }
 
 /// The popup for one chat's surviving requests: the composed
@@ -212,9 +238,9 @@ fn popup_for(settings: NotifySettings, rep: &NotifyRequest, count: usize) -> (St
     if count == 1 {
         compose(settings, rep)
     } else if rep.locked {
-        ("whatNext".to_owned(), format!("{count} new messages"))
+        ("whatNext".to_owned(), new_messages_summary(count))
     } else {
-        (rep.title.clone(), format!("{count} new messages"))
+        (rep.title.clone(), new_messages_summary(count))
     }
 }
 
@@ -542,5 +568,27 @@ mod tests {
         assert_eq!(popups[0].0, "Chat 0", "first chats keep their own popups, in order");
         assert_eq!(popups[1].0, "Chat 1");
         assert_eq!(popups[2].1, "4 new messages in 4 chats", "the overflow folds into one summary");
+    }
+
+    #[test]
+    fn group_summary_inserts_placeholder_like_names_verbatim() {
+        // A sender literally named "{title}" (and a chat titled
+        // "{sender}") must not be substituted a second time:
+        // both values land exactly as written.
+        let mut r = req(ChatKind::Group);
+        r.title = "{sender}".to_owned();
+        r.sender = Some("{title}".to_owned());
+        let (summary, _) = compose(settings(), &r);
+        assert_eq!(summary, "{title} in {sender}");
+    }
+
+    #[test]
+    fn coalesced_summaries_pick_singular_and_plural_forms() {
+        assert_eq!(new_messages_summary(1), "1 new message");
+        assert_eq!(new_messages_summary(2), "2 new messages");
+        assert_eq!(overflow_summary(1, 1), "1 new message in 1 chat");
+        assert_eq!(overflow_summary(1, 3), "1 new message in 3 chats");
+        assert_eq!(overflow_summary(3, 1), "3 new messages in 1 chat");
+        assert_eq!(overflow_summary(3, 2), "3 new messages in 2 chats");
     }
 }
