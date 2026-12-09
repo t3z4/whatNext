@@ -120,15 +120,9 @@ fn progress_counter_round_trips_and_snapshots() {
 fn download_toast_carries_the_percent() {
     // No total yet: the plain line, no invented percent.
     assert_eq!(download_toast_text(0, 0), "Downloading the new version...");
-    assert_eq!(
-        download_toast_text(45, 100),
-        "Downloading the new version... 45%"
-    );
+    assert_eq!(download_toast_text(45, 100), "Downloading the new version... 45%");
     // An overrun clamps at full instead of passing it.
-    assert_eq!(
-        download_toast_text(140, 100),
-        "Downloading the new version... 100%"
-    );
+    assert_eq!(download_toast_text(140, 100), "Downloading the new version... 100%");
 }
 
 #[test]
@@ -223,22 +217,14 @@ fn poll_watchdog_resolves_a_stale_check() {
     app.services.update.startup_done = true;
     app.services.update.phase = UpdatePhase::Checking;
     app.services.update.manual = true;
-    app.services.update.worker_started =
-        Some(std::time::Instant::now() - Duration::from_secs(41));
+    app.services.update.worker_started = Some(std::time::Instant::now() - Duration::from_secs(41));
     app.shell.notice = Some(Notice::busy(crate::i18n::t("about_page.status_checking")));
     let started = std::time::Instant::now();
     app.poll_update(&ctx);
-    assert!(
-        started.elapsed() < Duration::from_millis(50),
-        "one poll took {:?}",
-        started.elapsed()
-    );
+    assert!(started.elapsed() < Duration::from_millis(50), "one poll took {:?}", started.elapsed());
     assert!(matches!(app.services.update.phase, UpdatePhase::Failed(_)));
     assert_eq!(app.shell.notice.as_ref().map(|n| n.kind), Some(NoticeKind::Error));
-    assert_eq!(
-        update_click(&app.services.update.phase),
-        UpdateClick::CheckInBackground
-    );
+    assert_eq!(update_click(&app.services.update.phase), UpdateClick::CheckInBackground);
 }
 
 /// The download toast's percent follows the worker's
@@ -270,8 +256,5 @@ fn poll_refreshes_the_download_toast_percent() {
         progress.record(80);
     }
     app.poll_update(&ctx);
-    assert_eq!(
-        app.shell.notice.as_ref().map(|n| n.text.as_str()),
-        Some("Sending...")
-    );
+    assert_eq!(app.shell.notice.as_ref().map(|n| n.text.as_str()), Some("Sending..."));
 }

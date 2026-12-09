@@ -364,7 +364,7 @@ fn text_glyph_wds(
     );
 }
 
-/// Draws `icon` centred in a `size` by `size` box at `center` by
+/// Draws `icon` centered in a `size` by `size` box at `center` by
 /// painting its glyph from the bundled icon font. `_bg` is kept so
 /// call sites written for the old stroke renderer (which knocked
 /// hollow details out against the background) compile unchanged;
@@ -389,11 +389,11 @@ pub fn draw(
     text_glyph(painter, icon, center, size, color, "whatNext-material");
 }
 
-/// Draws `icon` with its ink centred exactly on `center`:
-/// font metrics centre the em box, and glyphs whose ink
-/// sits off that box read off-centre inside a disc. The
-/// communities trio is the measured case: its ink centre
-/// sits 20 font units above the em-box centre, two thirds
+/// Draws `icon` with its ink centered exactly on `center`:
+/// font metrics center the em box, and glyphs whose ink
+/// sits off that box read off-center inside a disc. The
+/// communities trio is the measured case: its ink center
+/// sits 20 font units above the em-box center, two thirds
 /// of a point high at disc scale. Avatar painters use
 /// this so the mark is pixel-symmetric in its disc;
 /// layout icons keep [`draw`], where the design grid's
@@ -412,7 +412,7 @@ pub fn draw_centered_ink(
         (glyph(icon), "whatNext-material", size * optical(icon))
     };
     if icon == Icon::MetaAi {
-        // The flower's ink already centres on its em box
+        // The flower's ink already centers on its em box
         // (measured bounds symmetric on both axes), and
         // the gradient bands are laid out around `center`.
         let _ = bg;
@@ -423,7 +423,7 @@ pub fn draw_centered_ink(
     painter.galley(center - ink_center(&galley).to_vec2(), galley, color);
 }
 
-/// The centre of a laid-out glyph's ink, relative to the
+/// The center of a laid-out glyph's ink, relative to the
 /// galley origin. The mesh bounds are the tight box
 /// around the rendered glyph; the galley rect is the
 /// advance-by-line-height em box, which is the fallback
@@ -528,15 +528,15 @@ mod tests {
         assert_eq!(meta_ai_ramp(2.0), meta_ai_ramp(1.0));
     }
     /// Every glyph an avatar disc can carry paints its ink
-    /// centred on the requested centre at every scale the
+    /// centered on the requested center at every scale the
     /// discs use, from a badge check to a header avatar.
     /// The painted shape's origin plus the galley's tight
     /// ink bounds is the ink box on screen; the layout
-    /// rect alone would only prove the em box centred,
+    /// rect alone would only prove the em box centered,
     /// which is how the communities trio sat two thirds
     /// of a point high at disc scale unnoticed.
     #[test]
-    fn centered_ink_glyphs_paint_on_centre() {
+    fn centered_ink_glyphs_paint_on_center() {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
         let center = Pos2::new(100.0, 100.0);
@@ -560,12 +560,12 @@ mod tests {
                     .expect("the glyph paints");
                 assert!(
                     (ink.center().x - center.x).abs() <= 0.01,
-                    "{icon:?} at {size} ink centre x {} vs {center:?}",
+                    "{icon:?} at {size} ink center x {} vs {center:?}",
                     ink.center().x
                 );
                 assert!(
                     (ink.center().y - center.y).abs() <= 0.01,
-                    "{icon:?} at {size} ink centre y {} vs {center:?}",
+                    "{icon:?} at {size} ink center y {} vs {center:?}",
                     ink.center().y
                 );
             }

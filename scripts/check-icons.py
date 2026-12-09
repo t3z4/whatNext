@@ -46,13 +46,13 @@ The committed fonts are read through their cmap (format 4),
 head, hhea, hmtx, loca and glyf tables: codepoint coverage
 plus each glyph's ink bounds against the shared icon grid
 (unitsPerEm 960, ascent 1056, descent -96, advance 960).
-Ink offsets from the em-box centre are bounded, so a
+Ink offsets from the em-box center are bounded, so a
 regenerated font whose glyphs drift or rescale fails here
-instead of reading off-centre in discs and rows. Layout
+instead of reading off-center in discs and rows. Layout
 glyphs keep their designed asymmetry (a play triangle, a
 share arrow); the bound is a drift fence, not a demand
-that every mark's ink centre on the box. Avatar glyphs,
-which the renderer centres on their ink, carry the
+that every mark's ink center on the box. Avatar glyphs,
+which the renderer centers on their ink, carry the
 tighter bound.
 
 Usage:
@@ -228,7 +228,7 @@ def glyph_ink(path):
     return (upem, ascent, descent), ink
 
 
-# The glyphs avatar discs and the verified badge centre on
+# The glyphs avatar discs and the verified badge center on
 # their ink (draw_centered_ink), by font and codepoint:
 # Person, Group and Check from Material; Channel,
 # Communities and MetaAi from WDS.
@@ -255,11 +255,11 @@ def check_ink(problems):
             problems.append(
                 f"ICON INK {font_name}: grid upem/ascent/descent "
                 f"{upem}/{ascent}/{descent}, expected 960/1056/-96; "
-                "both icon families share one grid so egui centres "
+                "both icon families share one grid so egui centers "
                 "them identically"
             )
             continue
-        box_centre_y = (ascent + descent) / 2
+        box_center_y = (ascent + descent) / 2
         for cp, (advance, x_min, y_min, x_max, y_max) in sorted(ink.items()):
             checked += 1
             if x_min is None:
@@ -280,7 +280,7 @@ def check_ink(problems):
                     f"{width:.3f} x {height:.3f} em exceeds the grid"
                 )
             off_x = abs((x_min + x_max) / 2 - advance / 2) / upem
-            off_y = abs((y_min + y_max) / 2 - box_centre_y) / upem
+            off_y = abs((y_min + y_max) / 2 - box_center_y) / upem
             offset = max(off_x, off_y)
             if cp in AVATAR_INK[font_name]:
                 if offset > worst_avatar[0]:
@@ -288,7 +288,7 @@ def check_ink(problems):
                 if offset > 0.03:
                     problems.append(
                         f"ICON INK {font_name} U+{cp:04X}: avatar ink "
-                        f"offset {offset:.3f} em from the box centre; "
+                        f"offset {offset:.3f} em from the box center; "
                         "the disc centring correction would have to "
                         "move the mark visibly"
                     )
@@ -298,7 +298,7 @@ def check_ink(problems):
                 if offset > 0.07:
                     problems.append(
                         f"ICON INK {font_name} U+{cp:04X}: ink offset "
-                        f"{offset:.3f} em from the box centre exceeds "
+                        f"{offset:.3f} em from the box center exceeds "
                         "the designed-asymmetry bound"
                     )
     return checked, worst_layout, worst_avatar

@@ -147,13 +147,13 @@ fn paint_identity_mark(
     painter.circle_filled(center, radius, pair.disc);
     match avatar_initial(name) {
         Some(initial) => {
-            // Centre the letter's ink, not its line box:
+            // Center the letter's ink, not its line box:
             // the line box carries descender space below
-            // the cap, so a bare initial centred on the box
+            // the cap, so a bare initial centered on the box
             // reads high in the disc, and letters whose ink
-            // sits off the advance centre read sideways.
+            // sits off the advance center read sideways.
             // The tight ink bounds place every initial on
-            // the disc centre at any radius.
+            // the disc center at any radius.
             let font = crate::theme::medium(radius * 0.85);
             let galley = painter
                 .ctx()
@@ -191,7 +191,7 @@ pub fn avatar_color(seed: u8) -> Color32 {
     rgb(crate::theme::AVATAR_DISC_COLORS[(seed as usize) % 8])
 }
 
-/// Paints the default avatar centred at `center`: the
+/// Paints the default avatar centered at `center`: the
 /// identity's initial letter (or the person silhouette for a
 /// name with no leading letter) in the identity's themed tint
 /// pair, or the group treatment for a group.
@@ -523,7 +523,7 @@ fn paint_chat_avatar_photo_as(
 }
 
 /// A profile photo clipped to a disc: a textured circle fan with
-/// the image's centre mapped to the disc's centre.
+/// the image's center mapped to the disc's center.
 pub fn paint_photo_avatar(
     painter: &egui::Painter,
     center: Pos2,
@@ -659,9 +659,9 @@ fn texture_size(ui: &egui::Ui, tex: egui::TextureId) -> Option<Vec2> {
 /// community home; in live mode that seed is currently
 /// derived from the community name in community.rs because
 /// real community metadata does not exist yet.
-/// The community glyph does not sit at the square's centre:
+/// The community glyph does not sit at the square's center:
 /// the group circle inscribed at the bottom right covers
-/// that centre almost entirely. It sits in the square's
+/// that center almost entirely. It sits in the square's
 /// exposed upper-left area, sized to read fully there, with
 /// the circle overlapping only its bottom-right edge (the
 /// native crops, image-5632bfe4, show the same arrangement).
@@ -711,7 +711,7 @@ pub fn paint_community_composite_state(
 ) {
     let painter = ui.painter();
     // The community square: the standalone group tile's side
-    // and corner, centred on the slot like every other tile.
+    // and corner, centered on the slot like every other tile.
     let side = radius * 1.9;
     let corner = side * 0.22;
     let square = egui::Rect::from_center_size(center, Vec2::splat(side));
@@ -734,9 +734,9 @@ pub fn paint_community_composite_state(
             painter.rect_filled(square, CornerRadius::same(corner.round() as u8), pair.disc);
             // The glyph in the square's exposed upper-left
             // area: offset up and left from the square's
-            // centre by 0.17 of the side and sized 0.46 of
+            // center by 0.17 of the side and sized 0.46 of
             // the side, so its body clears the group circle
-            // (centre offset 0.16, radius 0.34 of the side)
+            // (center offset 0.16, radius 0.34 of the side)
             // and only its bottom-right edge meets it.
             let glyph_center = center + Vec2::new(-side * 0.17, -side * 0.17);
             crate::icons::draw_centered_ink(
