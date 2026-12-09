@@ -287,9 +287,7 @@ fn open_input(
 /// information), the native group voice.
 fn section_header(ui: &mut egui::Ui, t: Tokens, label: &str) {
     ui.add_space(SP_4);
-    let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 1.0), egui::Sense::hover());
-    ui.painter().rect_filled(rect, egui::CornerRadius::ZERO, rgb(t.border));
+    crate::widgets::hairline(ui, t, 0.0);
     ui.add_space(SP_4);
     ui.label(
         RichText::new(label).font(crate::theme::semibold(TEXT_BODY)).color(rgb(t.text_primary)),

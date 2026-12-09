@@ -274,7 +274,7 @@ fn group_label(ui: &mut egui::Ui, t: core::theme::Tokens, text: &str) {
 /// page. Call sites add no space of their own between
 /// groups: this close plus `group_label` own the rhythm.
 fn settings_card(ui: &mut egui::Ui, _t: core::theme::Tokens, body: impl FnOnce(&mut egui::Ui)) {
-    body(ui);
+    crate::widgets::flat_section(ui, body);
     ui.add_space(SP_4);
     ui.add_space(SP_4);
 }
