@@ -69,6 +69,7 @@ impl App {
         let pal = self.connect_palette();
         let t = if pal.dark { Tokens::native_dark() } else { Tokens::native_light() };
         crate::theme::apply_visuals(root.ctx(), t);
+        let frame_ctx = root.ctx().clone();
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(rgb(pal.wash)))
             .show(root, |ui| {
@@ -97,8 +98,7 @@ impl App {
                     .clicked()
                     {
                         if self.session.return_account.is_some() && !self.stepper_complete() {
-                            let ctx = root.ctx().clone();
-                            self.cancel_add_account(&ctx);
+                            self.cancel_add_account(&frame_ctx);
                         } else {
                             self.shell.screen = Screen::Chats;
                         }

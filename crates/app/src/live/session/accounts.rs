@@ -119,6 +119,9 @@ impl crate::state::App {
     /// Refreshes the switcher's slot list from disk and
     /// records the running account's label when it is known.
     pub(crate) fn refresh_known_accounts(&mut self) {
+        if !self.session.live_mode {
+            return;
+        }
         let data_dir = backend::data_dir();
         let mut slots = discover_accounts(&data_dir);
         if self.session.live_mode
