@@ -207,16 +207,15 @@ pub(crate) fn directory_failure_notice(message: &str) -> String {
     let reason =
         message.strip_prefix("Loading the channel directory failed: ").unwrap_or(message).trim();
     if reason.is_empty() {
-        return "Could not load the recommended channels. Open the Channels tab again to retry."
-            .to_owned();
+        return "Could not load the recommended channels.".to_owned();
     }
     let reason = match reason.chars().next() {
         Some(first) => first.to_uppercase().collect::<String>() + &reason[first.len_utf8()..],
         None => reason.to_owned(),
     };
-    format!(
-        "Could not load the recommended channels. {reason}. Open the Channels tab again to retry."
-    )
+    // No retry instruction: the failure backs off, so
+    // reopening the tab right away would not ask again.
+    format!("Could not load the recommended channels. {reason}.")
 }
 
 #[cfg(test)]
