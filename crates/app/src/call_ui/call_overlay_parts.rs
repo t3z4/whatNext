@@ -709,7 +709,7 @@ pub(crate) fn call_disc_row(
                 crate::theme::overlay_shadow(t)
                     .as_shape(rect, egui::CornerRadius::same((CALL_DISC / 2.0) as u8)),
             );
-            if *id == "accept" && !pending {
+            if *id == "accept" && !pending && crate::motion::enabled(ui.ctx()) {
                 // A ringing call says so on the Accept disc:
                 // one soft ring breathing out of it while the
                 // call waits, gone the frame it is answered

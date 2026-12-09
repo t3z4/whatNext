@@ -125,13 +125,34 @@ fn dialpad_keypad(ui: &mut egui::Ui, t: Tokens, id_salt: &'static str) -> Option
                 let (rect, resp) = col
                     .allocate_exact_size(Vec2::new(col.available_width(), row_h), Sense::click());
                 let hov = crate::anim::hover_factor(col, (id_salt, "key", *main), resp.hovered());
-                if hov > 0.001 {
+                let press = crate::anim::press_factor(
+                    col,
+                    (id_salt, "key", *main),
+                    resp.is_pointer_button_down_on(),
+                );
+                let wash = hov.max(press);
+                if wash > 0.001 {
                     col.painter().rect_filled(
                         rect,
                         CornerRadius::same(t.radius.micro),
-                        crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 115.0) as u8),
+                        crate::theme::glass_wash(
+                            t,
+                            t.bg_panel_alt,
+                            ((hov * 115.0).max(press * 160.0)) as u8,
+                        ),
                     );
                 }
+                if resp.has_focus() {
+                    col.painter().rect_stroke(
+                        rect,
+                        CornerRadius::same(t.radius.micro),
+                        egui::Stroke::new(1.5_f32, rgb(t.accent)),
+                        egui::StrokeKind::Inside,
+                    );
+                }
+                resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, (*main).to_owned())
+                });
                 let center = rect.center();
                 if *main == "<" {
                     crate::icons::draw(

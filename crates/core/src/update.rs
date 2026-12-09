@@ -63,9 +63,9 @@ impl Version {
             None => (s, ""),
         };
         let mut parts = core.split('.');
-        let major: u64 = parts.next()?.parse().ok()?;
-        let minor: u64 = parts.next()?.parse().ok()?;
-        let patch: u64 = parts.next()?.parse().ok()?;
+        let major = parse_core_part(parts.next()?)?;
+        let minor = parse_core_part(parts.next()?)?;
+        let patch = parse_core_part(parts.next()?)?;
         if parts.next().is_some() {
             return None;
         }
@@ -84,6 +84,14 @@ impl Version {
             // `1.0.0-01` and `1.0.0-1` would compare equal without
             // being equal. A single `0` is a valid identifier.
             if ids.iter().any(|id| is_numeric_id(id) && id.len() > 1 && id.starts_with('0')) {
+                return None;
+            }
+            // Prerelease identifiers are ASCII alphanumerics and
+            // hyphens only. Anything else (an underscore, a
+            // space, a second `+`) is not a SemVer tag, and
+            // accepting it would let a malformed release tag
+            // compare as a real version.
+            if ids.iter().any(|id| !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')) {
                 return None;
             }
             ids
@@ -129,6 +137,20 @@ impl PartialOrd for Version {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
     }
+}
+
+/// One numeric core component (`major`, `minor`, `patch`):
+/// ASCII digits with no leading zero unless the value is zero
+/// itself. A plain `u64` parse would also accept a leading
+/// `+`, which SemVer does not allow in the core.
+fn parse_core_part(part: &str) -> Option<u64> {
+    if part.is_empty()
+        || !part.bytes().all(|b| b.is_ascii_digit())
+        || (part.len() > 1 && part.starts_with('0'))
+    {
+        return None;
+    }
+    part.parse().ok()
 }
 
 /// SemVer prerelease comparison: numeric identifiers compare
@@ -467,10 +489,15 @@ pub enum InstallKind {
 #[must_use]
 pub fn classify_install_path(path: &Path) -> InstallKind {
     const SYSTEM_PREFIXES: [&str; 5] = ["/usr/", "/bin/", "/sbin/", "/opt/", "/applications/"];
+    const SYSTEM_ROOTS: [&str; 5] = ["/usr", "/bin", "/sbin", "/opt", "/applications"];
     let normalized = path.to_string_lossy().replace('\\', "/").to_lowercase();
+    let normalized = normalized.strip_suffix('/').unwrap_or(&normalized);
     if SYSTEM_PREFIXES.iter().any(|prefix| normalized.starts_with(prefix))
+        || SYSTEM_ROOTS.contains(&normalized)
         || normalized.contains("/program files/")
+        || normalized.ends_with("/program files")
         || normalized.contains("/program files (x86)/")
+        || normalized.ends_with("/program files (x86)")
     {
         InstallKind::SystemPackage
     } else {
@@ -982,5 +1009,77 @@ mod tests {
         // sha256_file agrees with the in-memory helper.
         assert_eq!(sha256_file(&current).unwrap(), sha256_hex(b"new binary"));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn version_parse_rejects_non_semver_spellings() {
+        // Leading zeros in the core, a signed component, and
+        // characters outside the SemVer identifier alphabet are
+        // malformed tags, not alternate spellings of a release.
+        for raw in [
+            "01.0.0",
+            "1.02.0",
+            "1.0.03",
+            "+1.0.0",
+            "1.+0.0",
+            "1.0.0-alpha_beta",
+            "1.0.0-alpha beta",
+            "1.0.0-alpha/beta",
+            "v 1.0.0",
+            "1.0.0-\u{00e9}",
+        ] {
+            assert!(Version::parse(raw).is_none(), "{raw:?} must not parse");
+        }
+        // Zero components and hyphenated alphanumeric identifiers
+        // remain valid, and surrounding whitespace is trimmed.
+        assert_eq!(Version::parse(" 0.0.0 ").unwrap().to_string(), "0.0.0");
+        assert_eq!(Version::parse("v1.0.0-x-y-z.-").unwrap().to_string(), "1.0.0-x-y-z.-");
+    }
+
+    #[test]
+    fn classify_install_paths_covers_system_roots() {
+        // The system roots themselves, with or without a trailing
+        // separator, are system locations even though no binary
+        // name follows them.
+        for raw in ["/usr", "/usr/", "/bin", "/sbin/", "/opt", "/Applications/"] {
+            assert_eq!(classify_install_path(Path::new(raw)), InstallKind::SystemPackage, "{raw}");
+        }
+        assert_eq!(
+            classify_install_path(Path::new(r"C:\Program Files")),
+            InstallKind::SystemPackage
+        );
+        assert_eq!(
+            classify_install_path(Path::new(r"C:\Program Files (x86)")),
+            InstallKind::SystemPackage
+        );
+        // A user folder that merely contains a system-sounding
+        // component deeper in the path stays portable.
+        assert_eq!(
+            classify_install_path(Path::new("/home/user/usr/bin/whatNext")),
+            InstallKind::Portable
+        );
+        assert_eq!(
+            classify_install_path(Path::new("/home/user/opt/whatNext")),
+            InstallKind::Portable
+        );
+    }
+
+    #[test]
+    fn sha256sums_handles_crlf_spaces_and_duplicates() {
+        let first = "a".repeat(64);
+        let second = "B".repeat(64);
+        let text = format!(
+            "{first}  whatNext linux x86_64\r\n{second}\t*whatNext-Setup.exe\r\n{first}  whatNext linux x86_64\n"
+        );
+        let parsed = parse_sha256sums(&text);
+        assert_eq!(parsed.len(), 3);
+        // File names may contain spaces, hashes normalize to
+        // lowercase, and a duplicate entry does not shadow the
+        // first match a caller looks up.
+        assert_eq!(expected_hash(&parsed, "whatNext linux x86_64"), Some(first.as_str()));
+        assert_eq!(expected_hash(&parsed, "whatNext-Setup.exe"), Some("b".repeat(64).as_str()));
+        // A hash with no file name, and a name with no hash, are
+        // skipped rather than producing an empty lookup key.
+        assert!(parse_sha256sums(&format!("{first}  \nwhatNext-linux-x86_64\n")).is_empty());
     }
 }

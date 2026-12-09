@@ -53,13 +53,22 @@ def is_docs(path):
 
 
 def package_graph():
-    """(dir name -> package name, package name -> dependency names)."""
+    """(crate dir -> package name, package name -> dependency names).
+
+    Crate dirs are repo-relative paths, so a nested member
+    such as crates/features/stickers maps by its full prefix
+    instead of falling back to the whole workspace.
+    """
     by_dir = {}
     deps = {}
-    for manifest in sorted((ROOT / "crates").glob("*/Cargo.toml")):
+    for manifest in sorted((ROOT / "crates").rglob("Cargo.toml")):
+        if "target" in manifest.parts:
+            continue
         data = tomllib.loads(manifest.read_text(encoding="utf-8"))
+        if "package" not in data:
+            continue
         name = data["package"]["name"]
-        by_dir[manifest.parent.name] = name
+        by_dir[manifest.parent.relative_to(ROOT).as_posix()] = name
         found = set()
         tables = [data.get("dependencies", {}),
                   data.get("dev-dependencies", {}),
@@ -90,27 +99,33 @@ def main():
         emit(True, "--workspace")
         return
     files = [line for line in diff.stdout.splitlines() if line]
-    if files and all(is_docs(f) for f in files):
-        emit(False, "--workspace")
-        return
     try:
         by_dir, deps = package_graph()
     except Exception:
         emit(True, "--workspace")
         return
+    emit(*select(files, by_dir, deps))
+
+
+def select(files, by_dir, deps):
+    """(code, packages) for a changed-file list. Pure, so the
+    selection rules are unit-tested without a git history."""
+    if files and all(is_docs(f) for f in files):
+        return False, "--workspace"
     changed = set()
+    # Longest prefix first, so a nested crate wins over any
+    # crate directory that contains it.
+    prefixes = sorted(by_dir, key=len, reverse=True)
     for path in files:
         if is_docs(path):
             continue
-        parts = path.split("/")
-        if len(parts) < 3 or parts[0] != "crates" \
-                or parts[1] not in by_dir:
-            emit(True, "--workspace")
-            return
-        changed.add(by_dir[parts[1]])
+        owner = next((d for d in prefixes
+                      if path.startswith(d + "/")), None)
+        if owner is None:
+            return True, "--workspace"
+        changed.add(by_dir[owner])
     if not changed:
-        emit(True, "--workspace")
-        return
+        return True, "--workspace"
     affected = set(changed)
     grew = True
     while grew:
@@ -120,10 +135,9 @@ def main():
                 affected.add(name)
                 grew = True
     if affected >= set(deps):
-        emit(True, "--workspace")
-        return
+        return True, "--workspace"
     args = " ".join(f"-p {name}" for name in sorted(affected))
-    emit(True, args)
+    return True, args
 
 
 if __name__ == "__main__":
