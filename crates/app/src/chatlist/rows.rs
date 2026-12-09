@@ -394,6 +394,49 @@ pub(crate) fn badge_line_dy(has_parent: bool) -> f32 {
     }
 }
 
+/// The badge stack at a row's right edge: the unread count
+/// pill anchored 6 pt in from the edge, the mention circle
+/// stepped left past it by one 6 pt gap. Anchoring the
+/// mention circle at a fixed offset instead let a wide count
+/// pill (a capped "99+" and wider) paint over it, and left a
+/// stray gap when no count stood beside it. Every reserve
+/// the row makes for the stack (title budget, snippet limit,
+/// pin step) reads this one layout, so the painted badges
+/// and the space kept for them cannot disagree.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) struct BadgeStack {
+    /// Total width the stack claims, right inset excluded:
+    /// the count pill, the gap and the mention circle,
+    /// whichever of them stand.
+    pub(crate) width: f32,
+    /// The mention circle's centre, as an offset left from
+    /// the row's right edge, when a mention stands.
+    pub(crate) mention_center_from_right: Option<f32>,
+}
+
+/// The gap between the count pill and the mention circle,
+/// and between the stack and the text or pin beside it.
+pub(crate) const BADGE_GAP: f32 = 6.0;
+/// The stack's inset from the row's right edge.
+pub(crate) const BADGE_RIGHT_INSET: f32 = 6.0;
+
+pub(crate) fn badge_stack(unread_w: f32, mentions: bool) -> BadgeStack {
+    let mention_d = crate::widgets::BADGE_HEIGHT;
+    let width = unread_w
+        + if mentions {
+            mention_d + if unread_w > 0.0 { BADGE_GAP } else { 0.0 }
+        } else {
+            0.0
+        };
+    let mention_center_from_right = mentions.then(|| {
+        BADGE_RIGHT_INSET
+            + unread_w
+            + if unread_w > 0.0 { BADGE_GAP } else { 0.0 }
+            + mention_d / 2.0
+    });
+    BadgeStack { width, mention_center_from_right }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn chat_row_impl(
     ui: &mut egui::Ui,
@@ -512,13 +555,14 @@ pub(crate) fn chat_row_impl(
     let badges_w = if chat.verified { 20.0 } else { 0.0 };
     // The badge stack's width on the line it sits on: the
     // mention badge's reserve plus the unread count's.
-    let stack_w = (if chat.mentions > 0 { 50.0 } else { 0.0 })
-        + if chat.unread > 0 {
-            let count_label = core::filter::format_count(u64::from(chat.unread));
-            crate::widgets::badge_size(ui, &count_label, 1.0).x + 6.0
-        } else {
-            0.0
-        };
+    let unread_w = if chat.unread > 0 {
+        let count_label = core::filter::format_count(u64::from(chat.unread));
+        crate::widgets::badge_size(ui, &count_label, 1.0).x
+    } else {
+        0.0
+    };
+    let stack = badge_stack(unread_w, chat.mentions > 0);
+    let stack_w = if stack.width > 0.0 { stack.width + BADGE_GAP } else { 0.0 };
     let title_font = crate::theme::medium(tokens::chatlist::TITLE_SIZE);
     let title_budget = if parent.is_some() {
         (rect.right() - 6.0 - stack_w - badges_w - text_left).max(0.0)
@@ -617,14 +661,9 @@ pub(crate) fn chat_row_impl(
     let snippet_font = FontId::proportional(tokens::TEXT_BODY2);
     let line_y = rect.top() + snippet_dy;
     let badge_y = rect.top() + badge_dy;
-    let mut right_limit = rect.right() - 6.0;
-    if parent.is_none() && chat.mentions > 0 {
-        right_limit = right_limit.min(rect.right() - 56.0);
-    }
-    if parent.is_none() && chat.unread > 0 {
-        let count_label = core::filter::format_count(u64::from(chat.unread));
-        let count_w = crate::widgets::badge_size(ui, &count_label, 1.0).x;
-        right_limit = right_limit.min(rect.right() - 6.0 - count_w - 6.0);
+    let mut right_limit = rect.right() - BADGE_RIGHT_INSET;
+    if parent.is_none() && stack.width > 0.0 {
+        right_limit = right_limit.min(rect.right() - BADGE_RIGHT_INSET - stack.width - BADGE_GAP);
     }
     // A transient row state replaces the snippet outright:
     // typing and draft lines carry no ticks or media labels.
@@ -741,9 +780,6 @@ pub(crate) fn chat_row_impl(
             search_query,
         );
     }
-    // The unread badge's width, kept for the pin indicator
-    // below, which steps left past it.
-    let mut unread_w = 0.0;
     if chat.unread > 0 {
         // The unread badge, painted by the shared badge
         // component. Muted chats wear the component's grey variant:
@@ -753,14 +789,14 @@ pub(crate) fn chat_row_impl(
         let scale = 1.0;
         let label = core::filter::format_count(u64::from(chat.unread));
         let size = crate::widgets::badge_size(ui, &label, scale);
-        unread_w = size.x;
-        let center = Pos2::new(rect.right() - 6.0 - size.x / 2.0, badge_y);
+        let center = Pos2::new(rect.right() - BADGE_RIGHT_INSET - size.x / 2.0, badge_y);
         crate::widgets::paint_badge(painter, center, &label, size, t, chat.muted, scale);
     }
-    if chat.mentions > 0 {
-        // The mention badge beside it, the badge component's
-        // circle form at the same diameter.
-        let mcenter = Pos2::new(rect.right() - 40.0, badge_y);
+    if let Some(from_right) = stack.mention_center_from_right {
+        // The mention badge beside the count pill, the badge
+        // component's circle form at the same diameter,
+        // stepped left past the pill by the shared layout.
+        let mcenter = Pos2::new(rect.right() - from_right, badge_y);
         crate::widgets::paint_mention_badge(painter, mcenter, t);
     }
     if chat.pinned {
@@ -771,12 +807,9 @@ pub(crate) fn chat_row_impl(
         // moved to the top, but nothing on it said why. On a
         // parent-line row the badges sit on the title line, so
         // the pin keeps the snippet line's right end.
-        let mut pin_right = rect.right() - 6.0;
-        if parent.is_none() && chat.unread > 0 {
-            pin_right -= unread_w + 6.0;
-        }
-        if parent.is_none() && chat.mentions > 0 {
-            pin_right -= 50.0;
+        let mut pin_right = rect.right() - BADGE_RIGHT_INSET;
+        if parent.is_none() && stack.width > 0.0 {
+            pin_right -= stack.width + BADGE_GAP;
         }
         crate::icons::draw(
             painter,
@@ -822,13 +855,45 @@ pub(crate) fn chat_row_impl(
 
 #[cfg(test)]
 mod badge_line_tests {
-    use super::badge_line_dy;
-    use crate::widgets::{PARENT_TITLE_DY, SNIPPET_DY};
+    use super::{badge_line_dy, badge_stack, BADGE_GAP, BADGE_RIGHT_INSET};
+    use crate::widgets::{BADGE_HEIGHT, PARENT_TITLE_DY, SNIPPET_DY};
 
     #[test]
     fn badge_line_rises_to_title_on_parent_rows() {
         assert_eq!(badge_line_dy(true), PARENT_TITLE_DY);
         assert_eq!(badge_line_dy(false), SNIPPET_DY);
+    }
+
+    #[test]
+    fn mention_circle_steps_past_a_wide_count_pill() {
+        // A capped count pill wider than one badge diameter:
+        // the mention circle's right edge must clear the
+        // pill's left edge by the shared gap, never paint
+        // under it the way the old fixed offset did.
+        let unread_w = 34.0;
+        let stack = badge_stack(unread_w, true);
+        let center = stack.mention_center_from_right.expect("mention stands");
+        let mention_right_from_edge = center - BADGE_HEIGHT / 2.0;
+        assert_eq!(mention_right_from_edge, BADGE_RIGHT_INSET + unread_w + BADGE_GAP);
+        assert_eq!(stack.width, unread_w + BADGE_GAP + BADGE_HEIGHT);
+    }
+
+    #[test]
+    fn mention_circle_takes_the_right_edge_without_a_count() {
+        let stack = badge_stack(0.0, true);
+        let center = stack.mention_center_from_right.expect("mention stands");
+        assert_eq!(center - BADGE_HEIGHT / 2.0, BADGE_RIGHT_INSET);
+        assert_eq!(stack.width, BADGE_HEIGHT);
+    }
+
+    #[test]
+    fn empty_stack_claims_no_width() {
+        let stack = badge_stack(0.0, false);
+        assert_eq!(stack.width, 0.0);
+        assert_eq!(stack.mention_center_from_right, None);
+        let count_only = badge_stack(20.0, false);
+        assert_eq!(count_only.width, 20.0);
+        assert_eq!(count_only.mention_center_from_right, None);
     }
 }
 
