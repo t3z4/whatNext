@@ -702,7 +702,7 @@ impl App {
             .map(|c| {
                 (
                     c.id,
-                    self.display_chat_title(c),
+                    self.display_chat_title(c).into_owned(),
                     c.avatar_seed,
                     c.kind == core::model::ChatKind::Group,
                     photos.get(&c.id).copied().unwrap_or_default(),

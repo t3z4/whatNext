@@ -12,7 +12,7 @@
 
 use std::sync::Arc;
 
-use eframe::egui::{self, Color32, FontFamily, FontId, Galley, Stroke, TextFormat};
+use eframe::egui::{self, Color32, FontId, Galley, Stroke, TextFormat};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct Style {
@@ -285,7 +285,7 @@ pub(crate) fn has_block_structure(text: &str) -> bool {
 /// Thread-local because layout happens on the UI thread only.
 const JOB_CACHE_CAP: usize = 256;
 
-#[derive(PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct JobCacheKey {
     msg_id: u64,
     body_hash: u64,
@@ -319,6 +319,31 @@ thread_local! {
         std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
+/// The laid-out twin of the job cache: even with the job
+/// cached, a steady frame cloned the whole `LayoutJob`
+/// (body string and section table) for every painted bubble
+/// and handed it to egui's font cache to hash and look up.
+/// The galley itself is the answer the paint pass needs, so
+/// it is cached under the job key plus the wrap width, the
+/// display scale and the font epoch (the lazy color-emoji
+/// install replaces the font definitions once, and a galley
+/// laid out before it must not outlive it). Bounded like
+/// the job cache, cleared wholesale at the cap.
+const GALLEY_CACHE_CAP: usize = 128;
+
+#[derive(PartialEq, Eq, Hash)]
+struct GalleyCacheKey {
+    job: JobCacheKey,
+    wrap_bits: u32,
+    scale_bits: u32,
+    font_epoch: u64,
+}
+
+thread_local! {
+    static GALLEY_CACHE: std::cell::RefCell<std::collections::HashMap<GalleyCacheKey, Arc<Galley>>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
 fn body_hash(text: &str) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for b in text.as_bytes() {
@@ -326,6 +351,31 @@ fn body_hash(text: &str) -> u64 {
         hash = hash.wrapping_mul(0x0100_0000_01b3);
     }
     hash
+}
+
+/// The cache key of one bubble body job: the message, its
+/// body hash and every style input the job is built from.
+#[allow(clippy::too_many_arguments)]
+fn job_cache_key(
+    msg_id: u64,
+    text: &str,
+    size: f32,
+    color: Color32,
+    code_bg: Color32,
+    mention_color: Color32,
+    leading: Option<f32>,
+    mention_spans: &[String],
+) -> JobCacheKey {
+    JobCacheKey {
+        msg_id,
+        body_hash: body_hash(text),
+        size_bits: size.to_bits(),
+        color: u32::from_be_bytes(color.to_srgba_unmultiplied()),
+        code_bg: u32::from_be_bytes(code_bg.to_srgba_unmultiplied()),
+        mention_color: u32::from_be_bytes(mention_color.to_srgba_unmultiplied()),
+        leading_bits: leading.map_or(0, f32::to_bits),
+        spans_hash: spans_hash(mention_spans),
+    }
 }
 
 /// The cached twin of [`job`]: same output, but a repeat call
@@ -342,16 +392,8 @@ fn job_cached(
     leading: Option<f32>,
     mention_spans: &[String],
 ) -> egui::text::LayoutJob {
-    let key = JobCacheKey {
-        msg_id,
-        body_hash: body_hash(text),
-        size_bits: size.to_bits(),
-        color: u32::from_be_bytes(color.to_srgba_unmultiplied()),
-        code_bg: u32::from_be_bytes(code_bg.to_srgba_unmultiplied()),
-        mention_color: u32::from_be_bytes(mention_color.to_srgba_unmultiplied()),
-        leading_bits: leading.map_or(0, f32::to_bits),
-        spans_hash: spans_hash(mention_spans),
-    };
+    let key =
+        job_cache_key(msg_id, text, size, color, code_bg, mention_color, leading, mention_spans);
     JOB_CACHE.with(|cache| {
         if let Some(job) = cache.borrow().get(&key) {
             return job.clone();
@@ -575,7 +617,7 @@ pub(crate) fn style_format(
 ) -> TextFormat {
     if style.mention {
         TextFormat {
-            font_id: FontId::new(size, FontFamily::Name("bold".into())),
+            font_id: crate::theme::bold(size),
             color: mention_color,
             line_height: leading,
             ..Default::default()
@@ -602,14 +644,14 @@ pub(crate) fn style_format(
         }
     } else if style.bold {
         TextFormat {
-            font_id: FontId::new(size, FontFamily::Name("bold".into())),
+            font_id: crate::theme::bold(size),
             color,
             line_height: leading,
             ..Default::default()
         }
     } else if style.italic {
         TextFormat {
-            font_id: FontId::new(size, FontFamily::Name("oblique".into())),
+            font_id: crate::theme::oblique(size),
             color,
             line_height: leading,
             ..Default::default()
@@ -720,11 +762,37 @@ pub(crate) fn galley_leading_for_mentions(
     leading: Option<f32>,
     mention_spans: &[String],
 ) -> Arc<Galley> {
+    let key = GalleyCacheKey {
+        job: job_cache_key(
+            msg_id,
+            text,
+            size,
+            color,
+            code_bg,
+            mention_color,
+            leading,
+            mention_spans,
+        ),
+        wrap_bits: wrap.to_bits(),
+        scale_bits: ui.ctx().pixels_per_point().to_bits(),
+        font_epoch: crate::emoji_font::font_epoch(),
+    };
+    if let Some(galley) = GALLEY_CACHE.with(|cache| cache.borrow().get(&key).cloned()) {
+        return galley;
+    }
     let mut layout =
         job_cached(msg_id, text, size, color, code_bg, mention_color, leading, mention_spans);
     layout.wrap.max_width = wrap;
     layout.wrap.break_anywhere = false;
-    ui.ctx().fonts_mut(|f| f.layout_job(layout))
+    let galley = ui.ctx().fonts_mut(|f| f.layout_job(layout));
+    GALLEY_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if cache.len() >= GALLEY_CACHE_CAP {
+            cache.clear();
+        }
+        cache.insert(key, galley.clone());
+    });
+    galley
 }
 
 /// The single-line width of one message's formatted body,

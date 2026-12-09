@@ -27,23 +27,28 @@ fn clear_delete_arm(ctx: &egui::Context) {
     ctx.data_mut(|d| d.remove::<bool>(delete_armed_id()));
 }
 
-fn load_selection(ctx: &egui::Context) -> Option<HashSet<u64>> {
-    ctx.data(|d| d.get_temp::<HashSet<u64>>(selection_id()))
+/// The selection rides in temp data behind an `Arc`: the
+/// row strip asks whether the mode stands once per painted
+/// row and the overlay asks once more, and temp data clones
+/// what it hands out, so a plain set was deep-cloned per row
+/// per frame to answer a yes/no question.
+fn load_selection(ctx: &egui::Context) -> Option<std::sync::Arc<HashSet<u64>>> {
+    ctx.data(|d| d.get_temp::<std::sync::Arc<HashSet<u64>>>(selection_id()))
 }
 
-fn store_selection(ctx: &egui::Context, selection: Option<HashSet<u64>>) {
+fn store_selection(ctx: &egui::Context, selection: Option<std::sync::Arc<HashSet<u64>>>) {
     ctx.data_mut(|d| match selection {
         Some(selection) => {
             d.insert_temp(selection_id(), selection);
         }
-        None => d.remove::<HashSet<u64>>(selection_id()),
+        None => d.remove::<std::sync::Arc<HashSet<u64>>>(selection_id()),
     });
 }
 
 /// Enters Select chats with an empty selection.
 pub(crate) fn start_chat_selection(ctx: &egui::Context) {
     clear_delete_arm(ctx);
-    store_selection(ctx, Some(HashSet::new()));
+    store_selection(ctx, Some(std::sync::Arc::new(HashSet::new())));
 }
 
 /// Leaves Select chats and drops the selection.
@@ -61,13 +66,14 @@ pub(crate) fn chat_selection_active(ctx: &egui::Context) -> bool {
 /// Toggles one chat in the standing selection; a toggle
 /// outside the mode is a no-op.
 pub(crate) fn toggle_chat_selection(ctx: &egui::Context, chat_id: u64) {
-    let Some(mut selection) = load_selection(ctx) else {
+    let Some(selection) = load_selection(ctx) else {
         return;
     };
+    let mut selection = (*selection).clone();
     if !selection.remove(&chat_id) {
         selection.insert(chat_id);
     }
-    store_selection(ctx, Some(selection));
+    store_selection(ctx, Some(std::sync::Arc::new(selection)));
 }
 
 /// The check disc over one row's avatar while Select chats
@@ -157,8 +163,13 @@ pub(crate) fn draw_chat_selection_bar(app: &mut App, ui: &mut egui::Ui, t: Token
         .filter_map(|&i| app.chatlist.chats.get(i))
         .map(|c| c.id)
         .collect();
-    let selection: HashSet<u64> = retain_visible(selection, &visible);
-    store_selection(ui.ctx(), Some(selection.clone()));
+    let selection = if selection.iter().all(|id| visible.contains(id)) {
+        selection
+    } else {
+        let pruned = std::sync::Arc::new(retain_visible((*selection).clone(), &visible));
+        store_selection(ui.ctx(), Some(pruned.clone()));
+        pruned
+    };
     let count = selection.len();
     let armed_id = delete_armed_id();
     // An emptied selection disarms delete: re-picking chats
@@ -358,9 +369,9 @@ mod tests {
         assert!(chat_selection_active(&ctx));
         toggle_chat_selection(&ctx, 7);
         toggle_chat_selection(&ctx, 9);
-        assert_eq!(load_selection(&ctx), Some(HashSet::from([7, 9])));
+        assert_eq!(load_selection(&ctx).as_deref(), Some(&HashSet::from([7, 9])));
         toggle_chat_selection(&ctx, 7);
-        assert_eq!(load_selection(&ctx), Some(HashSet::from([9])));
+        assert_eq!(load_selection(&ctx).as_deref(), Some(&HashSet::from([9])));
         end_chat_selection(&ctx);
         assert!(!chat_selection_active(&ctx));
     }
