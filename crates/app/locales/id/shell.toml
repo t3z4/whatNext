@@ -33,7 +33,6 @@
 "account.exit_demo" = "Keluar demo"
 "account.add_account" = "Tambah akun"
 "account.quit" = "Keluar"
-"account.connection" = "Koneksi"
 "account.manage_profiles" = "Kelola profil"
 "account.log_out_title" = "Logout?"
 "account.log_out_body" = "Anda ingin logout?"

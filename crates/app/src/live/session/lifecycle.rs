@@ -653,3 +653,146 @@ impl crate::state::App {
         self.send_backend_outcome(BackendCommand::ConnectPairCode { phone: digits })
     }
 }
+
+// Account slots and the demo session: the methods live
+// here, with the rest of the session lifecycle impl, and
+// the pure slot logic in `accounts.rs`.
+impl crate::state::App {
+    /// Refreshes the switcher's slot list from disk and
+    /// records the running account's label when it is known.
+    pub(crate) fn refresh_known_accounts(&mut self) {
+        if !self.session.live_mode {
+            return;
+        }
+        let data_dir = backend::data_dir();
+        let mut slots = super::accounts::discover_accounts(&data_dir);
+        if self.session.live_mode && !slots.iter().any(|slot| slot.id == self.session.account_id) {
+            slots.push(AccountSlot { id: self.session.account_id.clone(), label: String::new() });
+        }
+        if let Some(session) = &self.session.live {
+            if session.status.is_linked() && !session.account.is_empty() {
+                if let Some(slot) = slots.iter_mut().find(|s| s.id == self.session.account_id) {
+                    slot.label = session.account.clone();
+                }
+            }
+        }
+        self.session.known_accounts = slots;
+        let _ = std::fs::create_dir_all(&data_dir);
+        let _ =
+            std::fs::write(registry_path(&data_dir), super::accounts::format_registry(&self.session.known_accounts));
+    }
+
+    /// Parks the running live session without unlinking it:
+    /// the backend shuts down (never the disconnect that
+    /// ends the link), the mirrors clear like a logout's,
+    /// and the slot's session store and archive stay on disk
+    /// exactly as they were, ready to resume.
+    pub(crate) fn park_live_session(&mut self) {
+        if self.session.live.is_some() {
+            self.send_backend(BackendCommand::Shutdown);
+            self.end_live_session_inner(false, false);
+        }
+        self.session.live_mode = false;
+        self.session.logged_out = false;
+    }
+
+    /// Add account: always a fresh pairing in a fresh slot.
+    /// The account already linked on this device is parked
+    /// untouched and named as the way back; the connect
+    /// screen then pairs the new slot from an empty store,
+    /// so it shows a new QR code (or phone-code flow),
+    /// never the existing account's linked state.
+    pub(crate) fn add_account(&mut self, ctx: &egui::Context) {
+        let fake = self.session.live_fake;
+        if self.session.live_mode && self.session.live.is_some() {
+            self.refresh_known_accounts();
+            let previous = self.session.account_id.clone();
+            let taken: Vec<String> =
+                self.session.known_accounts.iter().map(|slot| slot.id.clone()).collect();
+            let fresh = super::accounts::next_account_id(&taken);
+            self.park_live_session();
+            self.session.return_account = Some(previous);
+            self.session.account_id = fresh;
+        }
+        self.session.demo_active = false;
+        self.session.demo_resume_account = None;
+        self.session.pair_mode = crate::state::PairMode::Qr;
+        self.session.pair_code_shown = false;
+        self.shell.screen = crate::state::Screen::Connect;
+        self.start_live(ctx, fake, false);
+    }
+
+    /// Backs out of an added account's pairing and resumes
+    /// the account that was parked for it.
+    pub(crate) fn cancel_add_account(&mut self, ctx: &egui::Context) {
+        let Some(previous) = self.session.return_account.take() else {
+            return;
+        };
+        let fake = self.session.live_fake;
+        self.park_live_session();
+        self.session.account_id = previous;
+        self.shell.screen = crate::state::Screen::Connect;
+        self.start_live(ctx, fake, false);
+        if self.session.stored_session && self.session.live.is_some() {
+            self.session.restore_gate = Some(std::time::Instant::now());
+        }
+    }
+
+    /// Switches the running session to another stored slot:
+    /// the current account parks untouched, the chosen one
+    /// resumes from its own store and archive.
+    pub(crate) fn switch_account(&mut self, ctx: &egui::Context, account_id: &str) {
+        if account_id == self.session.account_id && self.session.live.is_some() {
+            self.shell.screen = crate::state::Screen::Chats;
+            return;
+        }
+        let fake = self.session.live_fake;
+        self.park_live_session();
+        self.session.return_account = None;
+        self.session.demo_active = false;
+        self.session.demo_resume_account = None;
+        self.session.account_id = account_id.to_owned();
+        self.shell.screen = crate::state::Screen::Connect;
+        self.start_live(ctx, fake, false);
+        if self.session.stored_session && self.session.live.is_some() {
+            self.session.restore_gate = Some(std::time::Instant::now());
+        }
+    }
+
+    /// Enters the in-app demo session from the connect
+    /// screen: no pairing, the seeded demo dataset, clearly
+    /// marked by the shell banner. A pairing flow in
+    /// progress parks first and resumes on exit, so looking
+    /// at the demo never costs the user their place.
+    pub(crate) fn enter_demo_session(&mut self) {
+        if self.session.live.is_some() {
+            self.session.demo_resume_account = Some(self.session.account_id.clone());
+            self.park_live_session();
+        }
+        let (chats, conversation) = crate::state::demo_seed_chats();
+        self.chatlist.chats = chats;
+        self.conversation.conversation = conversation;
+        self.chatlist.selected_chat = 1;
+        self.session.live_mode = false;
+        self.session.demo_active = true;
+        self.shell.screen = crate::state::Screen::Chats;
+        self.shell.conversation_open = false;
+        self.sync_conversation();
+    }
+
+    /// Leaves the demo session back to the connection
+    /// screen, restarting the pairing flow it interrupted
+    /// (a fresh QR code for that slot) when there was one.
+    pub(crate) fn exit_demo_session(&mut self, ctx: &egui::Context) {
+        self.session.demo_active = false;
+        self.chatlist.chats = Vec::new();
+        self.conversation.conversation = Vec::new();
+        self.shell.screen = crate::state::Screen::Connect;
+        if let Some(account_id) = self.session.demo_resume_account.take() {
+            self.session.account_id = account_id;
+            let fake = self.session.live_fake;
+            self.start_live(ctx, fake, false);
+        }
+    }
+}
+

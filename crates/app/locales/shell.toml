@@ -37,7 +37,6 @@
 "account.log_out" = "Log out"
 "account.add_account" = "Add account"
 "account.quit" = "Quit"
-"account.connection" = "Connection"
 "account.manage_profiles" = "Manage profiles"
 "account.log_out_title" = "Log out?"
 "account.log_out_body" = "Do you want to log out?"

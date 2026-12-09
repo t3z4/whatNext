@@ -190,7 +190,7 @@ fn link_impl(
         if interactive { Sense::click() } else { Sense::hover() },
     );
     let painter = ui.painter();
-    let ink = if interactive && resp.hovered() { rgb(pal.ink) } else { rgb(pal.ink) };
+    let ink = rgb(pal.ink);
     painter.text(Pos2::new(rect.left(), rect.center().y), Align2::LEFT_CENTER, text, font, ink);
     // The underline: 4pt under the text's baseline area, in
     // the family green, spanning the words only.

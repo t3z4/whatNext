@@ -68,10 +68,7 @@ impl crate::state::App {
                 return;
             }
         };
-        let archive_path = super::archive_path_for(&data_dir, &self.session.account_id);
-        if let Some(parent) = archive_path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
+        let archive_path = super::prepare_archive_path(&data_dir, &self.session.account_id);
         let archive = match &key_result {
             Ok(key) => store::Store::open(&archive_path, key),
             Err(e) => Err(store::StoreError::Io(std::io::Error::other(e.to_string()))),

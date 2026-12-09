@@ -1121,33 +1121,17 @@ impl App {
                     );
                     (Pos2::new(rrect.left() + 26.0, rrect.center().y), rresp.clicked())
                 };
-                // The other stored accounts: one switch row
-                // each, so every session on this device is
-                // reachable from here. Switching parks the
-                // running account untouched.
-                let other_accounts: Vec<(String, String)> = self
-                    .session
-                    .known_accounts
-                    .iter()
-                    .filter(|slot| slot.id != self.session.account_id)
-                    .map(|slot| {
-                        let label = if slot.label.is_empty() {
-                            crate::i18n::t("account.stored_account")
-                        } else {
-                            slot.label.clone()
-                        };
-                        (slot.id.clone(), label)
-                    })
-                    .collect();
-                for (slot_id, label) in other_accounts {
-                    ui.add_space(SP_1_5);
-                    let (icon_at, clicked) = row(ui, &label, false);
-                    crate::widgets::paint_own_avatar(ui.painter(), icon_at, 14.0);
-                    if clicked && !exiting {
-                        self.shell.account_menu_open = false;
-                        let ctx = ui.ctx().clone();
-                        self.switch_account(&ctx, &slot_id);
-                    }
+                if let Some(slot_id) = account_switch_rows(
+                    ui,
+                    t,
+                    size.x,
+                    &self.session.known_accounts,
+                    &self.session.account_id,
+                    exiting,
+                ) {
+                    self.shell.account_menu_open = false;
+                    let ctx = ui.ctx().clone();
+                    self.switch_account(&ctx, &slot_id);
                 }
                 ui.add_space(SP_1_5);
                 // My profile: the signed-in user's own
@@ -1260,6 +1244,53 @@ impl App {
 #[cfg(test)]
 #[path = "connect_account_tests.rs"]
 mod connect_account_tests;
+
+
+/// The other stored accounts as switch rows in the account
+/// menu: one row each, so every session on this device is
+/// reachable from the switcher. Returns the clicked slot.
+fn account_switch_rows(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    width: f32,
+    known: &[crate::state::AccountSlot],
+    current: &str,
+    exiting: bool,
+) -> Option<String> {
+    let mut chosen = None;
+    for slot in known.iter().filter(|slot| slot.id != current) {
+        ui.add_space(SP_1_5);
+        let (rect, resp) = ui.allocate_exact_size(Vec2::new(width - 28.0, 44.0), Sense::click());
+        if resp.hovered() {
+            ui.painter().rect_filled(
+                rect,
+                CornerRadius::same(tokens::RADIUS_SMALL),
+                rgb(t.bg_panel_alt),
+            );
+        }
+        crate::widgets::paint_own_avatar(
+            ui.painter(),
+            Pos2::new(rect.left() + 26.0, rect.center().y),
+            14.0,
+        );
+        let label = if slot.label.is_empty() {
+            crate::i18n::t("account.stored_account")
+        } else {
+            slot.label.clone()
+        };
+        ui.painter().text(
+            Pos2::new(rect.left() + 52.0, rect.center().y),
+            Align2::LEFT_CENTER,
+            label,
+            FontId::proportional(tokens::connect::ROW_LABEL_SIZE),
+            rgb(t.text_primary),
+        );
+        if resp.clicked() && !exiting {
+            chosen = Some(slot.id.clone());
+        }
+    }
+    chosen
+}
 
 /// The eight code tiles in two rows of four, shared by the
 /// pairing code panel and the passkey verification panel: one
