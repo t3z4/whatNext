@@ -2328,6 +2328,52 @@ fn stream_prepass_key(app: &App, chat_id: u64, width: f32, t: Tokens) -> StreamP
 }
 
 impl App {
+    /// Mention display bodies and spans for the prepass
+    /// (see the field docs), resolved up front because the
+    /// paint closure borrows the conversation throughout.
+    fn mention_display_tables(
+        &self,
+    ) -> (
+        std::collections::HashMap<u64, String>,
+        std::collections::HashMap<u64, Vec<String>>,
+    ) {
+        // Mention display bodies, resolved up front for the
+        // same borrow reason: a message whose wire mentions are
+        // known gets a body whose `@<number>` spans carry the
+        // person's display name (the session's name directory),
+        // so a mention never renders as a raw LID or number the
+        // roster can name.
+        let mut bodies = std::collections::HashMap::new();
+        let mut spans = std::collections::HashMap::new();
+        {
+            if let Some(session) = &self.session.live {
+                // The name directory is fed under both JID
+                // forms by the backend's identity book, so a
+                // mention written against either form resolves
+                // here.
+                let names = &session.names;
+                for m in &self.conversation.conversation {
+                    if let Some(mentions) = session.message_mentions.get(&m.id) {
+                        let body = substitute_mentions(&m.body, mentions, names);
+                        if body != m.body {
+                            bodies.insert(m.id, body);
+                        }
+                        // The spans the substituted body
+                        // carries, for the paint layer's
+                        // longest match: without them a
+                        // multi-word name highlights only on
+                        // its first word.
+                        let msg_spans = mention_display_spans(mentions, names);
+                        if !msg_spans.is_empty() {
+                            spans.insert(m.id, msg_spans);
+                        }
+                    }
+                }
+            }
+        }
+        (bodies, spans)
+    }
+
     /// Builds the stream pre-pass tables from the current
     /// conversation: the tables `draw_stream` paints from.
     /// Sender identity is keyed by JID end to end in live mode
@@ -2399,69 +2445,13 @@ impl App {
             keys
         };
         let sender_colors = assign_sender_colors(color_keys.iter().copied(), t);
-        // Intern each message's sender key to a small
-        // integer for the paint loop (see the field docs):
-        // grouping comparisons and color lookups then cost a
-        // copy of four bytes instead of a string clone and a
-        // hash of the JID, per painted bubble per frame.
-        let (sender_key_ids, sender_color_by_id): (Vec<Option<u32>>, Vec<Color32>) = {
-            let mut id_by_key: std::collections::HashMap<&str, u32> =
-                std::collections::HashMap::new();
-            let mut colors: Vec<Color32> = Vec::new();
-            let mut ids: Vec<Option<u32>> =
-                Vec::with_capacity(self.conversation.conversation.len());
-            for m in &self.conversation.conversation {
-                let id = sender_key(live_keys, &self.session.sender_jids, m).map(|key| {
-                    *id_by_key.entry(key).or_insert_with(|| {
-                        // Every message key rode in
-                        // `color_keys`, so its color was
-                        // assigned above.
-                        colors.push(sender_colors[key]);
-                        (colors.len() - 1) as u32
-                    })
-                });
-                ids.push(id);
-            }
-            (ids, colors)
-        };
-        // Mention display bodies, resolved up front for the
-        // same borrow reason: a message whose wire mentions are
-        // known gets a body whose `@<number>` spans carry the
-        // person's display name (the session's name directory),
-        // so a mention never renders as a raw LID or number the
-        // roster can name.
-        let (display_bodies, display_spans): (
-            std::collections::HashMap<u64, String>,
-            std::collections::HashMap<u64, Vec<String>>,
-        ) = {
-            let mut bodies = std::collections::HashMap::new();
-            let mut spans = std::collections::HashMap::new();
-            if let Some(session) = &self.session.live {
-                // The name directory is fed under both JID
-                // forms by the backend's identity book, so a
-                // mention written against either form resolves
-                // here.
-                let names = &session.names;
-                for m in &self.conversation.conversation {
-                    if let Some(mentions) = session.message_mentions.get(&m.id) {
-                        let body = substitute_mentions(&m.body, mentions, names);
-                        if body != m.body {
-                            bodies.insert(m.id, body);
-                        }
-                        // The spans the substituted body
-                        // carries, for the paint layer's
-                        // longest match: without them a
-                        // multi-word name highlights only on
-                        // its first word.
-                        let msg_spans = mention_display_spans(mentions, names);
-                        if !msg_spans.is_empty() {
-                            spans.insert(m.id, msg_spans);
-                        }
-                    }
-                }
-            }
-            (bodies, spans)
-        };
+        let (sender_key_ids, sender_color_by_id) = intern_sender_keys(
+            &self.conversation.conversation,
+            live_keys,
+            &self.session.sender_jids,
+            &sender_colors,
+        );
+        let (display_bodies, display_spans) = self.mention_display_tables();
         // Windowing pre-pass: the paint loop's
         // iterations (one per message, an album run counting
         // once) are derived up front, with their settled
@@ -2498,6 +2488,33 @@ impl App {
             sender_color_by_id,
         }
     }
+}
+
+/// Intern each message's sender key to a small integer for
+/// the paint loop (see the prepass field docs): grouping
+/// comparisons and color lookups then cost a copy of four
+/// bytes instead of a string clone and a hash of the JID,
+/// per painted bubble per frame. Every message key rode in
+/// the color assignment, so its color is present.
+fn intern_sender_keys(
+    conversation: &[Message],
+    live_keys: bool,
+    sender_jids: &std::collections::HashMap<u64, String>,
+    sender_colors: &std::collections::HashMap<String, Color32>,
+) -> (Vec<Option<u32>>, Vec<Color32>) {
+    let mut id_by_key: std::collections::HashMap<&str, u32> = std::collections::HashMap::new();
+    let mut colors: Vec<Color32> = Vec::new();
+    let mut ids: Vec<Option<u32>> = Vec::with_capacity(conversation.len());
+    for m in conversation {
+        let id = sender_key(live_keys, sender_jids, m).map(|key| {
+            *id_by_key.entry(key).or_insert_with(|| {
+                colors.push(sender_colors[key]);
+                (colors.len() - 1) as u32
+            })
+        });
+        ids.push(id);
+    }
+    (ids, colors)
 }
 
 fn assign_sender_colors<'a>(
