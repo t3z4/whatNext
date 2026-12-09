@@ -106,10 +106,9 @@ pub(super) fn draw_about_dialog(
                 // on short windows so the confirm check stays
                 // reachable.
                 ui.set_width(crate::widgets::dialog_content_width(&ctx));
-                egui::ScrollArea::vertical()
-                    .max_height((ctx.content_rect().height() - 96.0).max(240.0))
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
+                // Short windows scroll the column (see the
+                // lock prompt for why roomy ones draw plain).
+                let mut content = |ui: &mut egui::Ui| {
                         ui.horizontal(|ui| {
                             if crate::widgets::icon_button(
                                 ui,
@@ -449,7 +448,15 @@ pub(super) fn draw_about_dialog(
                                 confirm = true;
                             }
                         }
-                    });
+                };
+                if ctx.content_rect().height() < 760.0 {
+                    egui::ScrollArea::vertical()
+                        .max_height((ctx.content_rect().height() - 96.0).max(240.0))
+                        .auto_shrink([false, true])
+                        .show(ui, &mut content);
+                } else {
+                    content(ui);
+                }
             });
         });
     about_dlg_set(ui, "about_dlg_text", text.clone());

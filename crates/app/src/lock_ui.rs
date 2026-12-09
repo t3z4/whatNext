@@ -103,11 +103,11 @@ impl App {
                     // At the minimum window the dial column is
                     // taller than the dialog can be: it scrolls
                     // inside the frame so Cancel and the primary
-                    // action stay reachable.
-                    egui::ScrollArea::vertical()
-                        .max_height((ctx.content_rect().height() - 96.0).max(240.0))
-                        .auto_shrink([false, true])
-                        .show(ui, |ui| {
+                    // action stay reachable. Roomy windows draw
+                    // it plain: a scroll area inside the centred
+                    // Area would cap the dialog at the Area's
+                    // initial height instead of the content's.
+                    let mut content = |ui: &mut egui::Ui| {
                             ui.add_enabled_ui(!exiting, |ui| {
                                 let (title, body) = match prompt {
                                     CodePrompt::CreateThenEnableAppLock => (
@@ -141,7 +141,15 @@ impl App {
                                     submit |= s;
                                 }
                             });
-                        });
+                    };
+                    if ctx.content_rect().height() < 640.0 {
+                        egui::ScrollArea::vertical()
+                            .max_height((ctx.content_rect().height() - 96.0).max(240.0))
+                            .auto_shrink([false, true])
+                            .show(ui, &mut content);
+                    } else {
+                        content(ui);
+                    }
                 });
             });
         ctx.data_mut(|d| d.insert_temp(view_id, view));
