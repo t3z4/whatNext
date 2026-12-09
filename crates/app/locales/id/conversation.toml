@@ -107,6 +107,8 @@
 "poll.select_one" = "Pilih satu"
 "poll.select_multiple" = "Pilih satu atau lebih"
 "message.deleted" = "Pesan ini telah dihapus"
+"message.forwarded" = "Diteruskan"
+"message.forwarded_many" = "Diteruskan berkali-kali"
 "message.deleted_mine" = "Anda menghapus pesan ini"
 "attach.drop_hint" = "Lepaskan file untuk mengirim"
 
