@@ -322,11 +322,17 @@ fn advanced_launch_choices() -> (eframe::Renderer, bool) {
     let text =
         std::fs::read_to_string(backend::data_dir().join("settings.json")).unwrap_or_default();
     let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    // Windows builds carry no wgpu renderer (see the
+    // eframe target split in crates/app/Cargo.toml), so
+    // a stored wgpu choice falls back to glow there.
+    #[cfg(not(windows))]
     let renderer = if v["advanced_renderer"].as_str() == Some("wgpu") {
         eframe::Renderer::Wgpu
     } else {
         eframe::Renderer::Glow
     };
+    #[cfg(windows)]
+    let renderer = eframe::Renderer::Glow;
     (renderer, v["advanced_debug"].as_bool().unwrap_or(false))
 }
 

@@ -47,7 +47,9 @@ fn apply_advanced_settings(app: &mut App, v: &serde_json::Value) {
     // edited or stale document can never put the app
     // in a state the Advanced page cannot show.
     app.settings.advanced_renderer = match v["advanced_renderer"].as_str() {
-        Some("wgpu") => "wgpu".to_owned(),
+        // Windows builds carry no wgpu renderer, so a
+        // stored wgpu choice clamps to glow there.
+        Some("wgpu") if cfg!(not(windows)) => "wgpu".to_owned(),
         _ => "glow".to_owned(),
     };
     app.settings.advanced_render_scale =

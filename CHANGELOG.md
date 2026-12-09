@@ -20,6 +20,12 @@ versioning.
   fallback for alphanumeric codes. Creating the code
   uses the same dial in choose and confirm stages, and
   the locked-chats prompt shares the dial
+- Custom Theme page now follows the native chat-theme
+  layout: theme cards previewing wallpaper and bubbles
+  per accent and gradient with a See all disclosure, a
+  WhatsApp doodle toggle card wired to the chat doodle,
+  and Customize rows for chat bubble and wallpaper.
+  Picking a card applies it; Reset returns to native
 
 ## [0.9.0] - 2026-12-09
 
@@ -65,7 +71,8 @@ versioning.
   GitHub-ready markdown or an exported diagnostic bundle
 - Advanced settings for whatNext itself, separate from
   the WhatsApp settings: renderer choice (OpenGL or
-  Wgpu, applies on restart), render scale, frame rate
+  Wgpu on Linux and macOS, OpenGL only on Windows,
+  applies on restart), render scale, frame rate
   cap, animations on or off, media quality, cache
   size, and debug logging
 - Custom Theme inside Advanced settings (whatNext's own

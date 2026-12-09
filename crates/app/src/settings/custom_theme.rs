@@ -1,36 +1,39 @@
 //! The Custom Theme page: a whatNext settings surface,
-//! separate from the WhatsApp settings rows. The native
-//! tables are the default and stay exact while the opt-in
-//! switch is off; turning it on applies the directed
-//! choices (five accent colors, an optional hex gradient,
-//! a radius scale, advanced surface overrides) live, with
-//! a conversation preview painted from the candidate
-//! tokens so the result is visible before it is kept.
-//! Layout, wording, and anatomy stay native either way.
+//! separate from the WhatsApp settings rows, laid out
+//! with the native chat-theme anatomy the owner pointed
+//! at: a Theme section whose cards preview the wallpaper
+//! and bubbles live, a See all pill, the WhatsApp doodle
+//! toggle card, and a Customize section with chat-bubble
+//! and wallpaper rows. The native tables are the default
+//! and stay exact while the opt-in switch is off; picking
+//! a card turns the directed choice on, Reset returns to
+//! native. Layout and wording stay native either way.
 
 use super::*;
-use core::theme::{AccentChoice, CustomTheme, Rgb};
+use core::theme::{mix, AccentChoice, CustomTheme, Rgb};
 
 pub(super) fn page_custom_theme(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
     let before = app.settings.custom_theme.clone();
-    custom_theme_enable(app, ui, t);
-
-    // The preview paints the candidate as if enabled, so
-    // the choices are visible before the switch is on.
+    let doodle_before = app.settings.chat_doodle;
     let native = if app.shell.theme_choice.resolve(true) == ThemeId::Dark {
         core::theme::Tokens::native_dark()
     } else {
         core::theme::Tokens::native_light()
     };
+    // The preview paints the candidate as if enabled, so
+    // the choices are visible before the switch is on.
     let candidate_theme = CustomTheme { enabled: true, ..app.settings.custom_theme.clone() };
     let (candidate, warnings) = candidate_theme.apply(native);
+
+    theme_cards_section(app, ui, t, &native);
+    doodle_card(app, ui, t);
+    customize_section(app, ui, t, candidate);
     custom_theme_preview(ui, t, candidate);
-    custom_theme_accent(app, ui, t, &native);
     custom_theme_radius(app, ui, t);
     custom_theme_advanced(app, ui, t, &warnings);
     custom_theme_reset(app, ui, t);
 
-    if app.settings.custom_theme != before {
+    if app.settings.custom_theme != before || app.settings.chat_doodle != doodle_before {
         // Live apply, then persist: the whole app
         // repaints in the candidate colors this frame.
         app.apply_theme_choice(ui.ctx());
@@ -38,88 +41,354 @@ pub(super) fn page_custom_theme(app: &mut App, ui: &mut egui::Ui, t: core::theme
     }
 }
 
-fn custom_theme_enable(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
-    group_label(ui, t, &crate::i18n::t("custom_theme.group"));
-    settings_card(ui, t, |ui| {
-        switch_row_with(
+/// The Theme header: title and change line on the left,
+/// the See all pill on the right, then the card grid.
+fn theme_cards_section(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    native: &core::theme::Tokens,
+) {
+    let see_all_id = egui::Id::unique("custom_theme_see_all");
+    let mut expanded = ui.ctx().data_mut(|d| d.get_temp::<bool>(see_all_id).unwrap_or(false));
+    ui.horizontal(|ui| {
+        ui.vertical(|ui| {
+            ui.label(
+                RichText::new(crate::i18n::t("custom_theme.theme"))
+                    .font(crate::theme::semibold(16.0))
+                    .color(rgb(t.text_primary)),
+            );
+            ui.label(
+                RichText::new(crate::i18n::t("custom_theme.theme_sub"))
+                    .size(14.0)
+                    .color(rgb(t.text_secondary)),
+            );
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let label = if expanded {
+                crate::i18n::t("custom_theme.see_less")
+            } else {
+                crate::i18n::t("custom_theme.see_all")
+            };
+            if crate::widgets::button(ui, t, &label, crate::widgets::Btn::Secondary).clicked() {
+                expanded = !expanded;
+                ui.ctx().data_mut(|d| d.insert_temp(see_all_id, expanded));
+            }
+        });
+    });
+    ui.add_space(SP_3);
+
+    // Five accent cards plus the gradient card. Collapsed
+    // shows the first row, See all unfolds the rest, the
+    // native page's own disclosure.
+    let choices: Vec<Option<AccentChoice>> =
+        AccentChoice::ALL.iter().map(|c| Some(*c)).chain([None]).collect();
+    let shown = if expanded { choices.len() } else { 3 };
+    let gap = SP_3;
+    let card_w = ((ui.available_width() - gap * 2.0) / 3.0).clamp(96.0, 240.0);
+    let card_h = card_w * 0.72;
+    for row in choices[..shown].chunks(3) {
+        ui.horizontal(|ui| {
+            for choice in row {
+                theme_card(app, ui, t, native, *choice, Vec2::new(card_w, card_h));
+                ui.add_space(gap);
+            }
+        });
+        ui.add_space(gap);
+    }
+    if app.settings.custom_theme.gradient_enabled {
+        hex_field(
             ui,
             t,
-            &crate::i18n::t("custom_theme.enable"),
-            &crate::i18n::t("custom_theme.enable_sub"),
-            &mut app.settings.custom_theme.enabled,
+            &crate::i18n::t("custom_theme.gradient_from"),
+            &mut app.settings.custom_theme.gradient_from,
         );
+        hex_field(
+            ui,
+            t,
+            &crate::i18n::t("custom_theme.gradient_to"),
+            &mut app.settings.custom_theme.gradient_to,
+        );
+    }
+    ui.add_space(SP_2);
+}
+
+/// One theme card: the wallpaper ground tinted toward the
+/// accent, doodle over it when the doodle is on, an
+/// incoming and an outgoing bubble mock, and the selected
+/// border with its check disc. Picking a card applies it.
+fn theme_card(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    native: &core::theme::Tokens,
+    choice: Option<AccentChoice>,
+    size: Vec2,
+) {
+    let theme = &app.settings.custom_theme;
+    // The current choice wears the check even while the
+    // opt-in switch is off: green is the native theme in
+    // use, the way the native page marks its current card.
+    let selected = match choice {
+        Some(c) => theme.accent == c && !theme.gradient_enabled,
+        None => theme.gradient_enabled,
+    };
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let painter = ui.painter();
+    let dark = !native.is_light();
+    let accent = choice.map_or_else(
+        || {
+            theme
+                .gradient()
+                .map_or(AccentChoice::Purple.rgb(native), core::theme::Gradient::midpoint)
+        },
+        |c| c.rgb(native),
+    );
+    let wallpaper = if choice == Some(AccentChoice::Green) {
+        native.bg_chat
+    } else {
+        mix(native.bg_chat, accent, if dark { 0.16 } else { 0.20 })
+    };
+    let radius = CornerRadius::same(t.radius.panel);
+    painter.rect_filled(rect, radius, rgb(wallpaper));
+    if app.settings.chat_doodle {
+        let clipped = painter.with_clip_rect(rect);
+        crate::doodle::paint(&clipped, rect, dark);
+    }
+    // Incoming bubble, top left; outgoing, right and lower.
+    let bw = size.x * 0.42;
+    let bh = (size.y * 0.20).max(14.0);
+    let incoming = egui::Rect::from_min_size(
+        Pos2::new(rect.left() + size.x * 0.10, rect.top() + size.y * 0.16),
+        Vec2::new(bw, bh),
+    );
+    painter.rect_filled(incoming, CornerRadius::same(t.radius.bubble), rgb(native.bubble_in));
+    let outgoing = egui::Rect::from_min_size(
+        Pos2::new(rect.right() - size.x * 0.10 - bw, rect.top() + size.y * 0.44),
+        Vec2::new(bw, bh),
+    );
+    match (choice, theme.gradient()) {
+        (None, Some(gradient)) => {
+            crate::theme::paint_gradient_rounded_rect(painter, outgoing, t.radius.bubble, gradient);
+        }
+        (None, None) => {
+            let gradient = core::theme::Gradient {
+                from: AccentChoice::Purple.rgb(native),
+                to: AccentChoice::Pink.rgb(native),
+            };
+            crate::theme::paint_gradient_rounded_rect(painter, outgoing, t.radius.bubble, gradient);
+        }
+        (Some(AccentChoice::Green), _) => {
+            painter.rect_filled(
+                outgoing,
+                CornerRadius::same(t.radius.bubble),
+                rgb(native.bubble_out),
+            );
+        }
+        (Some(_), _) => {
+            let bubble = mix(native.bg_panel, accent, if dark { 0.42 } else { 0.24 });
+            painter.rect_filled(outgoing, CornerRadius::same(t.radius.bubble), rgb(bubble));
+        }
+    }
+    if selected {
+        painter.rect_stroke(
+            rect,
+            radius,
+            egui::Stroke::new(2.0_f32, rgb(t.text_primary)),
+            egui::StrokeKind::Inside,
+        );
+        let center = Pos2::new(rect.center().x, rect.bottom() - 18.0);
+        painter.circle_filled(center, 11.0, rgb(t.text_primary));
+        crate::icons::draw(
+            painter,
+            crate::icons::Icon::Check,
+            center,
+            14.0,
+            rgb(t.bg_panel),
+            rgb(t.text_primary),
+        );
+    }
+    let name = crate::i18n::t(match choice {
+        Some(AccentChoice::Green) => "custom_theme.accent_green",
+        Some(AccentChoice::Blue) => "custom_theme.accent_blue",
+        Some(AccentChoice::Purple) => "custom_theme.accent_purple",
+        Some(AccentChoice::Orange) => "custom_theme.accent_orange",
+        Some(AccentChoice::Pink) => "custom_theme.accent_pink",
+        None => "custom_theme.gradient",
     });
+    if response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(name).clicked() {
+        match choice {
+            Some(c) => {
+                app.settings.custom_theme.accent = c;
+                app.settings.custom_theme.gradient_enabled = false;
+            }
+            None => {
+                app.settings.custom_theme.gradient_enabled = true;
+                if app.settings.custom_theme.gradient().is_none() {
+                    app.settings.custom_theme.gradient_from = "#7C3AED".to_owned();
+                    app.settings.custom_theme.gradient_to = "#DB2777".to_owned();
+                }
+            }
+        }
+        app.settings.custom_theme.enabled = true;
+    }
+}
+
+/// The WhatsApp doodle toggle card, wired to the same
+/// chat_doodle setting the conversation paints from.
+fn doodle_card(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
+    let width = ui.available_width();
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 64.0), Sense::click());
+    let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::same(t.radius.panel), rgb(t.bg_panel_alt));
+    crate::icons::draw(
+        painter,
+        crate::icons::Icon::Smile,
+        Pos2::new(rect.left() + 28.0, rect.center().y),
+        22.0,
+        rgb(t.text_secondary),
+        rgb(t.bg_panel_alt),
+    );
+    painter.text(
+        Pos2::new(rect.left() + 56.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        crate::i18n::t("custom_theme.doodle"),
+        FontId::proportional(16.0),
+        rgb(t.text_primary),
+    );
+    let srect = egui::Rect::from_min_size(
+        Pos2::new(
+            rect.right() - 16.0 - crate::widgets::SWITCH_W,
+            rect.center().y - crate::widgets::SWITCH_H / 2.0,
+        ),
+        Vec2::new(crate::widgets::SWITCH_W, crate::widgets::SWITCH_H),
+    );
+    crate::widgets::switch_hosted(
+        ui,
+        srect,
+        t,
+        app.settings.chat_doodle,
+        response.id,
+        response.hovered(),
+        response.is_pointer_button_down_on(),
+        response.has_focus(),
+    );
+    if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+        app.settings.chat_doodle = !app.settings.chat_doodle;
+    }
+    ui.add_space(SP_4);
+}
+
+/// The Customize section: chat-bubble and wallpaper rows
+/// with their live swatches, each unfolding its hex
+/// fields, and the opt-in switch closing the section.
+fn customize_section(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    candidate: core::theme::Tokens,
+) {
+    group_label(ui, t, &crate::i18n::t("custom_theme.customize"));
+    if customize_row(
+        ui,
+        t,
+        crate::icons::Icon::Chat,
+        &crate::i18n::t("custom_theme.chat_bubble"),
+        "custom_theme_expand_bubble",
+        |painter, rect| {
+            painter.circle_filled(rect.center(), 14.0, rgb(candidate.bubble_out));
+        },
+    ) {
+        advanced_field(
+            ui,
+            t,
+            &crate::i18n::t("custom_theme.bubble_in"),
+            &mut app.settings.custom_theme.bubble_in,
+        );
+        advanced_field(
+            ui,
+            t,
+            &crate::i18n::t("custom_theme.bubble_out"),
+            &mut app.settings.custom_theme.bubble_out,
+        );
+    }
+    if customize_row(
+        ui,
+        t,
+        crate::icons::Icon::Image,
+        &crate::i18n::t("custom_theme.wallpaper"),
+        "custom_theme_expand_wallpaper",
+        |painter, rect| {
+            let thumb = egui::Rect::from_center_size(rect.center(), Vec2::new(40.0, 28.0));
+            painter.rect_filled(thumb, CornerRadius::same(t.radius.micro), rgb(candidate.bg_chat));
+            if app.settings.chat_doodle {
+                let clipped = painter.with_clip_rect(thumb);
+                crate::doodle::paint(&clipped, thumb, !candidate.is_light());
+            }
+        },
+    ) {
+        advanced_field(
+            ui,
+            t,
+            &crate::i18n::t("custom_theme.surface"),
+            &mut app.settings.custom_theme.surface,
+        );
+    }
+    switch_row_with(
+        ui,
+        t,
+        &crate::i18n::t("custom_theme.enable"),
+        &crate::i18n::t("custom_theme.enable_sub"),
+        &mut app.settings.custom_theme.enabled,
+    );
+    ui.add_space(SP_4);
+}
+
+/// One Customize row; returns whether it stands unfolded.
+fn customize_row(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    icon: crate::icons::Icon,
+    label: &str,
+    expand_key: &'static str,
+    swatch: impl FnOnce(&egui::Painter, egui::Rect),
+) -> bool {
+    let id = egui::Id::unique(expand_key);
+    let mut expanded = ui.ctx().data_mut(|d| d.get_temp::<bool>(id).unwrap_or(false));
+    let width = ui.available_width();
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 56.0), Sense::click());
+    let painter = ui.painter();
+    crate::icons::draw(
+        painter,
+        icon,
+        Pos2::new(rect.left() + 16.0, rect.center().y),
+        22.0,
+        rgb(t.text_secondary),
+        rgb(t.bg_panel),
+    );
+    painter.text(
+        Pos2::new(rect.left() + 48.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        FontId::proportional(16.0),
+        rgb(t.text_primary),
+    );
+    let swatch_rect = egui::Rect::from_min_size(
+        Pos2::new(rect.right() - 56.0, rect.center().y - 16.0),
+        Vec2::new(48.0, 32.0),
+    );
+    swatch(painter, swatch_rect);
+    if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+        expanded = !expanded;
+        ui.ctx().data_mut(|d| d.insert_temp(id, expanded));
+    }
+    expanded
 }
 
 fn custom_theme_preview(ui: &mut egui::Ui, t: core::theme::Tokens, candidate: core::theme::Tokens) {
     group_label(ui, t, &crate::i18n::t("custom_theme.preview"));
     settings_card(ui, t, |ui| {
         paint_preview(ui, candidate);
-    });
-}
-
-fn custom_theme_accent(
-    app: &mut App,
-    ui: &mut egui::Ui,
-    t: core::theme::Tokens,
-    native: &core::theme::Tokens,
-) {
-    group_label(ui, t, &crate::i18n::t("custom_theme.accent"));
-    settings_card(ui, t, |ui| {
-        ui.horizontal(|ui| {
-            for choice in AccentChoice::ALL {
-                let color = choice.rgb(native);
-                let selected = app.settings.custom_theme.accent == choice
-                    && !app.settings.custom_theme.gradient_enabled;
-                let (rect, response) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
-                ui.painter().circle_filled(rect.center(), 16.0, rgb(color));
-                if selected {
-                    ui.painter().circle_stroke(
-                        rect.center(),
-                        19.0,
-                        egui::Stroke::new(2.0_f32, rgb(t.text_primary)),
-                    );
-                }
-                let name = crate::i18n::t(match choice {
-                    AccentChoice::Green => "custom_theme.accent_green",
-                    AccentChoice::Blue => "custom_theme.accent_blue",
-                    AccentChoice::Purple => "custom_theme.accent_purple",
-                    AccentChoice::Orange => "custom_theme.accent_orange",
-                    AccentChoice::Pink => "custom_theme.accent_pink",
-                });
-                if response
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text(name)
-                    .clicked()
-                {
-                    app.settings.custom_theme.accent = choice;
-                    app.settings.custom_theme.gradient_enabled = false;
-                }
-                ui.add_space(SP_2);
-            }
-        });
-        divider(ui, t);
-        switch_row_with(
-            ui,
-            t,
-            &crate::i18n::t("custom_theme.gradient"),
-            &crate::i18n::t("custom_theme.gradient_sub"),
-            &mut app.settings.custom_theme.gradient_enabled,
-        );
-        if app.settings.custom_theme.gradient_enabled {
-            hex_field(
-                ui,
-                t,
-                &crate::i18n::t("custom_theme.gradient_from"),
-                &mut app.settings.custom_theme.gradient_from,
-            );
-            hex_field(
-                ui,
-                t,
-                &crate::i18n::t("custom_theme.gradient_to"),
-                &mut app.settings.custom_theme.gradient_to,
-            );
-        }
     });
 }
 
@@ -147,17 +416,11 @@ fn custom_theme_radius(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens)
             }
         });
         ui.add_space(SP_2);
-        if ui
-            .add(
-                egui::Slider::new(&mut scale, 0.25..=2.0)
-                    .step_by(0.05)
-                    .text(crate::i18n::t("custom_theme.radius_scale")),
-            )
-            .changed()
-        {
-            // The slider value lands below with the
-            // presets through the same assignment.
-        }
+        let _ = ui.add(
+            egui::Slider::new(&mut scale, 0.25..=2.0)
+                .step_by(0.05)
+                .text(crate::i18n::t("custom_theme.radius_scale")),
+        );
         app.settings.custom_theme.radius_scale_x100 = (scale * 100.0).round() as u16;
     });
 }
@@ -170,24 +433,6 @@ fn custom_theme_advanced(
 ) {
     group_label(ui, t, &crate::i18n::t("custom_theme.advanced"));
     settings_card(ui, t, |ui| {
-        advanced_field(
-            ui,
-            t,
-            &crate::i18n::t("custom_theme.surface"),
-            &mut app.settings.custom_theme.surface,
-        );
-        advanced_field(
-            ui,
-            t,
-            &crate::i18n::t("custom_theme.bubble_in"),
-            &mut app.settings.custom_theme.bubble_in,
-        );
-        advanced_field(
-            ui,
-            t,
-            &crate::i18n::t("custom_theme.bubble_out"),
-            &mut app.settings.custom_theme.bubble_out,
-        );
         advanced_field(
             ui,
             t,
