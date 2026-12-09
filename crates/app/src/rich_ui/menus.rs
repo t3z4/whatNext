@@ -2550,36 +2550,19 @@ impl App {
                     ui.horizontal(|ui| {
                         crate::widgets::dialog_title(ui, &crate::i18n::t("attach.location"));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let (rect, resp) =
-                                ui.allocate_exact_size(Vec2::splat(36.0), egui::Sense::click());
-                            let hov = crate::anim::hover_factor(
+                            // The shared icon button: its wash
+                            // reads in both schemes and it
+                            // carries the label and focus ring
+                            // the hand-rolled disc lacked.
+                            if crate::widgets::icon_button(
                                 ui,
-                                "location_dialog_close",
-                                resp.hovered(),
-                            );
-                            if hov > 0.001 {
-                                ui.painter().circle_filled(
-                                    rect.center(),
-                                    18.0,
-                                    crate::theme::glass_wash(
-                                        t,
-                                        t.bg_panel_alt,
-                                        (hov * 160.0) as u8,
-                                    ),
-                                );
-                            }
-                            crate::icons::draw(
-                                ui.painter(),
+                                t,
                                 crate::icons::Icon::X,
-                                rect.center(),
-                                20.0,
-                                rgb(t.text_secondary),
-                                rgb(t.bg_panel),
-                            );
-                            if resp
-                                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                .on_hover_text(crate::i18n::t("common.close"))
-                                .clicked()
+                                36.0,
+                                &crate::i18n::t("common.close"),
+                                None,
+                            )
+                            .clicked()
                             {
                                 cancel = true;
                             }
