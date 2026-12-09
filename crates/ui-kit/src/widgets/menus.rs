@@ -737,9 +737,10 @@ mod tests {
         // The attach menu and the chat-row context menu share
         // the measured native 41 pt pitch, and the disc fits
         // its row with clear space on both sides.
-        assert_eq!(MENU_DISC_ROW_H, 41.0);
-        assert!(MENU_DISC_ROW_H > MENU_ROW_H);
-        assert!(MENU_DISC_D < MENU_DISC_ROW_H);
+        let disc_row = std::hint::black_box(MENU_DISC_ROW_H);
+        assert_eq!(disc_row, 41.0);
+        assert!(disc_row > std::hint::black_box(MENU_ROW_H));
+        assert!(std::hint::black_box(MENU_DISC_D) < disc_row);
     }
 
     #[test]
