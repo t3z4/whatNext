@@ -546,7 +546,9 @@ impl App {
             rgb(t.accent),
         );
         let button_label = label.to_owned();
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, button_label.clone()));
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, button_label.clone())
+        });
         if resp.has_focus() {
             ui.painter().rect_stroke(
                 rect,
@@ -763,7 +765,7 @@ impl App {
     /// over a full-width underline (the border tone at rest,
     /// the accent while the field has focus) with the emoji
     /// button at its right end, the native construction. A
-/// The channel-create photo disc: the picked picture or
+    /// The channel-create photo disc: the picked picture or
     /// the camera placeholder, with its accessible name and
     /// focus ring. Returns true when a pick is asked for.
     fn draw_channel_create_photo(&self, ui: &mut egui::Ui, t: Tokens) -> bool {

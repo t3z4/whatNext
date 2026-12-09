@@ -321,4 +321,3 @@ pub(crate) fn verify_body(
         ui.label(RichText::new(text).size(12.0).color(rgb(t.text_secondary)));
     });
 }
-

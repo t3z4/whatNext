@@ -1,7 +1,7 @@
 use super::rows_preview::chat_row_accessible_label;
-use super::*;
-pub(crate) use super::rows_preview::{chat_preview_display, chat_preview_line};
 pub(super) use super::rows_preview::preview_adds_beyond_label;
+pub(crate) use super::rows_preview::{chat_preview_display, chat_preview_line};
+use super::*;
 use crate::state::App;
 use crate::theme::rgb;
 use crate::tokens;
@@ -805,11 +805,7 @@ pub(crate) fn chat_row_impl(
         None => chat_preview_display(chat),
     };
     let unread_label = (chat.unread > 0).then(|| {
-        crate::i18n::tf(
-            "conversation.unread_messages",
-            "count",
-            &chat.unread.to_string(),
-        )
+        crate::i18n::tf("conversation.unread_messages", "count", &chat.unread.to_string())
     });
     let row_label =
         chat_row_accessible_label(&display_title, &snippet_label, unread_label.as_deref());

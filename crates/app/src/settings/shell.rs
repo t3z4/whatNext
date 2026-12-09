@@ -663,8 +663,9 @@ impl App {
         } else {
             format!("{}, {}", self.panels.my_profile.name.trim(), bubble_text)
         };
-        response
-            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, block_label.clone()));
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, block_label.clone())
+        });
         if response.has_focus() {
             crate::widgets::paint_row_focus_ring(ui, t, rect);
         }
@@ -942,7 +943,11 @@ pub(super) fn group_label(ui: &mut egui::Ui, t: core::theme::Tokens, text: &str)
 /// section label lands 32 px below the last row on every
 /// page. Call sites add no space of their own between
 /// groups: this close plus `group_label` own the rhythm.
-pub(super) fn settings_card(ui: &mut egui::Ui, _t: core::theme::Tokens, body: impl FnOnce(&mut egui::Ui)) {
+pub(super) fn settings_card(
+    ui: &mut egui::Ui,
+    _t: core::theme::Tokens,
+    body: impl FnOnce(&mut egui::Ui),
+) {
     body(ui);
     ui.add_space(SP_4);
     ui.add_space(SP_4);
@@ -965,4 +970,3 @@ pub(super) fn divider(ui: &mut egui::Ui, t: core::theme::Tokens) {
 pub(super) fn divider_inset(ui: &mut egui::Ui, _t: core::theme::Tokens, _inset: f32) {
     ui.add_space(SP_2);
 }
-

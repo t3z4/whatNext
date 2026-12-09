@@ -562,7 +562,11 @@ impl App {
 
                             let row_label = format!("{}, {}, {}", title, raw_line, date);
                             row.response.widget_info(|| {
-                                egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone())
+                                egui::WidgetInfo::labeled(
+                                    egui::Role::Button,
+                                    true,
+                                    row_label.clone(),
+                                )
                             });
                             // The row's own menu: unstar, the
                             // one management action this panel

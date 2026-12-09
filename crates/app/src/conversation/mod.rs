@@ -962,18 +962,10 @@ fn header_avatar(
     } else {
         crate::widgets::paint_chat_avatar_state(ui.painter(), rect.center(), 20.0, chat, photo);
     }
-    let label = format!(
-        "{}, {}",
-        crate::i18n::t("conversation.view_profile"),
-        chat.title
-    );
+    let label = format!("{}, {}", crate::i18n::t("conversation.view_profile"), chat.title);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
     if response.has_focus() {
-        ui.painter().circle_stroke(
-            rect.center(),
-            19.25,
-            egui::Stroke::new(1.5_f32, rgb(t.accent)),
-        );
+        ui.painter().circle_stroke(rect.center(), 19.25, egui::Stroke::new(1.5_f32, rgb(t.accent)));
     }
     response.on_hover_text(crate::i18n::t("conversation.view_profile")).clicked()
 }

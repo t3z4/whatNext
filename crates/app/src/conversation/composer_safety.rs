@@ -62,8 +62,7 @@ pub(super) fn safety_card_row(ui: &mut egui::Ui, t: Tokens) -> Option<bool> {
     let text_h = galley.size().y;
     painter.galley(Pos2::new(rect.left() + pad, text_top), galley, rgb(t.text_primary));
     let mut action = None;
-    let mid_y =
-        if stacked { rect.top() + 14.0 + text_h + 12.0 + 18.0 } else { rect.center().y };
+    let mid_y = if stacked { rect.top() + 14.0 + text_h + 12.0 + 18.0 } else { rect.center().y };
     let block_rect = egui::Rect::from_min_size(
         Pos2::new(rect.right() - pad - buttons_w, mid_y - 18.0),
         Vec2::new(block_w, 36.0),
@@ -76,8 +75,18 @@ pub(super) fn safety_card_row(ui: &mut egui::Ui, t: Tokens) -> Option<bool> {
         (block_rect, crate::icons::Icon::Block, block_label, t.danger, true),
         (keep_rect, crate::icons::Icon::CheckCircle, keep_label, t.accent, false),
     ] {
-        if safety_card_button(ui, painter, t, brect, icon, &label, tone, is_block, mid_y, &label_font)
-        {
+        if safety_card_button(
+            ui,
+            painter,
+            t,
+            brect,
+            icon,
+            &label,
+            tone,
+            is_block,
+            mid_y,
+            &label_font,
+        ) {
             action = Some(is_block);
         }
     }
@@ -100,16 +109,11 @@ fn safety_card_button(
     mid_y: f32,
     label_font: &FontId,
 ) -> bool {
-    let resp =
-        ui.interact(brect, egui::Id::unique(("safety_card_btn", is_block)), Sense::click());
+    let resp = ui.interact(brect, egui::Id::unique(("safety_card_btn", is_block)), Sense::click());
     painter.rect(
         brect,
         CornerRadius::same(18),
-        if resp.hovered() {
-            rgb(core::theme::hover_step(t.bubble_in))
-        } else {
-            rgb(t.bubble_in)
-        },
+        if resp.hovered() { rgb(core::theme::hover_step(t.bubble_in)) } else { rgb(t.bubble_in) },
         Stroke::new(1.0, rgb(t.border)),
         egui::StrokeKind::Inside,
     );
@@ -128,9 +132,7 @@ fn safety_card_button(
         label_font.clone(),
         rgb(tone),
     );
-    resp.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned())
-    });
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
     if resp.has_focus() {
         painter.rect_stroke(
             brect,

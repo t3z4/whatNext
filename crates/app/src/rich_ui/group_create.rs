@@ -389,8 +389,7 @@ fn participant_chip(
                     rgb(t.text_secondary),
                     rgb(t.bg_panel_alt),
                 );
-                let remove_label =
-                    format!("{}, {}", crate::i18n::t("common.remove"), contact.name);
+                let remove_label = format!("{}, {}", crate::i18n::t("common.remove"), contact.name);
                 resp.widget_info(|| {
                     egui::WidgetInfo::labeled(egui::Role::Button, true, remove_label.clone())
                 });

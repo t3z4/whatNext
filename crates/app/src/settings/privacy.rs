@@ -253,14 +253,7 @@ impl App {
             ),
             Vec2::new(crate::widgets::SWITCH_W, crate::widgets::SWITCH_H),
         );
-        crate::widgets::switch_hosted(
-            ui,
-            srect,
-            t,
-            disabled,
-            &response,
-            &title,
-        );
+        crate::widgets::switch_hosted(ui, srect, t, disabled, &response, &title);
         if learn_more {
             let _ = open::that("https://faq.whatsapp.com");
         } else if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {

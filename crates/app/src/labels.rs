@@ -117,11 +117,7 @@ fn draw_label_row(
         )
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(crate::i18n::t("conversation.more_options"));
-    let kebab_label = format!(
-        "{}, {}",
-        crate::i18n::t("conversation.more_options"),
-        label.name
-    );
+    let kebab_label = format!("{}, {}", crate::i18n::t("conversation.more_options"), label.name);
     kebab.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, kebab_label.clone()));
     // The kebab answers the pointer like the shared icon
     // button (hover wash disc, press step, focus ring); a

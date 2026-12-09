@@ -723,10 +723,20 @@ fn event_form_fields(
             rgb(t.bg_panel),
         );
         ui.label(crate::i18n::t("event.join_call"));
-        crate::widgets::switch(ui, &mut draft.scheduled_call, t, &crate::i18n::t("event.join_call"));
+        crate::widgets::switch(
+            ui,
+            &mut draft.scheduled_call,
+            t,
+            &crate::i18n::t("event.join_call"),
+        );
     });
     ui.horizontal(|ui| {
-        crate::widgets::switch(ui, &mut draft.extra_guests, t, &crate::i18n::t("event.extra_guests"));
+        crate::widgets::switch(
+            ui,
+            &mut draft.extra_guests,
+            t,
+            &crate::i18n::t("event.extra_guests"),
+        );
         ui.label(crate::i18n::t("event.extra_guests"));
     });
     if let Some(error) = &draft.error {

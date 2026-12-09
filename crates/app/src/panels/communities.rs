@@ -347,8 +347,7 @@ fn joinable_group_row(
     } else {
         format!("{}, {}", chat.title, members)
     };
-    row.response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
+    row.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
     row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -432,11 +431,8 @@ fn managed_group_row(
         );
     }
     let open_rect = egui::Rect::from_min_max(rect.min, Pos2::new(kebab_rect.left(), rect.bottom()));
-    let open = ui.interact(
-        open_rect,
-        egui::Id::unique(("managed_group_open", chat.id)),
-        Sense::click(),
-    );
+    let open =
+        ui.interact(open_rect, egui::Id::unique(("managed_group_open", chat.id)), Sense::click());
     let preview_line = crate::chat_list::chat_preview_line(chat);
     let open_label = if preview_line.is_empty() {
         chat.title.clone()
@@ -1151,8 +1147,7 @@ fn communities_examples_link(
         Pos2::new(cx - link_galley.size().x / 2.0, y),
         link_galley.size(),
     );
-    let resp =
-        ui.interact(link_rect, egui::Id::unique("communities_see_examples"), Sense::click());
+    let resp = ui.interact(link_rect, egui::Id::unique("communities_see_examples"), Sense::click());
     painter.galley(link_rect.min, link_galley, rgb(t.accent));
     resp.widget_info(|| {
         egui::WidgetInfo::labeled(
@@ -1949,7 +1944,11 @@ impl App {
                             );
                             let new_label = crate::i18n::t("community.new");
                             resp.widget_info(|| {
-                                egui::WidgetInfo::labeled(egui::Role::Button, true, new_label.clone())
+                                egui::WidgetInfo::labeled(
+                                    egui::Role::Button,
+                                    true,
+                                    new_label.clone(),
+                                )
                             });
                             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                                 create_new = true;
@@ -2018,7 +2017,11 @@ impl App {
                             // archive and management live.
                             let row_label = community.name.clone();
                             resp.widget_info(|| {
-                                egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone())
+                                egui::WidgetInfo::labeled(
+                                    egui::Role::Button,
+                                    true,
+                                    row_label.clone(),
+                                )
                             });
                             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                                 open_home = Some(community.id);

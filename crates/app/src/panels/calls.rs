@@ -353,13 +353,10 @@ pub(super) fn draw_call_row(
     } else {
         format!("{}, {}", crate::i18n::t("calls.call_back"), name)
     };
-    back_resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, back_label.clone()));
+    back_resp
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, back_label.clone()));
     if back_resp.has_focus() {
-        painter.circle_stroke(
-            back_rect.center(),
-            16.25,
-            egui::Stroke::new(1.5_f32, rgb(t.accent)),
-        );
+        painter.circle_stroke(back_rect.center(), 16.25, egui::Stroke::new(1.5_f32, rgb(t.accent)));
     }
     let back_resp = back_resp
         .on_hover_cursor(egui::CursorIcon::PointingHand)

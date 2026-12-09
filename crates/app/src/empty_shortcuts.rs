@@ -58,7 +58,13 @@ pub(crate) struct TileSpec<'a> {
     pub(crate) rung: Rgb,
 }
 
-pub(crate) fn shortcut_tile(ui: &mut egui::Ui, t: Tokens, spec: TileSpec<'_>, left: f32, top: f32) -> bool {
+pub(crate) fn shortcut_tile(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    spec: TileSpec<'_>,
+    left: f32,
+    top: f32,
+) -> bool {
     const W: f32 = 120.0;
     const H: f32 = 120.0;
     let rect = egui::Rect::from_min_size(Pos2::new(left, top), Vec2::new(W, H));
@@ -86,4 +92,3 @@ pub(crate) fn shortcut_tile(ui: &mut egui::Ui, t: Tokens, spec: TileSpec<'_>, le
     }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
-

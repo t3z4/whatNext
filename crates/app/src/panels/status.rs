@@ -373,14 +373,7 @@ pub(crate) fn status_cross_post_rows(
             Pos2::new(rect.right() - 32.0, rect.center().y),
             Vec2::new(44.0, 26.0),
         );
-        crate::widgets::switch_hosted(
-            ui,
-            switch_rect,
-            t,
-            on,
-            &resp,
-            &crate::i18n::t(key),
-        );
+        crate::widgets::switch_hosted(ui, switch_rect, t, on, &resp, &crate::i18n::t(key));
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             changed = Some(if is_fb { (Some(!on), None) } else { (None, Some(!on)) });
         }

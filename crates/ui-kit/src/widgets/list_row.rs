@@ -269,11 +269,7 @@ pub fn entry_row(
         FontId::proportional(12.0),
         rgb(t.text_faint),
     );
-    let row_label = if count.is_empty() {
-        label.to_owned()
-    } else {
-        format!("{label}, {count}")
-    };
+    let row_label = if count.is_empty() { label.to_owned() } else { format!("{label}, {count}") };
     row.response
         .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
     // List rows keep the default arrow cursor, like native

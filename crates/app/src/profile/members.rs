@@ -68,14 +68,7 @@ pub(super) fn dock_toggle_row(
         ),
         egui::vec2(crate::widgets::SWITCH_W, crate::widgets::SWITCH_H),
     );
-    crate::widgets::switch_hosted(
-        ui,
-        switch_rect,
-        t,
-        on,
-        &resp,
-        label,
-    );
+    crate::widgets::switch_hosted(ui, switch_rect, t, on, &resp, label);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -120,7 +113,9 @@ pub(super) fn media_thumb_strip(
                 }
             }
             let tile_label = crate::i18n::t("profile.media");
-            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tile_label.clone()));
+            resp.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Button, true, tile_label.clone())
+            });
             if resp.has_focus() {
                 ui.painter().rect_stroke(
                     rect,

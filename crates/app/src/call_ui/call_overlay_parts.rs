@@ -381,7 +381,12 @@ pub(crate) fn draw_call_waiting_room(
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let mut approval = waiting.approval_required;
-                        crate::widgets::switch(ui, &mut approval, t, &crate::i18n::t("call.require_approval"));
+                        crate::widgets::switch(
+                            ui,
+                            &mut approval,
+                            t,
+                            &crate::i18n::t("call.require_approval"),
+                        );
                         if approval != waiting.approval_required {
                             action = Some(format!("approval:{approval}"));
                         }
@@ -748,7 +753,9 @@ pub(crate) fn call_disc_row(
             // The accessibility label: the control's own
             // caption, so a screen reader names the disc
             // exactly as the stage would caption it.
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !pending, label.clone()));
+            response.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Button, !pending, label.clone())
+            });
             if response
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .on_hover_text(label)

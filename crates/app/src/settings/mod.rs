@@ -47,9 +47,9 @@ mod shortcuts;
 use crate::state::{App, Notice};
 use crate::theme::{rgb, SP_1, SP_2, SP_3, SP_4};
 use crate::widgets::radio_row;
-use shell::{divider, divider_inset, group_label, page_header, settings_card};
 use core::theme::ThemeId;
 use eframe::egui::{self, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
+use shell::{divider, divider_inset, group_label, page_header, settings_card};
 
 /// One native chevron row: the title and its current
 /// value stacked on the left, the chevron on the shared
@@ -96,13 +96,8 @@ pub(super) fn nav_row(
         rgb(t.text_secondary),
         rgb(t.bg_panel),
     );
-    let row_label = if value.is_empty() {
-        title.to_owned()
-    } else {
-        format!("{title}, {value}")
-    };
-    response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
+    let row_label = if value.is_empty() { title.to_owned() } else { format!("{title}, {value}") };
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
     if response.has_focus() {
         ui.painter().rect_stroke(
             rect,
@@ -308,11 +303,7 @@ fn settings_panel_row(
         FontId::proportional(13.0),
         rgb(t.text_secondary),
     );
-    let row_label = format!(
-        "{}, {}",
-        crate::i18n::t(row.title_key),
-        crate::i18n::t(row.sub_key)
-    );
+    let row_label = format!("{}, {}", crate::i18n::t(row.title_key), crate::i18n::t(row.sub_key));
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::Role::Button, true, selected, row_label.clone())
     });
@@ -705,14 +696,7 @@ pub(super) fn switch_row(
         ),
         Vec2::new(crate::widgets::SWITCH_W, crate::widgets::SWITCH_H),
     );
-    crate::widgets::switch_hosted(
-        ui,
-        srect,
-        t,
-        *on,
-        &response,
-        title,
-    );
+    crate::widgets::switch_hosted(ui, srect, t, *on, &response, title);
     if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
         *on = !*on;
     }

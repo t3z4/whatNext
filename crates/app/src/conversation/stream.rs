@@ -2929,7 +2929,9 @@ pub(crate) fn notice_card(ui: &mut egui::Ui, t: Tokens, kind: core::model::Notic
     let card = egui::Rect::from_center_size(row.center(), size);
     if has_span {
         let notice_label = body.clone();
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, notice_label.clone()));
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Link, true, notice_label.clone())
+        });
     }
     let painter = ui.painter();
     if has_span && resp.has_focus() {

@@ -65,7 +65,6 @@ impl App {
         None
     }
 
-
     /// Draws the floating composer stack and measures it: the
     /// measured height becomes the stream's bottom clearance
     /// on the next frame (see draw_conversation).
@@ -1168,13 +1167,12 @@ impl App {
                                                     rgb(send_fill),
                                                 );
                                             }
-                                            let slot_label = if has_text
-                                                || self.media.recorder.is_some()
-                                            {
-                                                crate::i18n::t("common.send")
-                                            } else {
-                                                crate::i18n::t("composer.voice_message")
-                                            };
+                                            let slot_label =
+                                                if has_text || self.media.recorder.is_some() {
+                                                    crate::i18n::t("common.send")
+                                                } else {
+                                                    crate::i18n::t("composer.voice_message")
+                                                };
                                             sresp.widget_info(|| {
                                                 egui::WidgetInfo::labeled(
                                                     egui::Role::Button,
