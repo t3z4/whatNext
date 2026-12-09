@@ -176,13 +176,7 @@ fn menu_wash_fill(t: Tokens, hov: f32, press: f32) -> Option<Rgb> {
         return None;
     }
     let surface = if t.is_light() { t.bg_panel } else { t.bg_app };
-    Some(super::wash_fill(
-        surface,
-        t.bg_search,
-        core::theme::pressed_step(t.bg_search),
-        hov,
-        press,
-    ))
+    Some(super::wash_fill(surface, t.bg_search, core::theme::pressed_step(t.bg_search), hov, press))
 }
 
 /// The keyboard focus ring on a menu row: the text fields'

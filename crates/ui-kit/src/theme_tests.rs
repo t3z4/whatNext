@@ -194,8 +194,5 @@ fn apply_visuals_pins_the_interaction_contract() {
     assert!(interaction.show_tooltips_only_when_still);
     assert_eq!(interaction.tooltip_delay, 0.5);
     assert_eq!(interaction.tooltip_grace_time, 0.2);
-    assert_eq!(
-        ctx.global_style().visuals.interact_cursor,
-        Some(egui::CursorIcon::PointingHand)
-    );
+    assert_eq!(ctx.global_style().visuals.interact_cursor, Some(egui::CursorIcon::PointingHand));
 }
