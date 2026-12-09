@@ -1,7 +1,7 @@
 //! Tests for the status panel (split from status.rs).
 use super::{
     status_age_label, status_audience, status_item_seconds, status_preview, status_progress,
-    status_ring_segments, status_wake_secs, STATUS_VIEW_SECONDS,
+    status_ring_segments, status_wake_secs, viewer_step_target, STATUS_VIEW_SECONDS,
 };
 use crate::state::{App, Args, Screen};
 use eframe::egui::{Pos2, Vec2};
