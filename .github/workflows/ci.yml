@@ -135,6 +135,9 @@ jobs:
       - name: Debian package version conversion
         run: bash packaging/debian/test-deb-version.sh
 
+      - name: Affected-packages selector tests
+        run: python3 scripts/ci/test-affected-packages.py
+
       - name: CI parity
         run: scripts/check-ci-parity.sh
 

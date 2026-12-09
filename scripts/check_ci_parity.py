@@ -187,6 +187,7 @@ for job, cmd in (("changes", "scripts/ci/affected-packages.py"),
                  ("static", "scripts/check-icons.sh"),
                  ("static", "scripts/check-no-evidence.sh"),
                  ("static", "packaging/debian/test-deb-version.sh"),
+                 ("static", "scripts/ci/test-affected-packages.py"),
                  ("static", "scripts/check-ci-parity.sh")):
     block = job_block(ci, job)
     if not block:
