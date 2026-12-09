@@ -164,4 +164,3 @@ pub fn glass_frame(t: Tokens, radius: u8) -> egui::Frame {
         .stroke(Stroke::new(1.0, rgb(t.border)))
         .shadow(modal_shadow(t))
 }
-
