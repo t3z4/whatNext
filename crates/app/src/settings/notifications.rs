@@ -151,29 +151,42 @@ impl App {
         switch_row_with(ui, t, &crate::i18n::t("notifications.outgoing_sound"), "", &mut v);
         self.settings.notify_outgoing_sound = v;
         divider(ui, t);
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(crate::i18n::t("notifications.test"))
-                    .size(16.0)
-                    .color(rgb(t.text_primary)),
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if crate::widgets::button(
-                    ui,
-                    t,
-                    &crate::i18n::t("notifications.test_send"),
-                    crate::widgets::Btn::Quiet,
-                )
-                .clicked()
-                {
-                    crate::notify::fire_os_notification(
-                        "whatNext".to_owned(),
-                        crate::i18n::t("notifications.test_body"),
-                        self.settings.notify_sound,
-                    );
-                }
-            });
+        // The test row stacks its button under the label
+        // when the two would meet, the About page's rule
+        // for a wide control beside a long title.
+        let mut send_test = false;
+        let title = crate::i18n::t("notifications.test");
+        let title_w = ui.fonts_mut(|f| {
+            f.layout_no_wrap(title.clone(), FontId::proportional(16.0), egui::Color32::WHITE)
+                .size()
+                .x
         });
+        let button_w =
+            crate::widgets::button_width(ui, &crate::i18n::t("notifications.test_send"));
+        let control = |ui: &mut egui::Ui| {
+            if crate::widgets::button(
+                ui,
+                t,
+                &crate::i18n::t("notifications.test_send"),
+                crate::widgets::Btn::Quiet,
+            )
+            .clicked()
+            {
+                send_test = true;
+            }
+        };
+        if super::single_control_row_stacks(ui.available_width(), title_w, button_w) {
+            super::row_stacked(ui, t, &title, "", control);
+        } else {
+            row_with(ui, t, &title, "", control);
+        }
+        if send_test {
+            crate::notify::fire_os_notification(
+                "whatNext".to_owned(),
+                crate::i18n::t("notifications.test_body"),
+                self.settings.notify_sound,
+            );
+        }
         ui.add_space(SP_4);
         ui.label(
             RichText::new(crate::i18n::t("notifications.permission_note"))
