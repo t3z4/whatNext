@@ -62,6 +62,22 @@ pub(crate) fn column_exists(
 /// the DDL, like the v15 and v17 index steps.
 pub(crate) fn migrate_search_index(tx: &rusqlite::Transaction<'_>) -> Result<(), StoreError> {
     if column_exists(tx, "messages", "search_text")? {
+        // Already whole: the heal pass in `migrate` runs
+        // this on every open, and a rebuild of a healthy
+        // index would tax every launch for nothing. Any
+        // missing piece (the table or a trigger) recreates
+        // the structures and rebuilds, because rows written
+        // while a trigger was gone are not in the index.
+        let pieces: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM sqlite_master
+             WHERE name IN ('messages_fts', 'messages_fts_ai',
+                            'messages_fts_ad', 'messages_fts_au')",
+            [],
+            |row| row.get(0),
+        )?;
+        if pieces == 4 {
+            return Ok(());
+        }
         tx.execute_batch(
             "CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
                 search_text,
