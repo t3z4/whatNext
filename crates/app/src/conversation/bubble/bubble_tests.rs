@@ -1,13 +1,12 @@
 //! Tests for message bubbles (split from bubble/mod.rs).
 use super::{
     album_grid, card_display_name, carousel_block_h, chevron_fade_alpha, chevron_rect, clock_span,
-    cover_uv,
-    doc_card_h, doc_dl_rect, failed_disc_rect, human_size, is_placeholder_time, meta_display_text,
-    meta_glyph_reserve, photo_tile_size, poll_option_row_h, preview_site, reaction_strip_layout,
-    tick_span, video_tile_controls, view_once_special_size, voice_dl_rect, voice_pill_rect,
-    ALBUM_GAP, ALBUM_TILE_H, ALBUM_TILE_W, BUBBLE_RADIUS, BUBBLE_SHARE, CHEVRON_FADE_H,
-    CHEVRON_FADE_W, DOC_CARD_PAD_X, DOC_CARD_PAD_Y, DOC_ROW_H, DOC_THUMB_H, FAILED_DISC_D,
-    MAX_BUBBLE_W, META_GLYPH_SIZE,
+    cover_uv, doc_card_h, doc_dl_rect, failed_disc_rect, human_size, is_placeholder_time,
+    meta_display_text, meta_glyph_reserve, photo_tile_size, poll_option_row_h, preview_site,
+    reaction_strip_layout, tick_span, video_tile_controls, view_once_special_size, voice_dl_rect,
+    voice_pill_rect, ALBUM_GAP, ALBUM_TILE_H, ALBUM_TILE_W, BUBBLE_RADIUS, BUBBLE_SHARE,
+    CHEVRON_FADE_H, CHEVRON_FADE_W, DOC_CARD_PAD_X, DOC_CARD_PAD_Y, DOC_ROW_H, DOC_THUMB_H,
+    FAILED_DISC_D, MAX_BUBBLE_W, META_GLYPH_SIZE,
 };
 use eframe::egui::{Pos2, Rect, Vec2};
 

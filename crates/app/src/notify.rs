@@ -123,11 +123,7 @@ pub(crate) fn compose(settings: NotifySettings, req: &NotifyRequest) -> (String,
     }
     let summary = match (&req.sender, req.kind) {
         (Some(sender), ChatKind::Group) => {
-            crate::i18n::tf2(
-                "notice.group_sender",
-                ("sender", sender),
-                ("title", &req.title),
-            )
+            crate::i18n::tf2("notice.group_sender", ("sender", sender), ("title", &req.title))
         }
         _ => req.title.clone(),
     };
