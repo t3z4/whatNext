@@ -692,9 +692,7 @@ impl App {
                                     // reserved and the title
                                     // painted through the video
                                     // button at narrow widths.
-                                    let actions_w = if chat.kind
-                                        == core::model::ChatKind::Channel
-                                    {
+                                    let actions_w = if chat.kind == core::model::ChatKind::Channel {
                                         72.0
                                     } else {
                                         168.0
@@ -797,9 +795,7 @@ impl App {
                                         &subtitle,
                                         FontId::proportional(13.0),
                                         (ui.available_width()
-                                            - if chat.kind
-                                                == core::model::ChatKind::Channel
-                                            {
+                                            - if chat.kind == core::model::ChatKind::Channel {
                                                 72.0
                                             } else {
                                                 168.0

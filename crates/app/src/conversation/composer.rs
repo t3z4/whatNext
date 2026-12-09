@@ -95,11 +95,7 @@ impl App {
         // word-per-line column (the owner's narrow-window
         // report), because the pills keep their full width.
         let stacked = width - pad * 2.0 - buttons_w - 16.0 < 240.0;
-        let text_w = if stacked {
-            width - pad * 2.0
-        } else {
-            width - pad * 2.0 - buttons_w - 16.0
-        };
+        let text_w = if stacked { width - pad * 2.0 } else { width - pad * 2.0 - buttons_w - 16.0 };
         let job = egui::text::LayoutJob::simple(
             core::bidi::display(&crate::i18n::t("conversation.unknown_business_safety")),
             FontId::proportional(15.0),
@@ -121,23 +117,13 @@ impl App {
             Stroke::new(1.0, rgb(t.border)),
             egui::StrokeKind::Inside,
         );
-        let text_top = if stacked {
-            rect.top() + 14.0
-        } else {
-            rect.center().y - galley.size().y / 2.0
-        };
+        let text_top =
+            if stacked { rect.top() + 14.0 } else { rect.center().y - galley.size().y / 2.0 };
         let text_h = galley.size().y;
-        painter.galley(
-            Pos2::new(rect.left() + pad, text_top),
-            galley,
-            rgb(t.text_primary),
-        );
+        painter.galley(Pos2::new(rect.left() + pad, text_top), galley, rgb(t.text_primary));
         let mut action = None;
-        let mid_y = if stacked {
-            rect.top() + 14.0 + text_h + 12.0 + 18.0
-        } else {
-            rect.center().y
-        };
+        let mid_y =
+            if stacked { rect.top() + 14.0 + text_h + 12.0 + 18.0 } else { rect.center().y };
         let block_rect = egui::Rect::from_min_size(
             Pos2::new(rect.right() - pad - buttons_w, mid_y - 18.0),
             Vec2::new(block_w, 36.0),
