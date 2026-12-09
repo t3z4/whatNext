@@ -767,9 +767,10 @@ fn bottom_tab(ui: &mut egui::Ui, t: core::theme::Tokens, slot: Rect, tab: Bottom
             egui::StrokeKind::Inside,
         );
     }
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::Role::Tab, true, selected, label.to_owned())
-    });
+    // The accessible name carries the badge or dot the
+    // sighted user sees, the rail's own rule.
+    let a11y = crate::shell::nav_a11y_label(label, badge_count, dot);
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, selected, a11y));
     response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label);
     clicked
 }

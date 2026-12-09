@@ -12,6 +12,7 @@ mod viewer;
 mod viewer_helpers;
 
 pub(crate) use layout::panel_key_str;
+pub(crate) use rail::nav_a11y_label;
 pub(crate) use viewer_helpers::{video_size, VIEWER_TEXT, VIEWER_TEXT_SECONDARY};
 
 /// How long the session-restore gate may hold the first paint

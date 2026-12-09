@@ -74,7 +74,7 @@ impl App {
                             _ => 0,
                         };
                         let dot = screen == Screen::Updates && status_unviewed;
-                        let a11y = rail_a11y_label(label, count, dot);
+                        let a11y = nav_a11y_label(label, count, dot);
                         if rail_button(
                             ui,
                             *icon,
@@ -169,7 +169,7 @@ impl App {
         let dot = self.shell.bug_log.unseen_count() > 0;
         let label = crate::i18n::t("nav.bug_center");
         let selected = self.shell.bug_log.open;
-        let a11y = rail_a11y_label(&label, 0, dot);
+        let a11y = nav_a11y_label(&label, 0, dot);
         if rail_button(
             ui,
             crate::icons::Icon::BugReport,
@@ -327,11 +327,11 @@ impl App {
     }
 }
 
-/// The rail entry's accessible name: the plain label, plus
+/// The navigation entry's accessible name: the plain label, plus
 /// what its badge or dot says visually, so a screen reader
 /// hears the unread count or the new-content marker the
 /// sighted user sees. The tooltip keeps the plain label.
-fn rail_a11y_label(label: &str, count: u32, dot: bool) -> String {
+pub(crate) fn nav_a11y_label(label: &str, count: u32, dot: bool) -> String {
     if count == 1 {
         format!("{label}, {}", crate::i18n::t("nav.badge_unread_one"))
     } else if count > 1 {
