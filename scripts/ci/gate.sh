@@ -11,10 +11,10 @@
 # Usage: scripts/ci/gate.sh [--with-check] [--skip-test]
 #        [--skip-release] [--skip-fmt] [--skip-clippy]
 #   (default)       cargo fmt --all -- --check
-#                   cargo clippy --workspace --all-targets
+#                   cargo clippy --locked --workspace --all-targets
 #                     --all-features -- -D warnings
-#                   cargo test --workspace
-#                   cargo build --release -p app
+#                   cargo test --locked --workspace
+#                   cargo build --locked --release -p app
 #   --with-check    also run cargo check --workspace
 #                   --all-targets, after the format leg. The
 #                   CI check job runs this leg, so the
@@ -55,22 +55,22 @@ fi
 
 if [ "$with_check" -eq 1 ]; then
     echo "== gate: workspace check (local-only leg) =="
-    cargo check --workspace --all-targets
+    cargo check --locked --workspace --all-targets
 fi
 
 if [ "$skip_clippy" -eq 0 ]; then
     echo "== gate: clippy =="
-    cargo clippy --workspace --all-targets --all-features -- -D warnings
+    cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 fi
 
 if [ "$skip_test" -eq 0 ]; then
     echo "== gate: tests =="
-    cargo test --workspace
+    cargo test --locked --workspace
 fi
 
 if [ "$skip_release" -eq 0 ]; then
     echo "== gate: release build =="
-    cargo build --release -p app
+    cargo build --locked --release -p app
 fi
 
 echo "== gate: ok =="

@@ -31,11 +31,17 @@ impl Store {
         // still aborts the whole batch.
         let mut first_corrupt: Option<StoreError> = None;
         for (msg, flags) in msgs {
-            tx.execute_batch("SAVEPOINT upsert_row")?;
+            // Cached statements: the savepoint pair runs per
+            // row, so re-parsing it per row taxed every
+            // history-sync burst for no benefit.
+            tx.prepare_cached("SAVEPOINT upsert_row")?.execute([])?;
             match Self::write_message(&tx, msg, *flags) {
-                Ok(()) => tx.execute_batch("RELEASE upsert_row")?,
+                Ok(()) => {
+                    tx.prepare_cached("RELEASE upsert_row")?.execute([])?;
+                }
                 Err(e @ StoreError::CorruptData { .. }) => {
-                    tx.execute_batch("ROLLBACK TO upsert_row; RELEASE upsert_row")?;
+                    tx.prepare_cached("ROLLBACK TO upsert_row")?.execute([])?;
+                    tx.prepare_cached("RELEASE upsert_row")?.execute([])?;
                     if first_corrupt.is_none() {
                         first_corrupt = Some(e);
                     }
