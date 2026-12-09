@@ -227,3 +227,25 @@ fn ground_step_fill_separates_from_the_ground_in_both_schemes() {
     assert!(ground_step_fill(light, 0.08, 1.0).r() < ground_step_fill(light, 0.08, 0.0).r());
     assert!(ground_step_fill(dark, 0.08, 1.0).r() > ground_step_fill(dark, 0.08, 0.0).r());
 }
+
+#[test]
+fn panel_step_fill_separates_from_the_panel_in_both_schemes() {
+    // Discs, placeholder tiles and hover discs rest on the
+    // panel. In the light scheme the alt rung equals the
+    // panel, so those shapes vanished; the panel step must
+    // separate by a visible margin in both schemes while the
+    // dark step stays on the measured alt rung.
+    for t in [Tokens::dark(), Tokens::light()] {
+        let fill = panel_step_fill(t);
+        let panel = rgb(t.bg_panel);
+        let gap = (i32::from(fill.r()) - i32::from(panel.r())).abs()
+            + (i32::from(fill.g()) - i32::from(panel.g())).abs()
+            + (i32::from(fill.b()) - i32::from(panel.b())).abs();
+        assert!(gap >= 24, "fill {fill:?} on panel {panel:?}");
+    }
+    let dark = Tokens::dark();
+    let fill = panel_step_fill(dark);
+    assert!((i32::from(fill.r()) - i32::from(dark.bg_panel_alt.0)).abs() <= 1);
+    assert!((i32::from(fill.g()) - i32::from(dark.bg_panel_alt.1)).abs() <= 1);
+    assert!((i32::from(fill.b()) - i32::from(dark.bg_panel_alt.2)).abs() <= 1);
+}

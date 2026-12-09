@@ -16,7 +16,6 @@ pub(super) use super::members::{
     add_member_row, dock_toggle_row, media_thumb_strip, member_header,
 };
 pub(crate) use super::members::{dock_member_row, dock_member_row_labeled};
-pub(crate) use super::subpages::verify_body;
 
 /// The centered profile header shared by every variant: large
 /// avatar, name with verified / AI badges, one status line under
@@ -401,11 +400,6 @@ pub(super) fn dock_row(
             rgb(t.bg_panel),
         );
     }
-    let row_label = label.to_owned();
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
-    if resp.has_focus() {
-        crate::widgets::paint_row_focus_ring(ui, t, rect);
-    }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -459,11 +453,6 @@ pub(super) fn dock_stat_row(
         rgb(t.text_faint),
         rgb(t.bg_panel),
     );
-    let row_label = format!("{label}, {value}");
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
-    if resp.has_focus() {
-        crate::widgets::paint_row_focus_ring(ui, t, rect);
-    }
     if separator {
         let c = rgb(t.border);
         ui.painter().hline(
@@ -597,17 +586,6 @@ pub(super) fn dock_info_row(
             rgb(t.bg_panel),
         );
     }
-    let mut row_label = label.to_owned();
-    if let Some(subtitle) = subtitle {
-        row_label = format!("{row_label}, {subtitle}");
-    }
-    if let Some(value) = value {
-        row_label = format!("{row_label}, {value}");
-    }
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
-    if resp.has_focus() {
-        crate::widgets::paint_row_focus_ring(ui, t, rect);
-    }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -625,6 +603,75 @@ pub(super) fn ephemeral_value(secs: u32) -> String {
     } else {
         crate::extras::ephemeral_duration_label(secs)
     }
+}
+
+/// The verify-security-code panel body. It paints only real
+/// safety-number material: the backend exposes no safety
+/// number for any chat in demo or live mode today, so the
+/// caller passes `None` and the panel carries the honest
+/// empty state below instead of an invented code or QR. When
+/// the backend learns to report a safety number, pass its 60
+/// digits here and the panel renders the native layout: the
+/// code in three lines of four five-digit groups under a
+/// white disc. Latent gap, recorded: the disc's QR paint is
+/// NOT implemented yet, so a future `Some` renders the digits
+/// over an empty disc until QR drawing lands with real
+/// material; never claim the panel complete from digits
+/// alone.
+pub(crate) fn verify_body(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    chat_title: &str,
+    own_chat: bool,
+    code: Option<&[String; 12]>,
+) {
+    ui.add_space(SP_SECTION);
+    match code {
+        Some(groups) => {
+            // The white disc the QR sits in on the native panel.
+            ui.vertical_centered(|ui| {
+                let (rect, _) =
+                    ui.allocate_exact_size(egui::vec2(208.0, 208.0), egui::Sense::hover());
+                ui.painter().circle_filled(rect.center(), 104.0, egui::Color32::WHITE);
+            });
+            ui.add_space(SP_3);
+            ui.vertical_centered(|ui| {
+                for line in 0..3 {
+                    let text = groups[line * 4..line * 4 + 4].join("  ");
+                    ui.label(RichText::new(text).size(ROW_SIZE).color(rgb(t.text_primary)));
+                }
+            });
+        }
+        None => {
+            ui.vertical_centered(|ui| {
+                let (rect, _) =
+                    ui.allocate_exact_size(egui::vec2(96.0, 96.0), egui::Sense::hover());
+                ui.painter().circle_filled(rect.center(), 48.0, crate::theme::panel_step_fill(t));
+                crate::icons::draw(
+                    ui.painter(),
+                    Icon::Lock,
+                    rect.center(),
+                    32.0,
+                    rgb(t.text_secondary),
+                    crate::theme::panel_step_fill(t),
+                );
+            });
+        }
+    }
+    ui.add_space(SP_3);
+    // The prose matches what is actually on the panel: with
+    // material, the native scan-and-compare text; without it,
+    // the pending text, which never points at numbers or a
+    // code that are not there.
+    let text = match (code.is_some(), own_chat) {
+        (true, true) => crate::i18n::t("profile.verify_self"),
+        (true, false) => crate::i18n::tf("profile.verify_other", "name", chat_title),
+        (false, true) => crate::i18n::t("profile.verify_self_pending"),
+        (false, false) => crate::i18n::tf("profile.verify_other_pending", "name", chat_title),
+    };
+    dock_prose(ui, |ui| {
+        ui.label(RichText::new(text).size(CAPTION).color(rgb(t.text_secondary)));
+    });
 }
 
 /// The "Media, links and docs" section: counts computed by the
