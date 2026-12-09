@@ -11,7 +11,9 @@
 
 use eframe::egui::{self, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 
-use crate::state::{LocationDraft, LocationFetch, LocationSearchHit, LocationSearchState, LocationTile};
+use crate::state::{
+    LocationDraft, LocationFetch, LocationSearchHit, LocationSearchState, LocationTile,
+};
 use crate::theme::{rgb, Tokens};
 
 /// Tile edge in pixels, the OSM raster standard.
@@ -38,10 +40,7 @@ pub(crate) fn lat_lon_at_pixel(x: f64, y: f64, zoom: u8) -> (f64, f64) {
     let longitude = x / scale * 360.0 - 180.0;
     let n = std::f64::consts::PI * (1.0 - 2.0 * y / scale);
     let latitude = n.sinh().atan().to_degrees();
-    (
-        latitude.clamp(-MAX_LATITUDE, MAX_LATITUDE),
-        longitude.clamp(-180.0, 180.0),
-    )
+    (latitude.clamp(-MAX_LATITUDE, MAX_LATITUDE), longitude.clamp(-180.0, 180.0))
 }
 
 /// The tile containing a point at a zoom level.
@@ -115,22 +114,12 @@ pub(crate) fn parse_search_results(body: &str) -> Result<Vec<LocationSearchHit>,
     for entry in entries {
         let (Some(name), Some(lat), Some(lon)) = (
             entry.get("display_name").and_then(|v| v.as_str()),
-            entry
-                .get("lat")
-                .and_then(|v| v.as_str())
-                .and_then(|v| v.parse::<f64>().ok()),
-            entry
-                .get("lon")
-                .and_then(|v| v.as_str())
-                .and_then(|v| v.parse::<f64>().ok()),
+            entry.get("lat").and_then(|v| v.as_str()).and_then(|v| v.parse::<f64>().ok()),
+            entry.get("lon").and_then(|v| v.as_str()).and_then(|v| v.parse::<f64>().ok()),
         ) else {
             continue;
         };
-        hits.push(LocationSearchHit {
-            name: name.to_owned(),
-            latitude: lat,
-            longitude: lon,
-        });
+        hits.push(LocationSearchHit { name: name.to_owned(), latitude: lat, longitude: lon });
     }
     Ok(hits)
 }
@@ -261,7 +250,8 @@ pub(crate) fn draw_location_map(ui: &mut egui::Ui, t: Tokens, draft: &mut Locati
     // The map itself.
     let width = ui.available_width();
     let height = 300.0_f32.min(width * 0.85);
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click_and_drag());
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(width, height), Sense::click_and_drag());
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, egui::CornerRadius::same(t.radius.panel), rgb(t.bg_tile));
 
@@ -314,10 +304,7 @@ pub(crate) fn draw_location_map(ui: &mut egui::Ui, t: Tokens, draft: &mut Locati
         draft.tiles.insert(key, LocationTile::Loading);
         spawn_tile_fetch(draft, key);
     }
-    if draft
-        .tiles
-        .values()
-        .any(|tile| matches!(tile, LocationTile::Loading))
+    if draft.tiles.values().any(|tile| matches!(tile, LocationTile::Loading))
         || draft.search_state == LocationSearchState::Searching
     {
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(120));
@@ -325,10 +312,8 @@ pub(crate) fn draw_location_map(ui: &mut egui::Ui, t: Tokens, draft: &mut Locati
 
     // Pin at its coordinates, tip on the point.
     let (pin_x, pin_y) = world_pixel(draft.pin_latitude, draft.pin_longitude, zoom);
-    let pin_pos = Pos2::new(
-        rect.min.x + (pin_x - origin_x) as f32,
-        rect.min.y + (pin_y - origin_y) as f32,
-    );
+    let pin_pos =
+        Pos2::new(rect.min.x + (pin_x - origin_x) as f32, rect.min.y + (pin_y - origin_y) as f32);
     crate::icons::draw(
         &painter,
         crate::icons::Icon::LocationOn,
@@ -346,10 +331,7 @@ pub(crate) fn draw_location_map(ui: &mut egui::Ui, t: Tokens, draft: &mut Locati
         rgb(t.text_secondary),
     );
     let chip = Rect::from_min_size(
-        Pos2::new(
-            rect.max.x - galley.size().x - 12.0,
-            rect.max.y - galley.size().y - 8.0,
-        ),
+        Pos2::new(rect.max.x - galley.size().x - 12.0, rect.max.y - galley.size().y - 8.0),
         Vec2::new(galley.size().x + 8.0, galley.size().y + 4.0),
     );
     painter.rect_filled(chip, 4.0, rgb(t.bg_panel).gamma_multiply(0.9));
@@ -359,15 +341,11 @@ pub(crate) fn draw_location_map(ui: &mut egui::Ui, t: Tokens, draft: &mut Locati
     // dragging near the pin moves the pin, wheel zooms.
     if response.dragged() {
         let delta = response.drag_delta();
-        let near_pin = response
-            .interact_pointer_pos()
-            .is_some_and(|pos| pos.distance(pin_pos) < 36.0);
+        let near_pin =
+            response.interact_pointer_pos().is_some_and(|pos| pos.distance(pin_pos) < 36.0);
         if near_pin {
-            let (lat, lon) = lat_lon_at_pixel(
-                pin_x + f64::from(delta.x),
-                pin_y + f64::from(delta.y),
-                zoom,
-            );
+            let (lat, lon) =
+                lat_lon_at_pixel(pin_x + f64::from(delta.x), pin_y + f64::from(delta.y), zoom);
             draft.pin_latitude = lat;
             draft.pin_longitude = lon;
         } else {
@@ -402,25 +380,16 @@ pub(crate) fn draw_location_map(ui: &mut egui::Ui, t: Tokens, draft: &mut Locati
 
     // Zoom controls and the pin readout under the map.
     ui.horizontal(|ui| {
-        if ui
-            .add_enabled(draft.zoom > MIN_ZOOM, egui::Button::new("−"))
-            .clicked()
-        {
+        if ui.add_enabled(draft.zoom > MIN_ZOOM, egui::Button::new("−")).clicked() {
             draft.zoom -= 1;
         }
-        if ui
-            .add_enabled(draft.zoom < MAX_ZOOM, egui::Button::new("+"))
-            .clicked()
-        {
+        if ui.add_enabled(draft.zoom < MAX_ZOOM, egui::Button::new("+")).clicked() {
             draft.zoom += 1;
         }
         ui.label(
-            RichText::new(format!(
-                "{:.5}, {:.5}",
-                draft.pin_latitude, draft.pin_longitude
-            ))
-            .font(FontId::proportional(12.0))
-            .color(rgb(t.text_secondary)),
+            RichText::new(format!("{:.5}, {:.5}", draft.pin_latitude, draft.pin_longitude))
+                .font(FontId::proportional(12.0))
+                .color(rgb(t.text_secondary)),
         );
         ui.label(
             RichText::new(crate::i18n::t("attach.location_map_hint"))

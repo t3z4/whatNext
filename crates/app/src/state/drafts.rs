@@ -131,10 +131,7 @@ pub(crate) enum LocationTile {
 /// tile's pixels (None when the fetch or decode failed) or a
 /// place search's outcome.
 pub(crate) enum LocationFetch {
-    Tile {
-        key: (u8, u32, u32),
-        pixels: Option<(Vec<u8>, u32, u32)>,
-    },
+    Tile { key: (u8, u32, u32), pixels: Option<(Vec<u8>, u32, u32)> },
     Search(Result<Vec<LocationSearchHit>, ()>),
 }
 

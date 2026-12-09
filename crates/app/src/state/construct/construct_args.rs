@@ -341,7 +341,11 @@ pub(crate) fn apply_dialog_args(app: &mut App, args: &Args) {
             });
         }
         if args.location_dialog {
-            app.conversation.composer.location_draft = Some({ let mut draft = crate::state::LocationDraft::new(); draft.name = "Office".to_owned(); draft });
+            app.conversation.composer.location_draft = Some({
+                let mut draft = crate::state::LocationDraft::new();
+                draft.name = "Office".to_owned();
+                draft
+            });
         }
     }
     if args.attach_menu {
