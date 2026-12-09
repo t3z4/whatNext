@@ -760,7 +760,7 @@ fn bottom_tab(ui: &mut egui::Ui, t: core::theme::Tokens, slot: Rect, tab: Bottom
         ui.painter().rect_stroke(
             pill,
             CornerRadius::same((pill.height() / 2.0).round() as u8),
-            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::Stroke::new(1.5_f32, rgb(t.focus_ring())),
             egui::StrokeKind::Inside,
         );
     }
