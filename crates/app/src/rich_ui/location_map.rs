@@ -238,7 +238,7 @@ pub(crate) fn draw_location_map(ui: &mut egui::Ui, t: Tokens, draft: &mut Locati
             rgb(t.danger),
             Color32::TRANSPARENT,
         );
-        painter.circle_filled(Pos2::new(pin_pos.x, pin_pos.y - 30.0), 5.5, rgb(t.bg_panel));
+        painter.circle_filled(Pos2::new(pin_pos.x, pin_pos.y - 30.0), 5.5, Color32::WHITE);
     }
 
     // Attribution, as the OSM tile policy requires: legible,
@@ -735,18 +735,10 @@ pub(crate) fn location_footer(
             );
         });
     };
+    // Both footer layouts place actions right-to-left, so
+    // Send is added first (rightmost) and Cancel lands to
+    // its left: the dialog action order.
     let actions = |ui: &mut egui::Ui, cancel: &mut bool, send: &mut bool| {
-        if crate::widgets::button(
-            ui,
-            t,
-            &crate::i18n::t("common.cancel"),
-            crate::widgets::Btn::Quiet,
-        )
-        .clicked()
-        {
-            *cancel = true;
-        }
-        ui.add_space(SP_2);
         if crate::widgets::button(
             ui,
             t,
@@ -756,6 +748,17 @@ pub(crate) fn location_footer(
         .clicked()
         {
             *send = true;
+        }
+        ui.add_space(SP_2);
+        if crate::widgets::button(
+            ui,
+            t,
+            &crate::i18n::t("common.cancel"),
+            crate::widgets::Btn::Quiet,
+        )
+        .clicked()
+        {
+            *cancel = true;
         }
     };
     if content_w >= 640.0 {

@@ -272,6 +272,12 @@ pub(crate) fn centered_label(
     let mut job = egui::text::LayoutJob::simple(text.to_owned(), font, color, width);
     job.halign = egui::Align::Center;
     let galley = ui.ctx().fonts_mut(|f| f.layout_job(job));
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, galley.size().y), egui::Sense::hover());
-    ui.painter().galley(rect.min, galley, color);
+    // Allocate height only and paint centred on the
+    // surface's own centre: allocating the full width in
+    // a centred layout shifts the rect (and the text with
+    // it) half a column left, as the first screenshots of
+    // this surface showed.
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(0.0, galley.size().y), egui::Sense::hover());
+    let pos = egui::Pos2::new(ui.max_rect().center().x - galley.size().x / 2.0, rect.min.y);
+    ui.painter().galley(pos, galley, color);
 }
