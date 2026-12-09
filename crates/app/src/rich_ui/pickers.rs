@@ -514,8 +514,18 @@ impl App {
         );
         ui.add_space(SP_1);
         let query = self.conversation.picker.sticker_search.trim().to_owned();
-        let mut packs = self.conversation.picker.sticker_packs.clone();
-        if !query.is_empty() {
+        // Without a search the packs move out for the draw
+        // and back after it: cloning every pack and sticker
+        // path per frame was the tab's standing cost. A
+        // search filters a clone, because retaining must not
+        // destroy the unfiltered list.
+        let searching = !query.is_empty();
+        let mut packs = if searching {
+            self.conversation.picker.sticker_packs.clone()
+        } else {
+            std::mem::take(&mut self.conversation.picker.sticker_packs)
+        };
+        if searching {
             packs.retain_mut(|pack| {
                 if crate::rich_ui::emoji::sticker_name_matches(&pack.name, &query) {
                     return true;
@@ -701,6 +711,9 @@ impl App {
             },
         )
         .inner;
+        if !searching {
+            self.conversation.picker.sticker_packs = packs;
+        }
         self.request_sticker_previews(missing);
     }
 
