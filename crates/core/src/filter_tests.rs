@@ -637,7 +637,9 @@ fn every_chat_state_lands_in_exactly_its_folders() {
     }
     // The badge counts agree with the same matrix.
     assert_eq!(locked_count(&chats), 48);
-    assert_eq!(archived_unread_count(&chats), 24);
+    // Archived and locked belongs to the locked folder, so
+    // its unread state stays out of the archived badge.
+    assert_eq!(archived_unread_count(&chats), 12);
     let expected_unread: u32 =
         chats.iter().filter(|c| !c.locked && c.kind != ChatKind::Channel).map(|c| c.unread).sum();
     assert_eq!(total_unread(&chats), expected_unread);
