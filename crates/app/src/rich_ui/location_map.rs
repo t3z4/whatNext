@@ -611,6 +611,14 @@ fn draw_search_layer(
             .frame(egui::Frame::NONE)
             .desired_width(field_w),
     );
+    if field.has_focus() {
+        painter.rect_stroke(
+            search_rect.shrink(0.75),
+            egui::CornerRadius::same(23),
+            Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
     if field.lost_focus() && layer.input(|i| i.key_pressed(egui::Key::Enter)) && has_query {
         start_search = true;
     }
@@ -632,6 +640,16 @@ fn draw_search_layer(
             rgb(t.text_secondary),
             rgb(t.bg_panel),
         );
+        clear_resp.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Button,
+                true,
+                crate::i18n::t("attach.location_search_clear"),
+            )
+        });
+        if clear_resp.has_focus() {
+            painter.circle_stroke(clear_rect.center(), 13.0, Stroke::new(1.5_f32, rgb(t.accent)));
+        }
         if clear_resp
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .on_hover_text(crate::i18n::t("attach.location_search_clear"))
@@ -645,8 +663,9 @@ fn draw_search_layer(
     if has_query {
         let searching = draft.search_state == LocationSearchState::Searching;
         let label = crate::i18n::t("attach.location_search");
+        let action_sense = if searching { Sense::hover() } else { Sense::click() };
         let (action_rect, action_resp) =
-            layer.allocate_exact_size(Vec2::new(action_w, 34.0), Sense::click());
+            layer.allocate_exact_size(Vec2::new(action_w, 34.0), action_sense);
         let hov = crate::anim::hover_factor(&layer, "location_search_go", action_resp.hovered());
         if hov > 0.001 && !searching {
             painter.rect_filled(
@@ -662,6 +681,17 @@ fn draw_search_layer(
             crate::theme::semibold(13.5),
             rgb(if searching { t.text_faint } else { t.accent }),
         );
+        action_resp.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, !searching, label.clone())
+        });
+        if !searching && action_resp.has_focus() {
+            painter.rect_stroke(
+                action_rect.shrink(0.75),
+                egui::CornerRadius::same(17),
+                Stroke::new(1.5_f32, rgb(t.accent)),
+                egui::StrokeKind::Inside,
+            );
+        }
         if !searching && action_resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             start_search = true;
         }
@@ -746,14 +776,30 @@ fn draw_search_layer(
             rgb(t.accent),
             rgb(t.chip_active),
         );
-        let name_painter = painter.with_clip_rect(Rect::from_min_max(
-            Pos2::new(row.min.x + 50.0, row.min.y),
-            Pos2::new(row.max.x - 12.0, row.max.y),
-        ));
-        name_painter.text(
+        if resp.has_focus() {
+            painter.rect_stroke(
+                row.shrink(0.75),
+                egui::CornerRadius::same(t.radius.small),
+                Stroke::new(1.5_f32, rgb(t.accent)),
+                egui::StrokeKind::Inside,
+            );
+        }
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, hit.name.clone())
+        });
+        // Ellipsized to the row, not clipped mid-glyph: a
+        // long Nominatim name used to run under the panel
+        // edge and stop wherever the clip fell.
+        let shown = crate::widgets::ellipsize(
+            ui,
+            &hit.name,
+            FontId::proportional(13.5),
+            (row.width() - 62.0).max(0.0),
+        );
+        painter.text(
             Pos2::new(row.min.x + 50.0, row.center().y),
             Align2::LEFT_CENTER,
-            &hit.name,
+            shown,
             FontId::proportional(13.5),
             rgb(t.text_primary),
         );
@@ -808,7 +854,8 @@ fn draw_zoom_capsule(ui: &mut egui::Ui, t: Tokens, draft: &mut LocationDraft, re
             Pos2::new(rect.min.x, rect.min.y + index as f32 * half),
             Vec2::new(rect.width(), half),
         );
-        let resp = ui.interact(cell, egui::Id::unique(("location_zoom", index)), Sense::click());
+        let sense = if enabled { Sense::click() } else { Sense::hover() };
+        let resp = ui.interact(cell, egui::Id::unique(("location_zoom", index)), sense);
         let hov = crate::anim::hover_factor(ui, ("location_zoom", index), resp.hovered());
         if hov > 0.001 && enabled {
             painter.rect_filled(
@@ -824,6 +871,17 @@ fn draw_zoom_capsule(ui: &mut egui::Ui, t: Tokens, draft: &mut LocationDraft, re
             FontId::proportional(20.0),
             rgb(if enabled { t.text_primary } else { t.text_faint }),
         );
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, enabled, crate::i18n::t(hint_key))
+        });
+        if enabled && resp.has_focus() {
+            painter.rect_stroke(
+                cell.shrink(3.75),
+                egui::CornerRadius::same(t.radius.panel),
+                Stroke::new(1.5_f32, rgb(t.accent)),
+                egui::StrokeKind::Inside,
+            );
+        }
         if enabled
             && resp
                 .on_hover_cursor(egui::CursorIcon::PointingHand)

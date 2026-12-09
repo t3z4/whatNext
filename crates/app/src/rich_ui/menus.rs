@@ -2584,6 +2584,20 @@ impl App {
                                 rgb(t.text_secondary),
                                 rgb(t.bg_panel),
                             );
+                            resp.widget_info(|| {
+                                egui::WidgetInfo::labeled(
+                                    egui::Role::Button,
+                                    true,
+                                    crate::i18n::t("common.close"),
+                                )
+                            });
+                            if resp.has_focus() {
+                                ui.painter().circle_stroke(
+                                    rect.center(),
+                                    16.5,
+                                    egui::Stroke::new(1.5_f32, rgb(t.accent)),
+                                );
+                            }
                             if resp
                                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                                 .on_hover_text(crate::i18n::t("common.close"))
