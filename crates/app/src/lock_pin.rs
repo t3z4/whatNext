@@ -282,7 +282,12 @@ pub(crate) fn centered_label(
         egui::text::TextFormat { font_id: font, color, ..Default::default() },
     );
     let galley = ui.ctx().fonts_mut(|f| f.layout_job(job));
-    let (rect, _) =
-        ui.allocate_exact_size(Vec2::new(width, galley.size().y), egui::Sense::hover());
-    ui.painter().galley(rect.min, galley, color);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, galley.size().y), egui::Sense::hover());
+    // In a centred layout the allocated rect lands half a
+    // width left of the surface (its right edge on the
+    // surface's left edge), so the galley paints half a
+    // width right of the rect to land centred. Verified
+    // against the lock screenshots, where painting at
+    // rect.min put the title on the card's left edge.
+    ui.painter().galley(rect.min + Vec2::new(width / 2.0, 0.0), galley, color);
 }
