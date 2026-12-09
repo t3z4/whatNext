@@ -49,7 +49,7 @@ fn theme_cards_section(
     t: core::theme::Tokens,
     native: &core::theme::Tokens,
 ) {
-    let see_all_id = egui::Id::new("custom_theme_see_all");
+    let see_all_id = egui::Id::unique("custom_theme_see_all");
     let mut expanded = ui.ctx().data_mut(|d| d.get_temp::<bool>(see_all_id).unwrap_or(false));
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
@@ -351,7 +351,7 @@ fn customize_row(
     expand_key: &'static str,
     swatch: impl FnOnce(&egui::Painter, egui::Rect),
 ) -> bool {
-    let id = egui::Id::new(expand_key);
+    let id = egui::Id::unique(expand_key);
     let mut expanded = ui.ctx().data_mut(|d| d.get_temp::<bool>(id).unwrap_or(false));
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 56.0), Sense::click());
