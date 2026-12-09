@@ -25,7 +25,8 @@ pub(super) fn draw_link_send_picker(app: &mut crate::state::App, ctx: &egui::Con
     close |= crate::widgets::dialog_dismissed(ctx, "call_link_send", t);
     let targets = super::picker_targets(&app.chatlist.chats, &app.calls.link_send_search);
     let no_targets = targets.is_empty();
-    let target_ids: Vec<u64> = targets.iter().map(|c| c.id).collect();
+    let window = super::calls_favorites::photo_window_range(ctx, "call_link_send", targets.len());
+    let target_ids: Vec<u64> = targets[window].iter().map(|c| c.id).collect();
     let photos = app.call_photos(ctx, &target_ids);
     let mut query = std::mem::take(&mut app.calls.link_send_search);
     egui::Window::new(crate::i18n::t("call.send_link_via_whatsapp"))
@@ -123,12 +124,15 @@ fn link_send_rows(
     photos: &std::collections::HashMap<u64, egui::TextureId>,
 ) -> Option<u64> {
     let mut send_to = None;
-    crate::widgets::show_scroll_area(
+    crate::widgets::show_scroll_rows(
         ui,
         "call_link_send",
         egui::ScrollArea::vertical().max_height(320.0).auto_shrink([false, true]),
-        |ui| {
-            for chat in targets {
+        44.0,
+        targets.len(),
+        |ui, range| {
+            super::calls_favorites::store_painted_range(ui.ctx(), "call_link_send", &range);
+            for chat in &targets[range] {
                 let (rect, resp) =
                     ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::click());
                 let painter = ui.painter();

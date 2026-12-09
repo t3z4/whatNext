@@ -49,7 +49,7 @@ mod calls_link_join;
 mod calls_link_send;
 use calls_favorites::{
     draw_favorites_section, draw_recent_rows, favorite_identities, favorites_all_open,
-    set_favorites_all_open,
+    photo_window_range, set_favorites_all_open, FAVORITES_COLLAPSED,
 };
 #[cfg(test)]
 use calls_link_join::link_creator_name;
@@ -155,8 +155,8 @@ fn direction_icon(entry: &CallEntry) -> crate::icons::Icon {
 /// many entries the run holds. The reference writes the count
 /// after the name ("Name (2)"); the row's status line and date
 /// are the newest entry's, the same thing the reference shows.
-pub(super) struct CallRow<'a> {
-    pub(super) entry: &'a CallEntry,
+pub(super) struct CallRow {
+    pub(super) entry: CallEntry,
     pub(super) count: usize,
 }
 
@@ -388,8 +388,8 @@ pub(super) fn draw_call_row(
 /// consecutive entries that share chat, direction and outcome.
 /// Entries for the same chat separated by another chat's entry
 /// stay separate rows, exactly like the reference log.
-fn group_calls<'a>(entries: &[&'a CallEntry]) -> Vec<CallRow<'a>> {
-    let mut rows: Vec<CallRow<'a>> = Vec::with_capacity(entries.len());
+fn group_calls(entries: &[&CallEntry]) -> Vec<CallRow> {
+    let mut rows: Vec<CallRow> = Vec::with_capacity(entries.len());
     for entry in entries {
         match rows.last_mut() {
             Some(last)
@@ -399,7 +399,7 @@ fn group_calls<'a>(entries: &[&'a CallEntry]) -> Vec<CallRow<'a>> {
             {
                 last.count += 1;
             }
-            _ => rows.push(CallRow { entry, count: 1 }),
+            _ => rows.push(CallRow { entry: (*entry).clone(), count: 1 }),
         }
     }
     rows
@@ -429,7 +429,7 @@ impl App {
     /// filters (Missed, search),
     /// grouped the reference way. Shared by the panel and its
     /// portrait slice so both modes list exactly the same rows.
-    fn visible_call_rows<'a>(&self, source: &'a [CallEntry]) -> Vec<CallRow<'a>> {
+    fn visible_call_rows(&self, source: &[CallEntry]) -> Vec<CallRow> {
         let query = self.calls.search.trim().to_lowercase();
         let visible: Vec<&CallEntry> = core::filter::filter_calls(source, self.calls.missed_only)
             .into_iter()
@@ -637,18 +637,21 @@ impl App {
         } else {
             favorite_identities(&self.chatlist.chats, &query)
         };
-        let mut photo_ids: Vec<u64> =
-            call_log_source(self.session.live_mode, &self.calls.live_entries, &self.calls.entries)
-                .iter()
-                .map(|e| e.chat_id)
-                .collect();
-        photo_ids.extend(favorites.iter().map(|c| c.id));
-        let photos = self.call_photos(root.ctx(), &photo_ids);
+        // Photos resolve only for the painted window (the
+        // collapsed favorites plus the Recent rows around
+        // the last painted range), never for the whole log:
+        // resolving every caller decodes hundreds of
+        // pictures on the UI thread and thrashes the avatar
+        // texture cache into a per-frame decode storm.
         let source: &[CallEntry] =
             call_log_source(self.session.live_mode, &self.calls.live_entries, &self.calls.entries);
         let rows = self.visible_call_rows(source);
-        let nav_inset = self.nav_scroll_inset();
+        let window = photo_window_range(root.ctx(), "calls_recent_panel", rows.len());
+        let mut photo_ids: Vec<u64> = rows[window].iter().map(|row| row.entry.chat_id).collect();
+        photo_ids.extend(favorites.iter().take(FAVORITES_COLLAPSED).map(|c| c.id));
         let source_empty = source.is_empty();
+        let photos = self.call_photos(root.ctx(), &photo_ids);
+        let nav_inset = self.nav_scroll_inset();
         let mut open: Option<(u64, CallKind)> = None;
         let mut fav_actions = calls_favorites::FavoriteActions::default();
         let mut new_call = false;
@@ -793,7 +796,11 @@ impl App {
         let t = self.tokens();
         let query = self.calls.search.trim().to_lowercase();
         let favorites = favorite_identities(&self.chatlist.chats, &query);
-        let ids: Vec<u64> = favorites.iter().map(|c| c.id).collect();
+        // Photos resolve only for the painted window, the
+        // panel's rule (see draw_calls_panel); the list
+        // itself is virtualized the same way Recent is.
+        let window = photo_window_range(root.ctx(), "calls_favorites_page", favorites.len());
+        let ids: Vec<u64> = favorites[window].iter().map(|c| c.id).collect();
         let photos = self.call_photos(root.ctx(), &ids);
         let nav_inset = self.nav_scroll_inset();
         let mut actions = calls_favorites::FavoriteActions::default();
@@ -821,14 +828,21 @@ impl App {
                     crate::widgets::panel_title(ui, t, &crate::i18n::t("calls.favorites"));
                 });
                 ui.add_space(SP_2);
-                crate::widgets::show_scroll_area_at_panel_edge(
+                crate::widgets::show_scroll_rows_at_panel_edge(
                     ui,
                     "calls_favorites_page",
                     egui::ScrollArea::vertical().auto_shrink([false, false]).content_margin(
                         egui::Margin { bottom: nav_inset as i8, ..Default::default() },
                     ),
-                    |ui| {
-                        for chat in &favorites {
+                    64.0,
+                    favorites.len(),
+                    |ui, range| {
+                        calls_favorites::store_painted_range(
+                            ui.ctx(),
+                            "calls_favorites_page",
+                            &range,
+                        );
+                        for chat in &favorites[range] {
                             actions.absorb(calls_favorites::draw_favorite_row(
                                 ui,
                                 t,
@@ -896,18 +910,17 @@ impl App {
         } else {
             favorite_identities(&self.chatlist.chats, &query)
         };
-        let mut photo_ids: Vec<u64> =
-            call_log_source(self.session.live_mode, &self.calls.live_entries, &self.calls.entries)
-                .iter()
-                .map(|e| e.chat_id)
-                .collect();
-        photo_ids.extend(favorites.iter().map(|c| c.id));
-        let photos = self.call_photos(root.ctx(), &photo_ids);
+        // Photos resolve only for the painted window, the
+        // wide panel's rule (see draw_calls_panel).
         let source: &[CallEntry] =
             call_log_source(self.session.live_mode, &self.calls.live_entries, &self.calls.entries);
         let rows = self.visible_call_rows(source);
-        let nav_inset = self.nav_scroll_inset();
+        let window = photo_window_range(root.ctx(), "calls_recent_page", rows.len());
+        let mut photo_ids: Vec<u64> = rows[window].iter().map(|row| row.entry.chat_id).collect();
+        photo_ids.extend(favorites.iter().take(FAVORITES_COLLAPSED).map(|c| c.id));
         let source_empty = source.is_empty();
+        let photos = self.call_photos(root.ctx(), &photo_ids);
+        let nav_inset = self.nav_scroll_inset();
         let mut open: Option<(u64, CallKind)> = None;
         let mut fav_actions = calls_favorites::FavoriteActions::default();
         let mut new_call = false;
@@ -1138,7 +1151,8 @@ impl App {
         // paint the same avatars the call list paints.
         let targets = picker_targets(&self.chatlist.chats, &self.calls.picker_search);
         let no_targets = targets.is_empty();
-        let target_ids: Vec<u64> = targets.iter().map(|c| c.id).collect();
+        let window = photo_window_range(ctx, "calls_picker", targets.len());
+        let target_ids: Vec<u64> = targets[window].iter().map(|c| c.id).collect();
         let photos = self.call_photos(ctx, &target_ids);
         let mut chosen: Option<(u64, bool)> = None;
         let mut close = false;
@@ -1190,12 +1204,15 @@ impl App {
                 if no_targets {
                     crate::widgets::empty_state(ui, t, &crate::i18n::t("calls.picker_empty"));
                 } else {
-                    crate::widgets::show_scroll_area(
+                    crate::widgets::show_scroll_rows(
                         ui,
                         "calls_picker",
                         egui::ScrollArea::vertical().max_height(320.0).auto_shrink([false, true]),
-                        |ui| {
-                            for chat in &targets {
+                        44.0,
+                        targets.len(),
+                        |ui, range| {
+                            calls_favorites::store_painted_range(ui.ctx(), "calls_picker", &range);
+                            for chat in &targets[range] {
                                 // One row per contact: avatar,
                                 // name, and the trailing voice
                                 // and video actions from
@@ -1585,7 +1602,7 @@ fn picker_targets(chats: &[Chat], query: &str) -> Vec<Chat> {
         .iter()
         .filter(|c| c.kind == ChatKind::Dm || c.kind == ChatKind::Group)
         .filter(|c| query.is_empty() || c.title.to_lowercase().contains(&query))
-        .cloned()
+        .map(Chat::identity_clone)
         .collect()
 }
 
