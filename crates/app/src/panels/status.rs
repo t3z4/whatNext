@@ -641,13 +641,7 @@ impl App {
         // One arrow-key walk over the feed: My Status
         // first, then Recent, Viewed and the Hidden row
         // with its muted authors while expanded.
-        crate::widgets::list_nav_begin(
-            ui.ctx(),
-            "status_panel",
-            None,
-            None,
-            ui.available_height(),
-        );
+        crate::widgets::list_nav_begin(ui.ctx(), "status_panel", None, None, ui.available_height());
         // The My Status row: my avatar with the add badge, the
         // title, and the state subtitle. The badge zone opens
         // the composer; the rest of the row opens my statuses

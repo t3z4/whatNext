@@ -355,7 +355,8 @@ pub(super) fn draw_recent_rows(
                 let photo = chat.map_or(crate::widgets::AvatarPhoto::Absent, |c| {
                     photos.get(&c.id).copied().unwrap_or_default()
                 });
-                if super::draw_call_row(ui, t, &row.entry, row.count, chat, photo, nav_offset + idx) {
+                if super::draw_call_row(ui, t, &row.entry, row.count, chat, photo, nav_offset + idx)
+                {
                     open = Some((row.entry.chat_id, row.entry.kind));
                 }
             }

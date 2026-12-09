@@ -842,10 +842,7 @@ impl App {
                 );
                 let mut fav_area = egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
-                    .content_margin(egui::Margin {
-                        bottom: nav_inset as i8,
-                        ..Default::default()
-                    });
+                    .content_margin(egui::Margin { bottom: nav_inset as i8, ..Default::default() });
                 if let Some(offset) = fav_offset {
                     fav_area = fav_area.vertical_scroll_offset(offset);
                 }
@@ -861,7 +858,9 @@ impl App {
                             "calls_favorites_page",
                             &range,
                         );
-                        for (idx, chat) in favorites.iter().enumerate().skip(range.start).take(range.len()) {
+                        for (idx, chat) in
+                            favorites.iter().enumerate().skip(range.start).take(range.len())
+                        {
                             actions.absorb(calls_favorites::draw_favorite_row(
                                 ui,
                                 t,

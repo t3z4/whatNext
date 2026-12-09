@@ -224,8 +224,7 @@ pub(super) fn draw_row_menu_popup(
     crate::widgets::menu_scope_end(ctx, "chat_row_menu");
     crate::anim::menu_transform(ctx, egui::Id::unique("chat_row_menu"), open.anchor, phase);
     if mute_open.get() && !chat.muted {
-        let mute_row =
-            ctx.data(|d| d.get_temp::<egui::Id>(egui::Id::unique("chat_row_mute_row")));
+        let mute_row = ctx.data(|d| d.get_temp::<egui::Id>(egui::Id::unique("chat_row_mute_row")));
         crate::widgets::menu_scope_begin(ctx, "chat_row_mute_submenu", mute_row);
         egui::Area::new(egui::Id::unique("chat_row_mute_submenu"))
             .order(egui::Order::Foreground)
@@ -283,10 +282,7 @@ pub(super) fn draw_row_menu_popup(
                                 // the native submenu exit.
                                 if ui.ctx().input(|i| i.key_pressed(egui::Key::ArrowLeft)) {
                                     ui.ctx().input_mut(|i| {
-                                        i.consume_key(
-                                            egui::Modifiers::NONE,
-                                            egui::Key::ArrowLeft,
-                                        );
+                                        i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft);
                                     });
                                     mute_open.set(false);
                                     if let Some(mute_row) = ui.ctx().data(|d| {
@@ -429,8 +425,8 @@ fn row_context_menu(
     }
     // ArrowRight steps into the list submenu the same way
     // a click opens it.
-    let list_step = list_resp.has_focus()
-        && ui.ctx().input(|i| i.key_pressed(egui::Key::ArrowRight));
+    let list_step =
+        list_resp.has_focus() && ui.ctx().input(|i| i.key_pressed(egui::Key::ArrowRight));
     if list_resp.clicked() || list_step {
         row_action.set(Some((
             chat.id,

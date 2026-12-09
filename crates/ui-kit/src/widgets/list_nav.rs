@@ -112,10 +112,7 @@ fn list_nav_cols(rows: &[ListNavRow]) -> usize {
     let Some(first) = rows.first() else {
         return 1;
     };
-    rows.iter()
-        .take_while(|row| (row.rect.top() - first.rect.top()).abs() < 1.0)
-        .count()
-        .max(1)
+    rows.iter().take_while(|row| (row.rect.top() - first.rect.top()).abs() < 1.0).count().max(1)
 }
 
 /// Opens one list scope for this frame: it answers the
@@ -255,12 +252,8 @@ pub fn list_nav_pending_offset(
 ) -> Option<f32> {
     let (pending, painted) = ctx.data_mut(|d| {
         let state = d.get_temp_mut_or_default::<ListNavState>(list_nav_id(key));
-        let painted: Vec<usize> = state
-            .rows
-            .iter()
-            .map(|row| row.index)
-            .filter(|index| *index >= index_offset)
-            .collect();
+        let painted: Vec<usize> =
+            state.rows.iter().map(|row| row.index).filter(|index| *index >= index_offset).collect();
         (state.pending, painted)
     });
     let pending = pending?;
@@ -419,7 +412,10 @@ mod tests {
                 .show(ctx, |ui| {
                     let mut query = String::new();
                     search = ui
-                        .add(egui::TextEdit::singleline(&mut query).id(egui::Id::unique("list_nav_search")))
+                        .add(
+                            egui::TextEdit::singleline(&mut query)
+                                .id(egui::Id::unique("list_nav_search")),
+                        )
                         .id;
                     list_nav_begin(ctx, "list_nav_test", Some(search), None, 200.0);
                     for i in 0..rows {

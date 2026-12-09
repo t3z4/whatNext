@@ -519,13 +519,7 @@ impl App {
         // One arrow-key walk over the panel: the avatar
         // block first, then the menu rows the search keeps,
         // with ArrowDown entering from the search field.
-        crate::widgets::list_nav_begin(
-            ui.ctx(),
-            "settings_panel",
-            Some(search.id),
-            None,
-            scroll_h,
-        );
+        crate::widgets::list_nav_begin(ui.ctx(), "settings_panel", Some(search.id), None, scroll_h);
         crate::widgets::show_scroll_area_at_panel_edge(
             ui,
             "settings_panel",
