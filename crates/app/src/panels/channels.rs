@@ -142,7 +142,7 @@ fn pick_channel_create_picture(app: &mut App, ctx: &egui::Context) {
 /// the plain no-results line when a search matches
 /// none of its own. Never a directory suggestion.
 fn channels_panel_empty(ui: &mut egui::Ui, t: Tokens, query_empty: bool) {
-    if rows.is_empty() && query_empty {
+    if query_empty {
         crate::empty_states::composed(
             ui,
             t,
@@ -150,7 +150,7 @@ fn channels_panel_empty(ui: &mut egui::Ui, t: Tokens, query_empty: bool) {
             "channels.empty_title",
             "channels.empty_caption",
         );
-    } else if rows.is_empty() {
+    } else {
         // A search that matches none of the
         // account's own channels says so plainly:
         // the blank panel this replaces read as a
