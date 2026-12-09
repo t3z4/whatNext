@@ -83,6 +83,9 @@ affiliated with WhatsApp or Meta.
   Channels panel gains an empty state in the same anatomy
 - Default avatar glyphs fill their disc at native scale,
   and photo avatars centre-crop instead of squeezing
+- The Communities empty-state glyph paints at its measured
+  width instead of overflowing its slot, and the Lists
+  intro illustration keeps its native aspect
 - The outgoing sticker timestamp pill wears the outgoing
   bubble colour
 - Reset to native sits in a card row like the other

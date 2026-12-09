@@ -1,12 +1,11 @@
 # Contributing to whatNext
 
-Thank you for helping build whatNext. This document is the contract every
-contribution follows. It exists so the project stays readable, testable,
-and welcoming as more people join.
+Thank you for helping build whatNext. This guide explains how to set up
+the project, run the checks, and open a pull request that is easy to
+review.
 
-whatNext is an original project by t3z4, built from scratch.
-By contributing you agree your work is licensed under the project's MIT
-license.
+By contributing, you agree that your work is licensed under the
+project's MIT license (see [`LICENSE`](LICENSE)).
 
 ---
 
@@ -37,27 +36,26 @@ and the client crates never draw anything.
 | `crates/app/src/rich_ui/` | Rich message surfaces: `pickers.rs`, `menus.rs`, `poll.rs`. |
 | `crates/app/src/settings/` | One module per Settings category; the panel search filters the panel rows only. |
 
-Feature status and honest limits live in
-[`docs/FEATURE-MATRIX.md`](docs/FEATURE-MATRIX.md); the system design
-lives in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Adding a
-feature or a fix follows the playbook in
-[`docs/FEATURE-DEV.md`](docs/FEATURE-DEV.md): the lane a change
-travels (branch, tests, preflight, box gate, evidence, review,
-promotion) and the vertical slice a protocol-visible feature is
-built as, layer by layer, with worked examples traced through
-this tree. `scripts/new-feature-checklist.sh <domain>` prints
-that recipe for one domain.
+Feature status and known limits are listed in
+[`docs/FEATURE-MATRIX.md`](docs/FEATURE-MATRIX.md), and the system
+design is described in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+[`docs/FEATURE-DEV.md`](docs/FEATURE-DEV.md) walks through how a
+protocol-visible feature is built layer by layer, with worked examples
+from this tree. `scripts/new-feature-checklist.sh <domain>` prints a
+checklist for one domain.
 
 ## 2. Ground rules
 
 - Be kind and constructive, see [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
 - One pull request = one intention. Unrelated changes go in separate PRs.
-- Every PR description states: **what** changed, **why**, and **how it
-  was tested**. Any UI or design change must include **before and after
-  screenshots**; a UI PR without them is sent back unreviewed.
-- `main` must always build. No direct pushes to `main`; work
-  flows from short-lived work branches to `main` by pull
-  request only (see section 8).
+- Every pull request description states **what** changed, **why**, and
+  **how it was tested**. UI or design changes include **before and
+  after screenshots** so reviewers can see the effect without building
+  the change first; a UI PR without them is sent back unreviewed.
+- `main` must always build. No direct pushes to `main` or
+  `staging`; work flows from short-lived work branches to
+  `staging` by pull request, and `staging` is promoted to
+  `main` by pull request (see section 8).
 
 ## 3. Development setup
 
@@ -77,8 +75,8 @@ clippy components, and ends with a doctor pass;
 `scripts/setup.sh --doctor` re-checks the environment any time and
 names what is missing before the first compile error does. The
 full guide (per-distro tables for Debian/Ubuntu, Fedora/RPM, and
-Arch, the fast iteration loop, measured build times, and the
-toolchain story) is [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md).
+Arch, the fast iteration loop, and the toolchain notes) is
+[`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md).
 
 Rust: stable via rustup. The workspace MSRV is 1.85 (declared in the
 workspace `Cargo.toml`), but the `app` crate's floor is 1.89
@@ -142,60 +140,70 @@ Crate names in this repo are short on purpose:
 
 ## 4. The checks
 
-Every PR must pass this gate locally before it is opened. The
-gate is a set of scripts, and CI runs the same legs;
-`scripts/check-ci-parity.sh` proves the workflows and the local
-gate still agree mechanically.
+Run the checks locally before opening a pull request. CI
+(`.github/workflows/ci.yml`) runs the same checks, scoped to the
+packages a pull request affects:
 
-On GitHub the gate is `.github/workflows/ci.yml`, priced by
-event. A pull request to `main` runs the fast gate: `changes`
-selects the affected packages (changed crates plus their
-workspace dependents, via `scripts/ci/affected-packages.py`;
-shared ground outside `crates/` falls back to the whole
-workspace), then `fmt`, `clippy` with the `check` leg inside
-it, and `tests` run on that selection, and `static` carries
-the fences in change mode against the pull request base (only
-violations the change itself introduces fail it, inherited
-drift is printed in full), the locale catalogs, and the docs
-and parity checks. A docs-only pull request skips every Rust
-leg and runs only `static`. The full matrix (workspace-wide
-clippy and tests, `feature-matrix`, and the Windows, macOS,
-and ARM test jobs) runs on pushes to `main` and on version
-tags, not on pull requests. A final `gate` job needs every
-leg and is the single check to require for `main`. CI never
-builds the app: there is no release build leg in it, and the
-Build workflow runs only from a version tag, so a pull
-request and a push to `main` produce no artifacts.
+- A pull request to `staging` or `main` runs the fast gate:
+  formatting, clippy (with `cargo check` in the same job), and
+  tests for the affected packages (changed crates plus their
+  workspace dependents, selected by
+  `scripts/ci/affected-packages.py`; shared ground outside
+  `crates/` falls back to the whole workspace). A static job
+  checks the module fences in change mode against the pull
+  request base (only violations the change itself introduces
+  fail it, inherited drift is printed in full), locale
+  catalogs, documentation consistency, and that the workflows
+  and the local scripts still agree. A documentation only pull
+  request runs only the static job.
+- Pushes to `main` and version tags run the full matrix:
+  workspace-wide clippy and tests, the standalone feature
+  combinations, and the Windows, macOS, and ARM test jobs. A
+  documentation only push to `main` skips that matrix by path
+  filter; a tag always runs it in full. A push to `staging`
+  runs the fast gate scoped to the packages that push changed.
+- CI does not build the release app. Release builds come only from a
+  version tag, through `.github/workflows/build.yml` (section 8),
+  so a pull request or a push to `main` produces no artifacts.
+- A final `gate` job depends on every other job and is the single
+  required check. A new push cancels the superseded run
+  for the same pull request or branch push.
+
+The local equivalent, run workspace-wide:
 
 ```bash
-scripts/check-change.sh --fences-only # module fences, change-scoped
-scripts/check-modules.sh              # full fence audit: fences, locales, icons, docs
+scripts/check-change.sh --fences-only # module boundary checks for your change
+scripts/check-modules.sh              # full audit: boundaries, locales, icons, docs
 scripts/check-locales.sh              # locale catalogs
-scripts/check-docs.sh                 # documentation drift
+scripts/check-docs.sh                 # documentation consistency
+scripts/check-version.sh              # version repeats agree everywhere
+scripts/check-icons.sh                # icon pipeline
+scripts/check-no-evidence.sh          # no tracked evidence tree
 scripts/ci/gate.sh --with-check --skip-release
                                       # format, check, clippy, tests
-scripts/ci/feature-matrix.sh          # standalone feature resolves
-scripts/check-ci-parity.sh            # workflows and local gate still agree
+scripts/ci/feature-matrix.sh          # standalone feature combinations
+scripts/check-ci-parity.sh            # workflows and local scripts still agree
 ```
 
-The local gate legs are that shape, workspace-wide; on a
+The local gate legs are workspace-wide and `--locked`, so a
+stale lockfile fails instead of silently re-resolving; on a
 pull request CI runs the same legs scoped to the affected
 packages, and on a push to `main` or a version tag it runs
-them workspace-wide:
+them workspace-wide. Those legs correspond to:
 
 ```bash
 cargo fmt --all -- --check
-cargo check --workspace --all-targets
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-cargo test --workspace
+cargo check --locked --workspace --all-targets
+cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+cargo test --locked --workspace
 ```
 
-Running `scripts/ci/gate.sh` with no flags locally adds the
-release build leg (`cargo build --release -p app`) after the
-tests, as a local proof. CI never builds the release app: that
-happens only from a version tag (section 8).
+Running `scripts/ci/gate.sh` with no flags also builds the release
+app (`cargo build --release -p app`) after the tests, as a local
+proof. That build is optional before a pull request; CI never runs
+it.
 
-For the test leg, prefer the repo runner over a bare
+For the full test suite, prefer the repository runner over a bare
 `cargo test --workspace`:
 
 ```bash
@@ -203,34 +211,29 @@ scripts/test-app.sh
 ```
 
 It runs the non-app suites directly and the app suite in
-fresh-process chunks, re-runs every failure in isolation, and
-reports each failure as known baseline, suspected flake, venue
-population, or real. On constrained boxes a single-process app
-run starves threads and produces venue failures that say nothing
-about the tree. The method, the recorded baseline failures, and
-the one known environmental flake are documented in
-docs/TESTING.md.
+fresh-process chunks, then re-runs any failure in isolation so a
+genuine failure is easy to tell apart from a flaky or
+resource-starved run. See `docs/TESTING.md` for details.
 
-The standalone checks in `scripts/ci/feature-matrix.sh`
-matter: the workspace build unifies features through the `app`
-crate, so a broken standalone feature combination (default
-features without `calls`, or no default features) would
-otherwise slip through, and the store crate is never resolved
-on its own by the workspace build.
+The standalone checks in `scripts/ci/feature-matrix.sh` matter
+because the workspace build unifies features through the `app`
+crate. Without them, a broken standalone combination (for example
+the backend without its `calls` feature) could pass unnoticed, and
+the `store` crate would never be resolved on its own.
 
 The full test suite can run on a separate build machine:
 `scripts/box-gate.sh` resumes a box, syncs the branch, runs this
 section's gate plus the module fences there, and collects the results.
 
-Changes land one pull request at a time into `main`, gated by
-the CI matrix above; there is no batching step between a
-green pull request and `main`. The full suite can shard
+Changes land one pull request at a time into `staging`,
+gated by the CI matrix above, and collect there until a
+promotion pull request carries them to `main`. The full suite can shard
 the same suite across build machines with
 `scripts/gate_orchestrate.py` and share compilation through
 the sccache setup in `scripts/gate-cache.sh`; partitioning
 changes wall time only, never gate scope or verdict.
 
-### The change preflight
+### Checking your change before pushing
 
 Before pushing, run the preflight:
 
@@ -238,69 +241,59 @@ Before pushing, run the preflight:
 scripts/check-change.sh
 ```
 
-It is the local mirror of the CI fences and feature-matrix jobs,
-run against the change's own merge-base with `main` (or
-`--base <ref>`): the module fences plain, the fences with
-`--ratchet <base>`, clippy with the workspace lint table, and the
-standalone feature-matrix checks (`backend` default, `calls`, and
-no-default-features, plus `store`). In change mode only violations
-the change itself introduces can fail the run: new fence
-violations, measurements that grew past the base, ratchet
-loosening, and new cargo error signatures. Violations inherited
-from the base are printed in full as inherited drift, not hidden.
-On a checkout with no change to isolate (HEAD is the base), and
-with `--full`, every leg gates the tree itself. The fences-only
-leg is the fast loop:
+This compares your change against its merge-base with `main` (or
+`--base <ref>`) and runs the module boundary checks, clippy, and
+the standalone feature combinations. Only problems your change
+introduces fail the run; pre-existing findings from the base are
+reported separately so they stay visible without blocking your
+work. With `--full`, or on a checkout with no change to isolate,
+every check applies to the tree itself. For a quick iteration loop,
+run only the boundary checks:
 
 ```bash
 scripts/check-change.sh --fences-only
 ```
 
-For a change that touches a platform seam (MODULES.md,
-"Platform seam": the tray modules or the camera crate),
-add `--platform`: it runs the camera cross-checks for
-the Windows GNU and macOS targets as gating legs, plus
-the workspace Windows GNU cross-check as a report-only
-leg while the full-app Windows compile gap stands. The
-cross targets must be installed first (`rustup target
-add x86_64-pc-windows-gnu aarch64-apple-darwin`).
+For a change that touches a platform seam (see MODULES.md,
+"Platform seam": the tray modules or the camera crate), add
+`--platform`. It cross-checks the camera crate for the Windows GNU
+and macOS targets, and reports a workspace-wide Windows GNU
+cross-check. Install the targets first with
+`rustup target add x86_64-pc-windows-gnu aarch64-apple-darwin`.
 
-Measured on the reference box (large aarch64, stable rustc) at
-the time this landed: the fences-only run takes 0.5 seconds; the
-full run takes about 7.5 minutes, dominated by running the cargo
-legs on both the candidate and the base tree. Every fence
-violation message names the rule, the measured size, the ceiling,
-and the exact remediation step (for a state field, the exact
-manifest line to append once the field is approved in review).
-To see how close the tree is to the ceilings before you start,
-run `scripts/check-modules.sh --headroom`, which lists the ten
-files and ten functions closest to their ceilings.
+Each boundary violation message names the rule, the measured size,
+the limit, and the step that resolves it.
+`scripts/check-modules.sh --headroom` lists the files and functions
+closest to their limits, which is useful before starting a larger
+change.
 
 An optional pre-push hook template lives at
-`scripts/hooks/pre-push`; it runs the fences-only preflight. It
-is opt-in and never installed silently: copy it to
-`.git/hooks/pre-push` and make it executable to use it, delete
-the copy to stop.
+`scripts/hooks/pre-push`; it runs the boundary checks for your
+change. It is opt-in: copy it to `.git/hooks/pre-push` and make it
+executable to use it, and delete the copy to stop.
 
-A PR with a red check is not reviewed until it is green. Run the gate
+Please wait for a green CI run before asking for review: a PR
+with a red check is not reviewed until it is green. Run the gate
 locally before pushing; it is the full gate sequence above,
 so a cold run takes a while, and it still saves a
-round-trip. For iteration while you work, use the fast loop in
-docs/DEVELOPMENT.md (`scripts/dev.sh`), but the gate itself is
-always these commands in the default target dir.
+round-trip. While iterating, use the fast loop in
+docs/DEVELOPMENT.md (`scripts/dev.sh`); before opening the
+pull request, run the checks above in the default target
+directory.
 
-Workflow triggers are the trunk flow, nothing else. The CI
+Workflow triggers are the staging flow, nothing else. The CI
 workflow (`.github/workflows/ci.yml`) runs the fast
-affected-packages gate on every pull request to `main`
+affected-packages gate on every pull request to `staging` or
+`main` and on every push to `staging`
 (`changes`, `fmt`, `clippy` with `check` inside it, `tests`,
 and `static`, all under the final `gate` job; a docs-only
 pull request runs only `static`), and the full matrix
 (workspace-wide legs, `feature-matrix`, and the Windows,
 macOS, and ARM test jobs) on pushes to `main` and on `v*`
-version tags. A docs-only push to `main` skips the full
-matrix by path filter; a tag always runs it in full. A new
-push cancels the superseded run for the same pull request or
-the same `main` push. A manual `workflow_dispatch` run of the
+version tags. A docs-only branch push skips CI by path
+filter (its pull request already ran the static leg); a tag
+always runs in full. A new push cancels the superseded run
+for the same pull request or branch. A manual `workflow_dispatch` run of the
 full matrix stays available as a control run. The Build workflow
 (`.github/workflows/build.yml`) builds the release app only
 from a version tag: it runs on pushes of `v*` tags, and can be
@@ -310,7 +303,7 @@ channel.
 
 ## 5. Review standards
 
-A PR is ready for review when:
+A pull request is ready for review when:
 
 - every check in section 4 is green, locally and in CI,
 - behavior changes are covered by tests, and a bug fix carries a
@@ -320,8 +313,8 @@ A PR is ready for review when:
 - UI or design changes carry before and after screenshots (section 2).
 
 Reviewers check the same list, plus the code standards in section 6.
-A PR that fails a standard is sent back with the specific item named,
-not merged and fixed later.
+If an item is missing, the reviewer names it so it can be addressed
+on the branch before merging.
 
 ## 6. Code standards
 
@@ -361,12 +354,10 @@ style; the subsections after them are the enforcement details.
 
 ### Rust
 
-- Edition 2021. The toolchain is not pinned to a version: it floats
-  on stable (`rust-toolchain.toml` tracks the stable channel, CI
-  installs stable the same way), because the locked dependency set
-  already requires a newer rustc than the toolchain the lint
-  ceilings were measured on; docs/DEVELOPMENT.md tells the full
-  story. The floor is MSRV 1.85, declared in the workspace
+- Edition 2021. The toolchain floats on stable
+  (`rust-toolchain.toml` tracks the stable channel, and CI installs
+  stable the same way); docs/DEVELOPMENT.md explains why it is not
+  pinned. The floor is MSRV 1.85, declared in the workspace
   `Cargo.toml` and inherited by every crate except `app`,
   whose floor is 1.89 (`crates/app/Cargo.toml`); do not rely
   on language or std features newer than the floor of the crate
@@ -450,29 +441,34 @@ type(scope): subject
   `feat(app): motion settings, micro-animations and localization`,
   `docs: fix contributor guide references and changelog structure`.
 - Check your subjects before pushing with
-  `scripts/check-commits.sh origin/main..HEAD`. No CI job runs
-  this check; the maintainer verifies commit subjects again at
+  `scripts/check-commits.sh origin/staging..HEAD`. CI runs
+  the same check over the pull request range (merge commits
+  excluded), and the maintainer verifies subjects again at
   review.
 
 ### Branches and releases
 
-The trunk flow: short-lived work branches merge into `main`
-by pull request. `main` is the only long-lived branch. There
-is no rolling train and no automatic promotion.
+The staging flow: short-lived work branches merge into
+`staging` by pull request, collect there, and reach `main`
+only through a promotion pull request. `main` and `staging`
+are the long-lived branches. There is no automatic promotion.
 
-- `main` is the only long-lived branch and is always releasable. It
-  receives no direct feature work and no direct pushes.
-- Branch short-lived work branches off `main`
+- `main` is always releasable and receives no direct feature
+  work and no direct pushes; neither does `staging`.
+- Branch short-lived work branches off `staging`
   (`<type>/<slug>`, for example `feat/chat-search` or
   `fix/live-panic-paths`) and open a pull request back to
-  `main`. One pull request per job.
-- A pull request merges only when the required CI matrix is
-  green against the `main` baseline and the review is done. A conflicting pull request
-  never merges; if the gate fails because of the pull request's own
-  changes, the pull request does not merge and `main` stays untouched.
+  `staging`. One pull request per job.
+- A pull request merges only when the required CI checks are green
+  and the review is complete. Resolve conflicts on your branch
+  first; a conflicting or failing pull request does not merge, and
+  `staging` stays untouched. If the gate fails because of the
+  pull request's own changes, the pull request does not merge
+  and the base stays untouched.
 - Merge pull requests with a merge commit. Rebase your branch onto
-  `main` to resolve conflicts before merging. Never cherry-pick
-  commits onto `main`, and never replay commits selectively:
+  `staging` to resolve conflicts before merging, and delete the
+  merged branch. Never cherry-pick
+  commits onto `staging` or `main`, and never replay commits selectively:
   cherry-picking silently drops commits.
 - Releases are tags on `main`, named `v<version>`. Pushing a
   tag runs the Build workflow, which builds all three platforms
@@ -482,10 +478,19 @@ is no rolling train and no automatic promotion.
   Actions tab with an existing tag as input, for example to
   rebuild a failed release. The next release is a big one; its
   version is decided at release time by scope.
-- That is the whole flow: branch off `main`, pull request to
-  `main`, required CI green, merge, tag `main` to release. No
-  other long-lived branch and no other build trigger exists.
-- SemVer. Release notes live in `docs/releases/v<version>.md`:
+- That is the whole flow: branch off `staging`, pull request
+  to `staging`, required CI green, review, merge, delete the
+  branch; promote `staging` to `main` by pull request; tag
+  `main` to release. No other long-lived branch and no other
+  build trigger exists.
+- SemVer: major for breaking change, minor for features,
+  patch for fixes. The workspace version in `Cargo.toml` is
+  the source of truth, and a bump moves every repeat of it
+  (lockfile, packaging metadata, install guide, changelog,
+  release notes) in the same change;
+  `scripts/check-version.sh` proves the repeats agree, and a
+  release tag must name the same version. Release notes live
+  in `docs/releases/v<version>.md`:
   short, one `+ ...` line per change, no prose sections. The
   matching CHANGELOG.md section carries the same changes in
   prose form.
@@ -547,8 +552,9 @@ connection events as they arrive.
 ## Translations
 
 User-facing strings live in locale files. English is the source
-locale; Indonesian ships as a partial translation (the coverage
-list is in `docs/I18N.md`). There is no add-a-language path in
+locale; Indonesian is complete at 1,314 keys, at parity with
+English in every domain (the coverage list is in
+`docs/I18N.md`). There is no add-a-language path in
 Settings: the UI language follows the system locale or a stored
 override. Adding a language means adding a
 `crates/app/locales/<code>/` directory and registering its files

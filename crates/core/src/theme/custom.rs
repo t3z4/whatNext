@@ -252,9 +252,15 @@ impl CustomTheme {
         let native_accent = accent == base.accent && gradient.is_none();
         t.accent = accent;
         t.gradient = gradient;
-        t.badge_bg = accent;
-        t.badge_text = on_color(accent);
         if !native_accent {
+            // The badge derives from the accent only for
+            // a directed choice: the native badge is not
+            // the accent on the light table (#25D366
+            // against #1DAA61), so stamping it for the
+            // green choice recolored every badge while
+            // the page promised the native theme.
+            t.badge_bg = accent;
+            t.badge_text = on_color(accent);
             // The chip and outgoing bubble are the accent
             // stepped into the panel ground, the same
             // relationship the native green pair carries:
@@ -349,13 +355,16 @@ mod tests {
 
     #[test]
     fn native_green_keeps_the_native_derivations() {
-        let base = Tokens::native_dark();
-        let theme = CustomTheme { enabled: true, ..CustomTheme::default() };
-        let (out, _) = theme.apply(base);
-        assert_eq!(out.accent, base.accent);
-        assert_eq!(out.chip_active, base.chip_active);
-        assert_eq!(out.bubble_out, base.bubble_out);
-        assert_eq!(out.radius, RadiusTokens::native());
+        // Enabled with every other choice at its default
+        // is the native table byte for byte on both
+        // schemes, badge included: the light badge is
+        // not the light accent, so a derivation stamped
+        // for green shows there first.
+        for base in [Tokens::native_dark(), Tokens::native_light()] {
+            let theme = CustomTheme { enabled: true, ..CustomTheme::default() };
+            let (out, _) = theme.apply(base);
+            assert_eq!(out, base);
+        }
     }
 
     #[test]

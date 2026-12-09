@@ -1358,14 +1358,24 @@ impl App {
 
     /// The feed grouped for display: one row per author,
     /// authors ordered by their newest status, newest first.
+    /// One pass over the feed: an author index map replaces the
+    /// per-entry scan of the rows built so far, and each
+    /// author's run is collected during that same pass instead
+    /// of rescanning the whole feed once per author. The panel
+    /// rebuilds these rows every frame it paints, so the old
+    /// shape cost authors times feed string comparisons plus a
+    /// fresh run allocation per author per frame.
     fn feed_rows(&self) -> Vec<FeedRow> {
         let mut authors: Vec<FeedRow> = Vec::new();
+        let mut runs: Vec<Vec<(i64, bool)>> = Vec::new();
+        let mut index: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
         for entry in &self.panels.updates.feed {
             let status = &entry.status;
-            let pos = authors.iter().position(|r| r.author_jid == status.author_jid);
-            let idx = match pos {
-                Some(i) => i,
+            let idx = match index.get(status.author_jid.as_str()) {
+                Some(&i) => i,
                 None => {
+                    let i = authors.len();
+                    index.insert(status.author_jid.as_str(), i);
                     authors.push(FeedRow {
                         author_jid: status.author_jid.clone(),
                         // An unnamed author shows the fallback
@@ -1382,12 +1392,15 @@ impl App {
                         open_index: 0,
                         muted: self.panels.updates.status_muted.contains(&status.author_jid),
                     });
-                    authors.len() - 1
+                    runs.push(Vec::new());
+                    i
                 }
             };
+            let viewed = self.panels.updates.viewed.contains(&status.id);
+            runs[idx].push((status.timestamp, viewed));
             let row = &mut authors[idx];
             row.count += 1;
-            if !self.panels.updates.viewed.contains(&status.id) {
+            if !viewed {
                 row.unviewed += 1;
             }
             if status.timestamp >= row.latest {
@@ -1397,23 +1410,12 @@ impl App {
         // The viewer's open index is into the author's run
         // oldest first: the first unviewed position. The ring
         // segments come from the same ordered run: one viewed
-        // flag per status, oldest first.
-        for row in &mut authors {
-            let run: Vec<&StatusEntry> = self
-                .panels
-                .updates
-                .feed
-                .iter()
-                .filter(|e| e.status.author_jid == row.author_jid)
-                .collect();
-            let mut sorted: Vec<&StatusEntry> = run;
-            sorted.sort_by_key(|e| e.status.timestamp);
-            row.open_index = sorted
-                .iter()
-                .position(|e| !self.panels.updates.viewed.contains(&e.status.id))
-                .unwrap_or(0);
-            row.segments =
-                sorted.iter().map(|e| self.panels.updates.viewed.contains(&e.status.id)).collect();
+        // flag per status, oldest first. The sort is stable,
+        // so equal timestamps keep feed order as before.
+        for (row, run) in authors.iter_mut().zip(&mut runs) {
+            run.sort_by_key(|(timestamp, _)| *timestamp);
+            row.open_index = run.iter().position(|(_, viewed)| !viewed).unwrap_or(0);
+            row.segments = run.iter().map(|(_, viewed)| *viewed).collect();
         }
         authors.sort_by_key(|r| std::cmp::Reverse(r.latest));
         authors

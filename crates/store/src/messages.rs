@@ -1553,11 +1553,16 @@ impl Store {
     /// # Errors
     /// [`StoreError`] on SQLite failures.
     pub fn starred_messages(&self) -> Result<Vec<(LiveMessage, i64)>, StoreError> {
-        let mut stmt = self.conn.prepare(
+        // The starred bit is inlined as a literal, matching
+        // the partial index predicate from schema v20: a
+        // bound parameter cannot prove the query stays
+        // inside that index, so the planner would scan the
+        // whole archive instead.
+        let mut stmt = self.conn.prepare(&format!(
             "SELECT chat_jid, id, sender, body, timestamp, from_me, data, flags, expires_at
-             FROM messages WHERE flags & ?1 != 0 ORDER BY timestamp DESC, id DESC",
-        )?;
-        let rows = stmt.query_map(params![FLAG_STARRED], Self::message_row)?;
+             FROM messages WHERE flags & {FLAG_STARRED} != 0 ORDER BY timestamp DESC, id DESC"
+        ))?;
+        let rows = stmt.query_map([], Self::message_row)?;
         let mut out = Vec::new();
         for row in rows {
             let (msg, flags) = row?;

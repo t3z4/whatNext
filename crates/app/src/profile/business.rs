@@ -301,7 +301,10 @@ pub(super) fn business_section(
             ui.add_space(SP_1);
         }
         if let Some(email) = &profile.email {
-            link_line(ui, t, email, &format!("mailto:{email}"));
+            match email_target(email) {
+                Some(target) => link_line(ui, t, email, &target),
+                None => info_line(ui, t, email),
+            }
         }
         for site in &profile.websites {
             match website_target(site) {
@@ -431,7 +434,13 @@ fn info_line(ui: &mut egui::Ui, t: Tokens, text: &str) {
 /// local handler claims it from a single click (the chat
 /// link opener enforces the same policy). A refused value
 /// renders as plain text instead of a link.
-fn website_target(site: &str) -> Option<String> {
+pub(super) fn website_target(site: &str) -> Option<String> {
+    // Whitespace or control characters anywhere refuse the
+    // value outright: an OS handler that trims or splits on
+    // them could open a different target than the one shown.
+    if site.is_empty() || site.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return None;
+    }
     if let Some((scheme, _)) = site.split_once("://") {
         if matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https") {
             Some(site.to_owned())
@@ -441,6 +450,31 @@ fn website_target(site: &str) -> Option<String> {
     } else {
         Some(format!("https://{site}"))
     }
+}
+
+/// The OS target for one business email value, or None
+/// when the value is not a single plain address. The
+/// profile is remote data: an address carrying mailto
+/// parameters (`?subject=`, `&body=`, a second recipient
+/// after a comma) or whitespace and control characters
+/// must not smuggle a prefilled message past the click.
+/// A refused value renders as plain text instead of a link.
+pub(super) fn email_target(email: &str) -> Option<String> {
+    let (local, domain) = email.split_once('@')?;
+    let plain = |part: &str, extra: &[char]| {
+        !part.is_empty()
+            && part.chars().all(|c| {
+                c.is_ascii_alphanumeric()
+                    || matches!(c, '.' | '-' | '_' | '+' | '%')
+                    || extra.contains(&c)
+            })
+    };
+    // An apostrophe is a plain local-part character
+    // (o'connor@example.com) and carries no mailto meaning.
+    if !plain(local, &['\'']) || !plain(domain, &[]) || !domain.contains('.') {
+        return None;
+    }
+    Some(format!("mailto:{email}"))
 }
 
 /// One contact link line of the business section: the email
