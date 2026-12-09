@@ -270,7 +270,11 @@ pub fn entry_row(
     let count_w = ui
         .ctx()
         .fonts_mut(|f| {
-            f.layout_no_wrap(count.to_owned(), FontId::proportional(TEXT_CAPTION), rgb(t.text_faint))
+            f.layout_no_wrap(
+                count.to_owned(),
+                FontId::proportional(TEXT_CAPTION),
+                rgb(t.text_faint),
+            )
         })
         .size()
         .x;

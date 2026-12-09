@@ -79,7 +79,9 @@ pub fn dialpad_body(
     ui.vertical_centered(|ui| {
         ui.add(
             egui::Label::new(
-                RichText::new(labels.subtitle).size(widgets::DIALPAD_SUBTITLE_SIZE).color(rgb(t.text_secondary)),
+                RichText::new(labels.subtitle)
+                    .size(widgets::DIALPAD_SUBTITLE_SIZE)
+                    .color(rgb(t.text_secondary)),
             )
             .wrap(),
         );
@@ -95,11 +97,16 @@ pub fn dialpad_body(
             super::loading_row(ui, labels.checking, 14.0, t.text_secondary);
         } else if let Some(text) = labels.not_found {
             ui.add(
-                egui::Label::new(RichText::new(text).size(TEXT_CAPTION).color(rgb(t.text_secondary)))
-                    .wrap(),
+                egui::Label::new(
+                    RichText::new(text).size(TEXT_CAPTION).color(rgb(t.text_secondary)),
+                )
+                .wrap(),
             );
         } else if let Some(error) = labels.error {
-            ui.add(egui::Label::new(RichText::new(error).size(TEXT_CAPTION).color(rgb(t.danger))).wrap());
+            ui.add(
+                egui::Label::new(RichText::new(error).size(TEXT_CAPTION).color(rgb(t.danger)))
+                    .wrap(),
+            );
         }
     });
     ui.add_space(SP_2);

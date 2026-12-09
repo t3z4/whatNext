@@ -370,7 +370,11 @@ fn menu_item_context_row(
     let label_budget = (width - 52.0 - if submenu { 36.0 } else { 16.0 }).max(0.0);
     let mut job = egui::text::LayoutJob::single_section(
         label.to_owned(),
-        egui::TextFormat { font_id: FontId::proportional(TEXT_BODY2), color: ink, ..Default::default() },
+        egui::TextFormat {
+            font_id: FontId::proportional(TEXT_BODY2),
+            color: ink,
+            ..Default::default()
+        },
     );
     job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
         egui::TextWrapMode::Truncate,
@@ -476,8 +480,11 @@ pub fn menu_item_stacked(
             egui::text::TextWrapping::from_wrap_mode_and_width(egui::TextWrapMode::Wrap, text_w);
         job
     };
-    let title_galley =
-        ui.painter().layout_job(wrap_job(title, crate::theme::medium(widgets::MENU_TITLE_SIZE), t.text_primary));
+    let title_galley = ui.painter().layout_job(wrap_job(
+        title,
+        crate::theme::medium(widgets::MENU_TITLE_SIZE),
+        t.text_primary,
+    ));
     let desc_galley = if description.is_empty() {
         None
     } else {
@@ -527,7 +534,9 @@ fn menu_item_row(
     // the content width reserves the gap between the two.
     let label_w = text_w(ui, label, crate::theme::medium(TEXT_LABEL));
     let content_w = match hint {
-        Some(hint) => 38.0 + label_w + 24.0 + text_w(ui, hint, FontId::proportional(TEXT_CAPTION)) + 10.0,
+        Some(hint) => {
+            38.0 + label_w + 24.0 + text_w(ui, hint, FontId::proportional(TEXT_CAPTION)) + 10.0
+        }
         None => 38.0 + label_w + 16.0,
     };
     let width = menu_row_width(ui, content_w, MENU_MAX_W);
@@ -547,7 +556,8 @@ fn menu_item_row(
     }
     let label_max_w = match hint {
         Some(hint) => {
-            (width - 38.0 - 24.0 - text_w(ui, hint, FontId::proportional(TEXT_CAPTION)) - 10.0).max(0.0)
+            (width - 38.0 - 24.0 - text_w(ui, hint, FontId::proportional(TEXT_CAPTION)) - 10.0)
+                .max(0.0)
         }
         None => (width - 38.0 - 16.0).max(0.0),
     };

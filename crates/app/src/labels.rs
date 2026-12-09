@@ -84,8 +84,12 @@ fn draw_label_row(
     // The name ellipsizes before the kebab slot: a long
     // label name otherwise paints under the kebab.
     let name_budget = (rect.right() - 44.0 - (rect.left() + crate::widgets::TEXT_X)).max(0.0);
-    let shown_name =
-        crate::widgets::ellipsize(ui, &label.name, crate::theme::medium(tokens::rows::TITLE_SIZE), name_budget);
+    let shown_name = crate::widgets::ellipsize(
+        ui,
+        &label.name,
+        crate::theme::medium(tokens::rows::TITLE_SIZE),
+        name_budget,
+    );
     ui.painter().text(
         Pos2::new(rect.left() + crate::widgets::TEXT_X, rect.top() + crate::widgets::TITLE_DY),
         egui::Align2::LEFT_CENTER,
