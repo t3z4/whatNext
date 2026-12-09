@@ -302,7 +302,12 @@ impl App {
                 // still matches reuses the memoized tables and
                 // pays only the fold. The memo lives in egui
                 // temp data, the pattern the selection registry
-                // above already uses.
+                // above already uses. The tables ride in an
+                // `Arc`: egui temp data hands values out by
+                // clone, so a plain struct here deep-cloned
+                // every table (hash maps, display bodies,
+                // iteration vectors) on every frame the memo
+                // hit, which is most of them.
                 let prepass_key = stream_prepass_key(self, chat.id, rect.width(), t);
                 let prepass = {
                     let ctx = ui.ctx().clone();
@@ -312,11 +317,15 @@ impl App {
                     match cached {
                         Some(memo) => memo.prepass,
                         None => {
-                            let built = self.build_stream_prepass(ui.ctx(), t);
+                            let built =
+                                std::sync::Arc::new(self.build_stream_prepass(ui.ctx(), t));
                             ctx.data_mut(|d| {
                                 d.insert_temp(
                                     stream_prepass_id(),
-                                    StreamPrepassMemo { key: prepass_key, prepass: built.clone() },
+                                    StreamPrepassMemo {
+                                        key: prepass_key,
+                                        prepass: built.clone(),
+                                    },
                                 );
                             });
                             built
@@ -332,7 +341,7 @@ impl App {
                     iterations,
                     iter_of_msg,
                     msg_index_of_id,
-                } = prepass;
+                } = &*prepass;
                 // The identity key of one message's sender,
                 // resolved per message in the loop below.
                 // Owned snapshot: the GIF pump inside the
@@ -2154,7 +2163,6 @@ pub(crate) fn mention_display_spans(
 /// of them is a pure function of the inputs folded into
 /// [`StreamPrepassKey`]; nothing in here reads the scroll
 /// position or the measured heights, which stay per-frame.
-#[derive(Clone)]
 struct StreamPrepass {
     sender_photos: std::collections::HashMap<String, crate::widgets::AvatarPhoto>,
     key_by_name: std::collections::HashMap<String, String>,
@@ -2204,11 +2212,14 @@ struct StreamPrepassKey {
 }
 
 /// One memoized pre-pass and the key it belongs to, held in
-/// egui temp data under [`stream_prepass_id`].
+/// egui temp data under [`stream_prepass_id`]. The tables are
+/// shared behind an `Arc` so reading the memo back out of
+/// temp data (which clones) stays a refcount bump instead of
+/// a deep copy of every table.
 #[derive(Clone)]
 struct StreamPrepassMemo {
     key: StreamPrepassKey,
-    prepass: StreamPrepass,
+    prepass: std::sync::Arc<StreamPrepass>,
 }
 
 fn stream_prepass_id() -> egui::Id {
