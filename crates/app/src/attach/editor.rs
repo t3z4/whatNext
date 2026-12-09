@@ -72,6 +72,19 @@ fn editor_snapshot(editor: &state::PhotoEditor) -> state::EditorSnapshot {
     }
 }
 
+/// Whether Apply would change nothing: full-frame crop,
+/// no overlay elements and the image back at its original
+/// orientation (an aspect preset alone edits no pixels).
+/// Applying then keeps the staged file byte for byte
+/// instead of re-encoding it as JPEG, which would drop a
+/// PNG's alpha and spend a generation of quality on an
+/// edit the user never made.
+fn editor_is_noop(editor: &state::PhotoEditor) -> bool {
+    editor.rotations % 4 == 0
+        && editor.elements.is_empty()
+        && clamped_crop(editor.crop) == [0.0, 0.0, 1.0, 1.0]
+}
+
 /// Records the pre-edit state on the undo stack and
 /// invalidates redo: every fresh edit (crop drag, aspect
 /// change, rotate) goes through here first.
@@ -316,6 +329,9 @@ impl App {
             ));
             return;
         }
+        if editor_is_noop(&editor) {
+            return;
+        }
         let (w, h) = (editor.image.width(), editor.image.height());
         let crop = clamped_crop(editor.crop);
         let x = (crop[0] * w as f32).round() as u32;
@@ -441,7 +457,10 @@ impl App {
         if let Some(editor) = &mut self.conversation.photo_editor {
             if actions.rotate {
                 push_editor_undo(editor);
-                let (w, h) = (editor.image.width(), editor.image.height());
+                if editor_is_noop(&editor) {
+            return;
+        }
+        let (w, h) = (editor.image.width(), editor.image.height());
                 overlay::rotate_elements(&mut editor.elements, w, h);
                 editor.image = editor.image.rotate90();
                 editor.rotations = (editor.rotations + 1) % 4;
@@ -786,7 +805,11 @@ struct EditorActions {
 
 #[cfg(test)]
 mod tests {
-    use super::{clamped_crop, editor_preview_size, quarter_turns, reframed_crop, rotated_crop};
+    use crate::state;
+    use super::{
+        clamped_crop, editor_is_noop, editor_preview_size, quarter_turns, reframed_crop,
+        rotated_crop,
+    };
 
     #[test]
     fn editor_preview_fills_the_stage_on_the_binding_axis() {
@@ -854,4 +877,51 @@ mod tests {
         let crop = clamped_crop([0.5, 0.5, 0.51, 0.9]);
         assert!(crop[2] - crop[0] >= 0.05 - 1e-6, "{crop:?}");
     }
+    fn bare_editor() -> state::PhotoEditor {
+        state::PhotoEditor {
+            staged_index: 0,
+            chat_id: 0,
+            image: image::DynamicImage::new_rgb8(8, 8),
+            texture: None,
+            crop: [0.0, 0.0, 1.0, 1.0],
+            aspect: state::CropAspect::Free,
+            rotations: 0,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            tool: state::EditorTool::Crop,
+            elements: Vec::new(),
+            selected: None,
+            color: [255, 0, 0],
+            pen_width: 0.012,
+            text_draft: String::new(),
+            text_size: 0.08,
+            sticker_files: Vec::new(),
+            sticker_textures: Vec::new(),
+        }
+    }
+
+    /// Apply with no pixel edit is a no-op (the staged file
+    /// is kept as is); any crop, element or net rotation
+    /// makes it a real edit.
+    #[test]
+    fn untouched_editor_applies_as_noop() {
+        let mut editor = bare_editor();
+        assert!(editor_is_noop(&editor));
+        editor.aspect = state::CropAspect::Square;
+        assert!(editor_is_noop(&editor), "a preset alone edits no pixels");
+        editor.crop = [0.1, 0.0, 1.0, 1.0];
+        assert!(!editor_is_noop(&editor), "a crop is an edit");
+        editor.crop = [0.0, 0.0, 1.0, 1.0];
+        editor.rotations = 1;
+        assert!(!editor_is_noop(&editor), "a quarter turn is an edit");
+        editor.rotations = 4;
+        assert!(editor_is_noop(&editor), "a full turn is back to the original");
+        editor.elements.push(state::OverlayElement::Stroke {
+            points: vec![[0.5, 0.5]],
+            color: [255, 0, 0],
+            width: 0.012,
+        });
+        assert!(!editor_is_noop(&editor), "an element is an edit");
+    }
 }
+
