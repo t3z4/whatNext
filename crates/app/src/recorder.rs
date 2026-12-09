@@ -351,10 +351,10 @@ impl Recorder {
                 std::mem::take(&mut *guard)
             }
         };
-        let secs = u32::try_from(capture.samples.len() / TARGET_RATE as usize).unwrap_or(0);
         if capture.samples.is_empty() {
             return Err(crate::i18n::t("voice.record_empty"));
         }
+        let secs = recorded_secs(capture.samples.len());
         let bytes = encode_ogg_opus(&capture.samples)?;
         Ok((bytes, secs))
     }
@@ -377,8 +377,13 @@ fn push_samples(samples: &[i16], cap: &mut Capture) {
     if cap.capped {
         return;
     }
-    cap.samples.extend_from_slice(samples);
-    cap.chunk_acc.extend_from_slice(samples);
+    // One callback can carry the take past the cap: only
+    // the room left under it is filed, so the encoded note
+    // never runs longer than the cap the timer promised.
+    let room = (MAX_SECS as usize * TARGET_RATE as usize).saturating_sub(cap.samples.len());
+    let take = &samples[..samples.len().min(room)];
+    cap.samples.extend_from_slice(take);
+    cap.chunk_acc.extend_from_slice(take);
     while cap.chunk_acc.len() >= LEVEL_CHUNK {
         let chunk: &[i16] = &cap.chunk_acc[..LEVEL_CHUNK];
         let sum: f32 = chunk
@@ -590,8 +595,15 @@ fn opus_tags() -> Vec<u8> {
     tags
 }
 
-/// Compresses the recording's level taps into the 28-bar waveform
-/// shape the voice bubble renders.
+/// The whole-second duration a take of `samples` states:
+/// rounded to the nearest second, and at least one for a
+/// take that captured anything, so a sub-second note never
+/// sends as a 0:00 bubble.
+fn recorded_secs(samples: usize) -> u32 {
+    let rate = TARGET_RATE as usize;
+    u32::try_from((samples + rate / 2) / rate).unwrap_or(u32::MAX).max(1)
+}
+
 /// A staged video's duration in whole seconds, probed from its
 /// bytes with the app's own demuxer. A file the demuxer cannot
 /// read (not an MP4, or damaged) honestly probes as 0: the send
@@ -600,9 +612,13 @@ pub(crate) fn probe_video_seconds(bytes: &[u8]) -> u32 {
     crate::video::demux(bytes).map(|demuxed| demuxed.info.duration_secs.round() as u32).unwrap_or(0)
 }
 
+/// Compresses the recording's level taps into the 28-bar waveform
+/// shape the voice bubble renders.
 pub(crate) fn waveform_from_levels(levels: &[f32]) -> Vec<f32> {
-    let mut bars: Vec<f32> = levels.to_vec();
-    bars.resize(28, 0.0);
+    // Resample the whole take into the bar count: taking
+    // the first taps instead would render only the opening
+    // of a long note as if it were the whole shape.
+    let mut bars = resample_bars(levels, 28);
     let peak = bars.iter().cloned().fold(0.0_f32, f32::max);
     if peak > 0.0 {
         for b in &mut bars {
@@ -614,7 +630,10 @@ pub(crate) fn waveform_from_levels(levels: &[f32]) -> Vec<f32> {
 
 #[cfg(test)]
 mod tests {
-    use super::{encode_ogg_opus, opus_head, opus_tags, resample_bars, ToTarget, FRAME, MAX_SECS};
+    use super::{
+        encode_ogg_opus, opus_head, opus_tags, push_samples, recorded_secs, resample_bars,
+        waveform_from_levels, Capture, ToTarget, FRAME, MAX_SECS, TARGET_RATE,
+    };
 
     fn tone(len: usize) -> Vec<i16> {
         (0..len).map(|i| ((i % 97) as i16 - 48) * 300).collect()
@@ -795,5 +814,39 @@ mod tests {
     #[test]
     fn the_cap_is_five_minutes() {
         assert_eq!(MAX_SECS, 300);
+    }
+
+    #[test]
+    fn a_callback_past_the_cap_is_truncated_to_it() {
+        let cap_len = MAX_SECS as usize * TARGET_RATE as usize;
+        let mut cap = Capture { samples: vec![0; cap_len - 10], ..Capture::default() };
+        push_samples(&vec![7; 100], &mut cap);
+        assert_eq!(cap.samples.len(), cap_len, "the take stops at the cap");
+        assert!(cap.capped);
+        push_samples(&vec![7; 100], &mut cap);
+        assert_eq!(cap.samples.len(), cap_len, "nothing files after the cap");
+    }
+
+    #[test]
+    fn a_take_states_its_rounded_duration() {
+        let rate = TARGET_RATE as usize;
+        assert_eq!(recorded_secs(1), 1, "a sub-second take is never 0:00");
+        assert_eq!(recorded_secs(rate * 2 / 5), 1);
+        assert_eq!(recorded_secs(rate * 3 / 5), 1);
+        assert_eq!(recorded_secs(rate * 8 / 5), 2);
+        assert_eq!(recorded_secs(rate * MAX_SECS as usize), MAX_SECS as u32);
+    }
+
+    #[test]
+    fn the_waveform_compresses_the_whole_take() {
+        // The loud moment is at the very end: a waveform
+        // built from only the opening taps would normalize
+        // the quiet opening to full height.
+        let mut levels = vec![0.01_f32; 280];
+        levels[279] = 1.0;
+        let bars = waveform_from_levels(&levels);
+        assert_eq!(bars.len(), 28);
+        assert_eq!(bars[0], 0.06, "the quiet opening stays at the floor");
+        assert_eq!(bars[27], 1.0, "the closing peak carries the shape");
     }
 }
