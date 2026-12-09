@@ -740,7 +740,7 @@ fn portrait_updates_surface_composes_cards() {
     assert!(texts.iter().any(|x| x == "Sarah"), "author card: {texts:?}");
     assert!(texts.iter().any(|x| x == "Channels"), "channels section: {texts:?}");
     assert!(
-        !texts.iter().any(|x| x.contains("Search...")),
+        !texts.iter().any(|x| x.contains("Search…")),
         "no search field while closed: {texts:?}"
     );
 }
@@ -797,7 +797,7 @@ fn portrait_updates_search_filters_both_sections() {
     app.panels.updates.portrait_search_open = true;
     let texts = drive_portrait(&ctx, &mut app);
     assert_eq!(
-        texts.iter().filter(|x| x.contains("Search...")).count(),
+        texts.iter().filter(|x| x.contains("Search…")).count(),
         1,
         "exactly one search field on the surface: {texts:?}"
     );
