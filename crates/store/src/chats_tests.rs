@@ -54,3 +54,82 @@ fn renames_heal_bogus_phone_labels_too() {
     let row = chats.iter().find(|c| c.jid == sys).unwrap();
     assert_eq!(row.title, "WhatsApp", "a name always lands over a bogus label");
 }
+
+fn labeled_store() -> (Store, String) {
+    let store = Store::open_in_memory().unwrap();
+    let jid = "123@s.whatsapp.net".to_owned();
+    store.upsert_chat(&titled_chat(&jid, "Ada")).unwrap();
+    for id in ["m1", "m2"] {
+        let msg = backend::LiveMessage::text(id, jid.clone(), None, "hello", 100, false);
+        store.upsert_message(&msg, 0).unwrap();
+        store.set_message_label("7", &jid, id, true).unwrap();
+    }
+    store.set_chat_label("7", &jid, true).unwrap();
+    (store, jid)
+}
+
+/// Label associations name a chat and a message; when the
+/// named row is deleted the association must go with it in
+/// the same step, or the archive keeps pointing at rows it
+/// no longer holds (and a later row reusing the id would
+/// inherit a label nobody gave it).
+#[test]
+fn label_associations_follow_message_and_chat_deletion() {
+    let (store, jid) = labeled_store();
+    assert!(store.delete_message(&jid, "m1").unwrap());
+    assert_eq!(
+        store.message_labels().unwrap(),
+        vec![("7".to_owned(), jid.clone(), "m2".to_owned())],
+        "deleting one message prunes only its association"
+    );
+    assert!(store.delete_chat(&jid).unwrap());
+    assert!(store.chat_labels().unwrap().is_empty(), "chat association goes with the chat");
+    assert!(store.message_labels().unwrap().is_empty(), "message associations go with the chat");
+}
+
+#[test]
+fn label_associations_follow_bulk_and_expiry_deletion() {
+    let (store, jid) = labeled_store();
+    let mut timed = backend::LiveMessage::text("m3", jid.clone(), None, "timed", 100, false);
+    timed.expires_at = 50;
+    store.upsert_message(&timed, 0).unwrap();
+    store.set_message_label("7", &jid, "m3", true).unwrap();
+    let removed = store.delete_expired_messages(100).unwrap();
+    assert_eq!(removed, vec![(jid.clone(), "m3".to_owned())]);
+    assert!(
+        store.message_labels().unwrap().iter().all(|(_, _, id)| id != "m3"),
+        "expiry prunes the expired row's association"
+    );
+    assert_eq!(store.delete_messages(&[(jid.clone(), "m1".to_owned())]).unwrap(), 1);
+    assert_eq!(
+        store.message_labels().unwrap(),
+        vec![("7".to_owned(), jid.clone(), "m2".to_owned())],
+        "bulk deletion prunes each removed row's association"
+    );
+    let cleared = store.delete_chat_messages(&jid, false, None).unwrap();
+    assert_eq!(cleared, vec!["m2".to_owned()]);
+    assert!(store.message_labels().unwrap().is_empty(), "clearing prunes associations");
+    assert_eq!(store.chat_labels().unwrap().len(), 1, "the chat row itself survives a clear");
+}
+
+/// A rekeyed message keeps its label under the assigned id,
+/// in both shapes: the pending row renamed, and the pending
+/// row dropped because the confirmed row already landed.
+#[test]
+fn label_associations_follow_message_rekey() {
+    let (store, jid) = labeled_store();
+    assert!(store.rekey_message(&jid, "m1", "assigned-1").unwrap());
+    assert!(
+        store
+            .message_labels()
+            .unwrap()
+            .contains(&("7".to_owned(), jid.clone(), "assigned-1".to_owned())),
+        "the association moves to the assigned id"
+    );
+    let confirmed = backend::LiveMessage::text("assigned-2", jid.clone(), None, "hello", 100, false);
+    store.upsert_message(&confirmed, 0).unwrap();
+    assert!(store.rekey_message(&jid, "m2", "assigned-2").unwrap());
+    let labels = store.message_labels().unwrap();
+    assert!(labels.contains(&("7".to_owned(), jid.clone(), "assigned-2".to_owned())));
+    assert!(labels.iter().all(|(_, _, id)| id != "m2"), "no association keeps the minted id");
+}
