@@ -341,6 +341,14 @@ fn contact_row(
             rgb(t.accent),
         );
     }
+    let row_label = if contact.about.is_empty() {
+        contact.name.clone()
+    } else {
+        format!("{}, {}", contact.name, contact.about)
+    };
+    row.response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, true, selected, row_label)
+    });
     row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -381,6 +389,18 @@ fn participant_chip(
                     rgb(t.text_secondary),
                     rgb(t.bg_panel_alt),
                 );
+                let remove_label =
+                    format!("{}, {}", crate::i18n::t("common.remove"), contact.name);
+                resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, remove_label)
+                });
+                if resp.has_focus() {
+                    ui.painter().circle_stroke(
+                        rect.center(),
+                        7.25,
+                        egui::Stroke::new(1.5_f32, rgb(t.accent)),
+                    );
+                }
                 if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                     remove = true;
                 }

@@ -200,6 +200,11 @@ pub(super) fn country_picker_body(
                 egui::FontId::proportional(14.0),
                 rgb(t.text_secondary),
             );
+            let row_label = format!("{}, +{}", country.name, country.dial);
+            let row_selected = country.iso == new_chat.form_country_iso;
+            row.response.widget_info(|| {
+                egui::WidgetInfo::selected(egui::Role::Button, true, row_selected, row_label)
+            });
             if row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 new_chat.form_country_iso = country.iso.to_owned();
                 new_chat.form_dirty = true;

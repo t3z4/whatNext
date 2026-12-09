@@ -661,9 +661,10 @@ impl App {
                 crate::theme::medium(tokens::status::TITLE_SIZE),
                 rgb(t.text_primary),
             );
+            let raw_subtitle = self.my_status_subtitle(now);
             let subtitle = crate::widgets::ellipsize(
                 ui,
-                &self.my_status_subtitle(now),
+                &raw_subtitle,
                 FontId::proportional(tokens::TEXT_BODY2),
                 (rect.right() - 16.0 - text_left).max(0.0),
             );
@@ -674,6 +675,13 @@ impl App {
                 FontId::proportional(tokens::TEXT_BODY2),
                 rgb(t.text_secondary),
             );
+            let row_label = format!(
+                "{}, {}",
+                crate::i18n::t("updates.my_status"),
+                raw_subtitle
+            );
+            row.response
+                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label));
             let pointer_pos = resp.interact_pointer_pos();
             if row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 if let Some(pos) = pointer_pos {
@@ -1317,10 +1325,13 @@ impl App {
         painter.text(
             Pos2::new(text_left, rect.top() + crate::widgets::SNIPPET_DY),
             Align2::LEFT_CENTER,
-            subtitle,
+            subtitle.clone(),
             FontId::proportional(tokens::TEXT_BODY2),
             rgb(t.text_secondary),
         );
+        let row_label = format!("{}, {}", row.name, subtitle);
+        lrow.response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label));
         let mut action = FeedRowAction::None;
         lrow.response.context_menu(|ui| {
             let label = crate::i18n::t(if row.muted { "updates.unmute" } else { "updates.mute" });
