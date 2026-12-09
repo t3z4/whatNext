@@ -4,6 +4,17 @@ All notable changes to whatNext are recorded here. The format
 follows Keep a Changelog, and the project uses semantic
 versioning.
 
+## [Unreleased]
+
+### Changed
+
+- Custom Theme page now follows the native chat-theme
+  layout: theme cards previewing wallpaper and bubbles
+  per accent and gradient with a See all disclosure, a
+  WhatsApp doodle toggle card wired to the chat doodle,
+  and Customize rows for chat bubble and wallpaper.
+  Picking a card applies it; Reset returns to native
+
 ## [0.9.0] - 2026-12-09
 
 ### Added

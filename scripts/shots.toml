@@ -800,14 +800,14 @@ name = "settings-custom-theme"
 group = "settings"
 mode = "demo"
 args = ["--screen", "settings", "--tab", "custom-theme"]
-notes = "The whatNext Custom Theme page: opt-in switch, conversation preview, accent swatches, radius presets, advanced hex fields."
+notes = "The whatNext Custom Theme page in the native chat-theme layout: theme cards with wallpaper and bubble previews, See all, WhatsApp doodle toggle, Customize rows, conversation preview, radius presets."
 
 [[scenario]]
 name = "settings-custom-theme-gradient"
 group = "settings"
 mode = "demo"
 args = ["--screen", "settings", "--tab", "custom-theme", "--custom-theme", "--demo-session", "gradient"]
-notes = "The Custom Theme page with the gradient example enabled: preview bubbles and send disc wear the gradient, radius at the soft scale."
+notes = "The Custom Theme page with the gradient example enabled: gradient theme card selected, preview bubbles and send disc wear the gradient, radius at the soft scale."
 
 [[scenario]]
 name = "chats-custom-theme-blue"
