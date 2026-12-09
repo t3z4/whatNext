@@ -297,7 +297,9 @@ fn settings_panel_row(
         rgb(t.text_secondary),
     );
     let label = format!("{}, {}", crate::i18n::t(row.title_key), crate::i18n::t(row.sub_key));
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, label.clone()));
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, true, selected, label.clone())
+    });
     if update_dot {
         ui.painter().circle_filled(
             Pos2::new(rect.right() - 14.0, rect.center().y),
@@ -747,7 +749,9 @@ pub(super) fn switch_row(
     );
     let label = if desc.is_empty() { title.to_owned() } else { format!("{title}, {desc}") };
     let checked = *on;
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, true, checked, label.clone()));
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Switch, true, checked, label.clone())
+    });
     if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
         *on = !*on;
     }
