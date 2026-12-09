@@ -6,14 +6,14 @@ locale domain split: which files exist, which domain each key
 belongs to, and that no key is defined twice in English. This
 checker owns the reference integrity the fences cannot see:
 
-  1. Every literal key passed to `t(` / `tf(` / `t_in(` in
+  1. Every literal key passed to `t(` / `tf(` / `tf2(` / `t_in(` in
      crates/app/src exists in the merged English catalog. A
      typo'd key would otherwise ship as a raw-key label, because
      the lookup falls back to the key itself.
-  2. Every literal passed to the two helpers that take a raw
+  2. Every literal passed to the helpers that take a raw
      key and look it up themselves (`section_label` in the
      status panel, `identity_circle_button` in the business
-     profile) exists in the English catalog. A broader
+     profile, `card_display_name` in the bubble cards) exists in the English catalog. A broader
      key-shaped-literal scan is not possible: the settings
      document's field names share the dotted shape
      (`account.name`, `chats.theme`) and are a different
@@ -76,19 +76,24 @@ DYNAMIC_KEYS = (
         "custom_theme.pair_text_on_bubble_out",
         "custom_theme.pair_badge",
         "custom_theme.pair_on_accent",
+        "custom_theme.pair_secondary_on_surface",
+        "custom_theme.pair_text_on_chip",
+        "custom_theme.pair_text_on_gradient_from",
+        "custom_theme.pair_text_on_gradient_to",
     }
 )
 
 # Literals that look like lookups but are not keys (see above).
 KNOWN_NON_KEYS = {"no.such.key"}
 
-LOOKUP_RE = re.compile(r'\b(?:t|tf)\(\s*"([a-z0-9_.]+)"')
+LOOKUP_RE = re.compile(r'\b(?:t|tf|tf2)\(\s*"([a-z0-9_.]+)"')
 T_IN_RE = re.compile(r'\bt_in\(\s*[^,]+,\s*"([a-z0-9_.]+)"')
 # Helpers that receive a raw locale key and look it up
 # themselves; their literal arguments are lookups too (rule 2).
 KEY_HELPERS = (
     re.compile(r'\bsection_label\(\s*ui,\s*t,\s*"([a-z0-9_.]+)"'),
     re.compile(r'\bidentity_circle_button\([^)]*?,\s*"([a-z0-9_.]+)"\s*,'),
+    re.compile(r'\bcard_display_name\([^)]*?,\s*"([a-z0-9_.]+)"\s*\)'),
 )
 PLACEHOLDER_RE = re.compile(r"\{[^}]*\}")
 
@@ -174,7 +179,7 @@ def run_checks():
         looked_up |= set(T_IN_RE.findall(text))
     for key in sorted(looked_up - set(en) - KNOWN_NON_KEYS):
         problems.append(
-            f"LOCALE MISSING {key}: passed to t/tf/t_in in crates/app/src "
+            f"LOCALE MISSING {key}: passed to t/tf/tf2/t_in in crates/app/src "
             "but not defined in the English catalog; the lookup would "
             "render the raw key"
         )
@@ -239,7 +244,7 @@ def print_counts(counts):
     for domain in sorted(set(en_counts) | set(id_counts)):
         print(f"  {domain:<14} en {en_counts.get(domain, 0):>4}  id {id_counts.get(domain, 0):>4}")
     print(f"  {'total':<14} en {en_total:>4}  id {id_total:>4}")
-    print(f"  literal t/tf/t_in keys referenced: {looked_up}")
+    print(f"  literal t/tf/tf2/t_in keys referenced: {looked_up}")
 
 
 def main(argv):

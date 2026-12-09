@@ -15,9 +15,10 @@
 use core::theme::Tokens;
 
 use crate::theme::{
-    dialog_frame as theme_dialog_frame, modal_backdrop, modal_shadow, popup_fill, rgb, SP_6,
+    dialog_frame as theme_dialog_frame, modal_backdrop, modal_shadow, popup_fill, rgb, SP_2, SP_6,
+    TEXT_DIALOG_BODY, TEXT_DIALOG_TITLE,
 };
-use crate::widgets::buttons::{button, Btn};
+use crate::widgets::buttons::{button, button_wide, button_width, Btn};
 
 /// The centered-dialog card frame: the WDS dialog radius and
 /// padding over the shared popup fill. Centered dialogs frame
@@ -43,6 +44,18 @@ pub fn dialog_backdrop(ctx: &egui::Context, id: &str, t: Tokens, p: f32) -> bool
 /// and eat its clicks.
 pub fn dialog_backdrop_below(ctx: &egui::Context, id: &str, t: Tokens) -> bool {
     dialog_backdrop_at(ctx, id, t, 1.0, egui::Order::Middle)
+}
+
+/// [`dialog_backdrop_below`] at phase progress `p`, for the
+/// centered dialogs whose card rides in the foreground layer
+/// while the scrim fades with the dialog's entrance: the
+/// confirmation modal, message info, the bug center and the
+/// lists intro. These surfaces hand-rolled a flat black dim
+/// in the middle layer before; the scrim is the one tinted
+/// family now, and a click on the card itself never reaches
+/// it because the card's frame sits a layer above.
+pub fn dialog_backdrop_below_phase(ctx: &egui::Context, id: &str, t: Tokens, p: f32) -> bool {
+    dialog_backdrop_at(ctx, id, t, p, egui::Order::Middle)
 }
 
 /// The window-hosted dialog's dismiss check: Escape pressed
@@ -76,25 +89,51 @@ fn dialog_backdrop_at(
     clicked
 }
 
+/// The content width for a centered dialog that prefers
+/// `preferred` points of content at a given window width:
+/// the preference stands on desktop widths, and on a narrow
+/// window the content yields so the whole card (the frame's
+/// 24 pt padding on both sides) keeps a 16 pt margin from
+/// each window edge instead of centring partly off-screen.
+/// The app's minimum window is 320 pt, and a raised render
+/// scale can take the point width under that, so there is no
+/// content floor here: a floor is exactly what pushed the
+/// card past the edge.
+pub fn dialog_content_width_for(window_width: f32, preferred: f32) -> f32 {
+    preferred.min((window_width - 80.0).max(0.0))
+}
+
 /// The dialog content width: the 400 pt dialog class (352 of
-/// content inside the frame's 24 pt padding), clamped so the
-/// whole dialog still fits the app's minimum window instead
-/// of centring off-screen.
+/// content inside the frame's 24 pt padding), clamped by
+/// [`dialog_content_width_for`] so the whole dialog still
+/// fits a narrow window instead of centring off-screen.
 pub fn dialog_content_width(ctx: &egui::Context) -> f32 {
-    (ctx.content_rect().width() - 48.0).clamp(200.0, 352.0)
+    dialog_content_width_for(ctx.content_rect().width(), 352.0)
+}
+
+/// The height for a centered dialog that prefers
+/// `preferred` points at a given window height: the
+/// preference stands while it fits, and on a short window
+/// (or a raised render scale, which shrinks the point
+/// height under the window minimum) the dialog yields so
+/// its title and close action stay on screen with a 16 pt
+/// margin from each edge, the vertical twin of
+/// [`dialog_content_width_for`].
+pub fn dialog_height_for(window_height: f32, preferred: f32) -> f32 {
+    preferred.min((window_height - 32.0).max(0.0))
 }
 
 /// The dialog title: the WDS dialog headline step (20 pt
 /// strong, primary text), the same step the confirmation
 /// modal's title wears.
 pub fn dialog_title(ui: &mut egui::Ui, text: &str) {
-    ui.label(egui::RichText::new(text).size(20.0).strong());
+    ui.label(egui::RichText::new(text).size(TEXT_DIALOG_TITLE).strong());
 }
 
 /// The dialog body: 15 pt in the secondary text color, the
 /// confirmation modal's body step.
 pub fn dialog_body(ui: &mut egui::Ui, t: Tokens, text: &str) {
-    ui.label(egui::RichText::new(text).size(15.0).color(rgb(t.text_secondary)));
+    ui.label(egui::RichText::new(text).size(TEXT_DIALOG_BODY).color(rgb(t.text_secondary)));
 }
 
 /// The plain two-action dialog row: Cancel first (left) as
@@ -114,15 +153,155 @@ pub fn dialog_actions(
     let mut cancel = false;
     let mut confirm = false;
     ui.add_space(SP_6);
-    ui.horizontal(|ui| {
-        if button(ui, t, cancel_label, Btn::Quiet).clicked() {
+    // Side by side while both labels fit the dialog; in a
+    // narrow dialog (or with long localized labels) the
+    // actions stack full-width, confirm first, instead of
+    // squeezing one pill to nothing beside the other.
+    let needed = button_width(ui, cancel_label) + SP_2 + button_width(ui, confirm_label);
+    if needed <= ui.available_width() {
+        ui.horizontal(|ui| {
+            if button(ui, t, cancel_label, Btn::Quiet).clicked() {
+                cancel = true;
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if button(ui, t, confirm_label, confirm_kind).clicked() {
+                    confirm = true;
+                }
+            });
+        });
+    } else {
+        let width = ui.available_width();
+        if button_wide(ui, t, confirm_label, confirm_kind, true, width).clicked() {
+            confirm = true;
+        }
+        ui.add_space(SP_2);
+        if button_wide(ui, t, cancel_label, Btn::Quiet, true, width).clicked() {
             cancel = true;
         }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if button(ui, t, confirm_label, confirm_kind).clicked() {
-                confirm = true;
-            }
-        });
-    });
+    }
     (cancel, confirm)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dialog_content_keeps_its_preference_on_desktop() {
+        assert_eq!(dialog_content_width_for(1440.0, 352.0), 352.0);
+        assert_eq!(dialog_content_width_for(1440.0, 400.0), 400.0);
+        // The narrowest window that still holds the full card
+        // plus both edge margins.
+        assert_eq!(dialog_content_width_for(432.0, 352.0), 352.0);
+    }
+
+    #[test]
+    fn dialog_content_yields_inside_a_narrow_window() {
+        // The app minimum window: content plus the frame
+        // padding leaves the 16 pt edge margin on both sides.
+        let content = dialog_content_width_for(320.0, 352.0);
+        assert_eq!(content, 240.0);
+        assert_eq!(320.0 - (content + 48.0), 32.0);
+        // A wider preference yields by the same rule.
+        assert_eq!(dialog_content_width_for(320.0, 400.0), 240.0);
+        // A point width under the minimum (a raised render
+        // scale) keeps yielding instead of hitting a floor.
+        assert_eq!(dialog_content_width_for(240.0, 352.0), 160.0);
+        assert_eq!(dialog_content_width_for(60.0, 352.0), 0.0);
+    }
+
+    #[test]
+    fn dialog_height_yields_inside_a_short_window() {
+        assert_eq!(dialog_height_for(900.0, 428.0), 428.0);
+        assert_eq!(dialog_height_for(460.0, 428.0), 428.0);
+        // A point height under the window minimum keeps the
+        // whole dialog on screen with both edge margins.
+        assert_eq!(dialog_height_for(340.0, 428.0), 308.0);
+        assert_eq!(dialog_height_for(20.0, 428.0), 0.0);
+    }
+
+    /// One frame of a backdrop under a centered card, the
+    /// construction every centered dialog uses. Returns
+    /// whether the backdrop reported the click.
+    fn frame(ctx: &egui::Context, below: bool, events: Vec<egui::Event>) -> bool {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(800.0, 600.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let mut hit = false;
+        let mut out = ctx.run_ui(input, |ctx| {
+            hit = if below {
+                dialog_backdrop_below_phase(ctx, "probe", Tokens::dark(), 1.0)
+            } else {
+                dialog_backdrop(ctx, "probe", Tokens::dark(), 1.0)
+            };
+            egui::Area::new(egui::Id::unique("probe_card"))
+                .pivot(egui::Align2::CENTER_CENTER)
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                .order(egui::Order::Foreground)
+                .show(ctx, |ui| {
+                    dialog_frame(Tokens::dark()).show(ui, |ui| {
+                        ui.set_width(352.0);
+                        ui.label("Title text here");
+                        ui.add_space(80.0);
+                        let _ = button(ui, Tokens::dark(), "Cancel", Btn::Quiet);
+                    });
+                });
+        });
+        out.textures_delta.clear();
+        hit
+    }
+
+    fn press(pos: egui::Pos2) -> Vec<egui::Event> {
+        vec![
+            egui::Event::PointerMoved(pos),
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::default(),
+            },
+        ]
+    }
+
+    fn release(pos: egui::Pos2) -> Vec<egui::Event> {
+        vec![egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::default(),
+        }]
+    }
+
+    fn click(ctx: &egui::Context, below: bool, pos: egui::Pos2) -> bool {
+        frame(ctx, below, press(pos));
+        frame(ctx, below, release(pos))
+    }
+
+    /// The scrim dismisses, the card does not: a click on
+    /// the card's empty space (its padding and title, where
+    /// no control sits) must never read as a backdrop click,
+    /// in either layer arrangement the dialogs use. Before
+    /// the hand-rolled dims joined this shell, each surface
+    /// re-derived the layering on its own.
+    #[test]
+    fn card_clicks_never_reach_the_scrim() {
+        for below in [false, true] {
+            let ctx = egui::Context::default();
+            frame(&ctx, below, vec![]);
+            frame(&ctx, below, vec![]);
+            assert!(
+                !click(&ctx, below, egui::pos2(400.0, 300.0)),
+                "below={below}: a click on the card dismissed the dialog"
+            );
+            assert!(
+                click(&ctx, below, egui::pos2(40.0, 40.0)),
+                "below={below}: a click on the scrim did not dismiss"
+            );
+        }
+    }
 }

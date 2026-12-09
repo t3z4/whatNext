@@ -154,7 +154,7 @@ impl CrashReport {
             app_version: app_version.to_owned(),
             os: std::env::consts::OS.to_owned(),
             arch: std::env::consts::ARCH.to_owned(),
-            timestamp_unix: unix_now(),
+            timestamp_unix: crate::unix_now_secs(),
             panic_message: scrub_secrets(&panic_message),
             location: location.as_deref().map(scrub_secrets),
             backtrace: scrub_secrets(&backtrace),
@@ -428,14 +428,14 @@ fn redact_json_secrets(text: &str) -> String {
                 let key = text[i + 1..end].to_lowercase();
                 if SECRET_KEYS.contains(&key.as_str()) {
                     let mut j = end + 1;
-                    while j < bytes.len() && matches!(bytes[j], b' ' | b'\t') {
+                    while j < bytes.len() && matches!(bytes[j], b' ' | b'\t' | b'\r' | b'\n') {
                         j += 1;
                     }
                     if j < bytes.len() && bytes[j] == b':' {
                         // Copy `"key":` verbatim, then the spacing.
                         out.push_str(&text[i..=j]);
                         i = j + 1;
-                        while i < bytes.len() && matches!(bytes[i], b' ' | b'\t') {
+                        while i < bytes.len() && matches!(bytes[i], b' ' | b'\t' | b'\r' | b'\n') {
                             out.push(bytes[i] as char);
                             i += 1;
                         }
@@ -739,12 +739,6 @@ pub fn guard_subsystem<T>(subsystem: &str, f: impl FnOnce() -> T) -> Result<T, S
             Err(scrub_for_display(&format!("{subsystem}: {message}")))
         }
     }
-}
-
-fn unix_now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 
 impl fmt::Display for CrashReport {

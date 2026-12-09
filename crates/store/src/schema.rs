@@ -2,6 +2,11 @@
 //! plus the open path and the one-time maintenance passes
 //! that run against a freshly opened archive.
 
+use super::schema_steps::{
+    add_column_if_missing, column_exists, migrate_index_step, migrate_label_indexes,
+    migrate_prune_indexes, migrate_read_indexes, migrate_search_index,
+    migrate_sender_expiry_indexes,
+};
 use super::*;
 
 impl Store {
@@ -94,14 +99,24 @@ impl Store {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0))
             - 30 * 86_400;
-        self.conn.execute(
+        // One transaction for both prunes: an interrupted
+        // open must not leave one table pruned and the
+        // other not, and the pair pays one commit.
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
             "DELETE FROM avatars WHERE bytes IS NULL AND fetched_at > 0 AND fetched_at < ?1",
             params![cutoff],
         )?;
-        self.conn.execute(
-        "DELETE FROM calls WHERE id NOT IN (SELECT id FROM calls ORDER BY started_at DESC, id DESC LIMIT 1000)",
-        [],
-    )?;
+        // Only the excess rows are selected (everything
+        // past the newest 1,000), so a history already at
+        // or under the cap deletes nothing and reads only
+        // the index entries it skips.
+        tx.execute(
+            "DELETE FROM calls WHERE id IN \
+             (SELECT id FROM calls ORDER BY started_at DESC, id DESC LIMIT -1 OFFSET 1000)",
+            [],
+        )?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -324,8 +339,14 @@ impl Store {
             None => Some(MessageData::default()),
             Some(text) => match Self::parse_message_data(text, chat_jid, id) {
                 Ok(data) => Some(data),
-                Err(err) => {
-                    eprintln!("view-once caption scrub: skipping undecodable message {id} in chat {chat_jid}: {err}");
+                Err(_err) => {
+                    // No identifiers here: stderr lands in
+                    // logs and bug reports, the chat JID is a
+                    // phone number, and the error value itself
+                    // carries both identifiers. The scrub
+                    // outcome is the same without naming the
+                    // row.
+                    eprintln!("view-once caption scrub: skipping an undecodable message");
                     None
                 }
             },
@@ -336,14 +357,6 @@ impl Store {
         self.checkpoint_truncate()?;
         self.conn.execute_batch("VACUUM;")?;
         self.checkpoint_truncate()?;
-        Ok(())
-    }
-
-    /// Flushes the WAL into the database file and truncates
-    /// the WAL to zero length, so frames written before a
-    /// deletion do not linger for the rest of the session.
-    pub(crate) fn checkpoint_truncate(&self) -> Result<(), StoreError> {
-        self.conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
         Ok(())
     }
 
@@ -785,129 +798,24 @@ impl Store {
                     )?;
                     tx.execute_batch("PRAGMA user_version = 18;")?;
                 }
-                18 => {
-                    migrate_search_index(&tx)?;
-                    tx.execute_batch("PRAGMA user_version = 19;")?;
-                }
+                18..=21 => migrate_index_step(&tx, version)?,
                 _ => return Err(StoreError::BadSchemaVersion(version)),
             }
             tx.commit()?;
             version = self.schema_version()?;
         }
+        // Convergence at the current version too: an archive
+        // whose search index or its triggers are missing (a
+        // hand-repaired or partially restored file) heals
+        // here instead of failing every search. A healthy
+        // index costs one sqlite_master probe.
+        let tx = self.conn.unchecked_transaction()?;
+        migrate_search_index(&tx)?;
+        migrate_sender_expiry_indexes(&tx)?;
+        migrate_read_indexes(&tx)?;
+        migrate_label_indexes(&tx)?;
+        migrate_prune_indexes(&tx)?;
+        tx.commit()?;
         Ok(())
     }
-}
-
-/// Whether `table` has `column`. The probe reads zero rows
-/// for a missing table, so it covers that case too: a
-/// migration step whose table or column never arrived can
-/// skip its DDL instead of failing the open.
-fn column_exists(
-    tx: &rusqlite::Transaction<'_>,
-    table: &str,
-    column: &str,
-) -> Result<bool, StoreError> {
-    Ok(tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)",
-        params![table, column],
-        |row| row.get(0),
-    )?)
-}
-
-/// The v19 step: the trigram full-text index over
-/// `search_text`. Search was a substring scan over every row
-/// (8.8 s at 1M messages in the 0.6.0 baseline), so its cost
-/// tracked archive size instead of hit count. An
-/// external-content FTS5 table with the trigram tokenizer
-/// indexes every 3-character substring of `search_text`,
-/// which turns a phrase MATCH into the same substring test
-/// the scan ran, served from the index. `columnsize = 0`:
-/// nothing ranks by bm25, so the per-column size table is
-/// dead weight. Triggers keep the index in step with the
-/// content table; the update trigger skips rewrites that
-/// leave `search_text` unchanged (a re-sync upsert of the
-/// same message), which would otherwise pay a delete plus
-/// insert in the index for no change. The rebuild populates
-/// the index from the rows already archived, in the same
-/// transaction, so a crash mid-migration retries the whole
-/// step instead of leaving a half-built index at the new
-/// version. A file with no `search_text` column (see
-/// [`add_column_if_missing`]) has nothing to index and skips
-/// the DDL, like the v15 and v17 index steps.
-fn migrate_search_index(tx: &rusqlite::Transaction<'_>) -> Result<(), StoreError> {
-    if column_exists(tx, "messages", "search_text")? {
-        tx.execute_batch(
-            "CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
-                search_text,
-                content = 'messages',
-                content_rowid = 'rowid',
-                tokenize = 'trigram',
-                columnsize = 0
-            );
-            CREATE TRIGGER IF NOT EXISTS messages_fts_ai
-            AFTER INSERT ON messages BEGIN
-                INSERT INTO messages_fts (rowid, search_text)
-                VALUES (new.rowid, new.search_text);
-            END;
-            CREATE TRIGGER IF NOT EXISTS messages_fts_ad
-            AFTER DELETE ON messages BEGIN
-                INSERT INTO messages_fts (messages_fts, rowid, search_text)
-                VALUES ('delete', old.rowid, old.search_text);
-            END;
-            CREATE TRIGGER IF NOT EXISTS messages_fts_au
-            AFTER UPDATE OF search_text ON messages
-            WHEN old.search_text IS NOT new.search_text BEGIN
-                INSERT INTO messages_fts (messages_fts, rowid, search_text)
-                VALUES ('delete', old.rowid, old.search_text);
-                INSERT INTO messages_fts (rowid, search_text)
-                VALUES (new.rowid, new.search_text);
-            END;
-            INSERT INTO messages_fts (messages_fts) VALUES ('rebuild');",
-        )?;
-    }
-    Ok(())
-}
-
-/// Runs one `ALTER TABLE ... ADD COLUMN` unless the table
-/// already has the column.
-///
-/// Migration steps must converge from states the ladder itself
-/// did not produce: a file whose `user_version` disagrees with
-/// its actual tables (a pre-versioning archive, a downgraded or
-/// hand-repaired file) would otherwise fail every launch with
-/// "duplicate column name" and never open again. The version
-/// bookkeeping stays honest: the step still records its version
-/// bump in the same transaction, it just tolerates its own
-/// effects already being present.
-fn add_column_if_missing(
-    tx: &rusqlite::Transaction<'_>,
-    table: &str,
-    column: &str,
-    ddl: &str,
-) -> Result<(), StoreError> {
-    // A table the ladder never created for this file (an
-    // archive from before the table existed, carried forward
-    // by version bumps alone) has no column to add: the step
-    // is moot for it, and the ALTER would fail the whole
-    // migration with "no such table".
-    let table_exists: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
-        rusqlite::params![table],
-        |row| row.get(0),
-    )?;
-    if !table_exists {
-        return Ok(());
-    }
-    let exists = {
-        // table_xinfo, not table_info: table_info hides
-        // generated columns, so a step adding one (v15) would
-        // look unapplied forever and die on its own column.
-        let mut stmt = tx.prepare(&format!("PRAGMA table_xinfo({table})"))?;
-        let names = stmt.query_map([], |row| row.get::<_, String>(1))?;
-        names.collect::<Result<Vec<String>, _>>()?
-    };
-    if !exists.iter().any(|name| name == column) {
-        tx.execute_batch(ddl)?;
-    }
-    Ok(())
 }

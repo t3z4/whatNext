@@ -148,35 +148,35 @@ pub(crate) fn is_formatted_phone(text: &str) -> bool {
 pub(crate) fn human_error(message: &str) -> String {
     let m = message.to_lowercase();
     if m.contains("invalid chat address") || m.contains("invalid jid") {
-        "That chat address was not accepted. The message was not sent.".to_owned()
+        crate::i18n::t("error.chat_address_refused")
     } else if m.contains("no incoming call") {
-        "There is no call waiting to answer.".to_owned()
+        crate::i18n::t("error.no_call_waiting")
     } else if m.contains("already in progress") {
-        "A call is already in progress.".to_owned()
+        crate::i18n::t("call.already_in_progress")
     } else if m.contains("secret") && m.contains("poll") {
-        "This poll cannot be voted on from whatNext right now.".to_owned()
+        crate::i18n::t("error.poll_unavailable")
     } else if m.contains("timed out") || m.contains("timeout") || m.contains("network") {
-        "The connection had a problem. Check your internet and try again.".to_owned()
+        crate::i18n::t("error.connection_problem")
     } else if m.contains("connection closed")
         || m.contains("connection reset")
         || m.contains("broken pipe")
         || m.contains("stream closed")
     {
-        "The connection dropped. Check your internet and try again.".to_owned()
+        crate::i18n::t("error.connection_dropped")
     } else if m.contains("not authorized")
         || m.contains("forbidden")
         || m.contains("401")
         || m.contains("403")
     {
-        "WhatsApp refused that action for this account.".to_owned()
+        crate::i18n::t("error.action_refused")
     } else if m.contains("rate") && m.contains("limit") {
-        "WhatsApp is rate limiting this account. Wait a while and try again.".to_owned()
+        crate::i18n::t("error.rate_limited")
     } else if m.contains("no call is in progress") || m.contains("no incoming call") {
-        "There is no call in progress.".to_owned()
+        crate::i18n::t("error.no_call_in_progress")
     } else if m.contains("not a group admin") || m.contains("admin") && m.contains("required") {
-        "That action needs a group admin.".to_owned()
+        crate::i18n::t("error.group_admin_needed")
     } else if m.contains("item-not-found") || m.contains("not found") && m.contains("group") {
-        "That group could not be found. It may have been deleted or the link revoked.".to_owned()
+        crate::i18n::t("error.group_not_found")
     } else {
         message.trim().to_owned()
     }

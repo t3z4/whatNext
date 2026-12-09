@@ -180,9 +180,23 @@ pub const SIZE_DISPLAY: f32 = 40.0;
 /// the result keeps those glyphs on the same grid as every
 /// directly drawn one.
 pub fn snap_size(v: f32) -> f32 {
+    if v.is_nan() {
+        // A size read before layout rests at the row size,
+        // never at whichever grid end NaN distances pick.
+        return SIZE_ROW;
+    }
     const GRID: [f32; 7] =
         [SIZE_BADGE, SIZE_ROW, SIZE_MENU, SIZE_CONTROL, SIZE_TAB, SIZE_LARGE, SIZE_DISPLAY];
-    GRID.iter().copied().min_by(|a, b| (a - v).abs().total_cmp(&(b - v).abs())).unwrap_or(SIZE_ROW)
+    let v = v.clamp(SIZE_BADGE, SIZE_DISPLAY);
+    // Ties take the smaller size: the fold only replaces
+    // the best value on a strictly smaller distance.
+    GRID.iter().copied().fold(SIZE_BADGE, |best, size| {
+        if (size - v).abs() < (best - v).abs() {
+            size
+        } else {
+            best
+        }
+    })
 }
 
 /// The Material Symbols codepoint for `icon` in the bundled font.
@@ -440,7 +454,7 @@ pub fn draw_filled(
 fn meta_ai_ramp(t: f32) -> Color32 {
     const STOPS: [(f32, [u8; 3]); 3] =
         [(0.0, [0xE4, 0x7F, 0xFA]), (0.5, [0xB4, 0x78, 0xFA]), (1.0, [0x75, 0x58, 0xFD])];
-    let t = t.clamp(0.0, 1.0);
+    let t = if t.is_nan() { 0.0 } else { t.clamp(0.0, 1.0) };
     let (a, b) = if t <= 0.5 { (STOPS[0], STOPS[1]) } else { (STOPS[1], STOPS[2]) };
     let f = (t - a.0) / (b.0 - a.0);
     let mix = |i: usize| (a.1[i] as f32 + (b.1[i] as f32 - a.1[i] as f32) * f).round() as u8;
@@ -507,7 +521,9 @@ mod tests {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
         let center = Pos2::new(100.0, 100.0);
-        for icon in [Icon::Person, Icon::Group, Icon::Channel, Icon::Communities, Icon::Check] {
+        for icon in
+            [Icon::Person, Icon::Group, Icon::Channel, Icon::Communities, Icon::Check, Icon::MetaAi]
+        {
             let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
                 let painter = ctx.layer_painter(egui::LayerId::background());
                 draw_centered_ink(&painter, icon, center, 32.0, Color32::WHITE, Color32::BLACK);
@@ -528,6 +544,59 @@ mod tests {
                 (ink.center().y - center.y).abs() <= 0.51,
                 "{icon:?} ink centre y {} vs {center:?}",
                 ink.center().y
+            );
+        }
+    }
+    #[test]
+    fn snap_size_lands_on_the_grid_and_rests_on_nan() {
+        for grid in [SIZE_BADGE, SIZE_ROW, SIZE_MENU, SIZE_LARGE, SIZE_DISPLAY] {
+            assert_eq!(snap_size(grid), grid, "grid values snap to themselves");
+        }
+        assert_eq!(snap_size(0.0), SIZE_BADGE);
+        assert_eq!(snap_size(-10.0), SIZE_BADGE);
+        assert_eq!(snap_size(14.0), SIZE_BADGE, "ties take the smaller size");
+        assert_eq!(snap_size(18.0), SIZE_ROW);
+        assert_eq!(snap_size(26.0), SIZE_CONTROL);
+        assert_eq!(snap_size(100.0), SIZE_DISPLAY);
+        assert_eq!(snap_size(f32::INFINITY), SIZE_DISPLAY);
+        assert_eq!(snap_size(f32::NEG_INFINITY), SIZE_BADGE);
+        assert_eq!(snap_size(f32::NAN), SIZE_ROW);
+        // Snapping is monotonic and idempotent across the
+        // whole range a hit box can produce.
+        let mut prev = snap_size(0.0);
+        for step in 0..=100 {
+            let snapped = snap_size(step as f32);
+            assert!(snapped >= prev, "monotonic at {step}");
+            assert_eq!(snap_size(snapped), snapped, "idempotent at {step}");
+            prev = snapped;
+        }
+        assert_eq!(meta_ai_ramp(f32::NAN), meta_ai_ramp(0.0));
+    }
+
+    #[test]
+    fn wds_glyphs_are_exactly_the_native_set() {
+        // The ten WhatsApp-native glyphs route to the WDS
+        // fonts; Material icons never do.
+        for icon in [
+            Icon::Status,
+            Icon::Channel,
+            Icon::Communities,
+            Icon::ChatPlus,
+            Icon::ChatLines,
+            Icon::MetaAi,
+            Icon::Verified,
+            Icon::CalendarSearch,
+            Icon::SwitchAccount,
+            Icon::LockPerson,
+        ] {
+            assert!(wds_glyph(icon).is_some(), "{icon:?} is a WDS glyph");
+        }
+        for icon in [Icon::Chat, Icon::Settings, Icon::Search, Icon::Send, Icon::BugReport] {
+            assert!(wds_glyph(icon).is_none(), "{icon:?} is a Material glyph");
+            let ch = glyph(icon);
+            assert!(
+                ('\u{E000}'..='\u{F8FF}').contains(&ch),
+                "{icon:?} glyph {ch:?} is private use"
             );
         }
     }

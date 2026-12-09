@@ -10,9 +10,10 @@
 //! supplies its own content for those slots.
 //!
 //! State washes are one uniform OPAQUE step wash (owner vote C
-//! for rows): hover is the hover step of the panel surface,
-//! pressed is its pressed step, and selected/active is the
-//! pressed step held steady. No translucent wash remains on
+//! for rows): hover is the hover step of the row's resting
+//! surface, pressed is its pressed step, and the selected
+//! row rests on the ladder's top rung with the same two
+//! steps running from there. No translucent wash remains on
 //! any row this component paints.
 
 use crate::theme::rgb;
@@ -71,28 +72,32 @@ pub fn paint_list_row_wash_with_press(
     hovered: bool,
     pressed: bool,
 ) -> egui::Color32 {
-    if selected {
-        // The selected row rests on the ladder's top rung, the
-        // pinned `bg_search` token: measured on the native app,
-        // the open conversation's row is the LIGHTEST panel-side
-        // step (#2E2F2F on dark), not a pressed step down.
-        let fill = rgb(t.bg_search);
-        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), fill);
-        return fill;
-    }
-    let mut surface = rgb(t.bg_panel);
+    // The factors run in both selection states: skipping
+    // them while selected left stale values behind, so the
+    // wash snapped when the row lost selection under a
+    // parked pointer, and the selected row itself gave no
+    // hover or press answer at all.
     let hov = crate::anim::hover_factor(ui, ("list_row", key.clone()), hovered);
-    if hov > 0.001 {
-        let fill = core::theme::mix(t.bg_panel, core::theme::hover_step(t.bg_panel), hov);
-        surface = rgb(fill);
-        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), surface);
-    }
     let press = crate::anim::press_factor(ui, ("list_row", key), pressed);
-    if press > 0.001 {
-        let fill = core::theme::mix(t.bg_panel, core::theme::pressed_step(t.bg_panel), press);
-        surface = rgb(fill);
-        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), surface);
+    // The selected row rests on the ladder's top rung, the
+    // pinned `bg_search` token: measured on the native app,
+    // the open conversation's row is the LIGHTEST panel-side
+    // step (#2E2F2F on dark), not a pressed step down. Hover
+    // and press step from that resting fill like every other
+    // control, so the open row still answers the pointer.
+    let rest = if selected { t.bg_search } else { t.bg_panel };
+    if !selected && hov <= 0.001 && press <= 0.001 {
+        return rgb(rest);
     }
+    let fill = super::wash_fill(
+        rest,
+        core::theme::hover_step(rest),
+        core::theme::pressed_step(rest),
+        hov,
+        press,
+    );
+    let surface = rgb(fill);
+    ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), surface);
     surface
 }
 
@@ -175,6 +180,17 @@ pub fn list_row(
 ) -> ListRow {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), sense);
     let surface = paint_list_row_wash(ui, t, rect, &response, key, selected);
+    if response.has_focus() {
+        // Keyboard focus on a row: the shared 1.5 px accent
+        // ring inside the wash, the menu rows' idiom, so
+        // tabbing through a list is visible.
+        ui.painter().rect_stroke(
+            rect.shrink(0.75),
+            CornerRadius::same(t.radius.small),
+            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
     ListRow { rect, response, surface }
 }
 
@@ -247,10 +263,22 @@ pub fn entry_row(
         rgb(t.text_secondary),
         rgb(t.bg_panel),
     );
+    // The label ellipsizes before the count: unbounded, a
+    // long localized entry name painted under the count
+    // in a narrow panel.
+    let count_w = ui
+        .ctx()
+        .fonts_mut(|f| {
+            f.layout_no_wrap(count.to_owned(), FontId::proportional(12.0), rgb(t.text_faint))
+        })
+        .size()
+        .x;
+    let budget = (row.rect.right() - 6.0 - count_w - 8.0 - row.text_left()).max(0.0);
+    let shown = crate::widgets::ellipsize(ui, label, crate::theme::medium(16.0), budget);
     ui.painter().text(
         Pos2::new(row.text_left(), row.rect.center().y),
         egui::Align2::LEFT_CENTER,
-        label,
+        shown,
         crate::theme::medium(16.0),
         rgb(t.text_primary),
     );

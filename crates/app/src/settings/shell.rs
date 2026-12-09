@@ -1,6 +1,7 @@
 use super::*;
 use crate::state::App;
 use crate::theme::{rgb, SP_1, SP_2, SP_2_5, SP_3, SP_3_5, SP_SECTION};
+use crate::tokens;
 
 impl App {
     pub(crate) fn draw_simple_list_panel(&mut self, root: &mut egui::Ui, title: &str) {
@@ -77,7 +78,7 @@ impl App {
                         Pos2::new(text_x, rect.center().y),
                         egui::Align2::LEFT_CENTER,
                         tab_label(item),
-                        FontId::proportional(15.0),
+                        FontId::proportional(tokens::settings::ROW_SIZE),
                         label_color,
                     );
                 }
@@ -180,14 +181,15 @@ impl App {
     /// the shared back header (chevron plus the row's title)
     /// over the page, and its back step closes the
     /// destination so the panel shows the menu list again.
-    /// The Chats and Notifications pages and the
-    /// blocked-contacts page draw their own back headers, so
-    /// the shared one is skipped for them, the same rule the
-    /// single-pane layout uses.
+    /// The Chats, Notifications and Privacy pages and the
+    /// blocked-contacts page draw their own native back
+    /// headers, so the shared one is skipped for them, the
+    /// same rule the single-pane layout uses.
     fn settings_panel_page(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         if !self.panels.settings_blocked_open
             && self.settings.settings_tab.tab != "Chats"
             && self.settings.settings_tab.tab != "Notifications"
+            && self.settings.settings_tab.tab != "Privacy & Security"
         {
             ui.horizontal(|ui| {
                 if crate::widgets::icon_button(
@@ -205,7 +207,7 @@ impl App {
                 ui.add_space(SP_1);
                 ui.label(
                     RichText::new(tab_label(self.settings.settings_tab.tab))
-                        .font(crate::theme::semibold(19.0)),
+                        .font(crate::theme::semibold(tokens::settings::HEADING_SIZE)),
                 );
             });
             ui.add_space(SP_3_5);
@@ -270,12 +272,14 @@ impl App {
                     )
                 };
                 self.with_panel_slide(ui, page_key, page_depth, |this, ui| {
-                    // The Chats and Notifications pages draw
-                    // their own native headers, so the shared
-                    // single-pane header would double them;
-                    // every other page keeps the shared header.
+                    // The Chats, Notifications and Privacy
+                    // pages draw their own native headers, so
+                    // the shared single-pane header would
+                    // double them; every other page keeps the
+                    // shared header.
                     if this.settings.settings_tab.tab != "Chats"
                         && this.settings.settings_tab.tab != "Notifications"
+                        && this.settings.settings_tab.tab != "Privacy & Security"
                     {
                         ui.horizontal(|ui| {
                             if crate::widgets::icon_button(
@@ -293,7 +297,7 @@ impl App {
                             ui.add_space(SP_1);
                             ui.label(
                                 RichText::new(tab_label(this.settings.settings_tab.tab))
-                                    .font(crate::theme::semibold(19.0)),
+                                    .font(crate::theme::semibold(tokens::settings::HEADING_SIZE)),
                             );
                         });
                         ui.add_space(SP_3_5);
@@ -439,11 +443,20 @@ impl App {
         if intents.own_business_fetch_categories {
             self.ensure_business_categories();
         }
+        if intents.own_business_retry_profile {
+            self.retry_own_business_profile();
+        }
         if intents.open_about_visibility {
             self.panels.my_profile_open = false;
+            self.settings.settings_tab.parents.clear();
             self.settings.settings_tab.tab = "Privacy & Security";
+            self.clear_settings_subpages();
             self.panels.privacy_subpage = Some("about");
             self.shell.settings_dest_open = true;
+            // Single-pane keys the open page off this
+            // flag; without it the drill landed back on
+            // the panel list instead of the subpage.
+            self.shell.settings_page_open = true;
         }
         if intents.close {
             self.panels.my_profile_open = false;
@@ -491,10 +504,10 @@ impl App {
         let name = crate::widgets::ellipsize(
             ui,
             &name,
-            crate::theme::semibold(22.0),
+            crate::theme::semibold(tokens::TEXT_HEADING),
             ui.available_width(),
         );
-        ui.label(RichText::new(name).font(crate::theme::semibold(22.0)));
+        ui.label(RichText::new(name).font(crate::theme::semibold(tokens::TEXT_HEADING)));
         ui.add_space(SP_2_5);
         crate::widgets::text_field(
             ui,
@@ -527,19 +540,7 @@ impl App {
                     let dot = row.id == "help" && self.update_available();
                     if settings_panel_row(ui, t, row, selected, dot) {
                         match row.tab {
-                            Some(tab) => {
-                                self.settings.settings_tab.parents.clear();
-                                self.settings.settings_tab.tab = tab;
-                                // Row navigation leaves the blocked
-                                // page: it belongs to Privacy &
-                                // Security's flow, not to the panel.
-                                self.panels.settings_blocked_open = false;
-                                self.shell.settings_dest_open = true;
-                                // In single-pane mode this swaps the
-                                // panel for the page (ignored in
-                                // two-pane mode).
-                                self.shell.settings_page_open = true;
-                            }
+                            Some(tab) => self.open_settings_panel_tab(tab),
                             None if row.id == "shortcuts" => {
                                 // The Keyboard shortcuts row
                                 // opens the shortcuts dialog
@@ -587,7 +588,7 @@ impl App {
         } else {
             about.to_owned()
         };
-        let bubble_font = FontId::proportional(14.0);
+        let bubble_font = FontId::proportional(tokens::TEXT_BODY2);
         let text_w = ui.ctx().fonts_mut(|f| {
             f.layout_no_wrap(bubble_text.clone(), bubble_font.clone(), egui::Color32::WHITE)
                 .size()
@@ -662,6 +663,32 @@ impl App {
     /// the bar hugs the window edge through
     /// `show_scroll_area_at_right_edge` with the frame's
     /// 28 px inset.
+    /// The settings page crossfade progress for this frame:
+    /// a key change arms the fade, retargeting a run still in
+    /// flight so rapid tab switches keep their opacity
+    /// instead of dropping back to transparent.
+    fn settings_fade_p(&mut self, ui: &egui::Ui) -> f32 {
+        let key = (self.settings.settings_tab.tab, self.panels.settings_blocked_open);
+        match self.shell.anim.settings_key {
+            None => self.shell.anim.settings_key = Some(key),
+            Some(prev) if prev != key => {
+                self.shell.anim.settings_key = Some(key);
+                let slot = self.shell.anim.settings_fade;
+                self.shell.anim.settings_fade =
+                    Some(self.retarget_or_fresh(slot, crate::motion::dur::SWITCH, ui.ctx()));
+            }
+            _ => {}
+        }
+        let now = ui.ctx().input(|i| i.time);
+        crate::motion::Anim::drive_with(
+            &mut self.shell.anim.settings_fade,
+            ui.ctx(),
+            now,
+            crate::motion::ease_wa_signature,
+        )
+        .clamp(0.0, 1.0)
+    }
+
     fn settings_page(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens, at_panel_edge: bool) {
         // A tab switch (or the blocked page opening or closing)
         // crossfades the page in on the motion system's SWITCH
@@ -670,24 +697,7 @@ impl App {
         // The key is compared before the page draws, and the nav
         // is drawn earlier in the same frame, so a click's first
         // frame of the new page already starts at zero.
-        let key = (self.settings.settings_tab.tab, self.panels.settings_blocked_open);
-        match self.shell.anim.settings_key {
-            None => self.shell.anim.settings_key = Some(key),
-            Some(prev) if prev != key => {
-                self.shell.anim.settings_key = Some(key);
-                self.shell.anim.settings_fade =
-                    Some(self.fresh_anim(crate::motion::dur::SWITCH, ui.ctx()));
-            }
-            _ => {}
-        }
-        let now = ui.ctx().input(|i| i.time);
-        let fade_p = crate::motion::Anim::drive_with(
-            &mut self.shell.anim.settings_fade,
-            ui.ctx(),
-            now,
-            crate::motion::ease_wa_signature,
-        )
-        .clamp(0.0, 1.0);
+        let fade_p = self.settings_fade_p(ui);
         let page_area = egui::ScrollArea::vertical().auto_shrink([false, false]);
         let page_body = |ui: &mut egui::Ui| {
             if fade_p < 0.999 {
@@ -762,6 +772,32 @@ impl App {
         }
     }
 
+    /// Clears every page-local drill state. A subpage
+    /// belongs to the visit that opened it: leaving the
+    /// page (the shared back header above a Privacy
+    /// subpage, a panel row pick while Help shows a
+    /// subpage) must not resurrect that subpage on the
+    /// next visit, skipping the page home the row names.
+    pub(crate) fn clear_settings_subpages(&mut self) {
+        self.panels.settings_blocked_open = false;
+        self.panels.privacy_subpage = None;
+        self.panels.help_subpage = None;
+        self.panels.notify_subpage = None;
+    }
+
+    /// Opens a settings page from its panel row: a fresh
+    /// visit at the page home, with no parent stack and
+    /// no subpage left over from an earlier visit.
+    pub(crate) fn open_settings_panel_tab(&mut self, tab: &'static str) {
+        self.settings.settings_tab.parents.clear();
+        self.settings.settings_tab.tab = tab;
+        self.clear_settings_subpages();
+        self.shell.settings_dest_open = true;
+        // In single-pane mode this swaps the panel for
+        // the page (ignored in two-pane mode).
+        self.shell.settings_page_open = true;
+    }
+
     /// Drills from the current settings page into
     /// another page, remembering the parent so the back
     /// step returns there instead of the settings home
@@ -791,6 +827,7 @@ impl App {
                 self.shell.settings_page_open = true;
             }
             None => {
+                self.clear_settings_subpages();
                 self.shell.settings_dest_open = false;
                 self.shell.settings_page_open = false;
             }
@@ -814,7 +851,7 @@ impl App {
         }
         self.settings.settings_tab.parents.clear();
         self.settings.settings_tab.tab = tab;
-        self.panels.settings_blocked_open = false;
+        self.clear_settings_subpages();
         // The jump lands on the surface that paints the row:
         // the lock code lives inside the app lock subpage.
         // Open that subpage for it, and clear any stale
@@ -860,7 +897,7 @@ pub(super) fn settings_sync_paused_row(ui: &mut egui::Ui, t: core::theme::Tokens
         Pos2::new(center.x, center.y + 3.0),
         egui::Align2::CENTER_CENTER,
         "!",
-        crate::theme::semibold(13.0),
+        crate::theme::semibold(tokens::settings::META_SIZE),
         rgb(t.bg_panel),
     );
     let text_x = rect.left() + 52.0;
@@ -868,27 +905,27 @@ pub(super) fn settings_sync_paused_row(ui: &mut egui::Ui, t: core::theme::Tokens
     let title = crate::widgets::ellipsize(
         ui,
         &crate::i18n::t("settings.sync_paused"),
-        crate::theme::medium(16.0),
+        crate::theme::medium(tokens::TEXT_BODY),
         wrap,
     );
     ui.painter().text(
         Pos2::new(text_x, rect.top() + 8.0),
         egui::Align2::LEFT_TOP,
         title,
-        crate::theme::medium(16.0),
+        crate::theme::medium(tokens::TEXT_BODY),
         rgb(t.text_primary),
     );
     let sub = crate::widgets::ellipsize(
         ui,
         &crate::i18n::t("settings.sync_paused_sub"),
-        FontId::proportional(14.0),
+        FontId::proportional(tokens::TEXT_BODY2),
         wrap,
     );
     ui.painter().text(
         Pos2::new(text_x, rect.top() + 30.0),
         egui::Align2::LEFT_TOP,
         sub,
-        FontId::proportional(14.0),
+        FontId::proportional(tokens::TEXT_BODY2),
         rgb(t.text_secondary),
     );
 }

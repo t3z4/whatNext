@@ -1542,13 +1542,8 @@ impl crate::state::App {
     }
 }
 
-/// One dialpad key press applied to the number being typed:
-/// a digit appends, `+` starts the international form (it is
-/// only meaningful at the head, so a press anywhere else, or
-/// a second one, changes nothing), and `<` is the backspace
-/// key (it removes the last character, a no-op when empty).
-/// Pure over the string so the keypad's behavior is testable
-/// without a frame.
+/// One dialpad key press: a digit appends, `+` only at the
+/// head starts the international form, `<` backspaces.
 pub(crate) fn dialpad_press(phone: &mut String, key: &str) {
     match key {
         "<" => {
@@ -1559,41 +1554,30 @@ pub(crate) fn dialpad_press(phone: &mut String, key: &str) {
                 phone.push('+');
             }
         }
-        digit => {
-            // Only single digit keys enter, and never past
-            // the E.164 maximum of fifteen digits: a longer
-            // number names nobody, and letting it grow only
-            // defers the failure to the lookup.
+        // Only single digit keys enter, never past the
+        // E.164 maximum of fifteen digits.
+        digit
             if digit.len() == 1
                 && digit.bytes().all(|b| b.is_ascii_digit())
-                && phone.bytes().filter(|b| b.is_ascii_digit()).count() < 15
-            {
-                phone.push_str(digit);
-            }
+                && phone.bytes().filter(|b| b.is_ascii_digit()).count() < 15 =>
+        {
+            phone.push_str(digit);
         }
+        _ => {}
     }
 }
 
 /// Whether the dialpad's typed number may start a chat:
-/// seven to fifteen digits (any `+` or formatting does not
-/// count; fifteen is the E.164 maximum), the same threshold
-/// the panel's Enter confirm and the picker's
-/// number-to-form handoff both use.
+/// seven to fifteen digits (fifteen is the E.164 maximum),
+/// the threshold the panel and picker handoff both use.
 pub(crate) fn dialpad_can_submit(phone: &str) -> bool {
     (7..=15).contains(&phone.chars().filter(char::is_ascii_digit).count())
 }
 
-/// Splits an international number into the country its dial
-/// code names and the national remainder, for the new-contact
-/// form's Country row and national field. The match is the
-/// longest dial code in the country table that prefixes the
-/// number's digits; when several countries share that code
-/// (the +1 zone above all), the locale's own country wins if
-/// it is among them, then the zone's main country, then the
-/// table's first. A number no dial
-/// code prefixes (or no digits at all) splits as the locale's
-/// country with every digit national. Pure over the country
-/// table so the split is testable without a frame.
+/// Splits an international number into its country and the
+/// national remainder: the longest matching dial code wins,
+/// shared codes prefer the locale's country, and no match
+/// splits as the locale's country with every digit national.
 pub(crate) fn split_international(number: &str) -> (&'static crate::countries::Country, String) {
     let digits: String = number.chars().filter(char::is_ascii_digit).collect();
     let mut best: Option<&'static crate::countries::Country> = None;

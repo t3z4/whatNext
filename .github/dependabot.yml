@@ -1,0 +1,30 @@
+# Dependency updates land on staging, the collection branch,
+# and reach main with the next promotion like every other
+# change. Cargo minor and patch updates group into one pull
+# request a week; major updates and security fixes arrive on
+# their own so each one gets its own review and gate run.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    target-branch: staging
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
+      include: scope
+    groups:
+      cargo-minor-patch:
+        update-types:
+          - minor
+          - patch
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: staging
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "ci(deps)"
+      include: scope

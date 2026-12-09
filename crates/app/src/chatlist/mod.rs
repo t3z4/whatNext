@@ -20,6 +20,7 @@ pub(crate) use crate::widgets::{
     SNIPPET_DY, TEXT_X, TITLE_DY,
 };
 
+mod badge_stack;
 mod filters;
 mod header;
 mod kebab;
@@ -41,6 +42,7 @@ pub(crate) use rows::{
     preview_sender_for_label, self_chat_title, strip_device_part, window_visible,
 };
 
+use badge_stack::{badge_line_dy, badge_stack, BADGE_GAP, BADGE_RIGHT_INSET};
 pub(crate) use row_hover::chat_row;
 use row_hover::{hover_menu_rect, ChatRowOutcome};
 use rows::{chat_row_impl, RowPick};
@@ -211,7 +213,7 @@ mod search_tests {
         app.chatlist.filter = ChatFilter::Favorites;
         let painted = drive_chat_list(&mut app, &ctx);
         assert!(
-            painted.iter().any(|text| text == "No chats in Favourites"),
+            painted.iter().any(|text| text == "No chats in Favorites"),
             "the empty state names the filter: {painted:?}"
         );
         assert!(
@@ -341,9 +343,11 @@ mod counts_tests {
 
     #[test]
     fn roster_counts_fold_every_count_in_one_pass() {
-        // The counted chip filters exclude archived and locked
-        // chats; the archived and locked counts cover every
-        // chat in their state, including one that is both.
+        // Each count is the size of the list it labels: the
+        // chip filters exclude archived, locked and channel
+        // chats exactly as their lists do, and a chat that is
+        // both archived and locked counts for the locked
+        // folder only, never for the Archived entry row.
         let mut dm_unread = chat(ChatKind::Dm);
         dm_unread.unread = 2;
         let mut dm_archived = chat(ChatKind::Dm);
@@ -358,12 +362,15 @@ mod counts_tests {
         let mut group_both = chat(ChatKind::Group);
         group_both.archived = true;
         group_both.locked = true;
-        let chats = vec![dm_unread, dm_archived, dm_locked, group_favorite, group_both];
+        let mut channel = chat(ChatKind::Channel);
+        channel.unread = 9;
+        channel.favorite = true;
+        let chats = vec![dm_unread, dm_archived, dm_locked, group_favorite, group_both, channel];
         let counts = roster_counts(&chats);
         assert_eq!(counts.unread, 1, "only the plain DM counts as unread");
         assert_eq!(counts.groups, 1, "only the plain group counts as a group");
-        assert_eq!(counts.favorites, 1, "the locked favorite does not count");
-        assert_eq!(counts.archived, 2);
+        assert_eq!(counts.favorites, 1, "the locked and channel favorites do not count");
+        assert_eq!(counts.archived, 1, "the archived-and-locked chat is the folder's");
         assert_eq!(counts.locked, 2);
         let empty = roster_counts(&[]);
         assert_eq!(

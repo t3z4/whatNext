@@ -682,9 +682,7 @@ fn text_has_link(text: &str) -> bool {
 }
 
 fn message_has_link(message: &Message) -> bool {
-    // A deleted message has no content left to count, and a
-    // view-once caption is sealed with its media: neither may
-    // surface a link (or its URL) in counts or the gallery.
+    // Deleted and view-once content surfaces no link.
     if message.deleted || message.is_view_once() {
         return false;
     }
@@ -703,11 +701,9 @@ fn message_has_link(message: &Message) -> bool {
     }
 }
 
-/// Counts media, links and documents in `messages`, excluding
-/// deleted messages so the counts always agree with the
-/// gallery sections below. Pure, so
-/// the dock's numbers are testable without a window and can
-/// never drift from the conversation they describe.
+/// Counts media, links and documents in `messages`,
+/// excluding deleted messages so the counts agree with
+/// the gallery sections below. Pure and testable.
 #[must_use]
 pub fn conversation_counts(messages: &[Message]) -> ConversationCounts {
     let mut counts = ConversationCounts::default();
@@ -795,12 +791,6 @@ pub struct GalleryLink<'a> {
     pub url: String,
 }
 
-/// The first http(s) URL span in a text, or `None`: the one
-/// shared extraction rule in [`crate::rich::first_url`].
-fn first_url_in(text: &str) -> Option<String> {
-    crate::rich::first_url(text)
-}
-
 /// The links of one conversation, in conversation order, one
 /// per message that carries one (the link arm of
 /// [`conversation_counts`], minus deleted messages): the
@@ -814,15 +804,18 @@ pub fn gallery_links<'a>(messages: &'a [Message]) -> Vec<GalleryLink<'a>> {
             continue;
         }
         let url = message.link_preview.as_ref().map(|p| p.url.clone()).or_else(|| {
-            first_url_in(&message.body).or_else(|| match &message.kind {
+            crate::rich::first_url(&message.body).or_else(|| match &message.kind {
                 MessageKind::Image { caption, .. } | MessageKind::Video { caption, .. } => {
-                    first_url_in(caption)
+                    crate::rich::first_url(caption)
                 }
-                MessageKind::Carousel { body, cards } => first_url_in(body).or_else(|| {
-                    cards
-                        .iter()
-                        .find_map(|c| first_url_in(&c.title).or_else(|| first_url_in(&c.body)))
-                }),
+                MessageKind::Carousel { body, cards } => {
+                    crate::rich::first_url(body).or_else(|| {
+                        cards.iter().find_map(|c| {
+                            crate::rich::first_url(&c.title)
+                                .or_else(|| crate::rich::first_url(&c.body))
+                        })
+                    })
+                }
                 _ => None,
             })
         });
@@ -1985,6 +1978,10 @@ fn channel(
 }
 
 #[cfg(test)]
+#[path = "model_tests.rs"]
+mod model_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -2088,31 +2085,6 @@ mod tests {
         let plain = Message::theirs(4, "Sarah", "no link here", "10:03");
         let counts = conversation_counts(&[photo, doc, preview_only, plain]);
         assert_eq!(counts, ConversationCounts { media: 1, links: 2, docs: 1 });
-    }
-
-    #[test]
-    fn deleted_and_view_once_content_stays_out_of_counts_and_links() {
-        let mut deleted_photo = Message::theirs(1, "Sarah", "", "10:00");
-        deleted_photo.kind = MessageKind::Image {
-            caption: "see https://example.com/gone".to_owned(),
-            view_once: false,
-        };
-        deleted_photo.deleted = true;
-        let mut deleted_doc = Message::theirs(2, "Sarah", "https://example.com/doc", "10:01");
-        deleted_doc.kind =
-            MessageKind::Document { name: "gone.pdf".to_owned(), size_bytes: 1, page_count: None };
-        deleted_doc.deleted = true;
-        let mut sealed = Message::theirs(3, "Sarah", "", "10:02");
-        sealed.kind = MessageKind::Video {
-            caption: "see https://example.com/sealed".to_owned(),
-            view_once: true,
-            secs: 3,
-        };
-        let msgs = [deleted_photo, deleted_doc, sealed];
-        // The view-once row itself is media; its caption link is not.
-        assert_eq!(conversation_counts(&msgs), ConversationCounts { media: 1, links: 0, docs: 0 });
-        assert!(gallery_links(&msgs).is_empty());
-        assert!(gallery_docs(&msgs).is_empty());
     }
 
     #[test]
