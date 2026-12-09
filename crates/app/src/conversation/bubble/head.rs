@@ -51,7 +51,7 @@ pub(super) fn paint_head(
                 rgb(t.bubble_in),
             );
         }
-        let g = layout_text(ui, label, forwarded_font(), secondary, inner_w);
+        let g = layout_text(ui, &label, forwarded_font(), secondary, inner_w);
         let text_y = y + (frame.fwd_h - FORWARDED_GAP - g.size().y) / 2.0;
         painter.galley(Pos2::new(gx + glyph + 4.0, text_y), g, secondary);
         y += frame.fwd_h;
