@@ -454,6 +454,55 @@ pub(crate) fn sticker_name_matches(name: &str, query: &str) -> bool {
     query.is_empty() || name.to_lowercase().contains(&query.to_lowercase())
 }
 
+/// Inserts `emoji` into `draft` at the char selection
+/// (replacing it), the way the native picker inserts at
+/// the caret instead of appending to the end of the
+/// draft. A missing or out-of-range selection appends.
+/// Returns the caret char index after the emoji.
+pub(crate) fn insert_at_selection(
+    draft: &mut String,
+    selection: Option<(usize, usize)>,
+    emoji: &str,
+) -> usize {
+    let chars = draft.chars().count();
+    let (start, end) = match selection {
+        Some((a, b)) => (a.min(b).min(chars), a.max(b).min(chars)),
+        None => (chars, chars),
+    };
+    let byte = |char_index: usize| {
+        draft.char_indices().nth(char_index).map_or(draft.len(), |(byte, _)| byte)
+    };
+    let (start_byte, end_byte) = (byte(start), byte(end));
+    draft.replace_range(start_byte..end_byte, emoji);
+    start + emoji.chars().count()
+}
+
+/// The picker insert against a live text field: reads the
+/// field's caret selection, inserts there, and leaves the
+/// caret after the emoji with focus back on the field, so
+/// typing and further picks continue where the user was.
+pub(crate) fn insert_emoji_at_caret(
+    ctx: &eframe::egui::Context,
+    field: eframe::egui::Id,
+    draft: &mut String,
+    emoji: &str,
+) {
+    use eframe::egui;
+    let state = egui::text_edit::TextEditState::load(ctx, field);
+    let selection = state
+        .as_ref()
+        .and_then(|state| state.cursor.char_range())
+        .map(|range| (range.primary.index.0, range.secondary.index.0));
+    let caret = insert_at_selection(draft, selection, emoji);
+    if let Some(mut state) = state {
+        state
+            .cursor
+            .set_char_range(Some(egui::text::CCursorRange::one(egui::text::CCursor::new(caret))));
+        state.store(ctx, field);
+    }
+    ctx.memory_mut(|memory| memory.request_focus(field));
+}
+
 /// Loads the recent-emoji list from disk (empty on first run).
 pub(crate) fn load_recents() -> Vec<String> {
     let path = crate::extras::feature_state_dir().join(RECENT_KEY);
@@ -490,7 +539,10 @@ fn push_recent(recents: &mut Vec<String>, emoji: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{apply_skin_tone, matches, push_recent, sticker_name_matches, GROUPS, RECENT_CAP};
+    use super::{
+        apply_skin_tone, insert_at_selection, matches, push_recent, sticker_name_matches, GROUPS,
+        RECENT_CAP,
+    };
 
     #[test]
     fn groups_are_labeled_and_nonempty() {
@@ -548,5 +600,23 @@ mod tests {
             push_recent(&mut recents, &format!("e{i}"));
         }
         assert_eq!(recents.len(), RECENT_CAP);
+    }
+
+    #[test]
+    fn emoji_inserts_at_the_caret_and_replaces_the_selection() {
+        let mut draft = "hello world".to_owned();
+        let caret = insert_at_selection(&mut draft, Some((5, 5)), "👍");
+        assert_eq!(draft, "hello👍 world");
+        assert_eq!(caret, 6);
+        // A selection is replaced, whichever way it was made.
+        let caret = insert_at_selection(&mut draft, Some((12, 7)), "😀");
+        assert_eq!(draft, "hello👍 😀");
+        assert_eq!(caret, 8);
+        // No caret known, or a stale one past the end: append.
+        let mut draft = "hi".to_owned();
+        assert_eq!(insert_at_selection(&mut draft, None, "👋"), 3);
+        assert_eq!(draft, "hi👋");
+        assert_eq!(insert_at_selection(&mut draft, Some((99, 99)), "!"), 4);
+        assert_eq!(draft, "hi👋!");
     }
 }

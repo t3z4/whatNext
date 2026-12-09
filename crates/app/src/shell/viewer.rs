@@ -214,38 +214,15 @@ impl App {
                             // view, recorded for the close path.
                             self.media.view_once_shown = Some(id);
                         }
-                        let max_w = (rect.width() - 48.0).max(80.0);
-                        // Fit the texture's real aspect inside
-                        // the stage, letterboxed: a portrait or
-                        // square photo must never be stretched
-                        // into a fixed landscape frame.
-                        let tex_size = tex.size_vec2();
-                        let aspect = if tex_size.y > 0.0 {
-                            (tex_size.x / tex_size.y).clamp(0.05, 20.0)
-                        } else {
-                            1.0
-                        };
-                        let max_h = (rect.height() - 150.0).max(80.0);
-                        let mut size = egui::Vec2::new(max_w, max_w / aspect);
-                        if size.y > max_h {
-                            size = egui::Vec2::new(max_h * aspect, max_h);
-                        }
-                        let img_rect = egui::Rect::from_center_size(
-                            egui::Pos2::new(rect.center().x, rect.center().y + 16.0),
-                            size,
-                        );
-                        photo_bottom = Some(img_rect.bottom());
-                        crate::widgets::paint_rounded_image(
-                            ui.painter(),
-                            tex.id(),
-                            img_rect,
-                            egui::Rect::from_min_max(
-                                egui::Pos2::new(0.0, 0.0),
-                                egui::Pos2::new(1.0, 1.0),
-                            ),
-                            egui::CornerRadius::same(t.radius.panel),
-                            egui::Color32::WHITE,
-                        );
+                        photo_bottom = Some(super::viewer_helpers::paint_zoomable_photo(
+                            ui,
+                            rect,
+                            id,
+                            tex,
+                            t.radius.panel,
+                            exiting,
+                            open_now && !was_open,
+                        ));
                     }
                     ui.set_opacity(view_p);
                 }
