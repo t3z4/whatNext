@@ -13,6 +13,7 @@ mod event;
 pub(crate) mod group_create;
 pub(crate) mod group_join;
 mod interactive;
+mod location_map;
 mod menus;
 mod pickers;
 mod poll;
@@ -667,7 +668,7 @@ impl App {
                     for (icon, text) in texts {
                         egui::Frame::new()
                             .fill(rgb(t.bg_panel_alt))
-                            .corner_radius(CornerRadius::same(8))
+                            .corner_radius(CornerRadius::same(t.radius.micro))
                             .inner_margin(Margin::symmetric(8, 4))
                             .show(ui, |ui| {
                                 ui.horizontal(|ui| {
@@ -943,19 +944,16 @@ impl App {
                 egui::Sense::click(),
             );
             let photo =
-                self.chat_avatar_photo_for(ui.ctx(), *chat_id, core::model::ChatKind::Dm, name);
-            if let Some(tex) = photo {
-                crate::widgets::paint_photo_avatar(ui.painter(), row.avatar_center(), 25.0, tex);
-            } else {
-                crate::widgets::paint_avatar(
-                    ui.painter(),
-                    row.avatar_center(),
-                    25.0,
-                    name,
-                    false,
-                    menus::new_chat_seed(name, phone),
-                );
-            }
+                self.chat_avatar_state_for(ui.ctx(), *chat_id, core::model::ChatKind::Dm, name);
+            crate::widgets::paint_avatar_state(
+                ui.painter(),
+                row.avatar_center(),
+                25.0,
+                name,
+                false,
+                menus::new_chat_seed(name, phone),
+                photo,
+            );
             crate::widgets::paint_row_title(
                 ui,
                 &row,

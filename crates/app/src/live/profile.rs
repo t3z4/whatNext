@@ -404,6 +404,8 @@ impl crate::state::App {
                     let dispatched = self.send_backend_outcome(BackendCommand::UpdateOwnProfile {
                         name: update.name,
                         about: update.about,
+                        about_emoji: update.about_emoji,
+                        about_expiry_secs: update.about_expiry_secs,
                         photo: update.photo,
                     });
                     if dispatched {

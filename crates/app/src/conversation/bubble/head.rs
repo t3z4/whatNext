@@ -132,7 +132,7 @@ pub(super) fn paint_head(
                 painter.image(tex, thumb_rect, uv, egui::Color32::WHITE);
             }
             if media.quoted_video {
-                let disc_fill = egui::Color32::from_rgba_unmultiplied(0, 0, 0, 150);
+                let disc_fill = crate::tokens::media::DISC_SCRIM;
                 painter.circle_filled(thumb_rect.center(), 9.0, disc_fill);
                 crate::icons::draw(
                     painter,

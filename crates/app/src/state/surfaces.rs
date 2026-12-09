@@ -62,7 +62,7 @@ impl Args {
             "own-business-editor" => {
                 self.screen = Screen::Settings;
                 self.screen_explicit = true;
-                self.own_business_editor = true;
+                self.own_business_editor = Some(OwnBusinessQa::Hours);
             }
             "status-composer" => {
                 self.screen = Screen::Updates;

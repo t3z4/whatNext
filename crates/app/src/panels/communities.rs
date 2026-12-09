@@ -105,7 +105,7 @@ const INLINE_GROUP_PREVIEW: usize = 2;
 struct InlineRows {
     announcement: Option<Chat>,
     groups: Vec<Chat>,
-    photos: std::collections::HashMap<u64, egui::TextureId>,
+    photos: std::collections::HashMap<u64, crate::widgets::AvatarPhoto>,
 }
 
 /// The live data behind the community home's member and
@@ -118,7 +118,7 @@ pub struct CommunityAdmin<'a> {
     /// The parent (announcement) group's member rows.
     pub members: &'a [crate::state::MemberRow],
     /// Avatar photos aligned with `members`.
-    pub member_photos: Vec<Option<egui::TextureId>>,
+    pub member_photos: Vec<crate::widgets::AvatarPhoto>,
     /// Whether my account admins the community. Gates every
     /// management control; the member list itself is visible to
     /// members, with no menus, when this is false.
@@ -153,7 +153,7 @@ fn other_group_row(
     chat: &Chat,
     t: Tokens,
     pill_key: &str,
-    photo: Option<egui::TextureId>,
+    photo: crate::widgets::AvatarPhoto,
 ) -> bool {
     // A shared list row in its hover-only form: the row is not
     // a click target (only the Join pill is), so it carries no
@@ -163,7 +163,7 @@ fn other_group_row(
     let rect = row.rect;
     let painter = ui.painter();
     let center = row.avatar_center();
-    crate::widgets::paint_chat_avatar_photo(
+    crate::widgets::paint_chat_avatar_state(
         painter,
         center,
         crate::chat_list::AVATAR_R,
@@ -288,14 +288,14 @@ fn joinable_group_row(
     ui: &mut egui::Ui,
     chat: &Chat,
     t: Tokens,
-    photo: Option<egui::TextureId>,
+    photo: crate::widgets::AvatarPhoto,
 ) -> bool {
     let row =
         crate::widgets::list_row_std(ui, t, ("joinable_group_row", chat.id), false, Sense::click());
     let rect = row.rect;
     let painter = ui.painter();
     let center = row.avatar_center();
-    crate::widgets::paint_chat_avatar_photo(
+    crate::widgets::paint_chat_avatar_state(
         painter,
         center,
         crate::chat_list::AVATAR_R,
@@ -345,7 +345,7 @@ fn managed_group_row(
     ui: &mut egui::Ui,
     t: Tokens,
     chat: &Chat,
-    photo: Option<egui::TextureId>,
+    photo: crate::widgets::AvatarPhoto,
 ) -> ManagedGroupAction {
     let mut action = ManagedGroupAction::None;
     let (rect, response) = ui.allocate_exact_size(
@@ -373,7 +373,7 @@ fn managed_group_row(
     );
     let painter = ui.painter();
     let center = Pos2::new(rect.left() + crate::chat_list::AVATAR_CX, rect.center().y);
-    crate::widgets::paint_chat_avatar_photo(
+    crate::widgets::paint_chat_avatar_state(
         painter,
         center,
         crate::chat_list::AVATAR_R,
@@ -458,7 +458,7 @@ fn draw_community_admin_sections(
     t: Tokens,
     admin: &mut CommunityAdmin<'_>,
     intents: &mut CommunityIntents,
-    group_photos: &std::collections::HashMap<u64, egui::TextureId>,
+    group_photos: &std::collections::HashMap<u64, crate::widgets::AvatarPhoto>,
 ) {
     if !admin.members.is_empty() {
         ui.add_space(SP_SECTION);
@@ -604,7 +604,7 @@ fn draw_community_admin_sections(
                     cand,
                     t,
                     "community.link",
-                    group_photos.get(&cand.id).copied(),
+                    group_photos.get(&cand.id).copied().unwrap_or_default(),
                 ) {
                     intents.link_group = Some(cand.id);
                 }
@@ -654,12 +654,17 @@ fn joined_group_rows(
     t: Tokens,
     groups: &[&Chat],
     admin_view: bool,
-    group_photos: &std::collections::HashMap<u64, egui::TextureId>,
+    group_photos: &std::collections::HashMap<u64, crate::widgets::AvatarPhoto>,
     intents: &mut CommunityIntents,
 ) {
     for group in groups {
         if admin_view {
-            match managed_group_row(ui, t, group, group_photos.get(&group.id).copied()) {
+            match managed_group_row(
+                ui,
+                t,
+                group,
+                group_photos.get(&group.id).copied().unwrap_or_default(),
+            ) {
                 ManagedGroupAction::Open => intents.open_chat = Some(group.id),
                 ManagedGroupAction::Unlink => intents.unlink_group = Some(group.id),
                 ManagedGroupAction::None => {}
@@ -672,7 +677,7 @@ fn joined_group_rows(
             t,
             None,
             None,
-            group_photos.get(&group.id).copied(),
+            group_photos.get(&group.id).copied().unwrap_or_default(),
             false,
             &[],
             false,
@@ -703,8 +708,8 @@ pub fn community_home(
     other_groups: &[&Chat],
     desc_expanded: bool,
     scroll_offset: f32,
-    community_photo: Option<egui::TextureId>,
-    group_photos: &std::collections::HashMap<u64, egui::TextureId>,
+    community_photo: crate::widgets::AvatarPhoto,
+    group_photos: &std::collections::HashMap<u64, crate::widgets::AvatarPhoto>,
     admin: Option<CommunityAdmin<'_>>,
 ) -> CommunityIntents {
     let mut intents = CommunityIntents::default();
@@ -759,7 +764,7 @@ pub fn community_home(
                 ui.add_space(SP_1);
                 let (tile_rect, _) =
                     ui.allocate_exact_size(Vec2::splat(48.0), egui::Sense::hover());
-                crate::widgets::paint_community_tile(
+                crate::widgets::paint_community_tile_state(
                     ui,
                     tile_rect,
                     community.avatar_seed,
@@ -861,7 +866,7 @@ pub fn community_home(
                         t,
                         None,
                         Some(crate::icons::Icon::Megaphone),
-                        None,
+                        crate::widgets::AvatarPhoto::Absent,
                         false,
                         &[],
                         false,
@@ -937,7 +942,7 @@ pub fn community_home(
                                 ui,
                                 group,
                                 t,
-                                group_photos.get(&group.id).copied(),
+                                group_photos.get(&group.id).copied().unwrap_or_default(),
                             ) {
                                 intents.join_group = Some(group.id);
                             }
@@ -989,7 +994,7 @@ fn panel_children(
                     t,
                     None,
                     Some(crate::icons::Icon::Megaphone),
-                    None,
+                    crate::widgets::AvatarPhoto::Absent,
                     false,
                     &[],
                     false,
@@ -1010,7 +1015,7 @@ fn panel_children(
                     t,
                     None,
                     None,
-                    rows.photos.get(&group.id).copied(),
+                    rows.photos.get(&group.id).copied().unwrap_or_default(),
                     false,
                     &[],
                     false,
@@ -1164,7 +1169,7 @@ impl App {
     /// rows (the groups the user is in, the ones they can
     /// still join, and the link picker's candidates), keyed
     /// by chat id and resolved through the same funnel the
-    /// chat list paints from ([`App::chat_avatar_photo`]):
+    /// chat list paints from ([`App::chat_avatar_state`]):
     /// a group that wears its photo in the list wears it on
     /// the home too, and a group with no photo resolves to
     /// no entry, so its row keeps the painted fallback.
@@ -1172,12 +1177,10 @@ impl App {
         &mut self,
         ctx: &egui::Context,
         chats: &[&Chat],
-    ) -> std::collections::HashMap<u64, egui::TextureId> {
+    ) -> std::collections::HashMap<u64, crate::widgets::AvatarPhoto> {
         let mut photos = std::collections::HashMap::new();
         for chat in chats {
-            if let Some(tex) = self.chat_avatar_photo(ctx, chat) {
-                photos.insert(chat.id, tex);
-            }
+            photos.insert(chat.id, self.chat_avatar_state(ctx, chat));
         }
         photos
     }
@@ -1326,9 +1329,9 @@ impl App {
         } else {
             Vec::new()
         };
-        let member_photos: Vec<Option<egui::TextureId>> = members_owned
+        let member_photos: Vec<crate::widgets::AvatarPhoto> = members_owned
             .iter()
-            .map(|row| self.member_avatar_photo(&ctx, &row.address, &row.label))
+            .map(|row| self.member_avatar_state(&ctx, &row.address, &row.label))
             .collect();
         let own_admin =
             self.panels.groups.own_admin.get(&announcement_id).copied().unwrap_or(false);
@@ -1365,13 +1368,13 @@ impl App {
             match jid {
                 Some(jid) => {
                     self.ensure_avatar(root.ctx(), &jid);
-                    self.live_avatar(&jid).map(|h| h.id())
+                    self.avatar_state(&jid)
                 }
-                None => None,
+                None => crate::widgets::AvatarPhoto::Loading,
             }
         } else {
             community_query::ensure_demo_cover(self, root.ctx());
-            self.media.photo_texture.as_ref().map(|h| h.id())
+            self.media.photo_texture.as_ref().map(|h| h.id()).into()
         };
         // The group rows' photos, resolved through the
         // shared funnel before the home paints (the paint
@@ -1660,14 +1663,14 @@ impl App {
         &mut self,
         ctx: &egui::Context,
         communities: &[Community],
-    ) -> Vec<(u64, Option<egui::TextureHandle>)> {
+    ) -> Vec<(u64, crate::widgets::AvatarPhoto)> {
         // Live mode: each community's own picture through the
         // shared avatar pipeline, keyed by its announcement
         // chat: the rows used to paint the
         // seed color unconditionally in live mode because no
         // photo was ever requested for them. The seed color
         // remains only as the fallback while no photo exists.
-        let mut row_photos: Vec<(u64, Option<egui::TextureHandle>)> = Vec::new();
+        let mut row_photos: Vec<(u64, crate::widgets::AvatarPhoto)> = Vec::new();
         if self.session.live_mode {
             let ctx = ctx.clone();
             for community in communities {
@@ -1677,14 +1680,14 @@ impl App {
                     .as_ref()
                     .and_then(|s| s.jids.get(&community.announcement_chat_id))
                     .cloned();
-                let tex = match jid {
+                let state = match jid {
                     Some(jid) => {
                         self.ensure_avatar(&ctx, &jid);
-                        self.live_avatar(&jid).cloned()
+                        self.avatar_state(&jid)
                     }
-                    None => None,
+                    None => crate::widgets::AvatarPhoto::Loading,
                 };
-                row_photos.push((community.id, tex));
+                row_photos.push((community.id, state));
             }
         }
         row_photos
@@ -1810,7 +1813,11 @@ impl App {
                         // create form; the backend exposes a real
                         // creation command, so the row is a working
                         // entry, not a placeholder.
-                        if communities.is_empty() {
+                        if communities.is_empty()
+                            && self.session.live.as_ref().is_some_and(|s| s.syncing)
+                        {
+                            crate::widgets::skeleton_rows(ui, t, 5, 72.0, 24.0);
+                        } else if communities.is_empty() {
                             Self::draw_communities_empty(ui, t);
                         } else {
                             let (rect, resp) = ui.allocate_exact_size(
@@ -1834,7 +1841,7 @@ impl App {
                             );
                             ui.painter().rect_filled(
                                 thumb,
-                                CornerRadius::same(tokens::RADIUS_SMALL),
+                                CornerRadius::same(t.radius.small),
                                 rgb(t.accent),
                             );
                             // The trio's ink spans 0.87 of its draw
@@ -1888,15 +1895,16 @@ impl App {
                                 row_photos
                                     .iter()
                                     .find(|(id, _)| *id == community.id)
-                                    .and_then(|(_, tex)| tex.clone())
+                                    .map(|(_, state)| *state)
+                                    .unwrap_or(crate::widgets::AvatarPhoto::Loading)
                             } else {
-                                cover.clone()
+                                cover.as_ref().map(|tex| tex.id()).into()
                             };
-                            crate::widgets::paint_community_tile(
+                            crate::widgets::paint_community_tile_state(
                                 ui,
                                 thumb,
                                 community.avatar_seed,
-                                row_cover.as_ref().map(|tex| tex.id()),
+                                row_cover,
                             );
                             let text_left = thumb.right() + 12.0;
                             let name_budget = (rect.right() - 16.0 - text_left).max(0.0);

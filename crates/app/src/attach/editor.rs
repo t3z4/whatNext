@@ -607,7 +607,11 @@ impl App {
                 let (rect, resp) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::click());
                 let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
                 if resp.hovered() {
-                    ui.painter().rect_filled(rect, CornerRadius::same(8), rgb(t.bg_panel_alt));
+                    ui.painter().rect_filled(
+                        rect,
+                        CornerRadius::same(t.radius.micro),
+                        rgb(t.bg_panel_alt),
+                    );
                 }
                 if let Some((tex_id, tex_size)) = overlay::sticker_texture(ui, editor, path) {
                     let scale = (40.0 / tex_size.x).min(40.0 / tex_size.y);

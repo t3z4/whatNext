@@ -224,17 +224,6 @@ pub enum BackendCommand {
     /// List the channels this account follows (and owns or admins), with their server-reported metadata. Answered
     /// with [`BackendEvent::ChannelsListed`] or [`BackendEvent::ChannelsListFailed`].
     FetchChannels,
-    /// Fetch the channel directory's recommended feed: channels this account does not follow, with the
-    /// server-reported name, follower count and verified flag the discovery surfaces show. Answered with
-    /// [`BackendEvent::ChannelDirectoryListed`] or [`BackendEvent::ChannelDirectoryFailed`].
-    FetchChannelDirectory,
-    /// Look up a channel by its invite code (the part after `whatsapp.com/channel/`, or a full invite link; the
-    /// backend extracts the code). Answered with [`BackendEvent::ChannelFound`] or
-    /// [`BackendEvent::ChannelLookupFailed`].
-    LookupChannel {
-        /// Invite code or full invite link.
-        code: String,
-    },
     /// Follow a channel. Answered with [`BackendEvent::ChannelFollowed`] (carrying the
     /// channel with its new role) or [`BackendEvent::ChannelFollowFailed`].
     FollowChannel {
@@ -790,6 +779,12 @@ pub enum BackendCommand {
         name: Option<String>,
         /// New About / text status, when changed. An empty string clears the About.
         about: Option<String>,
+        /// Emoji riding the About, when the About is set.
+        /// `None` sets no emoji.
+        about_emoji: Option<String>,
+        /// About lifetime in seconds when the About is set.
+        /// `None` never expires.
+        about_expiry_secs: Option<u64>,
         /// New profile picture, when changed: `Some(Some(jpeg))` sets the picture to the given JPEG bytes (the caller
         /// crops and sizes it, the protocol carries it as is), `Some(None)` removes the picture.
         photo: Option<Option<Vec<u8>>>,

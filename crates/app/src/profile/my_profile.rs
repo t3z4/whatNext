@@ -20,6 +20,14 @@ use crate::widgets::text_field;
 use core::theme::Tokens;
 use eframe::egui::{self, RichText, Stroke, Vec2};
 
+mod about_dialog;
+mod editor;
+
+use about_dialog::{about_duration_line, draw_about_dialog, open_about_dialog};
+use editor::{
+    editing_field, editor_snapshot, open_editor, set_editing_field, take_focus_request, EditField,
+};
+
 /// Which world the editor is running in, decided by the shell
 /// from the session state on every frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,6 +93,10 @@ pub struct OwnProfileUpdate {
     pub name: Option<String>,
     /// New About, when changed (empty clears it).
     pub about: Option<String>,
+    /// Emoji riding the About, when the About is set.
+    pub about_emoji: Option<String>,
+    /// About lifetime in seconds; `None` never expires.
+    pub about_expiry_secs: Option<u64>,
     /// New picture, when changed: `Some(Some(jpeg))` sets,
     /// `Some(None)` removes.
     pub photo: Option<Option<Vec<u8>>>,
@@ -113,6 +125,19 @@ pub struct MyProfileState {
     pub name: String,
     /// About / status line edit buffer.
     pub about: String,
+    /// Emoji chosen in the About dialog (empty = none).
+    pub about_emoji: String,
+    /// About lifetime chosen in the dialog; `None` is
+    /// "until I change it".
+    pub about_expiry_secs: Option<u64>,
+    /// The dialog confirmed an About change whose emoji or
+    /// duration may differ even when the text matches the
+    /// read-back (the read-back carries neither), so the
+    /// next pending update must carry the About.
+    pub about_dirty: bool,
+    /// QA seed (--about-dialog): open the About dialog on
+    /// first draw.
+    pub about_dialog_seed: bool,
     /// Filesystem path of the chosen profile photo in demo mode,
     /// persisted as `my_photo_path`. Live mode never reads it:
     /// the account's picture is bytes, not a local file.
@@ -128,6 +153,7 @@ pub struct MyProfileState {
     pub seeded: bool,
     /// The account's profile as last read back (live mode only).
     pub account: Option<AccountProfile>,
+    pub profile_loading: bool,
     /// Where the in-flight live save stands.
     pub save_phase: SavePhase,
     /// A photo picked in live mode, as the file's raw bytes,
@@ -141,6 +167,11 @@ pub struct MyProfileState {
 }
 
 impl MyProfileState {
+    /// Default state with the QA About-dialog seed set.
+    pub fn with_about_dialog_seed(seed: bool) -> Self {
+        Self { about_dialog_seed: seed, ..Default::default() }
+    }
+
     /// Adopts a fresh account read-back as the editor's truth:
     /// the buffers take its values and any pending photo pick or
     /// removal is dropped, because the read-back already reflects
@@ -152,6 +183,7 @@ impl MyProfileState {
         self.picked_photo = None;
         self.photo_removed = false;
         self.photo_error = false;
+        self.about_dirty = false;
     }
 
     /// Drops everything that came from the linked account when
@@ -177,6 +209,7 @@ impl MyProfileState {
         };
         self.name.trim() != account.name
             || self.about.trim() != account.about
+            || self.about_dirty
             || self.picked_photo.is_some()
             || self.photo_removed
     }
@@ -191,7 +224,8 @@ impl MyProfileState {
             return Ok(None);
         };
         let name = (self.name.trim() != account.name).then(|| self.name.trim().to_owned());
-        let about = (self.about.trim() != account.about).then(|| self.about.trim().to_owned());
+        let about = (self.about.trim() != account.about || self.about_dirty)
+            .then(|| self.about.trim().to_owned());
         let photo = if let Some(picked) = &self.picked_photo {
             Some(Some(prepare_profile_jpeg(picked)?))
         } else if self.photo_removed && account.photo.is_some() {
@@ -202,7 +236,16 @@ impl MyProfileState {
         if name.is_none() && about.is_none() && photo.is_none() {
             return Ok(None);
         }
-        Ok(Some(OwnProfileUpdate { name, about, photo }))
+        Ok(Some(OwnProfileUpdate {
+            name,
+            about_emoji: about.as_ref().and_then(|_| {
+                let emoji = self.about_emoji.trim();
+                (!emoji.is_empty()).then(|| emoji.to_owned())
+            }),
+            about_expiry_secs: about.as_ref().and(self.about_expiry_secs),
+            about,
+            photo,
+        }))
     }
 }
 
@@ -283,6 +326,7 @@ enum PhotoData {
 /// surfaces, so the account menu and the rail show the same
 /// photo as the editor.
 pub fn my_profile_sync_photo(ctx: &egui::Context, state: &mut MyProfileState, mode: MyProfileMode) {
+    state.profile_loading = mode == MyProfileMode::Live && state.account.is_none();
     let source = photo_source(state, mode);
     let key = source.as_ref().map(|(k, _)| k.clone());
     if state.photo_key == key {
@@ -335,6 +379,8 @@ fn paint_my_avatar(
             egui::Color32::WHITE,
         );
         painter.circle_stroke(center, radius, Stroke::new(1.0_f32, rgb(t.border)));
+    } else if state.profile_loading {
+        crate::widgets::paint_skeleton_disc(painter, center, radius);
     } else {
         crate::widgets::paint_own_avatar(painter, center, radius);
     }
@@ -391,77 +437,10 @@ pub struct MyProfileIntents {
     /// The own business category picker was opened while
     /// the directory had not landed: the shell fetches it.
     pub own_business_fetch_categories: bool,
-}
-
-/// Which field the panel's inline editor is open on. View
-/// state only, held in egui's frame data like the business
-/// panel's hours expansion: not account state, so it does
-/// not belong in [`MyProfileState`] (the statefield fence).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum EditField {
-    Name,
-    About,
-}
-
-/// The frame-data slot for [`EditField`], as a plain tag.
-fn editing_tag(ui: &egui::Ui) -> u8 {
-    ui.data_mut(|d| d.get_persisted::<u8>(egui::Id::unique("my_profile_editing"))).unwrap_or(0)
-}
-
-fn editing_field(ui: &egui::Ui) -> Option<EditField> {
-    match editing_tag(ui) {
-        1 => Some(EditField::Name),
-        2 => Some(EditField::About),
-        _ => None,
-    }
-}
-
-fn set_editing_field(ui: &mut egui::Ui, field: Option<EditField>) {
-    let tag: u8 = match field {
-        None => 0,
-        Some(EditField::Name) => 1,
-        Some(EditField::About) => 2,
-    };
-    ui.data_mut(|d| d.insert_persisted(egui::Id::unique("my_profile_editing"), tag));
-    if field.is_some() {
-        ui.data_mut(|d| d.insert_persisted(egui::Id::unique("my_profile_focus"), tag));
-    }
-}
-
-/// True once per editor opening: the caller focuses the
-/// field and the flag is spent.
-fn take_focus_request(ui: &mut egui::Ui, field: EditField) -> bool {
-    let want: u8 = match field {
-        EditField::Name => 1,
-        EditField::About => 2,
-    };
-    let pending =
-        ui.data_mut(|d| d.get_persisted::<u8>(egui::Id::unique("my_profile_focus"))).unwrap_or(0);
-    if pending == want {
-        ui.data_mut(|d| d.insert_persisted(egui::Id::unique("my_profile_focus"), 0_u8));
-        true
-    } else {
-        false
-    }
-}
-
-/// Opens `field`'s inline editor, remembering the buffer's
-/// current value as the cancel snapshot: the text field
-/// edits the buffer live, so without a snapshot there
-/// would be nothing to restore.
-fn open_editor(ui: &mut egui::Ui, field: EditField, current: &str) {
-    set_editing_field(ui, Some(field));
-    ui.data_mut(|d| {
-        d.insert_persisted(egui::Id::unique("my_profile_snapshot"), current.to_owned())
-    });
-}
-
-/// The cancel snapshot left by [`open_editor`] (empty when
-/// the editor was opened without one, as the test harness
-/// does when it seeds the editing tag directly).
-fn editor_snapshot(ui: &egui::Ui) -> String {
-    ui.data_mut(|d| d.get_persisted::<String>(egui::Id::unique("my_profile_snapshot")))
-        .unwrap_or_default()
+    /// The About dialog's visibility row was clicked: the
+    /// shell opens Privacy settings on the About audience
+    /// page, where the audience actually lives.
+    pub open_about_visibility: bool,
 }
 
 /// The "Edit profile" panel body: drawn by the settings
@@ -512,6 +491,9 @@ pub struct MyProfileRows<'a> {
     /// The account's phone number, when the read-back
     /// supplied one.
     pub phone: Option<&'a str>,
+    /// The About visibility audience label, when the host
+    /// holds the privacy state.
+    pub about_visibility: Option<&'a str>,
 }
 
 pub fn draw_my_profile_body(
@@ -557,12 +539,8 @@ pub fn draw_my_profile_body(
                 );
             }
             MyProfileMode::Live if state.account.is_none() => {
-                crate::widgets::loading_row(
-                    ui,
-                    &crate::i18n::t("profile.my_loading"),
-                    14.0,
-                    t.text_secondary,
-                );
+                crate::widgets::skeleton_profile_head(ui, t, 48.0);
+                crate::widgets::skeleton_fields(ui, t, 4);
             }
             _ => {
                 draw_editor_form(ui, t, state, mode, rows, &mut intents);
@@ -595,6 +573,12 @@ pub fn draw_my_profile_body(
             }
         },
     );
+    // The About modal draws outside the scroll area: inside
+    // it, the dialog's right-aligned rows would swallow the
+    // scroll content's full height.
+    if mode != MyProfileMode::NotLinked {
+        draw_about_dialog(ui, t, state, rows, &mut intents);
+    }
     intents
 }
 
@@ -625,7 +609,7 @@ fn draw_editor_form(
     // While a live save is in flight the rows lock: the
     // read-back that resolves it adopts the account values.
     ui.add_enabled_ui(!saving, |ui| {
-        about_block(ui, t, state, intents);
+        about_block(ui, t, state);
         ui.add_space(SECTION_GAP);
         name_block(ui, t, state, intents);
         if let Some(username) = rows.username.filter(|name| !name.trim().is_empty()) {
@@ -663,31 +647,18 @@ fn draw_editor_form(
 /// The About section: the muted label, the smiley row and
 /// the duration line. The row's text is the thought itself,
 /// or the native "Share a thought" prompt while none is
-/// set; the pencil (or the row) opens the inline editor,
-/// which replaces the row and the line while it is open.
-fn about_block(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    state: &mut MyProfileState,
-    intents: &mut MyProfileIntents,
-) {
-    if editing_field(ui) == Some(EditField::About) {
-        editor_block(
-            ui,
-            t,
-            EditField::About,
-            &crate::i18n::t("profile.my_about"),
-            Some(&crate::i18n::t("profile.my_about_hint")),
-            &crate::i18n::t("profile.my_about_placeholder"),
-            &mut state.about,
-            intents,
-        );
-        return;
-    }
+/// set; the pencil (or the row) opens the About dialog.
+fn about_block(ui: &mut egui::Ui, t: Tokens, state: &mut MyProfileState) {
     section_label(ui, t, &crate::i18n::t("profile.my_about"));
     let current = state.about.clone();
     let unset = current.trim().is_empty();
-    let shown = if unset { crate::i18n::t("profile.my_about_prompt") } else { current.clone() };
+    let shown = if unset {
+        crate::i18n::t("profile.my_about_prompt")
+    } else if state.about_emoji.trim().is_empty() {
+        current.clone()
+    } else {
+        format!("{} {}", state.about_emoji.trim(), current)
+    };
     if profile_row(
         ui,
         t,
@@ -697,10 +668,10 @@ fn about_block(
         unset,
         RowTrailing::Pencil,
     ) {
-        open_editor(ui, EditField::About, &current);
+        open_about_dialog(ui, state);
     }
     ui.add_space(SP_1);
-    sub_line(ui, t, &crate::i18n::t("profile.my_about_duration"));
+    sub_line(ui, t, &about_duration_line(state.about_expiry_secs));
 }
 
 /// The Name section: the muted label over the value row;
@@ -765,14 +736,14 @@ fn avatar_block(
                 rgb(t.accent),
             );
         } else {
-            let disc = egui::Color32::from_rgb(0x09, 0x2D, 0x2F);
+            let disc = crate::theme::rgb(crate::theme::OWN_AVATAR_PAIR_NEW_CHAT.0);
             ui.painter().circle_filled(rect.center(), radius, disc);
             crate::icons::draw(
                 ui.painter(),
                 Icon::AddPhoto,
                 rect.center(),
                 radius * 0.95,
-                egui::Color32::from_rgb(0x42, 0xC7, 0xB8),
+                crate::theme::rgb(crate::theme::OWN_AVATAR_PAIR_NEW_CHAT.1),
                 disc,
             );
         }
@@ -916,7 +887,7 @@ fn profile_row(
     if hov > 0.001 {
         ui.painter().rect_filled(
             rect,
-            egui::CornerRadius::same(crate::theme::RADIUS_SMALL),
+            egui::CornerRadius::same(t.radius.small),
             crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 115.0) as u8),
         );
     }
@@ -928,7 +899,7 @@ fn profile_row(
     if press > 0.001 {
         ui.painter().rect_filled(
             rect,
-            egui::CornerRadius::same(crate::theme::RADIUS_SMALL),
+            egui::CornerRadius::same(t.radius.small),
             crate::theme::glass_wash(t, t.bg_panel_alt, (press * 170.0) as u8),
         );
     }

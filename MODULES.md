@@ -50,13 +50,13 @@ sees `App`, session state, or the backend.
 | `panels/starred.rs` | Starred panel (module `starred`) | `PanelState` | `cargo test -p app starred::` |
 | `profile/gallery.rs` | Media gallery overlay | `PanelState`, `MediaState` | `cargo test -p app panels::` |
 | `settings/` | `mod.rs` is the panel rows and shared row grammar, `shell.rs` the panel shell, one file per settings section | `SettingsState` | `cargo test -p app settings::` |
-| `profile/` | profile panel, contact dock, disappearing messages, business card (the profile dock split into `panel/dock_parts.rs`, `panel/dock_group.rs` and `panel/dock_intents.rs`) | `PanelState` | `cargo test -p app profile::` |
+| `profile/` | profile panel, contact dock, disappearing messages, business card (the profile dock split into `panel/dock_parts.rs`, `panel/dock_group.rs` and `panel/dock_intents.rs`; the my-profile editor's About dialog and inline-editor state in `my_profile/about_dialog.rs` and `my_profile/editor.rs`) | `PanelState` | `cargo test -p app profile::` |
 | `live/` | session lifecycle, event handlers per domain in `live/events/`, actions, message model | `SessionState` | `cargo test -p app live::` |
 | `rich_ui/` | rich-message surfaces and flows: `pickers.rs`, `menus.rs`, `poll.rs`, `interactive.rs`, the create and confirm dialogs | `ConversationState`, `PanelState` | `cargo test -p app rich_ui::` |
 | `call_ui.rs` | the call overlay: incoming-call prompt and in-call controls, driven by backend call events (overlay sections in `call_ui/call_overlay_parts.rs`) | `CallState` | `cargo test -p app call_ui::` |
 | `video.rs` | received-video playback: the MP4 demuxer, the OpenH264 decode session, and the worker-thread player | `MediaState` | `cargo test -p app video::` |
 | `attach.rs` + `attach/editor.rs` | the attach flow: portal file picking, staging above the composer, media sends; also the location form and the voice recorder wiring; the full-window photo editor stage lives in `attach/editor.rs` | `ConversationState` | `cargo test -p app attach::` |
-| `bug_center.rs` | the bug center panel: the session error log, area and cause classification, copy and GitHub report actions | `ShellState` | `cargo test -p app bug_center::` |
+| `bug_center.rs` + `bug_center/popup.rs` | the bug center panel: the session error log, area and cause classification, copy and GitHub report actions; the popup surface in `popup.rs`, tests in `bug_center/tests.rs` | `ShellState` | `cargo test -p app bug_center::` |
 | `connect.rs`, `lock_ui.rs`, `crash_ui.rs`, `tray/`, `update.rs` | entry flows and platform glue, one owner each | `SessionState`, `ShellState` | `cargo test -p app` |
 | `debug_ui.rs` | debug banner/inspector, trace ring UI, diagnostic bundle export, JSON state dump, dev-agent protocol channel (FOR_YOUR_AGENT.md) | `DebugState` in `ShellState` | `cargo test -p app debug_ui::` |
 | `passkey/`, `connect_passkey.rs` | the passkey link gate: the ceremony seam and platform engine in `passkey/`, the gate's connect-card panel in `connect_passkey.rs`; the pattern is `docs/PLATFORM-FEATURES.md` | `SessionState` (on `LiveSession`) | `cargo test -p app passkey::` |
@@ -106,7 +106,7 @@ into `mod.rs` or `root.rs`.
 | `services.rs` | `Services` (egui context, tray runtime, updater, quit latch) | `app.services` |
 | `chatlist.rs` | `ChatListState` | `app.chatlist` |
 | `conversation.rs` | `ConversationState` | `app.conversation` |
-| `panels.rs` | `PanelState` (incl. `new_chat: NewChatState`), `MediaHubState`, `UpdatesState`, `StatusEntry`, `StatusViewer`, `StagedStatusMedia`, `GallerySection`, `ChannelFindFilter`, `upsert_status` | `app.panels` |
+| `panels.rs` | `PanelState` (incl. `new_chat: NewChatState`), `MediaHubState`, `UpdatesState`, `StatusEntry`, `StatusViewer`, `StagedStatusMedia`, `GallerySection`, `upsert_status` | `app.panels` |
 | `new_chat.rs` | `NewChatState` | inside `PanelState` |
 | `calls.rs` | `CallState`, `CallDialState` | `app.calls` |
 | `media.rs` | `MediaState` | `app.media` |
@@ -192,7 +192,7 @@ each returns the event unclaimed when it is not theirs.
 | `events/messages/landing.rs` | landing handlers for fetched media files and the shared deletion guard | `settle_media_saved`, `settle_video_ready`, `sweep_if_chat_deleted` | called from `messages::try_apply` for `MediaSaved` / `VideoReady` |
 | `events/messages/download.rs` | the `MediaDownloadFailed` settle and the one ZIP settle it may perform | `apply_failed` | called from `messages::try_apply` |
 | `events/messages/reaction_write.rs` | reaction store-write coalescing, inside a batch and outside one | `record_reaction_write` | called from `messages::try_apply` |
-| `events/groups.rs` | group, community and channel events: membership, group info, channel admin and counters | `try_apply` | the `Group*`, `Community*` and `Channel*` families (`GroupMembers`, `GroupInfoSaved`, `ChatCommunity`, `ParticipatingCommunities`, `ChannelFound`, `ChannelFollowed`, `ChannelCountersUpdated`, `ChannelsListed`, and kin) |
+| `events/groups.rs` | group, community and channel events: membership, group info, channel admin and counters | `try_apply` | the `Group*`, `Community*` and `Channel*` families (`GroupMembers`, `GroupInfoSaved`, `ChatCommunity`, `ParticipatingCommunities`, `ChannelFollowed`, `ChannelCountersUpdated`, `ChannelsListed`, and kin) |
 | `events/groups/channel_admin.rs` | channel admin and metadata answers, consulted first by the group family | `try_apply`, `try_apply_mute` | `ChannelInfoUpdated`, `ChannelPictureChanged`, `ChannelOwnershipTransferred`, `ChannelAdminDemoted`, `ChannelFollowerMuteSet`, `ChannelMuteSet` and their `*Failed` |
 | `events/profile.rs` | profile and identity events: own and business profiles, contacts, presence, avatars, labels, quick replies | `try_apply` | `OwnProfile`, `OwnBusinessProfileFetched`, `BusinessProfileFetched`, `CatalogFetched`, `ContactInfo`, `ContactResolved`, `ContactSaved`, `ContactRemoved`, `SavedContacts`, `PresenceReceived`, `TypingReceived`, `AvatarBytes`, `AvatarChanged`, `Blocklist`, `PrivacyState`, `VerifiedNameResult`, `SenderNamed`, the label and quick-reply families and their `*Failed` |
 | `events/profile/identity.rs` | contact identity, username lookup outcomes and blocklist adoption for the profile family | `apply_contact_info`, `apply_blocklist` | called from `profile::try_apply` |
@@ -228,7 +228,6 @@ helpers live in `events/burst_drain_tests/mod.rs` and
 | File | Pins |
 |---|---|
 | `actions/channel_admin_tests.rs` | channel admin operations and channel creation |
-| `actions/channel_directory_tests.rs` | the channel directory ask latch, failure backoff, cache retention and failure banner detail |
 | `changed/star_pin_tests.rs` | the changed-state adoption family (star, pin, mute, lock, delete and their failures) |
 | `events/burst_drain_tests/mod.rs` | the burst-drain harness root and shared event builders |
 | `events/burst_drain_tests/burst_archive_tests.rs` | burst drain: archive, delete, edit, pin, revoke and star landings |
@@ -303,7 +302,7 @@ domain handler takes the context plus the command and either
 handles it or hands it back unclaimed.
 
 Split plans for successor files still over 1,500 lines (rule
-6): `contract/events.rs` (2,226) and `contract/types.rs` (1,797) are flat enum/type catalogs; if they grow past their
+6): `contract/events.rs` (2,195) and `contract/types.rs` (1,797) are flat enum/type catalogs; if they grow past their
 ceilings they split per domain (chats, calls, business) along
 the `commands.rs` grouping. `fake/messages.rs` (3,089) splits
 per fixture family (scripted chats, stress, friend threads) if it
@@ -366,7 +365,7 @@ The two landed seams:
 | `crates/app/src/tray/` | the `TrayBackend` trait in `tray/mod.rs`; `mod.rs` also owns every platform-neutral decision (hide verification, the close decision, the frame step) exactly once | `linux.rs` (ksni over D-Bus), `windows.rs` and `macos.rs` (tray-icon), and the no-op frame step, which lives at the bottom of `mod.rs` as a cfg-gated `impl App`: it cannot move to a `noop.rs` sibling without a new `implapp` manifest entry, and the ratchet forbids new entries, so the no-op stays in the root by recorded exception |
 | `crates/camera/src/` | the public API in `lib.rs` (`Camera`, `Frame`, `FrameOutcome`, unchanged by the split) | `v4l2.rs` (Linux), `windows.rs` (Media Foundation), `macos.rs` (AVFoundation), `noop.rs` (every other platform: `open_first` answers the no-camera sentence) |
 
-DX-09 landed the camera split. The moved code is verbatim:
+The camera split landed. The moved code is verbatim:
 the only edits inside moved bodies are the module gates
 replacing the per-item cfg attributes, and two visibility
 widenings the module boundary forces (`queue` is
@@ -390,8 +389,7 @@ definition: `crates/macos-url` (a macOS-only crate),
 `crates/app/src/autostart.rs`, `crates/app/src/deep_link.rs`,
 `crates/app/src/passkey/` (its own seam in miniature:
 `engine.rs` is the Linux engine and the unsupported
-engine in `mod.rs` is its no-op sibling; DX-10 codifies
-that pattern),
+engine in `mod.rs` is its no-op sibling),
 `crates/ui-kit/src/emoji_font.rs` (per-OS font lookup),
 and the per-OS branches in `crates/app/src/main.rs`,
 `crates/app/src/settings/notifications.rs`, and
@@ -512,6 +510,43 @@ baseline (`stream_scroll_memory`, `stream_restore_offset`,
 locale prefix was added to its domain map. No ceiling in the
 manifest, `module-fences.conf`, or `clippy.toml` was raised;
 several entries shrank or were removed.
+
+Fences cleanup (9 Dec 2026, v0.9.0 staging): the staging wave
+had drifted 32 violations past main. They were cleared by
+splitting, not by raising ceilings: the bug center tests moved
+to `bug_center/tests.rs`, the settings document round trip to
+`extras/settings_doc.rs` (free functions behind the existing
+`impl App` wrappers, so no new impl block), the my-profile
+About dialog and inline-editor state to `my_profile/`
+submodules, and the oversize functions (location map, bug
+center popup, account menu, Advanced and Custom Theme pages,
+notifications home, shell frame, settings document apply,
+live start, instance lock, both profile command handlers)
+extracted coherent helpers. The Advanced and Custom Theme
+pages are free functions, not new `impl App` blocks. Twenty-three
+domain state fields landed with the wave's owner-approved
+features and are recorded in the manifest: `SessionState`
+`account_id`, `known_accounts`, `return_account`,
+`demo_active`, `demo_resume_account` (add-connection and demo
+session), `PanelState` `notify_subpage` and `SettingsState`
+`notify_status`, `notify_calls`, `notify_outgoing_sound`
+(notifications), `SettingsState` `advanced_renderer`,
+`advanced_render_scale`, `advanced_frame_cap`,
+`advanced_animations`, `advanced_media_cap`,
+`advanced_cache_scale`, `advanced_debug`,
+`advanced_last_frame` (Advanced page), and `SettingsState`
+`custom_theme` (Custom Theme page), `SettingsState`
+`app_lock_enabled` and `SessionState` `app_locked`,
+`app_lock_entry`, `app_lock_error`, `app_lock_attempts`
+(app lock). Recording a field is the
+reviewed-addition path: the plain fence pass then holds, and
+`--ratchet` against the pre-promotion main flags exactly
+these twenty-three additions by design, because the ratchet has
+no allowlist; the flag is the review surface, and it clears
+once the promotion merges them into the base. Thirteen stale
+`PanelState` manifest entries for fields that no longer exist
+were removed. No ceiling in the manifest,
+`module-fences.conf`, or `clippy.toml` was raised.
 
 Tightening schedule: each modularization split step lowered the
 clippy thresholds to the new measured maximum of the tree and

@@ -175,6 +175,12 @@ pub mod connect {
     pub const TERMS_SIZE: f32 = 12.5;
     /// Footnote line (11.5 pt, shipped; off-ladder).
     pub const FOOTNOTE_SIZE: f32 = 11.5;
+    /// Waiting-for-code notice under the pair-code skeleton
+    /// (14 pt, shipped; off-ladder).
+    pub const WAITING_CODE_SIZE: f32 = 14.0;
+    /// Demo entry text action in the card footer (13 pt,
+    /// shipped; off-ladder).
+    pub const DEMO_ENTRY_SIZE: f32 = 13.0;
     /// Card shadow: offset [0, 2], blur 16, the link page's own
     /// tinted shadow color (17,27,33 at 20 alpha), deeper than
     /// the shared overlay shadow.
@@ -188,24 +194,10 @@ pub mod connect {
 
 /// Channel dock (`panels/channels.rs`).
 pub mod channels {
-    /// Followers count (12.5 pt, shipped; off-ladder).
-    pub const FOLLOWERS_SIZE: f32 = 12.5;
-    /// Follow pill radius (21 pt; the pill is 42 pt tall).
-    pub const FOLLOW_PILL_RADIUS: u8 = 21;
-    /// Skeleton section bar radius (7 pt; the bar is 14 pt tall).
-    pub const SKELETON_SECTION_RADIUS: u8 = 7;
-    /// Skeleton row bar radius (6 pt; the bars are 12 pt tall).
-    pub const SKELETON_ROW_RADIUS: u8 = 6;
-    /// Follow pill label (13.5 pt, shipped; off-ladder).
-    pub const FOLLOW_LABEL_SIZE: f32 = 13.5;
-    /// Channel name (15.5 pt, shipped; off-ladder).
-    pub const NAME_SIZE: f32 = 15.5;
-    /// Channel search pill label (14.5 pt, shipped; off-ladder).
-    pub const SEARCH_PILL_LABEL_SIZE: f32 = 14.5;
-    /// Found-channel card name (15 pt, shipped; off-ladder).
-    pub const FOUND_NAME_SIZE: f32 = 15.0;
-    /// Discover subtitle (13.5 pt, shipped; off-ladder).
-    pub const DISCOVER_SUB_SIZE: f32 = 13.5;
+    /// Outline button radius (21 pt; the button is 42 pt tall).
+    pub const OUTLINE_BUTTON_RADIUS: u8 = 21;
+    /// Outline button label (14.5 pt, shipped; off-ladder).
+    pub const OUTLINE_BUTTON_LABEL_SIZE: f32 = 14.5;
     /// Section headings (19 pt, shipped; off-ladder).
     pub const HEADING_SIZE: f32 = 19.0;
     /// Emoji picker button glyphs (19 pt).
@@ -304,6 +296,42 @@ pub mod pickers {
     pub const TAB_BUTTON_SIZE: f32 = 36.0;
 }
 
+/// Media bubbles and attach overlay: the scrims painted
+/// over photos so glyphs and timestamps stay legible.
+/// Fixed dark scrims by design (they sit on arbitrary
+/// photo content, not on a theme surface).
+pub mod media {
+    use egui::Color32;
+
+    /// Play / affordance disc over media (black at 150).
+    pub const DISC_SCRIM: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 150);
+    /// Stronger disc scrim (black at 160).
+    pub const DISC_SCRIM_STRONG: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 160);
+    /// Timestamp pill over media: near-black at 150.
+    pub const TIME_SCRIM: Color32 = Color32::from_rgba_unmultiplied_const(10, 12, 14, 150);
+    /// Attach overlay dim (black at 110).
+    pub const OVERLAY_DIM: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 110);
+    /// Call overlay chip fill (black at 140).
+    pub const CALL_CHIP: Color32 = Color32::from_black_alpha(140);
+
+    /// The send plane glyph over the accent disc: white at
+    /// the morph's alpha.
+    pub(crate) fn send_glyph(alpha: u8) -> Color32 {
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, alpha)
+    }
+}
+
+/// Debug overlay accents: deliberately outside the theme
+/// so debug surfaces never read as product UI.
+pub mod debug {
+    use egui::Color32;
+
+    /// Debug warning accent.
+    pub const ACCENT: Color32 = Color32::from_rgb(0xE0, 0x6C, 0x50);
+    /// Debug healthy accent.
+    pub const HEALTHY: Color32 = Color32::from_rgb(0x2E, 0xA6, 0x6E);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -326,8 +354,7 @@ mod tests {
         assert_eq!(connect::FIELD_RADIUS, 26);
         assert_eq!(connect::FIELD_H, 52.0);
         assert_eq!(connect::TITLE_SIZE, 30.0);
-        assert_eq!(channels::FOLLOW_PILL_RADIUS, 21);
-        assert_eq!(channels::NAME_SIZE, 15.5);
+        assert_eq!(channels::OUTLINE_BUTTON_RADIUS, 21);
         assert_eq!(community::BODY_SIZE, 14.5);
         assert_eq!(chatlist::TITLE_SIZE, 17.0);
         assert_eq!(chatlist::KEBAB_MENU_WIDTH, 220.0);

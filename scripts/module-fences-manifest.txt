@@ -13,13 +13,13 @@
 file crates/app/src/attach.rs 1874
 file crates/app/src/call_ui.rs 2642
 file crates/app/src/chatlist/filters.rs 1462
-file crates/app/src/connect.rs 1679
+file crates/app/src/connect.rs 1605
 file crates/app/src/conversation/bubble/mod.rs 1584
 file crates/app/src/conversation/composer.rs 2155
 file crates/app/src/conversation/mod.rs 1138
 file crates/app/src/conversation/stream.rs 3408
-file crates/app/src/extras.rs 1373
-file crates/app/src/live/actions.rs 2439
+file crates/app/src/extras.rs 1191
+file crates/app/src/live/actions.rs 1679
 file crates/app/src/live/business.rs 2211
 file crates/app/src/live/events/messages.rs 1439
 file crates/app/src/live/events/mod.rs 1249
@@ -28,7 +28,7 @@ file crates/app/src/panels/channels.rs 2398
 file crates/app/src/panels/communities.rs 2532
 file crates/app/src/panels/status.rs 4740
 file crates/app/src/profile/dock.rs 1151
-file crates/app/src/profile/my_profile.rs 1041
+file crates/app/src/profile/my_profile.rs 1012
 file crates/app/src/rich_ui/menus.rs 4111
 file crates/app/src/rich_ui/mod.rs 1770
 file crates/app/src/rich_ui/pickers.rs 2285
@@ -152,7 +152,6 @@ bigfn crates/app/src/conversation/stream.rs build_stream_prepass 139
 bigfn crates/app/src/debug_ui.rs trace_event 214
 bigfn crates/app/src/doc_preview.rs draw_doc_strip 109
 bigfn crates/app/src/empty_states.rs draw_conversation_placeholder 222
-bigfn crates/app/src/extras.rs apply_settings_document 150
 bigfn crates/app/src/extras.rs expire_disappearing_messages 259
 bigfn crates/app/src/labels.rs draw_label_editor 115
 bigfn crates/app/src/labels.rs draw_label_picker 142
@@ -186,9 +185,8 @@ bigfn crates/app/src/live/profile.rs mark_selected_chat_read 104
 bigfn crates/app/src/live/replay.rs archive_load_replay 135
 bigfn crates/app/src/live/session/archive_apply_tests.rs finish_purges_stranded_expired_rows_from_the_archive 102
 bigfn crates/app/src/live/session/lifecycle.rs send_backend_outcome 635
-bigfn crates/app/src/live/session/start.rs start_live 212
+bigfn crates/app/src/live/session/start.rs start_live 155
 bigfn crates/app/src/lock_ui.rs draw_code_prompt 136
-bigfn crates/app/src/main.rs main 107
 bigfn crates/app/src/panels/calls.rs draw_call_picker 197
 bigfn crates/app/src/panels/calls.rs draw_calls_panel 183
 bigfn crates/app/src/panels/calls.rs draw_calls_panel_portrait 162
@@ -243,7 +241,6 @@ bigfn crates/backend/src/fake/messages.rs scripted_friend_messages 165
 bigfn crates/backend/src/fake/messages.rs scripted_messages 219
 bigfn crates/backend/src/fake/messages.rs scripted_stress_messages 541
 bigfn crates/backend/src/fake/messages.rs try_handle_messages 1133
-bigfn crates/backend/src/fake/profile.rs try_handle_profile 133
 bigfn crates/backend/src/fake/status.rs try_handle_status 208
 bigfn crates/backend/src/fake/tests.rs community_management_round_trip 103
 bigfn crates/backend/src/fake/tests.rs group_long_tail_surface_is_scripted 176
@@ -251,7 +248,6 @@ bigfn crates/backend/src/whatsapp/business.rs try_handle_business 224
 bigfn crates/backend/src/whatsapp/calls/mod.rs handle_call_event 111
 bigfn crates/backend/src/whatsapp/community.rs try_handle_community 195
 bigfn crates/backend/src/whatsapp/groups.rs try_handle_groups 486
-bigfn crates/backend/src/whatsapp/profile.rs try_handle_profile 105
 bigfn crates/backend/src/whatsapp/session/dispatch_calls.rs try_handle_calls 340
 bigfn crates/backend/src/whatsapp/session/dispatch_media.rs try_handle_media 562
 bigfn crates/backend/src/whatsapp/session/dispatch_messages.rs try_handle_messages 998
@@ -442,20 +438,8 @@ statefield PanelState channel_edit_name
 statefield PanelState channel_edit_seed_desc
 statefield PanelState channel_edit_seed_name
 statefield PanelState channel_edit_seeded_for
-statefield PanelState channel_find_filter
-statefield PanelState channel_find_loading
-statefield PanelState channel_find_opened_at
-statefield PanelState channel_find_page_open
-statefield PanelState channel_find_query
 statefield PanelState channel_follow_pending
-statefield PanelState channel_found
-statefield PanelState channel_found_query
-statefield PanelState channel_lookup_submitted
 statefield PanelState channel_panel_query
-statefield PanelState channel_poll_for
-statefield PanelState channel_poll_multiple
-statefield PanelState channel_poll_options
-statefield PanelState channel_poll_question
 statefield PanelState community_add_group_open
 statefield PanelState community_archive_open
 statefield PanelState community_create_description
@@ -479,6 +463,7 @@ statefield PanelState joined_community_groups
 statefield PanelState my_profile
 statefield PanelState my_profile_open
 statefield PanelState new_chat
+statefield PanelState notify_subpage
 statefield PanelState open_community
 statefield PanelState pending_channel_create_picture
 statefield PanelState pending_community_create
@@ -494,7 +479,6 @@ statefield PanelState qa_community_scroll
 statefield PanelState qa_new_chat_scroll
 statefield PanelState settings_blocked_open
 statefield PanelState starred_memo
-statefield PanelState starred_search
 statefield PanelState updates
 statefield Services autostart
 statefield Services egui_ctx
@@ -506,6 +490,10 @@ statefield Services tray_hide_notice_shown
 statefield Services tray_last_unread
 statefield Services tray_residence
 statefield Services update
+statefield SessionState app_lock_attempts
+statefield SessionState app_lock_entry
+statefield SessionState app_lock_error
+statefield SessionState app_locked
 statefield SessionState archive_load
 statefield SessionState archive_load_gen
 statefield SessionState archive_reopen
@@ -569,18 +557,36 @@ statefield SessionState synced_sticker_favorites
 statefield SessionState typing_names
 statefield SessionState unread_live
 statefield SessionState username_lookup_in_flight
+statefield SessionState account_id
+statefield SessionState known_accounts
+statefield SessionState return_account
+statefield SessionState demo_active
+statefield SessionState demo_resume_account
+statefield SettingsState advanced_animations
+statefield SettingsState advanced_cache_scale
+statefield SettingsState advanced_debug
+statefield SettingsState advanced_frame_cap
+statefield SettingsState advanced_last_frame
+statefield SettingsState advanced_media_cap
+statefield SettingsState advanced_render_scale
+statefield SettingsState advanced_renderer
 statefield SettingsState animated_autoplay
+statefield SettingsState app_lock_enabled
 statefield SettingsState chat_doodle
 statefield SettingsState contrast
+statefield SettingsState custom_theme
 statefield SettingsState default_ephemeral_secs
 statefield SettingsState enter_sends
 statefield SettingsState link_previews
 statefield SettingsState link_previews_synced
+statefield SettingsState notify_calls
 statefield SettingsState notify_groups
 statefield SettingsState notify_messages
+statefield SettingsState notify_outgoing_sound
 statefield SettingsState notify_preview
 statefield SettingsState notify_snapshot
 statefield SettingsState notify_sound
+statefield SettingsState notify_status
 statefield SettingsState read_receipts
 statefield SettingsState replace_emoticons
 statefield SettingsState saturation

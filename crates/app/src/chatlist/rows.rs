@@ -34,6 +34,8 @@ pub(super) enum RowPick {
     /// Mute the chat for the chosen duration, through the
     /// real mute path (`apply_mute_for`).
     Mute(crate::live::MuteChoice),
+    /// Unmute the chat, through `apply_chat_action`.
+    Unmute,
     /// Mark the chat as unread (section 24).
     MarkUnread,
     /// Open the clear-chat confirmation for the chat.
@@ -394,11 +396,11 @@ pub(crate) fn chat_row_impl(
     t: Tokens,
     row_state: Option<RowState>,
     avatar_icon: Option<crate::icons::Icon>,
-    photo: Option<egui::TextureId>,
+    photo: crate::widgets::AvatarPhoto,
     own_account: bool,
     tags: &[crate::labels::ChatTag],
     parent_line: bool,
-    community_avatar: Option<(u8, Option<egui::TextureId>)>,
+    community_avatar: Option<(u8, crate::widgets::AvatarPhoto)>,
     menu_chevron: bool,
     force_hover: bool,
     search_query: &str,
@@ -467,7 +469,7 @@ pub(crate) fn chat_row_impl(
         // `paint_community_composite` for the measured
         // construction and the community entity inputs it
         // paints from).
-        crate::widgets::paint_community_composite(
+        crate::widgets::paint_community_composite_state(
             ui,
             center,
             AVATAR_R,
@@ -478,9 +480,9 @@ pub(crate) fn chat_row_impl(
             row.surface,
         );
     } else if own_account {
-        crate::widgets::paint_chat_avatar_photo_own(painter, center, AVATAR_R, chat, photo);
+        crate::widgets::paint_chat_avatar_state_own(painter, center, AVATAR_R, chat, photo);
     } else {
-        crate::widgets::paint_chat_avatar_photo(painter, center, AVATAR_R, chat, photo);
+        crate::widgets::paint_chat_avatar_state(painter, center, AVATAR_R, chat, photo);
     }
     // Title line: the timestamp is measured first and the title
     // is handed exactly the width that remains (minus the badges
@@ -793,11 +795,7 @@ pub(crate) fn chat_row_impl(
             egui::Id::unique(("chat_row_menu_chevron", chat.id)),
             Sense::click(),
         );
-        painter.rect_filled(
-            chevron_rect,
-            egui::CornerRadius::same(crate::theme::RADIUS_MICRO),
-            row.surface,
-        );
+        painter.rect_filled(chevron_rect, egui::CornerRadius::same(t.radius.micro), row.surface);
         crate::icons::draw(
             painter,
             crate::icons::Icon::ChevronDown,

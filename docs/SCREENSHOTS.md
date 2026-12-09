@@ -3,7 +3,7 @@
 Before/after screenshot pairs are a one-command, reproducible artifact
 of this repo, produced by `scripts/shots.sh` (driver:
 `scripts/shots.py`, scenario catalog: `scripts/shots.toml`). The rig
-productizes the capture method the slicing and business programs ran
+documents the capture method used for release screenshots
 by hand: build the app, run it headless under Xvfb with a scripted
 backend and a fresh data home, size the window, wait a fixed settle
 time, capture the screen to a PNG.
@@ -12,7 +12,7 @@ time, capture the screen to a PNG.
 
 Requirements on the capture machine: `cargo`, `Xvfb`, `xdotool`,
 `dbus-run-session`, one capture tool (`scrot`, ImageMagick `import`,
-or `ffmpeg`), and `python3`. Heavy captures belong on a worker box,
+or `ffmpeg`), and `python3`. Heavy captures belong on a build machine,
 not a laptop-class VM.
 
 ```sh
@@ -47,8 +47,10 @@ scripts/shots.sh --verify-stability chats
 
 ## Determinism rules
 
-- Fixed viewport: 1440x900, the app's own default inner size and the
-  Xvfb screen size. A capture at any other size is not comparable.
+- Fixed viewport: 1440x900 by default, the app's own default inner
+  size and the Xvfb screen size. A scenario may declare its own
+  `width` and `height` (the narrow phone-width scenarios do); pairs
+  are comparable only at the same declared size.
 - Fixed data: demo scenarios run the offline demo dataset (`--demo`);
   fake scenarios run the deterministic fake backend
   (`--fake-backend --fake-linked`) with the fixture toggles named in
@@ -111,7 +113,13 @@ it adds no QA hooks to the app.
 - `own-business-editor` is the capture the business profile work ran
   by hand before this rig existed: fake backend, fake business
   fixture (`WHATNEXT_FAKE_BUSINESS=1`), `--screen settings
-  --own-business-editor`.
+  --own-business-editor`. The hook takes an optional surface word:
+  bare (or `hours`) stages the opening-hours editor, `categories`
+  stages the categories editor scrolled into view, and `below-fold`
+  scrolls the closed section to its foot (week list, category
+  chips, Links, Contact information). Each has a light-theme twin
+  scenario, so the below-fold business surfaces are captured in
+  both themes, not only read in code.
 - `connect-passkey-gate` is the passkey gate's capture: fake
   backend, fake passkey fixture (`WHATNEXT_FAKE_PASSKEY=1`),
   `--screen connect`. Pairing halts at the assertion stage, so
@@ -153,7 +161,7 @@ it adds no QA hooks to the app.
   `--select-chat`; if the selected chat is not the business chat the
   shot records the catalog surface as it opens for that chat.
 - `new-chat-unsaved` and `new-chat-business` are the saved-only
-  New chat picker captures (RIF-257): fake backend with the
+  New chat picker captures: fake backend with the
   unsaved-numbers fixture (`WHATNEXT_FAKE_UNSAVED=1`) or the business
   fixture (`WHATNEXT_FAKE_BUSINESS=1`), `--screen chats --new-chat`.
   The business pair is the before/after proof, since that fixture
@@ -161,9 +169,9 @@ it adds no QA hooks to the app.
   side, so its capture is a candidate-only check.
 - `gallery-item-menu` stages the first gallery item's
   context menu open over the Media grid (`--gallery-item-menu`,
-  RIF-202) and `event-calendar` opens the event builder with
+  ) and `event-calendar` opens the event builder with
   its date calendar grid already open (`--event-calendar`,
-  RIF-210). Neither surface is reachable by the rig without a
+  ). Neither surface is reachable by the rig without a
   hook (a right-click on a gallery cell, a click on the date
   toggle), so both hooks stage exactly the state the real
   click produces: the gallery menu draws the item menu's own
@@ -172,7 +180,7 @@ it adds no QA hooks to the app.
   inert in live mode; they only stage in demo or fake mode.
 - `treatment-sweep` exercises the candidate-capture treatment hooks
   (`--emboss`, `--ladder`, `--warmth`, `--saturation`, `--contrast`)
-  in one run. Since wave 0.6.0 (RIF-227) the shipped treatment is
+  in one run. Since wave 0.6.0 the shipped treatment is
   flat, so the first three hooks parse but resolve to the flat
   treatment; `--saturation` and `--contrast` still restamp the
   calibration for that run only. Nothing persists.

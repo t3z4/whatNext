@@ -660,7 +660,7 @@ impl App {
                                     self.panels.community_origin = None;
                                 }
                             }
-                            let header_photo = self.chat_avatar_photo(ui.ctx(), &chat);
+                            let header_photo = self.chat_avatar_state(ui.ctx(), &chat);
                             if header_avatar(ui, &chat, header_photo, self.is_own_chat(&chat)) {
                                 // A channel's identity surface
                                 // is its info dialog, not the
@@ -684,8 +684,21 @@ impl App {
                                     // width widens the whole
                                     // conversation column with it.
                                     let badge_w = if chat.verified { 20.0 } else { 0.0 };
+                                    // Reserve the real action row:
+                                    // four 28-point buttons plus
+                                    // the 9-point rule and spacing
+                                    // (two buttons on a channel).
+                                    // The old flat 112 under-
+                                    // reserved and the title
+                                    // painted through the video
+                                    // button at narrow widths.
+                                    let actions_w = if chat.kind == core::model::ChatKind::Channel {
+                                        72.0
+                                    } else {
+                                        168.0
+                                    };
                                     let title_budget =
-                                        (ui.available_width() - 112.0 - badge_w).max(48.0);
+                                        (ui.available_width() - actions_w - badge_w).max(48.0);
                                     // The header title is the
                                     // shared display title (the
                                     // self chat's "(You)" form);
@@ -781,7 +794,13 @@ impl App {
                                         ui,
                                         &subtitle,
                                         FontId::proportional(13.0),
-                                        ui.available_width().max(48.0),
+                                        (ui.available_width()
+                                            - if chat.kind == core::model::ChatKind::Channel {
+                                                72.0
+                                            } else {
+                                                168.0
+                                            })
+                                        .max(48.0),
                                     );
                                     ui.label(
                                         RichText::new(subtitle_text)
@@ -932,14 +951,14 @@ impl App {
 fn header_avatar(
     ui: &mut egui::Ui,
     chat: &core::model::Chat,
-    photo: Option<egui::TextureId>,
+    photo: crate::widgets::AvatarPhoto,
     own_account: bool,
 ) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
     if own_account {
-        crate::widgets::paint_chat_avatar_photo_own(ui.painter(), rect.center(), 20.0, chat, photo);
+        crate::widgets::paint_chat_avatar_state_own(ui.painter(), rect.center(), 20.0, chat, photo);
     } else {
-        crate::widgets::paint_chat_avatar_photo(ui.painter(), rect.center(), 20.0, chat, photo);
+        crate::widgets::paint_chat_avatar_state(ui.painter(), rect.center(), 20.0, chat, photo);
     }
     response.on_hover_text(crate::i18n::t("conversation.view_profile")).clicked()
 }

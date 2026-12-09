@@ -77,7 +77,7 @@ pub fn paint_list_row_wash_with_press(
         // the open conversation's row is the LIGHTEST panel-side
         // step (#2E2F2F on dark), not a pressed step down.
         let fill = rgb(t.bg_search);
-        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_SMALL), fill);
+        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), fill);
         return fill;
     }
     let mut surface = rgb(t.bg_panel);
@@ -85,13 +85,13 @@ pub fn paint_list_row_wash_with_press(
     if hov > 0.001 {
         let fill = core::theme::mix(t.bg_panel, core::theme::hover_step(t.bg_panel), hov);
         surface = rgb(fill);
-        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_SMALL), surface);
+        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), surface);
     }
     let press = crate::anim::press_factor(ui, ("list_row", key), pressed);
     if press > 0.001 {
         let fill = core::theme::mix(t.bg_panel, core::theme::pressed_step(t.bg_panel), press);
         surface = rgb(fill);
-        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_SMALL), surface);
+        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), surface);
     }
     surface
 }

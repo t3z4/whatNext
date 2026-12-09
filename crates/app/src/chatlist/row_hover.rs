@@ -42,11 +42,11 @@ pub(crate) fn chat_row(
     t: Tokens,
     row_state: Option<RowState>,
     avatar_icon: Option<crate::icons::Icon>,
-    photo: Option<egui::TextureId>,
+    photo: crate::widgets::AvatarPhoto,
     own_account: bool,
     tags: &[crate::labels::ChatTag],
     parent_line: bool,
-    community_avatar: Option<(u8, Option<egui::TextureId>)>,
+    community_avatar: Option<(u8, crate::widgets::AvatarPhoto)>,
 ) -> egui::Response {
     chat_row_impl(
         ui,

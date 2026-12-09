@@ -43,6 +43,16 @@ pub(crate) struct InteractiveAnswer {
     pub(crate) choice_text: String,
 }
 
+/// One stored account slot on this device: its stable id
+/// (the `accounts/<id>/` directory and, past the first slot,
+/// its own archive) and the label the switcher shows. The
+/// first slot keeps the historical id `default`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AccountSlot {
+    pub(crate) id: String,
+    pub(crate) label: String,
+}
+
 /// Live-session and sync state, partitioned out of the root
 /// `App` struct at modularization step 3a.
 pub(crate) struct SessionState {
@@ -71,6 +81,27 @@ pub(crate) struct SessionState {
     /// country picker takes its width from it.
     pub(crate) connect_card_rect: Option<egui::Rect>,
     pub(crate) pair_code_shown: bool,
+    /// The account slot the running (or next) live session
+    /// belongs to. `default` is the first slot; adding an
+    /// account allocates a fresh slot so its pairing never
+    /// reuses a linked session's store.
+    pub(crate) account_id: String,
+    /// Every account slot stored on this device, for the
+    /// account switcher. Refreshed from disk whenever the
+    /// switcher opens and whenever a session links.
+    pub(crate) known_accounts: Vec<AccountSlot>,
+    /// While an added account pairs, the slot to return to
+    /// when the user backs out. `None` outside that flow.
+    pub(crate) return_account: Option<String>,
+    /// True while the in-app demo session (entered from the
+    /// connect screen, no pairing) is showing. The shell
+    /// marks it with a banner and an exit back to the
+    /// connection screen.
+    pub(crate) demo_active: bool,
+    /// The pairing slot to restart when the demo session
+    /// exits, when the demo was entered over a live pairing
+    /// flow. `None` when there is nothing to resume.
+    pub(crate) demo_resume_account: Option<String>,
     /// True when the shell renders live data instead of the demo set.
     pub(crate) live_mode: bool,
     /// The running live session, when live mode is on.
@@ -276,6 +307,19 @@ pub(crate) struct SessionState {
     /// The code prompt's inline failure, if the last submit
     /// failed.
     pub(crate) code_error: Option<CodeError>,
+    /// Whether the app lock screen currently gates the
+    /// whole window (RIF-238). Set at launch when app
+    /// lock is enabled and a code exists, and by the
+    /// manual Lock action; cleared only by entering
+    /// the code on the lock screen.
+    pub(crate) app_locked: bool,
+    /// The code typed on the lock screen.
+    pub(crate) app_lock_entry: String,
+    /// Whether the last lock-screen submit failed.
+    pub(crate) app_lock_error: bool,
+    /// Failed lock-screen submits this lock session,
+    /// shown honestly after a failure.
+    pub(crate) app_lock_attempts: u32,
     /// Sticker filehashes the account's other devices marked
     /// favorite (app-state sync), and the recent-sticker
     /// removals the sync reported. Both sets persist in the

@@ -193,7 +193,7 @@ impl App {
         let desc = crate::i18n::t("privacy.disable_link_previews_desc");
         let learn = crate::i18n::t("privacy.learn_more");
         let width = ui.available_width();
-        let label_w = (width - 208.0).max(120.0);
+        let label_w = (width - crate::widgets::SWITCH_W - 16.0).max(80.0);
         let height = row_height(ui, &title, &format!("{desc} {learn}"), label_w);
         let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
         let id = "privacy.link_previews";
@@ -203,10 +203,10 @@ impl App {
         if press > 0.001 {
             let fill =
                 core::theme::mix(t.bg_panel_alt, core::theme::pressed_step(t.bg_panel_alt), press);
-            ui.painter().rect_filled(rect, crate::theme::RADIUS_MICRO, rgb(fill));
+            ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
         } else if hov > 0.001 {
             let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
-            ui.painter().rect_filled(rect, crate::theme::RADIUS_MICRO, rgb(fill));
+            ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
         }
         let label_rect = switch_label_rect(rect, label_w);
         let mut learn_more = false;
@@ -283,6 +283,7 @@ impl App {
             "calls" => self.privacy_calls_page(ui, t),
             "status" => self.privacy_status_page(ui, t),
             "timer" => self.privacy_timer_page(ui, t),
+            "app_lock" => self.privacy_app_lock_page(ui, t),
             _ => self.panels.privacy_subpage = None,
         }
     }
@@ -555,6 +556,38 @@ impl App {
                         let _ = self.persist_settings();
                     }
                 }
+            }
+        });
+    }
+
+    /// The App lock pointer page: the gate itself is a
+    /// whatNext setting (Settings > Advanced), separate
+    /// from the WhatsApp settings, so this page states
+    /// where it lives and takes the user there instead
+    /// of duplicating its controls.
+    fn privacy_app_lock_page(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
+        let title = crate::i18n::t("app_lock.title");
+        if self.privacy_subpage_header(ui, t, &title) {
+            self.panels.privacy_subpage = None;
+            return;
+        }
+        settings_card(ui, t, |ui| {
+            ui.label(
+                RichText::new(crate::i18n::t("app_lock.privacy_pointer"))
+                    .size(14.0)
+                    .color(rgb(t.text_secondary)),
+            );
+            ui.add_space(SP_2);
+            if crate::widgets::button(
+                ui,
+                t,
+                &crate::i18n::t("app_lock.open_advanced"),
+                crate::widgets::Btn::Primary,
+            )
+            .clicked()
+            {
+                self.panels.privacy_subpage = None;
+                self.settings.settings_tab = "Advanced";
             }
         });
     }

@@ -4,6 +4,7 @@
 
 use super::*;
 
+mod accounts;
 mod lifecycle;
 mod pending_waits;
 mod sending;
@@ -22,6 +23,8 @@ static WINDOW_VISIBLE: std::sync::atomic::AtomicBool = std::sync::atomic::Atomic
 /// Records the window's visibility for the backend wake
 /// hook: the shell calls this once per frame with the same
 /// answer its own expiry gate uses.
+pub(crate) use accounts::{archive_path_for, prepare_archive_path};
+
 pub(crate) fn note_window_visibility(visible: bool) {
     WINDOW_VISIBLE.store(visible, std::sync::atomic::Ordering::Relaxed);
 }
@@ -266,10 +269,6 @@ mod logout_tests {
             channel_history: HashMap::new(),
             pending_channel_votes: HashMap::new(),
             channels_list_requested: false,
-            channel_directory: Vec::new(),
-            channel_directory_requested: false,
-            channel_directory_failures: 0,
-            channel_directory_retry_at: None,
             channel_info_requested: std::collections::HashSet::new(),
             history_armed: std::collections::HashSet::new(),
             paged_chats: std::collections::HashSet::new(),

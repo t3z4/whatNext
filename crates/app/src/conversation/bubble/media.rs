@@ -216,7 +216,7 @@ pub(crate) struct MediaCtx {
     pub(crate) voice_played: bool,
     /// The group sender's profile photo, when the sender is a demo
     /// persona with a bundled portrait.
-    pub(crate) sender_photo: Option<egui::TextureId>,
+    pub(crate) sender_photo: crate::widgets::AvatarPhoto,
     /// The sender-name color assigned for this conversation (the
     /// stream assigns palette colors without replacement per
     /// conversation, so adjacent senders never collide); falls
@@ -451,7 +451,7 @@ pub(super) fn paint_tile_badge(
         Pos2::new(tile.left() + 6.0, tile.top() + offset),
         Vec2::new(g.size().x + 10.0, chip_h),
     );
-    painter.rect_filled(chip, CornerRadius::same(4), rgb(t.bg_panel_alt));
+    painter.rect_filled(chip, CornerRadius::same(crate::theme::RADIUS_TINY), rgb(t.bg_panel_alt));
     painter.galley(
         Pos2::new(chip.left() + 5.0, chip.top() + (chip_h - g.size().y) / 2.0),
         g,
@@ -495,7 +495,7 @@ pub(super) fn paint_view_once_row(
     opened: bool,
 ) {
     let thumb = Rect::from_min_size(Pos2::new(x, y), Vec2::splat(VIEW_ONCE_THUMB));
-    painter.rect_filled(thumb, CornerRadius::same(8), inner_card_fill(t, mine));
+    painter.rect_filled(thumb, CornerRadius::same(t.radius.micro), inner_card_fill(t, mine));
     if let Some(tex) = tex {
         let uv = tex_aspect.map_or(Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), |a| {
             cover_uv(thumb.size(), Vec2::new(a, 1.0))
@@ -504,7 +504,7 @@ pub(super) fn paint_view_once_row(
         let bubble = if mine { t.bubble_out } else { t.bubble_in };
         painter.rect_filled(
             thumb,
-            CornerRadius::same(8),
+            CornerRadius::same(t.radius.micro),
             Color32::from_rgba_unmultiplied(bubble.0, bubble.1, bubble.2, 150),
         );
     }
@@ -782,7 +782,7 @@ pub(crate) fn message_album(
         // Videos wear the play disc; the "+N" overlay caps the grid.
         if let MessageKind::Video { .. } = &item.kind {
             let c = rect.center();
-            let disc_fill = Color32::from_rgba_unmultiplied(0, 0, 0, 150);
+            let disc_fill = crate::tokens::media::DISC_SCRIM;
             painter.circle_filled(c, 14.0, disc_fill);
             crate::icons::draw(
                 painter,
@@ -797,7 +797,7 @@ pub(crate) fn message_album(
             painter.rect_filled(
                 rect,
                 eframe::egui::CornerRadius::ZERO,
-                Color32::from_rgba_unmultiplied(10, 12, 14, 150),
+                crate::tokens::media::TIME_SCRIM,
             );
             painter.text(
                 rect.center(),

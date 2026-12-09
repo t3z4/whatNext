@@ -39,9 +39,15 @@ pub(crate) fn resolve_tokens(
     saturation: f32,
     contrast: f32,
     treatment_override: TreatmentOverride,
+    custom_theme: &core::theme::CustomTheme,
 ) -> Tokens {
     let treatment = treatment_override.effective(dark);
     let scheme = if dark { Tokens::dark() } else { Tokens::light() };
+    // The Custom Theme layers over the native scheme before
+    // the calibration adjust, so saturation and contrast
+    // treat custom colors like native ones. Disabled, it is
+    // the identity and the native table paints exactly.
+    let (scheme, _warnings) = custom_theme.apply(scheme);
     scheme.with_treatment(treatment).adjust(saturation, contrast).with_glow(false)
 }
 
@@ -69,6 +75,10 @@ pub(crate) struct Args {
     /// (screenshots).
     pub(crate) pair_form: bool,
     pub(crate) account_menu: bool,
+    /// QA hook (--demo-session): enter the in-app demo
+    /// session as the connect screen's demo entry does
+    /// (screenshots).
+    pub(crate) demo_session: bool,
     /// QA hook (--labels-menu): hold the chat list filter
     /// row's labels dropdown open (screenshots).
     pub(crate) labels_menu: bool,
@@ -97,11 +107,12 @@ pub(crate) struct Args {
     /// first product's detail page open (screenshots;
     /// implies --catalog).
     pub(crate) product_detail: bool,
-    /// QA hook (--own-business-editor): open Settings on the
-    /// Edit profile panel with the own business profile
-    /// editor open (screenshots; pairs with --fake-backend
-    /// --fake-linked and the fake business fixture).
-    pub(crate) own_business_editor: bool,
+    /// QA hook (--own-business-editor [hours|categories|
+    /// below-fold]): open Settings on the Edit profile panel
+    /// with that own business surface staged (screenshots;
+    /// pairs with --fake-backend --fake-linked and the fake
+    /// business fixture). Bare means the hours editor.
+    pub(crate) own_business_editor: Option<OwnBusinessQa>,
     /// QA hook (--stage <path>): stage this file in the
     /// selected chat's composer (screenshots).
     pub(crate) stage: Option<String>,
@@ -121,6 +132,9 @@ pub(crate) struct Args {
     pub(crate) fake_backend: bool,
     pub(crate) fake_linked: bool,
     pub(crate) saturation: f32,
+    /// QA hook (--custom-theme green|blue|purple|orange|pink|gradient):
+    /// seed an enabled Custom Theme for captures.
+    pub(crate) custom_theme_seed: Option<core::theme::CustomTheme>,
     pub(crate) contrast: f32,
     /// QA hooks for the candidate captures
     /// (--emboss / --ladder / --warmth): restamp the surface
@@ -285,6 +299,9 @@ pub(crate) struct Args {
     /// folder unlocked (screenshots; the folder still
     /// needs a lock code to exist in the data home).
     pub(crate) locked_open: bool,
+    /// QA hook (--app-lock): start on the app lock
+    /// screen (screenshots).
+    pub(crate) app_lock: bool,
     /// QA hook (--blocked): open Settings on the
     /// blocked-contacts page (screenshots).
     pub(crate) blocked_page: bool,
@@ -303,6 +320,12 @@ pub(crate) struct Args {
     /// QA hook (--privacy-page <key>): open Settings >
     /// Privacy on one of its sub-pages (screenshots).
     pub(crate) privacy_page: Option<&'static str>,
+    /// QA hook (--notify-page <key>): open Settings >
+    /// Notifications on one category sub-page (screenshots).
+    pub(crate) notify_page: Option<&'static str>,
+    /// QA hook (--about-dialog): open the profile About
+    /// dialog (screenshots).
+    pub(crate) about_dialog: bool,
     /// QA hook (--status-privacy-page <mode>): open the
     /// Status panel's Status privacy page with the named
     /// audience mode seeded (screenshots).
@@ -337,14 +360,14 @@ pub(crate) struct Args {
     /// (screenshots).
     pub(crate) new_group_info: bool,
     /// QA hook (--error-notice): seed a standing Error notice
-    /// (screenshots of the error banner and its actions).
+    /// (screenshots of the error snackbar and its actions).
     pub(crate) error_notice: bool,
     /// QA hook (--frame-fallback): seed the renderer panic
     /// counter at its limit so the fallback surface draws
     /// (screenshots of the contained-frame surface).
     pub(crate) frame_fallback: bool,
     /// QA hook (--info-notice): seed a fresh Info toast
-    /// (screenshots of the unified toast in the banner column).
+    /// (screenshots of the unified bottom-centered snackbar).
     pub(crate) info_notice: bool,
     /// QA hook (--confirm delete|clear|report): park that
     /// confirmation dialog over the selected chat at startup
@@ -485,6 +508,7 @@ impl Args {
                 "--lock-create" => args.lock_create = true,
                 "--lock-create-mismatch" => args.lock_create_mismatch = true,
                 "--locked-open" => args.locked_open = true,
+                "--app-lock" => args.app_lock = true,
                 "--blocked" => {
                     args.blocked_page = true;
                 }
@@ -519,6 +543,20 @@ impl Args {
                             _ => None,
                         };
                     }
+                }
+                "--notify-page" => {
+                    if let Some(v) = argv.get(i + 1) {
+                        args.notify_page = match v.as_str() {
+                            "messages" => Some("messages"),
+                            "groups" => Some("groups"),
+                            "status" => Some("status"),
+                            "calls" => Some("calls"),
+                            _ => None,
+                        };
+                    }
+                }
+                "--about-dialog" => {
+                    args.about_dialog = true;
                 }
                 "--status-privacy-page" => {
                     // QA hook: open the Status panel's Status
@@ -696,6 +734,7 @@ impl Args {
                     args.pair_form = true;
                 }
                 "--account-menu" => args.account_menu = true,
+                "--demo-session" => args.demo_session = true,
                 "--labels-menu" => args.labels_menu = true,
                 "--live" => args.live = true,
                 "--fake-backend" => {
@@ -753,7 +792,23 @@ impl Args {
                     args.catalog = true;
                     args.profile = true;
                 }
-                "--own-business-editor" => args.own_business_editor = true,
+                "--own-business-editor" => {
+                    args.own_business_editor = Some(match argv.get(i + 1).map(String::as_str) {
+                        Some("categories") => {
+                            i += 1;
+                            OwnBusinessQa::Categories
+                        }
+                        Some("below-fold") => {
+                            i += 1;
+                            OwnBusinessQa::BelowFold
+                        }
+                        Some("hours") => {
+                            i += 1;
+                            OwnBusinessQa::Hours
+                        }
+                        _ => OwnBusinessQa::Hours,
+                    });
+                }
                 "--header-menu" | "--row-menu" | "--list-menu" | "--hover-row" => {
                     args.header_menu |= argv[i] == "--header-menu";
                     args.row_menu |= argv[i] == "--row-menu";
@@ -825,6 +880,12 @@ impl Args {
                     args.debug = true;
                     args.debug_overlay = true;
                 }
+                "--custom-theme" => {
+                    if let Some(v) = argv.get(i + 1) {
+                        args.custom_theme_seed = parse_custom_theme_seed(v);
+                        i += 1;
+                    }
+                }
                 "--saturation" => {
                     if let Some(v) = argv.get(i + 1) {
                         args.saturation = v.parse().unwrap_or(1.0);
@@ -880,4 +941,29 @@ impl Args {
             }
         }
     }
+}
+
+/// The `--custom-theme` QA seed: an enabled theme in the
+/// named accent, or the gradient example, for captures.
+fn parse_custom_theme_seed(v: &str) -> Option<core::theme::CustomTheme> {
+    use core::theme::{AccentChoice, CustomTheme};
+    let accent = match v {
+        "green" => AccentChoice::Green,
+        "blue" => AccentChoice::Blue,
+        "purple" => AccentChoice::Purple,
+        "orange" => AccentChoice::Orange,
+        "pink" => AccentChoice::Pink,
+        "gradient" => {
+            return Some(CustomTheme {
+                enabled: true,
+                gradient_enabled: true,
+                gradient_from: "#7C3AED".to_owned(),
+                gradient_to: "#DB2777".to_owned(),
+                radius_scale_x100: 150,
+                ..CustomTheme::default()
+            });
+        }
+        _ => return None,
+    };
+    Some(CustomTheme { enabled: true, accent, ..CustomTheme::default() })
 }

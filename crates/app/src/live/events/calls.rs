@@ -64,12 +64,7 @@ pub(super) fn try_apply(
                 let title =
                     app.calls.active.as_ref().map(|call| call.title.clone()).unwrap_or_default();
                 let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id);
-                let settings = crate::notify::NotifySettings {
-                    messages: app.settings.notify_messages,
-                    groups: app.settings.notify_groups,
-                    sound: app.settings.notify_sound,
-                    preview: app.settings.notify_preview,
-                };
+                let settings = app.notify_settings();
                 let req = crate::notify::NotifyRequest {
                     chat_id,
                     title: title.clone(),
@@ -91,7 +86,7 @@ pub(super) fn try_apply(
                 // it: the overlay covers the window while it
                 // rings, so focus alone is the suppression.
                 let focused = ctx.input(|i| i.viewport().focused.unwrap_or(false));
-                if crate::notify::should_notify(settings, &req, focused) {
+                if crate::notify::should_notify_call(settings, req.muted, req.blocked, focused) {
                     let (summary, body) =
                         call_popup_text(req.locked, settings.preview, title, video);
                     crate::notify::fire_os_notification(summary, body, settings.sound);

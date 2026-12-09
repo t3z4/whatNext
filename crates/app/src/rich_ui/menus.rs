@@ -157,7 +157,7 @@ fn message_info_header(ui: &mut egui::Ui, t: core::theme::Tokens, msg: &Message,
     // message it describes.
     egui::Frame::new()
         .fill(rgb(t.bubble_out))
-        .corner_radius(CornerRadius::same(8))
+        .corner_radius(CornerRadius::same(t.radius.micro))
         .inner_margin(Margin::symmetric(10, 8))
         .show(ui, |ui| {
             ui.label(RichText::new(msg.preview_text()).size(13.0).color(rgb(t.text_primary)));
@@ -1058,7 +1058,7 @@ impl App {
     ) -> Option<(String, String)> {
         let mut pick: Option<(String, String)> = None;
         let screen = ctx.content_rect();
-        let width = (screen.width() - 32.0).clamp(280.0, 520.0);
+        let width = (screen.width() - 32.0).clamp(220.0, 520.0);
         egui::Area::new(egui::Id::unique("list_sheet"))
             .pivot(Align2::CENTER_BOTTOM)
             .anchor(Align2::CENTER_BOTTOM, Vec2::new(0.0, -16.0))
@@ -1493,7 +1493,7 @@ impl App {
             );
             ctx.layer_painter(egui::LayerId::background()).rect_filled(
                 last.expand(10.0),
-                CornerRadius::same(crate::theme::RADIUS_PANEL),
+                CornerRadius::same(t.radius.panel),
                 faded,
             );
         }
@@ -1534,7 +1534,7 @@ impl App {
             exiting,
             crate::widgets::MenuAnchor::Pivot(Align2::LEFT_BOTTOM, anchor),
             anchor,
-            crate::widgets::MenuDismiss::None,
+            crate::widgets::MenuDismiss::Catcher,
             |ui| {
                 for (icon, disc, key, in_channel_row) in Self::ATTACH_ROWS {
                     if in_channel && !in_channel_row {
@@ -1580,19 +1580,13 @@ impl App {
                                     });
                             }
                             crate::icons::Icon::LocationOn => {
-                                // The draft opens empty: the
-                                // fields carry grey example hints,
-                                // and a send with real numbers the
-                                // user typed is the only way the
-                                // dialog dispatches. A prefilled
-                                // coordinate pair would send a place
-                                // the user never chose.
+                                // The picker opens on the map;
+                                // the pin starts at the map
+                                // centre and the user drops or
+                                // drags it to the place they mean
+                                // to send (RIF-218).
                                 self.conversation.composer.location_draft =
-                                    Some(crate::state::LocationDraft {
-                                        name: String::new(),
-                                        latitude: String::new(),
-                                        longitude: String::new(),
-                                    });
+                                    Some(crate::state::LocationDraft::new());
                             }
                             _ => {}
                         }
@@ -2001,25 +1995,27 @@ impl App {
     /// The profile photo for one picker contact row,
     /// resolved through the same funnels the rest of the app
     /// paints from: a roster row resolves its chat's photo
-    /// ([`App::chat_avatar_photo`], the chat list's own path),
+    /// ([`App::chat_avatar_state`], the chat list's own path),
     /// and a saved contact with no chat yet resolves by its
-    /// number JID ([`App::member_avatar_photo`]). A contact
+    /// number JID ([`App::member_avatar_state`]). A contact
     /// with no photo anywhere resolves to `None`, and its row
     /// keeps the painted initials fallback.
     pub(crate) fn new_chat_contact_photo(
         &mut self,
         ctx: &egui::Context,
         contact: &crate::state::NewChatContact,
-    ) -> Option<egui::TextureId> {
+    ) -> crate::widgets::AvatarPhoto {
         if let Some(id) = contact.chat_id {
-            let chat = self.chatlist.chats.iter().find(|c| c.id == id).cloned()?;
-            return self.chat_avatar_photo(ctx, &chat);
+            let Some(chat) = self.chatlist.chats.iter().find(|c| c.id == id).cloned() else {
+                return crate::widgets::AvatarPhoto::Loading;
+            };
+            return self.chat_avatar_state(ctx, &chat);
         }
         if contact.phone.is_empty() {
-            return None;
+            return crate::widgets::AvatarPhoto::Absent;
         }
         let jid = format!("{}@s.whatsapp.net", contact.phone);
-        self.member_avatar_photo(ctx, &jid, &contact.name)
+        self.member_avatar_state(ctx, &jid, &contact.name)
     }
 
     /// The new-chat panel's picker step: the contact search,
@@ -2060,7 +2056,7 @@ impl App {
         // mutably (its ensure pass starts fetches and
         // decodes into the shared texture caches), which
         // the paint closure cannot give it.
-        let photos: Vec<Option<egui::TextureId>> =
+        let photos: Vec<crate::widgets::AvatarPhoto> =
             contacts.iter().map(|contact| self.new_chat_contact_photo(ui.ctx(), contact)).collect();
         // The number-lookup states the list flow paints
         // between the action rows and the self entry,
@@ -2197,7 +2193,11 @@ impl App {
             if row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 *open_self = true;
             }
-            if contacts.is_empty() {
+            if contacts.is_empty() && self.session.live.as_ref().is_some_and(|s| s.syncing) {
+                ui.add_space(SP_2);
+                crate::widgets::skeleton_rows(ui, t, 6, 64.0, 25.0);
+                ui.add_space(SP_1);
+            } else if contacts.is_empty() {
                 ui.add_space(SP_2);
                 crate::widgets::empty_state(ui, t, &crate::i18n::t("chats.no_contacts"));
                 ui.add_space(SP_1);
@@ -2501,10 +2501,10 @@ impl App {
         });
     }
 
-    /// The attach-menu location form: place name plus editable
-    /// coordinates, on the shared dialog shell (tinted scrim,
-    /// dialog frame, dialog title and action row) like every
-    /// centered dialog.
+    /// The attach-menu location picker: place name plus the
+    /// OpenStreetMap map with its pin (RIF-218), on the shared
+    /// dialog shell (tinted scrim, dialog frame, dialog title
+    /// and action row) like every centered dialog.
     pub(super) fn draw_location_dialog(&mut self, ctx: &egui::Context) {
         let open = self.conversation.composer.location_draft.is_some();
         let Some(p) = crate::anim::popup_phase(ctx, "location_dialog", open) else {
@@ -2546,23 +2546,7 @@ impl App {
                         ui.available_width(),
                     );
                     ui.add_space(SP_1);
-                    ui.horizontal(|ui| {
-                        let half = (ui.available_width() - 12.0) / 2.0;
-                        ui.vertical(|ui| {
-                            ui.label(
-                                RichText::new(crate::i18n::t("attach.lat"))
-                                    .font(crate::theme::medium(12.0)),
-                            );
-                            crate::widgets::text_field(ui, t, &mut draft.latitude, "-6.2", half);
-                        });
-                        ui.vertical(|ui| {
-                            ui.label(
-                                RichText::new(crate::i18n::t("attach.lon"))
-                                    .font(crate::theme::medium(12.0)),
-                            );
-                            crate::widgets::text_field(ui, t, &mut draft.longitude, "106.8", half);
-                        });
-                    });
+                    super::location_map::draw_location_map(ui, t, draft);
                     let (c, s) = crate::widgets::dialog_actions(
                         ui,
                         t,
@@ -2638,7 +2622,7 @@ fn new_chat_contact_row(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
     contact: &crate::state::NewChatContact,
-    photo: Option<egui::TextureId>,
+    photo: crate::widgets::AvatarPhoto,
 ) -> bool {
     let row = crate::widgets::list_row_std(
         ui,
@@ -2647,17 +2631,14 @@ fn new_chat_contact_row(
         false,
         egui::Sense::click(),
     );
-    if let Some(tex) = photo {
-        crate::widgets::paint_photo_avatar(ui.painter(), row.avatar_center(), 25.0, tex);
-    } else {
-        crate::widgets::paint_person_avatar(
-            ui.painter(),
-            row.avatar_center(),
-            25.0,
-            &contact.name,
-            new_chat_seed(&contact.name, &contact.phone),
-        );
-    }
+    crate::widgets::paint_person_avatar_state(
+        ui.painter(),
+        row.avatar_center(),
+        25.0,
+        &contact.name,
+        new_chat_seed(&contact.name, &contact.phone),
+        photo,
+    );
     crate::widgets::paint_row_title(
         ui,
         &row,
@@ -3771,8 +3752,8 @@ mod tests {
                 .find(|c| Some(c.id) == contact.chat_id)
                 .unwrap_or_else(|| panic!("{name} is a roster row"))
                 .clone();
-            let list_photo = app.chat_avatar_photo(&ctx, &chat);
-            assert!(list_photo.is_some(), "the chat list paints {name}'s portrait");
+            let list_photo = app.chat_avatar_state(&ctx, &chat);
+            assert!(list_photo.photo().is_some(), "the chat list paints {name}'s portrait");
             assert_eq!(
                 app.new_chat_contact_photo(&ctx, &contact),
                 list_photo,
@@ -3790,9 +3771,9 @@ mod tests {
         let mut app = picker_app(&ctx);
         let chat = photo_less_chat(&app);
         app.chatlist.chats.push(chat.clone());
-        assert!(app.chat_avatar_photo(&ctx, &chat).is_none());
+        assert_eq!(app.chat_avatar_state(&ctx, &chat), crate::widgets::AvatarPhoto::Absent);
         let contact = picker_contact(&app, "Aaron Novak");
-        assert_eq!(app.new_chat_contact_photo(&ctx, &contact), None);
+        assert_eq!(app.new_chat_contact_photo(&ctx, &contact), crate::widgets::AvatarPhoto::Absent);
     }
 
     /// A saved contact with no chat resolves by its number
@@ -3815,10 +3796,10 @@ mod tests {
         };
         assert_eq!(
             app.new_chat_contact_photo(&ctx, &mom),
-            app.demo_avatar(&ctx, "Mom"),
+            app.demo_avatar(&ctx, "Mom").into(),
             "a saved row resolves the portrait the member funnel serves"
         );
-        assert!(app.new_chat_contact_photo(&ctx, &mom).is_some());
+        assert!(app.new_chat_contact_photo(&ctx, &mom).photo().is_some());
         let stranger = crate::state::NewChatContact {
             name: "Aaron Novak".to_owned(),
             phone: "15559999999".to_owned(),
@@ -3827,7 +3808,10 @@ mod tests {
             jid: String::new(),
             about: String::new(),
         };
-        assert_eq!(app.new_chat_contact_photo(&ctx, &stranger), None);
+        assert_eq!(
+            app.new_chat_contact_photo(&ctx, &stranger),
+            crate::widgets::AvatarPhoto::Absent
+        );
         let no_number = crate::state::NewChatContact {
             name: "Mom".to_owned(),
             phone: String::new(),
@@ -3836,7 +3820,10 @@ mod tests {
             jid: String::new(),
             about: String::new(),
         };
-        assert_eq!(app.new_chat_contact_photo(&ctx, &no_number), None);
+        assert_eq!(
+            app.new_chat_contact_photo(&ctx, &no_number),
+            crate::widgets::AvatarPhoto::Absent
+        );
     }
 
     fn run_new_chat(app: &mut App, ctx: &egui::Context, time: f64) -> egui::FullOutput {

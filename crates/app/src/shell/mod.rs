@@ -157,16 +157,19 @@ impl App {
         let mode = layout_mode_for_content(ctx.content_rect().size(), density_now);
         self.shell.single_pane = mode != LayoutMode::TwoPane;
         self.shell.portrait = mode == LayoutMode::Portrait;
-        // The render scale: the mode's density factor (1.0 in
-        // every mode, so text size never depends on the mode;
-        // see state.rs), applied as egui's zoom factor so it
+        // The render scale: the mode's density factor (the
+        // small modes step down, type included; see
+        // state/layout.rs), applied as egui's zoom factor so it
         // composes OVER the platform's native pixels-per-point
         // instead of replacing it (setting the absolute
         // pixels-per-point discarded the display's own scaling,
         // so a fractionally scaled desktop rendered at 1.0 and
-        // everything read too small). The app has no zoom of
-        // its own; zoom belongs to the OS.
-        ctx.set_zoom_factor(mode.density_factor());
+        // everything read too small). The Advanced render
+        // scale composes over the density factor: 100
+        // percent is exactly the native scale.
+        ctx.set_zoom_factor(
+            mode.density_factor() * self.settings.advanced_render_scale as f32 / 100.0,
+        );
     }
 
     /// Draws the current screen's panes, split from
@@ -218,24 +221,97 @@ impl App {
     }
 
     fn ui_frame(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        self.throttle_frame_cap();
         let _frame_guard = crate::profiling::FrameGuard::new();
         #[cfg(feature = "profiling")]
         puffin::profile_scope!("frame_ui");
         let ctx = ui.ctx().clone();
+        // Publish the Advanced Animations switch for the
+        // motion helpers, which have no App access: off lands
+        // every surface in its end state the same frame.
+        crate::motion::set_enabled(&ctx, self.settings.advanced_animations);
         self.step_restore_gate();
         apply_visuals(&ctx, self.shell.tokens);
         self.refresh_layout_mode(&ctx);
-        self.poll_backend(&ctx);
-        self.poll_workers(&ctx);
+        if self.session.app_locked {
+            // The app lock screen is the whole frame:
+            // no panes, no notifications draining, no
+            // shortcuts behind it. Backend events queue
+            // until the code opens the window.
+            self.draw_app_lock_screen(ui);
+            return;
+        }
+        self.frame_polls(ui, frame, &ctx);
+        if self.session.restore_gate.is_some() {
+            // The restore gate holds the paint: the restoring
+            // skeleton is the whole frame until the gate yields
+            // (see step_restore_gate).
+            self.draw_restoring(ui);
+            return;
+        }
+        if self.shell.screen == Screen::Connect {
+            self.draw_connect(ui);
+            let mut banners = self.banners_ui(ui);
+            self.draw_banners_on_connect(&mut banners);
+            // The house confirmation modal must be reachable
+            // here too: the connect screen's start-fresh action
+            // parks its confirmation in it.
+            self.draw_ui_confirm(&ctx);
+            return;
+        }
+        if self.session.demo_active {
+            self.draw_demo_banner(ui);
+        }
+        if self.shell.portrait {
+            // No rail in the phone arrangement: the bottom
+            // navigation bar takes its place. The bar is drawn
+            // as an overlay after the screens, so portrait has
+            // no rail here and the screens render full-width.
+            // Every other mode keeps the rail, single-pane
+            // included: below the phone shape the rail stays
+            // the navigation, beside the one pane on screen.
+        } else {
+            self.draw_rail(ui);
+        }
+        self.draw_screen(ui);
+        // The bottom navigation bar overlays the finished screens.
+        if self.bottom_nav_visible() {
+            self.draw_bottom_nav(ui);
+        }
+        self.draw_shell_overlays(ui, &ctx);
+    }
+
+    /// The Advanced frame rate cap: hold this frame
+    /// until the cap interval since the last frame
+    /// start has passed. Uncapped (0) pays nothing.
+    fn throttle_frame_cap(&mut self) {
+        let cap = self.settings.advanced_frame_cap;
+        if cap > 0 {
+            let interval = std::time::Duration::from_secs_f64(1.0 / f64::from(cap));
+            if let Some(last) = self.settings.advanced_last_frame {
+                let elapsed = last.elapsed();
+                if elapsed < interval {
+                    std::thread::sleep(interval - elapsed);
+                }
+            }
+            self.settings.advanced_last_frame = Some(std::time::Instant::now());
+        }
+    }
+
+    /// The per-frame polls and gates that run before
+    /// any screen paints, in frame order.
+    fn frame_polls(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame, ctx: &egui::Context) {
+        self.poll_backend(ctx);
+        self.poll_workers(ctx);
         // Deep links are drained by logic, which ran before
         // this pass: polling here too would spend the frame's
         // inbox budget a second time.
         // The device color-emoji font loads lazily behind the
         // first frames: this starts its read on
         // a worker and registers the face when the bytes land.
-        crate::emoji_font::poll_lazy_install(&ctx);
-        self.poll_update(&ctx);
-        self.drain_os_notifications(&ctx);
+        crate::emoji_font::poll_lazy_install(ctx);
+        self.poll_update(ctx);
+        self.drain_os_notifications(ctx);
         // Window visibility, checked once per frame:
         // a hidden window skips the expiry sweep (nothing it
         // removes is visible, and the sweep's own cadence
@@ -245,7 +321,7 @@ impl App {
         // every timed wake paint a frame nobody sees. An
         // unknown answer counts as visible, so platforms that
         // do not report occlusion behave exactly as before.
-        let window_visible = crate::chat_list::window_visible(&ctx);
+        let window_visible = crate::chat_list::window_visible(ctx);
         crate::live::note_window_visibility(window_visible);
         if window_visible {
             self.tick_expiry();
@@ -267,50 +343,16 @@ impl App {
                 self.shell.conversation_open = false;
             }
         }
-        self.handle_shortcuts(&ctx);
-        self.tray_frame(&ctx);
+        self.handle_shortcuts(ctx);
+        self.tray_frame(ctx);
 
         if self.shell.debug.mode {
-            self.record_debug_frame(&ctx, frame.info().cpu_usage);
+            self.record_debug_frame(ctx, frame.info().cpu_usage);
             self.draw_debug_banner(ui);
             if self.shell.debug.overlay {
                 self.draw_debug_overlay(ui);
             }
         }
-        if self.session.restore_gate.is_some() {
-            // The restore gate holds the paint: the restoring
-            // spinner is the whole frame until the gate yields
-            // (see step_restore_gate).
-            self.draw_restoring(ui);
-            return;
-        }
-        if self.shell.screen == Screen::Connect {
-            self.draw_connect(ui);
-            let mut banners = self.banners_ui(ui);
-            self.draw_banners_on_connect(&mut banners);
-            // The house confirmation modal must be reachable
-            // here too: the connect screen's start-fresh action
-            // parks its confirmation in it.
-            self.draw_ui_confirm(&ctx);
-            return;
-        }
-        if self.shell.portrait {
-            // No rail in the phone arrangement: the bottom
-            // navigation bar takes its place. The bar is drawn
-            // as an overlay after the screens, so portrait has
-            // no rail here and the screens render full-width.
-            // Every other mode keeps the rail, single-pane
-            // included: below the phone shape the rail stays
-            // the navigation, beside the one pane on screen.
-        } else {
-            self.draw_rail(ui);
-        }
-        self.draw_screen(ui);
-        // The bottom navigation bar overlays the finished screens.
-        if self.bottom_nav_visible() {
-            self.draw_bottom_nav(ui);
-        }
-        self.draw_shell_overlays(ui, &ctx);
     }
 }
 
@@ -339,6 +381,7 @@ impl App {
         self.draw_link_dialogs(ctx);
         let mut banners = self.banners_ui(ui);
         self.draw_banners(&mut banners);
+        crate::bug_center::draw_bug_center_popup(self, ctx);
         // The lock code prompt rides above every screen: the
         // folder gate is raised from the chat list, where no
         // conversation popup pass runs.
@@ -409,21 +452,77 @@ impl App {
 }
 
 impl App {
-    /// The session-restore view: while a
-    /// stored session restores, the first paint is this and
-    /// only this: the shared spinner at the viewer size (design
-    /// standard section 14's loading language) on the plain app
-    /// background. No pairing composition, no QR, no chat-list
-    /// skeleton: this device linked before, and the screen says
-    /// nothing until the backend's outcome is known.
+    /// The demo session's mark: a slim strip over the
+    /// shell naming the demo for what it is, with the exit
+    /// back to the connection screen. Present on every
+    /// screen of the demo, so demo data is never mistaken
+    /// for a linked account.
+    fn draw_demo_banner(&mut self, root: &mut egui::Ui) {
+        let t = self.tokens();
+        let mut exit = false;
+        egui::Panel::top("demo_banner").exact_size(34.0).show(root, |ui| {
+            ui.horizontal_centered(|ui| {
+                ui.add_space(12.0);
+                ui.label(
+                    egui::RichText::new(crate::i18n::t("account.demo_session"))
+                        .size(13.0)
+                        .strong()
+                        .color(rgb(t.accent)),
+                );
+                ui.label(
+                    egui::RichText::new(crate::i18n::t("account.demo_banner_body"))
+                        .size(13.0)
+                        .color(rgb(t.text_secondary)),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add_space(12.0);
+                    if crate::widgets::button(
+                        ui,
+                        t,
+                        &crate::i18n::t("account.exit_demo"),
+                        crate::widgets::Btn::Secondary,
+                    )
+                    .clicked()
+                    {
+                        exit = true;
+                    }
+                });
+            });
+        });
+        if exit {
+            let ctx = root.ctx().clone();
+            self.exit_demo_session(&ctx);
+        }
+    }
+
+    /// The session-restore view: while a stored session
+    /// restores, the first paint is the lazy-load skeleton of
+    /// the shell it is restoring into (chat-list rows beside
+    /// conversation bubbles), never a spinner or placeholder
+    /// art. No pairing composition and no QR: this device
+    /// linked before, and the screen says nothing until the
+    /// backend's outcome is known.
     fn draw_restoring(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
         egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_app))).show(
             root,
             |ui| {
-                ui.centered_and_justified(|ui| {
-                    crate::widgets::spinner(ui, 28.0);
-                });
+                let rect = ui.max_rect();
+                let panel_w = (rect.width() * 0.38).clamp(280.0, 440.0);
+                let mut panel =
+                    ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
+                        rect.min + egui::vec2(16.0, 16.0),
+                        egui::vec2(panel_w - 32.0, rect.height() - 32.0),
+                    )));
+                crate::widgets::skeleton_rows(&mut panel, t, 8, 72.0, 26.0);
+                if rect.width() > panel_w + 240.0 {
+                    let mut convo =
+                        ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
+                            rect.min + egui::vec2(panel_w + 24.0, 24.0),
+                            egui::vec2(rect.width() - panel_w - 48.0, rect.height() - 48.0),
+                        )));
+                    crate::widgets::skeleton_bubbles(&mut convo, t, 6);
+                }
             },
         );
     }

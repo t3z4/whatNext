@@ -39,10 +39,10 @@ pub(super) fn dock_toggle_row(
         crate::anim::press_factor(ui, ("dock_toggle_row", label), resp.is_pointer_button_down_on());
     if press > 0.001 {
         let fill = core::theme::mix(base, core::theme::pressed_step(base), press);
-        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_SMALL), rgb(fill));
+        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
     } else if hov > 0.001 {
         let fill = core::theme::mix(base, core::theme::hover_step(base), hov);
-        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_SMALL), rgb(fill));
+        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
     }
     if let Some((icon, color)) = icon {
         crate::icons::draw(
@@ -105,11 +105,7 @@ pub(super) fn media_thumb_strip(
         ui.spacing_mut().item_spacing.x = gap;
         for tex in tiles {
             let (rect, resp) = ui.allocate_exact_size(egui::vec2(cell, cell), egui::Sense::click());
-            ui.painter().rect_filled(
-                rect,
-                CornerRadius::same(crate::theme::RADIUS_MICRO),
-                rgb(t.bg_panel_alt),
-            );
+            ui.painter().rect_filled(rect, CornerRadius::same(t.radius.micro), rgb(t.bg_panel_alt));
             match tex {
                 Some((id, aspect)) => {
                     super::gallery::paint_cover(ui.painter(), *id, rect, *aspect);
@@ -184,7 +180,7 @@ pub(super) fn add_member_row(ui: &mut egui::Ui, t: Tokens) -> egui::Response {
     let hov = crate::anim::hover_factor(ui, ("add_member_row",), resp.hovered());
     if hov > 0.001 {
         let fill = core::theme::mix(base, core::theme::hover_step(base), hov);
-        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_SMALL), rgb(fill));
+        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
     }
     let center = egui::pos2(rect.left() + DOCK_ICON_X, rect.center().y);
     ui.painter().circle_filled(center, 15.0, rgb(t.accent));
@@ -222,7 +218,7 @@ pub(crate) fn dock_member_row(
     address: Option<&str>,
     admin: bool,
     kebab: bool,
-    photo: Option<egui::TextureId>,
+    photo: crate::widgets::AvatarPhoto,
 ) -> Option<egui::Response> {
     dock_member_row_labeled(ui, t, name, address, admin, kebab, photo, None, false).0
 }
@@ -240,7 +236,7 @@ pub(crate) fn dock_member_row_labeled(
     address: Option<&str>,
     admin: bool,
     kebab: bool,
-    photo: Option<egui::TextureId>,
+    photo: crate::widgets::AvatarPhoto,
     member_label: Option<&str>,
     self_tag: bool,
 ) -> (Option<egui::Response>, bool) {
@@ -259,10 +255,14 @@ pub(crate) fn dock_member_row_labeled(
             let (r, _) =
                 ui.allocate_exact_size(egui::vec2(DOCK_LABEL_X, DOCK_ROW_H), egui::Sense::hover());
             let center = egui::pos2(r.left() + DOCK_ICON_X, r.center().y);
-            match photo {
-                Some(tex) => crate::widgets::paint_photo_avatar(ui.painter(), center, 15.0, tex),
-                None => crate::widgets::paint_person_avatar(ui.painter(), center, 15.0, name, seed),
-            }
+            crate::widgets::paint_person_avatar_state(
+                ui.painter(),
+                center,
+                15.0,
+                name,
+                seed,
+                photo,
+            );
             // The text column's budget: the row
             // width minus the avatar reserve, the layout
             // spacings around the column, the member label's

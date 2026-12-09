@@ -25,6 +25,13 @@ pub(crate) enum CodePrompt {
     /// Create the code (no code is set yet), then lock this
     /// chat.
     CreateThenLock(u64),
+    /// Create the code (no code is set yet), then turn
+    /// app lock on (Settings > Advanced).
+    CreateThenEnableAppLock,
+    /// Enter the code to turn app lock off: disabling
+    /// the gate asks for the code, so a casual hand on
+    /// the unlocked window cannot switch it off.
+    DisableAppLock,
 }
 
 /// Why the code prompt's last submit failed, rendered inline

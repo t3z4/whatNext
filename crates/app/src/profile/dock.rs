@@ -6,7 +6,7 @@
 use super::ProfileIntents;
 use crate::icons::Icon;
 use crate::theme::{rgb, SP_1, SP_2, SP_3, SP_SECTION, TEXT_BODY};
-use crate::widgets::{chip, paint_chat_avatar_photo, verified_badge};
+use crate::widgets::{chip, paint_chat_avatar_state, verified_badge};
 use core::model::Chat;
 use core::theme::Tokens;
 use eframe::egui::{self, CornerRadius, RichText, Stroke};
@@ -29,7 +29,7 @@ pub(super) fn profile_header(
     chat: &Chat,
     title: &str,
     subtitle: &str,
-    photo: Option<egui::TextureId>,
+    photo: crate::widgets::AvatarPhoto,
     own_account: bool,
 ) {
     // The whole identity block centres on the dock's axis through
@@ -44,7 +44,7 @@ pub(super) fn profile_header(
     ui.vertical_centered(|ui| {
         let (rect, _) = ui.allocate_exact_size(egui::vec2(96.0, 96.0), egui::Sense::hover());
         if own_account {
-            crate::widgets::paint_chat_avatar_photo_own(
+            crate::widgets::paint_chat_avatar_state_own(
                 ui.painter(),
                 rect.center(),
                 48.0,
@@ -52,7 +52,7 @@ pub(super) fn profile_header(
                 photo,
             );
         } else {
-            paint_chat_avatar_photo(ui.painter(), rect.center(), 48.0, chat, photo);
+            paint_chat_avatar_state(ui.painter(), rect.center(), 48.0, chat, photo);
         }
     });
     profile_title_block(ui, t, chat, title, subtitle);
@@ -331,10 +331,10 @@ pub(super) fn dock_row(
         crate::anim::press_factor(ui, ("dock_row", label), resp.is_pointer_button_down_on());
     if press > 0.001 {
         let fill = core::theme::mix(base, core::theme::pressed_step(base), press);
-        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_SMALL), rgb(fill));
+        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
     } else if hov > 0.001 {
         let fill = core::theme::mix(base, core::theme::hover_step(base), hov);
-        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_SMALL), rgb(fill));
+        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
     }
     if let Some((icon, color)) = icon {
         crate::icons::draw(
@@ -401,10 +401,10 @@ pub(super) fn dock_stat_row(
         crate::anim::press_factor(ui, ("dock_stat_row", label), resp.is_pointer_button_down_on());
     if press > 0.001 {
         let fill = core::theme::mix(base, core::theme::pressed_step(base), press);
-        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_SMALL), rgb(fill));
+        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
     } else if hov > 0.001 {
         let fill = core::theme::mix(base, core::theme::hover_step(base), hov);
-        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_SMALL), rgb(fill));
+        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
     }
     ui.painter().text(
         egui::pos2(rect.left() + DOCK_LABEL_X, rect.center().y),
@@ -483,10 +483,10 @@ pub(super) fn dock_info_row(
         crate::anim::press_factor(ui, ("dock_info_row", label), resp.is_pointer_button_down_on());
     if press > 0.001 {
         let fill = core::theme::mix(base, core::theme::pressed_step(base), press);
-        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_SMALL), rgb(fill));
+        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
     } else if hov > 0.001 {
         let fill = core::theme::mix(base, core::theme::hover_step(base), hov);
-        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_SMALL), rgb(fill));
+        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
     }
     if let Some((icon, color)) = icon {
         crate::icons::draw(
@@ -1110,7 +1110,7 @@ mod tests {
                 None,
                 true,
                 true,
-                None,
+                crate::widgets::AvatarPhoto::Absent,
             );
             kebab_rect = kebab.map(|resp| resp.rect);
         });

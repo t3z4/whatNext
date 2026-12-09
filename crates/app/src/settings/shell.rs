@@ -30,7 +30,7 @@ impl App {
                     if selected {
                         ui.painter().rect_filled(
                             rect,
-                            CornerRadius::same(crate::theme::RADIUS_SMALL),
+                            CornerRadius::same(t.radius.small),
                             rgb(t.bg_panel_alt),
                         );
                     } else {
@@ -42,7 +42,7 @@ impl App {
                         if hov > 0.001 {
                             ui.painter().rect_filled(
                                 rect,
-                                CornerRadius::same(crate::theme::RADIUS_SMALL),
+                                CornerRadius::same(t.radius.small),
                                 crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 115.0) as u8),
                             );
                         }
@@ -54,7 +54,7 @@ impl App {
                         if press > 0.001 {
                             ui.painter().rect_filled(
                                 rect,
-                                CornerRadius::same(crate::theme::RADIUS_SMALL),
+                                CornerRadius::same(t.radius.small),
                                 crate::theme::glass_wash(t, t.bg_panel_alt, (press * 170.0) as u8),
                             );
                         }
@@ -176,11 +176,15 @@ impl App {
     /// the shared back header (chevron plus the row's title)
     /// over the page, and its back step closes the
     /// destination so the panel shows the menu list again.
-    /// The Chats page and the blocked-contacts page draw
-    /// their own back headers, so the shared one is skipped
-    /// for them, the same rule the single-pane layout uses.
+    /// The Chats and Notifications pages and the
+    /// blocked-contacts page draw their own back headers, so
+    /// the shared one is skipped for them, the same rule the
+    /// single-pane layout uses.
     fn settings_panel_page(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
-        if !self.panels.settings_blocked_open && self.settings.settings_tab != "Chats" {
+        if !self.panels.settings_blocked_open
+            && self.settings.settings_tab != "Chats"
+            && self.settings.settings_tab != "Notifications"
+        {
             ui.horizontal(|ui| {
                 if crate::widgets::icon_button(
                     ui,
@@ -280,12 +284,13 @@ impl App {
                     (crate::shell::panel_key_str(self.settings.settings_tab), 1)
                 };
                 self.with_panel_slide(ui, page_key, page_depth, |this, ui| {
-                    // The Chats page draws its own native header
-                    // (back arrow plus "Chat", whose back step is
-                    // App::chats_back), so the shared single-pane
-                    // header would double it; every other page
-                    // keeps the shared header.
-                    if this.settings.settings_tab != "Chats" {
+                    // The Chats and Notifications pages draw
+                    // their own native headers, so the shared
+                    // single-pane header would double them;
+                    // every other page keeps the shared header.
+                    if this.settings.settings_tab != "Chats"
+                        && this.settings.settings_tab != "Notifications"
+                    {
                         ui.horizontal(|ui| {
                             if crate::widgets::icon_button(
                                 ui,
@@ -357,6 +362,11 @@ impl App {
         if mode == crate::profile::MyProfileMode::Live {
             self.ensure_own_business_profile();
         }
+        let about_visibility = self
+            .session
+            .privacy_state
+            .get("status")
+            .map(|value| crate::live::privacy_value_label(value));
         let panels = &mut self.panels;
         let business = if mode == crate::profile::MyProfileMode::Live {
             Some(&mut panels.business)
@@ -371,6 +381,7 @@ impl App {
             crate::profile::MyProfileRows {
                 username: if username.is_empty() { None } else { Some(username.as_str()) },
                 phone: phone.as_deref(),
+                about_visibility: about_visibility.as_deref(),
             },
             business,
         )
@@ -400,17 +411,27 @@ impl App {
         if intents.save || intents.remove_photo {
             self.save_my_profile_in_place();
         }
-        if intents.own_business_edit.is_some() {
-            self.begin_own_business_field();
-        }
+        // Commit before edit: a box losing focus to the
+        // next field's tap saves in place first, and only
+        // then does the tapped field seed its draft, so
+        // the save never reads a freshly reseeded draft.
         if let Some(field) = intents.own_business_commit {
             self.commit_own_business_field(field);
+        }
+        if intents.own_business_edit.is_some() {
+            self.begin_own_business_field();
         }
         if intents.own_business_cancel {
             self.cancel_own_business_field();
         }
         if intents.own_business_fetch_categories {
             self.ensure_business_categories();
+        }
+        if intents.open_about_visibility {
+            self.panels.my_profile_open = false;
+            self.settings.settings_tab = "Privacy & Security";
+            self.panels.privacy_subpage = Some("about");
+            self.shell.settings_dest_open = true;
         }
         if intents.close {
             self.panels.my_profile_open = false;
@@ -647,7 +668,8 @@ impl App {
             ui.ctx(),
             now,
             crate::motion::ease_wa_signature,
-        );
+        )
+        .clamp(0.0, 1.0);
         let page_area = egui::ScrollArea::vertical().auto_shrink([false, false]);
         let page_body = |ui: &mut egui::Ui| {
             if fade_p < 0.999 {
@@ -684,6 +706,8 @@ impl App {
                             "Privacy & Security" => self.page_privacy(ui, t),
                             "Help" => self.page_help(ui, t),
                             "About" => self.page_about(ui, t),
+                            "Advanced" => super::advanced::page_advanced(self, ui, t),
+                            "Custom Theme" => super::custom_theme::page_custom_theme(self, ui, t),
                             // Any other tab value is stale
                             // (the removed Appearance page is
                             // the one a stored or launched

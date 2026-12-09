@@ -253,15 +253,11 @@ impl App {
                 // signal: a fetch with no row would be
                 // a silent wait, a row with no fetch behind it
                 // a fake, and both are violations.
-                if self.session.live.as_ref().is_some_and(|s| {
+                let history_fetching = self.session.live.as_ref().is_some_and(|s| {
                     s.history.get(&chat.id) == Some(&crate::live::HistoryFetch::Fetching)
-                }) {
-                    crate::widgets::loading_row(
-                        ui,
-                        &crate::i18n::t("chat.loading_older"),
-                        14.0,
-                        t.text_secondary,
-                    );
+                });
+                if history_fetching {
+                    crate::widgets::skeleton_bubbles(ui, t, 2);
                     ui.add_space(SP_2);
                 }
                 // An empty conversation still opens with
@@ -269,6 +265,10 @@ impl App {
                 // paints it under the first day chip when
                 // there are messages).
                 if self.conversation.conversation.is_empty() {
+                    if history_fetching {
+                        crate::widgets::skeleton_bubbles(ui, t, 3);
+                        ui.add_space(SP_2);
+                    }
                     encryption_notice(ui, t);
                     ui.add_space(SP_2);
                 }
@@ -1341,9 +1341,11 @@ impl App {
                             } else {
                                 msg.sender.as_ref()
                             };
-                            photo_key.and_then(|key| sender_photos.get(key).copied())
+                            photo_key
+                                .and_then(|key| sender_photos.get(key).copied())
+                                .unwrap_or_default()
                         } else {
-                            None
+                            crate::widgets::AvatarPhoto::Absent
                         },
                         sender_color: key_of(msg).and_then(|key| sender_colors.get(&key).copied()),
                         quoted_color: msg.quoted_sender.as_deref().and_then(|name| {
@@ -2153,7 +2155,7 @@ pub(crate) fn mention_display_spans(
 /// position or the measured heights, which stay per-frame.
 #[derive(Clone)]
 struct StreamPrepass {
-    sender_photos: std::collections::HashMap<String, egui::TextureId>,
+    sender_photos: std::collections::HashMap<String, crate::widgets::AvatarPhoto>,
     key_by_name: std::collections::HashMap<String, String>,
     sender_colors: std::collections::HashMap<String, Color32>,
     display_bodies: std::collections::HashMap<u64, String>,
@@ -2327,7 +2329,7 @@ impl App {
         // divider closure in `draw_stream` borrows the
         // conversation for the whole loop, so textures load
         // before it exists.
-        let sender_photos: std::collections::HashMap<String, egui::TextureId> = {
+        let sender_photos: std::collections::HashMap<String, crate::widgets::AvatarPhoto> = {
             let mut map = std::collections::HashMap::new();
             if self.session.live.is_some() {
                 let jids: std::collections::HashSet<String> = self
@@ -2338,9 +2340,8 @@ impl App {
                     .collect();
                 for jid in jids {
                     self.ensure_avatar(ctx, &jid);
-                    if let Some(tex) = self.live_avatar(&jid) {
-                        map.insert(jid, tex.id());
-                    }
+                    let state = self.avatar_state(&jid);
+                    map.insert(jid, state);
                 }
             } else {
                 let names: std::collections::HashSet<String> = self
@@ -2350,9 +2351,7 @@ impl App {
                     .filter_map(|m| m.sender.clone())
                     .collect();
                 for name in names {
-                    if let Some(tex) = self.demo_avatar(ctx, &name) {
-                        map.insert(name, tex);
-                    }
+                    map.insert(name.clone(), self.demo_avatar(ctx, &name).into());
                 }
             }
             map
@@ -2875,7 +2874,13 @@ pub(crate) fn notice_card(ui: &mut egui::Ui, t: Tokens, kind: core::model::Notic
     }
     let card = egui::Rect::from_center_size(row.center(), size);
     let painter = ui.painter();
-    painter.rect(card, CornerRadius::same(12), fill, Stroke::NONE, egui::StrokeKind::Inside);
+    painter.rect(
+        card,
+        CornerRadius::same(t.radius.small),
+        fill,
+        Stroke::NONE,
+        egui::StrokeKind::Inside,
+    );
     // The job is center-aligned, so the galley's rows are
     // laid out around its own center line: its rect starts
     // at (-width / 2, 0), not at the origin. Painting at

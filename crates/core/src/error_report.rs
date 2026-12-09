@@ -48,6 +48,58 @@ impl SessionSummary {
     }
 }
 
+/// The exact origin of a failure: which subsystem raised
+/// it, which operation was running, the classified kind or
+/// server code, and the underlying error chain from the
+/// outermost wrapper down to the root cause. This is what
+/// lets a report point at the code that failed instead of
+/// naming a vague area. Every field is scrubbed at capture
+/// like the message, so an origin can never smuggle an
+/// identifier into a report.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ErrorOrigin {
+    /// Owning subsystem, e.g. `"channels"`, `"calls"`.
+    pub subsystem: String,
+    /// Operation that failed, e.g.
+    /// `"fetch_channels"`.
+    pub operation: String,
+    /// Classified kind or code, e.g.
+    /// `"list request refused"`, `"mex_graphql_403"`.
+    pub kind: String,
+    /// Underlying error chain, outermost first.
+    pub chain: Vec<String>,
+}
+
+impl ErrorOrigin {
+    /// Builds an origin from its parts; scrubbing happens
+    /// when a report captures it.
+    #[must_use]
+    pub fn new(subsystem: &str, operation: &str, kind: &str, chain: Vec<String>) -> Self {
+        Self {
+            subsystem: subsystem.to_owned(),
+            operation: operation.to_owned(),
+            kind: kind.to_owned(),
+            chain,
+        }
+    }
+
+    fn scrubbed(&self) -> Self {
+        Self {
+            subsystem: scrub_for_display(&scrub_jids(&self.subsystem)),
+            operation: scrub_for_display(&scrub_jids(&self.operation)),
+            kind: scrub_for_display(&scrub_jids(&self.kind)),
+            chain: self.chain.iter().map(|c| scrub_for_display(&scrub_jids(c))).collect(),
+        }
+    }
+
+    /// Stable identity for dedupe: same subsystem, operation
+    /// and kind is the same bug however often it fires.
+    #[must_use]
+    pub fn dedupe_key(&self) -> String {
+        format!("{}/{}/{}", self.subsystem, self.operation, self.kind)
+    }
+}
+
 /// One auditable error report, composed once and shared by the
 /// copy-to-clipboard text and the prefilled GitHub issue body:
 /// the two are the same text by construction.
@@ -61,6 +113,15 @@ pub struct ErrorReport {
     /// Where it happened: a surface or action name such as
     /// `"notice banner"` or `"connect: start live session"`.
     pub context: String,
+    /// Exact origin when the raising site knows it.
+    pub origin: Option<ErrorOrigin>,
+    /// How many times this same failure was seen, and the
+    /// first/last sighting, when the log deduped repeats.
+    pub occurrences: u32,
+    /// First sighting of a deduped repeat, when known.
+    pub first_seen_unix: Option<i64>,
+    /// Most recent sighting of a deduped repeat, when known.
+    pub last_seen_unix: Option<i64>,
     /// The app version that produced the error.
     pub app_version: String,
     /// The fixed-vocabulary session summary.
@@ -85,21 +146,73 @@ impl ErrorReport {
             message: scrub_for_display(&scrub_jids(message)),
             source: source.map(|s| scrub_for_display(&scrub_jids(s))),
             context: scrub_for_display(&scrub_jids(context)),
+            origin: None,
+            occurrences: 1,
+            first_seen_unix: None,
+            last_seen_unix: None,
             app_version: app_version.to_owned(),
             session,
             timestamp_unix: unix_now(),
         }
     }
 
+    /// Captures a report with its exact origin and dedupe
+    /// bookkeeping attached.
+    #[must_use]
+    #[allow(clippy::too_many_arguments)]
+    pub fn capture_detailed(
+        message: &str,
+        source: Option<&str>,
+        context: &str,
+        origin: Option<ErrorOrigin>,
+        occurrences: u32,
+        first_seen_unix: Option<i64>,
+        last_seen_unix: Option<i64>,
+        app_version: &str,
+        session: SessionSummary,
+    ) -> Self {
+        let mut report = Self::capture(message, source, context, app_version, session);
+        report.origin = origin.map(|o| o.scrubbed());
+        report.occurrences = occurrences.max(1);
+        report.first_seen_unix = first_seen_unix;
+        report.last_seen_unix = last_seen_unix;
+        report
+    }
+
     /// The exact report text. This is what Copy puts on the
     /// clipboard and what the issue body carries, verbatim.
     #[must_use]
     pub fn to_text(&self) -> String {
+        let origin = match &self.origin {
+            Some(o) => format!("Origin: {}/{} ({})\n", o.subsystem, o.operation, o.kind),
+            None => String::new(),
+        };
+        let chain = match &self.origin {
+            Some(o) if !o.chain.is_empty() => {
+                let mut text = String::from("Cause chain:\n");
+                for (i, cause) in o.chain.iter().enumerate() {
+                    text.push_str(&format!("  {}. {cause}\n", i + 1));
+                }
+                text
+            }
+            _ => String::new(),
+        };
+        let seen = if self.occurrences > 1 {
+            format!(
+                "Occurrences: {} (first unix {}, last unix {})\n",
+                self.occurrences,
+                self.first_seen_unix.unwrap_or(self.timestamp_unix),
+                self.last_seen_unix.unwrap_or(self.timestamp_unix),
+            )
+        } else {
+            String::new()
+        };
         format!(
             "whatNext error report\n\
              Error: {message}\n\
              Details: {source}\n\
              Where: {context}\n\
+             {origin}{chain}{seen}\
              App version: {version}\n\
              OS: {os} ({arch})\n\
              Session: mode={mode}, connected={connected}, sync={sync}\n\
@@ -145,32 +258,41 @@ impl ErrorReport {
     /// remains available through "Copy error details".
     #[must_use]
     pub fn issue_url(&self) -> String {
-        /// Kept below the roughly 8K URL ceiling GitHub
-        /// enforces, with headroom for the title parameter.
-        const MAX_URL_CHARS: usize = 7_500;
-        const TRUNCATED_NOTE: &str = "\n\n[Truncated: the full report is longer than a browser URL can carry. Use \"Copy error details\" in the app and paste the full text here.]";
-        let build = |body: &str| {
-            format!(
-                "https://github.com/{GITHUB_REPO}/issues/new?title={}&body={}",
-                percent_encode(&self.issue_title()),
-                percent_encode(body),
-            )
-        };
-        let full = self.to_text();
-        let url = build(&full);
-        if url.len() <= MAX_URL_CHARS {
+        issue_url_for(&self.issue_title(), &self.to_text())
+    }
+}
+
+/// Prefilled GitHub new-issue URL for an arbitrary title and
+/// body (a single report, or a whole bug bundle). Opening it
+/// sends nothing. Bodies past the browser URL ceiling are
+/// truncated in the URL only, with a note; the full text
+/// stays available through copy/export in the app.
+#[must_use]
+pub fn issue_url_for(title: &str, body: &str) -> String {
+    /// Kept below the roughly 8K URL ceiling GitHub
+    /// enforces, with headroom for the title parameter.
+    const MAX_URL_CHARS: usize = 7_500;
+    const TRUNCATED_NOTE: &str = "\n\n[Truncated: the full report is longer than a browser URL can carry. Use \"Copy error details\" in the app and paste the full text here.]";
+    let build = |body: &str| {
+        format!(
+            "https://github.com/{GITHUB_REPO}/issues/new?title={}&body={}",
+            percent_encode(title),
+            percent_encode(body),
+        )
+    };
+    let url = build(body);
+    if url.len() <= MAX_URL_CHARS {
+        return url;
+    }
+    let mut body = body.to_owned();
+    loop {
+        let candidate = format!("{body}{TRUNCATED_NOTE}");
+        let url = build(&candidate);
+        if url.len() <= MAX_URL_CHARS || body.is_empty() {
             return url;
         }
-        let mut body = full;
-        loop {
-            let candidate = format!("{body}{TRUNCATED_NOTE}");
-            let url = build(&candidate);
-            if url.len() <= MAX_URL_CHARS || body.is_empty() {
-                return url;
-            }
-            let half = body.char_indices().nth(body.chars().count() / 2).map_or(0, |(i, _)| i);
-            body.truncate(half);
-        }
+        let half = body.char_indices().nth(body.chars().count() / 2).map_or(0, |(i, _)| i);
+        body.truncate(half);
     }
 }
 
@@ -305,6 +427,62 @@ mod tests {
         assert!(!text.contains("abcDEF123456789"), "secret leaked: {text}");
         // The session summary is fixed vocabulary only.
         assert!(text.contains("Session: mode=live, connected=no, sync=not synced"), "{text}");
+    }
+
+    #[test]
+    fn detailed_report_carries_origin_chain_and_occurrences() {
+        let origin = ErrorOrigin::new(
+            "channels",
+            "fetch_channels",
+            "list request refused",
+            vec![
+                "MEX GraphQL error: code=403, message='forbidden'".to_owned(),
+                "persisted query fetch_newsletter".to_owned(),
+            ],
+        );
+        assert_eq!(origin.dedupe_key(), "channels/fetch_channels/list request refused");
+        let report = ErrorReport::capture_detailed(
+            "Could not load your channels.",
+            Some("MEX GraphQL error: code=403"),
+            "Channels tab",
+            Some(origin),
+            3,
+            Some(100),
+            Some(300),
+            "0.9.0",
+            SessionSummary::new("live", true, "synced"),
+        );
+        let text = report.to_text();
+        assert!(text.contains("Origin: channels/fetch_channels (list request refused)"), "{text}");
+        assert!(text.contains("Cause chain:"), "{text}");
+        assert!(text.contains("1. MEX GraphQL error: code=403"), "{text}");
+        assert!(text.contains("Occurrences: 3 (first unix 100, last unix 300)"), "{text}");
+    }
+
+    #[test]
+    fn origin_fields_are_scrubbed_like_the_message() {
+        let origin = ErrorOrigin::new(
+            "channels",
+            "fetch for 6281234567890@s.whatsapp.net",
+            "refused",
+            vec!["Bearer abcDEF123456789 for +62 812-3456-7890".to_owned()],
+        );
+        let report = ErrorReport::capture_detailed(
+            "Failed",
+            None,
+            "Channels tab",
+            Some(origin),
+            1,
+            None,
+            None,
+            "0.9.0",
+            SessionSummary::demo(),
+        );
+        let text = report.to_text();
+        assert!(!text.contains("6281234567890"), "{text}");
+        assert!(!text.contains("whatsapp"), "{text}");
+        assert!(!text.contains("abcDEF123456789"), "{text}");
+        assert!(!text.contains("812-3456"), "{text}");
     }
 
     #[test]

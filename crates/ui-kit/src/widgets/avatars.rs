@@ -30,46 +30,54 @@ pub struct AvatarPair {
     pub glyph: Color32,
 }
 
+/// What an identity's profile picture is doing right now, the
+/// three states every avatar surface must tell apart. `Photo`
+/// paints the picture. `Loading` paints the skeleton disc:
+/// the fetch is in flight and whether a picture exists is not
+/// known yet, so no initial, silhouette or glyph may stand in
+/// for it. `Absent` paints the WhatsApp default avatar: the
+/// identity is known to have no picture (a fresh negative, a
+/// demo persona without a portrait, a surface with no fetch
+/// behind it), and only then is the default honest.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AvatarPhoto {
+    Photo(egui::TextureId),
+    Loading,
+    #[default]
+    Absent,
+}
+
+impl AvatarPhoto {
+    /// The texture, when one has landed.
+    pub fn photo(self) -> Option<egui::TextureId> {
+        match self {
+            AvatarPhoto::Photo(tex) => Some(tex),
+            AvatarPhoto::Loading | AvatarPhoto::Absent => None,
+        }
+    }
+
+    /// Whether the picture fetch is still in flight.
+    pub fn is_loading(self) -> bool {
+        matches!(self, AvatarPhoto::Loading)
+    }
+}
+
+impl From<Option<egui::TextureId>> for AvatarPhoto {
+    fn from(photo: Option<egui::TextureId>) -> Self {
+        match photo {
+            Some(tex) => AvatarPhoto::Photo(tex),
+            None => AvatarPhoto::Absent,
+        }
+    }
+}
+
 /// The dark tint pair for an identity seed. The seed already
 /// derives deterministically from the identity (see
 /// `Chat::avatar_seed`), so a contact keeps its pair across
 /// surfaces and sessions.
 pub fn avatar_pair(seed: u8) -> AvatarPair {
-    const PALETTE: [AvatarPair; 8] = [
-        AvatarPair {
-            disc: Color32::from_rgb(0x32, 0x1B, 0x28),
-            glyph: Color32::from_rgb(0xEB, 0x7C, 0x9F),
-        },
-        AvatarPair {
-            disc: Color32::from_rgb(0x32, 0x23, 0x1E),
-            glyph: Color32::from_rgb(0xF0, 0x9C, 0x7C),
-        },
-        AvatarPair {
-            disc: Color32::from_rgb(0x1A, 0x34, 0x28),
-            glyph: Color32::from_rgb(0xD9, 0xF6, 0xE3),
-        },
-        AvatarPair {
-            disc: Color32::from_rgb(0x2B, 0x21, 0x35),
-            glyph: Color32::from_rgb(0xC4, 0xA6, 0xE8),
-        },
-        AvatarPair {
-            disc: Color32::from_rgb(0x1E, 0x2A, 0x38),
-            glyph: Color32::from_rgb(0x8F, 0xB8, 0xE8),
-        },
-        AvatarPair {
-            disc: Color32::from_rgb(0x22, 0x33, 0x1C),
-            glyph: Color32::from_rgb(0xA8, 0xD6, 0x8F),
-        },
-        AvatarPair {
-            disc: Color32::from_rgb(0x33, 0x30, 0x1C),
-            glyph: Color32::from_rgb(0xE8, 0xD8, 0x8F),
-        },
-        AvatarPair {
-            disc: Color32::from_rgb(0x1C, 0x30, 0x38),
-            glyph: Color32::from_rgb(0x8F, 0xD4, 0xE8),
-        },
-    ];
-    PALETTE[(seed as usize) % PALETTE.len()]
+    let (disc, glyph) = crate::theme::AVATAR_PAIRS_DARK[(seed as usize) % 8];
+    AvatarPair { disc: rgb(disc), glyph: rgb(glyph) }
 }
 
 /// The light tint pair for an identity seed: the same hue
@@ -79,41 +87,8 @@ pub fn avatar_pair(seed: u8) -> AvatarPair {
 /// native light chat list; slots 2, 5, 6 and 7 extend the
 /// sampled register and are UNVERIFIED.
 pub fn avatar_pair_light(seed: u8) -> AvatarPair {
-    const PALETTE: [AvatarPair; 8] = [
-        AvatarPair {
-            disc: Color32::from_rgb(0xFF, 0xDA, 0xE7),
-            glyph: Color32::from_rgb(0xD4, 0x2A, 0x66),
-        },
-        AvatarPair {
-            disc: Color32::from_rgb(0xFE, 0xE2, 0xD8),
-            glyph: Color32::from_rgb(0xC4, 0x53, 0x2D),
-        },
-        AvatarPair {
-            disc: Color32::from_rgb(0xD8, 0xF3, 0xE5),
-            glyph: Color32::from_rgb(0x0E, 0x7A, 0x52),
-        },
-        AvatarPair {
-            disc: Color32::from_rgb(0xE8, 0xE0, 0xFF),
-            glyph: Color32::from_rgb(0x5E, 0x47, 0xDE),
-        },
-        AvatarPair {
-            disc: Color32::from_rgb(0xD2, 0xE8, 0xFE),
-            glyph: Color32::from_rgb(0x00, 0x63, 0xCB),
-        },
-        AvatarPair {
-            disc: Color32::from_rgb(0xDF, 0xF2, 0xCC),
-            glyph: Color32::from_rgb(0x55, 0x8B, 0x0F),
-        },
-        AvatarPair {
-            disc: Color32::from_rgb(0xFC, 0xEF, 0xC7),
-            glyph: Color32::from_rgb(0x9C, 0x7A, 0x08),
-        },
-        AvatarPair {
-            disc: Color32::from_rgb(0xD0, 0xF0, 0xF4),
-            glyph: Color32::from_rgb(0x0E, 0x7C, 0x96),
-        },
-    ];
-    PALETTE[(seed as usize) % PALETTE.len()]
+    let (disc, glyph) = crate::theme::AVATAR_PAIRS_LIGHT[(seed as usize) % 8];
+    AvatarPair { disc: rgb(disc), glyph: rgb(glyph) }
 }
 
 /// The tint pair for an identity under the active theme: the
@@ -202,10 +177,8 @@ fn paint_identity_mark(
 /// WhatsApp settings home. WhatsApp gives the signed-in account
 /// no hue, unlike contacts.
 pub fn own_avatar_pair() -> AvatarPair {
-    AvatarPair {
-        disc: Color32::from_rgb(0x66, 0x76, 0x83),
-        glyph: Color32::from_rgb(0xD0, 0xD7, 0xDD),
-    }
+    let (disc, glyph) = crate::theme::OWN_AVATAR_PAIR;
+    AvatarPair { disc: rgb(disc), glyph: rgb(glyph) }
 }
 
 /// Bright disc colors for the painted marks that are not the
@@ -213,17 +186,7 @@ pub fn own_avatar_pair() -> AvatarPair {
 /// community announcement row's override disc and the community
 /// cover placeholder.
 pub fn avatar_color(seed: u8) -> Color32 {
-    const PALETTE: [Color32; 8] = [
-        Color32::from_rgb(0xE1, 0x70, 0x76),
-        Color32::from_rgb(0xED, 0x9F, 0x5A),
-        Color32::from_rgb(0xA6, 0x95, 0xE7),
-        Color32::from_rgb(0x7B, 0xC8, 0x62),
-        Color32::from_rgb(0x6E, 0xC9, 0xCB),
-        Color32::from_rgb(0x65, 0xAA, 0xDD),
-        Color32::from_rgb(0xEE, 0x7A, 0xAE),
-        Color32::from_rgb(0x5E, 0xB8, 0x8F),
-    ];
-    PALETTE[(seed as usize) % PALETTE.len()]
+    rgb(crate::theme::AVATAR_DISC_COLORS[(seed as usize) % 8])
 }
 
 /// Paints the default avatar centred at `center`: the
@@ -242,6 +205,25 @@ pub fn paint_avatar(
         paint_group_avatar(painter, center, radius, seed);
     } else {
         paint_identity_mark(painter, center, radius, painter_pair(painter, seed), name);
+    }
+}
+
+/// [`paint_avatar`] with the picture state: the photo when
+/// it landed, the skeleton disc while it loads, the default
+/// form only when the identity is known to have no picture.
+pub fn paint_avatar_state(
+    painter: &egui::Painter,
+    center: Pos2,
+    radius: f32,
+    name: &str,
+    group: bool,
+    seed: u8,
+    photo: AvatarPhoto,
+) {
+    match photo {
+        AvatarPhoto::Photo(tex) => paint_photo_avatar(painter, center, radius, tex),
+        AvatarPhoto::Loading => super::paint_skeleton_disc(painter, center, radius),
+        AvatarPhoto::Absent => paint_avatar(painter, center, radius, name, group, seed),
     }
 }
 
@@ -271,6 +253,44 @@ pub fn paint_avatar_unnamed(
     paint_avatar(painter, center, radius, "", group, seed);
 }
 
+/// The person avatar with its picture state: the photo when
+/// it landed, the skeleton disc while it loads, the default
+/// initial/silhouette only when the identity is known to have
+/// no picture.
+pub fn paint_person_avatar_state(
+    painter: &egui::Painter,
+    center: Pos2,
+    radius: f32,
+    name: &str,
+    seed: u8,
+    photo: AvatarPhoto,
+) {
+    match photo {
+        AvatarPhoto::Photo(tex) => paint_photo_avatar(painter, center, radius, tex),
+        AvatarPhoto::Loading => super::paint_skeleton_disc(painter, center, radius),
+        AvatarPhoto::Absent => paint_person_avatar(painter, center, radius, name, seed),
+    }
+}
+
+/// The no-name avatar with its picture state, for a call or
+/// row whose chat is not loaded: loading paints the skeleton
+/// disc, never the silhouette standing in for an identity
+/// that has not arrived yet.
+pub fn paint_avatar_unnamed_state(
+    painter: &egui::Painter,
+    center: Pos2,
+    radius: f32,
+    group: bool,
+    seed: u8,
+    photo: AvatarPhoto,
+) {
+    match photo {
+        AvatarPhoto::Photo(tex) => paint_photo_avatar(painter, center, radius, tex),
+        AvatarPhoto::Loading => super::paint_skeleton_disc(painter, center, radius),
+        AvatarPhoto::Absent => paint_avatar_unnamed(painter, center, radius, group, seed),
+    }
+}
+
 /// The own account's default avatar: the person silhouette in
 /// the neutral gray pair (see [`own_avatar_pair`]).
 pub fn paint_own_avatar(painter: &egui::Painter, center: Pos2, radius: f32) {
@@ -293,8 +313,8 @@ pub fn paint_own_avatar(painter: &egui::Painter, center: Pos2, radius: f32) {
 /// the neutral gray pair (see [`own_avatar_pair`]), this panel's
 /// native evidence carries the teal pair.
 pub fn paint_own_avatar_new_chat(painter: &egui::Painter, center: Pos2, radius: f32) {
-    let disc = Color32::from_rgb(0x09, 0x2D, 0x2F);
-    let glyph = Color32::from_rgb(0x42, 0xC7, 0xB8);
+    let (disc, glyph) = crate::theme::OWN_AVATAR_PAIR_NEW_CHAT;
+    let (disc, glyph) = (rgb(disc), rgb(glyph));
     painter.circle_filled(center, radius, disc);
     crate::icons::draw(painter, crate::icons::Icon::Person, center, radius * 1.1, glyph, disc);
 }
@@ -357,15 +377,28 @@ pub fn paint_community_tile(
     seed: u8,
     photo: Option<egui::TextureId>,
 ) {
+    paint_community_tile_state(ui, rect, seed, photo.into());
+}
+
+/// The community tile with its picture state: while the
+/// community picture loads the tile is a skeleton block in
+/// the tile's own rounded-square shape, never the trio glyph
+/// standing in for a picture that may still arrive; the glyph
+/// tile is only for a community known to have no picture.
+pub fn paint_community_tile_state(ui: &egui::Ui, rect: egui::Rect, seed: u8, photo: AvatarPhoto) {
     let corner = (rect.width() * 0.22).round() as u8;
     match photo {
-        Some(tex) => {
+        AvatarPhoto::Loading => {
+            let fill = super::skeleton_fill_painter(ui.painter(), 0);
+            ui.painter().rect_filled(rect, CornerRadius::same(corner), fill);
+        }
+        AvatarPhoto::Photo(tex) => {
             let uv = texture_size(ui, tex)
                 .map(|size| center_crop_uv_for(size, rect.size()))
                 .unwrap_or_else(|| egui::Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)));
             egui::Image::new((tex, rect.size())).uv(uv).corner_radius(corner).paint_at(ui, rect);
         }
-        None => {
+        AvatarPhoto::Absent => {
             let painter = ui.painter();
             let pair = painter_pair(painter, seed);
             painter.rect_filled(rect, CornerRadius::same(corner), pair.disc);
@@ -381,8 +414,8 @@ pub fn paint_community_tile(
     }
 }
 
-/// The fallback avatar for AI chats (Meta AI) while no
-/// profile picture has been fetched for the bot: the
+/// The fallback avatar for AI chats (Meta AI) known to have
+/// no profile picture: the
 /// neutral own-account disc carrying WhatsApp's own Meta
 /// AI glyph (the WDS flower the rail paints), never an
 /// invented crystal or sparkle mark. The bot's real
@@ -396,7 +429,7 @@ pub fn paint_ai_avatar(painter: &egui::Painter, center: Pos2, radius: f32, disc:
         crate::icons::Icon::MetaAi,
         center,
         radius * 1.25,
-        Color32::from_rgba_unmultiplied(255, 255, 255, 240),
+        crate::theme::AI_GLYPH,
         disc,
     );
 }
@@ -413,7 +446,7 @@ pub fn paint_chat_avatar_photo(
     chat: &core::model::Chat,
     photo: Option<egui::TextureId>,
 ) {
-    paint_chat_avatar_photo_as(painter, center, radius, chat, photo, false);
+    paint_chat_avatar_photo_as(painter, center, radius, chat, photo.into(), false);
 }
 
 /// The same dispatch for the signed-in account's own chat: a
@@ -426,6 +459,32 @@ pub fn paint_chat_avatar_photo_own(
     chat: &core::model::Chat,
     photo: Option<egui::TextureId>,
 ) {
+    paint_chat_avatar_photo_as(painter, center, radius, chat, photo.into(), true);
+}
+
+/// The chat avatar dispatch with the picture state: while
+/// the picture loads, every kind (contact, group, channel,
+/// Meta AI, own account) paints the skeleton disc; the
+/// default forms, the Meta AI glyph disc included, are only
+/// for a chat known to have no picture.
+pub fn paint_chat_avatar_state(
+    painter: &egui::Painter,
+    center: Pos2,
+    radius: f32,
+    chat: &core::model::Chat,
+    photo: AvatarPhoto,
+) {
+    paint_chat_avatar_photo_as(painter, center, radius, chat, photo, false);
+}
+
+/// The own-account form of [`paint_chat_avatar_state`].
+pub fn paint_chat_avatar_state_own(
+    painter: &egui::Painter,
+    center: Pos2,
+    radius: f32,
+    chat: &core::model::Chat,
+    photo: AvatarPhoto,
+) {
     paint_chat_avatar_photo_as(painter, center, radius, chat, photo, true);
 }
 
@@ -434,10 +493,12 @@ fn paint_chat_avatar_photo_as(
     center: Pos2,
     radius: f32,
     chat: &core::model::Chat,
-    photo: Option<egui::TextureId>,
+    photo: AvatarPhoto,
     own_account: bool,
 ) {
-    if let Some(tex) = photo {
+    if photo.is_loading() {
+        super::paint_skeleton_disc(painter, center, radius);
+    } else if let Some(tex) = photo.photo() {
         paint_photo_avatar(painter, center, radius, tex);
     } else if chat.meta_ai {
         paint_ai_avatar(painter, center, radius, own_avatar_pair().disc);
@@ -584,6 +645,34 @@ pub fn paint_community_composite(
     community_photo: Option<egui::TextureId>,
     row_surface: Color32,
 ) {
+    paint_community_composite_state(
+        ui,
+        center,
+        radius,
+        group_chat,
+        group_photo.into(),
+        community_seed,
+        community_photo.into(),
+        row_surface,
+    );
+}
+
+/// The composite with picture states: a loading community
+/// picture paints the skeleton square and a loading group
+/// picture the skeleton circle, each in its element's shape;
+/// the glyph forms are only for elements known to have no
+/// picture.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_community_composite_state(
+    ui: &egui::Ui,
+    center: Pos2,
+    radius: f32,
+    group_chat: &core::model::Chat,
+    group_photo: AvatarPhoto,
+    community_seed: u8,
+    community_photo: AvatarPhoto,
+    row_surface: Color32,
+) {
     let painter = ui.painter();
     // The community square: the standalone group tile's side
     // and corner, centred on the slot like every other tile.
@@ -591,7 +680,11 @@ pub fn paint_community_composite(
     let corner = side * 0.22;
     let square = egui::Rect::from_center_size(center, Vec2::splat(side));
     match community_photo {
-        Some(tex) => {
+        AvatarPhoto::Loading => {
+            let fill = super::skeleton_fill_painter(painter, 0);
+            painter.rect_filled(square, CornerRadius::same(corner.round() as u8), fill);
+        }
+        AvatarPhoto::Photo(tex) => {
             let uv = texture_size(ui, tex)
                 .map(|size| center_crop_uv_for(size, square.size()))
                 .unwrap_or_else(|| egui::Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)));
@@ -600,7 +693,7 @@ pub fn paint_community_composite(
                 .corner_radius(CornerRadius::same(corner.round() as u8))
                 .paint_at(ui, square);
         }
-        None => {
+        AvatarPhoto::Absent => {
             let pair = painter_pair(painter, community_seed);
             painter.rect_filled(square, CornerRadius::same(corner.round() as u8), pair.disc);
             // The glyph in the square's exposed upper-left
@@ -629,13 +722,17 @@ pub fn paint_community_composite(
     let circle_center = center + Vec2::splat(side / 2.0 - circle_r);
     painter.circle_filled(circle_center, circle_r + 2.0, row_surface);
     match group_photo {
-        Some(tex) => {
+        AvatarPhoto::Loading => {
+            let fill = super::skeleton_fill_painter(painter, 1);
+            painter.circle_filled(circle_center, circle_r, fill);
+        }
+        AvatarPhoto::Photo(tex) => {
             let uv = texture_size(ui, tex)
                 .map(|size| center_crop_uv_for(size, Vec2::splat(1.0)))
                 .unwrap_or_else(|| egui::Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)));
             paint_photo_avatar_cropped(painter, circle_center, circle_r, tex, uv);
         }
-        None => {
+        AvatarPhoto::Absent => {
             let pair = painter_pair(painter, group_chat.avatar_seed);
             painter.circle_filled(circle_center, circle_r, pair.disc);
             crate::icons::draw(

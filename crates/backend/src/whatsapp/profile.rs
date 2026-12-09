@@ -298,6 +298,8 @@ pub(super) async fn update_own_profile(
     client: &Client,
     name: Option<String>,
     about: Option<String>,
+    about_emoji: Option<String>,
+    about_expiry_secs: Option<u64>,
     photo: Option<Option<Vec<u8>>>,
 ) -> Result<(), String> {
     let profile = client.profile();
@@ -333,7 +335,16 @@ pub(super) async fn update_own_profile(
                 .map_err(|e| format!("Profile change failed: {}", super::util::error_words(&e)))?;
         } else {
             profile
-                .set_text_status(about, None, TextStatusExpiry::Never)
+                .set_text_status(
+                    about,
+                    about_emoji.as_deref().filter(|e| !e.trim().is_empty()),
+                    match about_expiry_secs {
+                        Some(secs) if secs > 0 => {
+                            TextStatusExpiry::After(std::time::Duration::from_secs(secs))
+                        }
+                        _ => TextStatusExpiry::Never,
+                    },
+                )
                 .await
                 .map_err(|e| format!("Profile change failed: {}", super::util::error_words(&e)))?;
         }
@@ -675,24 +686,7 @@ pub(super) async fn try_handle_profile(
 ) -> Result<(), BackendCommand> {
     match cmd {
         BackendCommand::FetchVerifiedName { jid } => {
-            // Verified-name lookup (see the command's
-            // docs). Runs as its own task like the avatar
-            // lookup; a transport failure emits nothing,
-            // so the app's ask stays retryable.
-            let client = ctx.client.clone();
-            let events = ctx.events.clone();
-            tokio::spawn(async move {
-                let parsed = jid.parse::<Jid>();
-                let answer = match &parsed {
-                    Ok(parsed_jid) => {
-                        super::profile::fetch_verified_name(&client, parsed_jid).await
-                    }
-                    Err(_) => Some(None),
-                };
-                if let Some(name) = answer {
-                    events.emit(BackendEvent::VerifiedNameResult { jid, name });
-                }
-            });
+            spawn_verified_name_lookup(ctx, jid);
         }
         BackendCommand::ResolveTitles { jids } => {
             heal_titles_with_retry(
@@ -741,23 +735,24 @@ pub(super) async fn try_handle_profile(
             let _ = ctx.save_tx.send(super::contact_ops::ContactOp::Remove(phone, request_id));
         }
         BackendCommand::FetchOwnProfile => {
-            // Answered by a fresh read-back on the profile
-            // fetch slot, so a fetch already in flight from
-            // the connect is replaced rather than doubled.
-            let sink_profile = ctx.events.clone();
-            let client_profile = ctx.client.clone();
-            spawn_latest(&ctx.own_profile_fetch, async move {
-                let profile = super::profile::fetch_own_profile(&client_profile).await;
-                sink_profile.emit(BackendEvent::OwnProfile(profile));
-            });
+            spawn_own_profile_fetch(ctx);
         }
-        BackendCommand::UpdateOwnProfile { name, about, photo } => {
+        BackendCommand::UpdateOwnProfile { name, about, about_emoji, about_expiry_secs, photo } => {
             // Applied inline, like SetPrivacy: one save is
             // one outcome. Either way the profile is read
             // back afterwards, so the editor reconciles
             // with the state the server actually kept; a
             // failure is reported first, in user words.
-            match super::profile::update_own_profile(&ctx.client, name, about, photo).await {
+            match super::profile::update_own_profile(
+                &ctx.client,
+                name,
+                about,
+                about_emoji,
+                about_expiry_secs,
+                photo,
+            )
+            .await
+            {
                 Ok(()) => {}
                 Err(message) => {
                     ctx.events.emit(BackendEvent::OwnProfileSaveFailed { message });
@@ -781,6 +776,37 @@ use super::heal_titles::heal_titles_with_retry;
 use super::util::spawn_latest;
 /// Spawns the number lookup as its own task (see
 /// [`spawn_username_lookup`]): the usync round trip takes
+/// Verified-name lookup (see the command's docs).
+/// Runs as its own task like the avatar lookup; a
+/// transport failure emits nothing, so the app's ask
+/// stays retryable.
+fn spawn_verified_name_lookup(ctx: &super::session::SessionCtx<'_>, jid: String) {
+    let client = ctx.client.clone();
+    let events = ctx.events.clone();
+    tokio::spawn(async move {
+        let parsed = jid.parse::<Jid>();
+        let answer = match &parsed {
+            Ok(parsed_jid) => super::profile::fetch_verified_name(&client, parsed_jid).await,
+            Err(_) => Some(None),
+        };
+        if let Some(name) = answer {
+            events.emit(BackendEvent::VerifiedNameResult { jid, name });
+        }
+    });
+}
+
+/// Answered by a fresh read-back on the profile
+/// fetch slot, so a fetch already in flight from
+/// the connect is replaced rather than doubled.
+fn spawn_own_profile_fetch(ctx: &super::session::SessionCtx<'_>) {
+    let sink_profile = ctx.events.clone();
+    let client_profile = ctx.client.clone();
+    spawn_latest(&ctx.own_profile_fetch, async move {
+        let profile = super::profile::fetch_own_profile(&client_profile).await;
+        sink_profile.emit(BackendEvent::OwnProfile(profile));
+    });
+}
+
 /// network time, so it never blocks the command loop.
 pub(super) fn spawn_contact_lookup(
     client: std::sync::Arc<Client>,

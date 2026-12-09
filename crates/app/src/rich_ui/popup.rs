@@ -29,11 +29,11 @@ pub(super) fn tile_add<R>(
     {
         let v = ui.visuals_mut();
         v.widgets.inactive.bg_fill = rgb(t.bg_panel_alt);
-        v.widgets.inactive.corner_radius = CornerRadius::same(8);
+        v.widgets.inactive.corner_radius = CornerRadius::same(t.radius.micro);
         v.widgets.hovered.bg_fill = rgb(core::theme::hover_step(t.bg_panel_alt));
-        v.widgets.hovered.corner_radius = CornerRadius::same(8);
+        v.widgets.hovered.corner_radius = CornerRadius::same(t.radius.micro);
         v.widgets.active.bg_fill = rgb(core::theme::pressed_step(t.bg_panel_alt));
-        v.widgets.active.corner_radius = CornerRadius::same(8);
+        v.widgets.active.corner_radius = CornerRadius::same(t.radius.micro);
     }
     let out = add(ui);
     ui.visuals_mut().widgets = saved;

@@ -179,7 +179,7 @@ pub(crate) fn draw_participants_page(
                 // the resolver needs the app mutably, so the
                 // picks are cloned out of it first.
                 let picked = app.panels.groups.create_participants.clone();
-                let photos: Vec<Option<egui::TextureId>> = picked
+                let photos: Vec<crate::widgets::AvatarPhoto> = picked
                     .iter()
                     .map(|contact| app.new_chat_contact_photo(ui.ctx(), contact))
                     .collect();
@@ -219,7 +219,7 @@ fn draw_participant_list(app: &mut crate::state::App, ui: &mut egui::Ui, t: core
     }
     // Photos resolve up front, like the picker's: the
     // resolver needs the app mutably.
-    let photos: Vec<Option<egui::TextureId>> =
+    let photos: Vec<crate::widgets::AvatarPhoto> =
         contacts.iter().map(|contact| app.new_chat_contact_photo(ui.ctx(), contact)).collect();
     egui::ScrollArea::vertical().id_salt("new_group_contacts").show(ui, |ui| {
         let mut section: Option<char> = None;
@@ -286,7 +286,7 @@ fn contact_row(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
     contact: &crate::state::NewChatContact,
-    photo: Option<egui::TextureId>,
+    photo: crate::widgets::AvatarPhoto,
     selected: bool,
 ) -> bool {
     let row = crate::widgets::list_row_std(
@@ -296,18 +296,15 @@ fn contact_row(
         selected,
         egui::Sense::click(),
     );
-    if let Some(tex) = photo {
-        crate::widgets::paint_photo_avatar(ui.painter(), row.avatar_center(), 25.0, tex);
-    } else {
-        crate::widgets::paint_avatar(
-            ui.painter(),
-            row.avatar_center(),
-            25.0,
-            &contact.name,
-            false,
-            super::menus::new_chat_seed(&contact.name, &contact.phone),
-        );
-    }
+    crate::widgets::paint_avatar_state(
+        ui.painter(),
+        row.avatar_center(),
+        25.0,
+        &contact.name,
+        false,
+        super::menus::new_chat_seed(&contact.name, &contact.phone),
+        photo,
+    );
     crate::widgets::paint_row_title(
         ui,
         &row,
@@ -349,7 +346,7 @@ fn participant_chip(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
     contact: &crate::state::NewChatContact,
-    photo: Option<egui::TextureId>,
+    photo: crate::widgets::AvatarPhoto,
 ) -> bool {
     let mut remove = false;
     egui::Frame::new()
@@ -359,18 +356,15 @@ fn participant_chip(
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 let (rect, _) = ui.allocate_exact_size(Vec2::splat(24.0), egui::Sense::hover());
-                if let Some(tex) = photo {
-                    crate::widgets::paint_photo_avatar(ui.painter(), rect.center(), 12.0, tex);
-                } else {
-                    crate::widgets::paint_avatar(
-                        ui.painter(),
-                        rect.center(),
-                        12.0,
-                        &contact.name,
-                        false,
-                        super::menus::new_chat_seed(&contact.name, &contact.phone),
-                    );
-                }
+                crate::widgets::paint_avatar_state(
+                    ui.painter(),
+                    rect.center(),
+                    12.0,
+                    &contact.name,
+                    false,
+                    super::menus::new_chat_seed(&contact.name, &contact.phone),
+                    photo,
+                );
                 ui.label(RichText::new(&contact.name).size(13.0).color(rgb(t.text_primary)));
                 let (rect, resp) = ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::click());
                 crate::icons::draw(

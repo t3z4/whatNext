@@ -202,10 +202,7 @@ the store, and the clock are not root fields: they live inside
 | `app.community_home_from_overview` | `app.panels.community_home_from_overview` |
 | `app.gallery_section` | `app.panels.gallery_section` |
 | `app.community_origin` | `app.panels.community_origin` |
-| `app.channel_find_open` | `app.panels.channel_find_open` |
 | `app.channel_search` | `app.panels.channel_search` |
-| `app.channel_find_text` | `app.panels.channel_find_text` |
-| `app.channel_found` | `app.panels.channel_found` |
 | `app.channel_panel_notice` | `app.panels.channel_panel_notice` |
 | `app.channel_create_open` | `app.panels.channel_create_open` |
 | `app.channel_create_name` | `app.panels.channel_create_name` |
@@ -318,3 +315,19 @@ root `App` struct lives in `state/root.rs`, its construction
 in `state/construct.rs`, and the remaining shared state types
 in the sibling files listed in MODULES.md (App feature
 modules). No field or access path changed.
+
+## Fields added after the partition (9 Dec 2026)
+
+The v0.9.0 staging wave added twenty-three domain state fields,
+each recorded in `scripts/module-fences-manifest.txt` (the
+reviewed-addition path; see MODULES.md, Fences):
+
+| Field | Owning feature |
+|---|---|
+| `app.session.account_id`, `app.session.known_accounts`, `app.session.return_account` | add-connection account switcher |
+| `app.session.demo_active`, `app.session.demo_resume_account` | in-app demo session |
+| `app.panels.notify_subpage` | Notifications category sub-pages |
+| `app.settings.notify_status`, `app.settings.notify_calls`, `app.settings.notify_outgoing_sound` | Notifications page |
+| `app.settings.advanced_renderer`, `app.settings.advanced_render_scale`, `app.settings.advanced_frame_cap`, `app.settings.advanced_animations`, `app.settings.advanced_media_cap`, `app.settings.advanced_cache_scale`, `app.settings.advanced_debug`, `app.settings.advanced_last_frame` | Advanced page |
+| `app.settings.custom_theme` | Custom Theme page |
+| `app.settings.app_lock_enabled`, `app.session.app_locked`, `app.session.app_lock_entry`, `app.session.app_lock_error`, `app.session.app_lock_attempts` | app lock |

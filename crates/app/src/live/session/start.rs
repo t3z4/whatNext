@@ -68,20 +68,20 @@ impl crate::state::App {
                 return;
             }
         };
+        let archive_path = super::prepare_archive_path(&data_dir, &self.session.account_id);
         let archive = match &key_result {
-            Ok(key) => store::Store::open(&data_dir.join("archive.db"), key),
+            Ok(key) => store::Store::open(&archive_path, key),
             Err(e) => Err(store::StoreError::Io(std::io::Error::other(e.to_string()))),
         };
         if archive.is_ok() {
             crate::profiling::mark("live_store_open");
         }
-        // The archive holds the user's chat history; keep it
-        // owner-only.
+        // The archive holds chat history; keep it owner-only.
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             let _ = std::fs::set_permissions(
-                data_dir.join("archive.db"),
+                archive_path.clone(),
                 std::fs::Permissions::from_mode(0o600),
             );
         }
@@ -94,33 +94,11 @@ impl crate::state::App {
             // reopen coordinates so a load failure can open a fresh store on
             // the same file instead of leaving the session without one
             if let Ok(key) = &key_result {
-                self.session.archive_reopen = Some((data_dir.join("archive.db"), *key));
+                self.session.archive_reopen = Some((archive_path.clone(), *key));
             }
         }
         if let Some(store) = &store_opt {
-            // The blocked set's persisted home is this encrypted archive. A
-            // set already stored here is the last known truth and replaces whatever
-            // the settings file's legacy copy said. With nothing
-            // stored yet, a non-empty legacy copy (loaded from
-            // settings.json at startup) migrates in, so blocks
-            // made under an older build survive the move; from
-            // here on the settings file never carries the set
-            // again (settings_json omits it).
-            match store.blocked_chats() {
-                Ok(Some(ids)) => {
-                    self.session.blocked_chats = ids.into_iter().collect();
-                }
-                Ok(None) if !self.session.blocked_chats.is_empty() => {
-                    let mut ids: Vec<u64> = self.session.blocked_chats.iter().copied().collect();
-                    ids.sort_unstable();
-                    let _ = store.set_blocked_chats(&ids);
-                }
-                _ => {}
-            }
-            // The label and quick-reply sets' persisted home is
-            // the same archive: the stored sets are the launch
-            // seed the backend's sync events then correct.
-            self.load_business_archive(store);
+            self.seed_from_archive(store);
         }
         let repaint_ctx = ctx.clone();
         // The wake is visibility-aware: while the
@@ -140,7 +118,8 @@ impl crate::state::App {
                 repaint_ctx.request_repaint_after(std::time::Duration::from_secs(3));
             }
         });
-        let config = BackendConfig { data_dir, account_id: "default".to_owned(), db_key };
+        let config =
+            BackendConfig { data_dir, account_id: self.session.account_id.clone(), db_key };
         // The stored-session probe for the first paint: read
         // before the backend spawns, while the
         // answer still describes what the previous run left
@@ -211,15 +190,50 @@ impl crate::state::App {
         if fake {
             self.trace_fake_script();
         }
-        // The archive load itself: the
-        // store goes to a worker thread, which reads the whole
-        // archive into a snapshot and sends it back with the
-        // store (see load_archive_snapshot). The session's
-        // store slot stays empty until the snapshot lands, and
-        // poll_backend holds event application meanwhile, so
-        // nothing can write to or read from a half-loaded
-        // archive. With no store (the archive failed to open)
-        // there is nothing to load and no worker runs.
+        self.spawn_archive_load(ctx, store_opt);
+    }
+
+    /// Seeds the blocked set and the business sets
+    /// from the opened archive, migrating the legacy
+    /// settings copy of the blocked set in when the
+    /// archive holds none yet.
+    fn seed_from_archive(&mut self, store: &store::Store) {
+        // The blocked set's persisted home is this encrypted archive. A
+        // set already stored here is the last known truth and replaces whatever
+        // the settings file's legacy copy said. With nothing
+        // stored yet, a non-empty legacy copy (loaded from
+        // settings.json at startup) migrates in, so blocks
+        // made under an older build survive the move; from
+        // here on the settings file never carries the set
+        // again (settings_json omits it).
+        match store.blocked_chats() {
+            Ok(Some(ids)) => {
+                self.session.blocked_chats = ids.into_iter().collect();
+            }
+            Ok(None) if !self.session.blocked_chats.is_empty() => {
+                let mut ids: Vec<u64> = self.session.blocked_chats.iter().copied().collect();
+                ids.sort_unstable();
+                let _ = store.set_blocked_chats(&ids);
+            }
+            _ => {}
+        }
+        // The label and quick-reply sets' persisted home is
+        // the same archive: the stored sets are the launch
+        // seed the backend's sync events then correct.
+        self.load_business_archive(store);
+    }
+
+    /// Hands the store to the archive-load worker,
+    /// which reads the whole archive into a snapshot
+    /// and sends it back with the store (see
+    /// load_archive_snapshot). The session's store
+    /// slot stays empty until the snapshot lands, and
+    /// poll_backend holds event application meanwhile,
+    /// so nothing can write to or read from a
+    /// half-loaded archive. With no store (the archive
+    /// failed to open) there is nothing to load and no
+    /// worker runs.
+    fn spawn_archive_load(&mut self, ctx: &egui::Context, store_opt: Option<store::Store>) {
         if let Some(store) = store_opt {
             let (tx, rx) = std::sync::mpsc::channel();
             let wake_ctx = ctx.clone();
@@ -892,10 +906,6 @@ fn fresh_live_session(channels: backend::BackendChannels, fake: bool) -> LiveSes
         channel_history: HashMap::new(),
         pending_channel_votes: HashMap::new(),
         channels_list_requested: false,
-        channel_directory: Vec::new(),
-        channel_directory_requested: false,
-        channel_directory_failures: 0,
-        channel_directory_retry_at: None,
         channel_info_requested: std::collections::HashSet::new(),
         history_armed: std::collections::HashSet::new(),
         paged_chats: std::collections::HashSet::new(),

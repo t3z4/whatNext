@@ -6,6 +6,17 @@ pub(crate) fn initial_chats(args: &Args) -> (Vec<core::model::Chat>, Vec<core::m
     if args.live {
         (Vec::new(), Vec::new())
     } else {
+        demo_seed_chats()
+    }
+}
+
+/// The demo dataset as the shell presents it: ordinary
+/// December chats under foreign names, a few archived, a few
+/// starred. Shared by the `--demo` launch and the in-app
+/// demo session entered from the connect screen, so both
+/// show exactly the same demo.
+pub(crate) fn demo_seed_chats() -> (Vec<core::model::Chat>, Vec<core::model::Message>) {
+    {
         let mut chats = core::model::demo_chats();
         // Every demo chat carries its own consistent conversation
         // (see core::model::demo_messages_for and its invariants).
@@ -42,6 +53,15 @@ pub(crate) fn initial_settings(args: &Args, tab_arg: &Option<String>) -> Setting
     SettingsState {
         settings_search: args.settings_search.clone().unwrap_or_default(),
         zoom_percent: 100,
+        advanced_renderer: "glow".to_owned(),
+        advanced_render_scale: 100,
+        advanced_frame_cap: 0,
+        advanced_animations: true,
+        advanced_media_cap: 1024,
+        advanced_cache_scale: 100,
+        advanced_debug: false,
+        app_lock_enabled: false,
+        advanced_last_frame: None,
         enter_sends: true,
         spell_check: true,
         spell_personal: Vec::new(),
@@ -56,6 +76,8 @@ pub(crate) fn initial_settings(args: &Args, tab_arg: &Option<String>) -> Setting
             Some("privacy") => "Privacy & Security",
             Some("help") => "Help",
             Some("about") => "About",
+            Some("advanced") => "Advanced",
+            Some("custom-theme") => "Custom Theme",
             // The Appearance page is gone; its tab
             // name (and the no-flag default, which
             // used to land there) now lands on the
@@ -64,7 +86,10 @@ pub(crate) fn initial_settings(args: &Args, tab_arg: &Option<String>) -> Setting
         },
         notify_messages: true,
         notify_groups: true,
+        notify_status: false,
+        notify_calls: true,
         notify_sound: true,
+        notify_outgoing_sound: false,
         notify_preview: false,
         read_receipts: true,
         default_ephemeral_secs: 0,
@@ -75,18 +100,24 @@ pub(crate) fn initial_settings(args: &Args, tab_arg: &Option<String>) -> Setting
         link_previews: true,
         link_previews_synced: None,
         notify_snapshot: None,
+        custom_theme: args.custom_theme_seed.clone().unwrap_or_default(),
     }
 }
 
 pub(crate) fn initial_shell(args: &Args, tab_opens_shortcuts: bool) -> ShellState {
     ShellState {
-        screen: args.screen,
+        screen: if args.screen == crate::state::Screen::BugCenter {
+            crate::state::Screen::Chats
+        } else {
+            args.screen
+        },
         theme_choice: args.theme,
         tokens: resolve_tokens(
             args.theme.resolve(true) == ThemeId::Dark,
             args.saturation,
             args.contrast,
             args.treatment_override,
+            &core::theme::CustomTheme::default(),
         ),
         single_pane: false,
         portrait: false,
@@ -107,7 +138,7 @@ pub(crate) fn initial_shell(args: &Args, tab_opens_shortcuts: bool) -> ShellStat
             args.info_notice.then(|| Notice::info("Saved to /tmp/whatnext-export.pdf".to_owned()))
         },
         ui_panic_count: if args.frame_fallback { 3 } else { 0 },
-        bug_log: crate::bug_center::BugLog::default(),
+        bug_log: crate::bug_center::BugLog::new(args.screen == crate::state::Screen::BugCenter),
         error_copied_at: None,
         ui_confirm: None,
         clear_keep_starred: false,
@@ -422,6 +453,7 @@ pub(crate) fn initial_panels(args: &Args) -> PanelState {
         settings_blocked_open: args.blocked_page,
         privacy_subpage: args.privacy_page,
         help_subpage: args.help_sub,
+        notify_subpage: args.notify_page,
         block_picker_open: false,
         profile_form_for: None,
         contact_picker_open: false,
@@ -436,23 +468,15 @@ pub(crate) fn initial_panels(args: &Args) -> PanelState {
         profile_starred: args.dock_starred,
         profile_notifications: args.notifications,
         profile_chat_lock: args.chat_lock,
-        my_profile: crate::profile::MyProfileState::default(),
-        my_profile_open: args.own_business_editor,
+        my_profile: crate::profile::MyProfileState::with_about_dialog_seed(args.about_dialog),
+        my_profile_open: args.own_business_editor.is_some() || args.about_dialog,
         joined_community_groups: std::collections::HashSet::new(),
         community_desc_expanded: None,
         open_community: None,
         community_home_from_overview: false,
         gallery_section: None,
         community_origin: None,
-        channel_find_page_open: false,
-        channel_find_query: String::new(),
-        channel_find_filter: crate::state::ChannelFindFilter::Explore,
-        channel_find_loading: false,
         channel_follow_pending: std::collections::HashSet::new(),
-        channel_find_opened_at: None,
-        channel_found: None,
-        channel_found_query: None,
-        channel_lookup_submitted: None,
         channel_create_open: false,
         channel_panel_query: String::new(),
         channel_create_name: String::new(),
@@ -539,6 +563,11 @@ pub(crate) fn initial_session(args: &Args) -> SessionState {
         country_anchor: None,
         connect_card_rect: None,
         pair_code_shown: args.pair_code,
+        account_id: "default".to_owned(),
+        known_accounts: Vec::new(),
+        return_account: None,
+        demo_active: false,
+        demo_resume_account: None,
         live_mode: false,
         live: None,
         live_start_error: None,
@@ -577,6 +606,10 @@ pub(crate) fn initial_session(args: &Args) -> SessionState {
         code_entry: crate::state::qa_code_entry(args),
         code_entry_repeat: crate::state::qa_code_repeat(args),
         code_error: None,
+        app_locked: args.app_lock,
+        app_lock_entry: String::new(),
+        app_lock_error: false,
+        app_lock_attempts: 0,
         synced_sticker_favorites: std::collections::HashSet::new(),
         synced_recent_sticker_removals: std::collections::HashMap::new(),
         session_communities: Vec::new(),

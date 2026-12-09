@@ -4,19 +4,158 @@ All notable changes to whatNext are recorded here. The format
 follows Keep a Changelog, and the project uses semantic
 versioning.
 
-## [Unreleased]
+## [0.9.0] - 2026-12-09
+
+### Added
+
+- App lock in Advanced settings (whatNext's own
+  settings, separate from the WhatsApp settings): the
+  local lock code gates the whole window at launch and
+  from the Lock whatNext action in the account menu,
+  with a full-window lock screen, inline failure with
+  attempt count, and code-verified disabling. It is a
+  casual-access gate on this device, not encryption,
+  and the settings copy says so
+- Location picker map: the attach menu's Location row now
+  opens an OpenStreetMap map with a draggable pin and place
+  search instead of latitude/longitude text fields. Map tiles
+  and search requests happen only while the picker is open,
+  with OpenStreetMap attribution on the map; no Google
+  dependency
+- Multiple accounts: Add account pairs a fresh session
+  without touching the account already linked, and the
+  profile menu lists every stored account to switch
+  between
+- A demo session behind a quiet entry on the link
+  screen: sample December chats with no pairing, marked
+  as demo, with an exit back to the connection screen
+
+- Complete Indonesian interface language at parity with
+  English (1,280 strings each), using WhatsApp's own
+  Indonesian wording, plus an App language choice in
+  Advanced settings (System default, English, Bahasa
+  Indonesia) that applies live
+- Arch Linux packaging: a `PKGBUILD` under
+  `packaging/arch` builds and installs whatNext with
+  makepkg and pacman; Arch is not a release asset yet
+- Bug center issue management: every collected error is an
+  issue with a stable fingerprint, state (new, seen,
+  reported, fixed in a version) and severity, persisted
+  across restarts; issues group by subsystem, search and
+  filter by state, expand into developer detail (origin,
+  cause chain, fingerprint, state controls), and report in
+  one tap, singly or as a whole visible set, as
+  GitHub-ready markdown or an exported diagnostic bundle
+- Advanced settings for whatNext itself, separate from
+  the WhatsApp settings: renderer choice (OpenGL or
+  Wgpu, applies on restart), render scale, frame rate
+  cap, animations on or off, media quality, cache
+  size, and debug logging
+- Custom Theme inside Advanced settings (whatNext's own
+  settings, separate from the WhatsApp settings rows): five accent
+  colors, a two-stop hex gradient, a corner radius scale,
+  and advanced surface overrides, with a live conversation
+  preview and contrast warnings. It is opt-in and off by
+  default, so the native colors and corners stay exact
+  until the user turns it on, and Reset returns to native
+- Design tokens are centralized: color and radius literals
+  moved into the token homes, and the radius ladder is a
+  runtime token the whole app reads
+
+### Changed
+
+- Motion is spring-based app-wide: menus, dialogs and popups
+  morph from their anchor, panel drills and the profile dock
+  glide, the rail disc and bottom-bar pill travel between
+  icons, and the toast morphs out and resizes between
+  notices, all interruptible mid-flight instead of restarting
+  a fixed-duration tween. Runs repaint at the display rate
+  instead of a 20 fps timer, and the Advanced Animations
+  switch now governs every surface, not only panel slides.
+  Chat switching and message arrival still cut instantly,
+  like native. The design contract is docs/MOTION.md
+- Share a thought opens the native About dialog (emoji
+  picker, 50-character counter, visibility row, duration
+  dropdown, preset thoughts) instead of an inline editor;
+  the chosen emoji and duration are sent with the About
+- Notifications settings follow the native anatomy:
+  Messages, Groups, Status and Calls category rows with
+  state sublines drilling into per-category pages, plus
+  show-preview, outgoing-message sound and background-sync
+  switches and a test-notification button, all wired to
+  the real notification paths
+
+- Loading content now shows a lazy-load skeleton everywhere
+  (avatars, chat list and panels while syncing, media tiles
+  and viewers, profile and business fields, catalog and
+  order details, sticker tiles, the restore screen and the
+  pairing wait) instead of placeholder glyphs, labels or
+  spinners; the default avatar and genuine empty states stay
+  for content that is really absent
+- The Meta AI flower in the rail is colored like native
+  WhatsApp, a pink-purple to blue-purple gradient in both
+  the resting and selected states, instead of monochrome
+  gray
+- README gained a technical reference (architecture,
+  workspace layout, platform packages, settings split,
+  diagnostics) and credits ZapZap as its inspiration and
+  whatsapp-rust as the protocol library; the
+  whatsapp-rust integration choices are recorded in
+  docs/WHATSAPP-RUST.md
+- Error notices are a compact toast that names the failure
+  and wraps to its full height instead of clipping
+- The bug center is a popup over the current screen instead
+  of a list panel replacing the chat list, with the complete
+  bug surface inside it
+- Error diagnostics name the exact origin (subsystem,
+  operation, kind, cause chain) in the bug center and in
+  copied or reported error details, and repeated identical
+  errors dedupe into one entry with a count and first/last
+  seen instead of flooding the list
+
+### Removed
+
+- Find Channels and the recommended channel directory are
+  gone: the Channels tab lists only the channels the
+  account follows and the channels it owns or admins, and
+  the directory load (and its failure banner) no longer
+  runs at all
 
 ### Fixed
 
-- Recommended channels load again: the directory request
-  now carries the account country the server requires,
-  and a refused refresh no longer banners over a cached
-  directory
+- The attach menu closes on an outside click, a muted
+  chat's row menu offers Unmute instead of mute durations,
+  and the connect screen's Get started and Terms links
+  open their destinations
+- Adding an account while one is linked no longer shows
+  the linked state on the QR screen; it starts a fresh
+  pairing with its own QR code and phone-number flow
+- The link screen follows the app theme (light and dark)
+  and fits narrow windows
+
+- Small screens stay usable: the unknown-business safety
+  card stacks its text over the Block and Continue pills
+  instead of wrapping word per line, the conversation
+  header reserves its real action row so long names never
+  paint through the call buttons, settings labels keep the
+  width their control does not use, popups fit narrow
+  windows, and the small layout modes scale type with the
+  UI
+
+- Business information editing now saves in place like
+  WhatsApp: the second website box stays open, the
+  opening-hours editor fits the panel column, categories
+  edit as selectable chips, and no timezone, hours-note,
+  or commit/cancel controls are painted
 - Opening Calls no longer hangs on accounts with a long
   call log: caller photos resolve only for the painted
   row window instead of decoding every caller's picture
   up front, which thrashed the avatar texture cache into
   a per-frame decode storm
+- Phantom history conversations no longer pollute the chat
+  list
+- Opening Recent in Calls no longer hangs on accounts with
+  a long call log (see the call photo fix above)
 - Meta AI sends no longer vanish silently when the bot
   directory fetch fails or is still in flight: the send
   refreshes the directory first and fails honestly if the
@@ -318,9 +457,9 @@ across the app.
 
 ### Fixed
 
-- Continued parity slicing across the shell, chat list,
+- Continued parity work across the shell, chat list,
   conversation, menus, panels, dock, media, and settings
-  surfaces, tracked in the slicing audit
+  surfaces
 - Settings: removed the pinned Log out row and the Remove
   photo button, matching native
 - The ended-call summary card is gone

@@ -1,73 +1,258 @@
-//! The Notifications settings page: in-app alert switches.
-//! WhatsApp notification rows only: the desktop-behaviour
-//! rows that used to sit under them (Keep in system tray,
-//! Start at login) are not WhatsApp notifications and no
-//! longer render here. Their behaviour and persistence
-//! are unchanged (the tray still hosts the app and the
-//! autostart entry still syncs through
-//! [`App::apply_autostart`]); their switches now live on
-//! the About page's App group, this app's own app-level
-//! surface, because the tray icon's menu exists only
-//! while tray residence is on and could never switch it
-//! back on. Reaction notifications and per-group
-//! exception rows are absent for the same honesty rule:
-//! no backend setting backs either in this app.
+//! The Notifications settings page, sliced to the native
+//! WhatsApp anatomy: the four category rows (Messages,
+//! Groups, Status, Calls) with their icons, state sublines
+//! and chevrons drilling into per-category pages, then the
+//! preview, outgoing-sound and background-sync switches,
+//! the test-notification row and the permission footnote.
+//! Every control is wired: the category toggles gate the
+//! OS popups in `crate::notify`, preview controls the popup
+//! body text, the outgoing sound plays on MessageSent,
+//! background sync is the tray residence that keeps the
+//! session syncing with the window closed, and the test
+//! button fires a real desktop notification.
 
 use super::*;
+use crate::icons::Icon;
 
 impl App {
     pub(crate) fn page_notifications(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
-        page_header(ui, &crate::i18n::t("settings.notifications"));
-        group_label(ui, t, &crate::i18n::t("notifications.alerts"));
-        settings_card(ui, t, |ui| {
-            let mut v = self.settings.notify_messages;
-            switch_row_with(ui, t, &crate::i18n::t("notifications.messages"), "", &mut v);
-            self.settings.notify_messages = v;
-            divider(ui, t);
-            let mut v = self.settings.notify_groups;
-            switch_row_with(
-                ui,
-                t,
-                &crate::i18n::t("notifications.groups"),
-                &crate::i18n::t("notifications.groups_caption"),
-                &mut v,
-            );
-            self.settings.notify_groups = v;
+        let sub = self.panels.notify_subpage;
+        let (key, depth) = match sub {
+            Some(name) => (crate::shell::panel_key_str(name), 1),
+            None => (0, 0),
+        };
+        self.with_subpanel_slide(ui, key, depth, |this, ui| {
+            if let Some(sub) = sub {
+                this.notify_category_page(ui, t, sub);
+            } else {
+                this.notifications_home(ui, t);
+            }
         });
-        group_label(ui, t, &crate::i18n::t("notifications.sound_preview"));
-        settings_card(ui, t, |ui| {
-            let mut v = self.settings.notify_sound;
-            switch_row_with(ui, t, &crate::i18n::t("notifications.sound"), "", &mut v);
-            self.settings.notify_sound = v;
-            divider(ui, t);
-            let mut v = self.settings.notify_preview;
-            switch_row_with(
-                ui,
-                t,
-                &crate::i18n::t("notifications.preview"),
-                &crate::i18n::t("notifications.preview_caption"),
-                &mut v,
-            );
-            self.settings.notify_preview = v;
-        });
-        // (Persistence: toggles write through in the card above
-        // via persist-on-change, see the snapshot below.)
-        if self.settings.notify_snapshot
-            != Some((
-                self.settings.notify_messages,
-                self.settings.notify_groups,
-                self.settings.notify_sound,
-                self.settings.notify_preview,
-            ))
-        {
-            self.settings.notify_snapshot = Some((
-                self.settings.notify_messages,
-                self.settings.notify_groups,
-                self.settings.notify_sound,
-                self.settings.notify_preview,
-            ));
+        self.persist_notify_toggles();
+    }
+
+    /// Persist-on-change for every notification toggle,
+    /// whichever page flipped it.
+    fn persist_notify_toggles(&mut self) {
+        let snapshot = (
+            self.settings.notify_messages,
+            self.settings.notify_groups,
+            self.settings.notify_status,
+            self.settings.notify_calls,
+            self.settings.notify_sound,
+            self.settings.notify_outgoing_sound,
+            self.settings.notify_preview,
+        );
+        if self.settings.notify_snapshot != Some(snapshot) {
+            self.settings.notify_snapshot = Some(snapshot);
             let _ = self.persist_settings();
         }
+    }
+
+    fn state_word(on: bool) -> String {
+        if on {
+            crate::i18n::t("notifications.on")
+        } else {
+            crate::i18n::t("notifications.off")
+        }
+    }
+
+    /// The Notifications row list: category rows, divider,
+    /// the three switches, the test row, the footnote.
+    fn notifications_home(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
+        self.notifications_header(ui, t);
+        let open = self.notifications_categories(ui, t);
+        self.notifications_switches(ui, t);
+        if let Some(sub) = open {
+            self.panels.notify_subpage = Some(sub);
+        }
+    }
+
+    fn notifications_header(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
+        ui.horizontal(|ui| {
+            if crate::widgets::icon_button(
+                ui,
+                t,
+                Icon::ArrowBack,
+                32.0,
+                &crate::i18n::t("common.back"),
+                None,
+            )
+            .clicked()
+            {
+                self.shell.settings_page_open = false;
+                self.shell.settings_dest_open = false;
+            }
+            ui.add_space(SP_1);
+            ui.label(
+                RichText::new(crate::i18n::t("settings.notifications"))
+                    .font(crate::theme::semibold(crate::theme::TEXT_HEADING)),
+            );
+        });
+        ui.add_space(SP_4);
+    }
+
+    fn notifications_categories(
+        &mut self,
+        ui: &mut egui::Ui,
+        t: core::theme::Tokens,
+    ) -> Option<&'static str> {
+        let categories: [(&'static str, Icon, String, bool); 4] = [
+            (
+                "messages",
+                Icon::Chat,
+                crate::i18n::t("notifications.messages_row"),
+                self.settings.notify_messages,
+            ),
+            (
+                "groups",
+                Icon::Group,
+                crate::i18n::t("notifications.groups_row"),
+                self.settings.notify_groups,
+            ),
+            (
+                "status",
+                Icon::Status,
+                crate::i18n::t("notifications.status_row"),
+                self.settings.notify_status,
+            ),
+            (
+                "calls",
+                Icon::Phone,
+                crate::i18n::t("notifications.calls_row"),
+                self.settings.notify_calls,
+            ),
+        ];
+        let mut open: Option<&'static str> = None;
+        for (key, icon, title, on) in categories {
+            if notify_category_row(ui, t, key, icon, &title, &Self::state_word(on)) {
+                open = Some(key);
+            }
+        }
+        ui.add_space(SP_2);
+        crate::widgets::soft_separator(ui, t);
+        ui.add_space(SP_2);
+        open
+    }
+
+    fn notifications_switches(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
+        let mut v = self.settings.notify_preview;
+        switch_row_with(
+            ui,
+            t,
+            &crate::i18n::t("notifications.preview"),
+            &crate::i18n::t("notifications.preview_caption"),
+            &mut v,
+        );
+        self.settings.notify_preview = v;
+        divider(ui, t);
+        let mut v = self.settings.notify_outgoing_sound;
+        switch_row_with(ui, t, &crate::i18n::t("notifications.outgoing_sound"), "", &mut v);
+        self.settings.notify_outgoing_sound = v;
+        divider(ui, t);
+        let mut v = self.services.tray_residence;
+        switch_row_with(
+            ui,
+            t,
+            &crate::i18n::t("notifications.background_sync"),
+            &crate::i18n::t("notifications.background_sync_caption"),
+            &mut v,
+        );
+        if v != self.services.tray_residence {
+            self.apply_tray_residence(v);
+        }
+        divider(ui, t);
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(crate::i18n::t("notifications.test"))
+                    .size(16.0)
+                    .color(rgb(t.text_primary)),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if crate::widgets::button(
+                    ui,
+                    t,
+                    &crate::i18n::t("notifications.test_send"),
+                    crate::widgets::Btn::Quiet,
+                )
+                .clicked()
+                {
+                    crate::notify::fire_os_notification(
+                        "whatNext".to_owned(),
+                        crate::i18n::t("notifications.test_body"),
+                        self.settings.notify_sound,
+                    );
+                }
+            });
+        });
+        ui.add_space(SP_4);
+        ui.label(
+            RichText::new(crate::i18n::t("notifications.permission_note"))
+                .size(13.0)
+                .color(rgb(t.text_secondary)),
+        );
+    }
+
+    /// One category's page: back arrow, title, the category
+    /// switch and its caption. The switch is the same state
+    /// the row subline reads.
+    fn notify_category_page(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens, sub: &str) {
+        let (title, caption) = match sub {
+            "messages" => (
+                crate::i18n::t("notifications.messages_row"),
+                crate::i18n::t("notifications.messages_caption"),
+            ),
+            "groups" => (
+                crate::i18n::t("notifications.groups_row"),
+                crate::i18n::t("notifications.groups_caption"),
+            ),
+            "status" => (
+                crate::i18n::t("notifications.status_row"),
+                crate::i18n::t("notifications.status_caption"),
+            ),
+            "calls" => (
+                crate::i18n::t("notifications.calls_row"),
+                crate::i18n::t("notifications.calls_caption"),
+            ),
+            _ => {
+                self.panels.notify_subpage = None;
+                return;
+            }
+        };
+        ui.horizontal(|ui| {
+            if crate::widgets::icon_button(
+                ui,
+                t,
+                Icon::ArrowBack,
+                32.0,
+                &crate::i18n::t("common.back"),
+                None,
+            )
+            .clicked()
+            {
+                self.panels.notify_subpage = None;
+            }
+            ui.add_space(SP_1);
+            ui.label(RichText::new(title).font(crate::theme::semibold(crate::theme::TEXT_HEADING)));
+        });
+        ui.add_space(SP_4);
+        let mut v = match sub {
+            "messages" => self.settings.notify_messages,
+            "groups" => self.settings.notify_groups,
+            "status" => self.settings.notify_status,
+            _ => self.settings.notify_calls,
+        };
+        switch_row_with(ui, t, &crate::i18n::t("notifications.show"), &caption, &mut v);
+        match sub {
+            "messages" => self.settings.notify_messages = v,
+            "groups" => self.settings.notify_groups = v,
+            "status" => self.settings.notify_status = v,
+            _ => self.settings.notify_calls = v,
+        }
+        divider(ui, t);
+        let mut sound = self.settings.notify_sound;
+        switch_row_with(ui, t, &crate::i18n::t("notifications.sound"), "", &mut sound);
+        self.settings.notify_sound = sound;
     }
 
     /// Applies an autostart flip: writes the OS entry first and
@@ -122,6 +307,58 @@ impl App {
             }
         }
     }
+}
+
+/// One notification category row: leading icon, title over
+/// the state subline, chevron at the right edge. The whole
+/// row drills into the category page.
+fn notify_category_row(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    id: &str,
+    icon: Icon,
+    title: &str,
+    state: &str,
+) -> bool {
+    let width = ui.available_width();
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 56.0), Sense::click());
+    let hov = crate::anim::hover_factor(ui, ("notify_category", id), response.hovered());
+    if hov > 0.001 {
+        let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
+        ui.painter().rect_filled(rect, crate::theme::RADIUS_MICRO, rgb(fill));
+    }
+    let cy = rect.center().y;
+    crate::icons::draw(
+        ui.painter(),
+        icon,
+        Pos2::new(rect.left() + 12.0, cy),
+        24.0,
+        rgb(t.text_secondary),
+        rgb(t.bg_panel),
+    );
+    ui.painter().text(
+        Pos2::new(rect.left() + 44.0, cy - 11.0),
+        egui::Align2::LEFT_CENTER,
+        title,
+        FontId::proportional(16.0),
+        rgb(t.text_primary),
+    );
+    ui.painter().text(
+        Pos2::new(rect.left() + 44.0, cy + 12.0),
+        egui::Align2::LEFT_CENTER,
+        state,
+        FontId::proportional(14.0),
+        rgb(t.text_secondary),
+    );
+    crate::icons::draw(
+        ui.painter(),
+        Icon::ChevronRight,
+        Pos2::new(rect.right() - 14.0, cy),
+        crate::icons::SIZE_TAB,
+        rgb(t.text_secondary),
+        rgb(t.bg_panel),
+    );
+    response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
 #[cfg(test)]

@@ -63,7 +63,8 @@ impl App {
         }
         // Visual openness: the entrance run drives it 0 to 1,
         // the exit run drives it 1 back to 0.
-        let picker_p = if self.shell.anim.picker_closing { 1.0 - run_p } else { run_p };
+        let picker_p =
+            if self.shell.anim.picker_closing { 1.0 - run_p } else { run_p }.clamp(0.0, 1.0);
         // The pack list is refreshed when the picker
         // opens and after a pack changes (see
         // `refresh_sticker_packs`), never per frame: the
@@ -88,7 +89,7 @@ impl App {
         );
         ctx.layer_painter(egui::LayerId::background()).rect_filled(
             underlay,
-            CornerRadius::same(crate::theme::RADIUS_PANEL),
+            CornerRadius::same(t.radius.panel),
             crate::theme::glass_underlay(t),
         );
         let panel_resp = egui::Area::new(egui::Id::unique("media_picker"))
@@ -499,10 +500,10 @@ impl App {
                             let step = hash.bytes().map(u32::from).sum::<u32>() % 10;
                             0.25 + 0.60 * crate::motion::glimmer_factor(now, -0.1 * f64::from(step))
                         };
-                        let base = rgb(t.bg_panel_alt);
+                        let base = rgb(t.bg_tile);
                         ui.painter().rect_filled(
                             rect,
-                            CornerRadius::same(8),
+                            CornerRadius::same(t.radius.micro),
                             egui::Color32::from_rgba_unmultiplied(
                                 base.r(),
                                 base.g(),
@@ -513,18 +514,11 @@ impl App {
                         if landed {
                             ui.painter().rect_stroke(
                                 rect,
-                                CornerRadius::same(8),
+                                CornerRadius::same(t.radius.micro),
                                 egui::Stroke::new(1.0_f32, rgb(t.border)),
                                 egui::StrokeKind::Inside,
                             );
                         }
-                        ui.painter().text(
-                            rect.center(),
-                            egui::Align2::CENTER_CENTER,
-                            "Sticker",
-                            egui::FontId::proportional(10.0),
-                            rgb(t.text_faint),
-                        );
                         resp.clicked()
                     }),
                 };
@@ -693,10 +687,10 @@ impl App {
                                         );
                                         0.25 + 0.60 * g
                                     };
-                                    let base = rgb(t.bg_panel_alt);
+                                    let base = rgb(t.bg_tile);
                                     ui.painter().rect_filled(
                                         rect,
-                                        CornerRadius::same(8),
+                                        CornerRadius::same(t.radius.micro),
                                         egui::Color32::from_rgba_unmultiplied(
                                             base.r(),
                                             base.g(),
@@ -706,16 +700,9 @@ impl App {
                                     );
                                     ui.painter().rect_stroke(
                                         rect,
-                                        CornerRadius::same(8),
+                                        CornerRadius::same(t.radius.micro),
                                         egui::Stroke::new(1.0_f32, rgb(t.border)),
                                         egui::StrokeKind::Inside,
-                                    );
-                                    ui.painter().text(
-                                        rect.center(),
-                                        egui::Align2::CENTER_CENTER,
-                                        "Sticker",
-                                        egui::FontId::proportional(10.0),
-                                        rgb(t.text_faint),
                                     );
                                     resp.on_hover_text(&name).clicked()
                                 }),
@@ -744,15 +731,13 @@ impl App {
     pub(crate) fn forward_photos(
         &mut self,
         ctx: &egui::Context,
-    ) -> std::collections::HashMap<u64, egui::TextureId> {
+    ) -> std::collections::HashMap<u64, crate::widgets::AvatarPhoto> {
         let current = self.chatlist.selected_chat;
         let chats: Vec<core::model::Chat> =
             self.chatlist.chats.iter().filter(|c| c.id != current).cloned().collect();
         let mut photos = std::collections::HashMap::new();
         for chat in &chats {
-            if let Some(tex) = self.chat_avatar_photo(ctx, chat) {
-                photos.insert(chat.id, tex);
-            }
+            photos.insert(chat.id, self.chat_avatar_state(ctx, chat));
         }
         photos
     }
@@ -794,7 +779,7 @@ impl App {
         let photos = self.forward_photos(ctx);
         // Each target carries its display title (the self
         // chat's "(You)" form) and its resolved photo.
-        let targets: Vec<(u64, String, u8, bool, Option<egui::TextureId>)> = self
+        let targets: Vec<(u64, String, u8, bool, crate::widgets::AvatarPhoto)> = self
             .chatlist
             .chats
             .iter()
@@ -805,7 +790,7 @@ impl App {
                     self.display_chat_title(c),
                     c.avatar_seed,
                     c.kind == core::model::ChatKind::Group,
-                    photos.get(&c.id).copied(),
+                    photos.get(&c.id).copied().unwrap_or_default(),
                 )
             })
             .collect();
@@ -817,11 +802,11 @@ impl App {
         // The picked rows' display data, cloned out up
         // front for the chips strip (the rows paint inside
         // closures that only borrow the painter).
-        let picked_rows: Vec<(u64, String, u8, bool, Option<egui::TextureId>)> = picked
+        let picked_rows: Vec<(u64, String, u8, bool, crate::widgets::AvatarPhoto)> = picked
             .iter()
             .filter_map(|id| targets.iter().find(|(tid, _, _, _, _)| tid == id).cloned())
             .collect();
-        let shown: Vec<&(u64, String, u8, bool, Option<egui::TextureId>)> = targets
+        let shown: Vec<&(u64, String, u8, bool, crate::widgets::AvatarPhoto)> = targets
             .iter()
             .filter(|(_, title, _, _, _)| forward_target_matches(title, &query))
             .collect();
@@ -1275,7 +1260,7 @@ fn forward_target_chip(
     title: &str,
     seed: u8,
     group: bool,
-    photo: Option<egui::TextureId>,
+    photo: crate::widgets::AvatarPhoto,
 ) -> bool {
     let mut remove = false;
     egui::Frame::new()
@@ -1285,18 +1270,15 @@ fn forward_target_chip(
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 let (rect, _) = ui.allocate_exact_size(Vec2::splat(24.0), egui::Sense::hover());
-                if let Some(tex) = photo {
-                    crate::widgets::paint_photo_avatar(ui.painter(), rect.center(), 12.0, tex);
-                } else {
-                    crate::widgets::paint_avatar(
-                        ui.painter(),
-                        rect.center(),
-                        12.0,
-                        title,
-                        group,
-                        seed,
-                    );
-                }
+                crate::widgets::paint_avatar_state(
+                    ui.painter(),
+                    rect.center(),
+                    12.0,
+                    title,
+                    group,
+                    seed,
+                    photo,
+                );
                 ui.label(RichText::new(title).size(13.0).color(rgb(t.text_primary)));
                 let (rect, resp) = ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::click());
                 crate::icons::draw(
@@ -1349,7 +1331,7 @@ fn forward_target_row(
     title: &str,
     seed: u8,
     group: bool,
-    photo: Option<egui::TextureId>,
+    photo: crate::widgets::AvatarPhoto,
     selected: bool,
 ) -> bool {
     let row = crate::widgets::list_row(
@@ -1366,11 +1348,7 @@ fn forward_target_row(
     // paints it. The rest keep the same no-photo avatar the
     // chat list paints for this chat (the initial in the
     // identity's tint pair, the group tile for groups).
-    if let Some(tex) = photo {
-        crate::widgets::paint_photo_avatar(ui.painter(), center, 13.0, tex);
-    } else {
-        crate::widgets::paint_avatar(ui.painter(), center, 13.0, title, group, seed);
-    }
+    crate::widgets::paint_avatar_state(ui.painter(), center, 13.0, title, group, seed, photo);
     // The title stops short of the check disc's zone at
     // the right edge, so a long name never runs under it.
     ui.painter().text(
@@ -1431,7 +1409,7 @@ fn forward_target_list_height(shown: usize, searching: bool) -> f32 {
 fn forward_target_list(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
-    shown: &[&(u64, String, u8, bool, Option<egui::TextureId>)],
+    shown: &[&(u64, String, u8, bool, crate::widgets::AvatarPhoto)],
     picked: &[u64],
     searching: bool,
 ) -> Option<u64> {
@@ -1482,7 +1460,7 @@ fn forward_target_list(
 fn forward_picked_chips(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
-    picked_rows: &[(u64, String, u8, bool, Option<egui::TextureId>)],
+    picked_rows: &[(u64, String, u8, bool, crate::widgets::AvatarPhoto)],
 ) -> Option<u64> {
     let mut remove = None;
     ui.add_space(SP_2);
@@ -1726,10 +1704,6 @@ mod tests {
             channel_history: HashMap::new(),
             pending_channel_votes: HashMap::new(),
             channels_list_requested: false,
-            channel_directory: Vec::new(),
-            channel_directory_requested: false,
-            channel_directory_failures: 0,
-            channel_directory_retry_at: None,
             channel_info_requested: HashSet::new(),
             history_armed: HashSet::new(),
             paged_chats: HashSet::new(),
@@ -1831,11 +1805,16 @@ mod tests {
         let mut min_x = f32::MAX;
         let mut tile_rows: std::collections::BTreeSet<i32> = std::collections::BTreeSet::new();
         let mut tiles = 0usize;
+        assert!(!paints_text(&out, "Sticker"), "no placeholder label on skeleton tiles");
         for clipped in &out.shapes {
-            if let egui::Shape::Text(t) = &clipped.shape {
-                if t.galley.job.text == "Sticker" {
+            if let egui::Shape::Rect(r) = &clipped.shape {
+                let size = r.rect.size();
+                if (50.0..=54.0).contains(&size.x)
+                    && (50.0..=54.0).contains(&size.y)
+                    && r.fill.a() > 0
+                {
                     tiles += 1;
-                    tile_rows.insert((t.pos.y / 10.0).round() as i32);
+                    tile_rows.insert((r.rect.center().y / 10.0).round() as i32);
                 }
             }
             if let Some(rect) = shape_bounds(&clipped.shape) {
@@ -1973,7 +1952,8 @@ mod tests {
             .expect("the demo set carries Liam")
             .clone();
         let portrait = app
-            .chat_avatar_photo(&ctx, &liam)
+            .chat_avatar_state(&ctx, &liam)
+            .photo()
             .expect("control: the funnel resolves the portrait the chat list paints");
         app.conversation.forward_from = Some(9001);
         // The first frame only sizes the popup area; the rows
@@ -2021,13 +2001,13 @@ mod tests {
         let group = app.chatlist.chats.iter().find(|c| c.id == 3).expect("demo group").clone();
         let channel = app.chatlist.chats.iter().find(|c| c.id == 5).expect("demo channel").clone();
         assert_eq!(
-            app.chat_avatar_photo(&ctx, &group),
-            Some(group_photo),
+            app.chat_avatar_state(&ctx, &group),
+            crate::widgets::AvatarPhoto::Photo(group_photo),
             "control: the funnel resolves the group's own picture"
         );
         assert_eq!(
-            app.chat_avatar_photo(&ctx, &channel),
-            Some(channel_photo),
+            app.chat_avatar_state(&ctx, &channel),
+            crate::widgets::AvatarPhoto::Photo(channel_photo),
             "control: the funnel resolves the channel's own picture"
         );
         app.conversation.forward_from = Some(9001);
@@ -2057,8 +2037,8 @@ mod tests {
         let chats: Vec<core::model::Chat> = app.chatlist.chats.clone();
         for chat in chats.iter().filter(|c| c.id != selected) {
             assert_eq!(
-                photos.get(&chat.id).copied(),
-                app.chat_avatar_photo(&ctx, chat),
+                photos.get(&chat.id).copied().unwrap_or_default(),
+                app.chat_avatar_state(&ctx, chat),
                 "row {} resolves exactly what the funnel resolves",
                 chat.title
             );
@@ -2067,8 +2047,16 @@ mod tests {
         assert!(photos.contains_key(&liam.id), "a DM portrait resolves in demo mode");
         let group =
             chats.iter().find(|c| c.kind == core::model::ChatKind::Group).expect("demo group");
-        assert!(!photos.contains_key(&group.id), "demo groups have no photo to resolve");
-        assert!(!photos.contains_key(&990), "nothing is invented for a photo-less DM");
+        assert_eq!(
+            photos.get(&group.id).copied().unwrap_or_default(),
+            crate::widgets::AvatarPhoto::Absent,
+            "demo groups have no photo to resolve"
+        );
+        assert_eq!(
+            photos.get(&990).copied(),
+            Some(crate::widgets::AvatarPhoto::Absent),
+            "nothing is invented for a photo-less DM"
+        );
         assert!(!photos.contains_key(&app.chatlist.selected_chat), "the open chat is not a target");
     }
 

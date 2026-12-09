@@ -29,13 +29,28 @@ sudo dnf install ./whatNext-linux-x86_64.rpm
 ## Linux (Debian and Ubuntu)
 
 Download the `.deb` for the release, for example
-`whatnext_0.8.0_amd64.deb`, from
+`whatnext_0.9.0_amd64.deb`, from
 [Releases](https://github.com/t3z4/whatNext/releases) and
 install it yourself:
 
 ```sh
-sudo apt install ./whatnext_0.8.0_amd64.deb
+sudo apt install ./whatnext_0.9.0_amd64.deb
 ```
+
+## Linux (Arch)
+
+Arch is not a release asset yet. Build the package from
+the `PKGBUILD` in this repository:
+
+```sh
+git clone https://github.com/t3z4/whatNext.git
+cd whatNext/packaging/arch
+makepkg -si
+```
+
+That builds whatNext from source and installs it with
+pacman, including the desktop entry and icon. The
+AppImage above also runs on Arch as-is.
 
 ## Linux (AppImage)
 

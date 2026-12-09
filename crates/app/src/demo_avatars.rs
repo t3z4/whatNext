@@ -99,7 +99,7 @@ impl App {
     pub(crate) fn demo_photos(
         &mut self,
         ctx: &egui::Context,
-    ) -> std::collections::HashMap<u64, egui::TextureId> {
+    ) -> std::collections::HashMap<u64, crate::widgets::AvatarPhoto> {
         let names: Vec<(u64, String)> = self
             .chatlist
             .chats
@@ -110,7 +110,7 @@ impl App {
         let mut out = std::collections::HashMap::new();
         for (id, name) in names {
             if let Some(tex) = self.demo_avatar(ctx, &name) {
-                out.insert(id, tex);
+                out.insert(id, crate::widgets::AvatarPhoto::Photo(tex));
             }
         }
         out
@@ -217,10 +217,6 @@ mod tests {
             channel_history: std::collections::HashMap::new(),
             pending_channel_votes: std::collections::HashMap::new(),
             channels_list_requested: false,
-            channel_directory: Vec::new(),
-            channel_directory_requested: false,
-            channel_directory_failures: 0,
-            channel_directory_retry_at: None,
             channel_info_requested: std::collections::HashSet::new(),
             history_armed: std::collections::HashSet::new(),
             paged_chats: std::collections::HashSet::new(),
@@ -342,7 +338,7 @@ impl crate::state::App {
     pub(crate) fn demo_photos(
         &mut self,
         _ctx: &egui::Context,
-    ) -> std::collections::HashMap<u64, egui::TextureId> {
+    ) -> std::collections::HashMap<u64, crate::widgets::AvatarPhoto> {
         std::collections::HashMap::new()
     }
 }

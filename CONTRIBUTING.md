@@ -218,15 +218,14 @@ features without `calls`, or no default features) would
 otherwise slip through, and the store crate is never resolved
 on its own by the workspace build.
 
-Heavy gates run on a worker box, not on the maintainer machine:
+The full test suite can run on a separate build machine:
 `scripts/box-gate.sh` resumes a box, syncs the branch, runs this
-section's gate plus the module fences there, and collects the evidence
-bundle.
+section's gate plus the module fences there, and collects the results.
 
-Lanes land one pull request at a time into `main`, gated by
+Changes land one pull request at a time into `main`, gated by
 the CI matrix above; there is no batching step between a
-green pull request and `main`. The heavy box gate can shard
-the same suite across worker boxes with
+green pull request and `main`. The full suite can shard
+the same suite across build machines with
 `scripts/gate_orchestrate.py` and share compilation through
 the sccache setup in `scripts/gate-cache.sh`; partitioning
 changes wall time only, never gate scope or verdict.

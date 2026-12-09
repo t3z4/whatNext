@@ -23,10 +23,9 @@ restating it. If a step here ever conflicts with `MODULES.md`,
    the unmodified code, then the fix that turns it green.
 3. Run the fast loop while iterating (`docs/DEVELOPMENT.md`),
    then the change preflight (`scripts/check-change.sh`), then
-   the full gate on a worker box.
-4. Record the evidence: the gate bundle (totals, inventory hash,
-   HEAD) and, for a program lane, the lane's evidence file. A
-   result without its bundle is not a result.
+   the full test suite on a build machine.
+4. Record the test results (totals and HEAD). A
+   result without recorded test output is not a result.
 5. Open the pull request to `main` using
    `.github/pull_request_template.md`: what, why, how it was
    tested, and before/after screenshots for any UI change.
@@ -352,8 +351,8 @@ profile, the best-shaped business family in the tree.
    `own_business_save_failure_renders_in_the_editor`).
 9. Matrix: the row "Own business profile (editing)" in
    `docs/FEATURE-MATRIX.md`, including its stated bounds (no
-   cover photo, categories kept or removed but not added, no
-   business name field).
+   cover photo; the business name is a readout, and the
+   timezone rides the hours delta without a painted control).
 10. Demo: the fake scripts an own business profile, so the
     editor opens, edits, saves, and fails on cue in demo mode.
 
@@ -418,7 +417,7 @@ Commit subjects are checked before pushing with
 `scripts/check-commits.sh origin/main..HEAD`, the same command
 CONTRIBUTING.md section 8 names.
 
-- `scripts/check-change.sh` is the DX-05 preflight: the local
+- `scripts/check-change.sh` is the preflight: the local
   mirror of the CI fences and feature-matrix jobs, run against
   the change's merge-base with `main` (or `--base <ref>`).
   It runs the module fences plain and with `--ratchet <base>`,
@@ -433,7 +432,7 @@ CONTRIBUTING.md section 8 names.
   The docs checker verifies that paths named in the dev docs
   exist, that version literals match the workspace version,
   and that this document's claims stay true of the tree.
-- `scripts/test-app.sh` is the DX-01 runner: non-app suites
+- `scripts/test-app.sh` is the runner: non-app suites
   directly, the app suite in fresh-process chunks, failures
   re-run in isolation and classified against the recorded
   baseline and the known flake in `docs/TESTING.md`. The full
@@ -442,7 +441,7 @@ CONTRIBUTING.md section 8 names.
 - The full gate is the one in CONTRIBUTING.md section 4 (fmt,
   workspace check, clippy with warnings denied, workspace
   tests, the standalone `backend` and `store` checks, the
-  fences plain and with `--ratchet`), run on a worker box
+  fences plain and with `--ratchet`), run on a build machine
   through `scripts/box-gate.sh`:
 
 ```bash

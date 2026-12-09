@@ -1,5 +1,5 @@
 //! Channel (newsletter) commands for the live session: the
-//! directory and follow graph, history catch-up, reactions,
+//! subscribed list and follow graph, history catch-up, reactions,
 //! polls, admin edits, and the info payload. Every command
 //! answers with its typed success/failure event pair; the
 //! raw library error is classified
@@ -43,23 +43,11 @@ pub(super) fn channel_from_metadata(meta: &whatsapp_rust::NewsletterMetadata) ->
     }
 }
 
-/// Extracts the invite code from what the user pasted: a full
-/// `whatsapp.com/channel/<code>` link, the bare code, or a
-/// link with tracking parameters. Returns None when nothing
-/// code-shaped remains.
-pub(super) fn invite_code_of(input: &str) -> Option<String> {
-    let trimmed = input.trim();
-    let tail = trimmed.rsplit("channel/").next().unwrap_or(trimmed);
-    let code: String =
-        tail.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
-    if code.len() >= 8 {
-        Some(code)
-    } else {
-        None
-    }
-}
-
-/// Answers [`BackendCommand::FetchChannels`].
+/// Answers [`BackendCommand::FetchChannels`]: every
+/// channel this account follows, owns or admins, as the
+/// server reports the subscription list. This is the
+/// Channels list's only source; there is no directory
+/// request anywhere in the path.
 pub(super) async fn fetch_channels(client: &whatsapp_rust::Client, events: &EventSink) {
     match client.newsletter().list_subscribed().await {
         Ok(list) => {
@@ -68,38 +56,6 @@ pub(super) async fn fetch_channels(client: &whatsapp_rust::Client, events: &Even
         }
         Err(e) => events.emit(BackendEvent::ChannelsListFailed {
             message: format!("Loading the channel list failed: {}", error_words(&e)),
-        }),
-    }
-}
-
-/// Answers [`BackendCommand::LookupChannel`].
-pub(super) async fn lookup_channel(client: &whatsapp_rust::Client, events: &EventSink, code: &str) {
-    // The events echo the submitted text verbatim, not the
-    // parsed invite code: the app matches an answer to the
-    // query it submitted, and the two differ whenever the
-    // user pasted a full link.
-    let submitted = code.to_owned();
-    let Some(code) = invite_code_of(code) else {
-        events.emit(BackendEvent::ChannelLookupFailed {
-            message: "That does not look like a channel invite link.".to_owned(),
-            code: submitted,
-        });
-        return;
-    };
-    match super::channel_mex::fetch_channel_node(client, &code, "INVITE").await {
-        Ok(node) => match super::channel_mex::channel_from_node(&node) {
-            Some(channel) => {
-                events.emit(BackendEvent::ChannelFound { channel, code: submitted });
-            }
-            None => events.emit(BackendEvent::ChannelLookupFailed {
-                message: "No channel was found for that link: the channel does not exist."
-                    .to_owned(),
-                code: submitted,
-            }),
-        },
-        Err(words) => events.emit(BackendEvent::ChannelLookupFailed {
-            message: format!("No channel was found for that link: {words}"),
-            code: submitted,
         }),
     }
 }
@@ -636,12 +592,6 @@ pub(super) async fn try_handle_channels(
         BackendCommand::FetchChannels => {
             super::channels::fetch_channels(&ctx.client, &ctx.events).await;
         }
-        BackendCommand::FetchChannelDirectory => {
-            super::channel_mex::fetch_channel_directory(&ctx.client, &ctx.events).await;
-        }
-        BackendCommand::LookupChannel { code } => {
-            super::channels::lookup_channel(&ctx.client, &ctx.events, &code).await;
-        }
         BackendCommand::FollowChannel { jid } => {
             super::channels::follow_channel(&ctx.client, &ctx.events, &jid).await;
         }
@@ -758,23 +708,3 @@ pub(super) async fn try_handle_channel_admin(
 }
 
 use crate::BackendCommand;
-
-#[cfg(test)]
-mod tests {
-    use super::invite_code_of;
-
-    #[test]
-    fn invite_code_comes_out_of_links_and_bare_codes() {
-        assert_eq!(
-            invite_code_of("https://whatsapp.com/channel/AbCdEfGh1234").as_deref(),
-            Some("AbCdEfGh1234")
-        );
-        assert_eq!(invite_code_of("AbCdEfGh1234").as_deref(), Some("AbCdEfGh1234"));
-        assert_eq!(
-            invite_code_of("  whatsapp.com/channel/AbCdEfGh1234?x=1 ").as_deref(),
-            Some("AbCdEfGh1234")
-        );
-        assert_eq!(invite_code_of("hello"), None);
-        assert_eq!(invite_code_of(""), None);
-    }
-}

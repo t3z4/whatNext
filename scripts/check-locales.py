@@ -29,14 +29,16 @@ checker owns the reference integrity the fences cannot see:
      unnoticed.
   5. Indonesian integrity, mirroring the i18n.rs tests: every
      Indonesian key exists in English with the same
-     placeholders, the primary domains (common, chatlist,
-     settings) are complete, and the primary prefix sets of the
-     mixed domains are complete. See docs/I18N.md.
+     placeholders, and every domain is complete, so a new
+     English string without its Indonesian translation fails
+     here instead of shipping mixed. See docs/I18N.md.
 
-Dynamic keys: the only keys the code builds at run time are
+Dynamic keys: the keys the code builds at run time are
 `time.month_<n>` (n = 1..12) and `time.weekday_<n>` (n = 0..6),
-via `month_name` / `weekday_name` in i18n.rs and one direct
-`time.weekday_{n}` format in the conversation search panel.
+via `month_name` / `weekday_name` in i18n.rs, one direct
+`time.weekday_{n}` format in the conversation search panel,
+and `custom_theme.pair_<pair>` for the contrast-warning pair
+names in the Custom Theme page.
 They are enumerated in DYNAMIC_KEYS below; adding another
 dynamic construction means extending that list in the same
 change, reviewed like a manifest change.
@@ -65,27 +67,20 @@ LOCALES = ROOT / "crates" / "app" / "locales"
 I18N_RS = APP_SRC / "i18n.rs"
 
 # Keys built by format! at run time (see the module docstring).
-DYNAMIC_KEYS = {f"time.month_{n}" for n in range(1, 13)} | {
-    f"time.weekday_{n}" for n in range(7)
-}
+DYNAMIC_KEYS = (
+    {f"time.month_{n}" for n in range(1, 13)}
+    | {f"time.weekday_{n}" for n in range(7)}
+    | {
+        "custom_theme.pair_text_on_surface",
+        "custom_theme.pair_text_on_bubble_in",
+        "custom_theme.pair_text_on_bubble_out",
+        "custom_theme.pair_badge",
+        "custom_theme.pair_on_accent",
+    }
+)
 
 # Literals that look like lookups but are not keys (see above).
 KNOWN_NON_KEYS = {"no.such.key"}
-
-# Indonesian completeness, mirroring the i18n.rs tests
-# (indonesian_primary_domains_are_complete and
-# indonesian_primary_prefixes_are_complete). Keep the two in
-# step: the tests are the runtime proof, this list is the
-# fence-side copy the DX-11 checker enforces before tests run.
-ID_COMPLETE_DOMAINS = ("common", "chatlist", "settings")
-ID_PRIMARY_PREFIXES = {
-    "shell": ("nav.", "sync.", "account.", "shortcuts."),
-    "conversation": ("conversation.", "menu.", "chat."),
-    "panels": ("empty.", "groups.", "group."),
-}
-ID_PRIMARY_EXTRA = {
-    "panels": {"starred.empty", "channels.empty", "communities.empty", "updates.empty"},
-}
 
 LOOKUP_RE = re.compile(r'\b(?:t|tf)\(\s*"([a-z0-9_.]+)"')
 T_IN_RE = re.compile(r'\bt_in\(\s*[^,]+,\s*"([a-z0-9_.]+)"')
@@ -226,25 +221,12 @@ def run_checks():
     for domain, path in id_files:
         with path.open("rb") as fh:
             id_by_domain[domain] = tomllib.load(fh)
-    for domain in ID_COMPLETE_DOMAINS:
-        missing = sorted(set(en_by_domain.get(domain, {})) - set(id_by_domain.get(domain, {})))
+    for domain in sorted(en_by_domain):
+        missing = sorted(set(en_by_domain[domain]) - set(id_by_domain.get(domain, {})))
         if missing:
             problems.append(
-                f"LOCALE ID INCOMPLETE {domain}: primary domain misses "
-                f"{missing}; the primary surfaces must stay fully translated"
-            )
-    for domain, prefixes in ID_PRIMARY_PREFIXES.items():
-        extra = ID_PRIMARY_EXTRA.get(domain, set())
-        have = id_by_domain.get(domain, {})
-        missing = [
-            key
-            for key in en_by_domain.get(domain, {})
-            if (key.startswith(prefixes) or key in extra) and key not in have
-        ]
-        if missing:
-            problems.append(
-                f"LOCALE ID INCOMPLETE {domain}: primary keys miss "
-                f"{sorted(missing)}"
+                f"LOCALE ID INCOMPLETE {domain}: misses {missing}; "
+                "Indonesian must stay complete against English"
             )
 
     counts = (en_counts, id_counts, len(en), len(idmap), len(looked_up))

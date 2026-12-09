@@ -173,13 +173,27 @@ fn row_context_menu(
     {
         row_action.set(Some((chat.id, RowPick::LabelPicker)));
     }
-    for (label, choice) in [
-        (crate::i18n::t("conversation.mute_8_hours"), crate::live::MuteChoice::Hours8),
-        (crate::i18n::t("conversation.mute_1_week"), crate::live::MuteChoice::Week),
-        (crate::i18n::t("conversation.mute_always"), crate::live::MuteChoice::Always),
-    ] {
-        if crate::widgets::menu_item_context(ui, t, Icon::BellOff, &label, false).clicked() {
-            row_action.set(Some((chat.id, RowPick::Mute(choice))));
+    if chat.muted {
+        if crate::widgets::menu_item_context(
+            ui,
+            t,
+            Icon::Bell,
+            &crate::i18n::t("conversation.unmute_notifications"),
+            false,
+        )
+        .clicked()
+        {
+            row_action.set(Some((chat.id, RowPick::Unmute)));
+        }
+    } else {
+        for (label, choice) in [
+            (crate::i18n::t("conversation.mute_8_hours"), crate::live::MuteChoice::Hours8),
+            (crate::i18n::t("conversation.mute_1_week"), crate::live::MuteChoice::Week),
+            (crate::i18n::t("conversation.mute_always"), crate::live::MuteChoice::Always),
+        ] {
+            if crate::widgets::menu_item_context(ui, t, Icon::BellOff, &label, false).clicked() {
+                row_action.set(Some((chat.id, RowPick::Mute(choice))));
+            }
         }
     }
     if chat.unread == 0

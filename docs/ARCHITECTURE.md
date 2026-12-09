@@ -299,26 +299,38 @@ into a banner). Free-form strings remain only where they cross
 the backend event boundary, whose ~70-variant protocol event
 surface is the next typing target.
 
-The bug center (`app::bug_center`, `Screen::BugCenter`) is where
-user-facing errors are collected instead of vanishing with their
-banner: the banner pass records every Error notice once, keyed by
-its creation instant, into a session log capped at 50 entries, and
-the rail's bug entry opens the list in the left panel. Once a
-notice is logged, opening the center dismisses its toast, so the
-floating banner does not hide the panel's own rows. Each entry
-shows the message, the local time, the area and the likely cause,
-both classified from the message text, and offers Copy details and
-Report on GitHub through the shared auditable report
-(`core::error_report`), which opens a prefilled issue URL and sends
-nothing by itself. The pending crash report from a previous run is
-listed there too, read once off disk through
-`core::crash::unseen_report`; with no crash banner or details
-modal, the center is the sole crash surface. Dismissing or
-reporting the crash entry records the dismissal on disk
-(`core::crash::mark_seen`) so it does not return; its Copy
-action uses the report's full text and its Report action the
-prefilled crash issue URL. Clearing the whole list is not a
-crash dismissal: the crash entry returns next start.
+The bug center (`app::bug_center`) is where user-facing errors
+are collected instead of vanishing with their banner: the
+banner pass records every Error notice once, keyed by its
+creation instant, into a session log capped at 50 entries, and
+the rail's bug entry opens it as a popup over the current
+screen. Repeated identical failures dedupe into one entry
+with a count and first/last seen. A notice raised with an
+exact origin (`Notice::error_detailed`) carries subsystem,
+operation, kind and cause chain (`core::error_report::
+ErrorOrigin`) into the entry and its auditable report; bare
+notices derive a coarse area and likely cause from the
+message text, labelled as derived. Copy details and Report
+on GitHub compose through the shared report, which opens a
+prefilled issue URL and sends nothing by itself, and never
+carries phone numbers, chat identifiers, message contents or
+contact names. The pending crash report from a previous run
+is listed in the popup too, read once off disk through
+`core::crash::unseen_report`; dismissing or reporting it
+records the dismissal on disk (`core::crash::mark_seen`) so
+it does not return. Clearing the whole list is not a crash
+dismissal: the crash entry returns next start. Each entry
+is managed as an issue: a stable fingerprint (hash of kind,
+message and origin identity), a state (new, seen, reported,
+fixed in a version) and a severity (derived at capture,
+adjustable in the developer detail), persisted by
+fingerprint in `bug-issues.json` under the data dir. A
+recurrence after a fix reopens the issue. The popup groups
+issues by subsystem, searches them, filters by state, and
+reports one issue or the whole visible set in one tap as
+GitHub-ready markdown, or exports the set as a diagnostic
+bundle in a `bug-reports` folder under the data dir; the bundle carries the same
+scrubbed reports, never identifiers.
 
 ## Local persistence
 

@@ -17,6 +17,70 @@ pub const RADIUS_PANEL: u8 = 16;
 pub const RADIUS_DIALOG: u8 = 32;
 pub const RADIUS_SMALL: u8 = 12;
 pub const RADIUS_MICRO: u8 = 8;
+/// The hairline radius (2 px): progress and segment tracks,
+/// hairline bars. Not a WDS step; the tracks that wear it are
+/// 3-4 px tall, so a full micro radius (8) would round them
+/// into pills. The runtime ladder (`core::theme::RadiusTokens`)
+/// scales the four steps above; hairline tracks keep this
+/// fixed geometry radius at every scale.
+pub const RADIUS_HAIRLINE: u8 = 2;
+/// The tiny radius (4 px): chips, checkboxes, switch tracks,
+/// small media corners. Fixed geometry like the hairline;
+/// the runtime ladder scales panel/dialog/small/micro/bubble.
+pub const RADIUS_TINY: u8 = 4;
+
+/// The default-avatar tint pairs, dark register: a tinted
+/// disc and the brighter glyph tone over it, one hue family
+/// per slot, sampled from the owner's WhatsApp. Identity
+/// colors, not theme tokens: they do not follow the accent,
+/// and they live here so every literal color has one home.
+/// The light register below mirrors the slot order.
+pub const AVATAR_PAIRS_DARK: [(Rgb, Rgb); 8] = [
+    (Rgb(0x32, 0x1B, 0x28), Rgb(0xEB, 0x7C, 0x9F)),
+    (Rgb(0x32, 0x23, 0x1E), Rgb(0xF0, 0x9C, 0x7C)),
+    (Rgb(0x1A, 0x34, 0x28), Rgb(0xD9, 0xF6, 0xE3)),
+    (Rgb(0x2B, 0x21, 0x35), Rgb(0xC4, 0xA6, 0xE8)),
+    (Rgb(0x1E, 0x2A, 0x38), Rgb(0x8F, 0xB8, 0xE8)),
+    (Rgb(0x22, 0x33, 0x1C), Rgb(0xA8, 0xD6, 0x8F)),
+    (Rgb(0x33, 0x30, 0x1C), Rgb(0xE8, 0xD8, 0x8F)),
+    (Rgb(0x1C, 0x30, 0x38), Rgb(0x8F, 0xD4, 0xE8)),
+];
+/// The default-avatar tint pairs, light register: pale
+/// pastel disc, deep saturated glyph. Slots 0, 1, 3 and 4
+/// are pixel-sampled from the owner's native light chat
+/// list; the rest extend the register and are UNVERIFIED.
+pub const AVATAR_PAIRS_LIGHT: [(Rgb, Rgb); 8] = [
+    (Rgb(0xFF, 0xDA, 0xE7), Rgb(0xD4, 0x2A, 0x66)),
+    (Rgb(0xFE, 0xE2, 0xD8), Rgb(0xC4, 0x53, 0x2D)),
+    (Rgb(0xD8, 0xF3, 0xE5), Rgb(0x0E, 0x7A, 0x52)),
+    (Rgb(0xE8, 0xE0, 0xFF), Rgb(0x5E, 0x47, 0xDE)),
+    (Rgb(0xD2, 0xE8, 0xFE), Rgb(0x00, 0x63, 0xCB)),
+    (Rgb(0xDF, 0xF2, 0xCC), Rgb(0x55, 0x8B, 0x0F)),
+    (Rgb(0xFC, 0xEF, 0xC7), Rgb(0x9C, 0x7A, 0x08)),
+    (Rgb(0xD0, 0xF0, 0xF4), Rgb(0x0E, 0x7C, 0x96)),
+];
+/// The own account's default-avatar pair: neutral grays,
+/// sampled from the owner's WhatsApp settings home.
+pub const OWN_AVATAR_PAIR: (Rgb, Rgb) = (Rgb(0x66, 0x76, 0x83), Rgb(0xD0, 0xD7, 0xDD));
+/// The own account's pair as the native new-chat panel
+/// paints it: light teal silhouette on a dark teal disc,
+/// measured from the native panel's self row.
+pub const OWN_AVATAR_PAIR_NEW_CHAT: (Rgb, Rgb) = (Rgb(0x09, 0x2D, 0x2F), Rgb(0x42, 0xC7, 0xB8));
+/// Bright disc colors for painted identity marks that are
+/// not the no-photo fallback (AI avatar disc, community
+/// announcement override, community cover placeholder).
+pub const AVATAR_DISC_COLORS: [Rgb; 8] = [
+    Rgb(0xE1, 0x70, 0x76),
+    Rgb(0xED, 0x9F, 0x5A),
+    Rgb(0xA6, 0x95, 0xE7),
+    Rgb(0x7B, 0xC8, 0x62),
+    Rgb(0x6E, 0xC9, 0xCB),
+    Rgb(0x65, 0xAA, 0xDD),
+    Rgb(0xEE, 0x7A, 0xAE),
+    Rgb(0x5E, 0xB8, 0x8F),
+];
+/// The Meta AI glyph tone over its disc: white at 240 alpha.
+pub const AI_GLYPH: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 240);
 
 /// The spacing scale: a 4 px ladder, the one home every gap
 /// in the app snaps to. Steps are named
@@ -326,7 +390,7 @@ pub fn glass_panel_frame(t: Tokens, radius: u8) -> egui::Frame {
 /// frames through here, so the family cannot drift into
 /// per-surface dialects again.
 pub fn popup_frame(t: Tokens) -> egui::Frame {
-    glass_panel_frame(t, RADIUS_PANEL).inner_margin(egui::Margin::symmetric(12, 10))
+    glass_panel_frame(t, t.radius.panel).inner_margin(egui::Margin::symmetric(12, 10))
 }
 
 /// The centered-dialog frame (the confirmation modal is the
@@ -336,7 +400,7 @@ pub fn popup_frame(t: Tokens) -> egui::Frame {
 /// Menus and popovers keep [`popup_frame`]; only centered
 /// dialogs frame through here.
 pub fn dialog_frame(t: Tokens) -> egui::Frame {
-    glass_panel_frame(t, RADIUS_DIALOG).inner_margin(egui::Margin::symmetric(24, 24))
+    glass_panel_frame(t, t.radius.dialog).inner_margin(egui::Margin::symmetric(24, 24))
 }
 
 /// The underlay: a solid rect of the chat background laid under
@@ -375,6 +439,60 @@ pub fn glass_frame(t: Tokens, radius: u8) -> egui::Frame {
         .shadow(modal_shadow(t))
 }
 
+/// Paints a rounded rect filled with a left-to-right
+/// gradient (the Custom Theme accent gradient). Vertical
+/// strips follow the corner curve, so the silhouette is
+/// the same rounded rect a flat fill would paint.
+pub fn paint_gradient_rounded_rect(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    radius: u8,
+    gradient: core::theme::Gradient,
+) {
+    let r = f32::from(radius).min(rect.width() / 2.0).min(rect.height() / 2.0);
+    let strips = (rect.width() / 2.0).ceil().clamp(32.0, 256.0) as usize;
+    let strip_w = rect.width() / strips as f32;
+    for i in 0..strips {
+        let x0 = rect.left() + strip_w * i as f32;
+        let cx = x0 + strip_w / 2.0;
+        // Distance into the nearest corner zone; the strip
+        // insets vertically along the corner circle.
+        let edge = (cx - rect.left()).min(rect.right() - cx);
+        let inset =
+            if edge < r { r - (r * r - (r - edge) * (r - edge)).max(0.0).sqrt() } else { 0.0 };
+        let strip = egui::Rect::from_min_max(
+            egui::Pos2::new(x0, rect.top() + inset),
+            egui::Pos2::new(x0 + strip_w + 0.5, rect.bottom() - inset),
+        );
+        let color = core::theme::mix(gradient.from, gradient.to, i as f32 / (strips - 1) as f32);
+        painter.rect_filled(strip, egui::CornerRadius::ZERO, rgb(color));
+    }
+}
+
+/// Paints a disc filled with a left-to-right gradient, the
+/// round counterpart of [`paint_gradient_rounded_rect`].
+pub fn paint_gradient_disc(
+    painter: &egui::Painter,
+    center: egui::Pos2,
+    radius: f32,
+    gradient: core::theme::Gradient,
+) {
+    let strips = (radius).ceil().clamp(32.0, 128.0) as usize;
+    let strip_w = radius * 2.0 / strips as f32;
+    for i in 0..strips {
+        let x0 = center.x - radius + strip_w * i as f32;
+        let cx = x0 + strip_w / 2.0;
+        let dx = cx - center.x;
+        let half_h = (radius * radius - dx * dx).max(0.0).sqrt();
+        let strip = egui::Rect::from_min_max(
+            egui::Pos2::new(x0, center.y - half_h),
+            egui::Pos2::new(x0 + strip_w + 0.5, center.y + half_h),
+        );
+        let color = core::theme::mix(gradient.from, gradient.to, i as f32 / (strips - 1) as f32);
+        painter.rect_filled(strip, egui::CornerRadius::ZERO, rgb(color));
+    }
+}
+
 pub fn rgb(c: Rgb) -> Color32 {
     Color32::from_rgb(c.0, c.1, c.2)
 }
@@ -405,8 +523,8 @@ pub fn apply_visuals(ctx: &egui::Context, t: Tokens) {
     // default arrow unless a surface has a native reason to
     // change it; WA does not turn every clickable widget into
     // a hand.
-    visuals.window_corner_radius = egui::CornerRadius::same(RADIUS_PANEL);
-    visuals.menu_corner_radius = egui::CornerRadius::same(RADIUS_SMALL);
+    visuals.window_corner_radius = egui::CornerRadius::same(t.radius.panel);
+    visuals.menu_corner_radius = egui::CornerRadius::same(t.radius.small);
     visuals.window_stroke = Stroke::NONE;
     // Full widget state table. Before this pass only two fills were set
     // and hovered equalled inactive, so no stock widget ever reacted to
@@ -428,21 +546,21 @@ pub fn apply_visuals(ctx: &egui::Context, t: Tokens) {
         fg_stroke: fg,
         expansion: 0.0,
     };
-    visuals.widgets.noninteractive = wv(t.bg_panel, t.bg_panel, Stroke::NONE, RADIUS_SMALL);
-    visuals.widgets.inactive = wv(alt, field, Stroke::NONE, RADIUS_SMALL);
+    visuals.widgets.noninteractive = wv(t.bg_panel, t.bg_panel, Stroke::NONE, t.radius.small);
+    visuals.widgets.inactive = wv(alt, field, Stroke::NONE, t.radius.small);
     visuals.widgets.hovered = wv(
         core::theme::hover_step(alt),
         core::theme::hover_step(field),
         Stroke::NONE,
-        RADIUS_SMALL,
+        t.radius.small,
     );
     visuals.widgets.active = wv(
         core::theme::pressed_step(alt),
         core::theme::pressed_step(field),
         Stroke::new(1.0_f32, accent),
-        RADIUS_SMALL,
+        t.radius.small,
     );
-    visuals.widgets.open = wv(alt, field, Stroke::NONE, 12);
+    visuals.widgets.open = wv(alt, field, Stroke::NONE, t.radius.small);
     ctx.set_visuals(visuals);
     ctx.global_style_mut(|style| {
         // A scroll area with a single enabled direction takes

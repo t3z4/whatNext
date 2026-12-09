@@ -312,10 +312,6 @@ fn fake_call_app(
         channel_history: std::collections::HashMap::new(),
         pending_channel_votes: std::collections::HashMap::new(),
         channels_list_requested: false,
-        channel_directory: Vec::new(),
-        channel_directory_requested: false,
-        channel_directory_failures: 0,
-        channel_directory_retry_at: None,
         channel_info_requested: std::collections::HashSet::new(),
         history_armed: std::collections::HashSet::new(),
         paged_chats: std::collections::HashSet::new(),
@@ -465,7 +461,8 @@ fn calls_panel_paints_the_callers_live_photo() {
     app.calls.live_entries = vec![entry(11, 4, CallDirection::Incoming, false, 300)];
     let chat = app.chatlist.chats.iter().find(|c| c.id == 4).unwrap().clone();
     let photo = app
-        .chat_avatar_photo(&ctx, &chat)
+        .chat_avatar_state(&ctx, &chat)
+        .photo()
         .expect("the funnel resolves the caller's staged picture");
     let shapes = drive_calls_panel(&mut app, &ctx);
     assert!(
@@ -551,9 +548,9 @@ fn calls_panel_demo_frame_keeps_the_bundled_portraits() {
 
 /// The resolver the panel paints from: a DM caller and a
 /// group with staged pictures resolve through the funnel;
-/// a chat with no JID in the session and a chat whose JID
-/// has no picture anywhere stay absent from the map, so
-/// their rows keep the painted fallback.
+/// a chat with no JID yet and a chat whose picture fetch is
+/// in flight read Loading (the skeleton disc), and an
+/// unknown chat id stays out of the map.
 #[test]
 fn call_photos_resolves_only_chats_with_a_picture() {
     let ctx = eframe::egui::Context::default();
@@ -570,10 +567,10 @@ fn call_photos_resolves_only_chats_with_a_picture() {
         session.jids.insert(7, "6281234567891@s.whatsapp.net".to_owned());
     }
     let photos = app.call_photos(&ctx, &[4, 1, 7, 2, 999]);
-    assert!(photos.contains_key(&4), "the DM caller's picture resolves");
-    assert!(photos.contains_key(&1), "the group's own picture resolves");
-    assert!(!photos.contains_key(&7), "a JID with no picture stays absent");
-    assert!(!photos.contains_key(&2), "a chat with no JID in the session stays absent");
+    assert!(photos.get(&4).is_some_and(|p| p.photo().is_some()), "the DM picture resolves");
+    assert!(photos.get(&1).is_some_and(|p| p.photo().is_some()), "the group picture resolves");
+    assert_eq!(photos.get(&7).copied(), Some(crate::widgets::AvatarPhoto::Loading));
+    assert_eq!(photos.get(&2).copied(), Some(crate::widgets::AvatarPhoto::Loading));
     assert!(!photos.contains_key(&999), "an unknown chat id stays absent");
 }
 
@@ -599,7 +596,11 @@ fn call_photos_in_demo_mode_matches_the_demo_map() {
                 assert_eq!(via_funnel.get(&id), Some(tex), "chat {id} keeps its portrait");
                 checked += 1;
             }
-            None => assert!(!via_funnel.contains_key(&id), "chat {id} gains no picture"),
+            None => assert_eq!(
+                via_funnel.get(&id).copied(),
+                Some(crate::widgets::AvatarPhoto::Absent),
+                "chat {id} gains no picture"
+            ),
         }
     }
     assert!(checked > 0, "the demo log names chats with portraits");

@@ -45,6 +45,30 @@ pub(crate) fn apply_live_args(app: &mut App, args: &Args, egui_ctx: &egui::Conte
     }
 }
 
+pub(crate) fn apply_demo_session_arg(app: &mut App, args: &Args) {
+    // QA hook (--demo-session): the in-app demo exactly as
+    // the connect screen's faded entry opens it, banner and
+    // exit included, for screenshots. Demo and fake runs
+    // only: a real linked session is never replaced by it.
+    if args.demo_session && !args.live {
+        app.enter_demo_session();
+    }
+    // QA seed (WHATNEXT_QA_ACCOUNTS=Label One,Label Two):
+    // stored slots for the switcher capture, demo/fake only.
+    if !args.live {
+        if let Ok(labels) = std::env::var("WHATNEXT_QA_ACCOUNTS") {
+            app.session.known_accounts = labels
+                .split(',')
+                .enumerate()
+                .map(|(i, label)| crate::state::AccountSlot {
+                    id: if i == 0 { "default".to_owned() } else { format!("account-{}", i + 1) },
+                    label: label.trim().to_owned(),
+                })
+                .collect();
+        }
+    }
+}
+
 pub(crate) fn apply_fake_backend(app: &mut App, args: &Args) {
     if args.fake_backend {
         // QA seeds for the connect screen's failure and
@@ -317,10 +341,10 @@ pub(crate) fn apply_dialog_args(app: &mut App, args: &Args) {
             });
         }
         if args.location_dialog {
-            app.conversation.composer.location_draft = Some(crate::state::LocationDraft {
-                name: "Office".to_owned(),
-                latitude: "0".to_owned(),
-                longitude: "0".to_owned(),
+            app.conversation.composer.location_draft = Some({
+                let mut draft = crate::state::LocationDraft::new();
+                draft.name = "Office".to_owned();
+                draft
             });
         }
     }
@@ -496,11 +520,11 @@ pub(crate) fn apply_media_args(app: &mut App, args: &Args) {
         // catalog body performs the staging on draw).
         app.panels.business.product_detail_qa_open = true;
     }
-    if args.own_business_editor {
-        // QA hook: stage the own business profile editor
-        // open inside the Edit profile panel (performed
-        // once the own profile fetch lands).
-        app.panels.business.own_editor_qa_open = true;
+    if let Some(qa) = args.own_business_editor {
+        // QA hook: stage the own business surface inside
+        // the Edit profile panel (performed once the own
+        // profile fetch lands).
+        app.panels.business.own_editor_qa_open = Some(qa);
     }
 }
 

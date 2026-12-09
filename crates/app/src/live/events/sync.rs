@@ -185,6 +185,11 @@ pub(super) fn try_apply(
             if app.shell.screen == crate::state::Screen::Connect {
                 app.shell.screen = crate::state::Screen::Chats;
             }
+            // A linked slot joins the switcher's list under
+            // its account label, and an added account that
+            // just linked no longer needs its way back.
+            app.session.return_account = None;
+            app.refresh_known_accounts();
         }
         BackendEvent::LoggedOut => {
             let fake = app.session.live.as_ref().is_some_and(|session| session.fake);

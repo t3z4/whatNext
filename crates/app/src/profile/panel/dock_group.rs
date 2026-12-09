@@ -332,11 +332,10 @@ pub(crate) fn draw_profile_group_invite_page(
         }
         None => {
             dock_prose(ui, |ui| {
-                ui.label(
-                    RichText::new(crate::i18n::t("profile.invite_link_loading"))
-                        .size(12.0)
-                        .color(rgb(dock.t.text_secondary)),
-                );
+                let w = ui.available_width();
+                let (bar, _) =
+                    ui.allocate_exact_size(egui::vec2(w * 0.72, 12.0), egui::Sense::hover());
+                crate::widgets::paint_skeleton_bar(ui.painter(), bar, dock.t, 0);
             });
             ui.add_space(SP_2);
             if button(ui, dock.t, &crate::i18n::t("profile.show_link"), Btn::Secondary).clicked() {
@@ -396,7 +395,7 @@ pub(crate) fn draw_profile_group_photo(
         if button(ui, dock.t, &crate::i18n::t("profile.change_photo"), Btn::Secondary).clicked() {
             dock.group_photo_pick = true;
         }
-        if dock.header_photo.is_some()
+        if dock.header_photo.photo().is_some()
             && button(ui, dock.t, &crate::i18n::t("profile.remove_photo"), Btn::Secondary).clicked()
         {
             app.shell.ui_confirm = Some(UiConfirm::RemoveGroupPhoto {
@@ -426,7 +425,7 @@ pub(crate) fn draw_profile_group_name_desc(
     );
     text_field(ui, dock.t, &mut app.panels.group_desc_edit, "", ui.available_width());
     ui.label(
-        RichText::new("Leave the description empty to keep the current one.")
+        RichText::new(crate::i18n::t("profile.description_empty_hint"))
             .size(10.0)
             .color(rgb(dock.t.text_faint)),
     );
@@ -704,11 +703,7 @@ pub(crate) fn draw_profile_group_reported_card(
             ui.add_space(SP_1);
         }
     } else {
-        ui.label(
-            RichText::new(crate::i18n::t("profile.reported_loading"))
-                .size(12.0)
-                .color(rgb(dock.t.text_faint)),
-        );
+        crate::widgets::skeleton_rows(ui, dock.t, 2, 48.0, 18.0);
     }
 }
 

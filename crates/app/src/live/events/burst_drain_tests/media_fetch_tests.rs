@@ -91,7 +91,7 @@ pub(super) fn view_once_caption_stays_out_of_preview_popups_and_archive() {
     // caption appears in neither. On shows the placeholder,
     // off the generic notice.
     let on =
-        crate::notify::NotifySettings { messages: true, groups: true, sound: false, preview: true };
+        crate::notify::NotifySettings { messages: true, groups: true, status: true, calls: true, sound: false, preview: true };
     let popups = crate::notify::plan_popups(on, &app.session.pending_notifications, None);
     assert_eq!(popups.len(), 1, "one popup for the one new message");
     assert_eq!(popups[0].1, core::model::VIEW_ONCE_PREVIEW);

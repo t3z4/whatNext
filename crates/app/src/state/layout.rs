@@ -131,7 +131,6 @@ impl Screen {
                 | Self::Starred
                 | Self::Calls
                 | Self::Communities
-                | Self::BugCenter
                 | Self::Labels
         )
     }
@@ -344,18 +343,19 @@ pub(crate) fn layout_mode_for_content(content: egui::Vec2, density_now: f32) -> 
 }
 
 impl LayoutMode {
-    /// The mode's density factor. It is 1.0 in every mode on
-    /// purpose: text size never depends on the window size or
-    /// the layout mode (WhatsApp keeps text sizes constant; a
-    /// smaller window shows less content, never smaller
-    /// text), and the app carries no render zoom of its own,
-    /// so zoom belongs to the OS. The small modes used to
-    /// step down (0.95 single-pane, 0.90 portrait), which
-    /// shrank every label and row in exactly the windows the
-    /// owner grades hardest; the factor stays as the single
-    /// composition point so the mode can never reintroduce a
-    /// scale of its own.
+    /// The mode's density factor: the small modes step the
+    /// whole UI down, type included, so a narrow window
+    /// reads as one scaled surface instead of desktop-size
+    /// labels crushed into phone width (owner, 9 Dec 2026:
+    /// small UI scale includes font size). The step is
+    /// modest, applied as egui zoom over the platform
+    /// pixels-per-point, and the layout budget math divides
+    /// it back out so breakpoints never move.
     pub(crate) fn density_factor(self) -> f32 {
-        1.0
+        match self {
+            LayoutMode::TwoPane => 1.0,
+            LayoutMode::SinglePane => 0.97,
+            LayoutMode::Portrait => 0.94,
+        }
     }
 }

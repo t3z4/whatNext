@@ -89,7 +89,7 @@ pub(crate) fn paint_highlight(
                         egui::pos2(origin.x + x0, origin.y + row.rect().top()),
                         egui::pos2(origin.x + x1, origin.y + row.rect().bottom()),
                     ),
-                    egui::CornerRadius::same(2),
+                    egui::CornerRadius::same(crate::theme::RADIUS_HAIRLINE),
                     color,
                 );
             }
