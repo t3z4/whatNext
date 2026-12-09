@@ -47,7 +47,7 @@ impl App {
         );
         if self.settings.notify_snapshot != Some(snapshot) {
             self.settings.notify_snapshot = Some(snapshot);
-            let _ = self.persist_settings();
+            self.persist_settings_or_notice();
         }
     }
 

@@ -30,7 +30,7 @@ impl App {
         if pick != self.shell.theme_choice {
             self.shell.theme_choice = pick;
             self.apply_theme_choice(ctx);
-            let _ = self.persist_settings();
+            self.persist_settings_or_notice();
         }
     }
 

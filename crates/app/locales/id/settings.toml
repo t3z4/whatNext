@@ -25,6 +25,7 @@
 "settings.panel_help_sub" = "Pusat Bantuan, hubungi kami, Kebijakan Privasi"
 "settings.panel_mood_hint" = "Bagikan pemikiran"
 "settings.no_match" = "Tidak ada pengaturan yang cocok dengan pencarian Anda."
+"settings.save_failed" = "Tidak dapat menyimpan pengaturan: {error}"
 "settings.sync_paused" = "Sinkronisasi dijeda"
 "settings.sync_paused_sub" = "Sebagian chat belum selesai disinkronkan. Sinkronisasi lanjut saat koneksi kembali."
 "help_page.help_center" = "Pusat Bantuan"

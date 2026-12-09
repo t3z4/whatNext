@@ -37,7 +37,7 @@ pub(super) fn page_custom_theme(app: &mut App, ui: &mut egui::Ui, t: core::theme
         // Live apply, then persist: the whole app
         // repaints in the candidate colors this frame.
         app.apply_theme_choice(ui.ctx());
-        let _ = app.persist_settings();
+        app.persist_settings_or_notice();
     }
 }
 

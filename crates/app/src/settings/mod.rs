@@ -311,6 +311,29 @@ pub(crate) fn version_label() -> String {
     env!("CARGO_PKG_VERSION").to_owned()
 }
 
+/// The sentence a failed settings save shows. The error
+/// rides along so the notice names the cause instead of
+/// asking the user to guess why the change did not stick.
+fn settings_save_failed_text(error: &str) -> String {
+    crate::i18n::tf("settings.save_failed", "error", error)
+}
+
+impl App {
+    /// Persists the settings document after a settings
+    /// surface changed it, surfacing a failed save as an
+    /// error notice. A settings change that cannot be
+    /// written would otherwise look applied and silently
+    /// revert on the next launch; the notice is the honest
+    /// state, the same treatment the autostart flip
+    /// already gives its save.
+    pub(super) fn persist_settings_or_notice(&mut self) {
+        if let Err(error) = self.persist_settings() {
+            self.shell.notice =
+                Some(Notice::error(settings_save_failed_text(&error.to_string())));
+        }
+    }
+}
+
 /// Display label for a settings tab id (the ids stay English
 /// internally; only the rendering is localized).
 fn tab_label(item: &str) -> String {
@@ -983,5 +1006,12 @@ mod tests {
         // the label is exactly the workspace version the
         // updater compares against.
         assert_eq!(version_label(), env!("CARGO_PKG_VERSION"));
+    }
+
+    #[test]
+    fn save_failed_text_names_the_error() {
+        let text = settings_save_failed_text("disk full");
+        assert!(text.contains("disk full"), "{text}");
+        assert!(!text.contains("{error}"), "the placeholder is filled: {text}");
     }
 }
