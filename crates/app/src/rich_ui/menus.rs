@@ -1580,19 +1580,13 @@ impl App {
                                     });
                             }
                             crate::icons::Icon::LocationOn => {
-                                // The draft opens empty: the
-                                // fields carry grey example hints,
-                                // and a send with real numbers the
-                                // user typed is the only way the
-                                // dialog dispatches. A prefilled
-                                // coordinate pair would send a place
-                                // the user never chose.
+                                // The picker opens on the map;
+                                // the pin starts at the map
+                                // centre and the user drops or
+                                // drags it to the place they mean
+                                // to send (RIF-218).
                                 self.conversation.composer.location_draft =
-                                    Some(crate::state::LocationDraft {
-                                        name: String::new(),
-                                        latitude: String::new(),
-                                        longitude: String::new(),
-                                    });
+                                    Some(crate::state::LocationDraft::new());
                             }
                             _ => {}
                         }
@@ -2507,10 +2501,10 @@ impl App {
         });
     }
 
-    /// The attach-menu location form: place name plus editable
-    /// coordinates, on the shared dialog shell (tinted scrim,
-    /// dialog frame, dialog title and action row) like every
-    /// centered dialog.
+    /// The attach-menu location picker: place name plus the
+    /// OpenStreetMap map with its pin (RIF-218), on the shared
+    /// dialog shell (tinted scrim, dialog frame, dialog title
+    /// and action row) like every centered dialog.
     pub(super) fn draw_location_dialog(&mut self, ctx: &egui::Context) {
         let open = self.conversation.composer.location_draft.is_some();
         let Some(p) = crate::anim::popup_phase(ctx, "location_dialog", open) else {
@@ -2552,23 +2546,7 @@ impl App {
                         ui.available_width(),
                     );
                     ui.add_space(SP_1);
-                    ui.horizontal(|ui| {
-                        let half = (ui.available_width() - 12.0) / 2.0;
-                        ui.vertical(|ui| {
-                            ui.label(
-                                RichText::new(crate::i18n::t("attach.lat"))
-                                    .font(crate::theme::medium(12.0)),
-                            );
-                            crate::widgets::text_field(ui, t, &mut draft.latitude, "-6.2", half);
-                        });
-                        ui.vertical(|ui| {
-                            ui.label(
-                                RichText::new(crate::i18n::t("attach.lon"))
-                                    .font(crate::theme::medium(12.0)),
-                            );
-                            crate::widgets::text_field(ui, t, &mut draft.longitude, "106.8", half);
-                        });
-                    });
+                    super::location_map::draw_location_map(ui, t, draft);
                     let (c, s) = crate::widgets::dialog_actions(
                         ui,
                         t,

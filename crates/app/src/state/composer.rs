@@ -103,7 +103,7 @@ pub(crate) struct ComposerState {
     /// keep the composer strip and the photo editor; a staged
     /// document opens this screen.
     pub(crate) doc_preview: Option<usize>,
-    /// The location form, when open (attach menu).
+    /// The location picker, when open (attach menu).
     pub(crate) location_draft: Option<LocationDraft>,
     /// A live camera capture session, when the attach Camera
     /// row's dialog is open. Not parked on chat switch: the

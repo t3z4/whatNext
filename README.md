@@ -58,6 +58,7 @@ list of changes in [CHANGELOG.md](CHANGELOG.md).
 - Multiple accounts on one device, switched from the profile menu
 - A demo session from the link screen, no pairing needed
 - Voice notes
+- Location picker with an OpenStreetMap map and place search
 - Voice and video calls
 - Polls, reactions, replies, and forwards
 - Dark and light themes, plus an opt-in Custom Theme (accent colors, gradient, corner radius) in whatNext settings

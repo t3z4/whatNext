@@ -1269,7 +1269,7 @@ name = "modal-location"
 group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--location-dialog"]
-notes = "The location dialog on the shared dialog shell."
+notes = "The location picker dialog: OpenStreetMap map with pin, place search, and name field on the shared dialog shell. Tiles load only while the dialog is open."
 
 [[scenario]]
 name = "modal-forward-picker"
