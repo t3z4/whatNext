@@ -32,15 +32,17 @@ pub(crate) fn first_staged_item(staged: &[StagedMedia], base: usize) -> Option<u
 
 /// A byte count the way the document preview's meta line
 /// states it, mirroring the document bubble's own format:
-/// bytes under 1 KiB, whole KiB below 1 MiB, then MiB with
-/// one decimal.
+/// bytes under 1 KiB, whole KiB below 1 MiB, then MiB and
+/// GiB with one decimal.
 fn doc_size_label(size_bytes: u64) -> String {
     if size_bytes < 1024 {
         format!("{size_bytes} B")
     } else if size_bytes < 1024 * 1024 {
         format!("{} KB", size_bytes / 1024)
-    } else {
+    } else if size_bytes < 1024 * 1024 * 1024 {
         format!("{:.1} MB", size_bytes as f64 / (1024.0 * 1024.0))
+    } else {
+        format!("{:.1} GB", size_bytes as f64 / (1024.0 * 1024.0 * 1024.0))
     }
 }
 
@@ -797,5 +799,6 @@ mod tests {
         assert_eq!(doc_size_label(512), "512 B");
         assert_eq!(doc_size_label(24 * 1024), "24 KB");
         assert_eq!(doc_size_label(3 * 1024 * 1024 / 2), "1.5 MB");
+        assert_eq!(doc_size_label(3 * 1024 * 1024 * 1024 / 2), "1.5 GB");
     }
 }
