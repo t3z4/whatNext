@@ -651,7 +651,7 @@ impl crate::state::App {
         let digits: String = self.session.pair_phone.chars().filter(char::is_ascii_digit).collect();
         if digits.is_empty() {
             self.shell.notice = Some(Notice::info(
-                "Type your phone number first (digits, with country code).".to_owned(),
+                crate::i18n::t("connect.enter_number_first"),
             ));
             return false;
         }
@@ -807,6 +807,13 @@ impl crate::state::App {
             self.session.account_id = account_id;
             let fake = self.session.live_fake;
             self.start_live(ctx, fake, false);
+            // A stored session resumes behind the same
+            // restore gate account switching uses, so
+            // leaving the demo never flashes a pairing QR
+            // for an account that is already linked.
+            if self.session.stored_session && self.session.live.is_some() {
+                self.session.restore_gate = Some(std::time::Instant::now());
+            }
         }
     }
 }

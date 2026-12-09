@@ -447,7 +447,7 @@ impl crate::state::App {
                         session.status = LinkStatus::WaitingQr;
                     }
                     self.shell.notice = Some(Notice::info(
-                        "That pairing code expired. Request a new one.".to_owned(),
+                        crate::i18n::t("connect.code_expired"),
                     ));
                 }
             }
