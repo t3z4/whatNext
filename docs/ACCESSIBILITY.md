@@ -23,7 +23,13 @@ ArrowUp enter from the trigger and wrap at both ends, Home
 and End jump to the first and last row, Tab and Shift+Tab
 cycle inside the open menu, Enter and Space activate the
 focused row, and Escape closes the menu and returns focus
-to the widget that held it when the menu opened.
+to the widget that held it when the menu opened. In the
+chat list, ArrowDown and ArrowUp walk the rows from a
+focused row (ArrowDown also enters from the search field),
+Home and End jump to the first and last chat, PageDown and
+PageUp move a viewport at a time, and Enter or Space opens
+the focused chat; walking past the painted rows scrolls
+the target row into view.
 
 Hit targets follow the WCAG 2.5.8 AA floor of 24 pt. The
 picker chip remove buttons, the password reveal toggle and
@@ -92,5 +98,5 @@ build, so the widget-info labels above are implemented
 and unit-visible but not yet confirmed end to end with
 NVDA, VoiceOver or Orca. Tab order follows egui's widget
 order per surface; arrow-key navigation exists in the
-composer mention list and in popup menus, but not yet in
-the chat list.
+composer mention list, in popup menus and in the chat
+list; other panels keep Tab order.
