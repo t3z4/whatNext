@@ -84,9 +84,21 @@ impl App {
     /// hairline under it.
     pub(crate) fn draw_chat_search_strip(&mut self, ui: &mut egui::Ui) {
         if !self.conversation.chat_search.open {
+            // Reset the entrance phase while closed, so the
+            // next open fades in instead of inheriting the
+            // settled run of the last session.
+            let _ = crate::anim::popup_phase(ui.ctx(), "chat_search_strip", false);
             return;
         }
         let t = self.tokens();
+        // The strip fades in on the shared popup spring; it
+        // used to appear at full opacity in one frame, the
+        // only surface in the conversation column with no
+        // entrance at all.
+        let phase = crate::anim::popup_phase(ui.ctx(), "chat_search_strip", true).unwrap_or(1.0);
+        if phase < 0.999 {
+            ui.set_opacity(phase);
+        }
         self.refresh_search_session();
         let frame = egui::Frame::new()
             .fill(rgb(t.bg_panel))
@@ -101,46 +113,11 @@ impl App {
                         self.conversation.chat_search.query.trim().is_empty(),
                     );
                     if let Some(label) = label {
-                        ui.label(RichText::new(label).size(13.0).color(rgb(t.text_secondary)));
+                        match_count_pill(ui, t, &label);
                         ui.add_space(SP_1);
                     }
-                    let can_prev = step_match(
-                        self.conversation.chat_search.current,
-                        self.conversation.chat_search.matches.len(),
-                        -1,
-                    )
-                    .is_some_and(|next| Some(next) != self.conversation.chat_search.current);
-                    let can_next = step_match(
-                        self.conversation.chat_search.current,
-                        self.conversation.chat_search.matches.len(),
-                        1,
-                    )
-                    .is_some_and(|next| Some(next) != self.conversation.chat_search.current);
-                    if crate::widgets::icon_button(
-                        ui,
-                        t,
-                        crate::icons::Icon::ChevronUp,
-                        32.0,
-                        &crate::i18n::t("viewer.previous"),
-                        Some(if can_prev { t.text_primary } else { t.text_faint }),
-                    )
-                    .clicked()
-                        && can_prev
-                    {
-                        self.step_search_match(-1);
-                    }
-                    if crate::widgets::icon_button(
-                        ui,
-                        t,
-                        crate::icons::Icon::ChevronDown,
-                        32.0,
-                        &crate::i18n::t("viewer.next"),
-                        Some(if can_next { t.text_primary } else { t.text_faint }),
-                    )
-                    .clicked()
-                        && can_next
-                    {
-                        self.step_search_match(1);
+                    if let Some(delta) = search_step_buttons(ui, t, can_prev, can_next) {
+                        self.step_search_match(delta);
                     }
                     if crate::widgets::icon_button(
                         ui,
@@ -295,42 +272,37 @@ impl App {
                                 .color(rgb(t.text_faint)),
                         ),
                 );
-                if has_query {
-                    let (x_rect, x_resp) = ui.allocate_exact_size(
-                        Vec2::new(26.0, ui.available_height()),
-                        Sense::click(),
-                    );
-                    if x_resp.hovered() {
-                        ui.painter().circle_filled(
-                            x_rect.center(),
-                            11.0,
-                            theme::glass_wash(t, t.bg_panel_alt, 90),
-                        );
-                    }
-                    crate::icons::draw(
-                        ui.painter(),
-                        crate::icons::Icon::X,
-                        x_rect.center(),
-                        16.0,
-                        rgb(t.text_secondary),
-                        theme::glass_tint(t, t.bg_search),
-                    );
-                    if x_resp.clicked() {
-                        self.conversation.chat_search.query.clear();
-                        self.conversation.chat_search.focus_armed = true;
-                    }
+                if has_query && search_clear_button(ui, t) {
+                    self.conversation.chat_search.query.clear();
+                    self.conversation.chat_search.focus_armed = true;
                 }
                 resp
             })
             .inner
         });
-        if out.inner.has_focus() {
+        let focus_p = crate::anim::switch_factor(
+            ui,
+            "in_chat_search_focus",
+            out.inner.has_focus(),
+        );
+        if focus_p > 0.001 {
+            let ring = t.accent;
             ui.painter().rect_stroke(
                 out.response.rect,
                 CornerRadius::same(20),
-                Stroke::new(1.5, rgb(t.accent)),
+                Stroke::new(
+                    1.5,
+                    egui::Color32::from_rgba_unmultiplied(
+                        ring.0,
+                        ring.1,
+                        ring.2,
+                        (255.0 * focus_p) as u8,
+                    ),
+                ),
                 egui::StrokeKind::Inside,
             );
+        }
+        if out.inner.has_focus() {
             let (enter, shift) =
                 ui.ctx().input(|i| (i.key_pressed(egui::Key::Enter), i.modifiers.shift));
             if enter {
@@ -363,6 +335,86 @@ impl App {
             self.locate_message(target);
         }
     }
+}
+
+/// The match count on its seat pill, so the match position
+/// reads as state at a glance beside the arrows that move
+/// it, not as loose text in the strip.
+fn match_count_pill(ui: &mut egui::Ui, t: Tokens, label: &str) {
+    let galley =
+        ui.painter().layout_no_wrap(label.to_owned(), FontId::proportional(13.0), rgb(t.text_secondary));
+    let (pill, _) = ui.allocate_exact_size(Vec2::new(galley.size().x + 20.0, 28.0), Sense::hover());
+    ui.painter().rect_filled(pill, CornerRadius::same(14), rgb(t.bg_panel_alt));
+    ui.painter().galley(
+        egui::pos2(pill.center().x - galley.size().x / 2.0, pill.center().y - galley.size().y / 2.0),
+        galley,
+        rgb(t.text_secondary),
+    );
+}
+
+/// The previous/next match arrows. A clamped arrow is
+/// disabled, not merely faint: it takes no hover wash and no
+/// click, so the ends of the match list feel like ends.
+/// Returns the step a click asked for.
+fn search_step_buttons(ui: &mut egui::Ui, t: Tokens, can_prev: bool, can_next: bool) -> Option<i64> {
+    let prev = ui
+        .add_enabled_ui(can_prev, |ui| {
+            crate::widgets::icon_button(
+                ui,
+                t,
+                crate::icons::Icon::ChevronUp,
+                32.0,
+                &crate::i18n::t("viewer.previous"),
+                Some(if can_prev { t.text_primary } else { t.text_faint }),
+            )
+        })
+        .inner;
+    if prev.clicked() && can_prev {
+        return Some(-1);
+    }
+    let next = ui
+        .add_enabled_ui(can_next, |ui| {
+            crate::widgets::icon_button(
+                ui,
+                t,
+                crate::icons::Icon::ChevronDown,
+                32.0,
+                &crate::i18n::t("viewer.next"),
+                Some(if can_next { t.text_primary } else { t.text_faint }),
+            )
+        })
+        .inner;
+    if next.clicked() && can_next {
+        return Some(1);
+    }
+    None
+}
+
+/// The search field's clear disc, hover wash on the shared
+/// spring; returns whether it was clicked.
+fn search_clear_button(ui: &mut egui::Ui, t: Tokens) -> bool {
+    let (x_rect, x_resp) =
+        ui.allocate_exact_size(Vec2::new(26.0, ui.available_height()), Sense::click());
+    let x_hov = crate::anim::hover_factor(ui, "in_chat_search_clear", x_resp.hovered());
+    if x_hov > 0.001 {
+        ui.painter().circle_filled(
+            x_rect.center(),
+            11.0,
+            rgb(core::theme::mix(t.bg_search, t.bg_panel_alt, x_hov)),
+        );
+    }
+    crate::icons::draw(
+        ui.painter(),
+        crate::icons::Icon::X,
+        x_rect.center(),
+        16.0,
+        rgb(t.text_secondary),
+        theme::glass_tint(t, t.bg_search),
+    );
+    x_resp
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(crate::i18n::t("search.clear"))
+        .clicked()
 }
 
 /// The match index one step from `current`, clamped at both

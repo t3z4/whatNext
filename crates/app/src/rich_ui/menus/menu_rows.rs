@@ -24,7 +24,8 @@ pub(crate) enum StripPick {
 }
 
 /// The quick-reaction strip at the menu's top: the shared
-/// quick set as bare emoji buttons, then the expand
+/// quick set as glyph cells (the picker's own cell, hover
+/// wash and press dip included), then the expand
 /// affordance. A pick applies through the caller's
 /// `apply_reaction`, exactly like a pick in the anchored
 /// pill; the strip paints no row of its own and carries no
@@ -33,7 +34,17 @@ pub(crate) fn reaction_strip(ui: &mut egui::Ui, t: Tokens) -> Option<StripPick> 
     let mut pick = None;
     ui.horizontal(|ui| {
         for emoji in QUICK_REACTIONS {
-            if ui.add(egui::Button::new(RichText::new(emoji).size(19.0)).frame(false)).clicked() {
+            if super::super::picker_cells::glyph_button(
+                ui,
+                t,
+                emoji,
+                19.0,
+                33.0,
+                false,
+                ("reaction_strip", emoji),
+            )
+            .clicked()
+            {
                 pick = Some(StripPick::React(emoji.to_owned()));
             }
         }

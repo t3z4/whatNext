@@ -464,6 +464,7 @@ impl App {
                             t,
                             egui::Id::unique("lists_picker_search"),
                             &crate::i18n::t("chats.search_hint"),
+                            &crate::i18n::t("search.clear"),
                             &mut draft.picker_search,
                         );
                     }

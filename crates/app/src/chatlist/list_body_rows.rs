@@ -320,12 +320,14 @@ pub(crate) fn draw_chat_list_qa_menus(
         // right-click sets, re-asserted every frame (which
         // also keeps the dismissal exemption live), so the
         // staged surface is the real one by construction.
-        if let Some(chat) = app.chatlist.chats.first() {
-            app.chatlist.row_menu = Some(crate::state::RowMenuState {
-                chat_id: chat.id,
-                anchor: Pos2::new(84.0, 236.0),
-                opened_frame: ui.ctx().cumulative_frame_nr(),
-            });
+        if app.chatlist.row_menu.is_none() {
+            if let Some(chat) = app.chatlist.chats.first() {
+                app.chatlist.row_menu = Some(crate::state::RowMenuState {
+                    chat_id: chat.id,
+                    anchor: Pos2::new(84.0, 236.0),
+                    opened_frame: ui.ctx().cumulative_frame_nr(),
+                });
+            }
         }
     }
     if let Some(open) = app.chatlist.row_menu {
@@ -344,6 +346,11 @@ pub(crate) fn draw_chat_list_qa_menus(
             }
             None => app.chatlist.row_menu = None,
         }
+    } else {
+        // No menu stands: reset the entrance phase so the
+        // next open morphs in instead of inheriting the
+        // settled run of the last one.
+        let _ = crate::anim::popup_phase(ui.ctx(), "chat_row_menu", false);
     }
     if app.chatlist.qa_list_menu {
         // QA hook (--list-menu): stage the chat-list

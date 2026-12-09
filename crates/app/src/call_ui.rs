@@ -1932,6 +1932,7 @@ impl App {
                     t,
                     egui::Id::unique("call_invite_search"),
                     &crate::i18n::t("calls.search_hint"),
+                    &crate::i18n::t("search.clear"),
                     &mut query,
                 );
                 ui.add_space(SP_2);

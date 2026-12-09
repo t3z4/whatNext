@@ -75,7 +75,14 @@ pub(super) fn row_menu_pos(anchor: Pos2, size: Vec2, screen: Rect) -> Pos2 {
 /// is exempt, because the click that opened it is still in
 /// that frame's input. A right-click on another row re-anchors
 /// instead: the list loop rewrites the state (and its frame)
-/// before this runs.
+/// before this runs. The entrance is the shared menu motion
+/// (fade, rise, scale from the anchor, `popup_phase` plus
+/// `menu_transform`), the same one the message menu wears;
+/// this menu used to pop in at full opacity while its sibling
+/// morphed. Dismissal still clears the state at once, so
+/// there is no exit run: the caller stops calling once the
+/// state is gone, and `draw_chat_list_qa_menus` resets the
+/// phase while no menu stands so the next open replays it.
 pub(super) fn draw_row_menu_popup(
     ctx: &egui::Context,
     t: Tokens,
@@ -103,10 +110,16 @@ pub(super) fn draw_row_menu_popup(
         *menu = None;
         return;
     }
+    let Some(phase) = crate::anim::popup_phase(ctx, "chat_row_menu", true) else {
+        return;
+    };
     egui::Area::new(egui::Id::unique("chat_row_menu"))
         .order(egui::Order::Foreground)
         .fixed_pos(pos)
         .show(ctx, |ui| {
+            if phase < 0.999 {
+                ui.set_opacity(phase);
+            }
             egui::Frame::new()
                 .fill(crate::theme::context_menu_fill(t))
                 .corner_radius(egui::CornerRadius::same(ROW_MENU_RADIUS))
@@ -118,6 +131,7 @@ pub(super) fn draw_row_menu_popup(
                     row_context_menu(ui, chat, row_action, t);
                 });
         });
+    crate::anim::menu_transform(ctx, egui::Id::unique("chat_row_menu"), open.anchor, phase);
     if row_action.get().is_some() {
         *menu = None;
     }

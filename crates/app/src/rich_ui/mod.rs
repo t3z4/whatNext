@@ -16,6 +16,7 @@ mod interactive;
 mod location_footer;
 mod location_map;
 mod menus;
+mod picker_cells;
 mod pickers;
 mod poll;
 mod popup;
@@ -909,6 +910,7 @@ impl App {
             t,
             egui::Id::unique("contact_picker_search"),
             &crate::i18n::t("attach.contact_search"),
+            &crate::i18n::t("search.clear"),
             &mut query,
         );
         ui.ctx().data_mut(|d| d.insert_temp(query_id, query.clone()));

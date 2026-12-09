@@ -73,6 +73,7 @@
 "chats_page.animated_autoplay" = "Putar otomatis gambar animasi"
 "chats_page.animated_autoplay_caption" = "Buat emoji dan GIF bergerak secara otomatis"
 "search.in_chat_hint" = "Cari di chat"
+"search.clear" = "Hapus pencarian"
 "search.no_results" = "Tidak ada hasil"
 "labels.title" = "Label"
 "labels.new" = "Label baru"

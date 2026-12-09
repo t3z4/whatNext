@@ -695,6 +695,7 @@ impl App {
                     t,
                     egui::Id::unique("calls_search"),
                     &crate::i18n::t("calls.search_hint"),
+                    &crate::i18n::t("search.clear"),
                     &mut self.calls.search,
                 );
                 ui.add_space(SP_2);
@@ -974,6 +975,7 @@ impl App {
                         t,
                         egui::Id::unique("calls_search"),
                         &crate::i18n::t("calls.search_hint"),
+                        &crate::i18n::t("search.clear"),
                         &mut self.calls.search,
                     );
                 }

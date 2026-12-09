@@ -67,6 +67,14 @@ fn draw_label_row(
         false,
     );
     let color = crate::live::label_color(label.color);
+    // The dot wears its own tinted seat, the tag chip's fill
+    // derivation, so the label's colour reads as its identity
+    // at panel scale instead of a lone bead on the row.
+    ui.painter().circle_filled(
+        Pos2::new(rect.left() + crate::widgets::AVATAR_CX, rect.center().y),
+        14.0,
+        rgb(core::theme::mix(t.bg_panel, color, 0.22)),
+    );
     ui.painter().circle_filled(
         Pos2::new(rect.left() + crate::widgets::AVATAR_CX, rect.center().y),
         7.0,
@@ -109,6 +117,40 @@ fn draw_label_row(
         )
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(crate::i18n::t("conversation.more_options"));
+    // The kebab answers the pointer like the shared icon
+    // button (hover wash disc, press step, focus ring); a
+    // painted glyph with no wash read as decoration.
+    let kebab_hov =
+        crate::anim::hover_factor(ui, ("label_row_kebab", label.id.as_str()), kebab.hovered());
+    let kebab_press = crate::anim::press_factor(
+        ui,
+        ("label_row_kebab", label.id.as_str()),
+        kebab.is_pointer_button_down_on(),
+    );
+    if kebab_press > 0.001 {
+        ui.painter().circle_filled(
+            kebab_rect.center(),
+            18.0,
+            rgb(core::theme::mix(
+                t.bg_panel_alt,
+                core::theme::pressed_step(t.bg_panel_alt),
+                kebab_press,
+            )),
+        );
+    } else if kebab_hov > 0.001 {
+        ui.painter().circle_filled(
+            kebab_rect.center(),
+            18.0,
+            rgb(core::theme::mix(t.bg_panel, t.bg_panel_alt, kebab_hov)),
+        );
+    }
+    if kebab.has_focus() {
+        ui.painter().circle_stroke(
+            kebab_rect.center(),
+            17.25,
+            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+        );
+    }
     crate::icons::draw(
         ui.painter(),
         crate::icons::Icon::MoreVert,
@@ -387,7 +429,7 @@ impl App {
         ui.add_space(SP_1);
         let current = self.panels.business.label_editor.as_ref().map(|f| f.color);
         if let (Some(index), Some(form)) =
-            (draw_label_color_grid(ui, current), &mut self.panels.business.label_editor)
+            (draw_label_color_grid(ui, t, current), &mut self.panels.business.label_editor)
         {
             form.color = index;
         }
@@ -441,6 +483,10 @@ impl App {
     pub(crate) fn draw_label_picker(&mut self, ctx: &egui::Context) {
         let Some(target) = self.panels.business.label_picker else {
             self.panels.business.label_picker_anchor = None;
+            // Reset the entrance phase while closed, so the
+            // next open morphs in instead of inheriting the
+            // settled run of the last one.
+            let _ = crate::anim::popup_phase(ctx, "label_picker", false);
             return;
         };
         let t = self.tokens();
@@ -478,7 +524,7 @@ impl App {
         // native menu range, height from the shared menu row.
         let screen = ctx.content_rect();
         let menu_w = 240.0;
-        let menu_h = (labels.len().max(1) as f32) * crate::widgets::MENU_ROW_H + 20.0;
+        let menu_h = (labels.len().max(1) as f32) * crate::widgets::MENU_DISC_ROW_H + 20.0;
         let pos = Pos2::new(
             anchor.0.min(screen.right() - menu_w - 8.0).max(screen.left() + 8.0),
             anchor.1.min(screen.bottom() - menu_h - 8.0).max(screen.top() + 8.0),
@@ -499,48 +545,8 @@ impl App {
                     crate::widgets::empty_state(ui, t, &crate::i18n::t("labels.empty"));
                 }
                 for label in &labels {
-                    let on = active_ids.contains(&label.id);
-                    let (rect, resp) = ui.allocate_exact_size(
-                        Vec2::new(ui.available_width(), crate::widgets::MENU_ROW_H),
-                        Sense::click(),
-                    );
-                    let hov = crate::anim::hover_factor(
-                        ui,
-                        ("label_picker_row", label.id.as_str()),
-                        resp.hovered(),
-                    );
-                    if hov > 0.001 {
-                        ui.painter().rect_filled(
-                            rect,
-                            CornerRadius::same(t.radius.micro),
-                            crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 115.0) as u8),
-                        );
-                    }
-                    let color = crate::live::label_color(label.color);
-                    ui.painter().circle_filled(
-                        Pos2::new(rect.left() + 10.0, rect.center().y),
-                        6.0,
-                        rgb(color),
-                    );
-                    ui.painter().text(
-                        Pos2::new(rect.left() + 26.0, rect.center().y),
-                        egui::Align2::LEFT_CENTER,
-                        &label.name,
-                        crate::theme::medium(15.0),
-                        rgb(t.text_primary),
-                    );
-                    if on {
-                        crate::icons::draw(
-                            ui.painter(),
-                            crate::icons::Icon::Check,
-                            Pos2::new(rect.right() - 12.0, rect.center().y),
-                            crate::icons::SIZE_ROW,
-                            rgb(t.accent),
-                            rgb(t.bg_panel),
-                        );
-                    }
-                    if resp.clicked() {
-                        toggles.push((label.id.clone(), !on));
+                    if label_picker_row(ui, t, label, &active_ids) {
+                        toggles.push((label.id.clone(), !active_ids.contains(&label.id)));
                     }
                 }
             },
@@ -560,6 +566,114 @@ impl App {
             self.panels.business.label_picker_anchor = None;
         }
     }
+}
+
+/// One label picker row; returns whether it was clicked.
+/// The context menu's 41 pt row: dot seat at the icon centre,
+/// name at the label inset in regular 14 pt, check at the
+/// right edge. The old 32 pt row squeezed a medium 15 pt name
+/// beside a 6 pt dot and let long names paint under the
+/// check.
+fn label_picker_row(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    label: &backend::LiveLabel,
+    active_ids: &std::collections::HashSet<String>,
+) -> bool {
+    let on = active_ids.contains(&label.id);
+        // The context menu's 41 pt row: dot seat at
+        // the icon centre, name at the label inset
+        // in regular 14 pt, check at the right
+        // edge. The old 32 pt row squeezed a
+        // medium 15 pt name beside a 6 pt dot and
+        // let long names paint under the check.
+        let (rect, resp) = ui.allocate_exact_size(
+            Vec2::new(ui.available_width(), crate::widgets::MENU_DISC_ROW_H),
+            Sense::click(),
+        );
+        let hov = crate::anim::hover_factor(
+            ui,
+            ("label_picker_row", label.id.as_str()),
+            resp.hovered(),
+        );
+        let press = crate::anim::press_factor(
+            ui,
+            ("label_picker_row", label.id.as_str()),
+            resp.is_pointer_button_down_on(),
+        );
+        if press > 0.001 {
+            ui.painter().rect_filled(
+                rect,
+                CornerRadius::same(t.radius.micro),
+                rgb(core::theme::mix(
+                    t.bg_panel_alt,
+                    core::theme::pressed_step(t.bg_panel_alt),
+                    press,
+                )),
+            );
+        } else if hov > 0.001 {
+            ui.painter().rect_filled(
+                rect,
+                CornerRadius::same(t.radius.micro),
+                rgb(core::theme::mix(t.bg_panel, t.bg_panel_alt, hov)),
+            );
+        }
+        if resp.has_focus() {
+            ui.painter().rect_stroke(
+                rect.shrink(0.75),
+                CornerRadius::same(t.radius.micro),
+                egui::Stroke::new(1.5_f32, rgb(t.accent)),
+                egui::StrokeKind::Inside,
+            );
+        }
+        let color = crate::live::label_color(label.color);
+        let dot = Pos2::new(rect.left() + 18.0, rect.center().y);
+        ui.painter().circle_filled(
+            dot,
+            12.0,
+            rgb(core::theme::mix(t.bg_panel, color, 0.22)),
+        );
+        ui.painter().circle_filled(dot, 6.0, rgb(color));
+        // Truncating galley: the name ends before
+        // the check's seat, never under it.
+        let mut job = egui::text::LayoutJob::single_section(
+            label.name.clone(),
+            egui::TextFormat {
+                font_id: FontId::proportional(14.0),
+                color: rgb(t.text_primary),
+                ..Default::default()
+            },
+        );
+        job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
+            egui::text::TextWrapMode::Truncate,
+            (rect.width() - 40.0 - 32.0).max(0.0),
+        );
+        let galley = ui.painter().layout_job(job);
+        ui.painter().galley(
+            Pos2::new(rect.left() + 40.0, rect.center().y - galley.size().y / 2.0),
+            galley,
+            rgb(t.text_primary),
+        );
+        // The check springs in and out on toggle
+        // (the switch spring), so the state change
+        // the click just made is the thing that
+        // moves, instead of a glyph popping.
+        let check_p = crate::anim::switch_factor(
+            ui,
+            ("label_picker_check", label.id.as_str()),
+            on,
+        );
+        if check_p > 0.001 {
+            crate::icons::draw(
+                ui.painter(),
+                crate::icons::Icon::Check,
+                Pos2::new(rect.right() - 16.0, rect.center().y),
+                crate::icons::SIZE_ROW * (0.6 + 0.4 * check_p),
+                rgb(t.accent),
+                rgb(t.bg_panel),
+            );
+        }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
 /// Paints one label tag chip at `x` on the line centred at
@@ -621,7 +735,7 @@ pub(crate) fn paint_label_tag(
 /// to a row, each a 35 pt circle with 10 pt side margins
 /// and 9 pt between rows; the chosen one wears a ring in
 /// its own color. Returns the picked index.
-fn draw_label_color_grid(ui: &mut egui::Ui, current: Option<i32>) -> Option<i32> {
+fn draw_label_color_grid(ui: &mut egui::Ui, t: Tokens, current: Option<i32>) -> Option<i32> {
     let mut picked = None;
     for row in 0..4 {
         ui.horizontal(|ui| {
@@ -630,16 +744,64 @@ fn draw_label_color_grid(ui: &mut egui::Ui, current: Option<i32>) -> Option<i32>
                 let color = crate::live::label_color(index);
                 ui.add_space(10.0);
                 let (rect, resp) = ui.allocate_exact_size(Vec2::splat(35.0), Sense::click());
-                ui.painter().circle_filled(rect.center(), 17.5, rgb(color));
-                if current == Some(index) {
+                // The swatch answers the pointer: a hover ring
+                // in its own colour, a press dip, and the
+                // chosen ring springs in with a check at the
+                // centre, so the pick reads at a glance and
+                // not only as a thin outline. The bare circles
+                // gave no sign they were controls.
+                let hov = crate::anim::hover_factor(ui, ("label_swatch", index), resp.hovered());
+                let press = crate::anim::press_scale_factor(
+                    ui,
+                    ("label_swatch", index),
+                    resp.is_pointer_button_down_on(),
+                );
+                let chosen = crate::anim::selection_factor(
+                    ui,
+                    ("label_swatch_chosen", index),
+                    current == Some(index),
+                );
+                if hov > 0.001 && current != Some(index) {
                     ui.painter().circle_stroke(
                         rect.center(),
                         19.5,
+                        egui::Stroke::new(
+                            2.0,
+                            egui::Color32::from_rgba_unmultiplied(
+                                color.0,
+                                color.1,
+                                color.2,
+                                (160.0 * hov) as u8,
+                            ),
+                        ),
+                    );
+                }
+                ui.painter()
+                    .circle_filled(rect.center(), 17.5 * (1.0 - 0.08 * press), rgb(color));
+                if chosen > 0.001 {
+                    ui.painter().circle_stroke(
+                        rect.center(),
+                        17.5 + 2.0 * chosen.clamp(0.0, 1.0),
                         egui::Stroke::new(2.0, rgb(color)),
+                    );
+                    crate::icons::draw(
+                        ui.painter(),
+                        crate::icons::Icon::Check,
+                        rect.center(),
+                        16.0 * chosen.clamp(0.0, 1.0),
+                        egui::Color32::WHITE,
+                        rgb(color),
+                    );
+                }
+                if resp.has_focus() {
+                    ui.painter().circle_stroke(
+                        rect.center(),
+                        20.25,
+                        egui::Stroke::new(1.5_f32, rgb(t.accent)),
                     );
                 }
                 ui.add_space(10.0);
-                if resp.clicked() {
+                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                     picked = Some(index);
                 }
             }

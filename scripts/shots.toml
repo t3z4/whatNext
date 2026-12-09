@@ -737,21 +737,35 @@ name = "picker-emoji"
 group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--picker", "emoji"]
-notes = "The composer's emoji picker open."
+notes = "The composer's emoji picker open: the seated icon tab, the search pill, the skin-tone row, the category rail and the grid."
 
 [[scenario]]
 name = "picker-stickers"
 group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--picker", "stickers"]
-notes = "The composer's sticker picker open."
+notes = "The composer's sticker picker open: pack header rows with counts and chevrons over the tile grid."
 
 [[scenario]]
 name = "attach-menu"
 group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--attach-menu"]
-notes = "The composer's attach menu open: the eight native rows in native order, each a white glyph on its coloured disc."
+notes = "The composer's attach menu open: the eight native rows in native order at the context menu's 41 pt pitch, each a white glyph on its coloured disc."
+
+[[scenario]]
+name = "attach-menu-light"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--attach-menu", "--theme", "light"]
+notes = "The attach menu in the light scheme: coloured discs and regular 14 pt labels on the white popup."
+
+[[scenario]]
+name = "picker-emoji-light"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--picker", "emoji", "--theme", "light"]
+notes = "The emoji picker in the light scheme: seated tab, search pill and grid on the white popup."
 
 [[scenario]]
 name = "conversation-sticker"

@@ -73,6 +73,7 @@
 "chats_page.animated_autoplay" = "Autoplay animated images"
 "chats_page.animated_autoplay_caption" = "Make emoji and GIFs move automatically"
 "search.in_chat_hint" = "Search in chat"
+"search.clear" = "Clear search"
 "search.no_results" = "No results"
 "labels.title" = "Labels"
 "labels.new" = "New label"
