@@ -797,7 +797,10 @@ pub(crate) fn message_album(
         let inner = t.radius.micro;
         let tile_radius = CornerRadius {
             nw: if i == 0 { outer } else { inner },
-            ne: if col == 1.0 || shown == 1 { outer } else { inner },
+            // Only the top row meets the card's top corners:
+            // the second row's right tile has an inner corner
+            // at its top right, not the bubble radius.
+            ne: if row == 0.0 && (col == 1.0 || shown == 1) { outer } else { inner },
             se: if caption.is_none() && i / 2 == last_row && (col == 1.0 || shown == 1) {
                 outer
             } else {
@@ -865,6 +868,25 @@ pub(crate) fn message_album(
         let resp = ui
             .interact(rect, egui::Id::unique(("album_tile", item.id)), egui::Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Button,
+                true,
+                crate::i18n::t(if matches!(item.kind, MessageKind::Video { .. }) {
+                    "profile.gallery_video"
+                } else {
+                    "profile.gallery_photo"
+                }),
+            )
+        });
+        if resp.has_focus() {
+            painter.rect_stroke(
+                rect.expand(2.0),
+                tile_radius,
+                egui::Stroke::new(1.5, rgb(t.accent)),
+                egui::StrokeKind::Outside,
+            );
+        }
         // The tile wears the same hover chevron as a bubble,
         // in its own top-right corner: the corner fade and
         // glyph a single photo gets, anchored on the tile (the
