@@ -208,7 +208,7 @@ impl MacTray {
 /// of a count bubble.
 fn title_for(unread: u32) -> Option<String> {
     if unread > 0 {
-        Some(unread.to_string())
+        Some(core::filter::format_count(u64::from(unread)))
     } else {
         None
     }
