@@ -2873,6 +2873,11 @@ impl App {
             return;
         };
         let exiting = !self.panels.updates.composer_open;
+        if exiting {
+            ctx.data_mut(|d| {
+                d.remove_temp::<bool>(egui::Id::unique("status_composer_focused"));
+            });
+        }
         let screen = ctx.content_rect();
         let mut post = false;
         let mut close = false;
@@ -3047,7 +3052,12 @@ impl App {
         let painter = ui.painter().clone();
         if let Some(error) = self.panels.updates.error.clone() {
             let galley = painter.layout_no_wrap(
-                error,
+                crate::widgets::ellipsize(
+                    ui,
+                    &error,
+                    FontId::proportional(tokens::TEXT_LABEL),
+                    (screen.width() - 76.0).max(80.0),
+                ),
                 FontId::proportional(tokens::TEXT_LABEL),
                 egui::Color32::WHITE,
             );
@@ -3166,7 +3176,20 @@ impl App {
             .align(Align2::CENTER_CENTER)
             .desired_width(width)
             .desired_rows(4);
-        ui.put(rect, edit);
+        let resp = ui.put(rect, edit);
+        // The text stage opens ready to type, like the
+        // native composer: focus lands once per open, so
+        // later sheet searches keep their own focus.
+        let focused_once = ui.ctx().data(|d| {
+            d.get_temp::<bool>(egui::Id::unique("status_composer_focused"))
+                .unwrap_or(false)
+        });
+        if !focused_once {
+            resp.request_focus();
+            ui.ctx().data_mut(|d| {
+                d.insert_temp(egui::Id::unique("status_composer_focused"), true);
+            });
+        }
     }
 
     /// The caption pill over the media stage, above the
@@ -3201,6 +3224,12 @@ impl App {
         if let Some(staged) = self.panels.updates.staged.as_ref() {
             let label =
                 format!("{} · {}", staged.name, crate::shell::video_size(staged.data.len() as u64));
+            let label = crate::widgets::ellipsize(
+                ui,
+                &label,
+                FontId::proportional(tokens::TEXT_LABEL),
+                (screen.width() - 92.0).max(80.0),
+            );
             let galley = ui.painter().layout_no_wrap(
                 label,
                 FontId::proportional(tokens::TEXT_LABEL),
