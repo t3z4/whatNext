@@ -11,6 +11,9 @@ versioning.
 - Update checks run in the background with toast results;
   the dialog is reserved for the update offer and restart
 - Avatar glyphs are centred on their ink in the disc
+- Rendering does less repeated work per frame: the chat
+  list, message stream, selection, theme and label paths
+  reuse shared tables instead of copying them each frame
 
 ## [0.1.0] - 2026-12-09
 
