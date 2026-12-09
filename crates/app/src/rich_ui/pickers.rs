@@ -1582,7 +1582,11 @@ mod tests {
         app.conversation.picker.open = true;
         app.conversation.picker.tab = "emoji".to_owned();
         app.conversation.picker.emoji_search = "zzqqx".to_owned();
-        let out = run_sticker_picker(&mut app, &ctx, 1.0);
+        // Settle frames: the first only sizes the popup area.
+        let mut out = run_sticker_picker(&mut app, &ctx, 0.0);
+        for i in 1..10 {
+            out = run_sticker_picker(&mut app, &ctx, f64::from(i) * 0.05);
+        }
         assert!(
             paints_text(&out, &crate::i18n::t("search.no_results")),
             "the empty search names itself"
