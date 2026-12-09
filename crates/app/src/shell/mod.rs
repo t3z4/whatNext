@@ -339,6 +339,7 @@ impl App {
         self.draw_link_dialogs(ctx);
         let mut banners = self.banners_ui(ui);
         self.draw_banners(&mut banners);
+        crate::bug_center::draw_bug_center_popup(self, ctx);
         // The lock code prompt rides above every screen: the
         // folder gate is raised from the chat list, where no
         // conversation popup pass runs.
