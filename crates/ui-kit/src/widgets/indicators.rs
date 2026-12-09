@@ -189,7 +189,7 @@ pub fn truncate_chars(text: &str, max_chars: usize) -> String {
 /// on its plain tile tone, and content simply appears
 /// when it is ready. Nothing here paints a fake row,
 /// bar, bubble or field.
-
+///
 /// The plain loading surface tone: the tile rung, still,
 /// with no animation and no repaint request.
 pub fn loading_fill(_painter: &egui::Painter, t: Tokens, _stagger: usize) -> Color32 {
