@@ -92,7 +92,9 @@ pub(crate) fn live_other_groups(app: &App, community: &Community) -> Vec<Chat> {
         .other_group_ids
         .iter()
         .filter(|id| !app.panels.joined_community_groups.contains(id))
-        .filter_map(|id| app.session.community_other_chats.iter().find(|c| c.id == *id).cloned())
+        .filter_map(|id| {
+            app.session.community_other_chats.iter().find(|c| c.id == *id).map(Chat::identity_clone)
+        })
         .collect()
 }
 

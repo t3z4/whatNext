@@ -10,6 +10,7 @@ use super::ProfileIntents;
 use crate::icons::Icon;
 use crate::state::{App, Notice, UiConfirm};
 use crate::theme::{rgb, SP_1, SP_3};
+use crate::tokens;
 use eframe::egui::{self, RichText};
 
 /// What the channel dock body raised: the mute flip, a copied
@@ -38,7 +39,11 @@ pub(crate) fn channel_dock_head(
     if let Some(m) = meta {
         if !m.description.is_empty() {
             ui.add_space(SP_3);
-            ui.label(RichText::new(&m.description).size(13.0).color(rgb(t.text_primary)));
+            ui.label(
+                RichText::new(&m.description)
+                    .size(tokens::profile::BODY_SIZE)
+                    .color(rgb(t.text_primary)),
+            );
         }
         let role_note = match m.role {
             backend::LiveChannelRole::Owner => Some(crate::i18n::t("channels.role_owner")),
@@ -47,7 +52,7 @@ pub(crate) fn channel_dock_head(
         };
         if let Some(note) = role_note {
             ui.add_space(SP_1);
-            ui.label(RichText::new(note).size(12.0).color(rgb(t.accent)));
+            ui.label(RichText::new(note).size(tokens::TEXT_CAPTION).color(rgb(t.accent)));
         }
     }
     ui.add_space(SP_3);
@@ -166,7 +171,7 @@ pub(crate) fn channel_dock_followers(
     ui.add_space(SP_3);
     ui.label(
         RichText::new(crate::i18n::t("channels.info_followers_sample"))
-            .size(12.0)
+            .size(tokens::TEXT_CAPTION)
             .color(rgb(t.text_secondary)),
     );
     ui.add_space(SP_1);
@@ -186,14 +191,14 @@ pub(crate) fn channel_dock_followers(
             center,
             egui::Align2::CENTER_CENTER,
             initial,
-            crate::theme::medium(13.0),
+            crate::theme::medium(tokens::profile::BODY_SIZE),
             egui::Color32::WHITE,
         );
         ui.painter().text(
             egui::pos2(rect.left() + 48.0, rect.center().y),
             egui::Align2::LEFT_CENTER,
             name,
-            crate::theme::medium(13.0),
+            crate::theme::medium(tokens::profile::BODY_SIZE),
             rgb(t.text_primary),
         );
     }

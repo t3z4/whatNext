@@ -220,3 +220,16 @@ fn floating_frames_carry_the_native_geometry() {
     assert_eq!(modal_shadow(Tokens::dark()).offset, [0, 12]);
     assert_eq!(modal_shadow(Tokens::dark()).blur, 28);
 }
+
+#[test]
+fn apply_visuals_pins_the_interaction_contract() {
+    let ctx = egui::Context::default();
+    apply_visuals(&ctx, Tokens::dark());
+    let style = ctx.global_style();
+    let interaction = &style.interaction;
+    assert!(!interaction.selectable_labels);
+    assert!(interaction.show_tooltips_only_when_still);
+    assert_eq!(interaction.tooltip_delay, 0.5);
+    assert_eq!(interaction.tooltip_grace_time, 0.2);
+    assert_eq!(ctx.global_style().visuals.interact_cursor, Some(egui::CursorIcon::PointingHand));
+}
