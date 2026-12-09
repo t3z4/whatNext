@@ -11,6 +11,12 @@ versioning.
 - Update checks run in the background with toast results;
   the dialog is reserved for the update offer and restart
 - Avatar glyphs are centered on their ink in the disc
+- Album cards carry their caption and the last item's time
+  and ticks, and media captions paint at the measured
+  leading in display order
+- Bubble labels (forwarded, edited, not sent, view-once
+  receipts, pinned and kept strips) and the scroll to
+  bottom button follow the interface language
 - Rendering does less repeated work per frame: the chat
   list, message stream, selection, theme and label paths
   reuse shared tables instead of copying them each frame

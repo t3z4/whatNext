@@ -479,21 +479,18 @@ pub fn paint_mention_badge(painter: &egui::Painter, center: Pos2, t: Tokens) {
     );
 }
 
-/// The center of a rail button's count badge. The pill is
-/// anchored 7 px in from the button's top-right corner, then
-/// pulled left by however much its width overflows the rail,
-/// so its right edge stops 2 px short of the rail's right edge
-/// instead of painting past it. A one-digit pill (20 px wide)
-/// never moves; a "2K+" pill is about 33 px wide and ends
-/// about half a px inside the limit in the 64 px rail; a
-/// wider pill still crosses it and is pulled in. Before the
-/// pull existed the overflow painted past the edge, where
-/// the list panel painted over it and the count read as
-/// cropped.
+/// The center of a rail button's count badge: its top and
+/// right edges hang 6 px past the button's corner, clamped
+/// 2 px inside a rail too narrow for the offset.
 pub fn rail_badge_center(button: egui::Rect, size: Vec2, rail_right: f32) -> Pos2 {
-    let anchored = button.right_top() + Vec2::new(-7.0, 7.0);
-    let max_x = rail_right - 2.0 - size.x / 2.0;
-    Pos2::new(anchored.x.min(max_x), anchored.y)
+    let right = (button.right() + 6.0).min(rail_right - 2.0);
+    Pos2::new(right - size.x / 2.0, button.top() - 6.0 + size.y / 2.0)
+}
+
+/// The center of a rail button's presence dot, flush with
+/// the button's top-right corner.
+pub fn rail_dot_center(button: egui::Rect, size: Vec2) -> Pos2 {
+    Pos2::new(button.right() - size.x / 2.0, button.top() + size.y / 2.0)
 }
 
 /// A navigation rail button: icon in a 40 px square with
@@ -542,13 +539,13 @@ pub fn rail_button(
             press,
         );
         glyph_bg = rgb(fill);
-        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
+        ui.painter().circle_filled(rect.center(), 20.0, rgb(fill));
     }
     if seat > 0.001 {
-        // The selected circle rests on `bg_search` stepped
-        // toward the ink (#343535 dark, near the sampled
-        // #343636); hover and press step the disc itself.
-        let rest = core::theme::mix(t.bg_search, t.text_primary, 0.03);
+        // The selected disc is the active surface wash over
+        // the rail rung, stepped by hover and press so the
+        // selected destination answers the pointer.
+        let rest = core::theme::active_surface_step(t.bg_app, t.text_primary);
         let fill = if selected {
             super::wash_fill(
                 rest,
@@ -573,8 +570,11 @@ pub fn rail_button(
         ui.painter().circle_filled(rect.center(), 20.0 * (0.55 + 0.45 * seat), disc);
     }
     let color = rgb(core::theme::mix(t.text_secondary, t.text_primary, seat.clamp(0.0, 1.0)));
-    // Two-style language: resting glyph outline, selected
-    // filled; hover alone never fills (native rule).
+    // The two-style language: the resting glyph is the outline
+    // construction, the selected glyph is filled. Hover alone
+    // never fills the glyph: an unselected item under the
+    // pointer keeps the outline construction, with only the
+    // hover wash behind it.
     if seat > 0.5 {
         crate::icons::draw_filled(
             ui.painter(),
@@ -601,9 +601,11 @@ pub fn rail_button(
         let center = rail_badge_center(rect, size, ui.max_rect().right());
         paint_badge(ui.painter(), center, &label, size, t, false, 1.0);
     } else if dot {
-        // Presence dot at the count pill's anchor.
+        // The plain presence dot (Status with an unviewed
+        // update): the accent disc flush with the button's
+        // top-right corner.
         let size = Vec2::splat(10.0);
-        let center = rail_badge_center(rect, size, ui.max_rect().right());
+        let center = rail_dot_center(rect, size);
         ui.painter().circle_filled(center, 5.0, accent);
     }
     if response.has_focus() {
@@ -651,13 +653,10 @@ fn chip_impl(
     // pill family's Chip size: the label plus the chip padding,
     // at the fixed chip height. The global button padding made
     // the filter row wide enough to wrap a label mid-word.
-    // State fills are solid: a selected chip rests on the
-    // pinned `chip_active` token (measured on the native dark
-    // scheme at #103529; the light value is the family pale
-    // green), hover is one step from the resting fill and
-    // pressed one step the other way; unselected chips step
-    // their panel-alt fill the same way.
-    let font = FontId::proportional(CHIP_FONT);
+    // Unselected chips are transparent over the panel and
+    // read through their inset ring; selected chips rest on
+    // `chip_active`. The label wears the emphasized weight.
+    let font = crate::theme::medium(CHIP_FONT);
     let text_size = ui
         .ctx()
         .fonts_mut(|f| f.layout_no_wrap(label.to_owned(), font.clone(), Color32::WHITE).size());
@@ -676,11 +675,8 @@ fn chip_impl(
         let base = core::theme::mix(rest, core::theme::hover_step(rest), hov);
         rgb(core::theme::mix(base, core::theme::pressed_step(rest), press))
     } else {
-        // The search rung, not panel-alt: panel-alt is
-        // white in the light scheme, where an unselected
-        // chip vanished into the white panel.
-        let base = core::theme::mix(t.bg_search, core::theme::hover_step(t.bg_search), hov);
-        rgb(core::theme::mix(base, core::theme::pressed_step(t.bg_search), press))
+        let base = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
+        rgb(core::theme::mix(base, core::theme::pressed_step(t.bg_panel_alt), press))
     };
     // True pill geometry: the radius derives from the chip
     // height, like every pill in the family. The pill dips
@@ -689,6 +685,13 @@ fn chip_impl(
     let prect = egui::Rect::from_center_size(rect.center(), rect.size() * dip);
     let radius = CornerRadius::same((prect.height() / 2.0).round() as u8);
     ui.painter().rect_filled(prect, radius, fill);
+    // The inset outline ring every reference chip carries,
+    // composited through the text token as the scheme pole.
+    let dark_scheme =
+        u32::from(t.text_primary.0) + u32::from(t.text_primary.1) + u32::from(t.text_primary.2)
+            > u32::from(t.bg_panel.0) + u32::from(t.bg_panel.1) + u32::from(t.bg_panel.2);
+    let ring = core::theme::mix(t.bg_panel, t.text_primary, if dark_scheme { 0.10 } else { 0.20 });
+    ui.painter().rect_stroke(prect, radius, Stroke::new(1.0, rgb(ring)), egui::StrokeKind::Inside);
     if response.has_focus() {
         // The keyboard focus ring, the text fields' idiom
         // (1.5 px, inside the rect): the accent in both states,
@@ -710,7 +713,7 @@ fn chip_impl(
     let mut job = egui::text::LayoutJob::single_section(
         label.to_owned(),
         egui::TextFormat {
-            font_id: FontId::proportional(CHIP_FONT * dip),
+            font_id: crate::theme::medium(CHIP_FONT * dip),
             color: rgb(text),
             ..Default::default()
         },
