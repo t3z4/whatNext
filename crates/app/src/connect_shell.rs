@@ -335,42 +335,59 @@ pub(crate) fn footer(ui: &mut egui::Ui, pal: Palette) {
     // row is allocated at its measured content width (the
     // column's centre alignment then centres the row), and
     // the parts are laid out inside it.
+    let avail = ui.available_width();
     let no_account = crate::i18n::t("connect.no_account");
     let get_started = format!("{} \u{2197}", crate::i18n::t("connect.get_started"));
     let w1 = text_width(ui, &no_account, 15.0) + 6.0 + text_width(ui, &get_started, 15.0);
-    let (row1, _) = ui.allocate_exact_size(Vec2::new(w1, 23.0), Sense::hover());
-    let mut line1 = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(row1)
-            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-    );
-    line1.label(
-        RichText::new(no_account).size(tokens::connect::FOOTER_LINE_SIZE).color(rgb(pal.ink)),
-    );
-    line1.add_space(6.0);
-    if link(&mut line1, pal, &get_started, None).clicked() {
-        let _ = open::that("https://www.whatsapp.com/download");
+    if w1 <= avail {
+        let (row1, _) = ui.allocate_exact_size(Vec2::new(w1, 23.0), Sense::hover());
+        let mut line1 = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(row1)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        line1.label(
+            RichText::new(no_account).size(tokens::connect::FOOTER_LINE_SIZE).color(rgb(pal.ink)),
+        );
+        line1.add_space(6.0);
+        if link(&mut line1, pal, &get_started, None).clicked() {
+            let _ = open::that("https://www.whatsapp.com/download");
+        }
+    } else {
+        // Narrow window: the line stacks instead of painting
+        // past both edges of the column.
+        ui.label(
+            RichText::new(no_account).size(tokens::connect::FOOTER_LINE_SIZE).color(rgb(pal.ink)),
+        );
+        if link(ui, pal, &get_started, None).clicked() {
+            let _ = open::that("https://www.whatsapp.com/download");
+        }
     }
     ui.add_space(16.0);
     let encrypted = crate::i18n::t("connect.footer_encrypted");
     let w2 = 16.0 + 6.0 + text_width(ui, &encrypted, 14.0);
-    let (row2, _) = ui.allocate_exact_size(Vec2::new(w2, 16.0), Sense::hover());
-    let mut line2 = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(row2)
-            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-    );
-    let (icon_rect, _) = line2.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
-    draw_icon(
-        line2.painter(),
-        Icon::Lock,
-        icon_rect.center(),
-        15.0,
-        rgb(pal.ink_secondary),
-        rgb(pal.wash),
-    );
-    line2.add_space(6.0);
-    line2.label(RichText::new(encrypted).size(tokens::TEXT_BODY2).color(rgb(pal.ink_secondary)));
+    if w2 <= avail {
+        let (row2, _) = ui.allocate_exact_size(Vec2::new(w2, 16.0), Sense::hover());
+        let mut line2 = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(row2)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        let (icon_rect, _) = line2.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+        draw_icon(
+            line2.painter(),
+            Icon::Lock,
+            icon_rect.center(),
+            15.0,
+            rgb(pal.ink_secondary),
+            rgb(pal.wash),
+        );
+        line2.add_space(6.0);
+        line2
+            .label(RichText::new(encrypted).size(tokens::TEXT_BODY2).color(rgb(pal.ink_secondary)));
+    } else {
+        ui.label(RichText::new(encrypted).size(tokens::TEXT_BODY2).color(rgb(pal.ink_secondary)));
+    }
     ui.add_space(12.0);
     if ui
         .add(
@@ -503,9 +520,30 @@ pub(crate) fn account_popup_rect(
     egui::Rect::from_min_size(min, size)
 }
 
+/// The account popup's height: one row per other stored
+/// account plus the session rows, capped at the window so
+/// the rows scroll inside it instead of running off the
+/// bottom edge.
+pub(crate) fn account_menu_height(
+    can_log_out: bool,
+    other_slots: usize,
+    demo_active: bool,
+    app_lock_enabled: bool,
+    area_h: f32,
+) -> f32 {
+    ((if can_log_out { 384.0 } else { 334.0 })
+        + other_slots as f32 * 50.0
+        + if demo_active { 50.0 } else { 0.0 }
+        + if app_lock_enabled { 50.0 } else { 0.0 })
+    .min((area_h - 16.0).max(160.0))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{card_width, paint_qr_center, step_marks, two_column, StepMark, CARD_MAX_W};
+    use super::{
+        account_menu_height, account_popup_rect, card_width, paint_qr_center, step_marks,
+        two_column, StepMark, CARD_MAX_W,
+    };
 
     #[test]
     fn qr_center_paints_the_whatnext_mark_not_the_whatsapp_logo() {
@@ -559,6 +597,19 @@ mod tests {
         assert_eq!(card_width(1280.0), CARD_MAX_W);
         assert_eq!(card_width(800.0), 752.0);
         assert_eq!(card_width(390.0), 342.0);
+    }
+
+    #[test]
+    fn account_menu_caps_at_the_minimum_window() {
+        // Many stored accounts at the 480pt minimum height:
+        // the popup fits the window and its rows scroll.
+        let h = account_menu_height(true, 12, true, true, 480.0);
+        assert_eq!(h, 464.0);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(320.0, 480.0));
+        let rect = account_popup_rect(None, egui::vec2(296.0, h), screen);
+        assert!(screen.contains_rect(rect), "popup {rect:?} inside {screen:?}");
+        // A roomy window keeps the natural height.
+        assert_eq!(account_menu_height(false, 1, false, false, 900.0), 384.0);
     }
 
     #[test]

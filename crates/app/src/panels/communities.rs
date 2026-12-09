@@ -1267,6 +1267,14 @@ impl App {
         photos
     }
 
+/// Seeds the shared demo photo slot in demo mode, the
+    /// way the other screens that read it do.
+    fn seed_demo_photo(&mut self, ctx: &egui::Context) {
+        if !self.session.live_mode && self.media.photo_texture.is_none() {
+            self.media.photo_texture = Some(crate::media::demo_photo(ctx));
+        }
+    }
+
     /// Draws the open community's home into the left panel
     /// and applies its intents.
     pub(crate) fn draw_community_home(&mut self, root: &mut egui::Ui) {
@@ -1274,11 +1282,7 @@ impl App {
             return;
         };
         let t = self.tokens();
-        // Seed the shared demo photo slot in demo mode, the
-        // way the other screens that read it do.
-        if !self.session.live_mode && self.media.photo_texture.is_none() {
-            self.media.photo_texture = Some(crate::media::demo_photo(root.ctx()));
-        }
+        self.seed_demo_photo(root.ctx());
         let communities = self.communities();
         let Some(community) = communities.iter().find(|c| c.id == open_id).cloned() else {
             // The community vanished (live data changed under the
