@@ -18,7 +18,10 @@ pub(super) use messages::*;
 use messages::{now_millis, translate_history_conversation};
 pub(super) use profile::*;
 
-use crate::{BackendEvent, EventSink, LiveChatKind, ReceiptKind};
+use crate::{
+    BackendEvent, EventSink, LiveChatKind, LiveMessage, LiveMessageKind, LiveNoticeKind,
+    ReceiptKind,
+};
 
 use whatsapp_rust::wacore::types::events::Event;
 
@@ -611,6 +614,44 @@ pub(super) fn translate_event(
     // current address book.
     book.report_saved_contacts(sink);
     (unresolved_titles, retry_marks, learned_mappings)
+}
+
+/// Whether a history DM conversation is a phantom: its
+/// carried entries are only encryption notices (or nothing)
+/// and no real signal rides along. The phone's history
+/// payload also carries conversation records for people who
+/// were never messaged (encryption established, chat opened,
+/// group member surfaced); filing each one put a phantom row
+/// previewing the encryption notice into the chat list
+/// (owner report 9 Dec 2026). Native lists only real
+/// conversations. Real signals keep the row: any
+/// non-encryption message, unread, pinned, archived, or the
+/// more-on-phone marker (older real messages the payload did
+/// not carry). Groups and channels are real by membership
+/// and never take this exit. A phantom emits nothing, so no
+/// chat row and no orphan notices reach the archive; a later
+/// real message creates the chat through the live path.
+pub(super) fn phantom_history_dm(
+    conv: &whatsapp_rust::prelude::wa::Conversation,
+    kind: LiveChatKind,
+    messages: &[LiveMessage],
+) -> bool {
+    use whatsapp_rust::prelude::wa::conversation::EndOfHistoryTransferType as End;
+    kind == LiveChatKind::Dm
+        && messages
+            .iter()
+            .all(|m| matches!(m.kind, LiveMessageKind::Notice(LiveNoticeKind::Encryption)))
+        && conv.unread_count.unwrap_or(0) == 0
+        && !conv.pinned.is_some_and(|p| p > 0)
+        && !conv.archived.unwrap_or(false)
+        && !matches!(
+            conv.end_of_history_transfer_type,
+            Some(
+                End::CompleteButMoreMessagesRemainOnPrimary
+                    | End::CompleteOnDemandSyncButMoreMsgRemainOnPrimary
+                    | End::CompleteOnDemandSyncWithMoreMsgOnPrimaryButNoAccess
+            )
+        )
 }
 
 /// Translates one decoded history sync payload into chat and message upserts: the roster as the phone reported it, with each
