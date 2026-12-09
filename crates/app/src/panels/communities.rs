@@ -1048,6 +1048,7 @@ fn panel_children(
                     None,
                 );
                 child_rects.push(resp.rect);
+                crate::widgets::list_nav_register(ui, &resp);
                 if resp.clicked() {
                     intents.open_chat = Some(announcement.id);
                 }
@@ -1069,6 +1070,7 @@ fn panel_children(
                     None,
                 );
                 child_rects.push(resp.rect);
+                crate::widgets::list_nav_register(ui, &resp);
                 if resp.clicked() {
                     intents.open_chat = Some(group.id);
                 }
@@ -1082,6 +1084,7 @@ fn panel_children(
                 let (rect, resp) =
                     ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::click());
                 child_rects.push(rect);
+                crate::widgets::list_nav_register(ui, &resp);
                 ui.painter().text(
                     Pos2::new(rect.left() + crate::chat_list::TEXT_X, rect.center().y),
                     egui::Align2::LEFT_CENTER,
@@ -1872,6 +1875,16 @@ impl App {
                     }
                 });
                 ui.add_space(SP_3);
+                // One arrow-key walk over the overview: the
+                // New community lead row, then each community
+                // header with its inline groups under it.
+                crate::widgets::list_nav_begin(
+                    ui.ctx(),
+                    "communities_panel",
+                    None,
+                    None,
+                    ui.available_height(),
+                );
                 crate::widgets::show_scroll_area_at_panel_edge(
                     ui,
                     "communities_list",
@@ -1943,6 +1956,7 @@ impl App {
                                 crate::theme::medium(tokens::community::TITLE_SIZE),
                                 rgb(t.text_primary),
                             );
+                            crate::widgets::list_nav_register(ui, &resp);
                             resp.widget_info(|| {
                                 egui::WidgetInfo::labeled(
                                     egui::Role::Button,
@@ -2015,6 +2029,7 @@ impl App {
                             // surface, not a plain group, and
                             // the home is where its groups,
                             // archive and management live.
+                            crate::widgets::list_nav_register(ui, &resp);
                             resp.widget_info(|| {
                                 egui::WidgetInfo::labeled(
                                     egui::Role::Button,
@@ -2036,6 +2051,7 @@ impl App {
                         }
                     },
                 );
+                crate::widgets::list_nav_end(ui.ctx(), "communities_panel");
             });
         crate::widgets::soft_right_edge(root, panel.response.rect, t);
         if create_new {
