@@ -571,6 +571,13 @@ fn bug_entry_row(
     };
     egui::Frame::new()
         .fill(rgb(t.bg_panel_alt))
+        // In the light scheme the card rung is white on the
+        // white dialog; the hairline is what separates it.
+        .stroke(if t.is_light() {
+            egui::Stroke::new(1.0_f32, rgb(t.border))
+        } else {
+            egui::Stroke::NONE
+        })
         .corner_radius(egui::CornerRadius::same(t.radius.panel))
         .inner_margin(egui::Margin::symmetric(14, 12))
         .show(ui, |ui| {

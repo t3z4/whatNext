@@ -8,6 +8,14 @@ versioning.
 
 ### Changed
 
++ Date chips and system notices match WhatsApp: 8pt
+  rounded-rectangle chips with hairline stroke and soft
+  shadow, the encryption notice in WhatsApp's full
+  wording with its learn-more link in English and
+  Indonesian. The communities empty illustration is a
+  full uncropped composition, and default avatar marks
+  (channel, group, person, Meta AI) are centred on
+  their ink, pixel-symmetric in the disc
 + Empty states carry illustrations, not glyph discs or
   bare labels: surfaces WhatsApp has no empty state for
   (bug center, labels, starred, chat filters, calls

@@ -269,7 +269,7 @@ impl Pictogram {
             Self::Status => Vec2::new(83.0, 78.0),
             Self::Channels => Vec2::new(83.0, 83.0),
             Self::Communities => Vec2::new(96.0, 64.0),
-            Self::CommunitiesIntro => Vec2::new(168.0, 156.0),
+            Self::CommunitiesIntro => Vec2::new(200.0, 151.0),
             Self::ListsIntro => Vec2::new(240.0, 120.0),
             // The generated set: one 168 pt measure, each
             // height its asset's aspect at that width.

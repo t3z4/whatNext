@@ -160,7 +160,7 @@ fn paint_identity_mark(
             );
         }
         None => {
-            crate::icons::draw(
+            crate::icons::draw_centered_ink(
                 painter,
                 crate::icons::Icon::Person,
                 center,
@@ -296,7 +296,7 @@ pub fn paint_avatar_unnamed_state(
 pub fn paint_own_avatar(painter: &egui::Painter, center: Pos2, radius: f32) {
     let pair = own_avatar_pair();
     painter.circle_filled(center, radius, pair.disc);
-    crate::icons::draw(
+    crate::icons::draw_centered_ink(
         painter,
         crate::icons::Icon::Person,
         center,
@@ -316,7 +316,7 @@ pub fn paint_own_avatar_new_chat(painter: &egui::Painter, center: Pos2, radius: 
     let (disc, glyph) = crate::theme::OWN_AVATAR_PAIR_NEW_CHAT;
     let (disc, glyph) = (rgb(disc), rgb(glyph));
     painter.circle_filled(center, radius, disc);
-    crate::icons::draw(painter, crate::icons::Icon::Person, center, radius * 1.1, glyph, disc);
+    crate::icons::draw_centered_ink(painter, crate::icons::Icon::Person, center, radius * 1.1, glyph, disc);
 }
 
 /// The group default avatar: the group glyph in the identity's
@@ -332,7 +332,7 @@ pub fn paint_own_avatar_new_chat(painter: &egui::Painter, center: Pos2, radius: 
 pub fn paint_group_avatar(painter: &egui::Painter, center: Pos2, radius: f32, seed: u8) {
     let pair = painter_pair(painter, seed);
     painter.circle_filled(center, radius, pair.disc);
-    crate::icons::draw(
+    crate::icons::draw_centered_ink(
         painter,
         crate::icons::Icon::Group,
         center,
@@ -347,7 +347,7 @@ pub fn paint_group_avatar(painter: &egui::Painter, center: Pos2, radius: f32, se
 pub fn paint_channel_avatar(painter: &egui::Painter, center: Pos2, radius: f32) {
     let pair = own_avatar_pair();
     painter.circle_filled(center, radius, pair.disc);
-    crate::icons::draw(
+    crate::icons::draw_centered_ink(
         painter,
         crate::icons::Icon::Channel,
         center,
@@ -402,7 +402,7 @@ pub fn paint_community_tile_state(ui: &egui::Ui, rect: egui::Rect, seed: u8, pho
             let painter = ui.painter();
             let pair = painter_pair(painter, seed);
             painter.rect_filled(rect, CornerRadius::same(corner), pair.disc);
-            crate::icons::draw(
+            crate::icons::draw_centered_ink(
                 painter,
                 crate::icons::Icon::Communities,
                 rect.center(),
@@ -424,7 +424,7 @@ pub fn paint_community_tile_state(ui: &egui::Ui, rect: egui::Rect, seed: u8, pho
 /// dispatch below).
 pub fn paint_ai_avatar(painter: &egui::Painter, center: Pos2, radius: f32, disc: Color32) {
     painter.circle_filled(center, radius, disc);
-    crate::icons::draw(
+    crate::icons::draw_centered_ink(
         painter,
         crate::icons::Icon::MetaAi,
         center,
@@ -703,7 +703,7 @@ pub fn paint_community_composite_state(
             // (centre offset 0.16, radius 0.34 of the side)
             // and only its bottom-right edge meets it.
             let glyph_center = center + Vec2::new(-side * 0.17, -side * 0.17);
-            crate::icons::draw(
+            crate::icons::draw_centered_ink(
                 painter,
                 crate::icons::Icon::Group,
                 glyph_center,
@@ -735,7 +735,7 @@ pub fn paint_community_composite_state(
         AvatarPhoto::Absent => {
             let pair = painter_pair(painter, group_chat.avatar_seed);
             painter.circle_filled(circle_center, circle_r, pair.disc);
-            crate::icons::draw(
+            crate::icons::draw_centered_ink(
                 painter,
                 crate::icons::Icon::Group,
                 circle_center,
@@ -760,7 +760,7 @@ pub fn verified_badge(painter: &egui::Painter, center: Pos2, radius: f32, t: Tok
     // The check is the icon font's glyph, like every other
     // check in the app; the scalloped disc stays, it is the
     // badge's shape, not an icon.
-    crate::icons::draw(
+    crate::icons::draw_centered_ink(
         painter,
         crate::icons::Icon::Check,
         center,
