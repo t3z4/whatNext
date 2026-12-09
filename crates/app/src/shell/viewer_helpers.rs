@@ -136,26 +136,23 @@ pub(crate) fn video_transport(
     let painter = ui.painter().clone();
     painter.rect_filled(control, egui::CornerRadius::ZERO, tokens::viewer::CONTROL_BAR);
     let mut action = None;
+    // The transport's buttons are the stage's own icon
+    // button, not a second hand-rolled dialect: the same
+    // hover wash, press step, focus ring, pointing hand and
+    // tooltip the viewer's top bar wears. They rested as
+    // bare glyphs with no state at all before.
     let play_center = egui::Pos2::new(control.left() + 24.0, control.center().y);
     let play_rect = egui::Rect::from_center_size(play_center, egui::Vec2::splat(36.0));
-    let play_resp = ui.interact(play_rect, egui::Id::unique("video_toggle"), egui::Sense::click());
     let play_label = crate::i18n::t(if playing { "viewer.pause" } else { "viewer.play" });
-    play_resp
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, play_label.clone()));
-    if play_resp.has_focus() {
-        painter.circle_stroke(play_center, 17.25, egui::Stroke::new(1.5, VIEWER_TEXT));
-    }
-    if play_resp.clicked() {
+    if viewer_icon_button(
+        ui,
+        play_rect,
+        if playing { crate::icons::Icon::Pause } else { crate::icons::Icon::Play },
+        &play_label,
+        false,
+    ) {
         action = Some(TransportAction::TogglePlay);
     }
-    crate::icons::draw(
-        &painter,
-        if playing { crate::icons::Icon::Pause } else { crate::icons::Icon::Play },
-        play_center,
-        crate::icons::SIZE_TAB,
-        egui::Color32::WHITE,
-        egui::Color32::TRANSPARENT,
-    );
     // Right-hand buttons, laid out from the bar's right
     // edge: fullscreen, then mute when there is sound.
     let mut bx = control.right();
@@ -169,51 +166,31 @@ pub(crate) fn video_transport(
     let fs_rect = slot();
     let fs_label =
         crate::i18n::t(if fullscreen { "viewer.exit_fullscreen" } else { "viewer.fullscreen" });
-    let fs_resp = ui
-        .interact(fs_rect, egui::Id::unique("video_fullscreen"), egui::Sense::click())
-        .on_hover_text(fs_label.clone());
-    fs_resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, fs_label.clone()));
-    if fs_resp.has_focus() {
-        painter.circle_stroke(fs_rect.center(), 17.25, egui::Stroke::new(1.5, VIEWER_TEXT));
-    }
-    if fs_resp.clicked() {
-        action = Some(TransportAction::ToggleFullscreen);
-    }
-    crate::icons::draw(
-        &painter,
+    if viewer_icon_button(
+        ui,
+        fs_rect,
         if fullscreen {
             crate::icons::Icon::FullscreenExit
         } else {
             crate::icons::Icon::Fullscreen
         },
-        fs_rect.center(),
-        crate::icons::SIZE_TAB,
-        egui::Color32::WHITE,
-        egui::Color32::TRANSPARENT,
-    );
+        &fs_label,
+        false,
+    ) {
+        action = Some(TransportAction::ToggleFullscreen);
+    }
     if let Some(muted) = muted {
         let mute_rect = slot();
         let mute_label = crate::i18n::t(if muted { "common.unmute" } else { "common.mute" });
-        let mute_resp = ui
-            .interact(mute_rect, egui::Id::unique("video_mute"), egui::Sense::click())
-            .on_hover_text(mute_label.clone());
-        mute_resp.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Button, true, mute_label.clone())
-        });
-        if mute_resp.has_focus() {
-            painter.circle_stroke(mute_rect.center(), 17.25, egui::Stroke::new(1.5, VIEWER_TEXT));
-        }
-        if mute_resp.clicked() {
+        if viewer_icon_button(
+            ui,
+            mute_rect,
+            if muted { crate::icons::Icon::VolumeOff } else { crate::icons::Icon::VolumeUp },
+            &mute_label,
+            false,
+        ) {
             action = Some(TransportAction::ToggleMute);
         }
-        crate::icons::draw(
-            &painter,
-            if muted { crate::icons::Icon::VolumeOff } else { crate::icons::Icon::VolumeUp },
-            mute_rect.center(),
-            crate::icons::SIZE_TAB,
-            egui::Color32::WHITE,
-            egui::Color32::TRANSPARENT,
-        );
     }
     // Seek bar between the toggle and the clock: the filled
     // part is the presented position over the real duration;
@@ -229,11 +206,13 @@ pub(crate) fn video_transport(
         egui::CornerRadius::same(tokens::RADIUS_HAIRLINE),
         tokens::viewer::SEEK_TRACK,
     );
-    let bar_resp = ui.interact(
-        bar.expand2(egui::Vec2::new(0.0, 10.0)),
-        egui::Id::unique("video_seek"),
-        egui::Sense::click_and_drag(),
-    );
+    let bar_resp = ui
+        .interact(
+            bar.expand2(egui::Vec2::new(0.0, 10.0)),
+            egui::Id::unique("video_seek"),
+            egui::Sense::click_and_drag(),
+        )
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
     if duration > 0.0 {
         let frac = (position / duration).clamp(0.0, 1.0) as f32;
         let filled = egui::Rect::from_min_size(bar.min, egui::Vec2::new(bar.width() * frac, 4.0));
@@ -242,7 +221,14 @@ pub(crate) fn video_transport(
         // transport's one grabbable point, growing a touch
         // on the hover spring while the pointer is on the
         // bar, as the native transport's thumb does.
-        let knob_hov = crate::anim::hover_factor(ui, ("video_seek_knob",), bar_resp.hovered());
+        // The knob holds its grown size through a scrub:
+        // keying it on hover alone shrank it mid-drag the
+        // moment the pointer strayed off the bar's strip.
+        let knob_hov = crate::anim::hover_factor(
+            ui,
+            ("video_seek_knob",),
+            bar_resp.hovered() || bar_resp.dragged(),
+        );
         painter.circle_filled(
             egui::Pos2::new(bar.left() + bar.width() * frac, bar.center().y),
             6.0 + knob_hov * 2.0,

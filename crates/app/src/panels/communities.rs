@@ -240,15 +240,15 @@ fn other_group_row(
         join_font,
         rgb(t.accent),
     );
-    let pill_label = format!("{}, {}", join_label, chat.title);
-    pill_resp
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, pill_label.clone()));
+    pill_resp.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{join_label}: {}", chat.title))
+    });
     if pill_resp.has_focus() {
         painter.rect_stroke(
-            pill,
-            CornerRadius::same((pill.height() / 2.0).round() as u8),
-            egui::Stroke::new(1.5_f32, rgb(t.accent)),
-            egui::StrokeKind::Inside,
+            pill.expand(2.0),
+            CornerRadius::same(((pill.height() / 2.0).round() as u8).saturating_add(2)),
+            egui::Stroke::new(1.5, rgb(t.accent)),
+            egui::StrokeKind::Outside,
         );
     }
     pill_resp.clicked()
@@ -431,7 +431,7 @@ fn managed_group_row(
         );
     }
     let open_rect = egui::Rect::from_min_max(rect.min, Pos2::new(kebab_rect.left(), rect.bottom()));
-    let open =
+    let open_resp =
         ui.interact(open_rect, egui::Id::unique(("managed_group_open", chat.id)), Sense::click());
     let preview_line = crate::chat_list::chat_preview_line(chat);
     let open_label = if preview_line.is_empty() {
@@ -439,20 +439,31 @@ fn managed_group_row(
     } else {
         format!("{}, {}", chat.title, preview_line)
     };
-    open.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, open_label.clone()));
-    if open.has_focus() {
-        crate::widgets::paint_row_focus_ring(ui, t, open_rect);
+    open_resp
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, open_label.clone()));
+    if open_resp.has_focus() {
+        painter.rect_stroke(
+            open_rect.shrink(0.75),
+            CornerRadius::same(t.radius.small),
+            egui::Stroke::new(1.5, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
     }
-    if open.clicked() {
+    if open_resp.clicked() {
         action = ManagedGroupAction::Open;
     }
     let kebab = ui
         .interact(kebab_rect, egui::Id::unique(("managed_group_kebab", chat.id)), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
-    let kebab_label = crate::i18n::t("conversation.more_options");
-    kebab.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, kebab_label.clone()));
+    kebab.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::Button,
+            true,
+            format!("{}: {}", crate::i18n::t("conversation.more_options"), chat.title),
+        )
+    });
     if kebab.has_focus() {
-        crate::widgets::paint_row_focus_ring(ui, t, kebab_rect);
+        painter.circle_stroke(kebab_rect.center(), 14.25, egui::Stroke::new(1.5, rgb(t.accent)));
     }
     crate::icons::draw(
         painter,
@@ -561,9 +572,13 @@ fn draw_community_admin_sections(
         }
         if admin.members.len() > shown {
             ui.label(
-                RichText::new(format!("... and {} more", admin.members.len() - shown))
-                    .size(tokens::TEXT_LABEL)
-                    .color(rgb(t.text_faint)),
+                RichText::new(crate::i18n::tf(
+                    "profile.and_more",
+                    "count",
+                    &(admin.members.len() - shown).to_string(),
+                ))
+                .size(tokens::TEXT_LABEL)
+                .color(rgb(t.text_faint)),
             );
         }
     }
@@ -1133,40 +1148,6 @@ fn panel_children(
     intents
 }
 
-/// The communities empty state's examples link: its galley,
-/// accessible name, and hover/focus underline.
-fn communities_examples_link(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    painter: &egui::Painter,
-    cx: f32,
-    y: f32,
-    link_galley: std::sync::Arc<egui::Galley>,
-) {
-    let link_rect = egui::Rect::from_min_size(
-        Pos2::new(cx - link_galley.size().x / 2.0, y),
-        link_galley.size(),
-    );
-    let resp = ui.interact(link_rect, egui::Id::unique("communities_see_examples"), Sense::click());
-    painter.galley(link_rect.min, link_galley, rgb(t.accent));
-    resp.widget_info(|| {
-        egui::WidgetInfo::labeled(
-            egui::Role::Link,
-            true,
-            crate::i18n::t("communities.see_examples"),
-        )
-    });
-    if resp.hovered() || resp.has_focus() {
-        painter.line_segment(
-            [link_rect.left_bottom(), link_rect.right_bottom()],
-            egui::Stroke::new(1.0, rgb(t.accent)),
-        );
-    }
-    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-        let _ = open::that("https://faq.whatsapp.com/495856382464992");
-    }
-}
-
 impl App {
     /// The communities the chat list can offer right now. Demo
     /// mode: the deterministic demo set. Live mode: derived from
@@ -1361,7 +1342,9 @@ impl App {
         }
         let groups_owned: Vec<Chat> = your_ids
             .iter()
-            .filter_map(|id| self.chatlist.chats.iter().find(|c| c.id == *id).cloned())
+            .filter_map(|id| {
+                self.chatlist.chats.iter().find(|c| c.id == *id).map(Chat::identity_clone)
+            })
             .collect();
         let groups: Vec<&Chat> = groups_owned.iter().filter(|c| !c.archived).collect();
         let archived_groups: Vec<&Chat> = groups_owned.iter().filter(|c| c.archived).collect();
@@ -1378,7 +1361,7 @@ impl App {
                 .other_group_ids
                 .iter()
                 .filter(|id| !self.panels.joined_community_groups.contains(id))
-                .filter_map(|id| all.iter().find(|c| c.id == *id).cloned())
+                .filter_map(|id| all.iter().find(|c| c.id == *id).map(Chat::identity_clone))
                 .collect()
         };
         let other_groups: Vec<&Chat> = other_owned.iter().collect();
@@ -1638,7 +1621,9 @@ impl App {
         }
         your_ids
             .iter()
-            .filter_map(|id| self.chatlist.chats.iter().find(|c| c.id == *id).cloned())
+            .filter_map(|id| {
+                self.chatlist.chats.iter().find(|c| c.id == *id).map(Chat::identity_clone)
+            })
             .collect()
     }
 
@@ -1734,7 +1719,52 @@ impl App {
             y += body_line_h;
         }
         y += 16.0;
-        communities_examples_link(ui, t, &painter, cx, y, link_galley);
+        Self::communities_examples_link(ui, t, &painter, cx, y, link_galley);
+    }
+
+    /// The empty state's see-examples link: the accent
+    /// label, underlined on hover or keyboard focus, with
+    /// the shared focus ring. Opens the About communities
+    /// help page, as native does.
+    fn communities_examples_link(
+        ui: &mut egui::Ui,
+        t: Tokens,
+        painter: &egui::Painter,
+        cx: f32,
+        y: f32,
+        link_galley: std::sync::Arc<egui::Galley>,
+    ) {
+        let link_rect = egui::Rect::from_min_size(
+            Pos2::new(cx - link_galley.size().x / 2.0, y),
+            link_galley.size(),
+        );
+        let resp =
+            ui.interact(link_rect, egui::Id::unique("communities_see_examples"), Sense::click());
+        painter.galley(link_rect.min, link_galley, rgb(t.accent));
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Link,
+                true,
+                crate::i18n::t("communities.see_examples"),
+            )
+        });
+        if resp.hovered() || resp.has_focus() {
+            painter.line_segment(
+                [link_rect.left_bottom(), link_rect.right_bottom()],
+                egui::Stroke::new(1.0, rgb(t.accent)),
+            );
+        }
+        if resp.has_focus() {
+            painter.rect_stroke(
+                link_rect.expand(3.0),
+                egui::CornerRadius::same(t.radius.micro),
+                egui::Stroke::new(1.5, rgb(t.accent)),
+                egui::StrokeKind::Outside,
+            );
+        }
+        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            let _ = open::that("https://faq.whatsapp.com/495856382464992");
+        }
     }
 
     /// Each community's own picture through the shared
@@ -1942,12 +1972,11 @@ impl App {
                                 crate::theme::medium(tokens::community::TITLE_SIZE),
                                 rgb(t.text_primary),
                             );
-                            let new_label = crate::i18n::t("community.new");
                             resp.widget_info(|| {
                                 egui::WidgetInfo::labeled(
                                     egui::Role::Button,
                                     true,
-                                    new_label.clone(),
+                                    crate::i18n::t("community.new"),
                                 )
                             });
                             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
@@ -2015,12 +2044,11 @@ impl App {
                             // surface, not a plain group, and
                             // the home is where its groups,
                             // archive and management live.
-                            let row_label = community.name.clone();
                             resp.widget_info(|| {
                                 egui::WidgetInfo::labeled(
                                     egui::Role::Button,
                                     true,
-                                    row_label.clone(),
+                                    community.name.clone(),
                                 )
                             });
                             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {

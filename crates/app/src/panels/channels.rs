@@ -109,7 +109,7 @@ fn pick_channel_create_picture(app: &mut App, ctx: &egui::Context) {
         return;
     };
     let prepared = std::fs::read(&path)
-        .map_err(|e| format!("Could not read that file: {e}"))
+        .map_err(|e| crate::i18n::tf("channels.photo_read_error", "error", &e.to_string()))
         .and_then(|bytes| crate::profile::prepare_profile_jpeg(&bytes));
     match prepared {
         Ok(jpeg) => match image::load_from_memory(&jpeg) {
@@ -124,12 +124,44 @@ fn pick_channel_create_picture(app: &mut App, ctx: &egui::Context) {
                 app.panels.channel_create_picture = Some((jpeg, tex));
             }
             Err(e) => {
-                app.shell.notice = Some(Notice::error(format!("That image cannot be used: {e}")));
+                app.shell.notice = Some(Notice::error(crate::i18n::tf(
+                    "channels.photo_unusable",
+                    "error",
+                    &e.to_string(),
+                )));
             }
         },
         Err(e) => {
             app.shell.notice = Some(Notice::error(e));
         }
+    }
+}
+
+/// The channels panel's empty answer: the composed
+/// empty state when the account has no channels, and
+/// the plain no-results line when a search matches
+/// none of its own. Never a directory suggestion.
+fn channels_panel_empty(ui: &mut egui::Ui, t: Tokens, query_empty: bool) {
+    if query_empty {
+        crate::empty_states::composed(
+            ui,
+            t,
+            crate::icons::Icon::Channel,
+            "channels.empty_title",
+            "channels.empty_caption",
+        );
+    } else {
+        // A search that matches none of the
+        // account's own channels says so plainly:
+        // the blank panel this replaces read as a
+        // loading or broken list, and the answer
+        // is never a directory suggestion.
+        crate::empty_states::inline(
+            ui,
+            t,
+            crate::empty_states::Pictogram::Search,
+            &crate::i18n::t("search.no_results"),
+        );
     }
 }
 
@@ -249,14 +281,8 @@ impl App {
                     // channel's message history per frame.
                     .map(Chat::identity_clone)
                     .collect();
-                if rows.is_empty() && query.is_empty() {
-                    crate::empty_states::composed(
-                        ui,
-                        t,
-                        crate::icons::Icon::Channel,
-                        "channels.empty_title",
-                        "channels.empty_caption",
-                    );
+                if rows.is_empty() {
+                    channels_panel_empty(ui, t, query.is_empty());
                 }
                 let mut clicked: Option<u64> = None;
                 let mut row_pick: Option<(u64, ChannelPick)> = None;
@@ -316,6 +342,17 @@ impl App {
             .collect();
         let (clicked, row_pick) = self.channels_row_list(ui, &rows);
         self.apply_channel_row_pick(clicked, row_pick);
+        if rows.is_empty() && !query.is_empty() {
+            // The section search matched none of the
+            // account's own channels: say so instead of
+            // leaving a bare heading over nothing.
+            crate::empty_states::inline(
+                ui,
+                t,
+                crate::empty_states::Pictogram::Search,
+                &crate::i18n::t("search.no_results"),
+            );
+        }
         if query.is_empty() {
             ui.add_space(SP_4);
             if Self::channel_outline_button(
@@ -548,15 +585,12 @@ impl App {
             galley,
             rgb(t.accent),
         );
-        let button_label = label.to_owned();
-        resp.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Button, true, button_label.clone())
-        });
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
         if resp.has_focus() {
             ui.painter().rect_stroke(
-                rect,
+                rect.shrink(0.75),
                 egui::CornerRadius::same(tokens::channels::OUTLINE_BUTTON_RADIUS),
-                egui::Stroke::new(1.5_f32, rgb(t.accent)),
+                egui::Stroke::new(1.5, rgb(t.accent)),
                 egui::StrokeKind::Inside,
             );
         }
@@ -619,7 +653,7 @@ impl App {
                     crate::widgets::panel_title(ui, t, &crate::i18n::t("channels.create"));
                 });
                 ui.add_space(SP_6);
-                if self.draw_channel_create_photo(ui, t) {
+                if self.channel_create_photo_disc(ui, t) {
                     pick_photo = true;
                 }
                 ui.add_space(SP_6);
@@ -764,15 +798,11 @@ impl App {
         }
     }
 
-    /// The create page's name field: a borderless editor
-    /// over a full-width underline (the border tone at rest,
-    /// the accent while the field has focus) with the emoji
-    /// button at its right end, the native construction. A
-    /// The channel-create photo disc: the picked picture or
-    /// the camera placeholder, with its accessible name and
-    /// focus ring. Returns true when a pick is asked for.
-    fn draw_channel_create_photo(&self, ui: &mut egui::Ui, t: Tokens) -> bool {
-        let mut pick_photo = false;
+    /// The create page's photo disc: the picked picture
+    /// previewed, or the camera glyph with its plus badge.
+    /// The whole disc is the picker; returns the click.
+    fn channel_create_photo_disc(&self, ui: &mut egui::Ui, t: Tokens) -> bool {
+        let mut pick = false;
         ui.vertical_centered(|ui| {
             let d = 120.0;
             let (rect, resp) = ui.allocate_exact_size(Vec2::splat(d), Sense::click());
@@ -805,24 +835,31 @@ impl App {
                     );
                 }
             }
-            let photo_label = crate::i18n::t("channels.add_photo");
             resp.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::Role::Button, true, photo_label.clone())
+                egui::WidgetInfo::labeled(
+                    egui::Role::Button,
+                    true,
+                    crate::i18n::t("channels.add_photo"),
+                )
             });
             if resp.has_focus() {
                 ui.painter().circle_stroke(
                     rect.center(),
                     d * 0.5 - 0.75,
-                    egui::Stroke::new(1.5_f32, rgb(t.accent)),
+                    egui::Stroke::new(1.5, rgb(t.accent)),
                 );
             }
             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                pick_photo = true;
+                pick = true;
             }
         });
-        pick_photo
+        pick
     }
 
+    /// The create page's name field: a borderless editor
+    /// over a full-width underline (the border tone at rest,
+    /// the accent while the field has focus) with the emoji
+    /// button at its right end, the native construction. A
     /// pick from the emoji popup appends to the name.
     fn draw_channel_create_name_field(&mut self, ui: &mut egui::Ui, t: Tokens) {
         let mut picked: Option<String> = None;
@@ -1443,6 +1480,10 @@ mod tests {
                 "a no-match search offers no directory surface: {painted:?}"
             );
         }
+        assert!(
+            painted.iter().any(|text| text.contains("No results")),
+            "a no-match search says so instead of leaving a blank panel: {painted:?}"
+        );
     }
 
     /// While a channel create is in flight the Create

@@ -17,6 +17,7 @@
 use crate::icons::Icon;
 use crate::state::GallerySection;
 use crate::theme::{rgb, SP_1, SP_2, SP_2_5, SP_HALF};
+use crate::tokens;
 use core::model::{Message, MessageKind};
 use core::theme::Tokens;
 use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, RichText, Sense, Stroke, Vec2};
@@ -169,9 +170,9 @@ const EMPTY_STATE_BLOCK_H: f32 = 44.0;
 pub(crate) fn native_empty_state(ui: &mut egui::Ui, t: Tokens, title: &str, body: &str) {
     ui.add_space(((ui.available_height() - EMPTY_STATE_BLOCK_H) / 2.0).max(0.0));
     ui.vertical_centered(|ui| {
-        ui.label(RichText::new(title).size(20.0).color(rgb(t.text_primary)));
+        ui.label(RichText::new(title).size(tokens::profile::TITLE_SIZE).color(rgb(t.text_primary)));
         ui.add_space(SP_1);
-        ui.label(RichText::new(body).size(13.0).color(rgb(t.text_secondary)));
+        ui.label(RichText::new(body).size(tokens::profile::BODY_SIZE).color(rgb(t.text_secondary)));
     });
 }
 
@@ -235,7 +236,7 @@ pub(crate) fn profile_gallery_body(
             cell.center(),
             egui::Align2::CENTER_CENTER,
             label,
-            egui::FontId::proportional(14.0),
+            egui::FontId::proportional(tokens::TEXT_BODY2),
             rgb(if active { t.text_primary } else { t.text_secondary }),
         );
         if active {
@@ -447,7 +448,7 @@ pub(crate) fn media_cell(
                 Pos2::new(rect.right() - 5.0, rect.bottom() - 5.0),
                 egui::Align2::RIGHT_BOTTOM,
                 format!("{}:{:02}", secs / 60, secs % 60),
-                egui::FontId::proportional(10.0),
+                egui::FontId::proportional(tokens::TEXT_MICRO),
                 rgb(t.text_primary),
             );
             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
@@ -525,17 +526,15 @@ pub(crate) fn media_cell(
     }
     let hov = cell_hov;
     let press = cell_press;
-    if press > 0.001 {
+    // One wash at the stronger of the two alphas, so a
+    // release crossfades back to the hover wash instead of
+    // snapping it in after the press decays.
+    let wash_a = (hov * 70.0).max(press * 115.0);
+    if wash_a > 0.5 {
         painter.rect_filled(
             rect,
             CornerRadius::same(t.radius.micro),
-            crate::theme::glass_wash(t, t.bg_panel_alt, (press * 115.0) as u8),
-        );
-    } else if hov > 0.001 {
-        painter.rect_filled(
-            rect,
-            CornerRadius::same(t.radius.micro),
-            crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 70.0) as u8),
+            crate::theme::glass_wash(t, t.bg_panel_alt, wash_a as u8),
         );
     }
 }
@@ -598,20 +597,30 @@ fn links_rows(ui: &mut egui::Ui, t: Tokens, rows: &[(&Message, String)]) {
         let left = rect.left() + 10.0;
         let budget = (rect.width() - 20.0).max(0.0);
         let raw_title = title.clone();
-        let title = crate::widgets::ellipsize(ui, &title, crate::theme::medium(15.0), budget);
+        let title = crate::widgets::ellipsize(
+            ui,
+            &title,
+            crate::theme::medium(tokens::profile::ROW_SIZE),
+            budget,
+        );
         painter.text(
             Pos2::new(left, rect.top() + 15.0),
             egui::Align2::LEFT_CENTER,
             title,
-            crate::theme::medium(15.0),
+            crate::theme::medium(tokens::profile::ROW_SIZE),
             rgb(t.text_primary),
         );
-        let url_text = crate::widgets::ellipsize(ui, url, egui::FontId::proportional(12.0), budget);
+        let url_text = crate::widgets::ellipsize(
+            ui,
+            url,
+            egui::FontId::proportional(tokens::TEXT_CAPTION),
+            budget,
+        );
         painter.text(
             Pos2::new(left, rect.top() + 35.0),
             egui::Align2::LEFT_CENTER,
             url_text,
-            egui::FontId::proportional(12.0),
+            egui::FontId::proportional(tokens::TEXT_CAPTION),
             rgb(t.accent),
         );
         let row_label = format!("{}, {}", raw_title, url);
@@ -700,13 +709,18 @@ fn docs_rows(
         );
         let left = rect.left() + 38.0;
         let budget = (rect.width() - 48.0).max(0.0);
-        let raw_name = name.clone();
-        let name = crate::widgets::ellipsize(ui, name, crate::theme::medium(15.0), budget);
+        let raw_name = name.to_owned();
+        let name = crate::widgets::ellipsize(
+            ui,
+            name,
+            crate::theme::medium(tokens::profile::ROW_SIZE),
+            budget,
+        );
         painter.text(
             Pos2::new(left, rect.top() + 15.0),
             egui::Align2::LEFT_CENTER,
             name,
-            crate::theme::medium(15.0),
+            crate::theme::medium(tokens::profile::ROW_SIZE),
             rgb(t.text_primary),
         );
         let day = msg.day_label();
@@ -724,7 +738,7 @@ fn docs_rows(
             Pos2::new(left, rect.top() + 35.0),
             egui::Align2::LEFT_CENTER,
             meta.clone(),
-            egui::FontId::proportional(12.0),
+            egui::FontId::proportional(tokens::TEXT_CAPTION),
             rgb(t.text_secondary),
         );
         resp.clone().context_menu(|ui| item_context_menu(ui, msg, in_channel, actions));

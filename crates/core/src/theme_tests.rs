@@ -414,3 +414,17 @@ fn dark_floor_is_a_soft_gray() {
         relative_luminance(t.bg_chat)
     );
 }
+
+#[test]
+fn dark_on_accent_is_the_wds_content_on_accent_tone() {
+    // --WDS-content-on-accent on the dark scheme is #0A1014,
+    // not pure black; the badge wears the accent, so its text
+    // carries the same tone.
+    let dark = Tokens::native_dark();
+    assert_eq!(dark.on_accent(), Rgb(0x0A, 0x10, 0x14));
+    assert_eq!(dark.badge_text, Rgb(0x0A, 0x10, 0x14));
+    // A custom accent keeps the computed on-color.
+    let mut custom = dark;
+    custom.accent = Rgb(0x53, 0xBD, 0xEB);
+    assert_eq!(custom.on_accent(), on_color(custom.accent));
+}

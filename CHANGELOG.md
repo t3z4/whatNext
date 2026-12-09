@@ -10,7 +10,18 @@ versioning.
 
 - Update checks run in the background with toast results;
   the dialog is reserved for the update offer and restart
-- Avatar glyphs are centred on their ink in the disc
+- Avatar glyphs are centered on their ink in the disc
+- Dialogs, menus and the toast share one scrim, hairline
+  and pill anatomy that reads in both color schemes
+- The location picker stacks its footer hint above the
+  actions on narrow windows instead of squeezing them
+
+### Fixed
+
+- Indonesian copy addresses the user as Anda throughout, with
+  Pengaturan for Settings and a distinct log-out label
+- English copy uses one spelling for Favorites and the
+  ellipsis character in progress messages
 
 ## [0.1.0] - 2026-12-09
 
@@ -21,7 +32,7 @@ affiliated with WhatsApp or Meta.
 ### Added
 
 - Chats, groups, communities, and the channels you follow
-  and own, with archive, favourites, lists, labels, starred
+  and own, with archive, favorites, lists, labels, starred
   and locked chats
 - Status: post text, photo and video with a full-screen
   composer, view, reply, and react, with privacy and
@@ -72,16 +83,16 @@ affiliated with WhatsApp or Meta.
   appear in the Status feed
 - The Status, Channels, and Communities destination panes
   and the Share status pane carry WhatsApp's own plain
-  grey filled glyphs, replacing generated green
+  gray filled glyphs, replacing generated green
   illustrations where WhatsApp has the original; the
   Channels panel gains an empty state in the same anatomy
 - Default avatar glyphs fill their disc at native scale,
-  and photo avatars centre-crop instead of squeezing
+  and photo avatars center-crop instead of squeezing
 - The Communities empty-state glyph paints at its measured
   width instead of overflowing its slot, and the Lists
   intro illustration keeps its native aspect
 - The outgoing sticker timestamp pill wears the outgoing
-  bubble colour
+  bubble color
 - Reset to native sits in a card row like the other
   settings actions
 - Loading waits use the shared timed-wake spinner, so a

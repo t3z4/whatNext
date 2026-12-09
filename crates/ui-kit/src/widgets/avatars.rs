@@ -594,6 +594,21 @@ pub fn paint_photo_avatar_cropped(
 /// the photo's own aspect. A square target always gets the
 /// centered square of the source.
 pub fn center_crop_uv_for(source: Vec2, target: Vec2) -> egui::Rect {
+    // A degenerate size (a texture whose metadata has not
+    // landed, a zero-sized slot, a NaN from layout) has no
+    // aspect to match: sample the full frame instead of
+    // producing a NaN or zero-area uv rect.
+    if !source.x.is_finite()
+        || !source.y.is_finite()
+        || !target.x.is_finite()
+        || !target.y.is_finite()
+        || source.x <= 0.0
+        || source.y <= 0.0
+        || target.x <= 0.0
+        || target.y <= 0.0
+    {
+        return egui::Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+    }
     let src_aspect = source.x / source.y.max(1.0);
     let target_aspect = target.x / target.y.max(1.0);
     if target_aspect >= src_aspect {

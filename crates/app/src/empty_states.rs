@@ -43,6 +43,7 @@
 
 use crate::empty_shortcuts::{shortcut_circle, shortcut_tile, TileSpec};
 use crate::state::{App, NewChatStep, Screen};
+use crate::tokens::{empty::*, TEXT_BODY as BODY, TEXT_BODY2 as BODY2, TEXT_HEADING as HEADING};
 
 /// The composed list-panel empty state by locale keys: the
 /// one-line call every panel uses, so the anatomy
@@ -114,10 +115,10 @@ pub(crate) fn illustrated(
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         paint_pictogram(ui, pictogram, rect);
         ui.add_space(crate::theme::SP_3);
-        empty_label(ui, title, crate::theme::semibold(16.0), rgb(t.text_primary));
+        empty_label(ui, title, crate::theme::semibold(BODY), rgb(t.text_primary));
         if !caption.is_empty() {
             ui.add_space(crate::theme::SP_1);
-            empty_label(ui, caption, FontId::proportional(14.0), rgb(t.text_secondary));
+            empty_label(ui, caption, FontId::proportional(BODY2), rgb(t.text_secondary));
         }
     });
 }
@@ -132,7 +133,7 @@ pub(crate) fn inline(ui: &mut egui::Ui, t: Tokens, pictogram: Pictogram, text: &
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         paint_pictogram(ui, pictogram, rect);
         ui.add_space(crate::theme::SP_2);
-        empty_label(ui, text, FontId::proportional(14.0), rgb(t.text_secondary));
+        empty_label(ui, text, FontId::proportional(BODY2), rgb(t.text_secondary));
     });
     ui.add_space(crate::theme::SP_3);
 }
@@ -369,7 +370,7 @@ pub(crate) fn paint_pictogram(ui: &egui::Ui, pictogram: Pictogram, rect: egui::R
             icon,
             rect.center(),
             rect.width() * factor,
-            egui::Color32::from_rgb(0x45, 0x45, 0x45),
+            PICTOGRAM_GREY,
             egui::Color32::TRANSPARENT,
         );
         return;
@@ -415,7 +416,7 @@ pub(crate) fn paint_panel_e2ee_footer_under_content(
 fn e2ee_layout_job(t: Tokens, prefix: &str, accent_phrase: bool) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
     job.wrap.max_width = f32::INFINITY;
-    let font = FontId::proportional(12.5);
+    let font = FontId::proportional(CAPTION_SIZE);
     job.append(
         prefix,
         0.0,
@@ -631,7 +632,7 @@ impl App {
                 let sub_galley = sub.as_ref().map(|s| {
                     ui.painter().layout(
                         s.clone(),
-                        FontId::proportional(14.0),
+                        FontId::proportional(BODY2),
                         rgb(t.text_secondary),
                         420.0,
                     )
@@ -670,7 +671,7 @@ impl App {
                         Pos2::new(cx, y + 15.0),
                         Align2::CENTER_CENTER,
                         heading,
-                        crate::theme::semibold(22.0),
+                        crate::theme::semibold(HEADING),
                         rgb(t.text_primary),
                     );
                     y += 30.0 + 8.0;

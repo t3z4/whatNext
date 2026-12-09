@@ -67,17 +67,9 @@ pub(crate) fn draw_bug_center_popup(app: &mut App, ctx: &egui::Context) {
     let expanded = app.shell.bug_log.expanded.clone();
     let copied_fresh = app.error_copied_fresh();
     let mut actions = PopupActions::default();
-    egui::Area::new(egui::Id::unique("bug_center_dim"))
-        .order(egui::Order::Middle)
-        .fixed_pos(egui::Pos2::ZERO)
-        .show(ctx, |ui| {
-            let screen = ui.ctx().content_rect();
-            let resp = ui.allocate_rect(screen, egui::Sense::click());
-            ui.painter().rect_filled(screen, 0.0, crate::theme::modal_dim(phase));
-            if resp.clicked() {
-                actions.close = true;
-            }
-        });
+    if crate::widgets::dialog_backdrop_below_phase(ctx, "bug_center", t, phase) {
+        actions.close = true;
+    }
     egui::Area::new(egui::Id::unique("bug_center_popup"))
         .pivot(egui::Align2::CENTER_CENTER)
         .anchor(
@@ -89,7 +81,7 @@ pub(crate) fn draw_bug_center_popup(app: &mut App, ctx: &egui::Context) {
             if phase < 0.999 {
                 ui.set_opacity(phase.clamp(0.0, 1.0));
             }
-            crate::theme::dialog_frame(t).show(ui, |ui| {
+            crate::widgets::dialog_frame(t).show(ui, |ui| {
                 let view = PopupView {
                     entries: &entries,
                     groups: &groups,
@@ -169,7 +161,7 @@ fn popup_controls(
     ui.horizontal_wrapped(|ui| {
         for candidate in IssueFilter::ALL {
             let label = crate::i18n::t(filter_key(candidate));
-            if filter_chip(ui, t, &label, *filter == candidate) {
+            if crate::widgets::chip(ui, &label, *filter == candidate, t).clicked() {
                 *filter = candidate;
             }
             ui.add_space(SP_1_5);
@@ -177,15 +169,36 @@ fn popup_controls(
     });
     ui.add_space(SP_2);
     ui.horizontal_wrapped(|ui| {
-        if pill_action(ui, t, &crate::i18n::t("bug_center.report_all"), true) {
+        if crate::widgets::button(
+            ui,
+            t,
+            &crate::i18n::t("bug_center.report_all"),
+            crate::widgets::Btn::Primary,
+        )
+        .clicked()
+        {
             actions.report_all = true;
         }
         ui.add_space(SP_2);
-        if pill_action(ui, t, &crate::i18n::t("bug_center.copy_bundle"), false) {
+        if crate::widgets::button(
+            ui,
+            t,
+            &crate::i18n::t("bug_center.copy_bundle"),
+            crate::widgets::Btn::Secondary,
+        )
+        .clicked()
+        {
             actions.copy_bundle = true;
         }
         ui.add_space(SP_2);
-        if pill_action(ui, t, &crate::i18n::t("bug_center.export_bundle"), false) {
+        if crate::widgets::button(
+            ui,
+            t,
+            &crate::i18n::t("bug_center.export_bundle"),
+            crate::widgets::Btn::Secondary,
+        )
+        .clicked()
+        {
             actions.export_bundle = true;
         }
         if view.copied_fresh {
@@ -460,87 +473,13 @@ fn popup_header(ui: &mut egui::Ui, t: core::theme::Tokens, view: &PopupView<'_>)
                 close = true;
             }
             if !view.entries.is_empty()
-                && text_action(ui, &crate::i18n::t("bug_center.clear_all"), rgb(t.text_secondary))
+                && text_action(ui, t, &crate::i18n::t("bug_center.clear_all"), t.text_secondary)
             {
                 clear = true;
             }
         });
     });
     (close, clear)
-}
-
-/// One state filter as a pill chip, the chat-list filter
-/// anatomy: the selected chip rests on `chip_active` in
-/// accent ink, the rest on the search rung, and the hover
-/// wash eases on the shared spring instead of snapping.
-fn filter_chip(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str, selected: bool) -> bool {
-    let font = egui::FontId::proportional(TEXT_CAPTION);
-    let text_w = ui
-        .ctx()
-        .fonts_mut(|f| f.layout_no_wrap(label.to_owned(), font, rgb(t.text_primary)).size().x);
-    let (rect, resp) =
-        ui.allocate_exact_size(egui::Vec2::new(text_w + 24.0, 28.0), egui::Sense::click());
-    let hov = crate::anim::hover_factor(ui, ("bug_filter_chip", label), resp.hovered());
-    let base = if selected { t.chip_active } else { t.bg_search };
-    let fill = rgb(core::theme::mix(base, t.text_primary, 0.07 * hov));
-    ui.painter().rect_filled(rect, egui::CornerRadius::same(14), fill);
-    ui.painter().text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        label,
-        egui::FontId::proportional(TEXT_CAPTION),
-        rgb(if selected { t.accent } else { t.text_secondary }),
-    );
-    let chip_label = label.to_owned();
-    resp.widget_info(|| {
-        egui::WidgetInfo::selected(egui::Role::Button, true, selected, chip_label.clone())
-    });
-    if resp.has_focus() {
-        ui.painter().rect_stroke(
-            rect,
-            egui::CornerRadius::same(14),
-            egui::Stroke::new(1.5_f32, rgb(t.accent)),
-            egui::StrokeKind::Inside,
-        );
-    }
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
-}
-
-/// One whole-set action as a pill: Report all is the one
-/// primary (accent fill, on-accent ink), Copy and Export
-/// are quiet secondaries on the search rung. Before, all
-/// three were equal accent text links beside seven more.
-fn pill_action(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str, primary: bool) -> bool {
-    let font = egui::FontId::proportional(TEXT_CAPTION);
-    let text_w = ui
-        .ctx()
-        .fonts_mut(|f| f.layout_no_wrap(label.to_owned(), font, rgb(t.text_primary)).size().x);
-    let (rect, resp) =
-        ui.allocate_exact_size(egui::Vec2::new(text_w + 28.0, 32.0), egui::Sense::click());
-    let hov = crate::anim::hover_factor(ui, ("bug_pill_action", label), resp.hovered());
-    let press =
-        crate::anim::press_factor(ui, ("bug_pill_action", label), resp.is_pointer_button_down_on());
-    let base = if primary { t.accent } else { t.bg_search };
-    let fill = rgb(core::theme::mix(base, t.text_primary, 0.08 * hov + 0.06 * press));
-    ui.painter().rect_filled(rect, egui::CornerRadius::same(16), fill);
-    ui.painter().text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        label,
-        crate::theme::semibold(TEXT_CAPTION),
-        rgb(if primary { t.on_accent() } else { t.text_primary }),
-    );
-    let pill_label = label.to_owned();
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, pill_label.clone()));
-    if resp.has_focus() {
-        ui.painter().rect_stroke(
-            rect,
-            egui::CornerRadius::same(16),
-            egui::Stroke::new(1.5_f32, rgb(if primary { t.on_accent() } else { t.accent })),
-            egui::StrokeKind::Inside,
-        );
-    }
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
 /// The severity as a tinted chip: the tone is the real
@@ -593,13 +532,10 @@ fn bug_entry_row(
     };
     egui::Frame::new()
         .fill(rgb(t.bg_panel_alt))
-        // In the light scheme the card rung is white on the
-        // white dialog; the hairline is what separates it.
-        .stroke(if t.is_light() {
-            egui::Stroke::new(1.0_f32, rgb(t.border))
-        } else {
-            egui::Stroke::NONE
-        })
+        // The readable hairline in both schemes: white on
+        // the white light dialog, and one step above the
+        // dark card rung on the dark dialog ground.
+        .stroke(egui::Stroke::new(1.0_f32, crate::theme::hairline(t)))
         .corner_radius(egui::CornerRadius::same(t.radius.panel))
         .inner_margin(egui::Margin::symmetric(14, 12))
         .show(ui, |ui| {
@@ -672,25 +608,22 @@ fn bug_entry_row(
             );
             ui.add_space(SP_2_5);
             ui.horizontal_wrapped(|ui| {
-                if text_action(ui, &crate::i18n::t("error.report"), rgb(t.accent)) {
+                if text_action(ui, t, &crate::i18n::t("error.report"), t.accent) {
                     actions.report_idx = Some(index);
                 }
                 ui.add_space(SP_3);
-                if text_action(ui, &crate::i18n::t("error.copy_details"), rgb(t.text_secondary)) {
+                if text_action(ui, t, &crate::i18n::t("error.copy_details"), t.text_secondary) {
                     actions.copy_idx = Some(index);
                 }
                 ui.add_space(SP_3);
-                if text_action(
-                    ui,
-                    &crate::i18n::t("bug_center.copy_markdown"),
-                    rgb(t.text_secondary),
-                ) {
+                if text_action(ui, t, &crate::i18n::t("bug_center.copy_markdown"), t.text_secondary)
+                {
                     actions.copy_markdown_idx = Some(index);
                 }
                 ui.add_space(SP_3);
                 let details_key =
                     if expanded { "bug_center.hide_details" } else { "bug_center.details" };
-                if text_action(ui, &crate::i18n::t(details_key), rgb(t.text_secondary)) {
+                if text_action(ui, t, &crate::i18n::t(details_key), t.text_secondary) {
                     actions.toggle_expand = Some(entry.fingerprint());
                 }
             });
@@ -717,6 +650,7 @@ fn developer_detail(
     // read as a layer under the issue, not more card text.
     egui::Frame::new()
         .fill(rgb(t.bg_panel))
+        .stroke(egui::Stroke::new(1.0_f32, crate::theme::hairline(t)))
         .corner_radius(egui::CornerRadius::same(t.radius.small))
         .inner_margin(egui::Margin::symmetric(12, 10))
         .show(ui, |ui| {
@@ -757,30 +691,31 @@ fn developer_detail_body(
     }
     ui.add_space(SP_1);
     ui.horizontal_wrapped(|ui| {
-        if text_action(ui, &crate::i18n::t("bug_center.mark_seen"), rgb(t.text_secondary)) {
+        if text_action(ui, t, &crate::i18n::t("bug_center.mark_seen"), t.text_secondary) {
             actions.set_state = Some((index, IssueState::Seen));
         }
         ui.add_space(SP_2);
-        if text_action(ui, &crate::i18n::t("bug_center.mark_reported"), rgb(t.text_secondary)) {
+        if text_action(ui, t, &crate::i18n::t("bug_center.mark_reported"), t.text_secondary) {
             actions.set_state = Some((index, IssueState::Reported));
         }
         ui.add_space(SP_2);
         if entry.state == IssueState::Fixed {
-            if text_action(ui, &crate::i18n::t("bug_center.reopen"), rgb(t.text_secondary)) {
+            if text_action(ui, t, &crate::i18n::t("bug_center.reopen"), t.text_secondary) {
                 actions.set_state = Some((index, IssueState::New));
             }
-        } else if text_action(ui, &crate::i18n::t("bug_center.mark_fixed"), rgb(t.text_secondary)) {
+        } else if text_action(ui, t, &crate::i18n::t("bug_center.mark_fixed"), t.text_secondary) {
             actions.set_state = Some((index, IssueState::Fixed));
         }
         ui.add_space(SP_2);
         if text_action(
             ui,
+            t,
             &format!(
                 "{}: {}",
                 crate::i18n::t(severity_key(entry.severity)),
                 entry.severity.as_str()
             ),
-            rgb(t.text_secondary),
+            t.text_secondary,
         ) {
             actions.cycle_severity = Some(index);
         }

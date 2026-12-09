@@ -7,6 +7,7 @@
 
 use crate::state::{App, Notice, PanelState, UiConfirm};
 use crate::theme::{rgb, SP_1, SP_2, SP_3};
+use crate::tokens;
 use backend::BackendCommand;
 use core::theme::Tokens;
 use eframe::egui::{self, RichText};
@@ -153,7 +154,7 @@ pub(crate) fn draw_channel_admin_section(
         rect.left_top() + egui::vec2(0.0, 14.0),
         egui::Align2::LEFT_CENTER,
         crate::i18n::t("channels.follower_mute"),
-        egui::FontId::proportional(13.0),
+        egui::FontId::proportional(tokens::rich::BODY_SIZE),
         rgb(t.text_primary),
     );
     let switch_rect = egui::Rect::from_min_size(
@@ -177,7 +178,7 @@ pub(crate) fn draw_channel_admin_section(
     ui.add_space(SP_2);
     ui.label(
         RichText::new(crate::i18n::t("channels.edit_title"))
-            .size(12.0)
+            .size(tokens::TEXT_CAPTION)
             .color(rgb(t.text_secondary)),
     );
     ui.add_space(SP_1);
@@ -247,7 +248,7 @@ fn draw_channel_owner_section(
     ui.add_space(SP_3);
     ui.label(
         RichText::new(crate::i18n::t("channels.admin_title"))
-            .size(12.0)
+            .size(tokens::TEXT_CAPTION)
             .color(rgb(t.text_secondary)),
     );
     ui.add_space(SP_1);
@@ -320,8 +321,11 @@ pub(crate) fn apply_channel_admin_picks(
                     Err(e) => app.shell.notice = Some(Notice::error(e)),
                 },
                 Err(e) => {
-                    app.shell.notice =
-                        Some(Notice::error(format!("Could not read that file: {e}")));
+                    app.shell.notice = Some(Notice::error(crate::i18n::tf(
+                        "channels.photo_read_error",
+                        "error",
+                        &e.to_string(),
+                    )));
                 }
             }
         }

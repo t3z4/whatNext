@@ -14,7 +14,19 @@ pub(super) fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Re
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::write(path, bytes)?;
+    // Owner-only from creation (0600 open mode on Unix), not
+    // a chmod after a default-permissions write: the bytes
+    // must never sit readable while the write is in flight.
+    use std::io::Write as _;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts.open(path)?;
+    file.write_all(bytes)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

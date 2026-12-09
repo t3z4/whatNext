@@ -6,7 +6,7 @@
 "chat.you_suffix" = "(You)"
 
 # ---- conversation ----
-"conversation.typing" = "typing..."
+"conversation.typing" = "typing…"
 "conversation.blocked_note" = "You blocked this contact"
 "conversation.unread_one" = "1 unread message"
 "conversation.unread_messages" = "{count} unread messages"
@@ -229,7 +229,7 @@
 "poll.question" = "Question"
 "pickers.search_hint" = "Search stickers"
 "pickers.no_packs_yet" = "No sticker packs on this device."
-"pickers.favorites" = "Favourites"
+"pickers.favorites" = "Favorites"
 "pickers.recents" = "Recents"
 "attach.still_sending" = "Still sending the previous files…"
 "attach.open_live_first" = "Open a live chat first."

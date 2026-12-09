@@ -10,6 +10,7 @@
 //! native. Layout and wording stay native either way.
 
 use super::*;
+use crate::tokens;
 use core::theme::{mix, AccentChoice, CustomTheme, Rgb};
 
 pub(super) fn page_custom_theme(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
@@ -59,12 +60,12 @@ fn theme_cards_section(
         ui.vertical(|ui| {
             ui.label(
                 RichText::new(crate::i18n::t("custom_theme.theme"))
-                    .font(crate::theme::semibold(16.0))
+                    .font(crate::theme::semibold(tokens::TEXT_BODY))
                     .color(rgb(t.text_primary)),
             );
             ui.label(
                 RichText::new(crate::i18n::t("custom_theme.theme_sub"))
-                    .size(14.0)
+                    .size(tokens::TEXT_BODY2)
                     .color(rgb(t.text_secondary)),
             );
         });
@@ -285,7 +286,7 @@ fn doodle_card(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
         Pos2::new(rect.left() + 56.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
         crate::i18n::t("custom_theme.doodle"),
-        FontId::proportional(16.0),
+        FontId::proportional(tokens::TEXT_BODY),
         rgb(t.text_primary),
     );
     let srect = egui::Rect::from_min_size(
@@ -400,7 +401,7 @@ fn customize_row(
         Pos2::new(rect.left() + 48.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
         label,
-        FontId::proportional(16.0),
+        FontId::proportional(tokens::TEXT_BODY),
         rgb(t.text_primary),
     );
     let swatch_rect = egui::Rect::from_min_size(
@@ -474,7 +475,7 @@ fn contrast_warnings(
                 )
                 .replace("{ratio}", &format!("{:.1}", f32::from(warning.ratio_x100) / 100.0)),
             )
-            .size(13.0)
+            .size(tokens::settings::META_SIZE)
             .color(rgb(t.danger)),
         );
     }
@@ -508,7 +509,7 @@ fn custom_theme_reset(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) 
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new(crate::i18n::t("custom_theme.reset"))
-                        .size(15.0)
+                        .size(tokens::settings::ROW_SIZE)
                         .color(rgb(t.text_primary)),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -534,7 +535,7 @@ fn custom_theme_reset(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) 
 /// field and applies nothing.
 fn hex_field(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str, value: &mut String) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(label).size(14.0));
+        ui.label(RichText::new(label).size(tokens::TEXT_BODY2));
         ui.add_space(SP_2);
         crate::widgets::text_field(ui, t, value, "#RRGGBB", 140.0);
         if let Ok(color) = Rgb::parse_hex(value) {
@@ -544,7 +545,9 @@ fn hex_field(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str, value: &mut
     });
     if !value.trim().is_empty() && Rgb::parse_hex(value).is_err() {
         ui.label(
-            RichText::new(crate::i18n::t("custom_theme.hex_error")).size(13.0).color(rgb(t.danger)),
+            RichText::new(crate::i18n::t("custom_theme.hex_error"))
+                .size(tokens::settings::META_SIZE)
+                .color(rgb(t.danger)),
         );
     }
     ui.add_space(SP_2);
@@ -603,14 +606,14 @@ fn paint_preview_rows(
             Pos2::new(row.left() + 56.0, row.center().y - 10.0),
             egui::Align2::LEFT_CENTER,
             name,
-            FontId::proportional(15.0),
+            FontId::proportional(tokens::settings::ROW_SIZE),
             rgb(c.text_primary),
         );
         painter.text(
             Pos2::new(row.left() + 56.0, row.center().y + 11.0),
             egui::Align2::LEFT_CENTER,
             preview,
-            FontId::proportional(13.0),
+            FontId::proportional(tokens::settings::META_SIZE),
             rgb(c.text_secondary),
         );
         if let Some(count) = badge {
@@ -624,7 +627,7 @@ fn paint_preview_rows(
                 center,
                 egui::Align2::CENTER_CENTER,
                 count,
-                FontId::proportional(12.0),
+                FontId::proportional(tokens::TEXT_CAPTION),
                 rgb(c.badge_text),
             );
         }
@@ -655,7 +658,7 @@ fn paint_preview_conversation(
         Pos2::new(incoming.left() + 12.0, incoming.center().y),
         egui::Align2::LEFT_CENTER,
         "How does this look?",
-        FontId::proportional(14.0),
+        FontId::proportional(tokens::TEXT_BODY2),
         rgb(c.text_primary),
     );
     // Outgoing bubble, gradient when one is set.
@@ -672,7 +675,7 @@ fn paint_preview_conversation(
         Pos2::new(outgoing.left() + 12.0, outgoing.center().y),
         egui::Align2::LEFT_CENTER,
         "Like this, live.",
-        FontId::proportional(14.0),
+        FontId::proportional(tokens::TEXT_BODY2),
         rgb(c.text_primary),
     );
 }
@@ -693,7 +696,7 @@ fn paint_preview_composer(
         Pos2::new(composer.left() + 16.0, composer.center().y),
         egui::Align2::LEFT_CENTER,
         "Message",
-        FontId::proportional(14.0),
+        FontId::proportional(tokens::TEXT_BODY2),
         rgb(c.text_secondary),
     );
     let send_center = Pos2::new(rect.right() - 32.0, rect.bottom() - 32.0);

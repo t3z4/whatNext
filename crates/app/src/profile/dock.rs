@@ -6,6 +6,7 @@
 use super::ProfileIntents;
 use crate::icons::Icon;
 use crate::theme::{rgb, SP_1, SP_2, SP_3, SP_SECTION, TEXT_BODY};
+use crate::tokens::{profile::*, TEXT_CAPTION as CAPTION};
 use crate::widgets::{chip, paint_chat_avatar_state, verified_badge};
 use core::model::Chat;
 use core::theme::Tokens;
@@ -80,7 +81,7 @@ pub(super) fn profile_title_block(
     // group at centre minus half the total. Allocation and paint
     // use the same numbers, so the group is centred by
     // construction, badges or not.
-    let name_font = crate::theme::semibold(19.0);
+    let name_font = crate::theme::semibold(NAME_SIZE);
     let name_w = ui
         .painter()
         .layout_no_wrap(title.to_owned(), name_font.clone(), rgb(t.text_primary))
@@ -142,7 +143,7 @@ pub(super) fn profile_title_block(
         );
     }
     ui.vertical_centered(|ui| {
-        ui.label(RichText::new(subtitle).size(12.0).color(rgb(t.text_secondary)));
+        ui.label(RichText::new(subtitle).size(CAPTION).color(rgb(t.text_secondary)));
     });
 }
 /// The margin the header title keeps from the dock's edges:
@@ -295,11 +296,11 @@ pub(super) fn dock_card_section<R>(
     dock_card(ui, t, |ui| {
         ui.horizontal(|ui| {
             ui.add_space(DOCK_LABEL_X);
-            ui.label(RichText::new(title).size(12.0).strong().color(rgb(t.text_primary)));
+            ui.label(RichText::new(title).size(CAPTION).strong().color(rgb(t.text_primary)));
         });
         if let Some(caption) = caption {
             dock_prose(ui, |ui| {
-                ui.label(RichText::new(caption).size(12.0).color(rgb(t.text_faint)));
+                ui.label(RichText::new(caption).size(CAPTION).color(rgb(t.text_faint)));
             });
         }
         ui.add_space(SP_1);
@@ -330,11 +331,14 @@ pub(super) fn dock_row(
     let hov = crate::anim::hover_factor(ui, ("dock_row", label), resp.hovered());
     let press =
         crate::anim::press_factor(ui, ("dock_row", label), resp.is_pointer_button_down_on());
-    if press > 0.001 {
-        let fill = core::theme::mix(base, core::theme::pressed_step(base), press);
-        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
-    } else if hov > 0.001 {
-        let fill = core::theme::mix(base, core::theme::hover_step(base), hov);
+    if hov > 0.001 || press > 0.001 {
+        let fill = crate::widgets::wash_fill(
+            base,
+            core::theme::hover_step(base),
+            core::theme::pressed_step(base),
+            hov,
+            press,
+        );
         ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
     }
     if let Some((icon, color)) = icon {
@@ -405,11 +409,14 @@ pub(super) fn dock_stat_row(
     let hov = crate::anim::hover_factor(ui, ("dock_stat_row", label), resp.hovered());
     let press =
         crate::anim::press_factor(ui, ("dock_stat_row", label), resp.is_pointer_button_down_on());
-    if press > 0.001 {
-        let fill = core::theme::mix(base, core::theme::pressed_step(base), press);
-        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
-    } else if hov > 0.001 {
-        let fill = core::theme::mix(base, core::theme::hover_step(base), hov);
+    if hov > 0.001 || press > 0.001 {
+        let fill = crate::widgets::wash_fill(
+            base,
+            core::theme::hover_step(base),
+            core::theme::pressed_step(base),
+            hov,
+            press,
+        );
         ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
     }
     ui.painter().text(
@@ -476,7 +483,7 @@ pub(super) fn dock_info_row(
         let mut job = egui::text::LayoutJob::single_section(
             text.to_owned(),
             egui::TextFormat {
-                font_id: egui::FontId::proportional(12.0),
+                font_id: egui::FontId::proportional(CAPTION),
                 color: rgb(t.text_secondary),
                 ..Default::default()
             },
@@ -492,11 +499,14 @@ pub(super) fn dock_info_row(
     let hov = crate::anim::hover_factor(ui, ("dock_info_row", label), resp.hovered());
     let press =
         crate::anim::press_factor(ui, ("dock_info_row", label), resp.is_pointer_button_down_on());
-    if press > 0.001 {
-        let fill = core::theme::mix(base, core::theme::pressed_step(base), press);
-        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
-    } else if hov > 0.001 {
-        let fill = core::theme::mix(base, core::theme::hover_step(base), hov);
+    if hov > 0.001 || press > 0.001 {
+        let fill = crate::widgets::wash_fill(
+            base,
+            core::theme::hover_step(base),
+            core::theme::pressed_step(base),
+            hov,
+            press,
+        );
         ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
     }
     if let Some((icon, color)) = icon {
@@ -528,7 +538,7 @@ pub(super) fn dock_info_row(
         let mut job = egui::text::LayoutJob::single_section(
             subtitle.to_owned(),
             egui::TextFormat {
-                font_id: egui::FontId::proportional(12.0),
+                font_id: egui::FontId::proportional(CAPTION),
                 color: rgb(t.text_secondary),
                 ..Default::default()
             },
@@ -880,7 +890,7 @@ pub(crate) fn profile_user_body(
     if let Some(about) = about {
         dock_card_section(ui, t, &crate::i18n::t("profile.about"), None, |ui| {
             dock_prose(ui, |ui| {
-                ui.label(RichText::new(about).size(12.0).color(rgb(t.text_secondary)));
+                ui.label(RichText::new(about).size(CAPTION).color(rgb(t.text_secondary)));
             });
         });
     }
@@ -929,11 +939,11 @@ pub(crate) fn profile_ai_body(
     intents: &mut ProfileIntents,
 ) {
     ui.add_space(SP_2);
-    ui.label(RichText::new(description).size(12.0).color(rgb(t.text_secondary)));
+    ui.label(RichText::new(description).size(CAPTION).color(rgb(t.text_secondary)));
     ui.add_space(SP_3);
     ui.label(
         RichText::new(crate::i18n::t("profile.ai_suggest_label"))
-            .size(12.0)
+            .size(CAPTION)
             .strong()
             .color(rgb(t.text_primary)),
     );
