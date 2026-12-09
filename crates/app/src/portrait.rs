@@ -594,31 +594,27 @@ fn paint_tab_pill(
     // instead of teleporting. Hover and press washes paint
     // under it on their own springs.
     let seat = crate::anim::selection_factor(ui, ("portrait_tab", key), selected);
-    if !selected {
-        let hov = crate::anim::hover_factor(ui, ("portrait_tab", key), response.hovered());
-        let press = crate::anim::press_factor(
-            ui,
-            ("portrait_tab", key),
-            response.is_pointer_button_down_on(),
+    // The factors run in both selection states: skipping
+    // them while selected left stale values behind, so the
+    // wash snapped when the tab lost selection under a
+    // parked pointer.
+    let hov = crate::anim::hover_factor(ui, ("portrait_tab", key), response.hovered());
+    let press =
+        crate::anim::press_factor(ui, ("portrait_tab", key), response.is_pointer_button_down_on());
+    if !selected && (hov > 0.001 || press > 0.001) {
+        // Chained mixes, so releasing a press or dragging
+        // off a held tab crossfades instead of snapping.
+        let fill = core::theme::mix(
+            core::theme::mix(t.bg_panel, t.bg_panel_alt, hov),
+            core::theme::pressed_step(t.bg_panel_alt),
+            press,
         );
-        if press > 0.001 {
-            let pressed = core::theme::pressed_step(t.bg_panel_alt);
-            let fill = core::theme::mix(t.bg_panel_alt, pressed, press);
-            glyph_bg = rgb(fill);
-            ui.painter().rect_filled(
-                pill,
-                CornerRadius::same((pill.height() / 2.0).round() as u8),
-                rgb(fill),
-            );
-        } else if hov > 0.001 {
-            let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
-            glyph_bg = rgb(fill);
-            ui.painter().rect_filled(
-                pill,
-                CornerRadius::same((pill.height() / 2.0).round() as u8),
-                rgb(fill),
-            );
-        }
+        glyph_bg = rgb(fill);
+        ui.painter().rect_filled(
+            pill,
+            CornerRadius::same((pill.height() / 2.0).round() as u8),
+            rgb(fill),
+        );
     }
     if seat > 0.001 {
         // The selected pill: the native selected tint, the
@@ -629,10 +625,23 @@ fn paint_tab_pill(
         // phone bar's active tab wears). The glyph background
         // follows the same fill so knocked-out details open
         // onto the pill the user sees.
+        // The selected pill steps on hover and press like
+        // the selected chip it shares its fill with, so the
+        // current tab still answers the pointer.
+        let rest = t.chip_active;
+        let stepped = if selected {
+            core::theme::mix(
+                core::theme::mix(rest, core::theme::hover_step(rest), hov),
+                core::theme::pressed_step(rest),
+                press,
+            )
+        } else {
+            rest
+        };
         if seat > 0.5 {
-            glyph_bg = rgb(t.chip_active);
+            glyph_bg = rgb(stepped);
         }
-        let base = rgb(t.chip_active);
+        let base = rgb(stepped);
         let fill = egui::Color32::from_rgba_unmultiplied(
             base.r(),
             base.g(),
@@ -765,6 +774,8 @@ fn bottom_tab(ui: &mut egui::Ui, t: core::theme::Tokens, slot: Rect, tab: Bottom
         label_color,
     );
     if response.has_focus() {
+        // The keyboard focus ring around the pill, the
+        // shared 1.5 px accent idiom.
         ui.painter().rect_stroke(
             pill,
             egui::CornerRadius::same(16),
@@ -772,10 +783,11 @@ fn bottom_tab(ui: &mut egui::Ui, t: core::theme::Tokens, slot: Rect, tab: Bottom
             egui::StrokeKind::Inside,
         );
     }
+    // No tooltip: the label is already painted under the
+    // glyph, so a tooltip would only repeat it after a delay.
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::Role::Tab, true, selected, label.to_owned())
     });
-    response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label);
     clicked
 }
 

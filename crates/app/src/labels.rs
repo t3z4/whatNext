@@ -606,18 +606,15 @@ fn label_picker_row(
         ("label_picker_row", label.id.as_str()),
         resp.is_pointer_button_down_on(),
     );
-    if press > 0.001 {
-        ui.painter().rect_filled(
-            rect,
-            CornerRadius::same(t.radius.micro),
-            rgb(core::theme::mix(t.bg_panel_alt, core::theme::pressed_step(t.bg_panel_alt), press)),
+    if hov > 0.001 || press > 0.001 {
+        let fill = crate::widgets::wash_fill(
+            t.bg_panel,
+            t.bg_panel_alt,
+            core::theme::pressed_step(t.bg_panel_alt),
+            hov,
+            press,
         );
-    } else if hov > 0.001 {
-        ui.painter().rect_filled(
-            rect,
-            CornerRadius::same(t.radius.micro),
-            rgb(core::theme::mix(t.bg_panel, t.bg_panel_alt, hov)),
-        );
+        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.micro), rgb(fill));
     }
     if resp.has_focus() {
         ui.painter().rect_stroke(
