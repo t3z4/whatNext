@@ -250,14 +250,7 @@ fn the_funnel_resolves_the_group_photos_the_rows_display() {
     // The staged channel's receiver is dropped, so the fetch
     // cannot leave and the known-absent default stands; with
     // the fetch in flight the same chat reads Loading.
-    proof
-        .app
-        .session
-        .live
-        .as_mut()
-        .unwrap()
-        .avatar_requested
-        .insert(NO_PHOTO_JID.to_owned());
+    proof.app.session.live.as_mut().unwrap().avatar_requested.insert(NO_PHOTO_JID.to_owned());
     assert_eq!(
         proof.app.chat_avatar_state(&proof.ctx, &no_photo),
         crate::widgets::AvatarPhoto::Loading,
