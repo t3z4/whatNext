@@ -60,7 +60,7 @@ pub(super) async fn try_handle_status(
                     thumbnail,
                     seconds,
                     &audience,
-                    status_privacy_setting(privacy),
+                    status_privacy_setting(&privacy),
                 )
                 .await
                 {
