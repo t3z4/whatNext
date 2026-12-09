@@ -142,11 +142,8 @@ impl App {
     fn rail_update_entry(&mut self, ui: &mut egui::Ui, t: Tokens) {
         let dot = self.update_available();
         let label = crate::i18n::t("nav.update");
-        let a11y = if dot {
-            crate::i18n::t("about_page.dialog_title_available")
-        } else {
-            label.clone()
-        };
+        let a11y =
+            if dot { crate::i18n::t("about_page.dialog_title_available") } else { label.clone() };
         if rail_button(ui, crate::icons::Icon::Update, &label, &a11y, None, 0, dot, t) {
             let ctx = ui.ctx().clone();
             self.open_update_dialog(&ctx);
@@ -223,7 +220,7 @@ impl App {
         let account_label = crate::i18n::t("nav.account");
         let menu_open = self.shell.account_menu_open;
         resp.widget_info(|| {
-            let mut info = egui::WidgetInfo::labeled(egui::Role::Button, true, account_label);
+            let mut info = egui::WidgetInfo::labeled(egui::Role::Button, true, account_label.clone());
             info.selected = Some(menu_open);
             info
         });

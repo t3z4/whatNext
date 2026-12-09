@@ -783,7 +783,7 @@ fn bottom_tab(ui: &mut egui::Ui, t: core::theme::Tokens, slot: Rect, tab: Bottom
     // The accessible name still carries the badge or dot
     // the sighted user sees, the rail's own rule.
     let a11y = crate::shell::nav_a11y_label(label, badge_count, dot);
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, selected, a11y));
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, selected, a11y.clone()));
     clicked
 }
 
