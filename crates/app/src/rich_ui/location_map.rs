@@ -667,10 +667,8 @@ fn draw_search_layer(
             rgb(t.text_secondary),
             rgb(t.bg_panel),
         );
-        super::picker_cells::tile_label(
-            &clear_resp,
-            crate::i18n::t("attach.location_search_clear"),
-        );
+        let clear_label = crate::i18n::t("attach.location_search_clear");
+        super::picker_cells::tile_label(&clear_resp, clear_label.clone());
         if clear_resp.has_focus() {
             painter.circle_stroke(clear_rect.center(), 14.25, Stroke::new(1.5_f32, rgb(t.accent)));
         }

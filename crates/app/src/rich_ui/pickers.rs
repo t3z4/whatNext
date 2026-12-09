@@ -284,11 +284,8 @@ impl App {
                         }
                         let mut painted = false;
                         ui.horizontal_wrapped(|ui| {
-                            for (pos, emoji) in group
-                                .emoji
-                                .iter()
-                                .filter(|e| emoji::matches(e, &query))
-                                .enumerate()
+                            for (pos, emoji) in
+                                group.emoji.iter().filter(|e| emoji::matches(e, &query)).enumerate()
                             {
                                 painted = true;
                                 any_hit = true;
