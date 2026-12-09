@@ -155,7 +155,8 @@ impl App {
             self.shell.screen == Screen::Chats && self.chatlist.selected_chat == meta_id
         });
         let label = crate::i18n::t("nav.meta_ai");
-        if rail_button(ui, crate::icons::Icon::MetaAi, &label, &label, Some(selected), 0, false, t) {
+        if rail_button(ui, crate::icons::Icon::MetaAi, &label, &label, Some(selected), 0, false, t)
+        {
             self.open_meta_ai_chat();
         }
     }
@@ -170,16 +171,8 @@ impl App {
         let label = crate::i18n::t("nav.bug_center");
         let selected = self.shell.bug_log.open;
         let a11y = nav_a11y_label(&label, 0, dot);
-        if rail_button(
-            ui,
-            crate::icons::Icon::BugReport,
-            &label,
-            &a11y,
-            Some(selected),
-            0,
-            dot,
-            t,
-        ) {
+        if rail_button(ui, crate::icons::Icon::BugReport, &label, &a11y, Some(selected), 0, dot, t)
+        {
             self.shell.bug_log.open = !self.shell.bug_log.open;
         }
     }
@@ -224,8 +217,11 @@ impl App {
         // circle: the avatar is a click target like every
         // other rail control, so tabbing to it must show.
         if resp.has_focus() {
-            ui.painter()
-                .circle_stroke(rect.center(), 19.25, egui::Stroke::new(1.5_f32, rgb(t.accent)));
+            ui.painter().circle_stroke(
+                rect.center(),
+                19.25,
+                egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            );
         }
         let account_label = crate::i18n::t("nav.account");
         let menu_open = self.shell.account_menu_open;
@@ -335,10 +331,7 @@ pub(crate) fn nav_a11y_label(label: &str, count: u32, dot: bool) -> String {
     if count == 1 {
         format!("{label}, {}", crate::i18n::t("nav.badge_unread_one"))
     } else if count > 1 {
-        format!(
-            "{label}, {}",
-            crate::i18n::tf("nav.badge_unread", "count", &count.to_string())
-        )
+        format!("{label}, {}", crate::i18n::tf("nav.badge_unread", "count", &count.to_string()))
     } else if dot {
         format!("{label}, {}", crate::i18n::t("nav.badge_new"))
     } else {
