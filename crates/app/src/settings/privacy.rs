@@ -587,7 +587,7 @@ impl App {
             .clicked()
             {
                 self.panels.privacy_subpage = None;
-                self.settings.settings_tab = "Advanced";
+                self.open_settings_page("Advanced");
             }
         });
     }

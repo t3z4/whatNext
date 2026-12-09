@@ -274,9 +274,10 @@ impl App {
                     .collect();
             settings_card(ui, t, |ui| {
                 if candidates.is_empty() {
-                    crate::widgets::empty_state(
+                    crate::empty_states::inline(
                         ui,
                         t,
+                        crate::empty_states::Pictogram::Lock,
                         &crate::i18n::t("privacy.block_picker_none"),
                     );
                 }

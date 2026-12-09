@@ -77,7 +77,7 @@ pub(super) fn nav_row(
             core::theme::mix(t.bg_panel_alt, core::theme::pressed_step(t.bg_panel_alt), press);
         ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
     } else if hov > 0.001 {
-        let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
+        let fill = core::theme::mix(t.bg_panel, t.bg_search, hov);
         ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
     }
     // No label scope runs here: the glyphs paint below, and
@@ -227,14 +227,18 @@ fn settings_panel_row(
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 56.0), Sense::click());
     if selected {
-        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(t.bg_panel_alt));
+        // The search rung, not panel-alt: panel-alt is
+        // white on the white light panel, so the selected
+        // row vanished in light. bg_search is the raised
+        // rung in both schemes.
+        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(t.bg_search));
     } else {
         let hov = crate::anim::hover_factor(ui, ("settings_panel_row", row.id), response.hovered());
         if hov > 0.001 {
             ui.painter().rect_filled(
                 rect,
                 CornerRadius::same(t.radius.small),
-                crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 115.0) as u8),
+                crate::theme::glass_wash(t, t.bg_search, (hov * 115.0) as u8),
             );
         }
         let press = crate::anim::press_factor(
@@ -246,7 +250,7 @@ fn settings_panel_row(
             ui.painter().rect_filled(
                 rect,
                 CornerRadius::same(t.radius.small),
-                crate::theme::glass_wash(t, t.bg_panel_alt, (press * 170.0) as u8),
+                crate::theme::glass_wash(t, t.bg_search, (press * 170.0) as u8),
             );
         }
     }
@@ -709,7 +713,7 @@ pub(super) fn switch_row(
             core::theme::mix(t.bg_panel_alt, core::theme::pressed_step(t.bg_panel_alt), press);
         ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
     } else if hov > 0.001 {
-        let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
+        let fill = core::theme::mix(t.bg_panel, t.bg_search, hov);
         ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
     }
     // No label scope runs here either: the glyphs paint

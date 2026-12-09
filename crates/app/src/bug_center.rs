@@ -43,7 +43,7 @@ use crate::icons::Icon;
 #[cfg(test)]
 use crate::state::App;
 use crate::state::{Notice, NoticeKind};
-use crate::theme::{rgb, SP_1, SP_2, SP_3, TEXT_BODY2, TEXT_CAPTION};
+use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_3, TEXT_BODY2, TEXT_CAPTION};
 use eframe::egui::{self, RichText};
 
 mod popup;
@@ -897,33 +897,31 @@ pub(super) fn text_action(ui: &mut egui::Ui, label: &str, color: egui::Color32) 
     .clicked()
 }
 
-/// The empty center: the composed native anatomy every other
-/// list panel uses (glyph disc, title, caption, and the Report
-/// a bug action centered under it). The bare top-left label
-/// this replaces read as stray text, not an empty state.
+/// The empty center: the shared illustration anatomy
+/// (generated bug illustration, title, caption) with the
+/// Report a bug action as the primary pill under it.
 /// Returns whether the action was clicked.
 pub(super) fn bug_center_empty(ui: &mut egui::Ui, t: core::theme::Tokens) -> bool {
-    ui.add_space((ui.available_height() * 0.22).max(0.0));
     empty(ui, t, Icon::BugReport, "bug_center.empty", "bug_center.empty_caption");
-    ui.add_space(SP_2);
-    // The action centres on the same line as the title: a
-    // plain link in a centred layout allocates the full
-    // width and paints at its left, off the centre line.
+    ui.add_space(SP_3);
     let label = crate::i18n::t("bug_center.report_bug");
-    let font = egui::FontId::proportional(14.0);
+    let font = crate::theme::semibold(14.0);
     let text_w = ui
         .ctx()
-        .fonts_mut(|f| f.layout_no_wrap(label.clone(), font.clone(), rgb(t.accent)).size().x);
+        .fonts_mut(|f| f.layout_no_wrap(label.clone(), font.clone(), rgb(t.on_accent())).size().x);
     let mut clicked = false;
     ui.vertical_centered(|ui| {
         let (rect, resp) =
-            ui.allocate_exact_size(egui::Vec2::new(text_w, 20.0), egui::Sense::click());
+            ui.allocate_exact_size(egui::Vec2::new(text_w + 36.0, 40.0), egui::Sense::click());
+        let hov = crate::anim::hover_factor(ui, "bug_empty_report", resp.hovered());
+        let fill = rgb(core::theme::mix(t.accent, t.text_primary, 0.08 * hov));
+        ui.painter().rect_filled(rect, egui::CornerRadius::same(20), fill);
         ui.painter().text(
             rect.center(),
             egui::Align2::CENTER_CENTER,
             &label,
             font.clone(),
-            rgb(t.accent),
+            rgb(t.on_accent()),
         );
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             clicked = true;

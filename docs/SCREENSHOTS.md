@@ -93,7 +93,7 @@ Known limits, stated plainly:
 Args parser accepts (`crates/app/src/state/args.rs`), grouped as mode
 flags, surface flags, and treatment-sweep modifiers, and one
 `[[scenario]]` entry per named capture, grouped by surface: chatlist,
-parser accepts 116 flags and the catalog carries 190 scenarios.
+parser accepts 117 flags and the catalog carries 193 scenarios.
 
 The catalog cannot drift silently:
 

@@ -923,9 +923,10 @@ impl App {
             })
             .collect();
         if shown.is_empty() {
-            crate::widgets::empty_state(
+            crate::empty_states::inline(
                 ui,
                 t,
+                crate::empty_states::Pictogram::Person,
                 &crate::i18n::t(if contacts.is_empty() {
                     "attach.contact_empty"
                 } else {

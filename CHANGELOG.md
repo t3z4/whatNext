@@ -45,13 +45,40 @@ versioning.
   and keyboard shortcuts dialogs move onto the one
   centered-dialog shell (tinted backdrop, dialog radius,
   modal shadow, shared action row) and rise with it
++ Date chips and system notices match WhatsApp: 8pt
+  rounded-rectangle chips with hairline stroke and soft
+  shadow, the encryption notice in WhatsApp's full
+  wording with its learn-more link in English and
+  Indonesian. The communities empty illustration is a
+  full uncropped composition, and default avatar marks
+  (channel, group, person, Meta AI) are centred on
+  their ink, pixel-symmetric in the disc
++ Empty states carry illustrations, not glyph discs or
+  bare labels: surfaces WhatsApp has no empty state for
+  (bug center, labels, starred, chat filters, calls
+  history, pickers) use generated raster illustrations
+  in the WhatsApp language, one anatomy of illustration,
+  title, caption and action. Loading has no skeleton
+  screens at all, like WhatsApp: a loading surface
+  shows the native spinner, media and avatar surfaces
+  rest on their plain tile tone, and content appears
+  when it is ready
++ Bug center popup is a composed modal: it rises in on
+  the modal spring with its dim, the header carries the
+  bug glyph and the issue counts, state filters are
+  pill chips, Report all is the one primary pill beside
+  quiet Copy and Export pills, and each issue is a card
+  with a severity chip, one strong message line, and
+  Report as its only accent action. The account popup
+  groups its session actions under a separator and its
+  rows ease their hover wash in
 + README is minimal: icon, title, tagline, one visual,
   WhatsApp Features only, literal Install steps, a short
   credit line, and one link to the technical reference,
   which moved to docs/TECHNICAL.md. whatNext-specific
   capabilities (bug center, Advanced settings, Custom
   Theme, app lock, demo session, multiple accounts,
-  lazy-load states, interface languages) are described
+  loading states, interface languages) are described
   there instead of in Features
 + Location picker is a wide landscape dialog: the
   OpenStreetMap map fills it (tiles darkened on the
@@ -71,6 +98,22 @@ versioning.
 + Dialogs separate properly in the light scheme: the
   modal scrim actually dims and the modal shadow is
   deeper than the float tier
++ Settings back returns to the parent page: Custom
+  Theme back lands on Advanced, and every drill page
+  pops its own parent before the settings home
++ App language is a dropdown field with a checked
+  menu, ready for more languages, switching live
++ Demo banner exit button stays fully inside the
+  right edge at every width; the banner body
+  ellipsizes instead of pushing it out
++ Advanced choices are segmented tracks with a spring
+  seat, detent dots and the current value read out
+  beside each group title, replacing the radio stacks;
+  the connect demo entry is a quiet pill under the
+  footer; settings selected and hover rows, the
+  thought bubble and the doodle card use the raised
+  rung so they read in the light scheme; theme cards
+  lift on hover
 + Custom Theme page now follows the native chat-theme
   layout: theme cards previewing wallpaper and bubbles
   per accent and gradient with a See all disclosure, a

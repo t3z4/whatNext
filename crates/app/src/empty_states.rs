@@ -21,7 +21,13 @@
 //! [`pictogram_texture`]): native shows them large and bare on
 //! the pane, with no disc behind them, and owner ruling 1
 //! requires pictorial artwork to be native-derived raster, not
-//! vector redraws.
+//! vector redraws. Surfaces WhatsApp has no empty state for
+//! (the bug center, labels, starred, filters, calls history)
+//! carry generated raster illustrations in the same WhatsApp
+//! language instead (owner order 9 Dec 2026): pale mint and
+//! cream shapes, WhatsApp green fills, dark ink outlines, bare
+//! on the surface with no glyph disc. One anatomy everywhere:
+//! illustration, title, caption, then the surface's action.
 //!
 //! Encryption footers come in two native shapes. The list
 //! panels (Chats, Calls) carry the line at the foot of the
@@ -34,8 +40,10 @@
 use crate::state::{App, NewChatStep, Screen};
 
 /// The composed list-panel empty state by locale keys: the
-/// one-line call every panel uses, so the anatomy (disc,
-/// title, caption) cannot drift between surfaces.
+/// one-line call every panel uses, so the anatomy
+/// (illustration, title, caption) cannot drift between
+/// surfaces. The icon names the subject; the illustration
+/// for that subject is painted instead of a glyph disc.
 pub(crate) fn composed(
     ui: &mut egui::Ui,
     t: Tokens,
@@ -43,13 +51,100 @@ pub(crate) fn composed(
     title_key: &str,
     caption_key: &str,
 ) {
-    crate::widgets::empty_state_composed(
+    illustrated(
         ui,
         t,
-        icon,
+        pictogram_for(icon),
         &crate::i18n::t(title_key),
         &crate::i18n::t(caption_key),
     );
+}
+
+/// `composed` with already-localized strings, for the
+/// call sites that build their title from a filter name.
+pub(crate) fn composed_icon(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    icon: crate::icons::Icon,
+    title: &str,
+    caption: &str,
+) {
+    illustrated(ui, t, pictogram_for(icon), title, caption);
+}
+
+/// The illustration for one empty-state subject.
+fn pictogram_for(icon: crate::icons::Icon) -> Pictogram {
+    use crate::icons::Icon;
+    match icon {
+        Icon::BugReport => Pictogram::Bug,
+        Icon::Search => Pictogram::Search,
+        Icon::Star => Pictogram::Star,
+        Icon::Archive => Pictogram::Archive,
+        Icon::Group | Icon::Communities => Pictogram::Group,
+        Icon::Shield | Icon::Lock | Icon::Block => Pictogram::Lock,
+        Icon::Label => Pictogram::Label,
+        Icon::Person | Icon::AccountCircle => Pictogram::Person,
+        Icon::Phone | Icon::AddCall | Icon::CallMissed => Pictogram::Call,
+        Icon::Image | Icon::PhotoCamera | Icon::Video => Pictogram::Media,
+        Icon::Status => Pictogram::Status,
+        Icon::Channel | Icon::Megaphone => Pictogram::Channels,
+        _ => Pictogram::Chat,
+    }
+}
+
+/// The one empty-state anatomy: the illustration bare and
+/// centred, the title under it, then the caption. The
+/// surface's action, when it has one, follows below.
+pub(crate) fn illustrated(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    pictogram: Pictogram,
+    title: &str,
+    caption: &str,
+) {
+    ui.add_space(crate::theme::SP_4);
+    ui.vertical_centered(|ui| {
+        let size = pictogram.display_size();
+        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+        paint_pictogram(ui, pictogram, rect);
+        ui.add_space(crate::theme::SP_3);
+        empty_label(ui, title, crate::theme::semibold(16.0), rgb(t.text_primary));
+        if !caption.is_empty() {
+            ui.add_space(crate::theme::SP_1);
+            empty_label(ui, caption, FontId::proportional(14.0), rgb(t.text_secondary));
+        }
+    });
+}
+
+/// The inline form for pickers and menus, where the full
+/// anatomy would outweigh the list: the same illustration
+/// at half size over one centred line.
+pub(crate) fn inline(ui: &mut egui::Ui, t: Tokens, pictogram: Pictogram, text: &str) {
+    ui.add_space(crate::theme::SP_3);
+    ui.vertical_centered(|ui| {
+        let size = pictogram.display_size() * 0.55;
+        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+        paint_pictogram(ui, pictogram, rect);
+        ui.add_space(crate::theme::SP_2);
+        empty_label(ui, text, FontId::proportional(14.0), rgb(t.text_secondary));
+    });
+    ui.add_space(crate::theme::SP_3);
+}
+
+/// One centred empty-state line, wrapped to the surface.
+fn empty_label(ui: &mut egui::Ui, text: &str, font: FontId, color: egui::Color32) {
+    let width = (ui.available_width() - 32.0).clamp(0.0, 420.0);
+    let mut job = egui::text::LayoutJob::single_section(
+        text.to_owned(),
+        egui::TextFormat { font_id: font, color, ..Default::default() },
+    );
+    job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(egui::TextWrapMode::Wrap, width);
+    job.halign = egui::Align::Center;
+    let galley = ui.painter().layout_job(job);
+    let (rect, _) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), galley.size().y), Sense::hover());
+    let pos = Pos2::new(rect.center().x - galley.rect.center().x, rect.top());
+    ui.painter().galley(pos, galley, color);
 }
 use crate::theme::rgb;
 use core::theme::{Rgb, Tokens};
@@ -78,23 +173,22 @@ enum EmptyAction {
     CreateChannel,
 }
 
-/// The bare pictogram a destination's empty state carries,
-/// extracted from the owner's native screenshots: Status from
-/// S11, Channels from S12, Communities from S13 (tight crops,
-/// the pane background turned into alpha, the measured native
-/// grey kept as the fill). Calls has none: its native pane is
-/// the tiles alone. The assets ship at twice the display size
-/// recorded here, so the draw downscales cleanly.
+/// The bare pictogram a destination's empty state carries.
+/// The old tight screenshot crops read pixelated and
+/// clipped in the light scheme, so Status, Channels and
+/// Communities carry generated high-resolution raster in
+/// the same WhatsApp language as the rest of the set
+/// (green fill, dark outline, pale mint shapes, sparkle),
+/// owner order 9 Dec 2026. Calls has none: its native
+/// pane is the tiles alone.
 #[derive(Clone, Copy)]
 pub(crate) enum Pictogram {
     Status,
     Channels,
     Communities,
-    /// The Communities panel's empty-state illustration: the
-    /// pictorial artwork (pale card, pencil, bottle, people
-    /// doodle) extracted from the owner's native reference
-    /// screenshot, the panel background turned into alpha like
-    /// the destination pictograms above.
+    /// The Communities panel's empty-state illustration:
+    /// generated full composition in the WhatsApp language
+    /// (the extracted crop clipped its own edges).
     CommunitiesIntro,
     /// The Lists intro popup's illustration: WhatsApp Web's
     /// WDSIllustrationWdsIllContactFilters artwork (240 x 120),
@@ -102,6 +196,20 @@ pub(crate) enum Pictogram {
     /// at twice the display size, alpha where the artwork is
     /// bare. WAWebListsIntroPopup centres it over the title.
     ListsIntro,
+    /// Generated WA-style illustrations for the surfaces
+    /// WhatsApp has no empty state for (see module note).
+    Bug,
+    Search,
+    Chat,
+    Call,
+    Star,
+    Archive,
+    Group,
+    Lock,
+    Label,
+    Person,
+    Catalog,
+    Media,
 }
 
 impl Pictogram {
@@ -115,6 +223,18 @@ impl Pictogram {
                 include_bytes!("../assets/empty-states/communities-intro.png")
             }
             Self::ListsIntro => include_bytes!("../assets/empty-states/lists-intro.png"),
+            Self::Bug => include_bytes!("../assets/empty-states/bug.png"),
+            Self::Search => include_bytes!("../assets/empty-states/search.png"),
+            Self::Chat => include_bytes!("../assets/empty-states/chat.png"),
+            Self::Call => include_bytes!("../assets/empty-states/call.png"),
+            Self::Star => include_bytes!("../assets/empty-states/star.png"),
+            Self::Archive => include_bytes!("../assets/empty-states/archive.png"),
+            Self::Group => include_bytes!("../assets/empty-states/group.png"),
+            Self::Lock => include_bytes!("../assets/empty-states/lock.png"),
+            Self::Label => include_bytes!("../assets/empty-states/label.png"),
+            Self::Person => include_bytes!("../assets/empty-states/person.png"),
+            Self::Catalog => include_bytes!("../assets/empty-states/catalog.png"),
+            Self::Media => include_bytes!("../assets/empty-states/media.png"),
         }
     }
 
@@ -126,6 +246,18 @@ impl Pictogram {
             Self::Communities => "empty-pictogram-communities",
             Self::CommunitiesIntro => "empty-pictogram-communities-intro",
             Self::ListsIntro => "empty-pictogram-lists-intro",
+            Self::Bug => "empty-illustration-bug",
+            Self::Search => "empty-illustration-search",
+            Self::Chat => "empty-illustration-chat",
+            Self::Call => "empty-illustration-call",
+            Self::Star => "empty-illustration-star",
+            Self::Archive => "empty-illustration-archive",
+            Self::Group => "empty-illustration-group",
+            Self::Lock => "empty-illustration-lock",
+            Self::Label => "empty-illustration-label",
+            Self::Person => "empty-illustration-person",
+            Self::Catalog => "empty-illustration-catalog",
+            Self::Media => "empty-illustration-media",
         }
     }
 
@@ -133,11 +265,25 @@ impl Pictogram {
     /// measures in the native screenshots.
     pub(crate) fn display_size(self) -> Vec2 {
         match self {
-            Self::Status => Vec2::new(83.0, 78.0),
-            Self::Channels => Vec2::new(83.0, 83.0),
-            Self::Communities => Vec2::new(96.0, 64.0),
-            Self::CommunitiesIntro => Vec2::new(168.0, 156.0),
+            Self::Status => Vec2::new(138.0, 140.0),
+            Self::Channels => Vec2::new(140.0, 136.0),
+            Self::Communities => Vec2::new(140.0, 131.0),
+            Self::CommunitiesIntro => Vec2::new(200.0, 151.0),
             Self::ListsIntro => Vec2::new(240.0, 120.0),
+            // The generated set: one 168 pt measure, each
+            // height its asset's aspect at that width.
+            Self::Bug => Vec2::new(146.0, 168.0),
+            Self::Search => Vec2::new(168.0, 164.0),
+            Self::Chat => Vec2::new(168.0, 150.0),
+            Self::Call => Vec2::new(165.0, 168.0),
+            Self::Star => Vec2::new(168.0, 163.0),
+            Self::Archive => Vec2::new(168.0, 155.0),
+            Self::Group => Vec2::new(168.0, 141.0),
+            Self::Lock => Vec2::new(168.0, 142.0),
+            Self::Label => Vec2::new(168.0, 155.0),
+            Self::Person => Vec2::new(147.0, 168.0),
+            Self::Catalog => Vec2::new(157.0, 168.0),
+            Self::Media => Vec2::new(158.0, 168.0),
         }
     }
 }
@@ -151,8 +297,8 @@ pub(crate) fn pictogram_texture(
     pictogram: Pictogram,
 ) -> Option<egui::TextureId> {
     thread_local! {
-        static CACHE: std::cell::RefCell<[Option<Option<egui::TextureHandle>>; 5]> =
-            const { std::cell::RefCell::new([None, None, None, None, None]) };
+        static CACHE: std::cell::RefCell<[Option<Option<egui::TextureHandle>>; 17]> =
+            const { std::cell::RefCell::new([const { None }; 17]) };
     }
     let idx = match pictogram {
         Pictogram::Status => 0,
@@ -160,6 +306,18 @@ pub(crate) fn pictogram_texture(
         Pictogram::Communities => 2,
         Pictogram::CommunitiesIntro => 3,
         Pictogram::ListsIntro => 4,
+        Pictogram::Bug => 5,
+        Pictogram::Search => 6,
+        Pictogram::Chat => 7,
+        Pictogram::Call => 8,
+        Pictogram::Star => 9,
+        Pictogram::Archive => 10,
+        Pictogram::Group => 11,
+        Pictogram::Lock => 12,
+        Pictogram::Label => 13,
+        Pictogram::Person => 14,
+        Pictogram::Catalog => 15,
+        Pictogram::Media => 16,
     };
     CACHE.with(|cell| {
         let mut slots = cell.borrow_mut();
@@ -710,40 +868,22 @@ impl App {
 }
 
 /// The empty state for a call history with no calls at
-/// all: a title and a supporting line, centred in the space
-/// the panel hands it. No disc or glyph: the native panel
-/// carries none here, and the 72pt disc was invented
-/// (RIF-212).
-/// The search and filter no-match case keeps the plain
-/// `widgets::empty_state` label; this one is only for a truly
-/// empty history, so it can afford to be a small illustration.
+/// all: the shared illustration anatomy (the generated
+/// call illustration, title, hint), centred in the space
+/// the panel hands it. The search and filter no-match
+/// case takes the search illustration through `composed`.
 pub(crate) fn calls_empty_state(ui: &mut egui::Ui, t: core::theme::Tokens) {
-    let width = ui.available_width();
     let height = ui.available_height().max(220.0);
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
-    let painter = ui.painter();
-    let title = crate::i18n::t("calls.empty");
-    let hint = crate::i18n::t("calls.empty_hint");
-    // The supporting line is wrapped to a comfortable measure
-    // first, because its height decides where the block starts.
-    let hint_galley =
-        painter.layout(hint, FontId::proportional(12.0), rgb(t.text_secondary), 280.0);
-    let total_h = 22.0 + 6.0 + hint_galley.size().y;
-    let mut y = rect.top() + ((height - total_h) / 2.0).max(0.0);
-    let cx = rect.center().x;
-    painter.text(
-        Pos2::new(cx, y + 11.0),
-        Align2::CENTER_CENTER,
-        title,
-        crate::theme::semibold(15.0),
-        rgb(t.text_primary),
+    // Centre the block: illustration, gaps, title, hint.
+    let block_h = Pictogram::Call.display_size().y + 76.0;
+    ui.add_space(((height - block_h) / 2.0).max(0.0));
+    illustrated(
+        ui,
+        t,
+        Pictogram::Call,
+        &crate::i18n::t("calls.empty"),
+        &crate::i18n::t("calls.empty_hint"),
     );
-    y += 22.0 + 6.0;
-    let hint_rect = egui::Rect::from_min_size(
-        Pos2::new(cx - hint_galley.size().x / 2.0, y),
-        hint_galley.size(),
-    );
-    painter.galley(hint_rect.min, hint_galley, rgb(t.text_secondary));
 }
 
 /// The calls search/filter no-match state. In portrait the

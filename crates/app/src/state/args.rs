@@ -82,6 +82,9 @@ pub(crate) struct Args {
     /// QA hook (--labels-menu): hold the chat list filter
     /// row's labels dropdown open (screenshots).
     pub(crate) labels_menu: bool,
+    /// QA hook (--language-menu): hold the Advanced
+    /// language dropdown open (screenshots).
+    pub(crate) language_menu: bool,
     /// QA hook (--search <text>): seed the chat list's search
     /// field (screenshots of the global search results).
     pub(crate) search: Option<String>,
@@ -759,6 +762,7 @@ impl Args {
                 "--account-menu" => args.account_menu = true,
                 "--demo-session" => args.demo_session = true,
                 "--labels-menu" => args.labels_menu = true,
+                "--language-menu" => args.language_menu = true,
                 "--live" => args.live = true,
                 "--fake-backend" => {
                     // Live mode against the deterministic fake backend

@@ -257,7 +257,7 @@ impl App {
                     s.history.get(&chat.id) == Some(&crate::live::HistoryFetch::Fetching)
                 });
                 if history_fetching {
-                    crate::widgets::skeleton_bubbles(ui, t, 2);
+                    crate::widgets::loading_history(ui, t, 2);
                     ui.add_space(SP_2);
                 }
                 // An empty conversation still opens with
@@ -265,10 +265,10 @@ impl App {
                 // paints it under the first day chip when
                 // there are messages).
                 if self.conversation.conversation.is_empty() {
-                    if history_fetching {
-                        crate::widgets::skeleton_bubbles(ui, t, 3);
-                        ui.add_space(SP_2);
-                    }
+                    // The loading bars above already stand for
+                    // the pending page; painting a second set
+                    // here stacked five blank blocks over an
+                    // empty chat (the Meta AI complaint).
                     encryption_notice(ui, t);
                     ui.add_space(SP_2);
                 }
@@ -2636,7 +2636,7 @@ fn paint_lock(painter: &egui::Painter, center: Pos2, color: Color32, bg: Color32
 /// width read as wide, left-aligned, broken bubbles, and
 /// date, encryption and events at equal weight read as noise.
 /// The font the whole family shares.
-const SYSTEM_PILL_FONT: f32 = 12.0;
+const SYSTEM_PILL_FONT: f32 = 12.5;
 
 /// Which system voice a centered stream row speaks in: the
 /// hierarchy is date = a small solid pill, encryption = a
@@ -2683,6 +2683,28 @@ fn system_pill_layout(
     (galley, size)
 }
 
+/// The WhatsApp system-chip surface: 8pt corners, the
+/// hairline stroke, and the soft drop shadow native
+/// chips cast on the chat ground (two offset layers
+/// stand in for the blur). Shared by date, event and
+/// notice cards so the family never drifts apart.
+fn paint_system_chip_surface(painter: &egui::Painter, t: Tokens, rect: egui::Rect, fill: Color32) {
+    for (dy, alpha) in [(2.0_f32, 26_u8), (1.0, 38)] {
+        painter.rect_filled(
+            rect.translate(Vec2::new(0.0, dy)),
+            CornerRadius::same(8),
+            Color32::from_black_alpha(alpha),
+        );
+    }
+    painter.rect(
+        rect,
+        CornerRadius::same(8),
+        fill,
+        Stroke::new(1.0_f32, rgb(t.border)),
+        egui::StrokeKind::Inside,
+    );
+}
+
 /// Paints the surface for a system row of `kind` at `rect`:
 /// the date pill gets the card-soft step, fully rounded; the
 /// encryption card gets the system chip fill at a card
@@ -2693,8 +2715,9 @@ fn paint_system_pill(ui: &egui::Ui, t: Tokens, rect: egui::Rect, kind: SystemPil
     // Group events sit on the same small pill surface as the
     // date chips (the native system-row family); the old
     // bare-text event row is retired.
-    let radius =
-        if kind == SystemPillKind::Encryption { 12 } else { (rect.height() / 2.0).round() as u8 };
+    // WhatsApp's system chips are rounded rectangles, not
+    // pills: an 8pt corner in both schemes, date and
+    // encryption alike (owner report, 9 Dec 2026).
     let fill = if kind == SystemPillKind::Encryption {
         // The fill is the system chip token itself, never a
         // mix toward the text color: the old 0.28 mix toward
@@ -2713,10 +2736,14 @@ fn paint_system_pill(ui: &egui::Ui, t: Tokens, rect: egui::Rect, kind: SystemPil
         crate::theme::card_soft(t)
     };
     let painter = ui.painter();
+<<<<<<< HEAD
     // The system pill rests on the chat ground with the
     // same thin bottom edge as a bubble.
     painter.add(crate::theme::bubble_shadow(t).as_shape(rect, CornerRadius::same(radius)));
     painter.rect(rect, CornerRadius::same(radius), fill, Stroke::NONE, egui::StrokeKind::Inside);
+=======
+    paint_system_chip_surface(painter, t, rect, fill);
+>>>>>>> origin/staging
     fill
 }
 
@@ -2809,7 +2836,8 @@ pub(crate) fn presentation_engages(at_bottom: bool, window_focused: bool) -> boo
 /// encryption notice, so the two are indistinguishable; when
 /// the loaded window carries the stored one, this synthetic
 /// card stands down (see the stream's `stored_e2e_notice`).
-/// The body is the owner's shortened form (7 Dec 2026).
+/// The body is WhatsApp's full wording with its
+/// learn-more link (owner order, 9 Dec 2026).
 fn encryption_notice(ui: &mut egui::Ui, t: Tokens) {
     let label = crate::i18n::t("conversation.encryption_notice");
     notice_card(ui, t, core::model::NoticeKind::Encryption, &label);
@@ -2858,9 +2886,15 @@ pub(crate) fn notice_card(ui: &mut egui::Ui, t: Tokens, kind: core::model::Notic
     // hit-tested by the centered job), and clicking opens the
     // help destination native uses, through the app's normal
     // external-open path. A body without the span stays inert.
-    let has_span = ["Click to learn", "Tap to learn", "Click for more info"]
-        .iter()
-        .any(|needle| body.contains(needle));
+    let has_span = [
+        "Click to learn",
+        "Tap to learn",
+        "Click for more info",
+        "Pelajari selengkapnya",
+        "mempelajari selengkapnya",
+    ]
+    .iter()
+    .any(|needle| body.contains(needle));
     let sense = if has_span { Sense::click() } else { Sense::hover() };
     let (row, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size.y), sense);
     if has_span {
@@ -2878,13 +2912,7 @@ pub(crate) fn notice_card(ui: &mut egui::Ui, t: Tokens, kind: core::model::Notic
     }
     let card = egui::Rect::from_center_size(row.center(), size);
     let painter = ui.painter();
-    painter.rect(
-        card,
-        CornerRadius::same(t.radius.small),
-        fill,
-        Stroke::NONE,
-        egui::StrokeKind::Inside,
-    );
+    paint_system_chip_surface(painter, t, card, fill);
     // The job is center-aligned, so the galley's rows are
     // laid out around its own center line: its rect starts
     // at (-width / 2, 0), not at the origin. Painting at
@@ -2943,10 +2971,16 @@ fn notice_job(
         );
         lead.push(' ');
     }
-    let span_at = ["Click to learn", "Tap to learn", "Click for more info"]
-        .iter()
-        .filter_map(|needle| body.rfind(needle))
-        .max();
+    let span_at = [
+        "Click to learn",
+        "Tap to learn",
+        "Click for more info",
+        "Pelajari selengkapnya",
+        "mempelajari selengkapnya",
+    ]
+    .iter()
+    .filter_map(|needle| body.rfind(needle))
+    .max();
     match span_at {
         Some(at) => {
             job.append(&format!("{lead}{}", &body[..at]), 0.0, plain);
@@ -3085,13 +3119,7 @@ fn history_boundary_pill(ui: &mut egui::Ui, t: Tokens, label: &str) {
     let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size.y), Sense::hover());
     let pill = egui::Rect::from_center_size(row.center(), size);
     let painter = ui.painter();
-    painter.rect(
-        pill,
-        CornerRadius::same((pill.height() / 2.0).round() as u8),
-        rgb(t.notice_system),
-        Stroke::NONE,
-        egui::StrokeKind::Inside,
-    );
+    paint_system_chip_surface(painter, t, pill, rgb(t.notice_system));
     painter.galley(
         Pos2::new(pill.center().x - galley.size().x / 2.0, pill.center().y - galley.size().y / 2.0),
         galley,

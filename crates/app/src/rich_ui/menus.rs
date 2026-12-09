@@ -2195,11 +2195,16 @@ impl App {
             }
             if contacts.is_empty() && self.session.live.as_ref().is_some_and(|s| s.syncing) {
                 ui.add_space(SP_2);
-                crate::widgets::skeleton_rows(ui, t, 6, 64.0, 25.0);
+                crate::widgets::loading_rows(ui, t, 6, 64.0, 25.0);
                 ui.add_space(SP_1);
             } else if contacts.is_empty() {
                 ui.add_space(SP_2);
-                crate::widgets::empty_state(ui, t, &crate::i18n::t("chats.no_contacts"));
+                crate::empty_states::inline(
+                    ui,
+                    t,
+                    crate::empty_states::Pictogram::Person,
+                    &crate::i18n::t("chats.no_contacts"),
+                );
                 ui.add_space(SP_1);
             } else {
                 // Alphabetical sections: '#' first (names

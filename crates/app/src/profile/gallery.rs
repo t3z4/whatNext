@@ -386,7 +386,7 @@ pub(crate) fn media_cell(
                     // No pixels yet: the photo glyph, and the
                     // display fetch starts (the stream's rule:
                     // fetch on render while the tile is idle).
-                    crate::widgets::paint_skeleton_block(
+                    crate::widgets::paint_loading_block(
                         painter,
                         rect,
                         crate::theme::RADIUS_MICRO,
@@ -412,7 +412,7 @@ pub(crate) fn media_cell(
                 // cell crops it like a photo.
                 paint_cover(painter, id, rect, aspect, t.radius.micro);
             } else {
-                crate::widgets::paint_skeleton_block(
+                crate::widgets::paint_loading_block(
                     painter,
                     rect,
                     crate::theme::RADIUS_MICRO,
@@ -456,7 +456,7 @@ pub(crate) fn media_cell(
                     );
                 }
                 None => {
-                    crate::widgets::paint_skeleton_block(
+                    crate::widgets::paint_loading_block(
                         painter,
                         rect,
                         crate::theme::RADIUS_MICRO,

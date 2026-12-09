@@ -496,7 +496,12 @@ impl App {
             |ui| {
                 ui.set_width(menu_w);
                 if labels.is_empty() {
-                    crate::widgets::empty_state(ui, t, &crate::i18n::t("labels.empty"));
+                    crate::empty_states::inline(
+                        ui,
+                        t,
+                        crate::empty_states::Pictogram::Label,
+                        &crate::i18n::t("labels.empty"),
+                    );
                 }
                 for label in &labels {
                     let on = active_ids.contains(&label.id);

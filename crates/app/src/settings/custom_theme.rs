@@ -137,6 +137,15 @@ fn theme_card(
         None => theme.gradient_enabled,
     };
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    // Hover lift: the card grows a breath toward the
+    // pointer on the hover spring, so picking a theme
+    // feels like handling the card, not a flat tile.
+    let hov = crate::anim::hover_factor(
+        ui,
+        ("custom_theme_card", choice.map(|c| c as u8).unwrap_or(9)),
+        response.hovered(),
+    );
+    let rect = rect.expand(hov * 2.0);
     let painter = ui.painter();
     let dark = !native.is_light();
     let accent = choice.map_or_else(
@@ -193,6 +202,14 @@ fn theme_card(
             painter.rect_filled(outgoing, CornerRadius::same(t.radius.bubble), rgb(bubble));
         }
     }
+    if hov > 0.001 && !selected {
+        painter.rect_stroke(
+            rect,
+            radius,
+            egui::Stroke::new(1.5_f32, rgb(core::theme::mix(t.border, t.accent, hov))),
+            egui::StrokeKind::Inside,
+        );
+    }
     if selected {
         painter.rect_stroke(
             rect,
@@ -243,14 +260,14 @@ fn doodle_card(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 64.0), Sense::click());
     let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::same(t.radius.panel), rgb(t.bg_panel_alt));
+    painter.rect_filled(rect, CornerRadius::same(t.radius.panel), rgb(t.bg_search));
     crate::icons::draw(
         painter,
         crate::icons::Icon::Smile,
         Pos2::new(rect.left() + 28.0, rect.center().y),
         22.0,
         rgb(t.text_secondary),
-        rgb(t.bg_panel_alt),
+        rgb(t.bg_search),
     );
     painter.text(
         Pos2::new(rect.left() + 56.0, rect.center().y),

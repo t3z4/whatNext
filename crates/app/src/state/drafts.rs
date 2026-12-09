@@ -120,7 +120,7 @@ pub(crate) enum LocationSearchState {
 }
 
 /// One map tile the picker holds: still fetching, ready to
-/// paint, or failed (the skeleton cell stays, honestly).
+/// paint, or failed (the loading cell stays, honestly).
 pub(crate) enum LocationTile {
     Loading,
     Ready(egui::TextureHandle),

@@ -236,7 +236,7 @@ pub(crate) fn draw_location_map(ui: &mut egui::Ui, t: Tokens, draft: &mut Locati
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(width, height), Sense::click_and_drag());
     let painter = ui.painter_at(rect);
-    // The skeleton ground: one flat tile-rung fill while
+    // The loading ground: one flat tile-rung fill while
     // tiles load, never a bordered grid of empty cells.
     painter.rect_filled(rect, egui::CornerRadius::same(t.radius.panel), rgb(t.bg_tile));
 

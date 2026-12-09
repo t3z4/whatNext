@@ -354,14 +354,14 @@ mod tests {
         out.shapes.into_iter().map(|clipped| clipped.shape).collect()
     }
 
-    /// Loading is a skeleton disc with no initial or glyph, in
+    /// Loading is a loading disc with no initial or glyph, in
     /// both schemes; the default avatar appears only once the
     /// identity is known to have no picture.
     #[test]
-    fn loading_avatar_is_skeleton_not_default() {
+    fn loading_avatar_is_loading_not_default() {
         for dark in [true, false] {
             let loading = painted_avatar_state(AvatarPhoto::Loading, dark);
-            assert_eq!(disc_fills(&loading).len(), 1, "one skeleton disc, dark={dark}");
+            assert_eq!(disc_fills(&loading).len(), 1, "one loading disc, dark={dark}");
             assert!(
                 text_runs(&loading).is_empty(),
                 "no initial or glyph while loading: {:?}",
@@ -372,10 +372,10 @@ mod tests {
         }
     }
 
-    /// A loading community tile is a skeleton block with no
+    /// A loading community tile is a loading block with no
     /// trio glyph; the glyph is only for a known-absent cover.
     #[test]
-    fn loading_community_tile_is_skeleton_not_glyph() {
+    fn loading_community_tile_is_loading_not_glyph() {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
         ctx.set_visuals(egui::Visuals::dark());
@@ -389,26 +389,27 @@ mod tests {
         out.textures_delta.clear();
         let shapes: Vec<Shape> = out.shapes.into_iter().map(|c| c.shape).collect();
         assert!(text_runs(&shapes).is_empty(), "no glyph while loading: {:?}", text_runs(&shapes));
-        assert!(shapes.iter().any(|s| matches!(s, Shape::Rect(_))), "skeleton block paints");
+        assert!(shapes.iter().any(|s| matches!(s, Shape::Rect(_))), "loading block paints");
     }
 
-    /// Skeleton rows and fields paint bars and discs only:
-    /// no placeholder text rides on a loading surface.
+    /// Loading surfaces paint the spinner only: no fake
+    /// rows, bars, discs or placeholder text (WhatsApp
+    /// has no skeleton screens).
     #[test]
-    fn skeleton_rows_and_fields_paint_no_text() {
+    fn loading_rows_and_fields_paint_no_text() {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
         ctx.set_visuals(egui::Visuals::light());
         let mut out = ctx.run_ui(egui::RawInput::default(), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
-                crate::widgets::skeleton_rows(ui, Tokens::light(), 3, 64.0, 24.0);
-                crate::widgets::skeleton_fields(ui, Tokens::light(), 2);
-                crate::widgets::skeleton_bubbles(ui, Tokens::light(), 2);
+                crate::widgets::loading_rows(ui, Tokens::light(), 3, 64.0, 24.0);
+                crate::widgets::loading_fields(ui, Tokens::light(), 2);
+                crate::widgets::loading_history(ui, Tokens::light(), 2);
             });
         });
         out.textures_delta.clear();
         let shapes: Vec<Shape> = out.shapes.into_iter().map(|c| c.shape).collect();
-        assert!(text_runs(&shapes).is_empty(), "skeletons carry no text: {:?}", text_runs(&shapes));
-        assert!(disc_fills(&shapes).len() >= 3, "row discs paint");
+        assert!(text_runs(&shapes).is_empty(), "loadings carry no text: {:?}", text_runs(&shapes));
+        assert!(disc_fills(&shapes).is_empty(), "no fake row discs");
     }
 }

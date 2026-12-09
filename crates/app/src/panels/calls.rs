@@ -708,7 +708,7 @@ impl App {
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
                         if source_empty && self.session.live.as_ref().is_some_and(|s| s.syncing) {
-                            crate::widgets::skeleton_rows(ui, t, 6, 64.0, 24.0);
+                            crate::widgets::loading_rows(ui, t, 6, 64.0, 24.0);
                             content_bottom = Some(ui.cursor().bottom());
                         } else if source_empty {
                             crate::empty_states::calls_empty_state(ui, t);
@@ -997,7 +997,7 @@ impl App {
                     ui.add_space(SP_3_5);
                 }
                 if source_empty && self.session.live.as_ref().is_some_and(|s| s.syncing) {
-                    crate::widgets::skeleton_rows(ui, t, 6, 64.0, 24.0);
+                    crate::widgets::loading_rows(ui, t, 6, 64.0, 24.0);
                 } else if source_empty {
                     crate::empty_states::calls_empty_state(ui, t);
                 } else if rows.is_empty() {
@@ -1206,7 +1206,12 @@ impl App {
                 );
                 ui.add_space(SP_1_5);
                 if no_targets {
-                    crate::widgets::empty_state(ui, t, &crate::i18n::t("calls.picker_empty"));
+                    crate::empty_states::inline(
+                        ui,
+                        t,
+                        crate::empty_states::Pictogram::Call,
+                        &crate::i18n::t("calls.picker_empty"),
+                    );
                 } else {
                     crate::widgets::show_scroll_rows(
                         ui,
