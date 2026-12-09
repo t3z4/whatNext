@@ -168,16 +168,15 @@ fn menu_wash(ui: &mut egui::Ui, t: Tokens, rect: egui::Rect, resp: &egui::Respon
 /// search rung. The panel-to-panel-alt mix it replaces
 /// painted white on white in the light scheme (both rungs
 /// are white there), so kebab and popup rows gave no
-/// hover feedback at all in that scheme.
+/// hover feedback at all in that scheme. The mixes chain
+/// rest to hover to pressed, so releasing a press or
+/// dragging off a held row crossfades instead of snapping.
 fn menu_wash_fill(t: Tokens, hov: f32, press: f32) -> Option<Rgb> {
-    let surface = if t.is_light() { t.bg_panel } else { t.bg_app };
-    if press > 0.001 {
-        Some(core::theme::mix(t.bg_search, core::theme::pressed_step(t.bg_search), press))
-    } else if hov > 0.001 {
-        Some(core::theme::mix(surface, t.bg_search, hov))
-    } else {
-        None
+    if hov <= 0.001 && press <= 0.001 {
+        return None;
     }
+    let surface = if t.is_light() { t.bg_panel } else { t.bg_app };
+    Some(super::wash_fill(surface, t.bg_search, core::theme::pressed_step(t.bg_search), hov, press))
 }
 
 /// The keyboard focus ring on a menu row: the text fields'
@@ -407,13 +406,15 @@ fn context_wash(ui: &mut egui::Ui, t: Tokens, rect: egui::Rect, resp: &egui::Res
         egui::pos2(rect.left() + 6.0, rect.top()),
         egui::pos2(rect.right() - 6.0, rect.bottom()),
     );
-    if press > 0.001 {
+    if hov > 0.001 || press > 0.001 {
         let target = if t.is_light() { t.bg_panel_alt } else { Rgb(0xFF, 0xFF, 0xFF) };
-        let fill_now = core::theme::mix(fill, target, 0.14 * press);
-        ui.painter().rect_filled(wash, egui::CornerRadius::same(t.radius.micro), rgb(fill_now));
-    } else if hov > 0.001 {
-        let target = if t.is_light() { t.bg_panel_alt } else { Rgb(0xFF, 0xFF, 0xFF) };
-        let fill_now = core::theme::mix(fill, target, 0.08 * hov);
+        let fill_now = super::wash_fill(
+            fill,
+            core::theme::mix(fill, target, 0.08),
+            core::theme::mix(fill, target, 0.14),
+            hov,
+            press,
+        );
         ui.painter().rect_filled(wash, egui::CornerRadius::same(t.radius.micro), rgb(fill_now));
     }
 }

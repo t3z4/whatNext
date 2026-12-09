@@ -1,7 +1,5 @@
 //! The chat-row context menu: a hand-drawn anchored popup at
-//! the native menu's measured metrics (owner frame S7; audit in
-//! the internal program evidence:
-//! ~/workspace/zaprust-scratch/whatnext-program/evidence/rif-49-row-menu/AUDIT.md).
+//! the native menu's measured metrics (owner frame S7).
 //! The stock egui context
 //! popup cannot carry these numbers: its width falls back to
 //! egui's default area size (~600 pt) and its fill is the
@@ -43,6 +41,7 @@ fn row_menu_width(ctx: &egui::Context, chat: &core::model::Chat, blocked: bool) 
             "profile.add_favorite"
         }),
         crate::i18n::t("lists.change_list"),
+        crate::i18n::t("lists.add_to_list"),
         crate::i18n::t(if blocked { "common.unblock" } else { "conversation.safety_block" }),
         crate::i18n::t("chat.clear_menu"),
         crate::i18n::t("chat.delete_menu"),
@@ -246,6 +245,32 @@ pub(super) fn draw_row_menu_popup(
     }
 }
 
+/// One plain menu row: hovering it closes the Mute flyout,
+/// the way the native menu drops a submenu once the pointer
+/// moves to a sibling row, and a click records the pick.
+/// The Mute row itself is drawn by the caller, because
+/// hovering it opens the flyout instead.
+#[allow(clippy::too_many_arguments)]
+fn menu_row(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    icon: crate::icons::Icon,
+    label: &str,
+    danger: bool,
+    mute_open: &std::cell::Cell<bool>,
+    row_action: &std::cell::Cell<Option<(u64, RowPick)>>,
+    chat_id: u64,
+    pick: RowPick,
+) {
+    let resp = crate::widgets::menu_item_context(ui, t, icon, label, danger);
+    if resp.hovered() {
+        mute_open.set(false);
+    }
+    if resp.clicked() {
+        row_action.set(Some((chat_id, pick)));
+    }
+}
+
 /// The menu body, in the native order the owner named
 /// (9 Dec 2026): Archive/Unarchive, Mute (submenu flyout) or
 /// Unmute, Pin/Unpin, Mark unread/read, Add/Remove favorite,
@@ -265,26 +290,14 @@ fn row_context_menu(
     t: Tokens,
 ) {
     use crate::icons::Icon;
-    let pick = |row_action: &std::cell::Cell<Option<(u64, RowPick)>>, p: RowPick| {
-        row_action.set(Some((chat.id, p)));
+    let row = |ui: &mut egui::Ui, icon: Icon, label: &str, danger: bool, pick: RowPick| {
+        menu_row(ui, t, icon, label, danger, mute_open, row_action, chat.id, pick);
     };
     let archive_label =
         crate::i18n::t(if chat.archived { "chats.unarchive_chat" } else { "chats.archive_chat" });
-    if crate::widgets::menu_item_context(ui, t, Icon::Archive, &archive_label, false).clicked() {
-        pick(row_action, RowPick::SetArchived(!chat.archived));
-    }
+    row(ui, Icon::Archive, &archive_label, false, RowPick::SetArchived(!chat.archived));
     if chat.muted {
-        if crate::widgets::menu_item_context(
-            ui,
-            t,
-            Icon::Bell,
-            &crate::i18n::t("chats.unmute_chat"),
-            false,
-        )
-        .clicked()
-        {
-            pick(row_action, RowPick::Unmute);
-        }
+        row(ui, Icon::Bell, &crate::i18n::t("chats.unmute_chat"), false, RowPick::Unmute);
     } else {
         let resp = crate::widgets::menu_item_context_submenu(
             ui,
@@ -298,79 +311,44 @@ fn row_context_menu(
     }
     let pin_label =
         crate::i18n::t(if chat.pinned { "conversation.unpin" } else { "conversation.pin" });
-    if crate::widgets::menu_item_context(ui, t, Icon::Pin, &pin_label, false).clicked() {
-        pick(row_action, RowPick::SetPinned(!chat.pinned));
-    }
+    row(ui, Icon::Pin, &pin_label, false, RowPick::SetPinned(!chat.pinned));
     if chat.unread == 0 {
-        if crate::widgets::menu_item_context(
+        row(
             ui,
-            t,
             Icon::Chat,
             &crate::i18n::t("conversation.mark_unread"),
             false,
-        )
-        .clicked()
-        {
-            pick(row_action, RowPick::MarkUnread);
-        }
-    } else if crate::widgets::menu_item_context(
-        ui,
-        t,
-        Icon::Chat,
-        &crate::i18n::t("chats.mark_read"),
-        false,
-    )
-    .clicked()
-    {
-        pick(row_action, RowPick::MarkRead);
+            RowPick::MarkUnread,
+        );
+    } else {
+        row(ui, Icon::Chat, &crate::i18n::t("chats.mark_read"), false, RowPick::MarkRead);
     }
     let favorite_label = crate::i18n::t(if chat.favorite {
         "profile.remove_favorite"
     } else {
         "profile.add_favorite"
     });
-    if crate::widgets::menu_item_context(ui, t, Icon::Heart, &favorite_label, false).clicked() {
-        pick(row_action, RowPick::SetFavorite(!chat.favorite));
-    }
+    row(ui, Icon::Heart, &favorite_label, false, RowPick::SetFavorite(!chat.favorite));
     let list_label =
         crate::i18n::t(if has_list { "lists.change_list" } else { "lists.add_to_list" });
     let list_resp =
         crate::widgets::menu_item_context_submenu(ui, t, Icon::ListBulleted, &list_label);
+    if list_resp.hovered() {
+        mute_open.set(false);
+    }
     if list_resp.clicked() {
-        pick(
-            row_action,
+        row_action.set(Some((
+            chat.id,
             RowPick::LabelPicker(Pos2::new(menu_rect.right() + 4.0, list_resp.rect.top())),
-        );
+        )));
     }
     if chat.kind == core::model::ChatKind::Dm {
         let block_label =
             crate::i18n::t(if blocked { "common.unblock" } else { "conversation.safety_block" });
-        if crate::widgets::menu_item_context(ui, t, Icon::Block, &block_label, true).clicked() {
-            pick(row_action, RowPick::ToggleBlock);
-        }
+        row(ui, Icon::Block, &block_label, true, RowPick::ToggleBlock);
     }
-    if crate::widgets::menu_item_context(
-        ui,
-        t,
-        Icon::Delete,
-        &crate::i18n::t("chat.clear_menu"),
-        true,
-    )
-    .clicked()
-    {
-        pick(row_action, RowPick::ClearChat);
-    }
-    if crate::widgets::menu_item_context(
-        ui,
-        t,
-        Icon::Delete,
-        &crate::i18n::t("chat.delete_menu"),
-        true,
-    )
-    .clicked()
-    {
-        pick(row_action, RowPick::DeleteChat);
-    }
+    row(ui, Icon::Delete, &crate::i18n::t("chat.clear_menu"), true, RowPick::ClearChat);
+    row(ui, Icon::Delete, &crate::i18n::t("chat.delete_menu"), true, RowPick::DeleteChat);
 }
 
 #[cfg(test)]

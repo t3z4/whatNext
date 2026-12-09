@@ -15,6 +15,18 @@ fn selection_id() -> egui::Id {
     egui::Id::unique("chat_selection")
 }
 
+fn delete_armed_id() -> egui::Id {
+    egui::Id::unique("chat_selection_delete_armed")
+}
+
+/// The delete arm belongs to one standing selection: it is
+/// cleared whenever the mode is entered or left, so a delete
+/// armed in an earlier selection can never fire unconfirmed
+/// on the next one.
+fn clear_delete_arm(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.remove::<bool>(delete_armed_id()));
+}
+
 fn load_selection(ctx: &egui::Context) -> Option<HashSet<u64>> {
     ctx.data(|d| d.get_temp::<HashSet<u64>>(selection_id()))
 }
@@ -30,11 +42,13 @@ fn store_selection(ctx: &egui::Context, selection: Option<HashSet<u64>>) {
 
 /// Enters Select chats with an empty selection.
 pub(crate) fn start_chat_selection(ctx: &egui::Context) {
+    clear_delete_arm(ctx);
     store_selection(ctx, Some(HashSet::new()));
 }
 
 /// Leaves Select chats and drops the selection.
 pub(crate) fn end_chat_selection(ctx: &egui::Context) {
+    clear_delete_arm(ctx);
     store_selection(ctx, None);
 }
 
@@ -121,8 +135,11 @@ pub(crate) fn draw_chat_selection_bar(app: &mut App, ui: &mut egui::Ui, t: Token
         selection.into_iter().filter(|id| app.chatlist.chats.iter().any(|c| c.id == *id)).collect();
     store_selection(ui.ctx(), Some(selection.clone()));
     let count = selection.len();
-    let armed_id = egui::Id::unique("chat_selection_delete_armed");
-    let mut armed = ui.ctx().data(|d| d.get_temp::<bool>(armed_id)).unwrap_or(false);
+    let armed_id = delete_armed_id();
+    // An emptied selection disarms delete: re-picking chats
+    // after unpicking every one is a new decision and earns
+    // its own confirmation click.
+    let mut armed = count > 0 && ui.ctx().data(|d| d.get_temp::<bool>(armed_id)).unwrap_or(false);
     let mut close = false;
     let mut pick = BulkPick::None;
     egui::Frame::new()
@@ -307,5 +324,20 @@ mod tests {
         assert_eq!(load_selection(&ctx), Some(HashSet::from([9])));
         end_chat_selection(&ctx);
         assert!(!chat_selection_active(&ctx));
+    }
+
+    #[test]
+    fn delete_arm_never_survives_the_mode() {
+        let ctx = egui::Context::default();
+        start_chat_selection(&ctx);
+        ctx.data_mut(|d| d.insert_temp(delete_armed_id(), true));
+        // Leaving by any path (close, Escape, a bulk action)
+        // clears the arm, and entering again starts unarmed
+        // even if a stale arm somehow stands.
+        end_chat_selection(&ctx);
+        assert_eq!(ctx.data(|d| d.get_temp::<bool>(delete_armed_id())), None);
+        ctx.data_mut(|d| d.insert_temp(delete_armed_id(), true));
+        start_chat_selection(&ctx);
+        assert_eq!(ctx.data(|d| d.get_temp::<bool>(delete_armed_id())), None);
     }
 }

@@ -8,7 +8,44 @@ use egui::{self, Color32, CornerRadius, FontId, Pos2, Sense, Stroke, Vec2};
 /// The field fill shared by every text input: the alt panel stepped
 /// toward the app background (same derivation as the global style).
 pub fn field_fill(t: Tokens) -> Color32 {
-    rgb(core::theme::mix(t.bg_panel_alt, t.bg_app, 0.35))
+    rgb(field_fill_rgb(t))
+}
+
+/// [`field_fill`] before the colour conversion, for wash
+/// mixes that work in token space.
+fn field_fill_rgb(t: Tokens) -> core::theme::Rgb {
+    core::theme::mix(t.bg_panel_alt, t.bg_app, 0.35)
+}
+
+/// The field family's hover answer: a quiet hairline ring in
+/// the border tone, fading in on the hover spring while the
+/// pointer is over the field and the field does not hold
+/// focus (the accent focus ring owns that state, and the two
+/// rings never stack). Fields rested inert under the pointer
+/// before, so a form gave no sign which field a click would
+/// land in until the click itself.
+fn paint_field_hover_ring(
+    ui: &egui::Ui,
+    t: Tokens,
+    rect: egui::Rect,
+    radius: CornerRadius,
+    key: egui::Id,
+    hovered: bool,
+    focused: bool,
+) {
+    let hov = crate::anim::hover_factor(ui, ("field_hover", key), hovered && !focused);
+    if hov > 0.001 {
+        let c = t.border;
+        ui.painter().rect_stroke(
+            rect,
+            radius,
+            Stroke::new(
+                1.0_f32,
+                Color32::from_rgba_unmultiplied(c.0, c.1, c.2, (255.0 * hov) as u8),
+            ),
+            egui::StrokeKind::Inside,
+        );
+    }
 }
 
 /// The one text field: rounded recessed frame, frameless inner
@@ -87,6 +124,33 @@ pub fn text_field_password_reveal(
                 .desired_width((width - 50.0).max(0.0));
             let resp = ui.add(edit.frame(egui::Frame::NONE));
             let (irect, iresp) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+            // The eye answers the pointer like the search
+            // pill's clear disc: a wash disc on the hover
+            // spring, a pressed step and dip while held, and
+            // the glyph stepping to the primary tone with it.
+            // It rested as a bare static glyph before, the one
+            // icon control in the kit with no state at all.
+            let hov = crate::anim::hover_factor(ui, ("field_reveal", toggle_hint), iresp.hovered());
+            let press = crate::anim::press_factor(
+                ui,
+                ("field_reveal", toggle_hint),
+                iresp.is_pointer_button_down_on(),
+            );
+            let dip = crate::anim::press_scale_factor(
+                ui,
+                ("field_reveal", toggle_hint),
+                iresp.is_pointer_button_down_on(),
+            );
+            if hov > 0.001 || press > 0.001 {
+                let fill = super::wash_fill(
+                    field_fill_rgb(t),
+                    t.bg_panel_alt,
+                    core::theme::pressed_step(t.bg_panel_alt),
+                    hov,
+                    press,
+                );
+                ui.painter().circle_filled(irect.center(), 12.0 * (1.0 - 0.08 * dip), rgb(fill));
+            }
             if iresp.has_focus() {
                 ui.painter().circle_stroke(
                     irect.center(),
@@ -98,8 +162,8 @@ pub fn text_field_password_reveal(
                 ui.painter(),
                 if *revealed { crate::icons::Icon::EyeOff } else { crate::icons::Icon::Eye },
                 irect.center(),
-                18.0,
-                rgb(t.text_secondary),
+                18.0 * (1.0 - 0.08 * dip),
+                rgb(core::theme::mix(t.text_secondary, t.text_primary, hov)),
                 field_fill(t),
             );
             iresp.widget_info(|| {
@@ -117,6 +181,15 @@ pub fn text_field_password_reveal(
         .inner
     });
     let resp = shown.inner;
+    paint_field_hover_ring(
+        ui,
+        t,
+        shown.response.rect,
+        CornerRadius::same(t.radius.micro),
+        resp.id,
+        ui.is_enabled() && ui.rect_contains_pointer(shown.response.rect),
+        resp.has_focus(),
+    );
     if resp.has_focus() {
         ui.painter().rect_stroke(
             shown.response.rect,
@@ -166,6 +239,15 @@ fn text_field_impl(
         ui.add(edit.frame(egui::Frame::NONE).hint_text(hint).desired_width((width - 20.0).max(0.0)))
     });
     let resp = shown.inner;
+    paint_field_hover_ring(
+        ui,
+        t,
+        shown.response.rect,
+        CornerRadius::same(t.radius.micro),
+        resp.id,
+        ui.is_enabled() && ui.rect_contains_pointer(shown.response.rect),
+        resp.has_focus(),
+    );
     if resp.has_focus() {
         ui.painter().rect_stroke(
             shown.response.rect,
@@ -217,12 +299,14 @@ pub fn radio_row(
     let hov = crate::anim::hover_factor(ui, ("radio_row", label), response.hovered());
     let press =
         crate::anim::press_factor(ui, ("radio_row", label), response.is_pointer_button_down_on());
-    if press > 0.001 {
-        let pressed = core::theme::pressed_step(t.bg_panel_alt);
-        let fill = core::theme::mix(t.bg_panel_alt, pressed, press);
-        ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
-    } else if hov > 0.001 {
-        let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
+    if hov > 0.001 || press > 0.001 {
+        let fill = super::wash_fill(
+            t.bg_panel,
+            t.bg_panel_alt,
+            core::theme::pressed_step(t.bg_panel_alt),
+            hov,
+            press,
+        );
         ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
     }
     let cy = rect.center().y;
@@ -458,12 +542,14 @@ pub fn checkbox_row(ui: &mut egui::Ui, t: Tokens, checked: bool, label: &str) ->
         ("checkbox_row", label),
         response.is_pointer_button_down_on(),
     );
-    if press > 0.001 {
-        let fill =
-            core::theme::mix(t.bg_panel_alt, core::theme::pressed_step(t.bg_panel_alt), press);
-        ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
-    } else if hov > 0.001 {
-        let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
+    if hov > 0.001 || press > 0.001 {
+        let fill = super::wash_fill(
+            t.bg_panel,
+            t.bg_panel_alt,
+            core::theme::pressed_step(t.bg_panel_alt),
+            hov,
+            press,
+        );
         ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
     }
     let cy = rect.center().y;
@@ -589,11 +675,26 @@ pub fn search_pill(
                         ("search_pill_clear", id),
                         x_resp.is_pointer_button_down_on(),
                     );
-                    if hov > 0.001 {
+                    let wash_press = crate::anim::press_factor(
+                        ui,
+                        ("search_pill_clear", id),
+                        x_resp.is_pointer_button_down_on(),
+                    );
+                    if hov > 0.001 || wash_press > 0.001 {
+                        // The disc steps on press as well as
+                        // dipping, chained through the hover
+                        // fill so a release never snaps.
+                        let fill = super::wash_fill(
+                            t.bg_search,
+                            t.bg_panel_alt,
+                            core::theme::pressed_step(t.bg_panel_alt),
+                            hov,
+                            wash_press,
+                        );
                         ui.painter().circle_filled(
                             x_rect.center(),
                             11.0 * (1.0 - 0.08 * press),
-                            rgb(core::theme::mix(t.bg_search, t.bg_panel_alt, hov)),
+                            rgb(fill),
                         );
                     }
                     crate::icons::draw(
@@ -626,6 +727,15 @@ pub fn search_pill(
             })
             .inner
         });
+    paint_field_hover_ring(
+        ui,
+        t,
+        search_frame.response.rect,
+        CornerRadius::same(20),
+        id,
+        ui.is_enabled() && ui.rect_contains_pointer(search_frame.response.rect),
+        focused,
+    );
     if focus_p > 0.001 {
         let ring = t.accent;
         ui.painter().rect_stroke(

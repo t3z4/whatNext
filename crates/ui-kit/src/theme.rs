@@ -593,10 +593,15 @@ pub fn apply_visuals(ctx: &egui::Context, t: Tokens) {
         egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 110);
     visuals.selection.stroke = Stroke::new(1.0_f32, accent);
     visuals.hyperlink_color = accent;
-    // No global pointing hand: the cursor stays the
-    // default arrow unless a surface has a native reason to
-    // change it; WA does not turn every clickable widget into
-    // a hand.
+    // No global pointing hand on hand-painted surfaces: the
+    // cursor stays the default arrow unless a surface has a
+    // native reason to change it; WA does not turn every
+    // clickable row into a hand. Stock egui widgets are the
+    // exception: they are buttons by construction (the emoji
+    // and sticker grids, date cells), so they wear the hand
+    // every shared button wears, through the one visuals
+    // slot egui reserves for it.
+    visuals.interact_cursor = Some(egui::CursorIcon::PointingHand);
     visuals.window_corner_radius = egui::CornerRadius::same(t.radius.panel);
     visuals.menu_corner_radius = egui::CornerRadius::same(t.radius.small);
     // Stock popups and tooltips wear the same native hairline
@@ -647,6 +652,21 @@ pub fn apply_visuals(ctx: &egui::Context, t: Tokens) {
         // stock default only answers the axis the wheel
         // physically reports).
         style.always_scroll_the_only_direction = true;
+        // The interaction contract, pinned instead of left
+        // to egui's defaults so an egui upgrade cannot change
+        // the feel silently. Labels are not selectable: the
+        // stock default puts a text cursor and a drag
+        // selection over every plain label in the app, where
+        // native keeps the arrow and reserves selection for
+        // message text and fields. A surface that truly
+        // offers copyable text opts in per label. Tooltips
+        // wait for the pointer to rest half a second, then
+        // follow across neighbouring controls inside a short
+        // grace window, the native tooltip rhythm.
+        style.interaction.selectable_labels = false;
+        style.interaction.show_tooltips_only_when_still = true;
+        style.interaction.tooltip_delay = 0.5;
+        style.interaction.tooltip_grace_time = 0.2;
         // Whisper-quiet floating scrollbars, everywhere. The
         // stock floating preset paints the handle in the bright
         // foreground (text) color at up to full opacity, which
