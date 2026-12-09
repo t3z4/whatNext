@@ -363,6 +363,9 @@ pub fn draw(
     color: Color32,
     _bg: Color32,
 ) {
+    if icon == Icon::MetaAi {
+        return draw_meta_ai(painter, center, size, "whatNext-wds");
+    }
     // The WDS glyphs (see the module note) come from the
     // resting WDS font; everything else from the Material
     // subset's FILL 0 instance.
@@ -383,10 +386,48 @@ pub fn draw_filled(
     color: Color32,
     _bg: Color32,
 ) {
+    if icon == Icon::MetaAi {
+        return draw_meta_ai(painter, center, size, "whatNext-wds-filled");
+    }
     if let Some(ch) = wds_glyph(icon) {
         return text_glyph_wds(painter, ch, center, size, color, "whatNext-wds-filled");
     }
     text_glyph(painter, icon, center, size, color, "whatNext-material-filled");
+}
+
+/// The Meta AI flower's native gradient, sampled from the
+/// owner's native rail screenshot (9 Dec 2026): pink-purple
+/// at the top petal through violet to blue-purple at the
+/// bottom. The native rail paints the flower colored in
+/// both states, resting and selected alike; only the
+/// selected disc behind it changes. The glyph itself is
+/// WhatsApp's own WDS path (see the module note); the
+/// gradient is painted by clipping the glyph to thin
+/// horizontal bands, one solid step of the ramp per band.
+fn meta_ai_ramp(t: f32) -> Color32 {
+    const STOPS: [(f32, [u8; 3]); 3] =
+        [(0.0, [0xE4, 0x7F, 0xFA]), (0.5, [0xB4, 0x78, 0xFA]), (1.0, [0x75, 0x58, 0xFD])];
+    let t = t.clamp(0.0, 1.0);
+    let (a, b) = if t <= 0.5 { (STOPS[0], STOPS[1]) } else { (STOPS[1], STOPS[2]) };
+    let f = (t - a.0) / (b.0 - a.0);
+    let mix = |i: usize| (a.1[i] as f32 + (b.1[i] as f32 - a.1[i] as f32) * f).round() as u8;
+    Color32::from_rgb(mix(0), mix(1), mix(2))
+}
+
+fn draw_meta_ai(painter: &egui::Painter, center: Pos2, size: f32, family: &str) {
+    let Some(ch) = wds_glyph(Icon::MetaAi) else { return };
+    let top = center.y - size / 2.0;
+    let bands = (size.ceil() as i32).max(1);
+    let band_h = size / bands as f32;
+    for i in 0..bands {
+        let y0 = top + i as f32 * band_h;
+        let clip = egui::Rect::from_min_max(
+            Pos2::new(center.x - size, y0),
+            Pos2::new(center.x + size, y0 + band_h + 0.5),
+        );
+        let color = meta_ai_ramp((i as f32 + 0.5) / bands as f32);
+        text_glyph_wds(&painter.with_clip_rect(clip), ch, center, size, color, family);
+    }
 }
 
 /// Optical size corrections, applied in [`draw`] rather than at
@@ -408,5 +449,20 @@ fn optical(icon: Icon) -> f32 {
         | Icon::Schedule => 1.06,
         Icon::Phone | Icon::Document | Icon::Edit => 1.04,
         _ => 1.0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn meta_ai_ramp_runs_pink_purple_to_blue_purple() {
+        assert_eq!(meta_ai_ramp(0.0), Color32::from_rgb(0xE4, 0x7F, 0xFA));
+        assert_eq!(meta_ai_ramp(0.5), Color32::from_rgb(0xB4, 0x78, 0xFA));
+        assert_eq!(meta_ai_ramp(1.0), Color32::from_rgb(0x75, 0x58, 0xFD));
+        // Out-of-range band positions clamp to the end stops.
+        assert_eq!(meta_ai_ramp(-1.0), meta_ai_ramp(0.0));
+        assert_eq!(meta_ai_ramp(2.0), meta_ai_ramp(1.0));
     }
 }

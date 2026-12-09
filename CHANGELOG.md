@@ -8,6 +8,11 @@ versioning.
 
 ### Changed
 
+- The Meta AI flower in the rail is colored like native
+  WhatsApp, a pink-purple to blue-purple gradient in both
+  the resting and selected states, instead of monochrome
+  gray
+
 - The bug center is a popup over the current screen instead
   of a list panel replacing the chat list, with the complete
   bug surface inside it
