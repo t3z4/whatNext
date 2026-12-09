@@ -138,6 +138,7 @@
 # ---- settings: notifications ----
 "notifications.groups_caption" = "Termasuk sebutan @ dan balasan"
 "notifications.sound" = "Suara notifikasi"
+"notifications.sound_caption" = "Putar suara untuk semua kategori notifikasi"
 "notifications.preview" = "Tampilkan pratinjau"
 "notifications.preview_caption" = "Tampilkan teks pesan di notifikasi"
 "notifications.messages_row" = "Pesan"

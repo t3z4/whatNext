@@ -152,7 +152,7 @@ impl ErrorReport {
             last_seen_unix: None,
             app_version: app_version.to_owned(),
             session,
-            timestamp_unix: unix_now(),
+            timestamp_unix: crate::unix_now_secs(),
         }
     }
 
@@ -354,12 +354,6 @@ fn scrub_jids(text: &str) -> String {
         i += ch_len;
     }
     out
-}
-
-fn unix_now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 
 #[cfg(test)]

@@ -1,8 +1,7 @@
 //! Feedback and text helpers: spinners, loading rows, empty states,
 //! text truncation and the panel edge seam.
 
-use crate::icons::{self, Icon};
-use crate::theme::{rgb, semibold, SP_1, SP_1_5, SP_2, SP_4, SP_6};
+use crate::theme::{rgb, SP_1_5, SP_4, SP_6};
 use core::theme::{Rgb, Tokens};
 use egui::{self, Color32, CornerRadius, FontId, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 use unicode_segmentation::UnicodeSegmentation;
@@ -283,12 +282,13 @@ fn loading_spinner_block(ui: &mut egui::Ui, height: f32) {
 }
 
 /// The plain empty state: a quiet secondary label centered in
-/// its surface, set off from the header above it. Surfaces with
-/// a destination of their own use the composed form below; this
-/// one is for inline lists (pickers, subpages) where a glyph
-/// disc would outweigh the list it stands in for. Centered,
-/// never top-left: a bare label hugging the inset reads as
-/// stray text, not an empty state.
+/// its surface, set off from the header above it. This one is
+/// for inline lists (pickers, subpages) where an illustration
+/// would outweigh the list it stands in for; surfaces with a
+/// destination of their own carry the illustrated anatomy in
+/// the app's empty-states module. Centered, never top-left: a
+/// bare label hugging the inset reads as stray text, not an
+/// empty state.
 pub fn empty_state(ui: &mut egui::Ui, t: Tokens, text: &str) {
     ui.add_space(SP_6);
     ui.vertical_centered(|ui| {
@@ -321,33 +321,6 @@ fn centered_empty_label(ui: &mut egui::Ui, text: &str, font: egui::FontId, color
     );
     let pos = egui::Pos2::new(rect.center().x - galley.rect.center().x, rect.top());
     ui.painter().galley(pos, galley, color);
-}
-
-/// The composed native empty state for a list panel: the glyph
-/// in a disc, the title, and the line under it, the anatomy
-/// every catalogued native empty state uses. Panels whose empty
-/// state names a destination (search, starred, archived) use
-/// this instead of the bare label above.
-pub fn empty_state_composed(ui: &mut egui::Ui, t: Tokens, icon: Icon, title: &str, caption: &str) {
-    ui.add_space(SP_4);
-    ui.vertical_centered(|ui| {
-        let (rect, _) = ui.allocate_exact_size(Vec2::splat(72.0), Sense::hover());
-        ui.painter().circle_filled(rect.center(), 36.0, rgb(t.bg_panel_alt));
-        icons::draw(
-            ui.painter(),
-            icon,
-            rect.center(),
-            icons::SIZE_TAB,
-            rgb(t.text_secondary),
-            rgb(t.bg_panel_alt),
-        );
-        ui.add_space(SP_2);
-        centered_empty_label(ui, title, semibold(16.0), rgb(t.text_primary));
-        if !caption.is_empty() {
-            ui.add_space(SP_1);
-            centered_empty_label(ui, caption, FontId::proportional(14.0), rgb(t.text_secondary));
-        }
-    });
 }
 
 /// The one spinner, sized by the caller. Use [`loading_row`]
