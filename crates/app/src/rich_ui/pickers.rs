@@ -1629,9 +1629,10 @@ mod tests {
         let mut app = picker_app(&ctx);
         app.conversation.picker.open = true;
         app.conversation.picker.tab = "emoji".to_owned();
-        app.conversation.picker.emoji_search = "zzqqx".to_owned();
-        // Settle frames: the first only sizes the popup area.
+        // A fresh opening clears the search, so the query
+        // lands after the first frame, as typing would.
         let mut out = run_sticker_picker(&mut app, &ctx, 0.0);
+        app.conversation.picker.emoji_search = "zzqqx".to_owned();
         for i in 1..10 {
             out = run_sticker_picker(&mut app, &ctx, f64::from(i) * 0.05);
         }
