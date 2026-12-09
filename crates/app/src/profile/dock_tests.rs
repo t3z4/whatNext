@@ -3,8 +3,7 @@
 //! info row value reserve.
 
 use super::{
-    dock_info_row, dock_member_row, dock_row, profile_title_block, title_scrolls,
-    DOCK_TITLE_MARGIN,
+    dock_info_row, dock_member_row, dock_row, profile_title_block, title_scrolls, DOCK_TITLE_MARGIN,
 };
 use crate::icons::Icon;
 
