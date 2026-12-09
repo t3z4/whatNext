@@ -98,8 +98,9 @@ pub(crate) fn palette(dark: bool) -> Palette {
 /// the native page's card is a fixed-max sheet centred on the
 /// wash.
 pub(crate) const CARD_MAX_W: f32 = 1060.0;
-/// The card's corner radius on the native page.
-pub(crate) const CARD_RADIUS: u8 = 24;
+/// The card's corner radius on the native page: the WDS
+/// sheet step (24).
+pub(crate) const CARD_RADIUS: u8 = tokens::RADIUS_SHEET;
 /// Card padding: the native page's generous inset.
 pub(crate) const CARD_PAD_X: f32 = 52.0;
 /// Card vertical padding.
