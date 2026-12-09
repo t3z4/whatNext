@@ -212,7 +212,7 @@ impl App {
                     t,
                     crate::icons::Icon::ArrowBack,
                     32.0,
-                    &crate::i18n::t("common.back"),
+                    &crate::i18n::ts("common.back"),
                     None,
                 )
                 .clicked()
@@ -225,8 +225,8 @@ impl App {
                     ui,
                     t,
                     egui::Id::unique("updates_portrait_search"),
-                    &crate::i18n::t("updates.search_hint"),
-                    &crate::i18n::t("search.clear"),
+                    &crate::i18n::ts("updates.search_hint"),
+                    &crate::i18n::ts("search.clear"),
                     &mut self.panels.updates.portrait_search,
                 );
             });
@@ -238,12 +238,12 @@ impl App {
         }
         let mut privacy = false;
         ui.horizontal(|ui| {
-            crate::widgets::panel_title(ui, t, &crate::i18n::t("updates.surface_title"));
+            crate::widgets::panel_title(ui, t, &crate::i18n::ts("updates.surface_title"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let kebab = crate::widgets::panel_kebab(
                     ui,
                     t,
-                    &crate::i18n::t("conversation.more_options"),
+                    &crate::i18n::ts("conversation.more_options"),
                 );
                 crate::widgets::stock_menu_popup(
                     &kebab,
@@ -255,7 +255,7 @@ impl App {
                             ui,
                             t,
                             Some(crate::icons::Icon::Lock),
-                            &crate::i18n::t("updates.status_privacy"),
+                            &crate::i18n::ts("updates.status_privacy"),
                             None,
                         )
                         .clicked()
@@ -271,7 +271,7 @@ impl App {
                     t,
                     crate::icons::Icon::Search,
                     32.0,
-                    &crate::i18n::t("updates.search"),
+                    &crate::i18n::ts("updates.search"),
                     None,
                 )
                 .clicked()
@@ -343,7 +343,7 @@ impl App {
                         BottomTab {
                             key: "nav.chats",
                             icon: crate::icons::Icon::ChatLines,
-                            label: crate::i18n::t("nav.chats"),
+                            label: crate::i18n::ts("nav.chats"),
                             selected: chats_selected,
                             badge: unread,
                             dot: false,
@@ -354,7 +354,7 @@ impl App {
                         BottomTab {
                             key: "nav.updates",
                             icon: crate::icons::Icon::Status,
-                            label: crate::i18n::t("nav.updates"),
+                            label: crate::i18n::ts("nav.updates"),
                             selected: self.shell.screen == Screen::Updates,
                             badge: 0,
                             dot: self.updates_has_unviewed(),
@@ -365,7 +365,7 @@ impl App {
                         BottomTab {
                             key: "nav.communities",
                             icon: crate::icons::Icon::Communities,
-                            label: crate::i18n::t("nav.communities"),
+                            label: crate::i18n::ts("nav.communities"),
                             selected: self.shell.screen == Screen::Communities,
                             badge: 0,
                             dot: false,
@@ -376,7 +376,7 @@ impl App {
                         BottomTab {
                             key: "nav.calls",
                             icon: crate::icons::Icon::Phone,
-                            label: crate::i18n::t("nav.calls"),
+                            label: crate::i18n::ts("nav.calls"),
                             selected: self.shell.screen == Screen::Calls,
                             badge: 0,
                             dot: false,
@@ -427,7 +427,7 @@ impl App {
                     clicked = true;
                 }
                 resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text(crate::i18n::t("chats.new_chat"));
+                    .on_hover_text(crate::i18n::ts("chats.new_chat"));
             });
         if clicked {
             self.panels.new_chat.open = true;
@@ -469,7 +469,7 @@ impl App {
                     clicked = true;
                 }
                 resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text(crate::i18n::t("calls.new_call"));
+                    .on_hover_text(crate::i18n::ts("calls.new_call"));
             });
         if clicked {
             self.calls.picker_search.clear();
@@ -508,7 +508,7 @@ impl App {
                 );
                 let resp = resp
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text(crate::i18n::t("updates.composer_title"));
+                    .on_hover_text(crate::i18n::ts("updates.composer_title"));
                 crate::updates::status_create_menu(t, &resp, &mut media, &mut composer);
             });
         self.open_status_create(media, composer);
@@ -626,7 +626,7 @@ fn paint_tab_pill(
 struct BottomTab<'a> {
     key: &'a str,
     icon: crate::icons::Icon,
-    label: String,
+    label: &'a str,
     selected: bool,
     badge: u32,
     dot: bool,

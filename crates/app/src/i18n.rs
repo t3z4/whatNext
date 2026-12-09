@@ -184,21 +184,31 @@ fn parse(source: &str) -> HashMap<String, String> {
     value.into_iter().filter_map(|(k, v)| v.as_str().map(|s| (k, s.to_owned()))).collect()
 }
 
-fn merge(files: &[(&str, &str)]) -> HashMap<String, String> {
+/// The merged catalog with its keys and values leaked to
+/// `'static`: the catalogs live for the whole process either
+/// way, and static strings let [`ts`] hand back a borrow
+/// instead of allocating a fresh `String` for every label
+/// the paint pass asks for, every frame.
+fn merge(files: &[(&str, &str)]) -> HashMap<&'static str, &'static str> {
     let mut merged = HashMap::new();
     for (_, source) in files {
-        merged.extend(parse(source));
+        for (key, value) in parse(source) {
+            merged.insert(
+                &*Box::leak(key.into_boxed_str()),
+                &*Box::leak(value.into_boxed_str()),
+            );
+        }
     }
     merged
 }
 
-fn en_map() -> &'static HashMap<String, String> {
-    static MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
+fn en_map() -> &'static HashMap<&'static str, &'static str> {
+    static MAP: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
     MAP.get_or_init(|| merge(EN_FILES))
 }
 
-fn id_map() -> &'static HashMap<String, String> {
-    static MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
+fn id_map() -> &'static HashMap<&'static str, &'static str> {
+    static MAP: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
     MAP.get_or_init(|| merge(ID_FILES))
 }
 
@@ -206,18 +216,32 @@ fn id_map() -> &'static HashMap<String, String> {
 /// English and finally to the key itself (visible in
 /// development, never a panic).
 pub(crate) fn t_in(locale: Locale, key: &str) -> String {
+    lookup(locale, key).map_or_else(|| key.to_owned(), str::to_owned)
+}
+
+fn lookup(locale: Locale, key: &str) -> Option<&'static str> {
     if locale == Locale::Id {
         if let Some(value) = id_map().get(key) {
-            return value.clone();
+            return Some(value);
         }
     }
-    en_map().get(key).cloned().unwrap_or_else(|| key.to_owned())
+    en_map().get(key).copied()
 }
 
 /// Looks up a UI string in the active locale.
 #[must_use]
 pub(crate) fn t(key: &str) -> String {
     t_in(active_locale(), key)
+}
+
+/// [`t`] for literal keys, borrowed: the paint pass asks
+/// for the same labels every frame, and a borrowed static
+/// string costs the hash lookup alone, with no allocation
+/// to free at the end of the frame. Prefer this wherever
+/// the consumer takes `&str` (labels, tooltips, rich text).
+#[must_use]
+pub(crate) fn ts(key: &'static str) -> &'static str {
+    lookup(active_locale(), key).unwrap_or(key)
 }
 
 /// [`t`] with one named placeholder filled (`{name}` in the
@@ -297,8 +321,8 @@ mod tests {
 
     #[test]
     fn known_keys_resolve_and_unknown_keys_surface_as_themselves() {
-        let shared = en_map().keys().next().unwrap().clone();
-        assert_eq!(t(&shared), en_map()[&shared], "a known key resolves to its string");
+        let shared = *en_map().keys().next().unwrap();
+        assert_eq!(t(shared), en_map()[shared], "a known key resolves to its string");
         assert_eq!(t("no.such.key"), "no.such.key", "unknown keys surface as themselves");
     }
 

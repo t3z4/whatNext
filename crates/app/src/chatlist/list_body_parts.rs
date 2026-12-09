@@ -51,7 +51,7 @@ pub(crate) fn draw_chat_list_back_row(app: &mut App, ui: &mut egui::Ui, t: Token
             t,
             crate::icons::Icon::ChevronLeft,
             28.0,
-            &crate::i18n::t("common.back"),
+            &crate::i18n::ts("common.back"),
             None,
         )
         .clicked()
@@ -59,7 +59,7 @@ pub(crate) fn draw_chat_list_back_row(app: &mut App, ui: &mut egui::Ui, t: Token
             back = true;
         }
         ui.label(
-            RichText::new(crate::i18n::t(app.shell.screen.filtered_title_key()))
+            RichText::new(crate::i18n::ts(app.shell.screen.filtered_title_key()))
                 .font(crate::theme::medium(tokens::chatlist::FILTERED_TITLE_SIZE))
                 .color(rgb(t.text_primary)),
         );
@@ -96,7 +96,7 @@ pub(crate) fn draw_chat_list_kebab_header(app: &mut App, ui: &mut egui::Ui, t: T
                 t,
                 "header_new_chat",
                 crate::icons::Icon::ChatPlus,
-                &crate::i18n::t("chats.new_chat"),
+                &crate::i18n::ts("chats.new_chat"),
             ) {
                 app.panels.new_chat.open = true;
             }
@@ -153,8 +153,8 @@ pub(crate) fn draw_chat_list_search_pill(app: &mut App, ui: &mut egui::Ui, t: To
             ui,
             t,
             egui::Id::unique("chat_search"),
-            &crate::i18n::t("chats.search_hint"),
-            &crate::i18n::t("search.clear"),
+            &crate::i18n::ts("chats.search_hint"),
+            &crate::i18n::ts("search.clear"),
             &mut app.chatlist.search,
         );
         ui.add_space(SP_1_5);
@@ -175,14 +175,14 @@ pub(crate) fn draw_chat_list_sync_banner(app: &mut App, ui: &mut egui::Ui, t: To
             // row says so in the danger voice instead
             // of leaving the list silently stale.
             ui.label(
-                RichText::new(crate::i18n::t("chats.connection_stopped"))
+                RichText::new(crate::i18n::ts("chats.connection_stopped"))
                     .size(tokens::TEXT_LABEL)
                     .color(rgb(t.danger)),
             );
             ui.add_space(SP_2);
         } else if matches!(session.status, crate::live::LinkStatus::Banned(_)) {
             ui.label(
-                RichText::new(crate::i18n::t("chats.account_banned"))
+                RichText::new(crate::i18n::ts("chats.account_banned"))
                     .size(tokens::TEXT_LABEL)
                     .color(rgb(t.danger)),
             );
@@ -262,11 +262,14 @@ pub(crate) fn draw_filter_chip(
         ChatFilter::Groups => counts.groups,
         _ => 0,
     };
-    let name = crate::i18n::t(filter_label_key(f));
-    let label = if count > 0 {
-        format!("{name} {}", core::filter::format_count(count as u64))
+    let name = crate::i18n::ts(filter_label_key(f));
+    let label: std::borrow::Cow<'_, str> = if count > 0 {
+        std::borrow::Cow::Owned(format!(
+            "{name} {}",
+            core::filter::format_count(count as u64)
+        ))
     } else {
-        name
+        std::borrow::Cow::Borrowed(name)
     };
     let resp = chip(ui, &label, selected, t);
     if resp.clicked() && !suppress_click {
@@ -460,7 +463,7 @@ pub(crate) fn draw_chat_list_archived_row(
                 t,
                 "archived_entry_row",
                 crate::icons::Icon::Archive,
-                &crate::i18n::t("nav.archived"),
+                &crate::i18n::ts("nav.archived"),
                 &archived_count.to_string(),
             );
             if resp.clicked() {
@@ -491,7 +494,7 @@ pub(crate) fn draw_chat_list_archived_explainer(app: &mut App, ui: &mut egui::Ui
     if app.shell.screen == crate::state::Screen::Archived {
         ui.add_space(SP_1);
         ui.label(
-            RichText::new(crate::i18n::t("chats.archived_explainer"))
+            RichText::new(crate::i18n::ts("chats.archived_explainer"))
                 .size(tokens::chatlist::META_SIZE)
                 .color(rgb(t.text_secondary)),
         );
