@@ -79,7 +79,6 @@ pub fn outline_plus_circle_response(
         rgb(base),
     );
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tooltip.to_owned()));
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tooltip.to_owned()));
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tooltip)
 }
 
@@ -517,7 +516,9 @@ pub fn rail_button(
     if response.has_focus() {
         ui.painter().circle_stroke(rect.center(), 19.25, Stroke::new(1.5_f32, rgb(t.accent)));
     }
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, true, selected, label.to_owned())
+    });
     response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label).clicked()
 }
 
@@ -576,7 +577,9 @@ pub fn chip(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) -> egui::
     let text =
         if selected { core::theme::mix(t.accent, t.text_primary, 0.3) } else { t.text_secondary };
     ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, label, font, rgb(text));
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, true, selected, label.to_owned())
+    });
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -682,6 +685,7 @@ pub fn icon_button_on(
         color,
         rgb(t.bg_panel),
     );
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tooltip.to_owned()));
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tooltip)
 }
 

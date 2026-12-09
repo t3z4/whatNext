@@ -270,7 +270,7 @@ pub fn radio_row(
         );
     }
     response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::RadioButton, true, label.to_owned()));
+        .widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, label.to_owned()));
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -477,7 +477,7 @@ pub fn checkbox_row(ui: &mut egui::Ui, t: Tokens, checked: bool, label: &str) ->
         );
     }
     response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::CheckBox, true, label.to_owned()));
+        .widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, checked, label.to_owned()));
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
