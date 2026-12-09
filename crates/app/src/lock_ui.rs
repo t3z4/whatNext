@@ -708,13 +708,8 @@ impl App {
                     }
                     let ready =
                         self.session.app_lock_entry.chars().count() >= core::lockcode::MIN_CODE_LEN;
-                    if lock_primary_button(
-                        ui,
-                        t,
-                        &crate::i18n::t("locked.unlock"),
-                        ready,
-                        column_w,
-                    ) {
+                    if lock_primary_button(ui, t, &crate::i18n::t("locked.unlock"), ready, column_w)
+                    {
                         submit = true;
                     }
                     ui.add_space(SP_2);
