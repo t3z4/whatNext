@@ -137,6 +137,7 @@
 # ---- settings: notifications ----
 "notifications.groups_caption" = "Including @mentions and replies"
 "notifications.sound" = "Notification sound"
+"notifications.sound_caption" = "Play a sound for every notification category"
 "notifications.preview" = "Show preview"
 "notifications.preview_caption" = "Show message text in notifications"
 "notifications.messages_row" = "Messages"

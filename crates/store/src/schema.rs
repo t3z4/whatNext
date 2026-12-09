@@ -336,8 +336,14 @@ impl Store {
             None => Some(MessageData::default()),
             Some(text) => match Self::parse_message_data(text, chat_jid, id) {
                 Ok(data) => Some(data),
-                Err(err) => {
-                    eprintln!("view-once caption scrub: skipping undecodable message {id} in chat {chat_jid}: {err}");
+                Err(_err) => {
+                    // No identifiers here: stderr lands in
+                    // logs and bug reports, the chat JID is a
+                    // phone number, and the error value itself
+                    // carries both identifiers. The scrub
+                    // outcome is the same without naming the
+                    // row.
+                    eprintln!("view-once caption scrub: skipping an undecodable message");
                     None
                 }
             },
@@ -805,6 +811,10 @@ impl Store {
                     migrate_read_indexes(&tx)?;
                     tx.execute_batch("PRAGMA user_version = 20;")?;
                 }
+                20 => {
+                    migrate_label_indexes(&tx)?;
+                    tx.execute_batch("PRAGMA user_version = 21;")?;
+                }
                 _ => return Err(StoreError::BadSchemaVersion(version)),
             }
             tx.commit()?;
@@ -928,6 +938,34 @@ fn migrate_read_indexes(tx: &rusqlite::Transaction<'_>) -> Result<(), StoreError
                     WHERE data LIKE '%\"sticker_ref\"%';",
             )?;
         }
+    }
+    Ok(())
+}
+
+/// The v21 step: indexes behind the label-association
+/// cleanup. The association primary keys lead with
+/// `label_id`, but deletion and rekey look associations up
+/// by the row they name (`chat_jid`, and `message_id` for
+/// messages), which the keys cannot seek: every cleanup
+/// scanned every association in the archive, and the bulk
+/// paths repeated that scan per removed message inside the
+/// write transaction. A file without the association
+/// tables (see [`add_column_if_missing`]) has nothing to
+/// index and skips the DDL.
+fn migrate_label_indexes(tx: &rusqlite::Transaction<'_>) -> Result<(), StoreError> {
+    if column_exists(tx, "chat_labels", "chat_jid")? {
+        tx.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_chat_labels_chat
+                ON chat_labels (chat_jid);",
+        )?;
+    }
+    if column_exists(tx, "message_labels", "chat_jid")?
+        && column_exists(tx, "message_labels", "message_id")?
+    {
+        tx.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_message_labels_chat_message
+                ON message_labels (chat_jid, message_id);",
+        )?;
     }
     Ok(())
 }

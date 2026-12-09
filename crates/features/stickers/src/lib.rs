@@ -68,15 +68,22 @@ pub fn list_packs(root: &Path) -> Result<Vec<Pack>, String> {
         if !dir.is_dir() {
             continue;
         }
-        let name = std::fs::read_to_string(dir.join("name.txt"))
-            .unwrap_or_else(|_| entry.file_name().to_string_lossy().to_string())
-            .trim()
-            .to_string();
+        // A missing, unreadable, or blank name file falls back
+        // to the directory name: a pack never lists nameless.
+        let declared = std::fs::read_to_string(dir.join("name.txt")).unwrap_or_default();
+        let declared = declared.trim();
+        let name = if declared.is_empty() {
+            entry.file_name().to_string_lossy().to_string()
+        } else {
+            declared.to_string()
+        };
         let mut stickers: Vec<PathBuf> = std::fs::read_dir(&dir)
             .map(|rd| {
                 rd.flatten()
                     .map(|e| e.path())
-                    .filter(|p| p.extension().is_some_and(|x| x == "png"))
+                    .filter(|p| {
+                        p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("png"))
+                    })
                     .collect()
             })
             .unwrap_or_default();
@@ -168,13 +175,19 @@ pub(crate) fn render_bundled_sticker(index: usize) -> Vec<u8> {
 /// (first run). Returns the pack dir.
 pub fn ensure_default_pack(root: &Path) -> Result<PathBuf, String> {
     let packs = list_packs(root)?;
-    if let Some(existing) = packs.iter().find(|p| p.name == "whatNext Faces") {
-        return Ok(existing.dir.clone());
-    }
-    let dir = create_pack(root, "whatNext Faces")?;
+    let dir = if let Some(existing) = packs.iter().find(|p| p.name == "whatNext Faces") {
+        existing.dir.clone()
+    } else {
+        create_pack(root, "whatNext Faces")?
+    };
+    // Seed any missing faces: an interrupted first run can
+    // leave the pack named but incomplete, and the tab should
+    // still open with the full bundled set.
     for i in 0..6 {
-        std::fs::write(dir.join(format!("face-{i}.png")), render_bundled_sticker(i))
-            .map_err(|e| e.to_string())?;
+        let face = dir.join(format!("face-{i}.png"));
+        if !face.exists() {
+            std::fs::write(&face, render_bundled_sticker(i)).map_err(|e| e.to_string())?;
+        }
     }
     Ok(dir)
 }

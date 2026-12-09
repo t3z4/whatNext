@@ -72,7 +72,18 @@ pub(crate) fn parse_registry(text: &str) -> Vec<AccountSlot> {
         .filter_map(|line| {
             let (id, label) = line.split_once('\t')?;
             let id = id.trim();
-            if id.is_empty() || id.contains(['/', '\\']) {
+            // A slot id becomes one path segment under
+            // accounts/, so it must be exactly that: no
+            // separators, and no dot segment either. A bare
+            // ".." carries no separator yet joins straight
+            // back to the data directory, aliasing the first
+            // slot's archive and session store.
+            if id.is_empty()
+                || id == "."
+                || id == ".."
+                || id.contains(['/', '\\'])
+                || id.chars().any(char::is_control)
+            {
                 return None;
             }
             Some(AccountSlot { id: id.to_owned(), label: label.trim().to_owned() })
@@ -83,7 +94,7 @@ pub(crate) fn parse_registry(text: &str) -> Vec<AccountSlot> {
 pub(crate) fn format_registry(slots: &[AccountSlot]) -> String {
     slots
         .iter()
-        .map(|slot| format!("{}\t{}\n", slot.id, slot.label.replace(['\t', '\n'], " ")))
+        .map(|slot| format!("{}\t{}\n", slot.id, slot.label.replace(['\t', '\n', '\r'], " ")))
         .collect()
 }
 
@@ -156,6 +167,9 @@ mod tests {
         ];
         assert_eq!(parse_registry(&format_registry(&slots)), slots);
         assert!(parse_registry("../evil\tX\n").is_empty());
+        assert!(parse_registry("..\tX\n").is_empty(), "a dot segment aliases the data dir");
+        assert!(parse_registry(".\tX\n").is_empty());
+        assert!(parse_registry("a\\b\tX\n").is_empty());
         assert!(parse_registry("no-tab-line\n").is_empty());
     }
 
