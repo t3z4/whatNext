@@ -3308,7 +3308,7 @@ impl App {
                     ui.spacing_mut().item_spacing = Vec2::splat(2.0);
                     if query.is_empty() && tab == 0 {
                         for emoji in recents.iter().take(crate::rich_ui::emoji::RECENT_CAP) {
-                            if crate::status_composer_sheets::emoji_cell(ui, emoji) {
+                            if crate::status_composer_sheets::emoji_cell(ui, t, emoji) {
                                 picked = Some(emoji.clone());
                             }
                         }
@@ -3321,7 +3321,7 @@ impl App {
                             if !query.is_empty() && !crate::rich_ui::emoji::matches(entry, &query) {
                                 continue;
                             }
-                            if crate::status_composer_sheets::emoji_cell(ui, entry.0) {
+                            if crate::status_composer_sheets::emoji_cell(ui, t, entry.0) {
                                 picked = Some(entry.0.to_owned());
                             }
                         }

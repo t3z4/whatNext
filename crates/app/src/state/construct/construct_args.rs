@@ -190,7 +190,7 @@ pub(crate) fn apply_status_args(app: &mut App, args: &Args) {
                 app.panels.updates.composer_privacy_open = true;
                 app.panels.updates.privacy_picker_draft = vec![
                     "10000000001@s.whatsapp.net".to_owned(),
-                    "10000000002@s.whatsapp.net".to_owned(),
+                    "10000000042@s.whatsapp.net".to_owned(),
                 ];
                 app.panels.updates.composer_picker = Some("except".to_owned());
             }

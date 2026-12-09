@@ -13,7 +13,7 @@ use crate::theme::rgb;
 use eframe::egui::{self, Align2, CornerRadius, FontId, Pos2, Sense, Vec2};
 
 /// One emoji grid cell.
-pub(crate) fn emoji_cell(ui: &mut egui::Ui, emoji: &str) -> bool {
+pub(crate) fn emoji_cell(ui: &mut egui::Ui, t: core::theme::Tokens, emoji: &str) -> bool {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
     if resp.hovered() {
         ui.painter().rect_filled(
@@ -27,7 +27,7 @@ pub(crate) fn emoji_cell(ui: &mut egui::Ui, emoji: &str) -> bool {
         Align2::CENTER_CENTER,
         emoji,
         FontId::proportional(24.0),
-        egui::Color32::WHITE,
+        rgb(t.text_primary),
     );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }

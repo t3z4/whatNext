@@ -544,7 +544,6 @@ group = "panels"
 mode = "fake"
 args = ["--screen", "updates"]
 env = { WHATNEXT_STATUS_COMPOSER_SURFACE = "privacy", LANG = "id_ID.UTF-8", LC_ALL = "id_ID.UTF-8" }
-dismiss_call = true
 notes = "The Status privacy sheet over the composer: radio audiences with Edit sublines and the Instagram story toggle."
 
 [[scenario]]
