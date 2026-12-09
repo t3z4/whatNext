@@ -28,10 +28,9 @@ pub(crate) fn viewer_icon_button(
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(tooltip);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tooltip.to_owned()));
-    // The wash springs in and deepens under a press, like
-    // every other control; the starred seat rests at full
-    // wash. The focus ring keeps the bar keyboard-readable
-    // on the dark stage.
+    // The wash springs in and deepens under a press, like every other
+    // control; the starred seat rests at full wash. The focus ring keeps the
+    // bar keyboard-readable on the dark stage.
     let hov = crate::anim::hover_factor(ui, ("viewer_bar_wash", key.to_owned()), resp.hovered());
     let press = crate::anim::press_factor(
         ui,
@@ -213,9 +212,8 @@ pub(crate) fn video_size(bytes: u64) -> String {
     }
 }
 
-/// The seek slider's stable widget id, shared by the
-/// transport that registers it and the viewers that must
-/// know whether it holds keyboard focus.
+/// The seek slider's stable widget id, shared by the transport that registers
+/// it and the viewers that must know whether it holds keyboard focus.
 fn seek_slider_id() -> egui::Id {
     egui::Id::unique("video_seek")
 }
@@ -225,10 +223,9 @@ pub(crate) fn seek_slider_focused(ctx: &egui::Context) -> bool {
     ctx.memory(|m| m.focused()) == Some(seek_slider_id())
 }
 
-/// The media step an arrow key asks for, or none while
-/// the seek slider holds focus (then arrows step the
-/// position). Shared by media and status viewers, whose
-/// stage and slider are the same; right wins a tie.
+/// The media step an arrow key asks for, or none while the seek slider holds
+/// focus (then arrows step the position). Shared by media and status viewers,
+/// whose stage and slider are the same; right wins a tie.
 pub(crate) fn arrow_step(seek_focused: bool, left: bool, right: bool) -> Option<i32> {
     if seek_focused {
         None
@@ -331,10 +328,9 @@ pub(crate) fn video_transport(
     fullscreen: bool,
 ) -> Option<TransportAction> {
     let painter = ui.painter().clone();
-    // The bar sits inside the frame's bottom edge, so its
-    // bottom corners carry the frame radius and its top
-    // corners stay square: square bottom corners would poke
-    // past the rounded frame over the backdrop.
+    // The bar sits inside the frame's bottom edge, so its bottom corners
+    // carry the frame radius and its top corners stay square: square bottom
+    // corners would poke past the rounded frame over the backdrop.
     painter.rect_filled(
         control,
         egui::CornerRadius { nw: 0, ne: 0, se: frame_radius, sw: frame_radius },
@@ -357,10 +353,9 @@ pub(crate) fn video_transport(
     let fs_rect = slot();
     let mute_rect = muted.map(|_| slot());
     let clock = format!("{} / {}", video_clock(position), video_clock(duration));
-    // Measured, not assumed: an hour-plus clock is wider
-    // than the fixed slot the bar used to reserve, and the
-    // right-aligned text then painted back over the seek
-    // bar. The seek bar gives up exactly the clock's width.
+    // Measured, not assumed: an hour-plus clock is wider than the fixed slot
+    // the bar used to reserve, and the right-aligned text then painted back
+    // over the seek bar. The seek bar gives up exactly the clock's width.
     let clock_w = painter
         .layout_no_wrap(
             clock.clone(),
@@ -405,13 +400,12 @@ pub(crate) fn video_transport(
         let frac = (position / duration).clamp(0.0, 1.0) as f32;
         let filled = egui::Rect::from_min_size(bar.min, egui::Vec2::new(bar.width() * frac, 4.0));
         painter.rect_filled(filled, egui::CornerRadius::same(tokens::RADIUS_HAIRLINE), accent);
-        // The seek knob at the presented position: the
-        // transport's one grabbable point, growing a touch
-        // on the hover spring while the pointer is on the
-        // bar, as the native transport's thumb does.
-        // The knob holds its grown size through a scrub:
-        // keying it on hover alone shrank it mid-drag the
-        // moment the pointer strayed off the bar's strip.
+        // The seek knob at the presented position: the transport's one
+        // grabbable point, growing a touch on the hover spring while the
+        // pointer is on the bar, as the native transport's thumb does. The
+        // knob holds its grown size through a scrub: keying it on hover alone
+        // shrank it mid-drag the moment the pointer strayed off the bar's
+        // strip.
         let knob_hov = crate::anim::hover_factor(
             ui,
             ("video_seek_knob",),
@@ -533,12 +527,11 @@ pub(crate) fn paint_caption_pill(
     );
 }
 
-/// The viewer's overflow menu sheet under the top bar:
-/// message info and delete for me, the remaining real
-/// per-message actions. Returns the chosen row (0 info,
-/// 1 delete), if any. The sheet floats on the overlay
-/// shadow at the panel radius, and its rows wash in on
-/// the hover spring inside a small inset.
+/// The viewer's overflow menu sheet under the top bar: message info and
+/// delete for me, the remaining real per-message actions. Returns the chosen
+/// row (0 info, 1 delete), if any. The sheet floats on the overlay shadow at
+/// the panel radius, and its rows wash in on the hover spring inside a small
+/// inset.
 pub(crate) fn paint_overflow_menu(
     ui: &mut egui::Ui,
     bar: egui::Rect,
@@ -625,13 +618,12 @@ pub(crate) fn paint_overflow_menu(
     chosen
 }
 
-/// Photo zoom in the media viewer, the native gestures: the
-/// wheel (or pinch) zooms toward the pointer, a double
-/// click toggles between fit and twice fit, dragging pans
-/// while zoomed, and plus, minus and zero step or reset
-/// from the keyboard. The state rides the frame temp data
-/// keyed by the viewed item, so stepping to another photo
-/// or reopening the viewer starts at fit again.
+/// Photo zoom in the media viewer, the native gestures: the wheel (or pinch)
+/// zooms toward the pointer, a double click toggles between fit and twice
+/// fit, dragging pans while zoomed, and plus, minus and zero step or reset
+/// from the keyboard. The state rides the frame temp data keyed by the viewed
+/// item, so stepping to another photo or reopening the viewer starts at fit
+/// again.
 #[derive(Clone, Copy)]
 pub(crate) struct ViewerZoom {
     scale: f32,
@@ -651,10 +643,9 @@ impl ViewerZoom {
         egui::Rect::from_center_size(fit.center() + self.pan, fit.size() * self.scale)
     }
 
-    /// Keeps the zoomed photo covering the stage on any
-    /// axis where it is larger than the stage, and centred
-    /// on the fit rect where it is not, so panning never
-    /// strands the photo off stage with blank beside it.
+    /// Keeps the zoomed photo covering the stage on any axis where it is
+    /// larger than the stage, and centred on the fit rect where it is not, so
+    /// panning never strands the photo off stage with blank beside it.
     fn clamp_pan(&mut self, fit: egui::Rect, stage: egui::Rect) {
         if self.scale <= 1.0 {
             self.pan = egui::Vec2::ZERO;
@@ -720,9 +711,8 @@ pub(crate) fn paint_zoomable_photo(
     fresh_open: bool,
 ) -> f32 {
     let max_w = (stage.width() - 48.0).max(80.0);
-    // Fit the texture's real aspect inside the stage,
-    // letterboxed: a portrait or square photo must never
-    // be stretched into a fixed landscape frame.
+    // Fit the texture's real aspect inside the stage, letterboxed: a portrait
+    // or square photo must never be stretched into a fixed landscape frame.
     let tex_size = tex.size_vec2();
     let aspect = if tex_size.y > 0.0 { (tex_size.x / tex_size.y).clamp(0.05, 20.0) } else { 1.0 };
     let max_h = (stage.height() - 150.0).max(80.0);
@@ -742,9 +732,8 @@ pub(crate) fn paint_zoomable_photo(
         .map(|(_, zoom)| zoom)
         .unwrap_or_default();
     if !exiting {
-        // The stage below the top bar takes the gestures;
-        // the bar and the side arrows interact after this
-        // and stay on top of it.
+        // The stage below the top bar takes the gestures; the bar and the
+        // side arrows interact after this and stay on top of it.
         let gesture_rect =
             egui::Rect::from_min_max(egui::Pos2::new(stage.left(), stage.top() + 64.0), stage.max);
         let resp =
