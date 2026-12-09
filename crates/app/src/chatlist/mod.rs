@@ -28,6 +28,7 @@ mod list_body_rows;
 mod row_hover;
 mod row_menu;
 mod rows;
+mod rows_preview;
 mod search_highlight;
 mod select;
 
