@@ -669,6 +669,7 @@ pub(crate) fn initial_services(args: &Args, egui_ctx: &egui::Context) -> Service
             target: None,
             dialog_open: false,
             progress: None,
+            worker_started: None,
         },
     }
 }

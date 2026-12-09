@@ -4,12 +4,19 @@ All notable changes to whatNext are recorded here. The format
 follows Keep a Changelog, and the project uses semantic
 versioning.
 
+## [Unreleased]
+
+### Changed
+
+- Update checks run in the background with toast results;
+  the dialog is reserved for the update offer and restart
+- Avatar glyphs are centred on their ink in the disc
+
 ## [0.1.0] - 2026-12-09
 
 The first public release of whatNext, an unofficial WhatsApp
-client for desktop, written in Rust. Inspired by ZapZap,
-powered by whatsapp-rust. whatNext is not affiliated with
-WhatsApp or Meta.
+client for desktop, written in Rust. whatNext is not
+affiliated with WhatsApp or Meta.
 
 ### Added
 

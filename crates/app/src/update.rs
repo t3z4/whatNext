@@ -255,27 +255,28 @@ pub(crate) enum UpdatePhase {
 /// the phase alone so the rule is testable without a UI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum UpdateClick {
-    /// Open the dialog on the state that already stands: an
-    /// offer, a download in flight, a staged restart, or a
-    /// check already running.
+    /// Open the dialog: a standing offer or staged restart
+    /// needs a decision, and only those two ever open it.
     ShowDialog,
-    /// Open the dialog and start a manual check: nothing
-    /// stands, the last word was "up to date", or the last
-    /// attempt failed and the click is the retry.
-    CheckAndShow,
+    /// Start a background manual check and report by toast:
+    /// nothing stands, the last word was "up to date", or
+    /// the last attempt did not complete and the click is
+    /// the retry. No modal ever rides a check.
+    CheckInBackground,
+    /// Work is already running in the background; the click
+    /// answers with a busy toast and nothing else changes.
+    ReportBusy,
 }
 
-/// The rail click rule: a standing state speaks for itself,
-/// anything else is a fresh manual check.
+/// The rail click rule: decisions open the dialog, checks
+/// run in the background, running work reports busy.
 pub(crate) fn update_click(phase: &UpdatePhase) -> UpdateClick {
     match phase {
         UpdatePhase::Idle | UpdatePhase::UpToDate | UpdatePhase::Failed(_) => {
-            UpdateClick::CheckAndShow
+            UpdateClick::CheckInBackground
         }
-        UpdatePhase::Checking
-        | UpdatePhase::Available
-        | UpdatePhase::Downloading
-        | UpdatePhase::Ready => UpdateClick::ShowDialog,
+        UpdatePhase::Checking | UpdatePhase::Downloading => UpdateClick::ReportBusy,
+        UpdatePhase::Available | UpdatePhase::Ready => UpdateClick::ShowDialog,
     }
 }
 
@@ -404,6 +405,10 @@ impl App {
         }
         self.services.update.phase = UpdatePhase::Checking;
         self.services.update.manual = manual;
+        self.services.update.worker_started = Some(std::time::Instant::now());
+        if manual {
+            self.shell.notice = Some(Notice::busy(crate::i18n::t("about_page.status_checking")));
+        }
         let (tx, rx) = std::sync::mpsc::channel::<UpdateMsg>();
         let ctx = ctx.clone();
         std::thread::Builder::new()
@@ -471,6 +476,10 @@ impl App {
             return;
         };
         self.services.update.phase = UpdatePhase::Downloading;
+        self.services.update.dialog_open = false;
+        self.services.update.worker_started = Some(std::time::Instant::now());
+        self.shell.notice =
+            Some(Notice::busy(crate::i18n::t("about_page.dialog_downloading_unknown")));
         let progress = std::sync::Arc::new(UpdateProgress::new(asset.size));
         self.services.update.progress = Some(progress.clone());
         let (tx, rx) = std::sync::mpsc::channel::<UpdateMsg>();
@@ -507,6 +516,31 @@ impl App {
                 self.start_update_check(ctx, false);
             }
         }
+        // Watchdog: a check worker that outlives its
+        // transport timeout plus slack is abandoned. The
+        // phase resolves and the busy toast is replaced, so
+        // the updater can never strand the UI in Checking.
+        if self.services.update.phase == UpdatePhase::Checking
+            && self
+                .services
+                .update
+                .worker_started
+                .is_some_and(|started| started.elapsed() > Duration::from_secs(40))
+        {
+            self.services.update.rx = None;
+            self.services.update.worker_started = None;
+            if self.services.update.manual {
+                let failure = UpdateFailure::new(
+                    UpdateErrorKind::WorkerStopped,
+                    crate::i18n::t("about_page.failure_check_stopped"),
+                );
+                self.shell.notice = Some(Notice::error(failure.user_message()));
+                self.services.update.phase = UpdatePhase::Failed(failure);
+            } else {
+                self.services.update.phase = UpdatePhase::Idle;
+            }
+            return;
+        }
         let Some(rx) = &self.services.update.rx else {
             return;
         };
@@ -519,6 +553,7 @@ impl App {
                 // non-terminal phase becomes a failure the user can
                 // retry, except a silent check, which just resets.
                 self.services.update.rx = None;
+                self.services.update.worker_started = None;
                 match self.services.update.phase {
                     UpdatePhase::Checking => {
                         // A dead worker is a failed check: no
@@ -546,6 +581,7 @@ impl App {
             }
         };
         self.services.update.rx = None;
+        self.services.update.worker_started = None;
         match msg {
             UpdateMsg::Checked(result) => {
                 // Stamp on success only, so a
@@ -562,13 +598,22 @@ impl App {
                         if current_version().is_some_and(|v| release.version.is_newer_than(&v)) {
                             self.services.update.release = Some(release);
                             self.services.update.phase = UpdatePhase::Available;
+                            if self.services.update.manual {
+                                self.services.update.dialog_open = true;
+                            }
                         } else {
                             self.services.update.release = None;
                             self.services.update.phase = UpdatePhase::UpToDate;
+                            if self.services.update.manual {
+                                self.shell.notice = Some(Notice::info(crate::i18n::t(
+                                    "about_page.status_up_to_date",
+                                )));
+                            }
                         }
                     }
                     Err(e) => {
                         if self.services.update.manual {
+                            self.shell.notice = Some(Notice::error(e.user_message()));
                             self.services.update.phase = UpdatePhase::Failed(e);
                         } else {
                             self.services.update.phase = UpdatePhase::Idle;
@@ -580,9 +625,11 @@ impl App {
                 self.services.update.progress = None;
                 self.services.update.target = Some(path);
                 self.services.update.phase = UpdatePhase::Ready;
+                self.services.update.dialog_open = true;
             }
             UpdateMsg::Downloaded(Err(e)) => {
                 self.services.update.progress = None;
+                self.shell.notice = Some(Notice::error(e.user_message()));
                 self.services.update.phase = UpdatePhase::Failed(e);
             }
         }
@@ -611,9 +658,17 @@ impl App {
     /// simply shown; anything else starts a manual check so the
     /// dialog always answers the click with fresh news.
     pub(crate) fn open_update_dialog(&mut self, ctx: &egui::Context) {
-        self.services.update.dialog_open = true;
-        if update_click(&self.services.update.phase) == UpdateClick::CheckAndShow {
-            self.start_update_check(ctx, true);
+        match update_click(&self.services.update.phase) {
+            UpdateClick::ShowDialog => self.services.update.dialog_open = true,
+            UpdateClick::CheckInBackground => self.start_update_check(ctx, true),
+            UpdateClick::ReportBusy => {
+                let key = if self.services.update.phase == UpdatePhase::Downloading {
+                    "about_page.dialog_downloading_unknown"
+                } else {
+                    "about_page.status_checking"
+                };
+                self.shell.notice = Some(Notice::busy(crate::i18n::t(key)));
+            }
         }
     }
 
@@ -646,7 +701,6 @@ impl App {
             3 => {
                 update.phase = UpdatePhase::Downloading;
                 update.progress = Some(std::sync::Arc::new(UpdateProgress::with(45, 100)));
-                update.dialog_open = true;
             }
             _ => {
                 update.phase = UpdatePhase::Ready;

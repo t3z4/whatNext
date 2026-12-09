@@ -29,6 +29,10 @@ pub(crate) struct UpdateState {
     /// shared with the download worker; the dialog's bar reads
     /// them, About and the rail need only the phase.
     pub(crate) progress: Option<std::sync::Arc<crate::update::UpdateProgress>>,
+    /// Self-update: when the running worker started. The
+    /// poll watchdog abandons a check that outlives its
+    /// deadline, so no worker state can strand the UI.
+    pub(crate) worker_started: Option<std::time::Instant>,
 }
 
 /// Media picker state: the emoji and sticker panel, its drafts and results, decoded textures and in-flight workers.

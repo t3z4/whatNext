@@ -78,17 +78,17 @@ fn failure_display_is_the_user_message() {
 }
 
 #[test]
-fn rail_click_checks_only_when_nothing_needs_showing() {
+fn rail_click_checks_in_background_and_dialog_only_for_decisions() {
     // Nothing standing: the click is a manual check.
-    assert_eq!(update_click(&UpdatePhase::Idle), UpdateClick::CheckAndShow);
-    assert_eq!(update_click(&UpdatePhase::UpToDate), UpdateClick::CheckAndShow);
+    assert_eq!(update_click(&UpdatePhase::Idle), UpdateClick::CheckInBackground);
+    assert_eq!(update_click(&UpdatePhase::UpToDate), UpdateClick::CheckInBackground);
     let failed = UpdatePhase::Failed(UpdateFailure::new(UpdateErrorKind::Network, "x"));
-    assert_eq!(update_click(&failed), UpdateClick::CheckAndShow);
+    assert_eq!(update_click(&failed), UpdateClick::CheckInBackground);
     // A standing state speaks for itself: the dialog opens
     // on it and no second check is started.
-    assert_eq!(update_click(&UpdatePhase::Checking), UpdateClick::ShowDialog);
+    assert_eq!(update_click(&UpdatePhase::Checking), UpdateClick::ReportBusy);
     assert_eq!(update_click(&UpdatePhase::Available), UpdateClick::ShowDialog);
-    assert_eq!(update_click(&UpdatePhase::Downloading), UpdateClick::ShowDialog);
+    assert_eq!(update_click(&UpdatePhase::Downloading), UpdateClick::ReportBusy);
     assert_eq!(update_click(&UpdatePhase::Ready), UpdateClick::ShowDialog);
 }
 

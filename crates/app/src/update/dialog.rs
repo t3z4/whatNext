@@ -50,6 +50,15 @@ enum Outcome {
 /// this every frame.
 pub(crate) fn draw(app: &mut App, ctx: &egui::Context) {
     let t = app.shell.tokens;
+    // Checking and downloading are background work reported
+    // by toast; the dialog never rides them, even if a stale
+    // open flag survives a phase change.
+    if matches!(
+        app.services.update.phase,
+        UpdatePhase::Checking | UpdatePhase::Downloading
+    ) {
+        app.services.update.dialog_open = false;
+    }
     let open = app.services.update.dialog_open;
     let Some(p) = crate::anim::modal_phase(ctx, "update_dialog", open) else {
         return;
@@ -437,7 +446,7 @@ mod tests {
     /// spring settles, every frame must ask for a timed
     /// wake, never an immediate repaint.
     #[test]
-    fn checking_dialog_does_not_spin_immediate_repaints() {
+    fn checking_never_opens_a_dialog_or_spins_repaints() {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
         let mut app = App::new(crate::state::Args::from_env(), &ctx);
@@ -445,6 +454,7 @@ mod tests {
         app.session.live_mode = false;
         app.services.update.phase = UpdatePhase::Checking;
         app.services.update.dialog_open = true;
+        let started = std::time::Instant::now();
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(1280.0, 800.0));
         let mut immediate_after_settle = 0usize;
         for frame in 0..180 {
@@ -468,6 +478,12 @@ mod tests {
                 immediate_after_settle += 1;
             }
         }
+        assert!(!app.services.update.dialog_open, "checking closed the dialog");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(2),
+            "180 checking frames took {:?}",
+            started.elapsed()
+        );
         assert_eq!(
             immediate_after_settle, 0,
             "checking dialog asked for {immediate_after_settle} immediate repaints after settling"
