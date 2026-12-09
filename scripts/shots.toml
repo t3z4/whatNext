@@ -441,7 +441,7 @@ name = "bug-center"
 group = "chatlist"
 mode = "demo"
 args = ["--screen", "bug-center", "--error-notice"]
-notes = "The bug center popup over the chat list: the seeded Error notice as a managed issue with severity, state, origin, count and first/last seen, grouped by subsystem under search, state filter chips and Report all / Copy bundle / Export bundle actions. A seeded crash file adds the crash entry."
+notes = "The bug center popup over the chat list: the seeded Error notice as an issue card with a severity chip, state, meta and Report action, grouped by subsystem under search, pill state filter chips and the Report all primary pill beside Copy bundle / Export bundle. A seeded crash file adds the crash entry."
 
 [[scenario]]
 name = "bug-center-empty"
@@ -449,6 +449,13 @@ group = "chatlist"
 mode = "demo"
 args = ["--screen", "bug-center"]
 notes = "The bug center popup with no entries: the composed empty state (glyph disc, title, caption, centered Report a bug action)."
+
+[[scenario]]
+name = "bug-center-light"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "bug-center", "--error-notice", "--theme", "light"]
+notes = "The bug center popup in the light scheme: issue card, severity chip and pills on the light ladder."
 
 [[scenario]]
 name = "info-notice"

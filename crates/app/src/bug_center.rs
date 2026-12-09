@@ -43,7 +43,7 @@ use crate::icons::Icon;
 #[cfg(test)]
 use crate::state::App;
 use crate::state::{Notice, NoticeKind};
-use crate::theme::{rgb, SP_1, SP_2, SP_3, TEXT_BODY2, TEXT_CAPTION};
+use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_3, TEXT_BODY2, TEXT_CAPTION};
 use eframe::egui::{self, RichText};
 
 mod popup;

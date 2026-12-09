@@ -8,6 +8,15 @@ versioning.
 
 ### Changed
 
++ Bug center popup is a composed modal: it rises in on
+  the modal spring with its dim, the header carries the
+  bug glyph and the issue counts, state filters are
+  pill chips, Report all is the one primary pill beside
+  quiet Copy and Export pills, and each issue is a card
+  with a severity chip, one strong message line, and
+  Report as its only accent action. The account popup
+  groups its session actions under a separator and its
+  rows ease their hover wash in
 + Location picker is a wide landscape dialog: the
   OpenStreetMap map fills it (tiles darkened on the
   client in the dark scheme, attribution unchanged),

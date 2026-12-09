@@ -918,16 +918,12 @@ impl App {
         }
     }
 
-    /// Account switcher as a compact popup anchored to the
-    /// rail avatar (the owner's ruling of 6 Dec 2026: profile
-    /// switching lives in the sidebar, not riding through
-    /// Settings). The popup lists every account slot stored
-    /// on this device: the running account in the header,
-    /// the others as switch rows, and Add account below,
-    /// which pairs a fresh slot without touching the rest.
-    /// The
-    /// Settings home's profile header opens this same popup;
-    /// anchorless, it centres.
+    /// Account switcher popup anchored to the rail avatar
+    /// (owner ruling 6 Dec 2026: switching lives in the
+    /// sidebar). Lists every stored slot: the running
+    /// account in the header, others as switch rows, Add
+    /// account below. The Settings profile header opens
+    /// this same popup; anchorless, it centres.
     pub(crate) fn draw_account_menu(&mut self, root: &mut egui::Ui) {
         let ctx = root.ctx().clone();
         let Some(menu_p) =
@@ -956,7 +952,7 @@ impl App {
         let area = root.max_rect();
         let size = Vec2::new(
             (area.width() - 24.0).min(320.0),
-            (if self.can_log_out() { 371.0 } else { 321.0 })
+            (if self.can_log_out() { 384.0 } else { 334.0 })
                 + other_slots as f32 * 50.0
                 + if self.session.demo_active { 50.0 } else { 0.0 }
                 + if self.settings.app_lock_enabled { 50.0 } else { 0.0 },
@@ -1200,6 +1196,9 @@ impl App {
     }
 
     fn account_menu_session(&mut self, ui: &mut egui::Ui, t: Tokens, size: Vec2, exiting: bool) {
+        // Session actions are their own group, split off.
+        ui.add_space(SP_1_5);
+        crate::widgets::soft_separator(ui, t);
         if self.settings.app_lock_enabled {
             ui.add_space(SP_1_5);
             // Lock whatNext: the manual app-lock action,
