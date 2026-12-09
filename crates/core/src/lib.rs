@@ -43,3 +43,6 @@ pub(crate) fn unix_now_secs() -> i64 {
 
 #[cfg(test)]
 mod props_tests;
+
+#[cfg(test)]
+mod debug_level_tests;

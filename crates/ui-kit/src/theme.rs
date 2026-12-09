@@ -141,6 +141,14 @@ pub const TEXT_BODY: f32 = 16.0;
 pub const TEXT_HEADING: f32 = 22.0;
 pub const TEXT_HEADLINE1: f32 = 24.0;
 pub const TEXT_TITLE: f32 = 28.0;
+/// The centered dialog's headline step (20 pt strong): the
+/// WDS dialog title size the confirmation modal wears, off
+/// the body ladder by design and named so dialog titles
+/// cannot drift per surface.
+pub const TEXT_DIALOG_TITLE: f32 = 20.0;
+/// The centered dialog's body step (15 pt): the WDS dialog
+/// body size, named beside its title step.
+pub const TEXT_DIALOG_BODY: f32 = 15.0;
 /// WDS LargeTitle1, the top of the ladder.
 pub const TEXT_LARGE_TITLE: f32 = 32.0;
 
@@ -170,6 +178,22 @@ pub fn card_fill(t: Tokens) -> Color32 {
 /// an inner grouping that must read softer than a full card.
 pub fn card_soft(t: Tokens) -> Color32 {
     rgb(core::theme::mix(t.bg_panel, t.bg_panel_alt, 0.52))
+}
+
+/// A filled action shape resting on the app ground (the
+/// empty-state shortcut discs, the status share ovals, the
+/// calls tiles): the ground stepped toward the ink by
+/// `step`, then toward the ink again by the hover factor.
+/// Derived from the ground it sits on, not from the search
+/// rung: in the light scheme the search rung (#F0F2F5) and
+/// the cream ground (#F7F5F3) are the same luminance, so a
+/// disc wearing the search rung vanished into the pane and
+/// only its glyph showed. The dark steps land on the
+/// measured rungs (0.08 is the search tone, 0.045 the tile
+/// tone), so the dark scheme keeps its measured fills.
+pub fn ground_step_fill(t: Tokens, step: f32, hover: f32) -> Color32 {
+    let base = core::theme::mix(t.bg_app, t.text_primary, step);
+    rgb(core::theme::mix(base, t.text_primary, 0.07 * hover))
 }
 
 /// The popup fill: floating surfaces (menus, popovers, modals)
@@ -563,6 +587,75 @@ pub fn rgb(c: Rgb) -> Color32 {
     Color32::from_rgb(c.0, c.1, c.2)
 }
 
+/// The global egui style every surface shares: scroll,
+/// spacing, and the stock-widget type scale.
+fn apply_global_style(style: &mut egui::Style) {
+    // A scroll area with a single enabled direction takes
+    // the wheel's vertical delta for that direction: a
+    // mouse wheel over the horizontal filter chip row
+    // scrolls the chips instead of doing nothing (the
+    // stock default only answers the axis the wheel
+    // physically reports).
+    style.always_scroll_the_only_direction = true;
+    // The interaction contract, pinned instead of left
+    // to egui's defaults so an egui upgrade cannot change
+    // the feel silently. Labels are not selectable: the
+    // stock default puts a text cursor and a drag
+    // selection over every plain label in the app, where
+    // native keeps the arrow and reserves selection for
+    // message text and fields. A surface that truly
+    // offers copyable text opts in per label. Tooltips
+    // wait for the pointer to rest half a second, then
+    // follow across neighbouring controls inside a short
+    // grace window, the native tooltip rhythm.
+    style.interaction.selectable_labels = false;
+    style.interaction.show_tooltips_only_when_still = true;
+    style.interaction.tooltip_delay = 0.5;
+    style.interaction.tooltip_grace_time = 0.2;
+    // Whisper-quiet floating scrollbars, everywhere. The
+    // stock floating preset paints the handle in the bright
+    // foreground (text) color at up to full opacity, which
+    // on a phone-width list reads as a thick bright rail
+    // running the height of the screen (the round-3 grading
+    // verdict). Here the bar rests as a 3 px sliver in the
+    // inactive widget fill (a panel step, not text color)
+    // at a third opacity, with no track behind it; it firms
+    // up in steps as the pointer reaches the area, then the
+    // bar, then a drag, so it stays discoverable and
+    // grabbable without ever shouting. One style for every
+    // ScrollArea in the app, desktop included.
+    style.spacing.scroll.floating = true;
+    style.spacing.scroll.floating_width = 3.0;
+    style.spacing.scroll.bar_width = 6.0;
+    style.spacing.scroll.handle_min_length = 32.0;
+    style.spacing.scroll.foreground_color = false;
+    style.spacing.scroll.dormant_handle_opacity = 0.35;
+    style.spacing.scroll.active_handle_opacity = 0.55;
+    style.spacing.scroll.interact_handle_opacity = 0.9;
+    style.spacing.scroll.dormant_background_opacity = 0.0;
+    style.spacing.scroll.active_background_opacity = 0.0;
+    style.spacing.scroll.interact_background_opacity = 0.3;
+    // Roomier stock controls: the (4, 1) default button padding is
+    // why any button outside the shared component looked cramped.
+    // Stock spacing follows the named ladder too: button padding
+    // (12, 4) is SP_3 / SP_1, the window margin (8) is SP_2, and
+    // the menu margin (6) is SP_1_5.
+    style.spacing.button_padding = egui::Vec2::new(SP_3, SP_1);
+    style.spacing.item_spacing = egui::Vec2::new(8.0, 4.0);
+    style.spacing.window_margin = egui::Margin::same(SP_2 as i8);
+    style.spacing.menu_margin = egui::Margin::same(SP_1_5 as i8);
+    // One type scale for stock widgets instead of the egui defaults
+    // (Body 13 regular everywhere): body 16 (TEXT_BODY, WDS
+    // Body1), buttons in Medium 12 (TEXT_LABEL), headings in
+    // SemiBold 22 (TEXT_HEADING, WDS Headline2), small 12
+    // (TEXT_LABEL).
+    style.text_styles.insert(egui::TextStyle::Body, egui::FontId::proportional(TEXT_BODY));
+    style.text_styles.insert(egui::TextStyle::Button, medium(TEXT_LABEL));
+    style.text_styles.insert(egui::TextStyle::Heading, semibold(TEXT_HEADING));
+    style.text_styles.insert(egui::TextStyle::Small, egui::FontId::proportional(TEXT_LABEL));
+    style.text_styles.insert(egui::TextStyle::Monospace, egui::FontId::monospace(TEXT_LABEL));
+}
+
 pub fn apply_visuals(ctx: &egui::Context, t: Tokens) {
     // Base the egui visuals on the theme's own luminance: several derived
     // colors (strong text, widget foregrounds) come from the base, so a
@@ -585,15 +678,10 @@ pub fn apply_visuals(ctx: &egui::Context, t: Tokens) {
         egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 110);
     visuals.selection.stroke = Stroke::new(1.0_f32, accent);
     visuals.hyperlink_color = accent;
-    // No global pointing hand on hand-painted surfaces: the
-    // cursor stays the default arrow unless a surface has a
-    // native reason to change it; WA does not turn every
-    // clickable row into a hand. Stock egui widgets are the
-    // exception: they are buttons by construction (the emoji
-    // and sticker grids, date cells), so they wear the hand
-    // every shared button wears, through the one visuals
-    // slot egui reserves for it.
-    visuals.interact_cursor = Some(egui::CursorIcon::PointingHand);
+    // No global pointing hand: the cursor stays the
+    // default arrow unless a surface has a native reason to
+    // change it; WA does not turn every clickable widget into
+    // a hand.
     visuals.window_corner_radius = egui::CornerRadius::same(t.radius.panel);
     visuals.menu_corner_radius = egui::CornerRadius::same(t.radius.small);
     // Stock popups and tooltips wear the same native hairline
@@ -635,73 +723,17 @@ pub fn apply_visuals(ctx: &egui::Context, t: Tokens) {
         t.radius.small,
     );
     visuals.widgets.open = wv(alt, field, Stroke::NONE, t.radius.small);
+    // No global pointing hand on hand-painted surfaces: the
+    // cursor stays the default arrow unless a surface has a
+    // native reason to change it; WA does not turn every
+    // clickable row into a hand. Stock egui widgets are the
+    // exception: they are buttons by construction (the emoji
+    // and sticker grids, date cells), so they wear the hand
+    // every shared button wears, through the one visuals
+    // slot egui reserves for it.
+    visuals.interact_cursor = Some(egui::CursorIcon::PointingHand);
     ctx.set_visuals(visuals);
-    ctx.global_style_mut(|style| {
-        // A scroll area with a single enabled direction takes
-        // the wheel's vertical delta for that direction: a
-        // mouse wheel over the horizontal filter chip row
-        // scrolls the chips instead of doing nothing (the
-        // stock default only answers the axis the wheel
-        // physically reports).
-        style.always_scroll_the_only_direction = true;
-        // The interaction contract, pinned instead of left
-        // to egui's defaults so an egui upgrade cannot change
-        // the feel silently. Labels are not selectable: the
-        // stock default puts a text cursor and a drag
-        // selection over every plain label in the app, where
-        // native keeps the arrow and reserves selection for
-        // message text and fields. A surface that truly
-        // offers copyable text opts in per label. Tooltips
-        // wait for the pointer to rest half a second, then
-        // follow across neighbouring controls inside a short
-        // grace window, the native tooltip rhythm.
-        style.interaction.selectable_labels = false;
-        style.interaction.show_tooltips_only_when_still = true;
-        style.interaction.tooltip_delay = 0.5;
-        style.interaction.tooltip_grace_time = 0.2;
-        // Whisper-quiet floating scrollbars, everywhere. The
-        // stock floating preset paints the handle in the bright
-        // foreground (text) color at up to full opacity, which
-        // on a phone-width list reads as a thick bright rail
-        // running the height of the screen (the round-3 grading
-        // verdict). Here the bar rests as a 3 px sliver in the
-        // inactive widget fill (a panel step, not text color)
-        // at a third opacity, with no track behind it; it firms
-        // up in steps as the pointer reaches the area, then the
-        // bar, then a drag, so it stays discoverable and
-        // grabbable without ever shouting. One style for every
-        // ScrollArea in the app, desktop included.
-        style.spacing.scroll.floating = true;
-        style.spacing.scroll.floating_width = 3.0;
-        style.spacing.scroll.bar_width = 6.0;
-        style.spacing.scroll.handle_min_length = 32.0;
-        style.spacing.scroll.foreground_color = false;
-        style.spacing.scroll.dormant_handle_opacity = 0.35;
-        style.spacing.scroll.active_handle_opacity = 0.55;
-        style.spacing.scroll.interact_handle_opacity = 0.9;
-        style.spacing.scroll.dormant_background_opacity = 0.0;
-        style.spacing.scroll.active_background_opacity = 0.0;
-        style.spacing.scroll.interact_background_opacity = 0.3;
-        // Roomier stock controls: the (4, 1) default button padding is
-        // why any button outside the shared component looked cramped.
-        // Stock spacing follows the named ladder too: button padding
-        // (12, 4) is SP_3 / SP_1, the window margin (8) is SP_2, and
-        // the menu margin (6) is SP_1_5.
-        style.spacing.button_padding = egui::Vec2::new(SP_3, SP_1);
-        style.spacing.item_spacing = egui::Vec2::new(8.0, 4.0);
-        style.spacing.window_margin = egui::Margin::same(SP_2 as i8);
-        style.spacing.menu_margin = egui::Margin::same(SP_1_5 as i8);
-        // One type scale for stock widgets instead of the egui defaults
-        // (Body 13 regular everywhere): body 16 (TEXT_BODY, WDS
-        // Body1), buttons in Medium 12 (TEXT_LABEL), headings in
-        // SemiBold 22 (TEXT_HEADING, WDS Headline2), small 12
-        // (TEXT_LABEL).
-        style.text_styles.insert(egui::TextStyle::Body, egui::FontId::proportional(TEXT_BODY));
-        style.text_styles.insert(egui::TextStyle::Button, medium(TEXT_LABEL));
-        style.text_styles.insert(egui::TextStyle::Heading, semibold(TEXT_HEADING));
-        style.text_styles.insert(egui::TextStyle::Small, egui::FontId::proportional(TEXT_LABEL));
-        style.text_styles.insert(egui::TextStyle::Monospace, egui::FontId::monospace(TEXT_LABEL));
-    });
+    ctx.global_style_mut(apply_global_style);
 }
 
 /// The semibold UI family for names and headings: egui has no

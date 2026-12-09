@@ -3,9 +3,15 @@
 //! that run against a freshly opened archive.
 
 use super::schema_steps::{
-    add_column_if_missing, column_exists, migrate_index_step, migrate_search_index,
+    add_column_if_missing, column_exists, migrate_index_step, migrate_label_indexes,
+    migrate_prune_indexes, migrate_read_indexes, migrate_search_index,
+    migrate_sender_expiry_indexes,
 };
 use super::*;
+
+mod steps;
+
+use steps::{migrate_label_tables, migrate_locked_column};
 
 impl Store {
     /// Opens (or creates) the encrypted archive at `path` and runs
@@ -597,55 +603,11 @@ impl Store {
                     tx.execute_batch("PRAGMA user_version = 12;")?;
                 }
                 12 => {
-                    // v13: the chat-lock flag joins the other
-                    // chat-actions state on the chat row, so a
-                    // locked chat stays locked (and hidden)
-                    // across restarts.
-                    add_column_if_missing(
-                        &tx,
-                        "chats",
-                        "locked",
-                        "ALTER TABLE chats ADD COLUMN locked INTEGER NOT NULL DEFAULT 0",
-                    )?;
+                    migrate_locked_column(&tx)?;
                     tx.execute_batch("PRAGMA user_version = 13;")?;
                 }
                 13 => {
-                    // v14: labels and synced business quick
-                    // replies. Both are account state that
-                    // app-state sync replays at link time; the
-                    // tables are their local persistence, so
-                    // the sets render at launch and a change
-                    // made offline-visible survives a restart
-                    // like every other synced chat state.
-                    // Quick reply keywords ride as a JSON
-                    // array in one column: they are a small
-                    // ordered list, never queried by content.
-                    tx.execute_batch(
-                        "CREATE TABLE IF NOT EXISTS labels (
-                            id TEXT PRIMARY KEY,
-                            name TEXT NOT NULL DEFAULT '',
-                            color INTEGER NOT NULL DEFAULT 0,
-                            predefined_id INTEGER
-                        );
-                        CREATE TABLE IF NOT EXISTS chat_labels (
-                            label_id TEXT NOT NULL,
-                            chat_jid TEXT NOT NULL,
-                            PRIMARY KEY (label_id, chat_jid)
-                        );
-                        CREATE TABLE IF NOT EXISTS message_labels (
-                            label_id TEXT NOT NULL,
-                            chat_jid TEXT NOT NULL,
-                            message_id TEXT NOT NULL,
-                            PRIMARY KEY (label_id, chat_jid, message_id)
-                        );
-                        CREATE TABLE IF NOT EXISTS quick_replies (
-                            id TEXT PRIMARY KEY,
-                            shortcut TEXT NOT NULL DEFAULT '',
-                            message TEXT NOT NULL DEFAULT '',
-                            keywords TEXT NOT NULL DEFAULT '[]',
-                            count INTEGER NOT NULL DEFAULT 0
-                        );",
-                    )?;
+                    migrate_label_tables(&tx)?;
                     tx.execute_batch("PRAGMA user_version = 14;")?;
                 }
                 14 => {
@@ -809,6 +771,10 @@ impl Store {
         // index costs one sqlite_master probe.
         let tx = self.conn.unchecked_transaction()?;
         migrate_search_index(&tx)?;
+        migrate_sender_expiry_indexes(&tx)?;
+        migrate_read_indexes(&tx)?;
+        migrate_label_indexes(&tx)?;
+        migrate_prune_indexes(&tx)?;
         tx.commit()?;
         Ok(())
     }

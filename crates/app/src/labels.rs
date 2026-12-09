@@ -27,6 +27,16 @@ pub(crate) struct ChatTag {
     pub(crate) color: core::theme::Rgb,
 }
 
+/// Labels in name order, case-folded: a list named in
+/// lowercase sits with its letter, not after every
+/// capitalized name. The raw name breaks fold ties so the
+/// order stays stable across frames.
+pub(crate) fn sort_labels_by_name(labels: &mut [backend::LiveLabel]) {
+    labels.sort_by(|a, b| {
+        a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.name.cmp(&b.name))
+    });
+}
+
 /// What one Labels panel row asked for this frame.
 enum LabelRowAction {
     /// Filter the chat list by this label.
@@ -81,21 +91,34 @@ fn draw_label_row(
         7.0,
         rgb(color),
     );
+    // The name ellipsizes before the kebab slot: a long
+    // label name otherwise paints under the kebab.
+    let name_budget = (rect.right() - 44.0 - (rect.left() + crate::widgets::TEXT_X)).max(0.0);
+    let shown_name = crate::widgets::ellipsize(
+        ui,
+        &label.name,
+        crate::theme::medium(tokens::rows::TITLE_SIZE),
+        name_budget,
+    );
     ui.painter().text(
         Pos2::new(rect.left() + crate::widgets::TEXT_X, rect.top() + crate::widgets::TITLE_DY),
         egui::Align2::LEFT_CENTER,
-        &label.name,
+        core::bidi::display(&shown_name),
         crate::theme::medium(tokens::rows::TITLE_SIZE),
         rgb(t.text_primary),
     );
 
-    let count_text = if count == 1 { "1 chat".to_owned() } else { format!("{count} chats") };
+    let count_text = if count == 1 {
+        crate::i18n::t("labels.chat_count_one")
+    } else {
+        crate::i18n::tf("labels.chat_count_many", "count", &count.to_string())
+    };
     ui.painter().text(
         Pos2::new(rect.left() + crate::widgets::TEXT_X, rect.top() + crate::widgets::SNIPPET_DY),
         egui::Align2::LEFT_CENTER,
         count_text.clone(),
         FontId::proportional(tokens::TEXT_CAPTION),
-        rgb(t.text_faint),
+        rgb(t.text_secondary),
     );
     // The row's kebab is a real button
     // carrying Edit and Delete (Delete in
@@ -201,6 +224,12 @@ fn draw_label_row(
     );
     let body_label = format!("{}, {}", label.name, count_text);
     body.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, body_label.clone()));
+    let body = if shown_name != label.name { body.on_hover_text(&label.name) } else { body };
+    if shown_name != label.name && body.has_focus() {
+        egui::Tooltip::for_widget(&body).show(|ui| {
+            ui.label(&label.name);
+        });
+    }
     if body.has_focus() {
         crate::widgets::paint_row_focus_ring(ui, t, body_rect);
     }
@@ -225,7 +254,9 @@ impl App {
             .filter(|l| ids.contains(&l.id))
             .map(|l| ChatTag { name: l.name.clone(), color: crate::live::label_color(l.color) })
             .collect();
-        tags.sort_by(|a, b| a.name.cmp(&b.name));
+        tags.sort_by(|a, b| {
+            a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.name.cmp(&b.name))
+        });
         tags.truncate(2);
         tags
     }
@@ -250,7 +281,9 @@ impl App {
             .filter(|l| ids.contains(&l.id))
             .map(|l| ChatTag { name: l.name.clone(), color: crate::live::label_color(l.color) })
             .collect();
-        tags.sort_by(|a, b| a.name.cmp(&b.name));
+        tags.sort_by(|a, b| {
+            a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.name.cmp(&b.name))
+        });
         tags
     }
 
@@ -270,7 +303,7 @@ impl App {
         let mut delete: Option<String> = None;
         let labels: Vec<backend::LiveLabel> = {
             let mut sorted = self.panels.business.labels.clone();
-            sorted.sort_by(|a, b| a.name.cmp(&b.name));
+            sort_labels_by_name(&mut sorted);
             sorted
         };
         let counts: std::collections::HashMap<String, usize> = {
@@ -512,7 +545,7 @@ impl App {
         };
         let labels: Vec<backend::LiveLabel> = {
             let mut sorted = self.panels.business.labels.clone();
-            sorted.sort_by(|a, b| a.name.cmp(&b.name));
+            sort_labels_by_name(&mut sorted);
             sorted
         };
         // The anchor is the pointer position on the first
@@ -531,10 +564,20 @@ impl App {
         // Clamp the menu inside the screen: width in the
         // native menu range, height from the shared menu row.
         let screen = ctx.content_rect();
-        let menu_w = 240.0;
-        let menu_h = (labels.len().max(1) as f32) * crate::widgets::MENU_DISC_ROW_H + 20.0;
+        // Both dimensions yield to the window: a raised
+        // render scale can leave fewer points than the
+        // 240 pt menu or a long label list needs, and the
+        // rows scroll inside the capped height instead of
+        // running off the bottom edge.
+        let menu_w = 240.0_f32.min((screen.width() - 40.0).max(0.0));
+        let menu_h = (if labels.is_empty() {
+            200.0
+        } else {
+            labels.len() as f32 * crate::widgets::MENU_DISC_ROW_H + 20.0
+        })
+        .min((screen.height() - 16.0).max(0.0));
         let pos = Pos2::new(
-            anchor.0.min(screen.right() - menu_w - 8.0).max(screen.left() + 8.0),
+            anchor.0.min(screen.right() - menu_w - 32.0).max(screen.left() + 8.0),
             anchor.1.min(screen.bottom() - menu_h - 8.0).max(screen.top() + 8.0),
         );
         let mut toggles: Vec<(String, bool)> = Vec::new();
@@ -549,19 +592,28 @@ impl App {
             crate::widgets::MenuDismiss::Catcher,
             |ui| {
                 ui.set_width(menu_w);
-                if labels.is_empty() {
-                    crate::empty_states::inline(
-                        ui,
-                        t,
-                        crate::empty_states::Pictogram::Label,
-                        &crate::i18n::t("labels.empty"),
-                    );
-                }
-                for label in &labels {
-                    if label_picker_row(ui, t, label, &active_ids) {
-                        toggles.push((label.id.clone(), !active_ids.contains(&label.id)));
-                    }
-                }
+                crate::widgets::show_scroll_area(
+                    ui,
+                    "label_picker_rows",
+                    egui::ScrollArea::vertical()
+                        .max_height((menu_h - 20.0).max(0.0))
+                        .auto_shrink([false, true]),
+                    |ui| {
+                        if labels.is_empty() {
+                            crate::empty_states::inline(
+                                ui,
+                                t,
+                                crate::empty_states::Pictogram::Label,
+                                &crate::i18n::t("labels.empty"),
+                            );
+                        }
+                        for label in &labels {
+                            if label_picker_row(ui, t, label, &active_ids) {
+                                toggles.push((label.id.clone(), !active_ids.contains(&label.id)));
+                            }
+                        }
+                    },
+                );
             },
         );
         for (label_id, labeled) in toggles {
@@ -833,12 +885,13 @@ pub(crate) fn label_name_error(
     draft_id: Option<&str>,
     name: &str,
 ) -> Option<&'static str> {
-    if name.is_empty() {
+    if name.trim().is_empty() {
         return Some("labels.name_required");
     }
+    let folded = name.trim().to_lowercase();
     let duplicate = labels
         .iter()
-        .any(|l| Some(l.id.as_str()) != draft_id && l.name.trim().eq_ignore_ascii_case(name));
+        .any(|l| Some(l.id.as_str()) != draft_id && l.name.trim().to_lowercase() == folded);
     duplicate.then_some("labels.name_in_use")
 }
 
@@ -863,5 +916,12 @@ mod tests {
         assert_eq!(label_name_error(&labels, Some("l1"), "ONE"), None, "own name allowed");
         assert_eq!(label_name_error(&labels, None, ""), Some("labels.name_required"));
         assert_eq!(label_name_error(&labels, None, "Two"), None);
+        assert_eq!(label_name_error(&labels, None, "   "), Some("labels.name_required"));
+        let accented = [a_label("l2", "École")];
+        assert_eq!(
+            label_name_error(&accented, None, "école"),
+            Some("labels.name_in_use"),
+            "the duplicate fold is Unicode, not ASCII only"
+        );
     }
 }

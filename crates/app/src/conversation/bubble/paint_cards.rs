@@ -85,7 +85,9 @@ pub(super) fn paint_cards(
             );
             let col_x = row_x + DOC_DISC + DOC_GAP;
             let col_w = (row_w - DOC_DISC - DOC_GAP - doc_dl_w(mine)).max(60.0);
-            let name_g = layout_text(ui, name, crate::theme::semibold(15.0), text_color, col_w);
+            let display_name = card_display_name(name, "message.document");
+            let name_g =
+                layout_text(ui, &display_name, crate::theme::semibold(15.0), text_color, col_w);
             painter.galley(Pos2::new(col_x, row_y + 5.0), name_g.clone(), text_color);
             let size_g = layout_text(
                 ui,
@@ -199,7 +201,9 @@ pub(super) fn paint_cards(
             );
             let col_x = row_x + DOC_DISC + DOC_GAP;
             let col_w = (row_w - DOC_DISC - DOC_GAP - doc_dl_w(mine)).max(60.0);
-            let name_g = layout_text(ui, name, crate::theme::semibold(15.0), text_color, col_w);
+            let display_name = card_display_name(name, "message.audio_file");
+            let name_g =
+                layout_text(ui, &display_name, crate::theme::semibold(15.0), text_color, col_w);
             painter.galley(Pos2::new(col_x, row_y + 5.0), name_g.clone(), text_color);
             let size_g = layout_text(
                 ui,
@@ -268,12 +272,26 @@ pub(super) fn paint_cards(
                 }
             }
         }
-        MessageKind::Poll { question, options, my_votes, correct, .. } => {
+        MessageKind::Poll { question, options, multiple, my_votes, correct, .. } => {
             // The question carries the native semibold face.
             let g = layout_text(ui, question, crate::theme::semibold(15.0), text_color, inner_w);
             painter.galley(Pos2::new(x, y), g, text_color);
+            let hint = layout_text(
+                ui,
+                &poll_select_hint(*multiple),
+                FontId::proportional(13.0),
+                secondary,
+                inner_w,
+            );
+            let hint_h = hint.size().y;
+            painter.galley(
+                Pos2::new(x, y + body_galley.size().y + POLL_HINT_GAP_TOP),
+                hint,
+                secondary,
+            );
             let reveal = quiz_reveal(*correct, mine, my_votes);
-            let mut oy = y + body_galley.size().y + 8.0;
+            let mut oy =
+                y + body_galley.size().y + POLL_HINT_GAP_TOP + hint_h + POLL_HINT_GAP_BOTTOM;
             // u64: the backend clamps each option count
             // to u32::MAX on its own, so a plain u32 sum
             // of two wire-max options overflows.

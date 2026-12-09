@@ -30,8 +30,13 @@ pub(crate) const CARD: Rgb = Rgb(0xFF, 0xFF, 0xFF);
 pub(crate) const INK: Rgb = Rgb(0x1C, 0x1E, 0x21);
 /// Secondary ink (captions, the footer lock line).
 pub(crate) const INK_SECONDARY: Rgb = Rgb(0x54, 0x65, 0x6F);
-/// Faint ink (the terms line, the lock glyph).
-pub(crate) const INK_FAINT: Rgb = Rgb(0x86, 0x96, 0xA0);
+/// Faint ink (the terms and disclaimer lines under the
+/// card): the family secondary grey-blue stepped down one
+/// notch. Those lines paint on the cream wash (#FCF5EB),
+/// where the family step (#667781) is 4.29:1, below AA
+/// for small text; this step is 4.53:1 on the wash and
+/// 4.91:1 on the card.
+pub(crate) const INK_FAINT: Rgb = Rgb(0x63, 0x73, 0x7D);
 /// Hairlines on the shell: field borders, step discs, the
 /// step connector.
 pub(crate) const HAIRLINE: Rgb = Rgb(0xD1, 0xD7, 0xDB);
@@ -78,8 +83,8 @@ pub(crate) const DARK: Palette = Palette {
     wash: Rgb(0x16, 0x17, 0x17),
     card: Rgb(0x24, 0x26, 0x26),
     ink: Rgb(0xED, 0xED, 0xED),
-    ink_secondary: Rgb(0xA3, 0xA3, 0xA3),
-    ink_faint: Rgb(0x70, 0x70, 0x70),
+    ink_secondary: Rgb(0xB0, 0xB0, 0xB0),
+    ink_faint: Rgb(0x8F, 0x8F, 0x8F),
     hairline: Rgb(0x34, 0x36, 0x36),
     button_green: Rgb(0x21, 0xC0, 0x63),
     link_green: Rgb(0x21, 0xC0, 0x63),
@@ -535,7 +540,7 @@ pub(crate) fn account_menu_height(
         + other_slots as f32 * 50.0
         + if demo_active { 50.0 } else { 0.0 }
         + if app_lock_enabled { 50.0 } else { 0.0 })
-    .min((area_h - 16.0).max(160.0))
+    .min((area_h - 16.0).max(0.0))
 }
 
 #[cfg(test)]
@@ -610,6 +615,10 @@ mod tests {
         assert!(screen.contains_rect(rect), "popup {rect:?} inside {screen:?}");
         // A roomy window keeps the natural height.
         assert_eq!(account_menu_height(false, 1, false, false, 900.0), 384.0);
+        // A point height under the old 160 pt floor (a
+        // raised render scale) keeps yielding instead of
+        // running off the bottom edge.
+        assert_eq!(account_menu_height(true, 12, true, true, 150.0), 134.0);
     }
 
     #[test]

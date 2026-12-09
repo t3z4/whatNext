@@ -314,11 +314,14 @@ fn button_impl(
     let text_w = ui
         .ctx()
         .fonts_mut(|f| f.layout_no_wrap(label.to_owned(), font.clone(), Color32::WHITE).size().x);
+    // The pill never allocates past the row it stands in:
+    // a long localized label (or a caller width from a
+    // wider form) clamps to the available width and the
+    // label truncates inside the padding instead of
+    // painting over the neighbouring control.
+    let desired_w = width.unwrap_or(text_w + 2.0 * BUTTON_PAD_X + if loading { 22.0 } else { 0.0 });
     let (rect, response) = ui.allocate_exact_size(
-        Vec2::new(
-            width.unwrap_or(text_w + 2.0 * BUTTON_PAD_X + if loading { 22.0 } else { 0.0 }),
-            BUTTON_HEIGHT,
-        ),
+        Vec2::new(desired_w.min(ui.available_width()).max(0.0), BUTTON_HEIGHT),
         if enabled { Sense::click() } else { Sense::hover() },
     );
     let hov = if enabled {
@@ -369,16 +372,26 @@ fn button_impl(
     // Loading: spinner and label centre as one group, the
     // label shifted right by half the spinner slot.
     let label_center = if loading { prect.center() + Vec2::new(11.0, 0.0) } else { prect.center() };
-    painter.text(
-        label_center,
-        egui::Align2::CENTER_CENTER,
-        label,
-        crate::theme::medium(BUTTON_FONT * scale),
-        rgb(text),
+    let label_budget =
+        (prect.width() - 2.0 * BUTTON_PAD_X - if loading { 22.0 } else { 0.0 }).max(0.0) / scale;
+    let mut job = egui::text::LayoutJob::single_section(
+        label.to_owned(),
+        egui::TextFormat {
+            font_id: crate::theme::medium(BUTTON_FONT * scale),
+            color: rgb(text),
+            ..Default::default()
+        },
     );
+    job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
+        egui::TextWrapMode::Truncate,
+        label_budget,
+    );
+    let galley = painter.layout_job(job);
+    let shown_w = galley.size().x;
+    painter.galley(label_center - galley.size() / 2.0, galley, rgb(text));
     if loading {
         let spinner_rect = egui::Rect::from_center_size(
-            Pos2::new(label_center.x - text_w / 2.0 - 11.0, prect.center().y),
+            Pos2::new(label_center.x - shown_w / 2.0 - 11.0, prect.center().y),
             Vec2::splat(14.0),
         );
         let mut slot = ui.new_child(egui::UiBuilder::new().max_rect(spinner_rect));
@@ -617,6 +630,27 @@ pub fn rail_button(
 }
 
 pub fn chip(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) -> egui::Response {
+    chip_impl(ui, label, selected, t, false)
+}
+
+/// [`chip`] bounded to the row it stands in: for a
+/// non-scrolling surface where a long label must truncate
+/// inside the panel instead of painting past its edge.
+/// The plain [`chip`] keeps its measured width, which
+/// scroll strips and flowing rows rely on: clamping there
+/// shrinks later chips in the strip instead of letting
+/// them scroll or wrap into view.
+pub fn chip_bounded(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) -> egui::Response {
+    chip_impl(ui, label, selected, t, true)
+}
+
+fn chip_impl(
+    ui: &mut egui::Ui,
+    label: &str,
+    selected: bool,
+    t: Tokens,
+    bounded: bool,
+) -> egui::Response {
     // Hand-painted (like the shared menu rows) so hover and press
     // run through the animation helpers and crossfade smoothly
     // instead of snapping between widget states. Geometry is the
@@ -633,10 +667,9 @@ pub fn chip(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) -> egui::
     let text_size = ui
         .ctx()
         .fonts_mut(|f| f.layout_no_wrap(label.to_owned(), font.clone(), Color32::WHITE).size());
-    let (rect, response) = ui.allocate_exact_size(
-        Vec2::new(text_size.x + 2.0 * CHIP_PAD_X, CHIP_HEIGHT),
-        Sense::click(),
-    );
+    let natural_w = text_size.x + 2.0 * CHIP_PAD_X;
+    let chip_w = if bounded { natural_w.min(ui.available_width()).max(0.0) } else { natural_w };
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(chip_w, CHIP_HEIGHT), Sense::click());
     // The factor keys name the chip instance, not its label
     // or selection state: keying on `selected` seeded a fresh
     // resting factor on every toggle, and keying on the label
@@ -680,13 +713,20 @@ pub fn chip(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) -> egui::
     // toward the primary tone washed it to a pale gray-green
     // no native surface uses.
     let text = if selected { t.accent } else { t.text_secondary };
-    ui.painter().text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        label,
-        FontId::proportional(CHIP_FONT * dip),
-        rgb(text),
+    let mut job = egui::text::LayoutJob::single_section(
+        label.to_owned(),
+        egui::TextFormat {
+            font_id: FontId::proportional(CHIP_FONT * dip),
+            color: rgb(text),
+            ..Default::default()
+        },
     );
+    job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
+        egui::TextWrapMode::Truncate,
+        (rect.width() - 2.0 * CHIP_PAD_X).max(0.0),
+    );
+    let galley = ui.painter().layout_job(job);
+    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, rgb(text));
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::Role::Button, true, selected, label.to_owned())
     });
@@ -813,175 +853,5 @@ pub fn icon_button_on(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Mirror of the app shell's rail width (`state::RAIL_WIDTH` in
-    /// the app crate): the badge geometry takes the width as a
-    /// parameter, and this test pins the fit against the production
-    /// rail. Kept as a literal so ui-kit never reaches into app state.
-    const RAIL_WIDTH: f32 = 64.0;
-    use std::cell::RefCell;
-
-    /// The rail geometry the badge math is stated against: a
-    /// 40 px button centred in the 64 px rail, so its rect
-    /// starts 12 px in from the rail's left edge.
-    fn rail_button_rect() -> egui::Rect {
-        egui::Rect::from_min_size(Pos2::new(12.0, 14.0), Vec2::splat(40.0))
-    }
-
-    #[test]
-    fn rail_badge_center_keeps_a_one_digit_pill_on_the_anchor() {
-        // The historical anchor: 7 px in from the button's
-        // top-right corner. A 20 px pill ends at 55, inside the
-        // rail, so the clamp must not move it at all.
-        let center = rail_badge_center(rail_button_rect(), Vec2::new(20.0, 20.0), 64.0);
-        assert_eq!(center, Pos2::new(45.0, 21.0));
-    }
-
-    #[test]
-    fn rail_badge_center_pulls_a_wide_pill_inside_the_rail() {
-        for width in [25.0, 33.0, 40.0, 52.0] {
-            let size = Vec2::new(width, BADGE_HEIGHT);
-            let center = rail_badge_center(rail_button_rect(), size, 64.0);
-            assert!(
-                center.x + size.x / 2.0 <= 62.0 + f32::EPSILON,
-                "a {width} px pill ends at {}",
-                center.x + size.x / 2.0
-            );
-        }
-        // The "2K+" case at its measured width, against a
-        // narrower 60 px rail: pulled left from the 45 px
-        // anchor so the pill ends exactly at the 2 px inset.
-        let center = rail_badge_center(rail_button_rect(), Vec2::new(33.0, BADGE_HEIGHT), 60.0);
-        assert!((center.x - 41.5).abs() < f32::EPSILON);
-    }
-
-    /// With the production fonts installed, the widest
-    /// realistic badge labels must end inside the rail, and
-    /// the one-digit control must sit exactly on the
-    /// historical anchor (the clamp is a no-op for it).
-    #[test]
-    fn rail_badge_fits_the_rail_at_real_font_metrics() {
-        let ctx = egui::Context::default();
-        crate::theme::install_fonts(&ctx);
-        let measured: RefCell<Vec<(String, Vec2, Pos2)>> = RefCell::new(Vec::new());
-        let mut frame_out = ctx.run_ui(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let rect = rail_button_rect();
-                for label in ["9", "19", "99+", "999", "2K+", "12K+"] {
-                    let size = badge_size(ui, label, 1.0);
-                    let center = rail_badge_center(rect, size, RAIL_WIDTH);
-                    measured.borrow_mut().push((label.to_owned(), size, center));
-                }
-            });
-        });
-        // No renderer will ever apply this frame's texture
-        // deltas; clear them so dropping the output is quiet.
-        frame_out.textures_delta.clear();
-        let measured = measured.borrow();
-        assert_eq!(measured.len(), 6);
-        for (label, size, center) in measured.iter() {
-            println!("rail badge {label}: size {size:?}, center {center:?}");
-            assert!(
-                center.x + size.x / 2.0 <= RAIL_WIDTH - 2.0 + 0.01,
-                "badge {label} ends at {} with the rail edge at {}",
-                center.x + size.x / 2.0,
-                RAIL_WIDTH
-            );
-        }
-        // The one-digit control never moved.
-        let (_, _, center) = &measured[0];
-        assert_eq!(*center, rail_button_rect().right_top() + Vec2::new(-7.0, 7.0));
-    }
-
-    /// The quiet outline rests on the dialog surface and
-    /// the secondary on a rung that separates from it, in
-    /// both schemes: before, the quiet pill painted the
-    /// dark panel rung as an inset on dark dialogs and the
-    /// secondary painted white on white in the light
-    /// scheme, an orphan label with no pill around it.
-    #[test]
-    fn quiet_and_secondary_pills_read_in_both_schemes() {
-        for t in [Tokens::dark(), Tokens::light()] {
-            let popup = if t.is_light() { t.bg_panel } else { t.bg_app };
-            let (quiet_fill, _, _, quiet_stroke, _, _) = button_palette(t, Btn::Quiet);
-            assert_eq!(quiet_fill, popup, "quiet rests on the dialog surface");
-            assert_ne!(quiet_stroke, Stroke::NONE, "the hairline carries the quiet shape");
-            let (secondary_fill, hover, pressed, _, _, _) = button_palette(t, Btn::Secondary);
-            assert_ne!(secondary_fill, popup, "secondary separates from the dialog");
-            assert_ne!(secondary_fill, t.bg_panel, "secondary separates from the panel");
-            assert_ne!(hover, secondary_fill);
-            assert_ne!(pressed, secondary_fill);
-        }
-    }
-
-    /// Two chips with the same label are separate controls:
-    /// hovering the first must not wash the second. The atom
-    /// keyed its hover and press springs by label, so every
-    /// same-labelled control on a surface (two Cancel
-    /// buttons, two identical filter chips) animated in
-    /// lockstep; the springs now key by response id, the
-    /// per-instance identity anim.rs requires.
-    #[test]
-    fn same_label_chips_hover_independently() {
-        let ctx = egui::Context::default();
-        crate::theme::install_fonts(&ctx);
-        crate::motion::set_enabled(&ctx, false);
-        let t = core::theme::Tokens::dark();
-        // Pointer parked over where the first chip lands
-        // (top-left of the panel, inside its 28 pt height).
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0))),
-            events: vec![egui::Event::PointerMoved(Pos2::new(30.0, 22.0))],
-            ..Default::default()
-        };
-        let mut fills = Vec::new();
-        for _ in 0..2 {
-            let mut out = ctx.run_ui(input.clone(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    chip(ui, "All", false, t);
-                    chip(ui, "All", false, t);
-                });
-            });
-            out.textures_delta.clear();
-            fills = out
-                .shapes
-                .iter()
-                .filter_map(|clipped| match &clipped.shape {
-                    egui::Shape::Rect(rect) if (rect.rect.height() - CHIP_HEIGHT).abs() < 0.5 => {
-                        Some(rect.fill)
-                    }
-                    _ => None,
-                })
-                .collect();
-        }
-        assert_eq!(fills.len(), 2, "both chips paint a pill: {fills:?}");
-        assert_ne!(fills[0], fills[1], "hovering one same-label chip washed both");
-        assert_eq!(fills[1], rgb(t.bg_search), "the unhovered chip rests on its fill");
-    }
-
-    /// The button label sits at the native 14 pt with 16 pt
-    /// of padding per side, and `button_width` measures the
-    /// same geometry the button allocates, so rows that
-    /// budget with it never under-measure.
-    #[test]
-    fn button_width_matches_the_allocated_geometry() {
-        assert_eq!(BUTTON_HEIGHT, 40.0);
-        assert_eq!(BUTTON_FONT, 14.0);
-        let ctx = egui::Context::default();
-        crate::theme::install_fonts(&ctx);
-        let measured: RefCell<(f32, f32)> = RefCell::new((0.0, 0.0));
-        let mut out = ctx.run_ui(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let w = button_width(ui, "Log out");
-                let resp = button(ui, core::theme::Tokens::dark(), "Log out", Btn::Primary);
-                *measured.borrow_mut() = (w, resp.rect.width());
-                assert_eq!(resp.rect.height(), BUTTON_HEIGHT);
-            });
-        });
-        out.textures_delta.clear();
-        let (w, allocated) = *measured.borrow();
-        assert!((w - allocated).abs() < 0.5, "button_width {w} vs allocated {allocated}");
-    }
-}
+#[path = "buttons_tests.rs"]
+mod tests;

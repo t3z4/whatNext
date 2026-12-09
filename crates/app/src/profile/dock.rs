@@ -142,9 +142,28 @@ pub(super) fn profile_title_block(
             t,
         );
     }
-    ui.vertical_centered(|ui| {
-        ui.label(RichText::new(subtitle).size(CAPTION).color(rgb(t.text_secondary)));
-    });
+    // The subtitle centres on one truncating line bounded by
+    // the title margin: a long presence or member line must
+    // not paint past the dock edges the title already keeps.
+    let mut job = egui::text::LayoutJob::single_section(
+        subtitle.to_owned(),
+        egui::TextFormat {
+            font_id: egui::FontId::proportional(CAPTION),
+            color: rgb(t.text_secondary),
+            ..Default::default()
+        },
+    );
+    job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
+        egui::TextWrapMode::Truncate,
+        (ui.available_width() - 2.0 * DOCK_TITLE_MARGIN).max(0.0),
+    );
+    let galley = ui.painter().layout_job(job);
+    let (row, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), galley.size().y),
+        egui::Sense::hover(),
+    );
+    let origin = egui::pos2(row.center().x - galley.size().x / 2.0, row.top());
+    ui.painter().galley(origin, galley, rgb(t.text_secondary));
 }
 /// The margin the header title keeps from the dock's edges:
 /// a fitting title centres inside this
@@ -294,8 +313,7 @@ pub(super) fn dock_card_section<R>(
 ) -> R {
     ui.add_space(SP_SECTION);
     dock_card(ui, t, |ui| {
-        ui.horizontal(|ui| {
-            ui.add_space(DOCK_LABEL_X);
+        dock_prose(ui, |ui| {
             ui.label(RichText::new(title).size(CAPTION).strong().color(rgb(t.text_primary)));
         });
         if let Some(caption) = caption {
@@ -520,7 +538,21 @@ pub(super) fn dock_info_row(
         );
     }
     let label_x = rect.left() + DOCK_LABEL_X;
-    let text_max = (rect.right() - 40.0 - label_x).max(0.0);
+    // A right-aligned value reserves its measured width plus
+    // the chevron and a gap, so a long count never paints
+    // over the label or subtitle it sits beside.
+    let value_reserve = value.map_or(40.0, |value| {
+        ui.painter()
+            .layout_no_wrap(
+                value.to_owned(),
+                crate::theme::medium(TEXT_BODY),
+                rgb(t.text_secondary),
+            )
+            .size()
+            .x
+            + 34.0
+    });
+    let text_max = (rect.right() - value_reserve - label_x).max(0.0);
     let label_y = if subtitle.is_some() { rect.top() + 10.0 } else { rect.center().y - 9.0 };
     let mut job = egui::text::LayoutJob::single_section(
         label.to_owned(),
@@ -710,17 +742,6 @@ pub(super) fn info_settings_rows(
     {
         intents.open_verify = true;
     }
-}
-
-/// The contact-only bottom rows' inputs: the display name
-/// the Block and Report rows carry, and the contact's
-/// current block state, which flips the Block row to its
-/// Unblock form.
-pub(crate) struct ContactRows {
-    /// The contact's display title.
-    pub name: String,
-    /// Whether the contact is currently blocked.
-    pub blocked: bool,
 }
 
 /// The bottom action group of the native info panels, in
@@ -925,190 +946,13 @@ pub(crate) fn profile_user_body(
     super::remove_contact::remove_contact_row(ui, t, saved, intents);
 }
 
-/// The AI profile body, in the style of Meta AI's profile: a short
-/// capability description under the header, then suggestion chips
-/// that drop a starter prompt into the composer. Flat fills only,
-/// no gradients: the sparkle avatar in the header carries the AI
-/// identity. `description` and `suggestions` are resolved by the
-/// caller (the description differs between demo and live data).
-pub(crate) fn profile_ai_body(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    description: &str,
-    suggestions: &[String],
-    intents: &mut ProfileIntents,
-) {
-    ui.add_space(SP_2);
-    ui.label(RichText::new(description).size(CAPTION).color(rgb(t.text_secondary)));
-    ui.add_space(SP_3);
-    ui.label(
-        RichText::new(crate::i18n::t("profile.ai_suggest_label"))
-            .size(CAPTION)
-            .strong()
-            .color(rgb(t.text_primary)),
-    );
-    ui.add_space(SP_1);
-    ui.horizontal_wrapped(|ui| {
-        for s in suggestions {
-            if chip(ui, s, false, t).clicked() {
-                intents.suggestion = Some(s.clone());
-            }
-        }
-    });
-}
+mod ai_body;
+mod types;
+
+pub(crate) use types::ContactRows;
+
+pub(crate) use ai_body::profile_ai_body;
 
 #[cfg(test)]
-mod tests {
-    use super::{dock_member_row, dock_row, title_scrolls, DOCK_TITLE_MARGIN};
-    use crate::icons::Icon;
-
-    #[test]
-    fn dock_title_scrolls_only_when_it_overflows_the_margin_box() {
-        // The dock is 360 wide; the margin box is 328.
-        let row = 360.0;
-        let box_w = row - 2.0 * DOCK_TITLE_MARGIN;
-        assert!(!title_scrolls(row, 120.0), "a short name centres");
-        assert!(!title_scrolls(row, box_w), "a name exactly filling the margin box still centres");
-        assert!(title_scrolls(row, box_w + 1.0), "one point over the margin box scrolls");
-        assert!(title_scrolls(row, 900.0), "a very long name scrolls");
-        // The margins take room on both sides: title text
-        // can never reach the container's edge in either
-        // layout.
-        assert!(box_w < row, "the margin box is narrower than the row");
-    }
-
-    /// dock_row paints its label
-    /// unbounded, so an ordinary sibling-group title overruns
-    /// the chevron at the minimum window's 288-wide dock row
-    /// (x 16 to 304 in window coordinates). The chevron glyph
-    /// is centred at row right - 14, so the label must end by
-    /// 280.5 to stay clear of it.
-    #[test]
-    fn dock_row_truncates_a_long_label_before_its_chevron() {
-        let ctx = eframe::egui::Context::default();
-        crate::theme::install_fonts(&ctx);
-        let t = core::theme::Tokens::dark();
-        let input = eframe::egui::RawInput {
-            screen_rect: Some(eframe::egui::Rect::from_min_size(
-                eframe::egui::Pos2::ZERO,
-                eframe::egui::Vec2::new(800.0, 600.0),
-            )),
-            ..Default::default()
-        };
-        let mut out = ctx.run_pass(input, |ctx| {
-            let rect = eframe::egui::Rect::from_min_max(
-                eframe::egui::pos2(16.0, 0.0),
-                eframe::egui::pos2(304.0, 42.0),
-            );
-            let mut row_ui = eframe::egui::Ui::new(
-                ctx.clone(),
-                eframe::egui::Id::unique("adj19-dock-row"),
-                eframe::egui::UiBuilder::new()
-                    .max_rect(rect)
-                    .layout(eframe::egui::Layout::top_down(eframe::egui::Align::Min)),
-            );
-            dock_row(
-                &mut row_ui,
-                t,
-                Some((Icon::Group, t.text_secondary)),
-                "Keluarga Besar Wijaya Kusuma 2026",
-                t.text_primary,
-                true,
-            );
-        });
-        out.textures_delta.clear();
-        let label = out
-            .shapes
-            .iter()
-            .find_map(|clipped| match &clipped.shape {
-                eframe::egui::Shape::Text(text)
-                    if text.galley.job.text == "Keluarga Besar Wijaya Kusuma 2026" =>
-                {
-                    Some(clipped.shape.visual_bounding_rect())
-                }
-                _ => None,
-            })
-            .expect("the label paints");
-        assert!(
-            label.right() <= 280.5,
-            "the label ends at {:.1}, past the chevron's left edge (280.5)",
-            label.right()
-        );
-    }
-
-    /// The member row paints its name as
-    /// an unbounded label in a non-wrapping horizontal row,
-    /// so an ordinary 33-char name ends past the dock's right
-    /// edge (304) and over the kebab zone at the minimum
-    /// window's 288-wide dock row (x 16 to 304).
-    #[test]
-    fn dock_member_row_truncates_a_long_name_before_the_kebab() {
-        let ctx = eframe::egui::Context::default();
-        crate::theme::install_fonts(&ctx);
-        let t = core::theme::Tokens::dark();
-        let input = eframe::egui::RawInput {
-            screen_rect: Some(eframe::egui::Rect::from_min_size(
-                eframe::egui::Pos2::ZERO,
-                eframe::egui::Vec2::new(800.0, 600.0),
-            )),
-            ..Default::default()
-        };
-        let mut kebab_rect = None;
-        let mut out = ctx.run_pass(input, |ctx| {
-            let rect = eframe::egui::Rect::from_min_max(
-                eframe::egui::pos2(16.0, 0.0),
-                eframe::egui::pos2(304.0, 42.0),
-            );
-            let mut row_ui = eframe::egui::Ui::new(
-                ctx.clone(),
-                eframe::egui::Id::unique("adj20-member-row"),
-                eframe::egui::UiBuilder::new()
-                    .max_rect(rect)
-                    .layout(eframe::egui::Layout::top_down(eframe::egui::Align::Min)),
-            );
-            let kebab = dock_member_row(
-                &mut row_ui,
-                t,
-                "Keluarga Besar Wijaya Kusuma 2026",
-                None,
-                true,
-                true,
-                crate::widgets::AvatarPhoto::Absent,
-            );
-            kebab_rect = kebab.map(|resp| resp.rect);
-        });
-        out.textures_delta.clear();
-        let kebab_rect = kebab_rect.expect("the kebab paints");
-        // The kebab's position is not a control. On the defective
-        // tree the unbounded name pushes the kebab off the row
-        // (302.5..330.5), so its placement is a second
-        // discriminating assert below, after the name asserts.
-        let name = out
-            .shapes
-            .iter()
-            .find_map(|clipped| match &clipped.shape {
-                eframe::egui::Shape::Text(text)
-                    if text.galley.job.text == "Keluarga Besar Wijaya Kusuma 2026" =>
-                {
-                    Some(clipped.shape.visual_bounding_rect())
-                }
-                _ => None,
-            })
-            .expect("the member name paints");
-        assert!(
-            name.right() <= 268.0,
-            "the member name ends at {:.1}, past the kebab's reserve (268)",
-            name.right()
-        );
-        assert!(
-            name.right() <= 304.5,
-            "the member name ends at {:.1}, past the dock's right edge (304)",
-            name.right()
-        );
-        assert!(
-            kebab_rect.right() <= 304.5,
-            "the kebab ends at {:.1}, past the dock's right edge (304)",
-            kebab_rect.right()
-        );
-    }
-}
+#[path = "dock_tests.rs"]
+mod tests;

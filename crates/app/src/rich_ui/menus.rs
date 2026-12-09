@@ -1061,7 +1061,7 @@ impl App {
     ) -> Option<(String, String)> {
         let mut pick: Option<(String, String)> = None;
         let screen = ctx.content_rect();
-        let width = (screen.width() - 32.0).clamp(220.0, 520.0);
+        let width = (screen.width() - 32.0).clamp(0.0, 520.0);
         egui::Area::new(egui::Id::unique("list_sheet"))
             .pivot(Align2::CENTER_BOTTOM)
             .anchor(Align2::CENTER_BOTTOM, Vec2::new(0.0, -16.0))
@@ -1097,7 +1097,11 @@ impl App {
                             });
                             ui.add_space(SP_2);
                             egui::ScrollArea::vertical()
-                                .max_height((screen.height() * 0.6).max(160.0))
+                                .max_height(
+                                    (screen.height() * 0.6)
+                                        .max(160.0)
+                                        .min((screen.height() - 96.0).max(0.0)),
+                                )
                                 .auto_shrink([false, true])
                                 .show(ui, |ui| {
                                     for section in sections {
@@ -1190,9 +1194,8 @@ impl App {
         let expanded = ctx
             .data(|d| d.get_temp::<bool>(egui::Id::unique("reaction_expanded_snap")))
             .unwrap_or(false);
-        let mut picked: Option<String> = None;
-        let mut close = false;
-        let mut expand = false;
+        let (mut picked, mut close, mut expand): (Option<String>, bool, bool) =
+            (None, false, false);
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             close = true;
         }
@@ -1237,7 +1240,10 @@ impl App {
             show_popup(self.popup_frame(), self.shell.tokens, ui, |ui| {
                 ui.add_enabled_ui(!exiting, |ui| {
                     if expanded {
-                        ui.set_width(320.0);
+                        ui.set_width(crate::widgets::dialog_content_width_for(
+                            ui.ctx().content_rect().width(),
+                            320.0,
+                        ));
                         crate::widgets::show_scroll_area(
                             ui,
                             "reaction_emoji_grid",
@@ -1264,7 +1270,9 @@ impl App {
                             },
                         );
                     } else {
-                        ui.horizontal(|ui| {
+                        // Wrap instead of overflowing both edges at a raised scale.
+                        ui.set_max_width((ui.ctx().content_rect().width() - 40.0).max(0.0));
+                        ui.horizontal_wrapped(|ui| {
                             for emoji in QUICK_REACTIONS {
                                 if ui
                                     .add(
@@ -1388,13 +1396,24 @@ impl App {
                 }
                 let frame = crate::widgets::dialog_frame(t);
                 show_popup(frame, t, ui, |ui| {
-                    ui.set_width(272.0);
+                    // The 272 pt preference yields to a
+                    // narrow point width (a raised render
+                    // scale shrinks it under the window
+                    // minimum): the dialog frame's padding
+                    // plus both edge margins come off first,
+                    // like every other centered dialog.
+                    ui.set_width(crate::widgets::dialog_content_width_for(
+                        ui.ctx().content_rect().width(),
+                        272.0,
+                    ));
                     ui.add_enabled_ui(!exiting, |ui| {
                         message_info_header(ui, t, &msg, &mut close);
                         crate::widgets::show_scroll_area(
                             ui,
                             "message_info_scroll",
-                            egui::ScrollArea::vertical().max_height(300.0),
+                            egui::ScrollArea::vertical().max_height(
+                                300.0_f32.min((ui.ctx().content_rect().height() - 180.0).max(0.0)),
+                            ),
                             |ui| {
                                 let any_section = message_info_receipt_sections(ui, t, &sections);
                                 if !any_section {
@@ -1636,7 +1655,7 @@ impl App {
                     ui.set_opacity(grp_p);
                 }
                 show_popup(self.dialog_frame(), self.shell.tokens, ui, |ui| {
-                    ui.set_width(352.0);
+                    ui.set_width(crate::widgets::dialog_content_width(ui.ctx()));
                     ui.add_enabled_ui(!exiting, |ui| {
                         crate::widgets::dialog_title(ui, &crate::i18n::t("groups.join_title"));
                         ui.add_space(SP_2);
@@ -2189,9 +2208,8 @@ impl App {
                 row.rect.right() - 14.0,
             );
             let row_label = format!("{}, {}", self_title, crate::i18n::t("chats.message_yourself"));
-            row.response.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone())
-            });
+            row.response
+                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label));
             if row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 *open_self = true;
             }
@@ -2645,8 +2663,7 @@ fn new_chat_action_row(
         rgb(t.text_primary),
     );
     let row_label = label.to_owned();
-    row.response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
+    row.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label));
     row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 

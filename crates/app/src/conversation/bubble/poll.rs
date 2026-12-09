@@ -9,6 +9,19 @@ pub(super) fn poll_option_row_h(label_h: f32) -> f32 {
     (label_h + 16.0).max(36.0)
 }
 
+/// The native subtitle under a poll question: how many
+/// options the viewer may pick, driven by the poll's own
+/// multiple flag so a single-choice poll never invites a
+/// second pick it would then replace.
+pub(super) fn poll_select_hint(multiple: bool) -> String {
+    crate::i18n::t(if multiple { "poll.select_multiple" } else { "poll.select_one" })
+}
+
+/// Gap between the poll question and its select subtitle,
+/// and between the subtitle and the first option row.
+pub(super) const POLL_HINT_GAP_TOP: f32 = 2.0;
+pub(super) const POLL_HINT_GAP_BOTTOM: f32 = 8.0;
+
 /// The View votes row under a poll's options: a hairline over
 /// a 30 px row, the native affordance on a poll that has votes.
 pub(super) const POLL_VOTES_ROW_H: f32 = 30.0;

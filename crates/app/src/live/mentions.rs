@@ -168,7 +168,18 @@ fn digits_contain(text: &str, digits: &str) -> bool {
 pub(crate) fn mention_send_set(body: &str, picks: &[MentionPick]) -> Vec<String> {
     let mut standing: Vec<(usize, &str)> = picks
         .iter()
-        .filter_map(|pick| body.find(&pick.span).map(|at| (at, pick.jid.as_str())))
+        .filter_map(|pick| {
+            // The span must stand as its own token: a longer
+            // digit run that merely starts with the picked
+            // number (the pick edited into another number, or
+            // a hand-typed longer number) is a different
+            // address and attaches nothing.
+            body.match_indices(&pick.span)
+                .find(|(at, span)| {
+                    !body[at + span.len()..].starts_with(|c: char| c.is_ascii_digit())
+                })
+                .map(|(at, _)| (at, pick.jid.as_str()))
+        })
         .collect();
     standing.sort_by_key(|(at, _)| *at);
     let mut set: Vec<String> = Vec::with_capacity(standing.len());
@@ -316,6 +327,15 @@ mod tests {
             mention_send_set(body, &picks),
             vec!["628111111111@s.whatsapp.net".to_owned()],
             "one entry per participant; the hand-typed span was never picked"
+        );
+        // A longer digit run starting with the picked number
+        // is not the picked span.
+        assert!(mention_send_set("@6281111111119 hi", &picks).is_empty());
+        // The real span later in the body still counts, and
+        // orders by its own position.
+        assert_eq!(
+            mention_send_set("@6281111111119 then @628111111111", &picks),
+            vec!["628111111111@s.whatsapp.net".to_owned()]
         );
         assert!(mention_send_set("plain text", &picks).is_empty());
         assert!(mention_send_set("@628111111111", &[]).is_empty());

@@ -1774,7 +1774,7 @@ fn share_oval(
 ) -> bool {
     let resp = ui.interact(rect, egui::Id::unique(("status_share_oval", id)), Sense::click());
     let hov = crate::anim::hover_factor(ui, ("status_share_oval_hov", id), resp.hovered());
-    let fill = rgb(core::theme::mix(t.bg_search, t.text_primary, 0.07 * hov));
+    let fill = crate::theme::ground_step_fill(t, 0.08, hov);
     ui.painter().circle_filled(rect.center(), rect.width() / 2.0, fill);
     crate::icons::draw(
         ui.painter(),
@@ -1898,6 +1898,18 @@ fn status_progress(elapsed: f64, seconds: f64) -> f32 {
 /// with the timer instead of freezing until the advance, and
 /// never past the item's end, so the advance itself lands on
 /// time. An item already at its end wakes at once.
+/// Where a viewer step lands: the clamped next index, and
+/// whether stepping back from the first item restarts it
+/// instead (the native viewer's tap-back on the first
+/// status replays it from the top of its segment).
+fn viewer_step_target(index: usize, len: usize, step: i32) -> (usize, bool) {
+    if step < 0 && index == 0 {
+        return (0, true);
+    }
+    let next = (index as i32 + step).clamp(0, len.saturating_sub(1) as i32) as usize;
+    (next, false)
+}
+
 fn status_wake_secs(elapsed: f64, seconds: f64) -> f64 {
     let cadence = crate::motion::STATUS_PROGRESS_REPAINT_MS as f64 / 1000.0;
     (seconds - elapsed).clamp(0.0, cadence)
@@ -2063,8 +2075,9 @@ impl App {
                 .clone()
                 .filter(|name| !name.trim().is_empty())
                 .unwrap_or_else(|| crate::i18n::t("notifications.status_title"));
-            let body = if settings.preview && !status.body.trim().is_empty() {
-                status.body.clone()
+            let body = if settings.preview {
+                crate::notify::preview_text(&status.body)
+                    .unwrap_or_else(|| crate::i18n::t("notifications.status_body"))
             } else {
                 crate::i18n::t("notifications.status_body")
             };
@@ -2860,6 +2873,11 @@ impl App {
             return;
         };
         let exiting = !self.panels.updates.composer_open;
+        if exiting {
+            ctx.data_mut(|d| {
+                d.remove_temp::<bool>(egui::Id::unique("status_composer_focused"));
+            });
+        }
         let screen = ctx.content_rect();
         let mut post = false;
         let mut close = false;
@@ -2965,8 +2983,21 @@ impl App {
                 ui.interact(rect, egui::Id::unique("status_composer_palette"), Sense::click());
             let next =
                 crate::status_composer::composer_bg_argb(self.panels.updates.composer_bg + 1);
+            if resp.hovered() {
+                painter.circle_filled(center, 20.0, tokens::status::TOOL_HOVER_WASH);
+            }
             painter.circle_filled(center, 13.0, crate::status_composer::argb_color(next));
             painter.circle_stroke(center, 13.0, egui::Stroke::new(2.0, egui::Color32::WHITE));
+            resp.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::Role::Button,
+                    true,
+                    crate::i18n::t("updates.background_color"),
+                )
+            });
+            if resp.has_focus() {
+                painter.circle_stroke(center, 20.0, egui::Stroke::new(1.5, egui::Color32::WHITE));
+            }
             let resp = resp.on_hover_text(crate::i18n::t("updates.background_color"));
             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 self.panels.updates.composer_bg = (self.panels.updates.composer_bg + 1)
@@ -2987,6 +3018,16 @@ impl App {
                 crate::status_composer::composer_font_id(self.panels.updates.composer_font, 19.0),
                 egui::Color32::WHITE,
             );
+            resp.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::Role::Button,
+                    true,
+                    crate::i18n::t("updates.font_style"),
+                )
+            });
+            if resp.has_focus() {
+                painter.circle_stroke(center, 20.0, egui::Stroke::new(1.5, egui::Color32::WHITE));
+            }
             let resp = resp.on_hover_text(crate::i18n::t("updates.font_style"));
             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 self.panels.updates.composer_font = (self.panels.updates.composer_font + 1)
@@ -3011,7 +3052,12 @@ impl App {
         let painter = ui.painter().clone();
         if let Some(error) = self.panels.updates.error.clone() {
             let galley = painter.layout_no_wrap(
-                error,
+                crate::widgets::ellipsize(
+                    ui,
+                    &error,
+                    FontId::proportional(tokens::TEXT_LABEL),
+                    (screen.width() - 76.0).max(80.0),
+                ),
                 FontId::proportional(tokens::TEXT_LABEL),
                 egui::Color32::WHITE,
             );
@@ -3107,7 +3153,7 @@ impl App {
     /// The centred text field of the coloured stage: large
     /// white type in the Aa font, the WA hint while empty.
     fn composer_text_field(&mut self, ui: &mut egui::Ui, screen: egui::Rect) {
-        let width = (screen.width() - 96.0).clamp(200.0, 680.0);
+        let width = (screen.width() - 96.0).clamp(0.0, 680.0);
         let rect = egui::Rect::from_center_size(
             Pos2::new(screen.center().x, screen.center().y - 24.0),
             Vec2::new(width, 220.0),
@@ -3130,13 +3176,25 @@ impl App {
             .align(Align2::CENTER_CENTER)
             .desired_width(width)
             .desired_rows(4);
-        ui.put(rect, edit);
+        let resp = ui.put(rect, edit);
+        // The text stage opens ready to type, like the
+        // native composer: focus lands once per open, so
+        // later sheet searches keep their own focus.
+        let focused_once = ui.ctx().data(|d| {
+            d.get_temp::<bool>(egui::Id::unique("status_composer_focused")).unwrap_or(false)
+        });
+        if !focused_once {
+            resp.request_focus();
+            ui.ctx().data_mut(|d| {
+                d.insert_temp(egui::Id::unique("status_composer_focused"), true);
+            });
+        }
     }
 
     /// The caption pill over the media stage, above the
     /// bottom bar: dark translucent, centred text.
     fn composer_caption(&mut self, ui: &mut egui::Ui, screen: egui::Rect) {
-        let width = (screen.width() - 160.0).clamp(200.0, 560.0);
+        let width = (screen.width() - 160.0).clamp(0.0, 560.0);
         let rect = egui::Rect::from_center_size(
             Pos2::new(screen.center().x, screen.bottom() - 118.0),
             Vec2::new(width, 46.0),
@@ -3165,6 +3223,12 @@ impl App {
         if let Some(staged) = self.panels.updates.staged.as_ref() {
             let label =
                 format!("{} · {}", staged.name, crate::shell::video_size(staged.data.len() as u64));
+            let label = crate::widgets::ellipsize(
+                ui,
+                &label,
+                FontId::proportional(tokens::TEXT_LABEL),
+                (screen.width() - 92.0).max(80.0),
+            );
             let galley = ui.painter().layout_no_wrap(
                 label,
                 FontId::proportional(tokens::TEXT_LABEL),
@@ -3209,7 +3273,7 @@ impl App {
             self.panels.updates.status_privacy_list.len(),
         );
         let galley = ui.painter().layout_no_wrap(
-            label,
+            label.clone(),
             FontId::proportional(tokens::TEXT_BODY2),
             egui::Color32::WHITE,
         );
@@ -3245,6 +3309,18 @@ impl App {
             egui::Color32::WHITE,
             egui::Color32::TRANSPARENT,
         );
+        let audience_label = format!("{}: {}", crate::i18n::t("updates.audience"), label);
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, audience_label.clone())
+        });
+        if resp.has_focus() {
+            ui.painter().rect_stroke(
+                pill.shrink(0.75),
+                CornerRadius::same(tokens::status::AUDIENCE_PILL_RADIUS),
+                egui::Stroke::new(1.5, egui::Color32::WHITE),
+                egui::StrokeKind::Inside,
+            );
+        }
         let resp = resp.on_hover_text(crate::i18n::t("updates.audience"));
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             self.panels.updates.composer_privacy_open = true;
@@ -3266,6 +3342,16 @@ impl App {
             egui::Color32::WHITE,
             fill,
         );
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Button,
+                ready,
+                crate::i18n::t("updates.send_status"),
+            )
+        });
+        if resp.has_focus() {
+            ui.painter().circle_stroke(center, 31.0, egui::Stroke::new(1.5, egui::Color32::WHITE));
+        }
         let resp = resp.on_hover_text(crate::i18n::t("updates.send_status"));
         if ready && resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             *post = true;
@@ -3306,11 +3392,20 @@ impl App {
             &mut self.panels.updates.composer_emoji_query,
         );
         child.add_space(8.0);
-        self.composer_emoji_tabs(&mut child, t);
+        crate::status_composer_sheets::composer_emoji_tabs(self, &mut child, t);
         child.add_space(4.0);
         let tab = self.panels.updates.composer_emoji_tab;
         let query = self.panels.updates.composer_emoji_query.trim().to_lowercase();
         let recents = self.conversation.picker.emoji_recents.clone();
+        let any_match = query.is_empty()
+            || crate::rich_ui::emoji::GROUPS.iter().any(|group| {
+                group.emoji.iter().any(|entry| crate::rich_ui::emoji::matches(entry, &query))
+            });
+        if !any_match {
+            child.label(
+                RichText::new(crate::i18n::t("search.no_results")).color(rgb(t.text_secondary)),
+            );
+        }
         crate::widgets::show_scroll_area(
             &mut child,
             "status_composer_emoji_grid",
@@ -3374,8 +3469,9 @@ impl App {
             self.panels.updates.composer_privacy_open = false;
             return;
         }
-        let width = (screen.width() - 32.0).clamp(280.0, 460.0);
-        let sheet = egui::Rect::from_center_size(screen.center(), Vec2::new(width, 520.0));
+        let width = (screen.width() - 32.0).clamp(0.0, 460.0);
+        let sheet_h = crate::widgets::dialog_height_for(screen.height(), 520.0);
+        let sheet = egui::Rect::from_center_size(screen.center(), Vec2::new(width, sheet_h));
         ui.painter().rect_filled(sheet, CornerRadius::same(tokens::RADIUS_PANEL), rgb(t.bg_panel));
         let mut child = ui.new_child(
             egui::UiBuilder::new()
@@ -3410,19 +3506,26 @@ impl App {
                 .color(rgb(t.text_secondary)),
         );
         child.add_space(8.0);
-        self.composer_privacy_rows(&mut child, t);
-        child.add_space(10.0);
-        child.label(
-            RichText::new(crate::i18n::t("privacy.status_cross_post_caption"))
-                .size(tokens::TEXT_BODY2)
-                .color(rgb(t.text_secondary)),
-        );
-        self.composer_instagram_row(&mut child, t);
-        child.add_space(8.0);
-        child.label(
-            RichText::new(crate::i18n::t("privacy.status_privacy_footnote"))
-                .size(tokens::TEXT_BODY2)
-                .color(rgb(t.text_secondary)),
+        crate::widgets::show_scroll_area(
+            &mut child,
+            "status_composer_privacy_rows",
+            egui::ScrollArea::vertical().auto_shrink([false, false]),
+            |ui| {
+                crate::status_composer_sheets::composer_privacy_rows(self, ui, t);
+                ui.add_space(10.0);
+                ui.label(
+                    RichText::new(crate::i18n::t("privacy.status_cross_post_caption"))
+                        .size(tokens::TEXT_BODY2)
+                        .color(rgb(t.text_secondary)),
+                );
+                crate::status_composer_sheets::composer_instagram_row(self, ui, t);
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new(crate::i18n::t("privacy.status_privacy_footnote"))
+                        .size(tokens::TEXT_BODY2)
+                        .color(rgb(t.text_secondary)),
+                );
+            },
         );
     }
 
@@ -3480,13 +3583,19 @@ impl App {
             &crate::i18n::t("search.clear"),
             &mut self.panels.updates.composer_picker_query,
         );
-        self.composer_picker_chips(&mut child, t, &contacts);
+        crate::status_composer_sheets::composer_picker_chips(self, &mut child, t, &contacts);
         let query = self.panels.updates.composer_picker_query.trim().to_lowercase();
         let footer_h = 84.0;
         let list_h = (child.available_height() - footer_h).max(80.0);
         if contacts.is_empty() {
             child.label(
                 RichText::new(crate::i18n::t("updates.privacy_none")).color(rgb(t.text_secondary)),
+            );
+        } else if !query.is_empty()
+            && !contacts.iter().any(|(_, name)| name.to_lowercase().contains(&query))
+        {
+            child.label(
+                RichText::new(crate::i18n::t("search.no_results")).color(rgb(t.text_secondary)),
             );
         } else {
             crate::widgets::show_scroll_area(
@@ -3512,7 +3621,7 @@ impl App {
                 },
             );
         }
-        if self.composer_picker_footer(ui, screen, t, footer_h) {
+        if crate::status_composer_sheets::composer_picker_footer(self, ui, screen, t, footer_h) {
             done = true;
         }
         if back {
@@ -3524,230 +3633,6 @@ impl App {
             self.panels.updates.composer_picker = None;
             self.set_status_privacy(mode, draft);
         }
-    }
-    /// The emoji category tabs: one per group, the
-    /// group first emoji as its glyph, the selected tab
-    /// underlined in the accent.
-    fn composer_emoji_tabs(&mut self, child: &mut egui::Ui, t: core::theme::Tokens) {
-        // The category tabs: one per group, the group's first
-        // emoji as its glyph, the selected tab underlined in
-        // the accent.
-        let tab = self.panels.updates.composer_emoji_tab;
-        child.horizontal(|ui| {
-            for (idx, group) in crate::rich_ui::emoji::GROUPS.iter().enumerate() {
-                let glyph = group.emoji.first().map(|e| e.0).unwrap_or("");
-                let (rect, resp) = ui.allocate_exact_size(Vec2::new(44.0, 36.0), Sense::click());
-                ui.painter().text(
-                    rect.center(),
-                    Align2::CENTER_CENTER,
-                    glyph,
-                    FontId::proportional(tokens::status::EMOJI_TAB_SIZE),
-                    rgb(t.text_primary),
-                );
-                if idx == tab {
-                    ui.painter().rect_filled(
-                        egui::Rect::from_min_size(
-                            Pos2::new(rect.left() + 6.0, rect.bottom() - 3.0),
-                            Vec2::new(rect.width() - 12.0, 3.0),
-                        ),
-                        CornerRadius::same(tokens::RADIUS_HAIRLINE),
-                        rgb(t.accent),
-                    );
-                }
-                let resp = resp.on_hover_text(crate::i18n::t(group.label_key));
-                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                    self.panels.updates.composer_emoji_tab = idx;
-                }
-            }
-        });
-    }
-
-    /// The radio audience rows of the privacy sheet,
-    /// with their Edit sublines opening the picker.
-    fn composer_privacy_rows(&mut self, child: &mut egui::Ui, t: core::theme::Tokens) {
-        let current_mode = self.panels.updates.status_privacy_mode.clone();
-        let current_list = self.panels.updates.status_privacy_list.clone();
-        let mut change: Option<(String, Vec<String>)> = None;
-        let mut open_picker: Option<String> = None;
-        let excluded = self.panels.updates.status_privacy_list.len();
-        for (value, key, icon, check_badge, glyph, subline) in
-            crate::updates::status_audience_rows(excluded, self.status_audience_label())
-        {
-            let label = crate::i18n::t(key);
-            match crate::updates::status_audience_row(
-                child,
-                t,
-                icon,
-                check_badge,
-                glyph,
-                &label,
-                subline.as_deref(),
-                current_mode == value,
-            ) {
-                crate::updates::AudienceRowAction::Select => {
-                    change = Some((value.to_owned(), current_list.clone()));
-                }
-                crate::updates::AudienceRowAction::OpenPicker => {
-                    open_picker = Some(value.to_owned());
-                }
-                crate::updates::AudienceRowAction::None => {}
-            }
-        }
-        if let Some((mode, jids)) = change {
-            self.set_status_privacy(&mode, jids);
-        }
-        if let Some(mode) = open_picker {
-            self.panels.updates.privacy_picker_draft =
-                self.panels.updates.status_privacy_list.clone();
-            self.panels.updates.composer_picker_query.clear();
-            self.panels.updates.composer_picker = Some(mode);
-        }
-    }
-
-    /// The Instagram story toggle row.
-    fn composer_instagram_row(&mut self, child: &mut egui::Ui, t: core::theme::Tokens) {
-        // The Instagram story toggle, the WA Web row.
-        let on = self.panels.updates.status_share_ig;
-        let (rect, resp) =
-            child.allocate_exact_size(Vec2::new(child.available_width(), 52.0), Sense::click());
-        child.painter().text(
-            Pos2::new(rect.left() + 56.0, rect.center().y),
-            Align2::LEFT_CENTER,
-            crate::i18n::t("updates.instagram_story"),
-            FontId::proportional(tokens::TEXT_BODY),
-            rgb(t.text_primary),
-        );
-        let switch_rect = egui::Rect::from_center_size(
-            Pos2::new(rect.right() - 32.0, rect.center().y),
-            Vec2::new(44.0, 26.0),
-        );
-        crate::widgets::switch_hosted(
-            child,
-            switch_rect,
-            t,
-            on,
-            &resp,
-            &crate::i18n::t("updates.instagram_story"),
-        );
-        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-            self.set_status_cross_post(None, Some(!on));
-        }
-    }
-
-    /// The selected chips: avatar, name, remove cross.
-    fn composer_picker_chips(
-        &mut self,
-        child: &mut egui::Ui,
-        t: core::theme::Tokens,
-        contacts: &[(String, String)],
-    ) {
-        // The selected chips: avatar, name, remove cross.
-        let draft = self.panels.updates.privacy_picker_draft.clone();
-        if !draft.is_empty() {
-            child.add_space(10.0);
-            let mut remove: Option<String> = None;
-            child.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
-                for jid in &draft {
-                    let name = contacts
-                        .iter()
-                        .find(|(j, _)| j == jid)
-                        .map(|(_, n)| n.clone())
-                        .unwrap_or_else(|| crate::live::masked_identifier(jid));
-                    let galley = ui.painter().layout_no_wrap(
-                        name.clone(),
-                        FontId::proportional(tokens::status::META_SIZE),
-                        rgb(t.text_primary),
-                    );
-                    let (rect, resp) = ui.allocate_exact_size(
-                        Vec2::new(galley.size().x + 62.0, 34.0),
-                        Sense::click(),
-                    );
-                    ui.painter().rect_filled(
-                        rect,
-                        CornerRadius::same(tokens::status::NAME_CHIP_RADIUS),
-                        rgb(t.bg_search),
-                    );
-                    let photo = self.member_avatar_state(ui.ctx(), jid, &name);
-                    crate::widgets::paint_person_avatar_state(
-                        ui.painter(),
-                        Pos2::new(rect.left() + 17.0, rect.center().y),
-                        13.0,
-                        &name,
-                        (crate::live::jid_id(jid) & 0xff) as u8,
-                        photo,
-                    );
-                    ui.painter().galley(
-                        Pos2::new(rect.left() + 36.0, rect.center().y - galley.size().y / 2.0),
-                        galley,
-                        rgb(t.text_primary),
-                    );
-                    crate::icons::draw(
-                        ui.painter(),
-                        crate::icons::Icon::X,
-                        Pos2::new(rect.right() - 14.0, rect.center().y),
-                        12.0,
-                        rgb(t.text_secondary),
-                        rgb(t.bg_search),
-                    );
-                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                        remove = Some(jid.clone());
-                    }
-                }
-            });
-            if let Some(jid) = remove {
-                self.panels.updates.privacy_picker_draft.retain(|j| j != &jid);
-            }
-        }
-        child.add_space(10.0);
-    }
-
-    /// The picker footer: the selected count at the
-    /// left, the green confirm FAB at the right.
-    /// Returns the confirm click.
-    fn composer_picker_footer(
-        &mut self,
-        ui: &mut egui::Ui,
-        screen: egui::Rect,
-        t: core::theme::Tokens,
-        footer_h: f32,
-    ) -> bool {
-        let mut done = false;
-        // The footer: the selected count at the left, the
-        // green confirm FAB at the right.
-        let footer = egui::Rect::from_min_max(
-            Pos2::new(screen.left() + 20.0, screen.bottom() - footer_h),
-            Pos2::new(screen.right() - 20.0, screen.bottom() - 16.0),
-        );
-        ui.painter().text(
-            Pos2::new(footer.left(), footer.center().y),
-            Align2::LEFT_CENTER,
-            crate::i18n::tf(
-                "updates.selected_count",
-                "count",
-                &self.panels.updates.privacy_picker_draft.len().to_string(),
-            ),
-            FontId::proportional(tokens::TEXT_BODY2),
-            rgb(t.text_secondary),
-        );
-        let center = Pos2::new(footer.right() - 28.0, footer.center().y);
-        let rect = egui::Rect::from_center_size(center, Vec2::splat(56.0));
-        let resp =
-            ui.interact(rect, egui::Id::unique("status_composer_picker_done"), Sense::click());
-        ui.painter().circle_filled(center, 28.0, rgb(t.accent));
-        crate::icons::draw(
-            ui.painter(),
-            crate::icons::Icon::Check,
-            center,
-            crate::icons::SIZE_CONTROL,
-            egui::Color32::WHITE,
-            rgb(t.accent),
-        );
-        let resp = resp.on_hover_text(crate::i18n::t("common.done"));
-        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-            done = true;
-        }
-        done
     }
 }
 
@@ -3945,7 +3830,7 @@ impl App {
         }
 
         let screen = ctx.content_rect();
-        let stage_w = (screen.width() - 32.0).clamp(200.0, 430.0);
+        let stage_w = (screen.width() - 32.0).clamp(0.0, 430.0);
         let stage_x = screen.center().x - stage_w / 2.0;
         // The footer is one row tall in both runs: the
         // reply pill with its reaction affordance on a feed
@@ -3966,14 +3851,25 @@ impl App {
         let mut close = false;
         let mut step: i32 = 0;
         let mut retry_photo = false;
+        // Escape peels one layer: the viewers sheet, then
+        // the reply field's focus, then the viewer. Arrow
+        // keys step only while nothing else owns them.
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            close = true;
+            if viewer.show_viewers {
+                if let Some(live_viewer) = &mut self.panels.updates.viewer {
+                    live_viewer.show_viewers = false;
+                }
+            } else if !reply_focused {
+                close = true;
+            }
         }
-        if !exiting && ctx.input(|i| i.key_pressed(egui::Key::ArrowLeft)) {
-            step = -1;
-        }
-        if !exiting && ctx.input(|i| i.key_pressed(egui::Key::ArrowRight)) {
-            step = 1;
+        if !exiting && !reply_focused && !viewer.show_viewers {
+            if ctx.input(|i| i.key_pressed(egui::Key::ArrowLeft)) {
+                step = -1;
+            }
+            if ctx.input(|i| i.key_pressed(egui::Key::ArrowRight)) {
+                step = 1;
+            }
         }
         egui::Area::new(egui::Id::unique("status_viewer"))
             .order(egui::Order::Foreground)
@@ -3984,39 +3880,15 @@ impl App {
                 }
                 let painter = ui.painter().clone();
                 painter.rect_filled(screen, 0.0, tokens::status::stage_scrim(p));
-                // Progress segments: one per status in the
-                // run. Played segments read full, the shown
-                // segment fills with the timer's elapsed
-                // share, later segments stay on the track.
-                let seg_gap = 4.0;
-                let seg_w = (stage_w - seg_gap * (run.len() as f32 - 1.0).max(0.0))
-                    / run.len().max(1) as f32;
-                let track = tokens::status::SEGMENT_TRACK;
-                for i in 0..run.len() {
-                    let seg = egui::Rect::from_min_size(
-                        Pos2::new(stage_x + i as f32 * (seg_w + seg_gap), screen.top() + 10.0),
-                        Vec2::new(seg_w, 3.0),
-                    );
-                    painter.rect_filled(seg, CornerRadius::same(tokens::RADIUS_HAIRLINE), track);
-                    let frac = if i < index {
-                        1.0
-                    } else if i == index {
-                        status_progress(elapsed, seconds)
-                    } else {
-                        0.0
-                    };
-                    if frac > 0.0 {
-                        let filled = egui::Rect::from_min_size(
-                            seg.min,
-                            Vec2::new(seg.width() * frac, seg.height()),
-                        );
-                        painter.rect_filled(
-                            filled,
-                            CornerRadius::same(tokens::RADIUS_HAIRLINE),
-                            crate::shell::VIEWER_TEXT,
-                        );
-                    }
-                }
+                crate::status_composer_sheets::paint_status_segments(
+                    &painter,
+                    stage_x,
+                    stage_w,
+                    screen.top() + 10.0,
+                    run.len(),
+                    index,
+                    status_progress(elapsed, seconds),
+                );
                 // Header: the author's avatar and name, the
                 // post's age, and the close control.
                 let avatar_center =
@@ -4085,7 +3957,7 @@ impl App {
                 ctx.data_mut(|d| {
                     d.insert_temp(egui::Id::unique("status_viewer_stage_held"), held);
                 });
-                if stage_resp.clicked() && !exiting && !photo_failed {
+                if stage_resp.clicked() && !exiting && !photo_failed && !viewer.show_viewers {
                     if let Some(pos) = stage_resp.interact_pointer_pos() {
                         step = if pos.x < stage_rect.left() + stage_rect.width() / 3.0 {
                             -1
@@ -4151,20 +4023,13 @@ impl App {
                                 self.paint_status_label(ui, stage_rect, &status);
                             }
                         }
-                        if !caption.trim().is_empty() {
-                            painter.text(
-                                Pos2::new(stage_rect.center().x, stage_rect.bottom() - 10.0),
-                                Align2::CENTER_BOTTOM,
-                                crate::widgets::ellipsize(
-                                    ui,
-                                    caption,
-                                    FontId::proportional(tokens::TEXT_LABEL),
-                                    stage_w - 32.0,
-                                ),
-                                FontId::proportional(tokens::TEXT_LABEL),
-                                crate::shell::VIEWER_TEXT,
-                            );
-                        }
+                        crate::status_composer_sheets::paint_status_caption(
+                            ui,
+                            stage_rect,
+                            stage_w,
+                            caption,
+                            self.tokens().radius.small,
+                        );
                     }
                     _ => {
                         self.paint_status_label(ui, stage_rect, &status);
@@ -4547,8 +4412,12 @@ impl App {
         }
         if step != 0 {
             if let Some(live_viewer) = &mut self.panels.updates.viewer {
-                let next = (index as i32 + step).clamp(0, run.len() as i32 - 1) as usize;
-                if next != live_viewer.index {
+                let (next, restart) = viewer_step_target(index, run.len(), step);
+                if restart {
+                    live_viewer.error = None;
+                    live_viewer.started_at = None;
+                    live_viewer.held_since = None;
+                } else if next != live_viewer.index {
                     live_viewer.index = next;
                     live_viewer.dispatched = None;
                     live_viewer.error = None;

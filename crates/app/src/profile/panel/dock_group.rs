@@ -149,7 +149,7 @@ pub(crate) fn draw_profile_group_community(ui: &mut egui::Ui, dock: &mut Profile
         dock_card_section(ui, dock.t, &crate::i18n::t("profile.community"), None, |ui| {
             dock_prose(ui, |ui| {
                 ui.label(
-                    RichText::new(format!("Community · {name}"))
+                    RichText::new(format!("{} · {name}", crate::i18n::t("profile.community")))
                         .size(tokens::TEXT_CAPTION)
                         .color(rgb(dock.t.text_secondary)),
                 );

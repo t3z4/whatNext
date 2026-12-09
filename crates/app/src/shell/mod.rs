@@ -463,6 +463,27 @@ fn demo_banner_button_rect(banner: egui::Rect, want_w: f32) -> egui::Rect {
     )
 }
 
+/// Names the demo banner's exit button and rings it on
+/// keyboard focus.
+fn demo_exit_accessibility(
+    ui: &egui::Ui,
+    t: core::theme::Tokens,
+    button: egui::Rect,
+    response: &egui::Response,
+    exit_label: &str,
+) {
+    let label = exit_label.to_owned();
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            button,
+            egui::CornerRadius::same((button.height() / 2.0).round() as u8),
+            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
+}
+
 impl App {
     /// The demo session's mark: a slim strip over the
     /// shell naming the demo for what it is, with the exit
@@ -497,39 +518,47 @@ impl App {
                 egui::CornerRadius::same((button.height() / 2.0).round() as u8),
                 rgb(fill),
             );
+            // The exit label ellipsizes inside its clamped
+            // button: on a very narrow window the button
+            // yields first, and the text ends with the mark
+            // instead of painting past the button's edge.
+            let exit_shown = crate::widgets::ellipsize(
+                ui,
+                &exit_label,
+                exit_font.clone(),
+                (button.width() - 16.0).max(0.0),
+            );
             ui.painter().text(
                 button.center(),
                 egui::Align2::CENTER_CENTER,
-                &exit_label,
+                exit_shown,
                 exit_font,
                 rgb(t.text_primary),
             );
-            let exit_accessible = exit_label.clone();
-            response.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::Role::Button, true, exit_accessible.clone())
-            });
-            if response.has_focus() {
-                ui.painter().rect_stroke(
-                    button,
-                    egui::CornerRadius::same((button.height() / 2.0).round() as u8),
-                    egui::Stroke::new(1.5_f32, rgb(t.accent)),
-                    egui::StrokeKind::Inside,
-                );
-            }
+            demo_exit_accessibility(ui, t, button, &response, &exit_label);
             if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 exit = true;
             }
             let title = crate::i18n::t("account.demo_session");
             let title_font = crate::theme::semibold(tokens::shell::META_SIZE);
+            // The title ellipsizes in the space the exit
+            // button leaves it, so it can never paint under
+            // the button on a narrow window; the body then
+            // starts after the title as actually shown.
+            let title_budget = (button.left() - 12.0 - (rect.left() + 26.0)).max(0.0);
+            let title_shown =
+                crate::widgets::ellipsize(ui, &title, title_font.clone(), title_budget);
             let title_w = ui.ctx().fonts_mut(|f| {
-                f.layout_no_wrap(title.clone(), title_font.clone(), egui::Color32::WHITE).size().x
+                f.layout_no_wrap(title_shown.clone(), title_font.clone(), egui::Color32::WHITE)
+                    .size()
+                    .x
             });
             let cy = rect.center().y;
             ui.painter().circle_filled(egui::Pos2::new(rect.left() + 16.0, cy), 3.0, rgb(t.accent));
             ui.painter().text(
                 egui::Pos2::new(rect.left() + 26.0, cy),
                 egui::Align2::LEFT_CENTER,
-                &title,
+                title_shown,
                 title_font,
                 rgb(t.accent),
             );
@@ -570,7 +599,8 @@ impl App {
             root,
             |ui| {
                 let rect = ui.max_rect();
-                let panel_w = (rect.width() * 0.38).clamp(280.0, 440.0);
+                let panel_w =
+                    (rect.width() * 0.38).clamp(280.0, 440.0).min((rect.width() - 32.0).max(0.0));
                 let mut panel =
                     ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
                         rect.min + egui::vec2(16.0, 16.0),

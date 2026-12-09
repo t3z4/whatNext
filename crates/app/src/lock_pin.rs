@@ -349,7 +349,7 @@ pub(crate) fn lock_primary_button(
     width: f32,
 ) -> bool {
     let (rect, resp) = ui.allocate_exact_size(
-        Vec2::new(width, 44.0),
+        Vec2::new(width.min(ui.available_width()).max(0.0), 44.0),
         if enabled { egui::Sense::click() } else { egui::Sense::hover() },
     );
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label.to_owned()));
@@ -365,9 +365,9 @@ pub(crate) fn lock_primary_button(
             rgb(t.on_accent()),
         )
     } else if t.is_light() {
-        (rgb(t.bg_tile), rgb(t.text_faint))
+        (rgb(t.bg_tile), rgb(t.text_secondary))
     } else {
-        (rgb(t.bg_panel_alt), rgb(t.text_faint))
+        (rgb(t.bg_panel_alt), rgb(t.text_secondary))
     };
     painter.rect_filled(rect, egui::CornerRadius::same(tokens::lock::SUBMIT_RADIUS), fill);
     if !enabled {
@@ -386,10 +386,16 @@ pub(crate) fn lock_primary_button(
             egui::StrokeKind::Inside,
         );
     }
+    let shown = crate::widgets::ellipsize(
+        ui,
+        label,
+        crate::theme::medium(tokens::TEXT_BODY2),
+        (rect.width() - 32.0).max(0.0),
+    );
     painter.text(
         rect.center(),
         Align2::CENTER_CENTER,
-        label,
+        shown,
         crate::theme::medium(tokens::TEXT_BODY2),
         ink,
     );
@@ -405,8 +411,10 @@ pub(crate) fn mode_toggle(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str
         crate::theme::medium(tokens::lock::META_SIZE),
         rgb(t.text_secondary),
     );
-    let (rect, resp) =
-        ui.allocate_exact_size(Vec2::new(galley.size().x + 24.0, 30.0), egui::Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(
+        Vec2::new((galley.size().x + 24.0).min(ui.available_width()).max(0.0), 30.0),
+        egui::Sense::click(),
+    );
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
     let hov = crate::anim::hover_factor(ui, ("mode_toggle", label.to_owned()), resp.hovered());
     if hov > 0.001 {
@@ -429,7 +437,19 @@ pub(crate) fn mode_toggle(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str
             egui::StrokeKind::Inside,
         );
     }
-    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, rgb(t.text_secondary));
+    let shown = crate::widgets::ellipsize(
+        ui,
+        label,
+        crate::theme::medium(13.0),
+        (rect.width() - 24.0).max(0.0),
+    );
+    ui.painter().text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        shown,
+        crate::theme::medium(13.0),
+        rgb(t.text_secondary),
+    );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
