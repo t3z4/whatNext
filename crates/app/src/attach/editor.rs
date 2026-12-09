@@ -500,10 +500,7 @@ impl App {
         if let Some(editor) = &mut self.conversation.photo_editor {
             if actions.rotate {
                 push_editor_undo(editor);
-                if editor_is_noop(&editor) {
-            return;
-        }
-        let (w, h) = (editor.image.width(), editor.image.height());
+                let (w, h) = (editor.image.width(), editor.image.height());
                 overlay::rotate_elements(&mut editor.elements, w, h);
                 editor.image = editor.image.rotate90();
                 editor.rotations = (editor.rotations + 1) % 4;
