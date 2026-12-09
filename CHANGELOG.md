@@ -8,6 +8,13 @@ versioning.
 
 ### Changed
 
++ README gets a directed redesign: the Christmas icon
+  hero in PNG for both schemes, flat shields, the app
+  screenshot, an Install table for every platform, and
+  What it brings cards with square WhatsApp-style badge
+  illustrations beside each feature. Technical details
+  stay in docs/TECHNICAL.md
+
 + Status composer is the WA Web full-screen stage: a
   coloured text stage with emoji, Aa font and palette
   tools, a centred type-a-status field, the audience
