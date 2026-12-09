@@ -89,6 +89,23 @@ pub(crate) fn chat_selection_overlay(ui: &egui::Ui, t: Tokens, chat_id: u64, rec
     }
 }
 
+/// The selection narrowed to the chats the list
+/// currently shows.
+fn retain_visible(selection: HashSet<u64>, visible: &HashSet<u64>) -> HashSet<u64> {
+    selection.into_iter().filter(|id| visible.contains(id)).collect()
+}
+
+/// The archive bulk action's label key: a selection
+/// that is already all archived unarchives instead, and
+/// the button says so.
+fn archive_label_key(all_archived: bool) -> &'static str {
+    if all_archived {
+        "chats.unarchive_selected"
+    } else {
+        "chats.archive_selected"
+    }
+}
+
 /// Which bulk action the bar asked for this frame.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum BulkPick {
@@ -114,11 +131,19 @@ pub(crate) fn draw_chat_selection_bar(app: &mut App, ui: &mut egui::Ui, t: Token
         return;
     }
     // A picked chat that left the roster (deleted on
-    // another device, say) leaves the selection with it,
-    // so the count never names a chat the bar cannot act
-    // on.
-    let selection: HashSet<u64> =
-        selection.into_iter().filter(|id| app.chatlist.chats.iter().any(|c| c.id == *id)).collect();
+    // another device, say) or left the visible list (a
+    // filter, list, search or destination change while
+    // selecting) leaves the selection with it, so the
+    // count never names a chat the bar cannot act on and
+    // a bulk action never reaches a chat the user can no
+    // longer see picked.
+    let visible: HashSet<u64> = app
+        .visible_chats()
+        .iter()
+        .filter_map(|&i| app.chatlist.chats.get(i))
+        .map(|c| c.id)
+        .collect();
+    let selection: HashSet<u64> = retain_visible(selection, &visible);
     store_selection(ui.ctx(), Some(selection.clone()));
     let count = selection.len();
     let armed_id = egui::Id::unique("chat_selection_delete_armed");
@@ -153,7 +178,15 @@ pub(crate) fn draw_chat_selection_bar(app: &mut App, ui: &mut egui::Ui, t: Token
                     .color(rgb(t.text_primary)),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    pick = selection_bar_actions(ui, t, count, armed);
+                    let all_archived = count > 0
+                        && selection.iter().all(|id| {
+                            app.chatlist
+                                .chats
+                                .iter()
+                                .find(|c| c.id == *id)
+                                .is_some_and(|c| c.archived)
+                        });
+                    pick = selection_bar_actions(ui, t, count, armed, all_archived);
                 });
             });
         });
@@ -167,7 +200,13 @@ pub(crate) fn draw_chat_selection_bar(app: &mut App, ui: &mut egui::Ui, t: Token
 
 /// The bar's bulk action buttons, right-aligned by the
 /// caller; returns the pick this frame, if any.
-fn selection_bar_actions(ui: &mut egui::Ui, t: Tokens, count: usize, armed: bool) -> BulkPick {
+fn selection_bar_actions(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    count: usize,
+    armed: bool,
+    all_archived: bool,
+) -> BulkPick {
     let mut pick = BulkPick::None;
     if count == 0 {
         return pick;
@@ -211,7 +250,7 @@ fn selection_bar_actions(ui: &mut egui::Ui, t: Tokens, count: usize, armed: bool
         t,
         crate::icons::Icon::Archive,
         28.0,
-        &crate::i18n::t("chats.archive_selected"),
+        &crate::i18n::t(archive_label_key(all_archived)),
         None,
     )
     .clicked()
@@ -307,5 +346,14 @@ mod tests {
         assert_eq!(load_selection(&ctx), Some(HashSet::from([9])));
         end_chat_selection(&ctx);
         assert!(!chat_selection_active(&ctx));
+    }
+
+    #[test]
+    fn selection_narrows_to_the_visible_list() {
+        let selection = HashSet::from([7, 9, 11]);
+        let visible = HashSet::from([9, 11, 13]);
+        assert_eq!(retain_visible(selection, &visible), HashSet::from([9, 11]));
+        assert_eq!(archive_label_key(true), "chats.unarchive_selected");
+        assert_eq!(archive_label_key(false), "chats.archive_selected");
     }
 }

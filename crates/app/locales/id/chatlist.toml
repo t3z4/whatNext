@@ -10,6 +10,7 @@
 "chats.new_group" = "Grup baru"
 "chats.select_chats" = "Pilih chat"
 "chats.archive_selected" = "Arsipkan yang dipilih"
+"chats.unarchive_selected" = "Buka arsip yang dipilih"
 "chats.archive_chat" = "Arsipkan chat"
 "chats.unarchive_chat" = "Buka arsip chat"
 "chats.mute_chat" = "Senyapkan"
