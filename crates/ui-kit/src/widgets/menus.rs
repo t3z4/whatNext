@@ -803,8 +803,7 @@ fn stock_menu_popup_open<R>(
 mod tests {
     use super::{
         padded_menu_width, resolve_menu_width, stock_menu_frame, StockMenuFrame, MENU_DISC_D,
-        MENU_DISC_ROW_H,
-        MENU_MAX_W, MENU_MIN_W, MENU_ROW_H, MENU_WIDE_MAX_W,
+        MENU_DISC_ROW_H, MENU_MAX_W, MENU_MIN_W, MENU_ROW_H, MENU_WIDE_MAX_W,
     };
 
     #[test]
