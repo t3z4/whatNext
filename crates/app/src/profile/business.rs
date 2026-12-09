@@ -16,9 +16,7 @@ use backend::{BackendCommand, LiveBusinessProfile, LiveProduct};
 use core::theme::Tokens;
 use eframe::egui::{self, RichText};
 
-/// Starts a product image fetch when the URL has none yet:
-/// the state machine makes repeat calls free, and a failed
-/// or gated URL settles through the failure event.
+/// Starts a product image fetch when the URL has none yet.
 fn ensure_image(business: &mut BusinessState, commands: &mut Vec<BackendCommand>, url: &str) {
     if url.is_empty() || business.product_images.contains_key(url) {
         return;
@@ -27,8 +25,7 @@ fn ensure_image(business: &mut BusinessState, commands: &mut Vec<BackendCommand>
     commands.push(BackendCommand::FetchProductImage { url: url.to_owned() });
 }
 
-/// Lays text out the way the bubble module does (its own
-/// helper is private to it).
+/// Lays text out the way the bubble module does.
 fn layout_text(
     ui: &egui::Ui,
     text: &str,

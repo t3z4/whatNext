@@ -707,6 +707,7 @@ pub(super) fn album_grid_capped(avail_w: f32, cap: f32) -> (Vec2, f32) {
 /// photo in the viewer; the first caption rides under the grid.
 /// Reactions stay per message: the stream still draws the strips
 /// for each item after the card.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn message_album(
     ui: &mut egui::Ui,
     items: &[Message],

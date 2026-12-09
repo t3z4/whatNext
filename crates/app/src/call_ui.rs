@@ -2298,7 +2298,9 @@ mod tests {
                 // The stage fill is the panel-radius rect
                 // the overlay paints; its width is the fitted
                 // stage, which the cap can shrink to zero.
-                if r.corner_radius.nw == 16 {
+                if r.corner_radius.nw == 16
+                    && stage.is_none_or(|s: eframe::egui::Rect| r.rect.height() < s.height())
+                {
                     stage = Some(r.rect);
                 }
             }
@@ -2361,7 +2363,9 @@ mod tests {
                 // The stage fill is the panel-radius rect
                 // the overlay paints; its width is the fitted
                 // stage, which the cap can shrink to zero.
-                if r.corner_radius.nw == 16 {
+                if r.corner_radius.nw == 16
+                    && stage.is_none_or(|s: eframe::egui::Rect| r.rect.height() < s.height())
+                {
                     stage = Some(r.rect);
                 }
             }
@@ -2429,7 +2433,9 @@ mod tests {
                 // The stage fill is the panel-radius rect
                 // the overlay paints; its width is the fitted
                 // stage, which the cap can shrink to zero.
-                if r.corner_radius.nw == 16 {
+                if r.corner_radius.nw == 16
+                    && stage.is_none_or(|s: eframe::egui::Rect| r.rect.height() < s.height())
+                {
                     stage = Some(r.rect);
                 }
                 if r.corner_radius.nw == 8 && r.rect.height() <= 24.0 {
