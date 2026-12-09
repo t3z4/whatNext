@@ -641,7 +641,7 @@ pub(super) fn video_fetch_sends_the_command_with_the_archived_reference() {
     drain_all(&mut app, &ctx);
     assert_eq!(app.video_play_route(mid), crate::media::VideoPlayRoute::Ready);
     assert_eq!(
-        app.media.video_files.get(&mid).map(String::as_str),
+        app.media.video_files.get(&mid).map(|(path, _)| path.as_str()),
         Some("/tmp/whatNext-test-video.mp4")
     );
 }
