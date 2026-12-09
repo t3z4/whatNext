@@ -360,6 +360,15 @@ fn advanced_settings_round_trip_and_clamp() {
     assert_eq!(fresh.settings.advanced_media_cap, 1024);
     assert_eq!(fresh.settings.advanced_cache_scale, 100);
     assert_eq!(crate::media::display_photo_cap(), 1024);
+    // The disappearing-message default only loads protocol
+    // durations; anything else is off.
+    let fresh = reload_from_document(&serde_json::json!({"default_ephemeral_secs": 604_800}));
+    assert_eq!(fresh.settings.default_ephemeral_secs, 604_800);
+    let fresh = reload_from_document(&serde_json::json!({"default_ephemeral_secs": 12_345}));
+    assert_eq!(fresh.settings.default_ephemeral_secs, 0);
+    let fresh =
+        reload_from_document(&serde_json::json!({"default_ephemeral_secs": 4_294_967_296_u64}));
+    assert_eq!(fresh.settings.default_ephemeral_secs, 0);
 }
 
 #[test]
