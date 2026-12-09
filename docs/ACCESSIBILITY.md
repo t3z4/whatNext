@@ -18,6 +18,13 @@ technology reads. Icon-only controls carry the same label
 as a hover tooltip. Selection controls (theme cards, color
 swatches) report their selected state, not just their name.
 
+Popup menus answer the keyboard as one unit: ArrowDown and
+ArrowUp enter from the trigger and wrap at both ends, Home
+and End jump to the first and last row, Tab and Shift+Tab
+cycle inside the open menu, Enter and Space activate the
+focused row, and Escape closes the menu and returns focus
+to the widget that held it when the menu opened.
+
 Hit targets follow the WCAG 2.5.8 AA floor of 24 pt. The
 picker chip remove buttons, the password reveal toggle and
 the search clear disc all meet it; most shared buttons are
@@ -85,5 +92,5 @@ build, so the widget-info labels above are implemented
 and unit-visible but not yet confirmed end to end with
 NVDA, VoiceOver or Orca. Tab order follows egui's widget
 order per surface; arrow-key navigation exists in the
-composer mention list but not yet in menus or the chat
-list.
+composer mention list and in popup menus, but not yet in
+the chat list.
