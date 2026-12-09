@@ -675,13 +675,13 @@ impl App {
                 FontId::proportional(tokens::TEXT_BODY2),
                 rgb(t.text_secondary),
             );
-            let row_label = format!(
-                "{}, {}",
-                crate::i18n::t("updates.my_status"),
-                raw_subtitle
-            );
-            row.response
-                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
+            row.response.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::Role::Button,
+                    true,
+                    format!("{}, {}", crate::i18n::t("updates.my_status"), raw_subtitle.clone()),
+                )
+            });
             let pointer_pos = resp.interact_pointer_pos();
             if row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 if let Some(pos) = pointer_pos {

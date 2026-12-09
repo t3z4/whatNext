@@ -614,53 +614,9 @@ impl App {
                     crate::widgets::panel_title(ui, t, &crate::i18n::t("channels.create"));
                 });
                 ui.add_space(SP_6);
-                ui.vertical_centered(|ui| {
-                    let d = 120.0;
-                    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(d), Sense::click());
-                    match &self.panels.channel_create_picture {
-                        Some((_, tex)) => {
-                            crate::widgets::paint_photo_avatar(
-                                ui.painter(),
-                                rect.center(),
-                                d * 0.5,
-                                tex.id(),
-                            );
-                        }
-                        None => {
-                            ui.painter().circle_filled(rect.center(), d * 0.5, rgb(t.bg_panel_alt));
-                            crate::icons::draw(
-                                ui.painter(),
-                                crate::icons::Icon::PhotoCamera,
-                                rect.center(),
-                                44.0,
-                                rgb(t.text_secondary),
-                                rgb(t.bg_panel_alt),
-                            );
-                            crate::icons::draw(
-                                ui.painter(),
-                                crate::icons::Icon::Plus,
-                                rect.center() + Vec2::new(16.0, -16.0),
-                                16.0,
-                                rgb(t.text_secondary),
-                                rgb(t.bg_panel_alt),
-                            );
-                        }
-                    }
-                    let photo_label = crate::i18n::t("channels.add_photo");
-                    resp.widget_info(|| {
-                        egui::WidgetInfo::labeled(egui::Role::Button, true, photo_label.clone())
-                    });
-                    if resp.has_focus() {
-                        ui.painter().circle_stroke(
-                            rect.center(),
-                            d * 0.5 - 0.75,
-                            egui::Stroke::new(1.5_f32, rgb(t.accent)),
-                        );
-                    }
-                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                        pick_photo = true;
-                    }
-                });
+                if self.draw_channel_create_photo(ui, t) {
+                    pick_photo = true;
+                }
                 ui.add_space(SP_6);
                 self.draw_channel_create_name_field(ui, t);
                 ui.add_space(SP_4);
@@ -807,6 +763,61 @@ impl App {
     /// over a full-width underline (the border tone at rest,
     /// the accent while the field has focus) with the emoji
     /// button at its right end, the native construction. A
+/// The channel-create photo disc: the picked picture or
+    /// the camera placeholder, with its accessible name and
+    /// focus ring. Returns true when a pick is asked for.
+    fn draw_channel_create_photo(&self, ui: &mut egui::Ui, t: Tokens) -> bool {
+        let mut pick_photo = false;
+        ui.vertical_centered(|ui| {
+            let d = 120.0;
+            let (rect, resp) = ui.allocate_exact_size(Vec2::splat(d), Sense::click());
+            match &self.panels.channel_create_picture {
+                Some((_, tex)) => {
+                    crate::widgets::paint_photo_avatar(
+                        ui.painter(),
+                        rect.center(),
+                        d * 0.5,
+                        tex.id(),
+                    );
+                }
+                None => {
+                    ui.painter().circle_filled(rect.center(), d * 0.5, rgb(t.bg_panel_alt));
+                    crate::icons::draw(
+                        ui.painter(),
+                        crate::icons::Icon::PhotoCamera,
+                        rect.center(),
+                        44.0,
+                        rgb(t.text_secondary),
+                        rgb(t.bg_panel_alt),
+                    );
+                    crate::icons::draw(
+                        ui.painter(),
+                        crate::icons::Icon::Plus,
+                        rect.center() + Vec2::new(16.0, -16.0),
+                        16.0,
+                        rgb(t.text_secondary),
+                        rgb(t.bg_panel_alt),
+                    );
+                }
+            }
+            let photo_label = crate::i18n::t("channels.add_photo");
+            resp.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Button, true, photo_label.clone())
+            });
+            if resp.has_focus() {
+                ui.painter().circle_stroke(
+                    rect.center(),
+                    d * 0.5 - 0.75,
+                    egui::Stroke::new(1.5_f32, rgb(t.accent)),
+                );
+            }
+            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                pick_photo = true;
+            }
+        });
+        pick_photo
+    }
+
     /// pick from the emoji popup appends to the name.
     fn draw_channel_create_name_field(&mut self, ui: &mut egui::Ui, t: Tokens) {
         let mut picked: Option<String> = None;
