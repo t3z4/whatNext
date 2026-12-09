@@ -74,7 +74,7 @@ jobs:
           fi
           echo "release tag $TAG validated"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
@@ -83,7 +83,7 @@ jobs:
       # the CI scripts in the build jobs: the tagged tree may
       # predate it.
       - name: Check out version checker (launching ref)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
           ref: ${{ github.ref }}
@@ -104,7 +104,7 @@ jobs:
       # ref, so a branch that happens to share the tag's name
       # can never be built in its place. Tag pushes keep
       # github.ref (the tag).
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
@@ -119,7 +119,7 @@ jobs:
       # their own path, so the staged copies operate on the
       # checked-out tree.
       - name: Check out CI scripts (launching ref)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
           ref: ${{ github.ref }}
@@ -178,7 +178,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
@@ -187,7 +187,7 @@ jobs:
       # scripts come from the launching ref, not from the
       # checked-out tree, which may predate scripts/ci.
       - name: Check out CI scripts (launching ref)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
           ref: ${{ github.ref }}
@@ -335,7 +335,7 @@ jobs:
       # dispatch checks out the tag by its fully qualified ref,
       # so a branch that happens to share the tag's name can
       # never be built in its place. Pushes keep github.ref.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
@@ -344,7 +344,7 @@ jobs:
       # scripts come from the launching ref, not from the
       # checked-out tree, which may predate scripts/ci.
       - name: Check out CI scripts (launching ref)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
           ref: ${{ github.ref }}
@@ -586,7 +586,7 @@ jobs:
       # file. The assets themselves come from the build jobs,
       # which checked out the tag.
       - name: Check out main (release metadata)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
           ref: refs/heads/main
