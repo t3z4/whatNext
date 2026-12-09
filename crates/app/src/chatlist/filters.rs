@@ -295,6 +295,9 @@ pub(super) fn filter_labels_button(
     );
     let label = crate::i18n::t("lists.filter_by_list");
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
+    if resp.has_focus() {
+        ui.painter().circle_stroke(rect.center(), 13.25, egui::Stroke::new(1.5_f32, rgb(t.accent)));
+    }
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label);
     // The dropdown is the Lists door: custom lists only.
     // Built-in kinds already have their chips in the row,
@@ -499,6 +502,9 @@ fn draw_lists_picker_rows(
             resp.widget_info(|| {
                 egui::WidgetInfo::selected(egui::Role::CheckBox, true, is_in, title.clone())
             });
+            if resp.has_focus() {
+                crate::widgets::paint_row_focus_ring(ui, t, rect);
+            }
             let center = egui::Pos2::new(rect.left() + 24.0, rect.center().y);
             crate::widgets::paint_avatar_state(
                 ui.painter(),
@@ -616,12 +622,9 @@ fn draw_lists_picked_rows(
                     rgb(t.text_secondary),
                     rgb(t.bg_panel),
                 );
+                let remove_label = format!("{}, {}", crate::i18n::t("common.remove"), title);
                 xresp.widget_info(|| {
-                    egui::WidgetInfo::labeled(
-                        egui::Role::Button,
-                        true,
-                        crate::i18n::t("common.remove"),
-                    )
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, remove_label.clone())
                 });
                 if xresp
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -793,6 +796,9 @@ impl App {
                         egui::FontId::proportional(tokens::chatlist::ROW_SIZE),
                         rgb(t.text_primary),
                     );
+                    if resp.has_focus() {
+                        crate::widgets::paint_row_focus_ring(ui, t, rect);
+                    }
                     if resp.clicked() {
                         open_picker = true;
                     }

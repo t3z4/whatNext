@@ -12,6 +12,7 @@
 "common.close" = "Tutup"
 "common.save" = "Simpan"
 "common.remove" = "Hapus"
+"common.send" = "Kirim"
 "common.remove_named" = "Hapus {name}"
 "common.mute" = "Bisukan"
 "common.unmute" = "Bunyikan"

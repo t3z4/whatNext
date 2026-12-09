@@ -125,16 +125,24 @@ pub fn paint_list_row_wash(
         resp.is_pointer_button_down_on(),
     );
     if resp.has_focus() {
-        // Keyboard focus must read apart from selection and
-        // hover: the shared 1.5 px accent ring inside the row.
-        ui.painter().rect_stroke(
-            rect,
-            CornerRadius::same(t.radius.small),
-            Stroke::new(1.5_f32, rgb(t.accent)),
-            egui::StrokeKind::Inside,
-        );
+        paint_row_focus_ring(ui, t, rect);
     }
     surface
+}
+
+/// Paints the shared keyboard focus ring inside a row rect:
+/// 1.5 px accent, reading apart from selection and hover.
+/// Rows whose click targets are sub-rects of the row (the
+/// managed-group row's open area and kebab) paint it on the
+/// focused sub-rect through this same entry point, so every
+/// row's focus reads in one language.
+pub fn paint_row_focus_ring(ui: &egui::Ui, t: Tokens, rect: egui::Rect) {
+    ui.painter().rect_stroke(
+        rect,
+        CornerRadius::same(t.radius.small),
+        Stroke::new(1.5_f32, rgb(t.accent)),
+        egui::StrokeKind::Inside,
+    );
 }
 
 /// One allocated list row: its rect and response plus the
@@ -297,8 +305,9 @@ pub fn entry_row(
         FontId::proportional(TEXT_CAPTION),
         rgb(t.text_faint),
     );
+    let row_label = if count.is_empty() { label.to_owned() } else { format!("{label}, {count}") };
     row.response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
     // List rows keep the default arrow cursor, like native
     // no pointing hand on rows.
     row.response

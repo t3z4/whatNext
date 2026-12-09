@@ -59,12 +59,10 @@ use calls_link_join::link_creator_name;
 use calls_picker::picker_call_actions;
 use calls_picker::picker_row_actions;
 
-/// The demo call history, seeded from the demo contacts and
-/// spread across the past week relative to `now` (unix
-/// seconds): a mix of voice and video, incoming and outgoing
-/// and missed, with and without recorded durations. Entries 1
-/// and 10 are a consecutive pair from the same contact so the
-/// grouped count shows in the demo list.
+/// The demo call history, seeded from the demo contacts
+/// across the past week relative to `now` (unix seconds):
+/// voice/video, incoming/outgoing/missed, with and without
+/// durations. Entries 1 and 10 pair up for the grouped count.
 pub(crate) fn demo_call_log(now: i64) -> Vec<CallEntry> {
     const H: i64 = 3_600;
     const D: i64 = 86_400;
@@ -113,12 +111,10 @@ fn format_duration_label(secs: u32) -> String {
     }
 }
 
-/// The row's day: "Today"/"Yesterday", the weekday inside
-/// the past week, and the calendar date beyond it (a
-/// weekday alone cannot name a call from weeks ago), all
-/// in the active locale. Relative days are decided on the
-/// local day grid, never by matching the formatter's
-/// locale-following words.
+/// The row's day: "Today"/"Yesterday", weekday inside the
+/// past week, calendar date beyond it, in the active
+/// locale. Decided on the local day grid, never by
+/// matching the formatter's locale-following words.
 fn relative_day(timestamp: i64) -> String {
     let day = crate::live::local_day(timestamp);
     let today = crate::live::local_day(crate::state::now_unix() as i64);
@@ -131,19 +127,16 @@ fn relative_day(timestamp: i64) -> String {
     }
 }
 
-/// The missed row's date, in the native panel's dd/mm/yyyy
-/// form (the S10 reference writes "24/10/2026"), computed
-/// on the same local day grid the row's other labels use.
-/// It rides in the missed subtitle line, never at the
-/// title line's right (N26).
+/// The missed row's date, dd/mm/yyyy (S10: "24/10/2026"),
+/// on the same local day grid as the row's other labels.
+/// It rides in the missed subtitle, never the title (N26).
 fn missed_date_label(timestamp: i64) -> String {
     let (y, m, d) = crate::live::civil_from_days(crate::live::local_day(timestamp));
     format!("{d:02}/{m:02}/{y}")
 }
 
-/// The direction glyph a row shows: the missed glyph for a
-/// missed call whatever its direction, the made / received
-/// glyphs for connected calls.
+/// Direction glyph: missed whatever its direction, else
+/// the made/received glyphs for connected calls.
 fn direction_icon(entry: &CallEntry) -> crate::icons::Icon {
     if entry.missed {
         crate::icons::Icon::CallMissed
@@ -154,23 +147,19 @@ fn direction_icon(entry: &CallEntry) -> crate::icons::Icon {
     }
 }
 
-/// One display row: the newest entry of a run of consecutive
-/// entries for the same chat, direction and outcome, plus how
-/// many entries the run holds. The reference writes the count
-/// after the name ("Name (2)"); the row's status line and date
-/// are the newest entry's, the same thing the reference shows.
+/// One display row: the newest entry of a run for the same
+/// chat, direction and outcome, plus the run's count (the
+/// reference writes "Name (2)"); status and date are the
+/// newest entry's.
 pub(super) struct CallRow {
     pub(super) entry: CallEntry,
     pub(super) count: usize,
 }
 
-/// A connected row's second line, in the reference phone
-/// log's shape: the day and the clock time ("Yesterday,
-/// 18:47"), with the talk time appended for connected calls
-/// that recorded one. A missed row's second line is the red
-/// Missed label followed by the date instead (see
-/// `draw_call_row`), so this line is only ever built for
-/// connected calls.
+/// A connected row's second line: day and clock time
+/// ("Yesterday, 18:47"), talk time appended when recorded.
+/// Missed rows use the red Missed label and date instead
+/// (see `draw_call_row`).
 fn day_time_line(entry: &CallEntry) -> String {
     let mut line =
         format!("{}, {}", relative_day(entry.timestamp), crate::live::fmt_time(entry.timestamp));
@@ -180,9 +169,8 @@ fn day_time_line(entry: &CallEntry) -> String {
     line
 }
 
-/// The glyph a row's call-back action carries: the camera for
-/// a video entry, the handset for a voice one, so the action
-/// restarts the kind of call the entry records.
+/// Call-back glyph: camera for video, handset for voice,
+/// so the action restarts the recorded kind of call.
 fn call_back_icon(entry: &CallEntry) -> crate::icons::Icon {
     if entry.kind == CallKind::Video {
         crate::icons::Icon::Video
@@ -191,17 +179,12 @@ fn call_back_icon(entry: &CallEntry) -> crate::icons::Icon {
     }
 }
 
-/// The one call log row, shared by the desktop panel and the
-/// portrait screen so the two layouts can never drift into
-/// different paradigms: avatar, name (the grouped count
-/// after it), the direction glyph with the day, time and
-/// duration in the subtitle line (a missed call instead
-/// carries the red Missed label and its date as its subtitle),
-/// and the call-back action at the trailing edge. Returns true
-/// when the row or its call-back action was clicked; both
-/// perform the same call-back. There is deliberately no info
-/// action here: the chat the click opens carries the contact
-/// info affordance in its header.
+/// The one call log row, shared by desktop and portrait so
+/// they cannot drift: avatar, name with grouped count,
+/// direction glyph and day/time/duration subtitle (missed:
+/// red Missed label and date), call-back at the trailing
+/// edge. True when row or call-back clicked (same action).
+/// No info action: the opened chat carries it in its header.
 pub(super) fn draw_call_row(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
@@ -211,8 +194,7 @@ pub(super) fn draw_call_row(
     photo: crate::widgets::AvatarPhoto,
     nav_index: usize,
 ) -> bool {
-    // A call row is a shared list row: same slots and the
-    // one opaque step wash as every other panel row.
+    // Shared list row: same slots and step wash as panel rows.
     let row = crate::widgets::list_row_std(ui, t, ("call_row", entry.id), false, Sense::click());
     crate::widgets::list_nav_register_at(ui, &row.response, Some(nav_index));
     let rect = row.rect;
@@ -275,7 +257,7 @@ pub(super) fn draw_call_row(
         painter.text(
             Pos2::new(name_pos.x + name_w, name_pos.y),
             egui::Align2::LEFT_CENTER,
-            count_text,
+            &count_text,
             count_font,
             rgb(t.text_secondary),
         );
@@ -370,9 +352,27 @@ pub(super) fn draw_call_row(
         rgb(t.text_secondary),
         rgb(t.bg_panel),
     );
+    let back_label = match name.is_empty() {
+        true => crate::i18n::t("calls.call_back"),
+        false => format!("{}, {name}", crate::i18n::t("calls.call_back")),
+    };
+    back_resp
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, back_label.clone()));
+    if back_resp.has_focus() {
+        painter.circle_stroke(back_rect.center(), 16.25, egui::Stroke::new(1.5_f32, rgb(t.accent)));
+    }
     let back_resp = back_resp
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(crate::i18n::t("calls.call_back"));
+    let subtitle_label = match entry.missed {
+        true => {
+            format!("{} · {}", crate::i18n::t("calls.missed"), missed_date_label(entry.timestamp))
+        }
+        false => day_time_line(entry),
+    };
+    let row_label = format!("{name}{count_text}, {subtitle_label}");
+    row.response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
     let row_clicked = row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
     back_resp.clicked() || row_clicked
 }
@@ -1640,7 +1640,7 @@ fn link_create_approval_row(ui: &mut egui::Ui, t: core::theme::Tokens, approval:
                 .color(rgb(t.text_primary)),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            crate::widgets::switch(ui, approval, t);
+            crate::widgets::switch(ui, approval, t, &crate::i18n::t("call.require_approval"));
         });
     });
 }

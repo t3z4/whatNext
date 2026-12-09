@@ -232,6 +232,16 @@ pub(super) fn country_picker_body(
                 egui::FontId::proportional(tokens::TEXT_BODY2),
                 rgb(t.text_secondary),
             );
+            let row_label = format!("{}, +{}", country.name, country.dial);
+            let row_selected = country.iso == new_chat.form_country_iso;
+            row.response.widget_info(|| {
+                egui::WidgetInfo::selected(
+                    egui::Role::Button,
+                    true,
+                    row_selected,
+                    row_label.clone(),
+                )
+            });
             if row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 new_chat.form_country_iso = country.iso.to_owned();
                 new_chat.form_dirty = true;
@@ -261,6 +271,108 @@ pub(crate) fn new_chat_seed(name: &str, phone: &str) -> u8 {
         hash = hash.wrapping_mul(31).wrapping_add(u32::from(byte));
     }
     (hash % 251) as u8
+}
+
+/// One action row of the new-chat popup's picker step: an accent disc
+/// carrying the action's glyph in the avatar slot, its label in the text
+/// column, on the shared list row wash. Returns true when clicked.
+/// The disc is 48 across: the native action discs measure 60 px in
+/// the owner's 125%-scale frames (the new-chat references
+/// image-661899f6.png and image-293b9dba.png), which is 48 pt, the
+/// size the contact avatars beside them also carry.
+pub(super) fn new_chat_action_row(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    icon: crate::icons::Icon,
+    glyph_size: f32,
+    label: &str,
+) -> bool {
+    let row = crate::widgets::list_row(
+        ui,
+        t,
+        ("new_chat_action", label.to_owned()),
+        56.0,
+        false,
+        egui::Sense::click(),
+    );
+    let center = row.avatar_center();
+    ui.painter().circle_filled(center, 24.0, rgb(t.accent));
+    // Native person_add and group_add are filled silhouettes, so those rows
+    // take the filled draw; the WDS trio keeps its measured resting draw.
+    let draw = if matches!(icon, crate::icons::Icon::PersonAdd | crate::icons::Icon::GroupAdd) {
+        crate::icons::draw_filled
+    } else {
+        crate::icons::draw
+    };
+    draw(ui.painter(), icon, center, glyph_size, rgb(t.on_accent()), rgb(t.accent));
+    ui.painter().text(
+        egui::Pos2::new(row.text_left(), row.rect.center().y),
+        Align2::LEFT_CENTER,
+        label,
+        crate::theme::medium(ROW_SIZE),
+        rgb(t.text_primary),
+    );
+    let row_label = label.to_owned();
+    row.response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
+    row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+/// One contact row of the new-chat popup's picker step: the
+/// contact's profile photo when one resolves (see
+/// [`App::new_chat_contact_photo`]), else the initials
+/// avatar, then the name with the person's About as its
+/// second line when the session's About cache holds one
+/// (the native row's second line; the row never carries
+/// the number under the name, the number still searches
+/// and dials), on the shared standard list row. Returns
+/// true when clicked.
+pub(super) fn new_chat_contact_row(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    contact: &crate::state::NewChatContact,
+    photo: crate::widgets::AvatarPhoto,
+) -> bool {
+    let row = crate::widgets::list_row_std(
+        ui,
+        t,
+        ("new_chat_contact", contact.name.clone(), contact.phone.clone()),
+        false,
+        egui::Sense::click(),
+    );
+    crate::widgets::paint_person_avatar_state(
+        ui.painter(),
+        row.avatar_center(),
+        25.0,
+        &contact.name,
+        new_chat_seed(&contact.name, &contact.phone),
+        photo,
+    );
+    crate::widgets::paint_row_title(
+        ui,
+        &row,
+        &contact.name,
+        crate::theme::medium(TITLE_SIZE),
+        rgb(t.text_primary),
+        row.rect.width() - 86.0,
+    );
+    if !contact.about.is_empty() {
+        crate::widgets::paint_row_snippet(
+            ui,
+            &row,
+            &contact.about,
+            egui::FontId::proportional(BODY2),
+            rgb(t.text_secondary),
+            row.rect.right() - 14.0,
+        );
+    }
+    let row_label = match contact.about.is_empty() {
+        true => contact.name.clone(),
+        false => format!("{}, {}", contact.name, contact.about),
+    };
+    row.response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
+    row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
 #[cfg(test)]

@@ -41,6 +41,7 @@
 //! own background so no darker band crosses it. Chats, Status
 //! and Channels right panes have no footer at all.
 
+use crate::empty_shortcuts::{shortcut_circle, shortcut_tile, TileSpec};
 use crate::state::{App, NewChatStep, Screen};
 use crate::tokens::{empty::*, TEXT_BODY as BODY, TEXT_BODY2 as BODY2, TEXT_HEADING as HEADING};
 
@@ -518,77 +519,6 @@ pub(crate) fn paint_panel_e2ee_footer_under(
         egui::Stroke::new(1.0, rgb(t.border)),
     );
     paint_e2ee_line(painter, strip, t, prefix, true, rgb(t.bg_panel));
-}
-
-/// One shortcut circle: a filled disc stepped off the app
-/// ground (see `ground_step_fill`) with its glyph, and its
-/// label centred under it.
-/// Returns true on click.
-fn shortcut_circle(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    id: &str,
-    icon: crate::icons::Icon,
-    label: &str,
-    center_x: f32,
-    top: f32,
-) -> bool {
-    const D: f32 = 56.0;
-    let rect = egui::Rect::from_min_size(Pos2::new(center_x - D / 2.0, top), Vec2::splat(D));
-    let resp = ui.interact(rect, egui::Id::unique(("empty_circle", id)), Sense::click());
-    let hov = crate::anim::hover_factor(ui, ("empty_circle_hov", id), resp.hovered());
-    let fill = crate::theme::ground_step_fill(t, 0.08, hov);
-    ui.painter().circle_filled(rect.center(), D / 2.0, fill);
-    crate::icons::draw(ui.painter(), icon, rect.center(), 24.0, rgb(t.text_primary), fill);
-    ui.painter().text(
-        Pos2::new(center_x, top + D + 14.0),
-        Align2::CENTER_CENTER,
-        label,
-        FontId::proportional(CAPTION_SIZE),
-        rgb(t.text_primary),
-    );
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
-}
-
-/// One Calls tile: a large square stepped off the app
-/// ground, its glyph centred inside, and its label outside
-/// and below it in secondary grey, the native construction
-/// (S10). The first tile rests one step up, the second and
-/// third a step higher again: the steps land on the two
-/// fills S10 measures in the dark scheme (#262828, then
-/// #343636) and stay distinct on the light ground, where
-/// the tile rungs collapse to one tone. Returns true on
-/// click.
-/// What one Calls tile shows and the ground step it rests on.
-struct TileSpec<'a> {
-    id: &'a str,
-    icon: crate::icons::Icon,
-    label: &'a str,
-    step: f32,
-}
-
-fn shortcut_tile(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    spec: TileSpec<'_>,
-    left: f32,
-    top: f32,
-    tile: f32,
-) -> bool {
-    let rect = egui::Rect::from_min_size(Pos2::new(left, top), Vec2::splat(tile));
-    let resp = ui.interact(rect, egui::Id::unique(("empty_tile", spec.id)), Sense::click());
-    let hov = crate::anim::hover_factor(ui, ("empty_tile_hov", spec.id), resp.hovered());
-    let fill = crate::theme::ground_step_fill(t, spec.step, hov);
-    ui.painter().rect_filled(rect, egui::CornerRadius::same(TILE_RADIUS), fill);
-    crate::icons::draw(ui.painter(), spec.icon, rect.center(), 26.0, rgb(t.text_primary), fill);
-    ui.painter().text(
-        Pos2::new(rect.center().x, top + tile + 25.0),
-        Align2::CENTER_CENTER,
-        spec.label,
-        FontId::proportional(CAPTION_SIZE),
-        rgb(t.text_secondary),
-    );
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
 /// The Calls action block: two tiles on the top row, one

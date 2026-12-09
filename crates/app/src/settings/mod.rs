@@ -51,6 +51,7 @@ use crate::widgets::radio_row;
 use core::theme::ThemeId;
 use eframe::egui::{self, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
 use panel_row::settings_panel_row;
+use shell::{group_label, page_header, settings_card};
 
 /// One native chevron row: the title and its current
 /// value stacked on the left, the chevron on the shared
@@ -103,6 +104,14 @@ pub(super) fn nav_row(
     // the same title and value from the widget info.
     let label = if value.is_empty() { title.to_owned() } else { format!("{title}, {value}") };
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            rect,
+            t.radius.micro,
+            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -244,57 +253,6 @@ fn tab_label(item: &str) -> String {
         // Anything else is already a display string.
         other => other.to_owned(),
     }
-}
-
-/// Page title, the same on every settings page: the heading
-/// step in semibold, the reference client's settings page
-/// title. No description line under it: entries in this app
-/// read as title plus control, the native settings pattern.
-fn page_header(ui: &mut egui::Ui, title: &str) {
-    ui.label(RichText::new(title).font(crate::theme::semibold(crate::theme::TEXT_HEADING)));
-    ui.add_space(SP_4);
-}
-
-/// Section header above a settings group: semibold at the
-/// 14 px step in the secondary tone, the native settings
-/// panel's section line. SP_2 of air under it binds the
-/// label to its group; the larger gap belongs above the
-/// label, where the previous group's close puts it.
-fn group_label(ui: &mut egui::Ui, t: core::theme::Tokens, text: &str) {
-    ui.label(RichText::new(text).font(crate::theme::semibold(14.0)).color(rgb(t.text_secondary)));
-    ui.add_space(SP_2);
-}
-
-/// One group of settings rows. The group is flat, the
-/// reference client's presentation: no card fill, no
-/// radius, no shadow, and no hairline under it; the rows
-/// sit on the page itself at the page inset, and the
-/// group closes with air alone (SP_4 twice), so the next
-/// section label lands 32 px below the last row on every
-/// page. Call sites add no space of their own between
-/// groups: this close plus `group_label` own the rhythm.
-fn settings_card(ui: &mut egui::Ui, _t: core::theme::Tokens, body: impl FnOnce(&mut egui::Ui)) {
-    crate::widgets::flat_section(ui, body);
-    ui.add_space(SP_4);
-    ui.add_space(SP_4);
-}
-
-/// Break between rows inside one group: air alone, the
-/// reference client's settings rhythm (rows in a section
-/// carry no hairlines, and neither do the sections
-/// themselves: settings_card closes a group with air
-/// too). The compact pass (owner, 1 Dec 2026) halves the
-/// break from 16 px to 8 px.
-fn divider(ui: &mut egui::Ui, t: core::theme::Tokens) {
-    divider_inset(ui, t, 0.0);
-}
-
-/// Inset variant of the row break: the inset named the old
-/// hairline's start column (the theme rows name 66, the
-/// timer rows 34); with the in-group hairline gone it only
-/// keeps the call sites' spacing.
-fn divider_inset(ui: &mut egui::Ui, _t: core::theme::Tokens, _inset: f32) {
-    ui.add_space(SP_2);
 }
 
 /// The height of a label column's own block: the title
@@ -650,16 +608,7 @@ pub(super) fn switch_row(
         ),
         Vec2::new(crate::widgets::SWITCH_W, crate::widgets::SWITCH_H),
     );
-    crate::widgets::switch_hosted(
-        ui,
-        srect,
-        t,
-        *on,
-        response.id,
-        response.hovered(),
-        response.is_pointer_button_down_on(),
-        response.has_focus(),
-    );
+    crate::widgets::switch_hosted(ui, srect, t, *on, &response, title);
     let label = if desc.is_empty() { title.to_owned() } else { format!("{title}, {desc}") };
     let checked = *on;
     response.widget_info(|| {
@@ -703,6 +652,24 @@ pub(crate) fn panel_items(title: &str) -> Vec<&'static str> {
         }
         _ => vec![],
     }
+}
+
+/// Break between rows inside one group: air alone, the
+/// reference client's settings rhythm (rows in a section
+/// carry no hairlines, and neither do the sections
+/// themselves: settings_card closes a group with air
+/// too). The compact pass (owner, 1 Dec 2026) halves the
+/// break from 16 px to 8 px.
+fn divider(ui: &mut egui::Ui, t: core::theme::Tokens) {
+    divider_inset(ui, t, 0.0);
+}
+
+/// Inset variant of the row break: the inset named the old
+/// hairline's start column (the theme rows name 66, the
+/// timer rows 34); with the in-group hairline gone it only
+/// keeps the call sites' spacing.
+fn divider_inset(ui: &mut egui::Ui, _t: core::theme::Tokens, _inset: f32) {
+    ui.add_space(SP_2);
 }
 
 #[cfg(test)]

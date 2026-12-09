@@ -591,19 +591,13 @@ pub(super) fn ephemeral_value(secs: u32) -> String {
     }
 }
 
-/// The verify-security-code panel body. It paints only real
-/// safety-number material: the backend exposes no safety
-/// number for any chat in demo or live mode today, so the
-/// caller passes `None` and the panel carries the honest
-/// empty state below instead of an invented code or QR. When
-/// the backend learns to report a safety number, pass its 60
-/// digits here and the panel renders the native layout: the
-/// code in three lines of four five-digit groups under a
-/// white disc. Latent gap, recorded: the disc's QR paint is
-/// NOT implemented yet, so a future `Some` renders the digits
-/// over an empty disc until QR drawing lands with real
-/// material; never claim the panel complete from digits
-/// alone.
+/// The verify-security-code panel body. Only real safety
+/// material paints: the backend exposes none today, so the
+/// caller passes `None` and the panel shows the honest empty
+/// state, never an invented code or QR. A future `Some`
+/// (60 digits) renders three lines of four five-digit groups
+/// under a white disc; the disc's QR paint is NOT implemented
+/// yet, so digits alone never complete the panel.
 pub(crate) fn verify_body(
     ui: &mut egui::Ui,
     t: Tokens,

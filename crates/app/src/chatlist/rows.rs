@@ -1,3 +1,5 @@
+use super::rows_preview::chat_row_accessible_label;
+pub(crate) use super::rows_preview::{chat_preview_display, chat_preview_line};
 use super::*;
 use crate::state::App;
 use crate::theme::rgb;
@@ -49,42 +51,6 @@ pub(super) enum RowPick {
     ClearChat,
     /// Open the delete-chat confirmation for the chat.
     DeleteChat,
-}
-
-pub(crate) fn chat_preview_line(chat: &Chat) -> String {
-    match (&chat.preview_sender, chat.kind) {
-        (Some(s), ChatKind::Group) => format!("{s}: {}", chat.preview),
-        _ => chat.preview.clone(),
-    }
-}
-
-/// Whether a chat's preview text says anything beyond the
-/// media label that stands beside it: a captioned photo's
-/// preview is its caption (it adds), an uncaptioned photo's
-/// preview is the bare word "Photo" (it adds nothing, and
-/// painting both produced the duplicated "Photo Photo").
-pub(super) fn preview_adds_beyond_label(preview: &str, label: &str) -> bool {
-    !(preview.is_empty() || preview == label || label.starts_with(preview))
-}
-
-/// The full preview segment a chat row paints, media label
-/// included: the media word appears exactly once. When the
-/// preview adds a caption, the label leads it as before; when
-/// it does not, the composed line is the sender prefix (for
-/// groups) plus the label, whose form also carries what the
-/// bare preview lacks (a voice note's duration).
-pub(crate) fn chat_preview_display(chat: &Chat) -> String {
-    let line = chat_preview_line(chat);
-    let Some(media) = chat.preview_media else { return line };
-    let label = media.label();
-    if preview_adds_beyond_label(&chat.preview, &label) {
-        format!("{label} {line}")
-    } else {
-        match (&chat.preview_sender, chat.kind) {
-            (Some(s), ChatKind::Group) => format!("{s}: {label}"),
-            _ => label.to_owned(),
-        }
-    }
 }
 
 /// The preview sender a group row keeps when its preview is
@@ -430,6 +396,7 @@ pub(crate) fn chat_row_impl(
     // parent-line slots; the chat list's height table reads
     // the same condition through `chat_has_parent_line`, so
     // the two cannot disagree about a row's height.
+    let display_title = title.to_owned();
     let parent =
         if parent_line && chat_has_parent_line(chat) { chat.community.as_deref() } else { None };
     let (parent_dy, title_dy, snippet_dy) = if parent.is_some() {
@@ -831,10 +798,39 @@ pub(crate) fn chat_row_impl(
             rgb(t.text_secondary),
             row.surface,
         );
+        let chevron_label = crate::i18n::t("conversation.more_options");
+        chevron.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, chevron_label.clone())
+        });
+        if chevron.has_focus() {
+            crate::widgets::paint_row_focus_ring(ui, t, chevron_rect);
+        }
         if chevron.clicked() {
             menu_anchor = Some(chevron_rect.left_bottom());
         }
     }
+    // The accessible name carries what the row paints: the
+    // resolved display title (not its ellipsized form), the
+    // snippet line in its current state, and the unread
+    // count, with the selection state beside it.
+    let snippet_label = match &row_state {
+        Some(RowState::Typing(name)) => match (name, chat.kind) {
+            (Some(n), ChatKind::Group) => crate::i18n::tf("chats.typing_named", "name", n),
+            _ => crate::i18n::t("chats.typing"),
+        },
+        Some(RowState::Draft(draft)) => {
+            format!("{} {}", crate::i18n::t("chats.draft"), draft.trim())
+        }
+        None => chat_preview_display(chat),
+    };
+    let unread_label = (chat.unread > 0).then(|| {
+        crate::i18n::tf("conversation.unread_messages", "count", &chat.unread.to_string())
+    });
+    let row_label =
+        chat_row_accessible_label(&display_title, &snippet_label, unread_label.as_deref());
+    row.response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, true, selected, row_label.clone())
+    });
     // The row keeps the default arrow cursor, like native
     // no pointing hand on list rows.
     ChatRowOutcome { response: row.response, menu_anchor }

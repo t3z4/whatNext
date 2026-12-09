@@ -116,7 +116,7 @@ fn draw_label_row(
     ui.painter().text(
         Pos2::new(rect.left() + crate::widgets::TEXT_X, rect.top() + crate::widgets::SNIPPET_DY),
         egui::Align2::LEFT_CENTER,
-        count_text,
+        count_text.clone(),
         FontId::proportional(tokens::TEXT_CAPTION),
         rgb(t.text_secondary),
     );
@@ -141,13 +141,8 @@ fn draw_label_row(
         )
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(crate::i18n::t("conversation.more_options"));
-    kebab.widget_info(|| {
-        egui::WidgetInfo::labeled(
-            egui::Role::Button,
-            true,
-            crate::i18n::t("conversation.more_options"),
-        )
-    });
+    let kebab_label = format!("{}, {}", crate::i18n::t("conversation.more_options"), label.name);
+    kebab.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, kebab_label.clone()));
     // The kebab answers the pointer like the shared icon
     // button (hover wash disc, press step, focus ring); a
     // painted glyph with no wash read as decoration.
@@ -227,15 +222,16 @@ fn draw_label_row(
         egui::Id::unique(("label_row_body", label.id.as_str())),
         Sense::click(),
     );
-    body.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.name.clone()));
-    // A truncated name stays identifiable: the full name
-    // rides the row's hover, so two labels sharing a long
-    // prefix do not read as the same row.
+    let body_label = format!("{}, {}", label.name, count_text);
+    body.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, body_label.clone()));
     let body = if shown_name != label.name { body.on_hover_text(&label.name) } else { body };
     if shown_name != label.name && body.has_focus() {
         egui::Tooltip::for_widget(&body).show(|ui| {
             ui.label(&label.name);
         });
+    }
+    if body.has_focus() {
+        crate::widgets::paint_row_focus_ring(ui, t, body_rect);
     }
     if body.clicked() {
         action = Some(LabelRowAction::Filter);
@@ -724,6 +720,10 @@ fn label_picker_row(
             rgb(t.bg_panel),
         );
     }
+    let row_label = label.name.clone();
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, row_label.clone())
+    });
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 

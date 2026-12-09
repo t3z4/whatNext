@@ -511,7 +511,7 @@ impl App {
                                     rect.top() + crate::chat_list::TITLE_DY,
                                 ),
                                 egui::Align2::RIGHT_CENTER,
-                                date,
+                                &date,
                                 date_font,
                                 rgb(t.text_faint),
                             );
@@ -539,6 +539,7 @@ impl App {
                             } else {
                                 snippet(msg)
                             };
+                            let raw_line = line.clone();
                             let line = core::bidi::display(&crate::widgets::ellipsize(
                                 ui,
                                 &line,
@@ -561,6 +562,14 @@ impl App {
                                 rgb(t.bg_panel),
                             );
 
+                            let row_label = format!("{}, {}, {}", title, raw_line, date);
+                            row.response.widget_info(|| {
+                                egui::WidgetInfo::labeled(
+                                    egui::Role::Button,
+                                    true,
+                                    row_label.clone(),
+                                )
+                            });
                             // The row's own menu: unstar, the
                             // one management action this panel
                             // owes its rows (the message menu

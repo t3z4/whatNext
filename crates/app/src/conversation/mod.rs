@@ -7,12 +7,15 @@ mod chrome;
 mod composer;
 mod composer_mentions;
 mod composer_recording;
+mod composer_safety;
 mod dock_overlay;
 mod message_select;
 mod quote_jump;
 mod search_panel;
 pub(crate) mod selection;
 mod stream;
+
+use chrome::header_avatar;
 
 /// The stream's centered system pill, shared with the bubble
 /// renderer (its system-message fallback draws the same pill).
@@ -658,7 +661,7 @@ impl App {
                                 }
                             }
                             let header_photo = self.chat_avatar_state(ui.ctx(), &chat);
-                            if header_avatar(ui, &chat, header_photo, self.is_own_chat(&chat)) {
+                            if header_avatar(ui, t, &chat, header_photo, self.is_own_chat(&chat)) {
                                 // A channel's identity surface
                                 // is its info dialog, not the
                                 // contact/group profile dock.
@@ -959,22 +962,6 @@ impl App {
         self.draw_conversation_popups(root.ctx());
         self.draw_header_menu(root.ctx());
     }
-}
-
-/// The conversation header avatar. Returns true when clicked (opens the profile panel).
-fn header_avatar(
-    ui: &mut egui::Ui,
-    chat: &core::model::Chat,
-    photo: crate::widgets::AvatarPhoto,
-    own_account: bool,
-) -> bool {
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
-    if own_account {
-        crate::widgets::paint_chat_avatar_state_own(ui.painter(), rect.center(), 20.0, chat, photo);
-    } else {
-        crate::widgets::paint_chat_avatar_state(ui.painter(), rect.center(), 20.0, chat, photo);
-    }
-    response.on_hover_text(crate::i18n::t("conversation.view_profile")).clicked()
 }
 
 /// The mute-duration choice sheet body (the header menu's

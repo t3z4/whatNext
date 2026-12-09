@@ -13,7 +13,9 @@
 use crate::state::App;
 use crate::theme::{rgb, SP_2_5};
 use core::theme::Tokens;
-use eframe::egui::{self, Align, Align2, CornerRadius, FontId, Layout, Margin, RichText, Stroke};
+use eframe::egui::{
+    self, Align, Align2, CornerRadius, FontId, Layout, Margin, RichText, Sense, Stroke, Vec2,
+};
 
 /// Stages this frame's dropped files through the attach
 /// flow, unless the chat cannot take attachments (a channel
@@ -139,6 +141,28 @@ pub(crate) fn draw_blocked_strip(
             app.toggle_block_contact(chat.id);
         }
     }
+}
+
+/// The conversation header avatar. Returns true when clicked (opens the profile panel).
+pub(super) fn header_avatar(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    chat: &core::model::Chat,
+    photo: crate::widgets::AvatarPhoto,
+    own_account: bool,
+) -> bool {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
+    if own_account {
+        crate::widgets::paint_chat_avatar_state_own(ui.painter(), rect.center(), 20.0, chat, photo);
+    } else {
+        crate::widgets::paint_chat_avatar_state(ui.painter(), rect.center(), 20.0, chat, photo);
+    }
+    let label = format!("{}, {}", crate::i18n::t("conversation.view_profile"), chat.title);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
+    if response.has_focus() {
+        ui.painter().circle_stroke(rect.center(), 19.25, egui::Stroke::new(1.5_f32, rgb(t.accent)));
+    }
+    response.on_hover_text(crate::i18n::t("conversation.view_profile")).clicked()
 }
 
 #[cfg(test)]

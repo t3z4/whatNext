@@ -366,18 +366,22 @@ fn joinable_group_row(
     );
     let members = joinable_member_line(chat);
     let snippet_font = FontId::proportional(tokens::TEXT_BODY2);
-    let members = crate::widgets::ellipsize(ui, &members, snippet_font.clone(), budget);
-    if !members.is_empty() {
+    let shown_members = crate::widgets::ellipsize(ui, &members, snippet_font.clone(), budget);
+    if !shown_members.is_empty() {
         painter.text(
             Pos2::new(text_left, rect.top() + crate::chat_list::SNIPPET_DY),
             egui::Align2::LEFT_CENTER,
-            members,
+            shown_members,
             snippet_font,
             rgb(t.text_secondary),
         );
     }
-    row.response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, chat.title.clone()));
+    let label = if members.is_empty() {
+        chat.title.clone()
+    } else {
+        format!("{}, {}", chat.title, members)
+    };
+    row.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
     row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -463,8 +467,14 @@ fn managed_group_row(
     let open_rect = egui::Rect::from_min_max(rect.min, Pos2::new(kebab_rect.left(), rect.bottom()));
     let open_resp =
         ui.interact(open_rect, egui::Id::unique(("managed_group_open", chat.id)), Sense::click());
+    let preview_line = crate::chat_list::chat_preview_line(chat);
+    let open_label = if preview_line.is_empty() {
+        chat.title.clone()
+    } else {
+        format!("{}, {}", chat.title, preview_line)
+    };
     open_resp
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, chat.title.clone()));
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, open_label.clone()));
     if open_resp.has_focus() {
         painter.rect_stroke(
             open_rect.shrink(0.75),
@@ -993,6 +1003,7 @@ pub fn community_home(
                             FontId::proportional(tokens::community::BODY_SIZE),
                             rgb(t.text_secondary),
                         );
+                        archive_row_accessibility(ui, t, &resp, rect, archive_open);
                         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                             intents.toggle_archive = true;
                         }
@@ -1181,6 +1192,13 @@ fn panel_children(
                     FontId::proportional(tokens::community::BODY_SIZE),
                     rgb(t.accent),
                 );
+                let see_all_label = crate::i18n::t("community.see_all");
+                resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, see_all_label.clone())
+                });
+                if resp.has_focus() {
+                    crate::widgets::paint_row_focus_ring(ui, t, rect);
+                }
                 if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                     intents.open_home = Some(community_id);
                 }
@@ -1209,6 +1227,23 @@ fn panel_children(
         );
     }
     intents
+}
+
+/// The see-archive row's accessible state and focus ring.
+fn archive_row_accessibility(
+    ui: &egui::Ui,
+    t: Tokens,
+    resp: &egui::Response,
+    rect: egui::Rect,
+    archive_open: bool,
+) {
+    let archive_label = crate::i18n::t("community.see_archive");
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, true, archive_open, archive_label.clone())
+    });
+    if resp.has_focus() {
+        crate::widgets::paint_row_focus_ring(ui, t, rect);
+    }
 }
 
 impl App {
@@ -1324,6 +1359,14 @@ impl App {
         photos
     }
 
+    /// Seeds the shared demo photo slot in demo mode, the
+    /// way the other screens that read it do.
+    fn seed_demo_photo(&mut self, ctx: &egui::Context) {
+        if !self.session.live_mode && self.media.photo_texture.is_none() {
+            self.media.photo_texture = Some(crate::media::demo_photo(ctx));
+        }
+    }
+
     /// Draws the open community's home into the left panel
     /// (the shell calls this instead of the screen's own panel
     /// while `open_community` is set; the content area keeps
@@ -1365,11 +1408,7 @@ impl App {
             return;
         };
         let t = self.tokens();
-        // Seed the shared demo photo slot in demo mode, the
-        // way the other screens that read it do.
-        if !self.session.live_mode && self.media.photo_texture.is_none() {
-            self.media.photo_texture = Some(crate::media::demo_photo(root.ctx()));
-        }
+        self.seed_demo_photo(root.ctx());
         let communities = self.communities();
         let Some(community) = communities.iter().find(|c| c.id == open_id).cloned() else {
             // The community vanished (live data changed under the

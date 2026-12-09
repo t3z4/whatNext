@@ -466,6 +466,27 @@ fn demo_banner_button_rect(banner: egui::Rect, want_w: f32) -> egui::Rect {
     )
 }
 
+/// Names the demo banner's exit button and rings it on
+/// keyboard focus.
+fn demo_exit_accessibility(
+    ui: &egui::Ui,
+    t: core::theme::Tokens,
+    button: egui::Rect,
+    response: &egui::Response,
+    exit_label: &str,
+) {
+    let label = exit_label.to_owned();
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            button,
+            egui::CornerRadius::same((button.height() / 2.0).round() as u8),
+            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
+}
+
 impl App {
     /// The demo session's mark: a slim strip over the
     /// shell naming the demo for what it is, with the exit
@@ -517,6 +538,7 @@ impl App {
                 exit_font,
                 rgb(t.text_primary),
             );
+            demo_exit_accessibility(ui, t, button, &response, &exit_label);
             if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 exit = true;
             }

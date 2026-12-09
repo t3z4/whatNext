@@ -344,6 +344,14 @@ fn contact_row(
             rgb(t.accent),
         );
     }
+    let row_label = if contact.about.is_empty() {
+        contact.name.clone()
+    } else {
+        format!("{}, {}", contact.name, contact.about)
+    };
+    row.response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, true, selected, row_label.clone())
+    });
     row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
