@@ -98,10 +98,15 @@ impl Store {
             "DELETE FROM avatars WHERE bytes IS NULL AND fetched_at > 0 AND fetched_at < ?1",
             params![cutoff],
         )?;
+        // Only the excess rows are selected (everything
+        // past the newest 1,000), so a history already at
+        // or under the cap deletes nothing and reads only
+        // the index entries it skips.
         self.conn.execute(
-        "DELETE FROM calls WHERE id NOT IN (SELECT id FROM calls ORDER BY started_at DESC, id DESC LIMIT 1000)",
-        [],
-    )?;
+            "DELETE FROM calls WHERE id IN \
+             (SELECT id FROM calls ORDER BY started_at DESC, id DESC LIMIT -1 OFFSET 1000)",
+            [],
+        )?;
         Ok(())
     }
 

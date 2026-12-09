@@ -46,7 +46,11 @@ impl Store {
     /// an unresolved placeholder (a raw identifier or its
     /// masked form) while letting any real title through.
     fn write_chat(conn: &Connection, chat: &LiveChat) -> Result<(), StoreError> {
-        conn.execute(
+        // Cached statement: a first link upserts around a
+        // thousand chats in one burst, and re-parsing this
+        // guard-heavy SQL per row was pure overhead, the
+        // same cost the message write already avoids.
+        let mut stmt = conn.prepare_cached(
         "INSERT INTO chats (jid, title, kind, preview, preview_sender, timestamp, unread, archived, pinned, ephemeral_secs, muted, mute_until, locked)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
              ON CONFLICT(jid) DO UPDATE SET
@@ -81,7 +85,8 @@ impl Store {
                 muted = excluded.muted,
                 mute_until = excluded.mute_until,
                 locked = excluded.locked",
-        params![
+    )?;
+        stmt.execute(params![
             chat.jid,
             chat.title,
             kind_str(chat.kind),
@@ -95,8 +100,7 @@ impl Store {
             i64::from(chat.muted),
             chat.mute_until,
             i64::from(chat.locked),
-        ],
-    )?;
+        ])?;
         Ok(())
     }
 
@@ -267,7 +271,8 @@ impl Store {
              AND messages.sender = chats.preview_sender))"
         ));
         preview_params.push(sender_jid);
-        conn.execute(&preview_sql, rusqlite::params_from_iter(preview_params.iter()))?;
+        conn.prepare_cached(&preview_sql)?
+            .execute(rusqlite::params_from_iter(preview_params.iter()))?;
         // The sender_jid column is generated from the payload
         // and indexed (schema v15): this match is an index
         // lookup, where the json_extract form it replaces
@@ -277,8 +282,9 @@ impl Store {
         // mapping-learned broadcast writes it) must still give
         // way to a real name, and an exact full number can only
         // ever be this sender.
-        let changed = conn.execute(
-            "UPDATE messages SET sender = ?2
+        let changed = conn
+            .prepare_cached(
+                "UPDATE messages SET sender = ?2
              WHERE sender_jid = ?1
              AND sender IS NOT NULL
              AND ((length(sender) >= 9 AND sender NOT GLOB '*[^0-9]*')
@@ -287,8 +293,8 @@ impl Store {
                   OR (sender LIKE '+%' AND (sender LIKE '%•%' OR sender LIKE '%∙%'
                       OR sender LIKE '%․%' OR sender LIKE '%█%' OR sender LIKE '%·%'
                       OR sender LIKE '%●%' OR sender LIKE '%∗%')))",
-            params![sender_jid, name, formatted],
-        )?;
+            )?
+            .execute(params![sender_jid, name, formatted])?;
         Ok(Some(changed))
     }
 
