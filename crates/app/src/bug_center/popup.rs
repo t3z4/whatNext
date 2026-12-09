@@ -535,7 +535,7 @@ fn popup_header(ui: &mut egui::Ui, t: core::theme::Tokens, view: &PopupView<'_>)
 /// severity state, not decoration. Low stays neutral,
 /// Medium wears the warning tone, High and Critical the
 /// danger tone at two strengths.
-fn severity_chip(ui: &mut egui::Ui, t: core::theme::Tokens, severity: Severity) {
+fn severity_chip(ui: &mut egui::Ui, t: core::theme::Tokens, severity: Severity) -> bool {
     let label = crate::i18n::t(severity_key(severity));
     let (fill, ink) = match severity {
         Severity::Low => (t.bg_search, t.text_secondary),
@@ -545,9 +545,18 @@ fn severity_chip(ui: &mut egui::Ui, t: core::theme::Tokens, severity: Severity) 
     };
     let font = egui::FontId::proportional(TEXT_CAPTION);
     let text_w = ui.ctx().fonts_mut(|f| f.layout_no_wrap(label.clone(), font, rgb(ink)).size().x);
-    let (rect, _) =
-        ui.allocate_exact_size(egui::Vec2::new(text_w + 16.0, 20.0), egui::Sense::hover());
+    let (rect, resp) =
+        ui.allocate_exact_size(egui::Vec2::new(text_w + 16.0, 20.0), egui::Sense::click());
+    let fill = if resp.hovered() { core::theme::mix(fill, t.text_primary, 0.10) } else { fill };
     ui.painter().rect_filled(rect, egui::CornerRadius::same(10), rgb(fill));
+    if resp.has_focus() {
+        ui.painter().rect_stroke(
+            rect.shrink(0.75),
+            egui::CornerRadius::same(10),
+            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
     ui.painter().text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
@@ -555,6 +564,12 @@ fn severity_chip(ui: &mut egui::Ui, t: core::theme::Tokens, severity: Severity) 
         crate::theme::semibold(TEXT_CAPTION),
         rgb(ink),
     );
+    resp.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone())
+    });
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(crate::i18n::t("bug_center.change_severity"))
+        .clicked()
 }
 
 /// One issue as a card on the alternate panel rung: the
@@ -590,7 +605,9 @@ fn bug_entry_row(
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                severity_chip(ui, t, entry.severity);
+                if severity_chip(ui, t, entry.severity) {
+                    actions.cycle_severity = Some(index);
+                }
                 ui.add_space(SP_2);
                 ui.label(
                     RichText::new(state_label).size(TEXT_CAPTION).color(rgb(t.text_secondary)),
@@ -618,11 +635,25 @@ fn bug_entry_row(
                 });
             });
             ui.add_space(SP_2);
-            ui.label(
-                RichText::new(core::crash::scrub_for_display(&entry.message))
-                    .font(crate::theme::semibold(TEXT_BODY2))
-                    .color(rgb(t.text_primary)),
+            let title = ui.add(
+                egui::Label::new(
+                    RichText::new(core::crash::scrub_for_display(&entry.message))
+                        .font(crate::theme::semibold(TEXT_BODY2))
+                        .color(rgb(t.text_primary)),
+                )
+                .sense(egui::Sense::click()),
             );
+            if title
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(crate::i18n::t(if expanded {
+                    "bug_center.hide_details"
+                } else {
+                    "bug_center.details"
+                }))
+                .clicked()
+            {
+                actions.toggle_expand = Some(entry.fingerprint());
+            }
             ui.add_space(SP_1);
             let meta = if entry.kind == BugKind::Crash {
                 format!(
@@ -771,10 +802,10 @@ fn developer_detail_body(
         if text_action(
             ui,
             t,
-            &format!(
-                "{}: {}",
-                crate::i18n::t(severity_key(entry.severity)),
-                entry.severity.as_str()
+            &crate::i18n::tf(
+                "bug_center.severity_action",
+                "level",
+                &crate::i18n::t(severity_key(entry.severity)),
             ),
             t.text_secondary,
         ) {

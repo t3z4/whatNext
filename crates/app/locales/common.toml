@@ -81,6 +81,8 @@
 "bug_center.clear_search" = "Clear search"
 "bug_center.nothing_to_report" = "No visible issues to report."
 "bug_center.show_all" = "Show all issues"
+"bug_center.change_severity" = "Change severity"
+"bug_center.severity_action" = "Severity: {level}"
 "notice.retry" = "Retry"
 "notice.report_sent" = "Reported. Thanks for letting us know about"
 "notice.group_created" = "Group created."
