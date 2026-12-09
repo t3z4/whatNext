@@ -2339,6 +2339,11 @@ mod channel_tests {
     #[test]
     pub(super) fn app_lock_enable_lock_unlock_and_disable() {
         let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+        // The rig's data home may carry a code from an
+        // earlier test; start from the no-code state.
+        app.session.lock_code = None;
+        app.settings.app_lock_enabled = false;
+        app.session.app_locked = false;
         app.request_enable_app_lock();
         assert!(!app.settings.app_lock_enabled, "no code yet, not enabled");
         assert_eq!(
@@ -2387,6 +2392,8 @@ mod channel_tests {
         assert!(fresh.settings.app_lock_enabled);
         assert!(fresh.session.app_locked, "enabled app lock gates at launch");
         let (mut orphan, _tx3, _ctx3, _rx3) = live_app();
+        orphan.session.lock_code = None;
+        orphan.session.app_locked = false;
         orphan.apply_settings_document(&serde_json::json!({ "app_lock_enabled": true }));
         assert!(!orphan.settings.app_lock_enabled, "no code, no gate");
         assert!(!orphan.session.app_locked);
