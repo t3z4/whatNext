@@ -249,7 +249,11 @@ impl App {
         }
         self.settings.notify_messages = v["notify_messages"].as_bool().unwrap_or(true);
         self.settings.notify_groups = v["notify_groups"].as_bool().unwrap_or(true);
+        self.settings.notify_status = v["notify_status"].as_bool().unwrap_or(false);
+        self.settings.notify_calls = v["notify_calls"].as_bool().unwrap_or(true);
         self.settings.notify_sound = v["notify_sound"].as_bool().unwrap_or(true);
+        self.settings.notify_outgoing_sound =
+            v["notify_outgoing_sound"].as_bool().unwrap_or(false);
         // The constructor default is false (message text
         // in OS notifications is the privacy-sensitive
         // behavior), so the loader fallback must agree: a
@@ -321,6 +325,10 @@ impl App {
         if let Some(a) = v["my_about"].as_str() {
             self.panels.my_profile.about = a.to_owned();
         }
+        if let Some(e) = v["my_about_emoji"].as_str() {
+            self.panels.my_profile.about_emoji = e.to_owned();
+        }
+        self.panels.my_profile.about_expiry_secs = v["my_about_expiry_secs"].as_u64();
         if let Some(p) = v["my_photo_path"].as_str() {
             if !p.is_empty() {
                 self.panels.my_profile.photo_path = Some(p.to_owned());
@@ -425,7 +433,10 @@ impl App {
             // tolerates a stored key by ignoring it.
             "notify_messages": self.settings.notify_messages,
             "notify_groups": self.settings.notify_groups,
+            "notify_status": self.settings.notify_status,
+            "notify_calls": self.settings.notify_calls,
             "notify_sound": self.settings.notify_sound,
+            "notify_outgoing_sound": self.settings.notify_outgoing_sound,
             "notify_preview": self.settings.notify_preview,
             // The lock code's verifier parts (salt + digest;
             // the code itself is never written anywhere) and the
@@ -456,6 +467,8 @@ impl App {
             // ignored by the loader and scrubbed on this save.
             "my_name": self.panels.my_profile.name,
             "my_about": self.panels.my_profile.about,
+            "my_about_emoji": self.panels.my_profile.about_emoji,
+            "my_about_expiry_secs": self.panels.my_profile.about_expiry_secs,
             "my_photo_path": self.panels.my_profile.photo_path,
         })
     }

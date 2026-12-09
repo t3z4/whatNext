@@ -100,18 +100,9 @@ pub(crate) fn brand_row(ui: &mut egui::Ui) {
 /// diagonal arrow on help-style links, the chevron on the
 /// mode-switch links). Hand-painted so the underline can wear
 /// the green while the text stays ink. Returns the response;
-/// the caller decides what a click does (an unwired link is
-/// never painted by this function: see [`link_text`]).
+/// the caller decides what a click does.
 pub(crate) fn link(ui: &mut egui::Ui, text: &str, glyph: Option<Icon>) -> egui::Response {
     link_impl(ui, text, 15.0, glyph, true)
-}
-
-/// The link's look without the link: styled text for the two
-/// footer links whose native destinations this build cannot
-/// open (see the connect screen's gap list). Painted with
-/// Sense::hover so nothing about it invites a click.
-pub(crate) fn link_text(ui: &mut egui::Ui, text: &str) {
-    link_impl(ui, text, 15.0, None, false);
 }
 
 fn link_impl(
@@ -274,7 +265,9 @@ pub(crate) fn footer(ui: &mut egui::Ui) {
     );
     line1.label(RichText::new(no_account).size(tokens::connect::FOOTER_LINE_SIZE).color(rgb(INK)));
     line1.add_space(6.0);
-    link_text(&mut line1, &get_started);
+    if link(&mut line1, &get_started, None).clicked() {
+        let _ = open::that("https://www.whatsapp.com/download");
+    }
     ui.add_space(16.0);
     let encrypted = crate::i18n::t("connect.footer_encrypted");
     let w2 = 16.0 + 6.0 + text_width(ui, &encrypted, 14.0);
@@ -289,11 +282,20 @@ pub(crate) fn footer(ui: &mut egui::Ui) {
     line2.add_space(6.0);
     line2.label(RichText::new(encrypted).size(tokens::TEXT_BODY2).color(rgb(INK_SECONDARY)));
     ui.add_space(12.0);
-    ui.label(
-        RichText::new(crate::i18n::t("connect.terms_privacy"))
-            .size(tokens::connect::TERMS_SIZE)
-            .color(rgb(INK_FAINT)),
-    );
+    if ui
+        .add(
+            egui::Label::new(
+                RichText::new(crate::i18n::t("connect.terms_privacy"))
+                    .size(tokens::connect::TERMS_SIZE)
+                    .color(rgb(INK_FAINT)),
+            )
+            .sense(Sense::click()),
+        )
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+    {
+        let _ = open::that("https://www.whatsapp.com/legal");
+    }
     ui.add_space(8.0);
     ui.label(
         RichText::new(crate::i18n::t("connect.disclaimer"))

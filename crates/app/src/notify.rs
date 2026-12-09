@@ -70,6 +70,8 @@ pub(crate) struct NotifyRequest {
 pub(crate) struct NotifySettings {
     pub messages: bool,
     pub groups: bool,
+    pub status: bool,
+    pub calls: bool,
     pub sound: bool,
     pub preview: bool,
 }
@@ -89,6 +91,25 @@ pub(crate) fn should_notify(
         ChatKind::Dm => settings.messages,
         ChatKind::Group | ChatKind::Channel => settings.groups,
     }
+}
+
+/// Whether an incoming call earns an OS popup: the Calls
+/// toggle gates it (not the message/group toggles), with the
+/// same mute, block and focus suppression messages get.
+pub(crate) fn should_notify_call(
+    settings: NotifySettings,
+    muted: bool,
+    blocked: bool,
+    focused: bool,
+) -> bool {
+    settings.calls && !muted && !blocked && !focused
+}
+
+/// Whether a new status post earns an OS popup: the Status
+/// toggle gates it; a blocked author's post never pops up,
+/// and the user's own post is not news.
+pub(crate) fn should_notify_status(settings: NotifySettings, from_me: bool, blocked: bool) -> bool {
+    settings.status && !from_me && !blocked
 }
 
 /// Composes the (summary, body) pair for the OS notification,
@@ -249,7 +270,65 @@ fn spawn_notify_worker() -> std::sync::mpsc::SyncSender<(String, String, bool)> 
     tx
 }
 
+/// Plays the outgoing-message sound: a short synthesized
+/// two-tone blip on the default output device, on its own
+/// thread. Best effort like the popup worker: no audio
+/// device is a silent no-op, never an error.
+pub(crate) fn play_outgoing_sound() {
+    std::thread::Builder::new()
+        .name("whatNext-outgoing-sound".to_owned())
+        .spawn(|| {
+            use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+            let host = cpal::default_host();
+            let Some(device) = host.default_output_device() else { return };
+            let Ok(config) = device.default_output_config() else { return };
+            let sample_rate = config.sample_rate() as f32;
+            let channels = config.channels() as usize;
+            let total = (sample_rate * 0.14) as usize;
+            let mut frame = 0_usize;
+            let stream = device.build_output_stream(
+                &config.config(),
+                move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
+                    for chunk in data.chunks_mut(channels) {
+                        let t = frame as f32 / sample_rate;
+                        // Two short notes, the second higher:
+                        // the sent-message chirp.
+                        let freq = if t < 0.07 { 880.0 } else { 1318.5 };
+                        let envelope = (1.0 - frame as f32 / total.max(1) as f32).max(0.0);
+                        let sample =
+                            (2.0 * std::f32::consts::PI * freq * t).sin() * 0.12 * envelope;
+                        for slot in chunk.iter_mut() {
+                            *slot = sample;
+                        }
+                        frame += 1;
+                    }
+                },
+                |_| {},
+                None,
+            );
+            if let Ok(stream) = stream {
+                if stream.play().is_ok() {
+                    std::thread::sleep(std::time::Duration::from_millis(180));
+                }
+            }
+        })
+        .ok();
+}
+
 impl App {
+    /// The notification settings copied out of App state, the
+    /// one construction every firing path shares.
+    pub(crate) fn notify_settings(&self) -> NotifySettings {
+        NotifySettings {
+            messages: self.settings.notify_messages,
+            groups: self.settings.notify_groups,
+            status: self.settings.notify_status,
+            calls: self.settings.notify_calls,
+            sound: self.settings.notify_sound,
+            preview: self.settings.notify_preview,
+        }
+    }
+
     /// Drains queued notification requests (filled by the upsert
     /// path for new incoming messages) and fires the popups the
     /// settings allow, coalesced by [`plan_popups`]: one popup
@@ -260,12 +339,7 @@ impl App {
         if self.session.pending_notifications.is_empty() {
             return;
         }
-        let settings = NotifySettings {
-            messages: self.settings.notify_messages,
-            groups: self.settings.notify_groups,
-            sound: self.settings.notify_sound,
-            preview: self.settings.notify_preview,
-        };
+        let settings = self.notify_settings();
         let focused = ctx.input(|i| i.viewport().focused.unwrap_or(false));
         let looking_at = focused.then_some(self.chatlist.selected_chat);
         let queued: Vec<NotifyRequest> = std::mem::take(&mut self.session.pending_notifications);
@@ -296,7 +370,14 @@ mod tests {
     }
 
     fn settings() -> NotifySettings {
-        NotifySettings { messages: true, groups: true, sound: true, preview: true }
+        NotifySettings {
+            messages: true,
+            groups: true,
+            status: true,
+            calls: true,
+            sound: true,
+            preview: true,
+        }
     }
 
     #[test]
@@ -309,6 +390,25 @@ mod tests {
         s.groups = false;
         assert!(!should_notify(s, &req(ChatKind::Group), false));
         assert!(!should_notify(s, &req(ChatKind::Channel), false));
+    }
+
+    #[test]
+    fn call_and_status_toggles_gate_their_own_categories() {
+        let mut s = settings();
+        assert!(should_notify_call(s, false, false, false));
+        s.calls = false;
+        assert!(!should_notify_call(s, false, false, false), "calls toggle off silences calls");
+        assert!(should_notify(s, &req(ChatKind::Dm), false), "messages unaffected");
+        s.calls = true;
+        assert!(!should_notify_call(s, true, false, false), "muted chat call stays silent");
+        assert!(!should_notify_call(s, false, true, false), "blocked caller stays silent");
+        assert!(!should_notify_call(s, false, false, true), "focused window sees the overlay");
+        assert!(should_notify_status(s, false, false));
+        s.status = false;
+        assert!(!should_notify_status(s, false, false), "status toggle off silences status");
+        s.status = true;
+        assert!(!should_notify_status(s, true, false), "own post is not news");
+        assert!(!should_notify_status(s, false, true), "blocked author stays silent");
     }
 
     #[test]

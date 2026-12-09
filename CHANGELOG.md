@@ -8,6 +8,17 @@ versioning.
 
 ### Changed
 
+- Share a thought opens the native About dialog (emoji
+  picker, 50-character counter, visibility row, duration
+  dropdown, preset thoughts) instead of an inline editor;
+  the chosen emoji and duration are sent with the About
+- Notifications settings follow the native anatomy:
+  Messages, Groups, Status and Calls category rows with
+  state sublines drilling into per-category pages, plus
+  show-preview, outgoing-message sound and background-sync
+  switches and a test-notification button, all wired to
+  the real notification paths
+
 - The bug center is a popup over the current screen instead
   of a list panel replacing the chat list, with the complete
   bug surface inside it
@@ -18,6 +29,11 @@ versioning.
   seen instead of flooding the list
 
 ### Fixed
+
+- The attach menu closes on an outside click, a muted
+  chat's row menu offers Unmute instead of mute durations,
+  and the connect screen's Get started and Terms links
+  open their destinations
 
 - Business information editing now saves in place like
   WhatsApp: the second website box stays open, the

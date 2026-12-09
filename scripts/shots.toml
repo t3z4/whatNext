@@ -47,7 +47,7 @@ flags = [
     "--update-badge", "--update-available", "--update-downloading", "--update-ready",
     "--pair-code", "--pair-form", "--country-picker", "--own-business-editor",
     "--status-privacy-page", "--status-privacy-picker", "--status-viewer",
-    "--status-feed", "--status-composer", "--tab",
+    "--status-feed", "--status-composer", "--tab", "--notify-page", "--about-dialog",
 ]
 
 # Treatment sweep flags: restamp the surface treatment for one run.
@@ -1257,3 +1257,31 @@ group = "debug"
 mode = "demo"
 args = ["--screen", "chats", "--debug-overlay"]
 notes = "Live performance overlay over the chat list (RIF-268)."
+
+[[scenario]]
+name = "settings-notifications"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--tab", "notifications"]
+notes = "Settings > Notifications: category rows with state sublines, preview/outgoing/background switches, test row."
+
+[[scenario]]
+name = "settings-notifications-light"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--tab", "notifications", "--theme", "light"]
+notes = "Settings > Notifications in the light theme."
+
+[[scenario]]
+name = "about-dialog"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--about-dialog"]
+notes = "The About modal: emoji button, thought input with counter, visibility row, duration dropdown, presets."
+
+[[scenario]]
+name = "about-dialog-light"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--about-dialog", "--theme", "light"]
+notes = "The About modal in the light theme."

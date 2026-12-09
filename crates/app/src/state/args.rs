@@ -304,6 +304,12 @@ pub(crate) struct Args {
     /// QA hook (--privacy-page <key>): open Settings >
     /// Privacy on one of its sub-pages (screenshots).
     pub(crate) privacy_page: Option<&'static str>,
+    /// QA hook (--notify-page <key>): open Settings >
+    /// Notifications on one category sub-page (screenshots).
+    pub(crate) notify_page: Option<&'static str>,
+    /// QA hook (--about-dialog): open the profile About
+    /// dialog (screenshots).
+    pub(crate) about_dialog: bool,
     /// QA hook (--status-privacy-page <mode>): open the
     /// Status panel's Status privacy page with the named
     /// audience mode seeded (screenshots).
@@ -520,6 +526,20 @@ impl Args {
                             _ => None,
                         };
                     }
+                }
+                "--notify-page" => {
+                    if let Some(v) = argv.get(i + 1) {
+                        args.notify_page = match v.as_str() {
+                            "messages" => Some("messages"),
+                            "groups" => Some("groups"),
+                            "status" => Some("status"),
+                            "calls" => Some("calls"),
+                            _ => None,
+                        };
+                    }
+                }
+                "--about-dialog" => {
+                    args.about_dialog = true;
                 }
                 "--status-privacy-page" => {
                     // QA hook: open the Status panel's Status

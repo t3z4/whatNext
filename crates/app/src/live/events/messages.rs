@@ -56,6 +56,9 @@ pub(super) fn try_apply(
             app.apply_message_upsert(&msg);
         }
         BackendEvent::MessageSent { chat_jid, message_id, echo_id, link_preview } => {
+            if app.settings.notify_outgoing_sound {
+                crate::notify::play_outgoing_sound();
+            }
             app.apply_message_sent(
                 &chat_jid,
                 &message_id,

@@ -499,8 +499,8 @@ mod tests {
         // Keys that already existed but the Notifications page
         // never looked up (it passed the English text instead).
         const WIRED_KEYS: &[&str] = &[
-            "notifications.messages",
-            "notifications.groups",
+            "notifications.messages_row",
+            "notifications.groups_row",
             "notifications.sound",
             "notifications.preview",
         ];

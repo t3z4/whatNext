@@ -357,6 +357,11 @@ impl App {
         if mode == crate::profile::MyProfileMode::Live {
             self.ensure_own_business_profile();
         }
+        let about_visibility = self
+            .session
+            .privacy_state
+            .get("status")
+            .map(|value| crate::live::privacy_value_label(value));
         let panels = &mut self.panels;
         let business = if mode == crate::profile::MyProfileMode::Live {
             Some(&mut panels.business)
@@ -371,6 +376,7 @@ impl App {
             crate::profile::MyProfileRows {
                 username: if username.is_empty() { None } else { Some(username.as_str()) },
                 phone: phone.as_deref(),
+                about_visibility: about_visibility.as_deref(),
             },
             business,
         )
@@ -415,6 +421,12 @@ impl App {
         }
         if intents.own_business_fetch_categories {
             self.ensure_business_categories();
+        }
+        if intents.open_about_visibility {
+            self.panels.my_profile_open = false;
+            self.settings.settings_tab = "Privacy & Security";
+            self.panels.privacy_subpage = Some("about");
+            self.shell.settings_dest_open = true;
         }
         if intents.close {
             self.panels.my_profile_open = false;

@@ -298,6 +298,8 @@ pub(super) async fn update_own_profile(
     client: &Client,
     name: Option<String>,
     about: Option<String>,
+    about_emoji: Option<String>,
+    about_expiry_secs: Option<u64>,
     photo: Option<Option<Vec<u8>>>,
 ) -> Result<(), String> {
     let profile = client.profile();
@@ -333,7 +335,16 @@ pub(super) async fn update_own_profile(
                 .map_err(|e| format!("Profile change failed: {}", super::util::error_words(&e)))?;
         } else {
             profile
-                .set_text_status(about, None, TextStatusExpiry::Never)
+                .set_text_status(
+                about,
+                about_emoji.as_deref().filter(|e| !e.trim().is_empty()),
+                match about_expiry_secs {
+                    Some(secs) if secs > 0 => {
+                        TextStatusExpiry::After(std::time::Duration::from_secs(secs))
+                    }
+                    _ => TextStatusExpiry::Never,
+                },
+            )
                 .await
                 .map_err(|e| format!("Profile change failed: {}", super::util::error_words(&e)))?;
         }
@@ -751,13 +762,13 @@ pub(super) async fn try_handle_profile(
                 sink_profile.emit(BackendEvent::OwnProfile(profile));
             });
         }
-        BackendCommand::UpdateOwnProfile { name, about, photo } => {
+        BackendCommand::UpdateOwnProfile { name, about, about_emoji, about_expiry_secs, photo } => {
             // Applied inline, like SetPrivacy: one save is
             // one outcome. Either way the profile is read
             // back afterwards, so the editor reconciles
             // with the state the server actually kept; a
             // failure is reported first, in user words.
-            match super::profile::update_own_profile(&ctx.client, name, about, photo).await {
+            match super::profile::update_own_profile(&ctx.client, name, about, about_emoji, about_expiry_secs, photo).await {
                 Ok(()) => {}
                 Err(message) => {
                     ctx.events.emit(BackendEvent::OwnProfileSaveFailed { message });

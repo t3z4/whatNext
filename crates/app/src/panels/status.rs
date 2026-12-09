@@ -2007,6 +2007,35 @@ impl App {
     /// own post); a new one joins its list, and expired ones
     /// are pruned on the way.
     pub(crate) fn apply_status_received(&mut self, status: backend::LiveStatus) {
+        // A genuinely new status post from someone else earns
+        // an OS popup when the Status notification toggle is
+        // on. Re-delivery of a held status and history-sync
+        // catch-up (stamped before this connection came up)
+        // never pop up, the same discipline messages get.
+        let is_new = !status.from_me
+            && !self.panels.updates.feed.iter().any(|e| e.status.id == status.id);
+        let history = self.session.live.as_ref().is_some_and(|s| {
+            !s.fake && crate::notify::is_history(status.timestamp, s.connected_at)
+        });
+        let blocked =
+            self.session.blocked_chats.contains(&crate::live::jid_id(&status.author_jid));
+        if is_new
+            && !history
+            && crate::notify::should_notify_status(self.notify_settings(), status.from_me, blocked)
+        {
+            let settings = self.notify_settings();
+            let title = status
+                .author_name
+                .clone()
+                .filter(|name| !name.trim().is_empty())
+                .unwrap_or_else(|| crate::i18n::t("notifications.status_title"));
+            let body = if settings.preview && !status.body.trim().is_empty() {
+                status.body.clone()
+            } else {
+                crate::i18n::t("notifications.status_body")
+            };
+            crate::notify::fire_os_notification(title, body, settings.sound);
+        }
         let entry = StatusEntry { status, local_bytes: None };
         if entry.status.from_me {
             upsert_status(&mut self.panels.updates.mine, entry);

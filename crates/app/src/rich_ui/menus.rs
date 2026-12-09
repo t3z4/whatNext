@@ -1534,7 +1534,7 @@ impl App {
             exiting,
             crate::widgets::MenuAnchor::Pivot(Align2::LEFT_BOTTOM, anchor),
             anchor,
-            crate::widgets::MenuDismiss::None,
+            crate::widgets::MenuDismiss::Catcher,
             |ui| {
                 for (icon, disc, key, in_channel_row) in Self::ATTACH_ROWS {
                     if in_channel && !in_channel_row {

@@ -1046,7 +1046,9 @@ impl crate::state::App {
                 Ok(Some(name)) => {
                     if self.send_backend_outcome(backend::BackendCommand::UpdateOwnProfile {
                         name: Some(name),
-                        about: None,
+            about: None,
+                        about_emoji: None,
+                        about_expiry_secs: None,
                         photo: None,
                     }) {
                         self.panels.business.own_saving = true;

@@ -109,6 +109,10 @@ pub(crate) struct PanelState {
     /// "whatsapp"), named by its page key; the Help page
     /// renders it instead of its index of sub-entries.
     pub(crate) help_subpage: Option<&'static str>,
+    /// The Notifications page's open category sub-page
+    /// ("messages", "groups", "status" or "calls"); the
+    /// Notifications page renders it instead of its row list.
+    pub(crate) notify_subpage: Option<&'static str>,
     /// Whether the blocked page's block-a-contact picker is
     /// open.
     pub(crate) block_picker_open: bool,

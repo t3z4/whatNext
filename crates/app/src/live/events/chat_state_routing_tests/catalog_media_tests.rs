@@ -156,6 +156,8 @@ pub(super) fn own_business_name_commit_sends_push_name_only() {
         BackendCommand::UpdateOwnProfile {
             name: Some("Roast House".to_owned()),
             about: None,
+            about_emoji: None,
+            about_expiry_secs: None,
             photo: None,
         },
         "the name commit sends only the push name"

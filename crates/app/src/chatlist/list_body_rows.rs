@@ -407,6 +407,12 @@ pub(crate) fn apply_chat_row_action(app: &mut App, row_action: Option<(u64, RowP
         RowPick::Mute(choice) => {
             app.apply_mute_for(id, choice);
         }
+        RowPick::Unmute => {
+            if let Some(c) = app.chatlist.chats.iter().find(|c| c.id == id) {
+                let (archived, pinned) = (c.archived, c.pinned);
+                app.apply_chat_action(id, archived, pinned, false);
+            }
+        }
         RowPick::MarkUnread => {
             app.mark_chat_unread(id);
         }

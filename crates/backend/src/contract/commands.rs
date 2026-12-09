@@ -790,6 +790,12 @@ pub enum BackendCommand {
         name: Option<String>,
         /// New About / text status, when changed. An empty string clears the About.
         about: Option<String>,
+        /// Emoji riding the About, when the About is set.
+        /// `None` sets no emoji.
+        about_emoji: Option<String>,
+        /// About lifetime in seconds when the About is set.
+        /// `None` never expires.
+        about_expiry_secs: Option<u64>,
         /// New profile picture, when changed: `Some(Some(jpeg))` sets the picture to the given JPEG bytes (the caller
         /// crops and sizes it, the protocol carries it as is), `Some(None)` removes the picture.
         photo: Option<Option<Vec<u8>>>,

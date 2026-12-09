@@ -522,6 +522,8 @@ fn own_profile_update_round_trips_through_the_fake() {
         .send(BackendCommand::UpdateOwnProfile {
             name: Some("New Name".to_owned()),
             about: None,
+            about_emoji: None,
+            about_expiry_secs: None,
             photo: Some(Some(vec![1, 2, 3])),
         })
         .unwrap();
@@ -540,6 +542,8 @@ fn own_profile_update_round_trips_through_the_fake() {
         .send(BackendCommand::UpdateOwnProfile {
             name: None,
             about: Some(String::new()),
+            about_emoji: None,
+            about_expiry_secs: None,
             photo: Some(None),
         })
         .unwrap();
@@ -575,6 +579,8 @@ fn own_profile_update_with_an_empty_name_fails_and_changes_nothing() {
         .send(BackendCommand::UpdateOwnProfile {
             name: Some("   ".to_owned()),
             about: Some("Should not land".to_owned()),
+            about_emoji: None,
+            about_expiry_secs: None,
             photo: None,
         })
         .unwrap();

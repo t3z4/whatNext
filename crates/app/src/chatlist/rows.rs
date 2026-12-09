@@ -34,6 +34,8 @@ pub(super) enum RowPick {
     /// Mute the chat for the chosen duration, through the
     /// real mute path (`apply_mute_for`).
     Mute(crate::live::MuteChoice),
+    /// Unmute the chat, through `apply_chat_action`.
+    Unmute,
     /// Mark the chat as unread (section 24).
     MarkUnread,
     /// Open the clear-chat confirmation for the chat.

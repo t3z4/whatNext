@@ -48,7 +48,16 @@ pub(crate) struct SettingsState {
     pub(crate) settings_tab: &'static str,
     pub(crate) notify_messages: bool,
     pub(crate) notify_groups: bool,
+    /// Status-post notifications (Settings > Notifications >
+    /// Status). Off by default, the native default.
+    pub(crate) notify_status: bool,
+    /// Incoming-call notifications (Settings > Notifications
+    /// > Calls).
+    pub(crate) notify_calls: bool,
     pub(crate) notify_sound: bool,
+    /// Play a sound when an outgoing message is sent
+    /// (Settings > Notifications). Off by default.
+    pub(crate) notify_outgoing_sound: bool,
     pub(crate) notify_preview: bool,
     pub(crate) read_receipts: bool,
     /// The account default disappearing-messages timer in
@@ -86,5 +95,5 @@ pub(crate) struct SettingsState {
     /// session has been told yet.
     pub(crate) link_previews_synced: Option<bool>,
     /// Last persisted notification-toggle tuple (persist on change).
-    pub(crate) notify_snapshot: Option<(bool, bool, bool, bool)>,
+    pub(crate) notify_snapshot: Option<(bool, bool, bool, bool, bool, bool, bool)>,
 }

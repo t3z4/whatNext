@@ -88,7 +88,7 @@ pub(super) fn try_handle_profile(
         BackendCommand::FetchOwnProfile => {
             ctx.events.emit(BackendEvent::OwnProfile(ctx.own_profile_state.clone()));
         }
-        BackendCommand::UpdateOwnProfile { name, about, photo } => {
+        BackendCommand::UpdateOwnProfile { name, about, about_emoji, about_expiry_secs, photo } => {
             if let Some(log) = &ctx.command_log {
                 let mut log = log.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 if let Some(name) = &name {
@@ -96,6 +96,12 @@ pub(super) fn try_handle_profile(
                 }
                 if let Some(about) = &about {
                     log.push(format!("profile:about={about}"));
+                    if let Some(emoji) = &about_emoji {
+                        log.push(format!("profile:about_emoji={emoji}"));
+                    }
+                    if let Some(secs) = about_expiry_secs {
+                        log.push(format!("profile:about_expiry={secs}"));
+                    }
                 }
                 if let Some(photo) = &photo {
                     match photo {
