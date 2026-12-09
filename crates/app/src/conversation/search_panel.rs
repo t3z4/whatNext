@@ -186,6 +186,17 @@ impl App {
         );
         if key != self.conversation.chat_search.cache_key {
             let query_changed = key.0 != self.conversation.chat_search.cache_key.0;
+            // The match the strip stands on, by id: a
+            // conversation change under the same query (a
+            // message arriving, an edit, a revoke) must keep
+            // the strip on that message, not on whatever
+            // message inherits its index.
+            let prev_id = self
+                .conversation
+                .chat_search
+                .current
+                .and_then(|i| self.conversation.chat_search.matches.get(i).copied());
+            let prev_index = self.conversation.chat_search.current;
             let needle = key.0.trim().to_lowercase();
             self.conversation.chat_search.matches = msgs
                 .iter()
@@ -206,10 +217,7 @@ impl App {
                 }
             } else {
                 let cs = &mut self.conversation.chat_search;
-                cs.current = match cs.current {
-                    Some(i) if len > 0 => Some(i.min(len - 1)),
-                    _ => None,
-                };
+                cs.current = resolve_current(prev_id, prev_index, &cs.matches);
             }
         }
     }
@@ -240,8 +248,10 @@ impl App {
     /// button inside at the right. The accent ring shows
     /// while the editor holds focus. The editor fills the
     /// field's height, so its galley is centered vertically.
-    /// Enter steps to the next match, Shift+Enter to the
-    /// previous, the WA Web keys.
+    /// Enter steps to the older match, Shift+Enter back to
+    /// the newer one: typing lands on the newest match, so
+    /// Enter walking newer would be a dead key at the end
+    /// it starts from.
     fn draw_search_field(&mut self, ui: &mut egui::Ui, t: Tokens) {
         let hint = crate::i18n::t("search.in_chat_hint");
         let has_query = !self.conversation.chat_search.query.is_empty();
@@ -312,7 +322,7 @@ impl App {
             let (enter, shift) =
                 ui.ctx().input(|i| (i.key_pressed(egui::Key::Enter), i.modifiers.shift));
             if enter {
-                self.step_search_match(if shift { -1 } else { 1 });
+                self.step_search_match(enter_step(shift));
             }
         }
         if self.conversation.chat_search.focus_armed {
@@ -434,6 +444,32 @@ fn search_clear_button(ui: &mut egui::Ui, t: Tokens) -> bool {
         .clicked()
 }
 
+/// The step Enter asks for: older matches on plain Enter
+/// (the direction the up arrow walks, away from the newest
+/// match typing landed on), newer on Shift+Enter.
+fn enter_step(shift: bool) -> i64 {
+    if shift { 1 } else { -1 }
+}
+
+/// Where the strip stands after the match list recomputes
+/// under the same query: on the same message when it still
+/// matches (its index may have moved), else clamped to the
+/// nearest surviving position, and on the newest match
+/// when matches return after a stretch with none, so the
+/// count and the arrows never describe a position the
+/// strip is not on.
+fn resolve_current(prev_id: Option<u64>, prev_index: Option<usize>, matches: &[u64]) -> Option<usize> {
+    if matches.is_empty() {
+        return None;
+    }
+    if let Some(id) = prev_id {
+        if let Some(index) = matches.iter().position(|m| *m == id) {
+            return Some(index);
+        }
+    }
+    Some(prev_index.map_or(matches.len() - 1, |i| i.min(matches.len() - 1)))
+}
+
 /// The match index one step from `current`, clamped at both
 /// ends (the arrows disable there instead of wrapping).
 /// `None` when there are no matches to step through.
@@ -461,7 +497,7 @@ fn match_label(current: Option<usize>, len: usize, query_empty: bool) -> Option<
 
 #[cfg(test)]
 mod tests {
-    use super::{match_label, step_match};
+    use super::{enter_step, match_label, resolve_current, step_match};
 
     #[test]
     fn stepping_clamps_at_both_ends() {
@@ -471,6 +507,30 @@ mod tests {
         assert_eq!(step_match(Some(0), 3, 1), Some(1));
         assert_eq!(step_match(None, 0, 1), None, "no matches, no step");
         assert_eq!(step_match(None, 4, -1), Some(2), "no current steps from the newest");
+    }
+
+    #[test]
+    fn enter_walks_older_from_the_newest_match() {
+        assert_eq!(enter_step(false), -1, "plain Enter steps to older matches");
+        assert_eq!(enter_step(true), 1, "Shift+Enter steps back to newer matches");
+        // Typing lands on the newest match: Enter from there
+        // must move, not clamp in place.
+        assert_eq!(step_match(Some(2), 3, enter_step(false)), Some(1));
+    }
+
+    #[test]
+    fn current_match_survives_recompute_by_id() {
+        // A newer match arriving shifts nothing the strip
+        // stands on; an older one arriving moves its index.
+        assert_eq!(resolve_current(Some(20), Some(1), &[10, 20, 30]), Some(1));
+        assert_eq!(resolve_current(Some(20), Some(1), &[5, 10, 20, 30]), Some(2));
+        // The stood-on match revoked: clamp to the nearest
+        // surviving position instead of pointing past the end.
+        assert_eq!(resolve_current(Some(30), Some(2), &[10, 20]), Some(1));
+        // Matches returning after none: stand on the newest,
+        // the position the count label already described.
+        assert_eq!(resolve_current(None, None, &[10, 20]), Some(1));
+        assert_eq!(resolve_current(Some(10), Some(0), &[]), None);
     }
 
     #[test]

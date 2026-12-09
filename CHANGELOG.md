@@ -28,6 +28,11 @@ versioning.
 
 ### Fixed
 
+- In-chat search: Enter steps to older matches from the
+  newest match typing lands on, and the current match
+  keeps its message when the conversation changes under
+  the same query
+
 - Indonesian copy addresses the user as Anda throughout, with
   Pengaturan for Settings and a distinct log-out label
 - English copy uses one spelling for Favorites and the
