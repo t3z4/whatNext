@@ -94,6 +94,8 @@
 "labels.empty_caption" = "Labels keep chats and messages organized, synced across your devices."
 "labels.delete_title" = "Delete label?"
 "lists.new_entry" = "New list"
+"lists.filter_by_list" = "Filter by list"
+"labels.color_number" = "Color {number}"
 "lists.intro_title" = "Organize your chats with Lists"
 "lists.intro_filters" = "Any list you create becomes a filter at the top of your Chats tab."
 "lists.intro_private" = "Only you can see your lists."

@@ -96,6 +96,8 @@
 
 # ---- mark all read + lists (post-catalog additions) ----
 "lists.new_entry" = "Daftar baru"
+"lists.filter_by_list" = "Filter menurut daftar"
+"labels.color_number" = "Warna {number}"
 "lists.intro_title" = "Atur obrolan Anda dengan Daftar"
 "lists.intro_filters" = "Daftar apa pun yang Anda buat menjadi filter di bagian atas tab Chat Anda."
 "lists.intro_private" = "Hanya Anda yang bisa melihat daftar Anda."
