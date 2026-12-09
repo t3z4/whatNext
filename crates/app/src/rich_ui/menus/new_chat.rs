@@ -3,6 +3,7 @@
 //! handling, and the picker's section and seed helpers.
 
 use super::*;
+use crate::tokens;
 
 /// The picker's username lookup block: a search typed as
 /// a username offers the lookup in place, and the
@@ -47,19 +48,19 @@ pub(super) fn username_lookup_block(
         ui.add_space(SP_1);
         ui.label(
             RichText::new(crate::i18n::tf("chats.username_not_found", "username", username))
-                .size(12.0)
+                .size(tokens::TEXT_CAPTION)
                 .color(rgb(t.text_secondary)),
         );
     }
     if let Some(error) = &new_chat.username_error {
         ui.add_space(SP_1);
-        ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
+        ui.label(RichText::new(error.clone()).size(tokens::TEXT_CAPTION).color(rgb(t.danger)));
     }
     if let Some(username) = &new_chat.username_key_required {
         ui.add_space(SP_1);
         ui.label(
             RichText::new(crate::i18n::tf("chats.username_key_required", "username", username))
-                .size(12.0)
+                .size(tokens::TEXT_CAPTION)
                 .color(rgb(t.text_secondary)),
         );
     }
@@ -136,7 +137,7 @@ pub(super) fn labeled_field(
         egui::pos2(label_rect.left() + 2.0, label_rect.center().y),
         egui::Align2::LEFT_CENTER,
         label,
-        egui::FontId::proportional(12.0),
+        egui::FontId::proportional(tokens::TEXT_CAPTION),
         rgb(if focused { t.accent } else { t.text_secondary }),
     );
     let rect = shown.response.rect;
@@ -182,14 +183,14 @@ pub(super) fn country_picker_body(
                 row.avatar_center(),
                 egui::Align2::CENTER_CENTER,
                 crate::countries::flag_emoji(country.iso),
-                egui::FontId::proportional(22.0),
+                egui::FontId::proportional(tokens::TEXT_HEADING),
                 rgb(t.text_primary),
             );
             crate::widgets::paint_row_title(
                 ui,
                 &row,
                 country.name,
-                crate::theme::medium(15.0),
+                crate::theme::medium(tokens::rich::ROW_SIZE),
                 rgb(t.text_primary),
                 row.rect.width() - 86.0,
             );
@@ -197,7 +198,7 @@ pub(super) fn country_picker_body(
                 egui::pos2(row.rect.right() - 16.0, row.rect.center().y),
                 egui::Align2::RIGHT_CENTER,
                 format!("+{}", country.dial),
-                egui::FontId::proportional(14.0),
+                egui::FontId::proportional(tokens::TEXT_BODY2),
                 rgb(t.text_secondary),
             );
             if row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {

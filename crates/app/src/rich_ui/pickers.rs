@@ -251,9 +251,11 @@ impl App {
                 |ui| {
                     ui.set_width(340.0);
                     let mut used: Option<String> = None;
-                    let any_hit = crate::rich_ui::emoji::GROUPS
-                        .iter()
-                        .any(|g| g.emoji.iter().any(|e| emoji::matches(e, &query)));
+                    // Folded into the paint loop below: a
+                    // separate any-hit scan plus a collected
+                    // hit list per group walked the whole
+                    // table twice more per frame.
+                    let mut any_hit = false;
                     if query.is_empty() && !recents.is_empty() {
                         section_label(ui, t, &crate::i18n::t("emoji.recent"));
                         ui.horizontal_wrapped(|ui| {
@@ -268,11 +270,6 @@ impl App {
                         ui.add_space(SP_1_5);
                     }
                     for (idx, group) in crate::rich_ui::emoji::GROUPS.iter().enumerate() {
-                        let hits: Vec<&(&str, &str)> =
-                            group.emoji.iter().filter(|e| emoji::matches(e, &query)).collect();
-                        if hits.is_empty() {
-                            continue;
-                        }
                         if query.is_empty() {
                             let label = ui.label(
                                 RichText::new(crate::i18n::t(group.label_key))
@@ -285,22 +282,37 @@ impl App {
                                 jumped = true;
                             }
                         }
+                        let mut painted = false;
                         ui.horizontal_wrapped(|ui| {
-                            for (pos, emoji) in hits.iter().enumerate() {
+                            for (pos, emoji) in group
+                                .emoji
+                                .iter()
+                                .filter(|e| emoji::matches(e, &query))
+                                .enumerate()
+                            {
+                                painted = true;
+                                any_hit = true;
                                 let shown = crate::rich_ui::emoji::apply_skin_tone(emoji.0, tone);
                                 if emoji_button(ui, t, &shown, (idx, pos)) {
-                                    used = Some(shown);
+                                    used = Some(shown.into_owned());
                                 }
                             }
                         });
-                        ui.add_space(SP_1_5);
+                        if painted {
+                            ui.add_space(SP_1_5);
+                        }
                     }
                     if !query.is_empty() && !any_hit {
                         super::picker_cells::picker_empty_search(ui, t);
                     }
                     if let Some(emoji) = used {
                         emoji::note_used(&mut self.conversation.picker.emoji_recents, &emoji);
-                        self.conversation.composer.draft.push_str(&emoji);
+                        emoji::insert_emoji_at_caret(
+                            ui.ctx(),
+                            crate::conversation::composer_input_id(),
+                            &mut self.conversation.composer.draft,
+                            &emoji,
+                        );
                     }
                 },
             );
@@ -452,7 +464,7 @@ impl App {
                         // 9 Dec 2026).
                         ui.painter().rect_filled(
                             rect,
-                            CornerRadius::same(12),
+                            CornerRadius::same(tokens::RADIUS_SMALL),
                             rgb(core::theme::mix(t.bg_panel_alt, t.border, 0.35)),
                         );
                         if !landed {
@@ -464,7 +476,7 @@ impl App {
                         if landed {
                             ui.painter().rect_stroke(
                                 rect,
-                                CornerRadius::same(12),
+                                CornerRadius::same(tokens::RADIUS_SMALL),
                                 egui::Stroke::new(
                                     1.0_f32,
                                     rgb(core::theme::mix(t.border, t.text_faint, 0.45)),
@@ -521,8 +533,18 @@ impl App {
         );
         ui.add_space(SP_1);
         let query = self.conversation.picker.sticker_search.trim().to_owned();
-        let mut packs = self.conversation.picker.sticker_packs.clone();
-        if !query.is_empty() {
+        // Without a search the packs move out for the draw
+        // and back after it: cloning every pack and sticker
+        // path per frame was the tab's standing cost. A
+        // search filters a clone, because retaining must not
+        // destroy the unfiltered list.
+        let searching = !query.is_empty();
+        let mut packs = if searching {
+            self.conversation.picker.sticker_packs.clone()
+        } else {
+            std::mem::take(&mut self.conversation.picker.sticker_packs)
+        };
+        if searching {
             packs.retain_mut(|pack| {
                 if crate::rich_ui::emoji::sticker_name_matches(&pack.name, &query) {
                     return true;
@@ -677,7 +699,7 @@ impl App {
                                     // preview rests static.
                                     ui.painter().rect_filled(
                                         rect,
-                                        CornerRadius::same(12),
+                                        CornerRadius::same(tokens::RADIUS_SMALL),
                                         rgb(core::theme::mix(t.bg_panel_alt, t.border, 0.35)),
                                     );
                                     if !failed {
@@ -717,6 +739,9 @@ impl App {
             },
         )
         .inner;
+        if !searching {
+            self.conversation.picker.sticker_packs = packs;
+        }
         self.request_sticker_previews(missing);
     }
 
@@ -733,11 +758,20 @@ impl App {
         ctx: &egui::Context,
     ) -> std::collections::HashMap<u64, crate::widgets::AvatarPhoto> {
         let current = self.chatlist.selected_chat;
-        let chats: Vec<core::model::Chat> =
-            self.chatlist.chats.iter().filter(|c| c.id != current).cloned().collect();
-        let mut photos = std::collections::HashMap::new();
-        for chat in &chats {
-            photos.insert(chat.id, self.chat_avatar_state(ctx, chat));
+        // Identity tuples only: cloning every chat (message
+        // history included) to resolve avatars was the
+        // forward picker's per-frame cost, and the funnel
+        // reads nothing but id, kind and title.
+        let targets: Vec<(u64, core::model::ChatKind, String)> = self
+            .chatlist
+            .chats
+            .iter()
+            .filter(|c| c.id != current)
+            .map(|c| (c.id, c.kind, c.title.clone()))
+            .collect();
+        let mut photos = std::collections::HashMap::with_capacity(targets.len());
+        for (id, kind, title) in &targets {
+            photos.insert(*id, self.chat_avatar_state_for(ctx, *id, *kind, title));
         }
         photos
     }
@@ -1254,7 +1288,7 @@ fn forward_target_chip(
     let mut remove = false;
     egui::Frame::new()
         .fill(rgb(t.bg_panel_alt))
-        .corner_radius(egui::CornerRadius::same(14))
+        .corner_radius(egui::CornerRadius::same(tokens::rich::CHIP_RADIUS))
         .inner_margin(egui::Margin::symmetric(10, 4))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -1268,8 +1302,29 @@ fn forward_target_chip(
                     seed,
                     photo,
                 );
-                ui.label(RichText::new(title).size(13.0).color(rgb(t.text_primary)));
-                let (rect, resp) = ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::click());
+                // Long names truncate in the chip; the full
+                // name stays on hover and in the label below.
+                ui.scope(|ui| {
+                    ui.set_max_width(180.0);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(title)
+                                .size(tokens::rich::BODY_SIZE)
+                                .color(rgb(t.text_primary)),
+                        )
+                        .truncate(),
+                    )
+                    .on_hover_text(title);
+                });
+                // 24 pt hit target, the WCAG 2.5.8 AA floor.
+                let (rect, resp) = ui.allocate_exact_size(Vec2::splat(24.0), egui::Sense::click());
+                if resp.has_focus() {
+                    ui.painter().circle_stroke(
+                        rect.center(),
+                        11.25,
+                        egui::Stroke::new(1.5_f32, rgb(t.accent)),
+                    );
+                }
                 crate::icons::draw(
                     ui.painter(),
                     crate::icons::Icon::X,
@@ -1278,7 +1333,15 @@ fn forward_target_chip(
                     rgb(t.text_secondary),
                     rgb(t.bg_panel_alt),
                 );
-                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                let remove_label = crate::i18n::tf("common.remove_named", "name", title);
+                resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, remove_label.clone())
+                });
+                if resp
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(remove_label)
+                    .clicked()
+                {
                     remove = true;
                 }
             });
@@ -1346,10 +1409,10 @@ fn forward_target_row(
         crate::widgets::ellipsize(
             ui,
             title,
-            crate::theme::medium(12.0),
+            crate::theme::medium(tokens::TEXT_CAPTION),
             (row.rect.right() - 52.0 - (row.rect.left() + 36.0)).max(0.0),
         ),
-        crate::theme::medium(12.0),
+        crate::theme::medium(tokens::TEXT_CAPTION),
         rgb(t.text_primary),
     );
     // WhatsApp paints the accent disc with its check on a
@@ -1423,7 +1486,7 @@ fn forward_target_list(
                 ui.add_space(SP_2);
                 ui.label(
                     RichText::new(crate::i18n::t("forward.recent_chats"))
-                        .size(13.0)
+                        .size(tokens::rich::BODY_SIZE)
                         .color(rgb(t.text_secondary)),
                 );
                 ui.add_space(SP_1);

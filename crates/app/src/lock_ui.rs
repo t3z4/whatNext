@@ -25,6 +25,7 @@ use crate::lock_pin::{
 };
 use crate::state::{App, CodeError, CodePrompt};
 use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_3, SP_4, SP_6};
+use crate::tokens::{lock, TEXT_BODY2, TEXT_CAPTION, TEXT_HEADLINE1};
 use eframe::egui::{self, Align2, RichText, Vec2};
 
 /// View state for the code prompt, kept in egui temp data:
@@ -184,7 +185,7 @@ impl App {
                 header.center(),
                 Align2::CENTER_CENTER,
                 title,
-                crate::theme::semibold(20.0),
+                crate::theme::semibold(lock::HEADING_SIZE),
                 rgb(t.text_primary),
             );
             if close_button(ui, t, egui::Pos2::new(header.max.x - 18.0, header.center().y)) {
@@ -200,7 +201,7 @@ impl App {
                 } else {
                     body.to_owned()
                 },
-                egui::FontId::proportional(13.0),
+                egui::FontId::proportional(lock::META_SIZE),
                 rgb(t.text_secondary),
                 content_w,
             );
@@ -238,7 +239,7 @@ impl App {
                     slot.center(),
                     Align2::CENTER_CENTER,
                     message,
-                    egui::FontId::proportional(12.5),
+                    egui::FontId::proportional(lock::CAPTION_SIZE),
                     rgb(t.danger),
                 );
             } else if entry_len > 0 && entry_len < core::lockcode::MIN_CODE_LEN {
@@ -250,7 +251,7 @@ impl App {
                     slot.center(),
                     Align2::CENTER_CENTER,
                     crate::i18n::t("app_lock.pin_too_short"),
-                    egui::FontId::proportional(12.5),
+                    egui::FontId::proportional(lock::CAPTION_SIZE),
                     rgb(t.text_secondary),
                 );
             }
@@ -360,7 +361,7 @@ impl App {
             cancel = true;
         }
         ui.add_space(SP_2);
-        ui.label(RichText::new(body).size(12.0).color(rgb(t.text_secondary)));
+        crate::widgets::dialog_body(ui, t, body);
         ui.add_space(SP_2_5);
         let (enter, live_error) = self.code_prompt_fields(ui, ctx, t, create, &mut view.reveal);
         if enter {
@@ -450,7 +451,7 @@ impl App {
             t,
             &mut self.session.code_entry,
             "",
-            280.0,
+            ui.available_width(),
             reveal,
             &crate::i18n::t(if shown { "locked.hide_code" } else { "locked.show_code" }),
         );
@@ -476,9 +477,9 @@ impl App {
     ) -> bool {
         if create {
             ui.add_space(SP_1);
-            ui.label(RichText::new(crate::i18n::t("locked.too_short")).size(12.0).color(rgb(
-                if live_error == Some(CodeError::TooShort) { t.danger } else { t.text_faint },
-            )));
+            ui.label(RichText::new(crate::i18n::t("locked.too_short")).size(TEXT_CAPTION).color(
+                rgb(if live_error == Some(CodeError::TooShort) { t.danger } else { t.text_faint }),
+            ));
             ui.add_space(SP_2);
             code_field_label(ui, t, crate::i18n::t("locked.repeat_hint"));
             let shown = *reveal_repeat;
@@ -487,7 +488,7 @@ impl App {
                 t,
                 &mut self.session.code_entry_repeat,
                 "",
-                280.0,
+                ui.available_width(),
                 reveal_repeat,
                 &crate::i18n::t(if shown { "locked.hide_code" } else { "locked.show_code" }),
             );
@@ -496,7 +497,7 @@ impl App {
                 ui.add_space(SP_1);
                 ui.label(
                     RichText::new(crate::i18n::t("locked.mismatch"))
-                        .size(12.0)
+                        .size(TEXT_CAPTION)
                         .color(rgb(t.danger)),
                 );
             }
@@ -511,7 +512,7 @@ impl App {
                         CodeError::TooShort => "locked.too_short",
                         CodeError::CreateFailed => "locked.create_failed",
                     }))
-                    .size(12.0)
+                    .size(TEXT_CAPTION)
                     .color(rgb(t.danger)),
                 );
             }
@@ -623,7 +624,7 @@ impl App {
                     centered_label(
                         ui,
                         &crate::i18n::t("app_lock.title"),
-                        crate::theme::semibold(24.0),
+                        crate::theme::semibold(TEXT_HEADLINE1),
                         rgb(t.text_primary),
                         column_w,
                     );
@@ -635,7 +636,7 @@ impl App {
                         } else {
                             "app_lock.enter_pin"
                         }),
-                        egui::FontId::proportional(14.0),
+                        egui::FontId::proportional(TEXT_BODY2),
                         rgb(t.text_secondary),
                         column_w,
                     );
@@ -730,7 +731,7 @@ impl App {
                     centered_label(
                         ui,
                         &crate::i18n::t("app_lock.body"),
-                        egui::FontId::proportional(12.0),
+                        egui::FontId::proportional(TEXT_CAPTION),
                         rgb(t.text_secondary),
                         column_w,
                     );
@@ -749,7 +750,7 @@ fn code_prompt_header(ui: &mut egui::Ui, t: core::theme::Tokens, title: &str) ->
     ui.horizontal(|ui| {
         brand_mark(ui, t, 34.0);
         ui.add_space(SP_1_5);
-        ui.label(RichText::new(title).size(15.0).strong());
+        crate::widgets::dialog_title(ui, title);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(36.0), egui::Sense::hover());
             if close_button(ui, t, rect.center()) {
@@ -770,14 +771,14 @@ fn close_button(ui: &mut egui::Ui, t: core::theme::Tokens, center: egui::Pos2) -
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
     let hov = crate::anim::hover_factor(ui, "lock_close", resp.hovered());
     if hov > 0.001 {
-        ui.painter().circle_filled(
-            center,
-            18.0,
-            crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 160.0) as u8),
-        );
+        // The search rung stepped in: panel-alt at partial
+        // alpha painted white on the white light dialog.
+        let surface = if t.is_light() { t.bg_panel } else { t.bg_app };
+        let fill = core::theme::mix(surface, t.bg_search, hov);
+        ui.painter().circle_filled(center, 18.0, rgb(fill));
     }
     if resp.has_focus() {
-        ui.painter().circle_stroke(center, 18.0, egui::Stroke::new(2.0_f32, rgb(t.accent)));
+        ui.painter().circle_stroke(center, 17.25, egui::Stroke::new(1.5_f32, rgb(t.accent)));
     }
     crate::icons::draw(
         ui.painter(),
@@ -792,7 +793,11 @@ fn close_button(ui: &mut egui::Ui, t: core::theme::Tokens, center: egui::Pos2) -
 
 /// A code field's label, set above its field.
 fn code_field_label(ui: &mut egui::Ui, t: core::theme::Tokens, text: String) {
-    ui.label(RichText::new(text).font(crate::theme::semibold(12.5)).color(rgb(t.text_primary)));
+    ui.label(
+        RichText::new(text)
+            .font(crate::theme::semibold(lock::CAPTION_SIZE))
+            .color(rgb(t.text_primary)),
+    );
     ui.add_space(SP_1);
 }
 

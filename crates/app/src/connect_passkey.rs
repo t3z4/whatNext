@@ -8,6 +8,7 @@
 use crate::connect::{FIELD_W, QR_SLOT};
 use crate::state::App;
 use crate::theme::{rgb, SP_1_5, SP_2, SP_3};
+use crate::tokens;
 use core::theme::Tokens;
 use eframe::egui::{self, RichText, Sense, Vec2};
 
@@ -27,7 +28,11 @@ pub(crate) fn connect_passkey_panel(
     stage: &crate::passkey::PasskeyStage,
 ) {
     ui.add_space(SP_1_5);
-    ui.label(RichText::new(crate::i18n::t("connect.passkey_title")).size(15.0).strong());
+    ui.label(
+        RichText::new(crate::i18n::t("connect.passkey_title"))
+            .size(tokens::connect::ROW_LABEL_SIZE)
+            .strong(),
+    );
     ui.add_space(SP_3);
     match stage {
         crate::passkey::PasskeyStage::AwaitingAssertion { .. } => {
@@ -36,7 +41,7 @@ pub(crate) fn connect_passkey_panel(
         crate::passkey::PasskeyStage::AwaitingConfirmation { code } => {
             ui.label(
                 RichText::new(crate::i18n::t("connect.passkey_confirm_body"))
-                    .size(12.0)
+                    .size(tokens::TEXT_CAPTION)
                     .color(rgb(t.text_secondary)),
             );
             ui.add_space(SP_3);
@@ -85,7 +90,7 @@ fn connect_passkey_assertion(app: &mut App, ui: &mut egui::Ui, t: Tokens) {
     if submitted {
         ui.label(
             RichText::new(crate::i18n::t("connect.passkey_verifying"))
-                .size(12.0)
+                .size(tokens::TEXT_CAPTION)
                 .color(rgb(t.text_secondary)),
         );
         return;
@@ -93,7 +98,7 @@ fn connect_passkey_assertion(app: &mut App, ui: &mut egui::Ui, t: Tokens) {
     let Some(phase) = phase else {
         ui.label(
             RichText::new(crate::i18n::t("connect.passkey_waiting_body"))
-                .size(12.0)
+                .size(tokens::TEXT_CAPTION)
                 .color(rgb(t.text_secondary)),
         );
         ui.add_space(SP_3);
@@ -148,7 +153,7 @@ fn connect_passkey_pin(
         } else {
             "connect.passkey_pin_title"
         }))
-        .size(13.0)
+        .size(tokens::connect::DEMO_ENTRY_SIZE)
         .strong(),
     );
     ui.add_space(SP_2);
@@ -158,7 +163,7 @@ fn connect_passkey_pin(
         } else {
             "connect.passkey_pin_body"
         }))
-        .size(12.0)
+        .size(tokens::TEXT_CAPTION)
         .color(rgb(t.text_secondary)),
     );
     if let Some(left) = prompt.attempts_left {
@@ -169,7 +174,7 @@ fn connect_passkey_pin(
                 "count",
                 &left.to_string(),
             ))
-            .size(11.0)
+            .size(tokens::connect::PASSKEY_META_SIZE)
             .color(rgb(t.text_faint)),
         );
     }
@@ -222,7 +227,11 @@ fn connect_passkey_phase_line(
 ) {
     use crate::passkey::CeremonyPhase;
     let line = |ui: &mut egui::Ui, key: &str| {
-        ui.label(RichText::new(crate::i18n::t(key)).size(12.0).color(rgb(t.text_secondary)));
+        ui.label(
+            RichText::new(crate::i18n::t(key))
+                .size(tokens::TEXT_CAPTION)
+                .color(rgb(t.text_secondary)),
+        );
     };
     match phase {
         CeremonyPhase::Starting | CeremonyPhase::SearchingKey => {
@@ -254,7 +263,7 @@ fn connect_passkey_phase_line(
                         "count",
                         &left.to_string(),
                     ))
-                    .size(11.0)
+                    .size(tokens::connect::PASSKEY_META_SIZE)
                     .color(rgb(t.text_faint)),
                 );
             }

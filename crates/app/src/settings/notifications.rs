@@ -14,6 +14,7 @@
 
 use super::*;
 use crate::icons::Icon;
+use crate::tokens;
 
 impl App {
     pub(crate) fn page_notifications(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
@@ -180,7 +181,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(crate::i18n::t("notifications.test"))
-                    .size(16.0)
+                    .size(tokens::TEXT_BODY)
                     .color(rgb(t.text_primary)),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -203,7 +204,7 @@ impl App {
         ui.add_space(SP_4);
         ui.label(
             RichText::new(crate::i18n::t("notifications.permission_note"))
-                .size(13.0)
+                .size(tokens::settings::META_SIZE)
                 .color(rgb(t.text_secondary)),
         );
     }
@@ -352,14 +353,14 @@ fn notify_category_row(
         Pos2::new(rect.left() + 44.0, cy - 11.0),
         egui::Align2::LEFT_CENTER,
         title,
-        FontId::proportional(16.0),
+        FontId::proportional(tokens::TEXT_BODY),
         rgb(t.text_primary),
     );
     ui.painter().text(
         Pos2::new(rect.left() + 44.0, cy + 12.0),
         egui::Align2::LEFT_CENTER,
         state,
-        FontId::proportional(14.0),
+        FontId::proportional(tokens::TEXT_BODY2),
         rgb(t.text_secondary),
     );
     crate::icons::draw(

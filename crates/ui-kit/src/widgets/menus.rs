@@ -158,13 +158,25 @@ fn menu_wash(ui: &mut egui::Ui, t: Tokens, rect: egui::Rect, resp: &egui::Respon
     });
     let hov = crate::anim::hover_factor(ui, ("menu_row", key), resp.hovered());
     let press = crate::anim::press_factor(ui, ("menu_row", key), resp.is_pointer_button_down_on());
+    if let Some(fill) = menu_wash_fill(t, hov, press) {
+        ui.painter().rect_filled(rect, egui::CornerRadius::same(t.radius.micro), rgb(fill));
+    }
+}
+
+/// The wash fill for one menu row state, mixed off the
+/// popup surface the row actually sits on toward the
+/// search rung. The panel-to-panel-alt mix it replaces
+/// painted white on white in the light scheme (both rungs
+/// are white there), so kebab and popup rows gave no
+/// hover feedback at all in that scheme.
+fn menu_wash_fill(t: Tokens, hov: f32, press: f32) -> Option<Rgb> {
+    let surface = if t.is_light() { t.bg_panel } else { t.bg_app };
     if press > 0.001 {
-        let pressed = core::theme::pressed_step(t.bg_panel_alt);
-        let fill = core::theme::mix(t.bg_panel_alt, pressed, press);
-        ui.painter().rect_filled(rect, egui::CornerRadius::same(t.radius.micro), rgb(fill));
+        Some(core::theme::mix(t.bg_search, core::theme::pressed_step(t.bg_search), press))
     } else if hov > 0.001 {
-        let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
-        ui.painter().rect_filled(rect, egui::CornerRadius::same(t.radius.micro), rgb(fill));
+        Some(core::theme::mix(surface, t.bg_search, hov))
+    } else {
+        None
     }
 }
 
@@ -192,11 +204,13 @@ pub fn menu_separator(ui: &mut egui::Ui, t: Tokens) {
     ui.add_space(crate::theme::SP_1);
     let width = menu_row_width(ui, MENU_MIN_W, MENU_MAX_W);
     let (line, _) = ui.allocate_exact_size(egui::vec2(width, 1.0), egui::Sense::hover());
-    let c = rgb(t.border);
+    // The full readable hairline: the border token at
+    // partial alpha dissolved into the menu fill in both
+    // schemes, so grouped menus read as one unbroken list.
     ui.painter().hline(
         (line.left() + 16.0)..=(line.right() - 16.0),
         line.center().y,
-        egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 100)),
+        egui::Stroke::new(1.0_f32, crate::theme::hairline(t)),
     );
     ui.add_space(crate::theme::SP_1);
 }
@@ -507,7 +521,7 @@ fn menu_item_row(
             egui::pos2(rect.left() + 19.0, rect.center().y),
             crate::icons::SIZE_MENU,
             rgb(color),
-            rgb(t.bg_panel),
+            crate::theme::popup_fill(t),
         );
     }
     let label_max_w = match hint {
@@ -863,6 +877,18 @@ mod tests {
             assert_eq!(menu.corner_radius, padded.corner_radius);
             assert_eq!(menu.inner_margin, egui::Margin::ZERO);
             assert_eq!(padded.inner_margin, egui::Margin::symmetric(12, 10));
+        }
+    }
+
+    #[test]
+    fn menu_row_wash_reads_in_both_schemes() {
+        for t in [core::theme::Tokens::dark(), core::theme::Tokens::light()] {
+            let surface = if t.is_light() { t.bg_panel } else { t.bg_app };
+            assert_eq!(super::menu_wash_fill(t, 0.0, 0.0), None);
+            let hover = super::menu_wash_fill(t, 1.0, 0.0).expect("hover paints");
+            assert_ne!(hover, surface, "hover separates from the menu surface");
+            let pressed = super::menu_wash_fill(t, 1.0, 1.0).expect("press paints");
+            assert_ne!(pressed, hover, "press steps past hover");
         }
     }
 }

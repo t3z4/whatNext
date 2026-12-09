@@ -217,6 +217,25 @@ fn shipped_themes_meet_wcag_aa() {
             ),
             ("notice_system_text on notice_system", t.notice_system_text, t.notice_system, 4.5),
             ("accent on bg_panel", t.accent, t.bg_panel, 3.0),
+            // Measured 9 Dec 2026 (dark / light): primary
+            // text on chat 15.34 / 17.60, on search
+            // 11.47 / 17.65, on the selected chip
+            // 11.47 / 17.86; secondary on incoming bubble
+            // 6.03 / 5.74, on search 5.32 / 5.12; danger
+            // on panel 5.55 / 4.61; the selected nav glyph
+            // on its chip pill 12.12 / 4.53. The read tick
+            // is a UI glyph, held to the 3:1 floor:
+            // 4.59 / 3.62 on the outgoing bubble.
+            ("text_primary on bg_chat", t.text_primary, t.bg_chat, 4.5),
+            ("text_primary on bg_search", t.text_primary, t.bg_search, 4.5),
+            ("text_primary on chip_active", t.text_primary, t.chip_active, 4.5),
+            ("text_secondary on bubble_in", t.text_secondary, t.bubble_in, 4.5),
+            ("text_secondary on bg_search", t.text_secondary, t.bg_search, 4.5),
+            ("danger on bg_panel", t.danger, t.bg_panel, 4.5),
+            ("on_accent on accent", t.on_accent(), t.accent, 4.5),
+            ("on_danger on danger", t.on_danger(), t.danger, 4.5),
+            ("nav_selected_glyph on chip_active", t.nav_selected_glyph, t.chip_active, 4.5),
+            ("tick_read on bubble_out", t.tick_read, t.bubble_out, 3.0),
         ] {
             let ratio = contrast_ratio(fg, bg);
             assert!(ratio >= min, "{name}: {label} is {ratio:.2}:1, needs {min}:1");
@@ -394,4 +413,18 @@ fn dark_floor_is_a_soft_gray() {
         "dark chat floor luminance too close to black: {}",
         relative_luminance(t.bg_chat)
     );
+}
+
+#[test]
+fn dark_on_accent_is_the_wds_content_on_accent_tone() {
+    // --WDS-content-on-accent on the dark scheme is #0A1014,
+    // not pure black; the badge wears the accent, so its text
+    // carries the same tone.
+    let dark = Tokens::native_dark();
+    assert_eq!(dark.on_accent(), Rgb(0x0A, 0x10, 0x14));
+    assert_eq!(dark.badge_text, Rgb(0x0A, 0x10, 0x14));
+    // A custom accent keeps the computed on-color.
+    let mut custom = dark;
+    custom.accent = Rgb(0x53, 0xBD, 0xEB);
+    assert_eq!(custom.on_accent(), on_color(custom.accent));
 }

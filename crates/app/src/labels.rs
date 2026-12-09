@@ -13,6 +13,7 @@ use crate::empty_states::composed as empty;
 use crate::icons::Icon;
 use crate::state::{App, LabelPickerTarget, Screen};
 use crate::theme::{rgb, SP_1, SP_2, SP_2_5};
+use crate::tokens;
 use core::theme::Tokens;
 use eframe::egui::{self, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
 
@@ -84,7 +85,7 @@ fn draw_label_row(
         Pos2::new(rect.left() + crate::widgets::TEXT_X, rect.top() + crate::widgets::TITLE_DY),
         egui::Align2::LEFT_CENTER,
         &label.name,
-        crate::theme::medium(15.0),
+        crate::theme::medium(tokens::rows::TITLE_SIZE),
         rgb(t.text_primary),
     );
 
@@ -93,7 +94,7 @@ fn draw_label_row(
         Pos2::new(rect.left() + crate::widgets::TEXT_X, rect.top() + crate::widgets::SNIPPET_DY),
         egui::Align2::LEFT_CENTER,
         count_text,
-        FontId::proportional(12.0),
+        FontId::proportional(tokens::TEXT_CAPTION),
         rgb(t.text_faint),
     );
     // The row's kebab is a real button
@@ -424,7 +425,9 @@ impl App {
         }
         ui.add_space(SP_2);
         ui.label(
-            RichText::new(crate::i18n::t("labels.color")).size(12.0).color(rgb(t.text_secondary)),
+            RichText::new(crate::i18n::t("labels.color"))
+                .size(tokens::TEXT_CAPTION)
+                .color(rgb(t.text_secondary)),
         );
         ui.add_space(SP_1);
         let current = self.panels.business.label_editor.as_ref().map(|f| f.color);
@@ -435,7 +438,7 @@ impl App {
         }
         if let Some(error) = self.panels.business.label_editor_error.clone() {
             ui.add_space(SP_1);
-            ui.label(RichText::new(&error).size(12.0).color(rgb(t.danger)));
+            ui.label(RichText::new(&error).size(tokens::TEXT_CAPTION).color(rgb(t.danger)));
             if self.panels.business.label_editor_error_reportable {
                 self.draw_error_actions(ui, &error, None, "labels: label editor");
             }
@@ -633,7 +636,7 @@ fn label_picker_row(
     let mut job = egui::text::LayoutJob::single_section(
         label.name.clone(),
         egui::TextFormat {
-            font_id: FontId::proportional(14.0),
+            font_id: FontId::proportional(tokens::TEXT_BODY2),
             color: rgb(t.text_primary),
             ..Default::default()
         },
@@ -790,7 +793,21 @@ fn draw_label_color_grid(ui: &mut egui::Ui, t: Tokens, current: Option<i32>) -> 
                     );
                 }
                 ui.add_space(10.0);
-                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                let label =
+                    crate::i18n::tf("labels.color_number", "number", &(index + 1).to_string());
+                resp.widget_info(|| {
+                    egui::WidgetInfo::selected(
+                        egui::Role::RadioButton,
+                        true,
+                        current == Some(index),
+                        label.clone(),
+                    )
+                });
+                if resp
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(label)
+                    .clicked()
+                {
                     picked = Some(index);
                 }
             }
