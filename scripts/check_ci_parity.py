@@ -246,6 +246,23 @@ for job in ("feature-matrix", "linux-arm"):
         if "apt-get" in line and "scripts/ci" not in line:
             fail(f"ci.yml: job {job} carries an inline apt-get line: {line.strip()}")
 
+# Every job in both workflows carries a timeout, so a hung
+# runner cannot burn the full default job limit, and the
+# build jobs wait for the tag validation job.
+for label, text in (("ci.yml", ci), ("build.yml", build)):
+    jobs = re.findall(r"^  ([A-Za-z0-9_-]+):\s*$",
+                      text.split("\njobs:\n", 1)[-1], re.M)
+    for job in jobs:
+        if "timeout-minutes:" not in job_block(text, job):
+            fail(f"{label}: job {job} has no timeout-minutes")
+for job in ("linux-x86_64", "windows-x86_64", "macos-arm64"):
+    if "needs: validate" not in job_block(build, job):
+        fail(f"build.yml: job {job} does not need validate")
+if "scripts/check-version.sh" not in job_block(build, "validate"):
+    fail("build.yml: validate job does not run check-version.sh")
+if "queue: max" not in build:
+    fail("build.yml: same-tag runs must queue, not race")
+
 if build.count("scripts/ci/verify-binary-name.sh") != 3:
     fail("build.yml: expected the shared binary-name guard in "
          "all three build jobs")

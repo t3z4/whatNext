@@ -36,10 +36,69 @@ on:
 permissions:
   contents: read
 
+# One run per tag at a time, queued rather than cancelled: a
+# re-dispatch of the same tag must not race the first run's
+# release publish, and cancelling mid-publish is worse than
+# waiting. Different tags still build in parallel.
+concurrency:
+  group: build-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+  queue: max
+
 jobs:
+  # Prove the tag before paying for three platform builds:
+  # well-formed, present on the remote, and naming the same
+  # version the tagged tree declares everywhere. The release
+  # job re-validates the tag before publishing; this job
+  # exists so a mismatch fails in a minute, not after the
+  # full build matrix.
+  validate:
+    name: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Validate release tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'; then
+            echo "refusing to build '$TAG': not a version tag (expected vMAJOR.MINOR.PATCH)" >&2
+            exit 1
+          fi
+          if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null; then
+            echo "refusing to build '$TAG': no such tag exists" >&2
+            exit 1
+          fi
+          echo "release tag $TAG validated"
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+
+      # The version checker comes from the launching ref, like
+      # the CI scripts in the build jobs: the tagged tree may
+      # predate it.
+      - name: Check out version checker (launching ref)
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.ref }}
+          path: .ci
+
+      - name: Tag names the tagged tree version
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: .ci/scripts/check-version.sh --root "$GITHUB_WORKSPACE" --tag "$TAG"
+
   linux-x86_64:
     name: linux-x86_64
+    needs: validate
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     steps:
       # A dispatch checks out the tag by its fully qualified
       # ref, so a branch that happens to share the tag's name
@@ -115,7 +174,9 @@ jobs:
 
   windows-x86_64:
     name: windows-x86_64
+    needs: validate
     runs-on: windows-latest
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
@@ -266,7 +327,9 @@ jobs:
     # ("macos", "aarch64") to whatNext-macos-arm64 and returns
     # None for macos/x86_64. arm64-only is the recorded decision;
     # an Intel asset would be one no installed app can fetch.
+    needs: validate
     runs-on: macos-latest
+    timeout-minutes: 120
     steps:
       # Same ref expression as the Linux and Windows jobs: a
       # dispatch checks out the tag by its fully qualified ref,
@@ -475,6 +538,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     needs: [linux-x86_64, windows-x86_64, macos-arm64]
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     # Serialize release jobs across runs: the publish step
     # reads the current Latest marker and then creates a
     # release, and two overlapping runs must not interleave
