@@ -81,25 +81,30 @@ fn draw_label_row(
         7.0,
         rgb(color),
     );
+    // The name ellipsizes before the kebab slot: a long
+    // label name otherwise paints under the kebab.
+    let name_budget = (rect.right() - 44.0 - (rect.left() + crate::widgets::TEXT_X)).max(0.0);
+    let shown_name =
+        crate::widgets::ellipsize(ui, &label.name, crate::theme::medium(15.0), name_budget);
     ui.painter().text(
         Pos2::new(rect.left() + crate::widgets::TEXT_X, rect.top() + crate::widgets::TITLE_DY),
         egui::Align2::LEFT_CENTER,
-        &label.name,
+        &shown_name,
         crate::theme::medium(tokens::rows::TITLE_SIZE),
         rgb(t.text_primary),
     );
 
     let count_text = if count == 1 {
-        crate::i18n::t("labels.chat_one")
+        crate::i18n::t("labels.chat_count_one")
     } else {
-        crate::i18n::tf("labels.chats", "count", &count.to_string())
+        crate::i18n::tf("labels.chat_count_many", "count", &count.to_string())
     };
     ui.painter().text(
         Pos2::new(rect.left() + crate::widgets::TEXT_X, rect.top() + crate::widgets::SNIPPET_DY),
         egui::Align2::LEFT_CENTER,
         count_text,
         FontId::proportional(tokens::TEXT_CAPTION),
-        rgb(t.text_faint),
+        rgb(t.text_secondary),
     );
     // The row's kebab is a real button
     // carrying Edit and Delete (Delete in
@@ -196,14 +201,21 @@ fn draw_label_row(
         },
     );
     let body_rect = egui::Rect::from_min_max(rect.min, Pos2::new(kebab_rect.left(), rect.bottom()));
-    if ui
-        .interact(
-            body_rect,
-            egui::Id::unique(("label_row_body", label.id.as_str())),
-            Sense::click(),
-        )
-        .clicked()
-    {
+    let body = ui.interact(
+        body_rect,
+        egui::Id::unique(("label_row_body", label.id.as_str())),
+        Sense::click(),
+    );
+    // A truncated name stays identifiable: the full name
+    // rides the row's hover, so two labels sharing a long
+    // prefix do not read as the same row.
+    let body = if shown_name != label.name { body.on_hover_text(&label.name) } else { body };
+    if shown_name != label.name && body.has_focus() {
+        egui::Tooltip::for_widget(&body).show(|ui| {
+            ui.label(&label.name);
+        });
+    }
+    if body.clicked() {
         action = Some(LabelRowAction::Filter);
     }
     action

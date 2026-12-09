@@ -15,9 +15,10 @@
 use core::theme::Tokens;
 
 use crate::theme::{
-    dialog_frame as theme_dialog_frame, modal_backdrop, modal_shadow, popup_fill, rgb, SP_6,
+    dialog_frame as theme_dialog_frame, modal_backdrop, modal_shadow, popup_fill, rgb, SP_2, SP_6,
+    TEXT_DIALOG_BODY, TEXT_DIALOG_TITLE,
 };
-use crate::widgets::buttons::{button, Btn};
+use crate::widgets::buttons::{button, button_wide, button_width, Btn};
 
 /// The centered-dialog card frame: the WDS dialog radius and
 /// padding over the shared popup fill. Centered dialogs frame
@@ -126,13 +127,13 @@ pub fn dialog_height_for(window_height: f32, preferred: f32) -> f32 {
 /// strong, primary text), the same step the confirmation
 /// modal's title wears.
 pub fn dialog_title(ui: &mut egui::Ui, text: &str) {
-    ui.label(egui::RichText::new(text).size(20.0).strong());
+    ui.label(egui::RichText::new(text).size(TEXT_DIALOG_TITLE).strong());
 }
 
 /// The dialog body: 15 pt in the secondary text color, the
 /// confirmation modal's body step.
 pub fn dialog_body(ui: &mut egui::Ui, t: Tokens, text: &str) {
-    ui.label(egui::RichText::new(text).size(15.0).color(rgb(t.text_secondary)));
+    ui.label(egui::RichText::new(text).size(TEXT_DIALOG_BODY).color(rgb(t.text_secondary)));
 }
 
 /// The plain two-action dialog row: Cancel first (left) as
@@ -152,16 +153,32 @@ pub fn dialog_actions(
     let mut cancel = false;
     let mut confirm = false;
     ui.add_space(SP_6);
-    ui.horizontal(|ui| {
-        if button(ui, t, cancel_label, Btn::Quiet).clicked() {
+    // Side by side while both labels fit the dialog; in a
+    // narrow dialog (or with long localized labels) the
+    // actions stack full-width, confirm first, instead of
+    // squeezing one pill to nothing beside the other.
+    let needed = button_width(ui, cancel_label) + SP_2 + button_width(ui, confirm_label);
+    if needed <= ui.available_width() {
+        ui.horizontal(|ui| {
+            if button(ui, t, cancel_label, Btn::Quiet).clicked() {
+                cancel = true;
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if button(ui, t, confirm_label, confirm_kind).clicked() {
+                    confirm = true;
+                }
+            });
+        });
+    } else {
+        let width = ui.available_width();
+        if button_wide(ui, t, confirm_label, confirm_kind, true, width).clicked() {
+            confirm = true;
+        }
+        ui.add_space(SP_2);
+        if button_wide(ui, t, cancel_label, Btn::Quiet, true, width).clicked() {
             cancel = true;
         }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if button(ui, t, confirm_label, confirm_kind).clicked() {
-                confirm = true;
-            }
-        });
-    });
+    }
     (cancel, confirm)
 }
 

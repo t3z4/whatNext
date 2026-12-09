@@ -96,6 +96,8 @@
 "labels.empty" = "Belum ada label"
 "labels.empty_caption" = "Label menjaga chat dan pesan tetap teratur, tersinkron di semua perangkat Anda."
 "labels.delete_title" = "Hapus label?"
+"labels.chat_count_one" = "1 chat"
+"labels.chat_count_many" = "{count} chat"
 
 # ---- mark all read + lists (post-catalog additions) ----
 "lists.new_entry" = "Daftar baru"
@@ -111,5 +113,3 @@
 "lists.includes" = "Termasuk"
 "lists.add_people" = "Tambah orang atau grup"
 "lists.create_action" = "Buat daftar"
-"labels.chat_one" = "1 chat"
-"labels.chats" = "{count} chat"
