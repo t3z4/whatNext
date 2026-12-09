@@ -455,6 +455,8 @@ fn shipped_text_pairs_clear_their_contrast_floors() {
             );
         }
     }
+}
+
 #[test]
 fn dark_on_accent_is_the_wds_content_on_accent_tone() {
     // --WDS-content-on-accent on the dark scheme is #0A1014,
