@@ -150,6 +150,17 @@ fn green_outline_pill(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str) ->
     painter.rect_filled(rect, radius, rgb(fill));
     painter.rect_stroke(rect, radius, Stroke::new(1.0, rgb(t.accent)), egui::StrokeKind::Inside);
     painter.text(rect.center(), egui::Align2::CENTER_CENTER, label, font, rgb(t.accent));
+    let pill_label = label.to_owned();
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, pill_label));
+    if response.has_focus() {
+        painter.rect_stroke(
+            rect,
+            radius,
+            Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
