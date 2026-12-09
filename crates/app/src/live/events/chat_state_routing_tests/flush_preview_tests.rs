@@ -384,8 +384,8 @@ pub(super) fn a_channel_row_resolves_a_staged_picture() {
         session.jids.insert(7, "123@newsletter".to_owned());
         session.put_avatar_bytes("123@newsletter".to_owned(), png);
     }
-    assert!(app.channel_row_photo(&ctx, 7).is_some(), "the staged picture resolves");
-    assert!(app.channel_row_photo(&ctx, 8).is_none(), "no JID, no picture");
+    assert!(app.channel_row_photo(&ctx, 7).photo().is_some(), "the staged picture resolves");
+    assert_eq!(app.channel_row_photo(&ctx, 8), crate::widgets::AvatarPhoto::Loading, "no JID yet, identity still loading");
 }
 
 /// The same write outside a batch (the local echo

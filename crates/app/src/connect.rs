@@ -386,12 +386,19 @@ impl App {
         );
         match state {
             Slot::Connecting => {
-                slot.add_space(96.0);
-                crate::widgets::loading_row(
-                    &mut slot,
-                    &crate::i18n::t("connect.waiting_qr"),
-                    14.0,
-                    t.text_secondary,
+                // The QR has not arrived: a skeleton block in
+                // the slot (never a code-shaped graphic), with
+                // the waiting words under it.
+                let side = (rect.width() - 56.0).max(80.0);
+                slot.add_space(28.0);
+                let (block, _) =
+                    slot.allocate_exact_size(egui::vec2(side, side), egui::Sense::hover());
+                crate::widgets::paint_skeleton_block(slot.painter(), block, 8, t, 0);
+                slot.add_space(SP_2);
+                slot.label(
+                    RichText::new(crate::i18n::t("connect.waiting_qr"))
+                        .size(tokens::TEXT_LABEL)
+                        .color(rgb(t.text_secondary)),
                 );
             }
             Slot::Unavailable(label) => {
@@ -500,11 +507,15 @@ impl App {
             let waiting_code = self.session.live_mode
                 && self.session.live.as_ref().and_then(|s| s.pair_code_at).is_none();
             if waiting_code {
-                crate::widgets::loading_row(
-                    ui,
-                    &crate::i18n::t("connect.waiting_code"),
-                    14.0,
-                    t.text_faint,
+                ui.add_space(SP_2);
+                let (bar, _) =
+                    ui.allocate_exact_size(egui::vec2(240.0, 12.0), egui::Sense::hover());
+                crate::widgets::paint_skeleton_bar(ui.painter(), bar, t, 0);
+                ui.add_space(SP_2);
+                ui.label(
+                    RichText::new(crate::i18n::t("connect.waiting_code"))
+                        .size(14.0)
+                        .color(rgb(t.text_faint)),
                 );
             }
         } else {

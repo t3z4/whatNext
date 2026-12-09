@@ -234,6 +234,9 @@ pub(super) fn business_section(
     commands: &mut Vec<BackendCommand>,
 ) {
     let Some(profile) = business_profile(business, jid) else {
+        if business.profile_fetching.contains(jid) {
+            crate::widgets::skeleton_fields(ui, t, 3);
+        }
         return;
     };
     {
@@ -502,6 +505,9 @@ fn product_row(
                 egui::Color32::WHITE,
             );
         }
+        Some(ProductImageState::Loading) => {
+            crate::widgets::paint_skeleton_block(&painter, tile, 8, t, 0);
+        }
         _ => {
             crate::icons::draw(
                 &painter,
@@ -620,6 +626,9 @@ pub(super) fn product_detail_body(
                     egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
                     egui::Color32::WHITE,
                 );
+            }
+            Some(ProductImageState::Loading) => {
+                crate::widgets::paint_skeleton_block(ui.painter(), tile, 8, t, 0);
             }
             _ => {
                 crate::icons::draw(
@@ -784,11 +793,7 @@ pub(crate) fn catalog_body(
     }
     ui.add_space(SP_3);
     let Some(state) = business.catalogs.get(jid) else {
-        ui.label(
-            RichText::new(crate::i18n::t("business.catalog_loading"))
-                .size(12.0)
-                .color(rgb(t.text_faint)),
-        );
+        crate::widgets::skeleton_rows(ui, t, 4, 64.0, 24.0);
         return;
     };
     // The draw needs owned copies: painting a row can queue
@@ -862,11 +867,7 @@ pub(crate) fn catalog_body(
         }
     }
     if loading {
-        ui.label(
-            RichText::new(crate::i18n::t("business.catalog_loading"))
-                .size(12.0)
-                .color(rgb(t.text_faint)),
-        );
+        crate::widgets::skeleton_rows(ui, t, 2, 64.0, 24.0);
     } else if let Some(after) = &after {
         let after = after.clone();
         if crate::widgets::button(

@@ -332,7 +332,7 @@ pub fn draw_own_business_section(
         return intents;
     }
     if business.own_profile_fetching || business.own_profile.is_none() {
-        loading_row(ui, &crate::i18n::t("business.own_loading"), 14.0, t.text_secondary);
+        crate::widgets::skeleton_fields(ui, t, 4);
         return intents;
     }
     let Some(profile) = business.own_profile.clone() else {
@@ -686,7 +686,7 @@ fn categories_editor(
     if kept < 3 {
         ui.add_space(SP_1_5);
         if fetching {
-            loading_row(ui, &crate::i18n::t("business.categories_loading"), 12.0, t.text_secondary);
+            crate::widgets::skeleton_rows(ui, t, 3, 48.0, 18.0);
         } else if let Some(message) = &failed {
             ui.label(RichText::new(message.clone()).size(12.0).color(rgb(t.danger)));
         } else if let Some(directory) = &directory {

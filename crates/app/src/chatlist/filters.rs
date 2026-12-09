@@ -406,17 +406,29 @@ impl App {
     /// the channel create page's construction (own panel
     /// frame, back header, foot-pinned action). State
     /// writes are deferred past the panel closure.
+    fn lists_roster_photos(
+        &mut self,
+        ctx: &egui::Context,
+        roster: &[(u64, String, bool)],
+    ) -> std::collections::HashMap<u64, crate::widgets::AvatarPhoto> {
+        roster
+            .iter()
+            .map(|(id, title, group)| {
+                let kind =
+                    if *group { core::model::ChatKind::Group } else { core::model::ChatKind::Dm };
+                (*id, self.chat_avatar_state_for(ctx, *id, kind, title))
+            })
+            .collect()
+    }
+
     pub(super) fn draw_lists_create_page(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
         let nav_inset = self.nav_scroll_inset();
-        let mut back = false;
-        let mut create = false;
-        let mut open_picker = false;
+        let (mut back, mut create, mut open_picker) = (false, false, false);
         let mut toggle: Option<u64> = None;
         let mut remove: Option<u64> = None;
-        // The roster rows both bodies paint (see
-        // [`lists_create_roster`]).
-        let roster: Vec<(u64, String, bool)> = lists_create_roster(&self.chatlist.chats);
+        let roster = lists_create_roster(&self.chatlist.chats);
+        let roster_photos = self.lists_roster_photos(root.ctx(), &roster);
         let panel = self
             .list_panel(root)
             .frame(
@@ -479,13 +491,14 @@ impl App {
                                 egui::Sense::click(),
                             );
                             let center = egui::Pos2::new(rect.left() + 24.0, rect.center().y);
-                            crate::widgets::paint_avatar(
+                            crate::widgets::paint_avatar_state(
                                 ui.painter(),
                                 center,
                                 20.0,
                                 title,
                                 *group,
                                 (*id % 251) as u8,
+                                roster_photos.get(id).copied().unwrap_or_default(),
                             );
                             ui.painter().text(
                                 egui::Pos2::new(rect.left() + 56.0, rect.center().y),
@@ -571,13 +584,14 @@ impl App {
                         ui.horizontal(|ui| {
                             let (arect, _) = ui
                                 .allocate_exact_size(egui::Vec2::splat(40.0), egui::Sense::hover());
-                            crate::widgets::paint_avatar(
+                            crate::widgets::paint_avatar_state(
                                 ui.painter(),
                                 arect.center(),
                                 20.0,
                                 title,
                                 *group,
                                 (*id % 251) as u8,
+                                roster_photos.get(id).copied().unwrap_or_default(),
                             );
                             ui.label(
                                 egui::RichText::new(title)

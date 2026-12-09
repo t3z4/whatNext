@@ -123,13 +123,13 @@ impl App {
         let paintable =
             matches!(tile, crate::media::PhotoTile::Real | crate::media::PhotoTile::Demo);
         // The photo paints as soon as its real pixels are
-        // paintable; until then the loading spinner speaks for
-        // it, and a failed fetch never reveals a substitute
+        // paintable; until then a skeleton block in the photo
+        // frame speaks for it, and a failed fetch never reveals a substitute
         // image. The staged 260 ms crossfade with a 0.96 scale
         // had no WA source and is removed (RIF-200); the
         // viewer's own popup fade (popup_phase) still runs.
         let photo_a = if paintable { 1.0 } else { 0.0 };
-        let spinner_a =
+        let skeleton_a =
             if exiting || paintable || tile == crate::media::PhotoTile::Failed { 0.0 } else { 1.0 };
         if tile == crate::media::PhotoTile::Demo && self.media.photo_texture.is_none() {
             self.media.photo_texture = Some(crate::media::demo_photo(root.ctx()));
@@ -173,20 +173,23 @@ impl App {
                 if !is_photo {
                     video_a = self.draw_video_body(ui, rect, id, view_once, video_secs, exiting);
                 }
-                // The loading phase: a small spinner where the
-                // photo will sit, until its pixels are paintable.
-                if is_photo && spinner_a > 0.001 {
-                    ui.set_opacity(spinner_a * view_p);
-                    let spinner_rect = egui::Rect::from_center_size(
+                // The loading phase: a skeleton block in the
+                // photo frame, until its pixels are paintable.
+                if is_photo && skeleton_a > 0.001 {
+                    ui.set_opacity(skeleton_a * view_p);
+                    let frame_w = (rect.width() - 48.0).clamp(80.0, 720.0);
+                    let frame_h = (frame_w * 2.0 / 3.0).min((rect.height() - 120.0).max(80.0));
+                    let frame = egui::Rect::from_center_size(
                         egui::Pos2::new(rect.center().x, rect.center().y - 24.0),
-                        egui::Vec2::splat(40.0),
+                        egui::vec2(frame_w, frame_h),
                     );
-                    let mut slot = ui.new_child(
-                        egui::UiBuilder::new()
-                            .max_rect(spinner_rect)
-                            .layout(egui::Layout::top_down(egui::Align::Center)),
+                    crate::widgets::paint_skeleton_block(
+                        ui.painter(),
+                        frame,
+                        tokens::RADIUS_MICRO,
+                        t,
+                        (id % 10) as usize,
                     );
-                    crate::widgets::spinner(&mut slot, 28.0);
                     ui.set_opacity(view_p);
                 }
                 // The photo's own pixels: the decoded real bytes,
@@ -730,10 +733,24 @@ impl App {
             if view_once {
                 self.media.video_presented = Some(id);
             }
+        } else if player_failed.is_none()
+            && matches!(
+                route,
+                crate::media::VideoPlayRoute::Loading | crate::media::VideoPlayRoute::Idle
+            )
+        {
+            // No poster yet and the bytes are still coming:
+            // the frame is a skeleton block, never a glyph.
+            crate::widgets::paint_skeleton_block(
+                &painter,
+                frame_rect,
+                tokens::RADIUS_MICRO,
+                t,
+                (id % 10) as usize,
+            );
         } else {
-            // The neutral tile: a video glyph on the panel, the
-            // same presentation as the bubble without a
-            // thumbnail.
+            // A genuinely absent poster (failed or demo): the
+            // neutral tile, a video glyph on the panel.
             crate::icons::draw(
                 &painter,
                 crate::icons::Icon::Video,
@@ -755,18 +772,19 @@ impl App {
                 note_color,
             );
         } else if player_waiting_frame {
-            // The first frame is still decoding: the same shared
-            // spinner the byte-loading state uses, in the frame
-            // centre, instead of transport controls for a frame
-            // that is not on screen yet.
-            let spinner_rect =
-                egui::Rect::from_center_size(frame_rect.center(), egui::Vec2::splat(36.0));
-            let mut slot = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(spinner_rect)
-                    .layout(egui::Layout::top_down(egui::Align::Center)),
-            );
-            crate::widgets::spinner(&mut slot, 28.0);
+            // The first frame is still decoding: if no poster
+            // covers the frame, it stays a skeleton block
+            // instead of transport controls for a frame that
+            // is not on screen yet.
+            if thumb.is_none() && frame_tex.is_none() {
+                crate::widgets::paint_skeleton_block(
+                    &painter,
+                    frame_rect,
+                    tokens::RADIUS_MICRO,
+                    t,
+                    (id % 10) as usize,
+                );
+            }
         } else if has_player && is_gif && self.settings.animated_autoplay {
             // A GIF wears no transport: it plays and loops. The
             // badge at the frame's corner is its whole chrome.
@@ -874,17 +892,19 @@ impl App {
                     }
                 }
                 crate::media::VideoPlayRoute::Loading | crate::media::VideoPlayRoute::Idle => {
-                    // The bytes are on their way: a spinner over
-                    // the poster, and a repaint tick so it lands
-                    // without waiting for input.
-                    let spinner_rect =
-                        egui::Rect::from_center_size(frame_rect.center(), egui::Vec2::splat(36.0));
-                    let mut slot = ui.new_child(
-                        egui::UiBuilder::new()
-                            .max_rect(spinner_rect)
-                            .layout(egui::Layout::top_down(egui::Align::Center)),
-                    );
-                    crate::widgets::spinner(&mut slot, 28.0);
+                    // The bytes are on their way: the skeleton
+                    // frame (or the poster, when one landed)
+                    // speaks for the wait, with a repaint tick
+                    // so it lands without waiting for input.
+                    if thumb.is_none() {
+                        crate::widgets::paint_skeleton_block(
+                            &painter,
+                            frame_rect,
+                            tokens::RADIUS_MICRO,
+                            t,
+                            (id % 10) as usize,
+                        );
+                    }
                     ui.ctx().request_repaint_after(std::time::Duration::from_millis(60));
                 }
                 crate::media::VideoPlayRoute::Ready => {}

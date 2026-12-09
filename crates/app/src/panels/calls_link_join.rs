@@ -43,7 +43,7 @@ pub(super) struct CreatorPreview {
     /// The name the preview shows (see [`link_creator_name`]).
     pub name: String,
     /// The creator chat's picture, if it has one.
-    pub photo: Option<egui::TextureId>,
+    pub photo: crate::widgets::AvatarPhoto,
     /// The fallback avatar seed for a creator with no chat.
     pub seed: u8,
 }
@@ -63,7 +63,10 @@ pub(super) fn creator_preview(
         .find(|c| app.live_jid(c.id).as_deref() == Some(facts.creator_jid.as_str()))
         .cloned();
     let name = link_creator_name(chat.as_ref(), &facts.creator_jid);
-    let photo = chat.as_ref().and_then(|chat| app.chat_avatar_photo(ctx, chat));
+    let photo = match &chat {
+        Some(chat) => app.chat_avatar_state(ctx, chat),
+        None => app.member_avatar_state(ctx, &facts.creator_jid, &name),
+    };
     let seed = facts.creator_jid.bytes().fold(0u8, |acc, b| acc.wrapping_add(b));
     CreatorPreview { chat, name, photo, seed }
 }
@@ -142,7 +145,7 @@ pub(super) fn paint_link_preview(
     facts: &crate::call_ui::LinkPreviewUi,
     name: &str,
     chat: Option<&Chat>,
-    photo: Option<egui::TextureId>,
+    photo: crate::widgets::AvatarPhoto,
     seed: u8,
 ) -> LinkPreviewOutcome {
     let mut outcome = LinkPreviewOutcome { join: false, share: false };
@@ -150,7 +153,7 @@ pub(super) fn paint_link_preview(
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
         match chat {
             Some(chat) => {
-                crate::widgets::paint_chat_avatar_photo(
+                crate::widgets::paint_chat_avatar_state(
                     ui.painter(),
                     rect.center(),
                     20.0,
@@ -159,12 +162,13 @@ pub(super) fn paint_link_preview(
                 );
             }
             None => {
-                crate::widgets::paint_avatar_unnamed(
+                crate::widgets::paint_person_avatar_state(
                     ui.painter(),
                     rect.center(),
                     20.0,
-                    false,
+                    name,
                     seed,
+                    photo,
                 );
             }
         }

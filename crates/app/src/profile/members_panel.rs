@@ -173,10 +173,10 @@ pub(super) fn members_section(
             } else {
                 filtered.len().min(MEMBER_LIST_CAP)
             };
-            let member_photos: Vec<Option<egui::TextureId>> = filtered
+            let member_photos: Vec<crate::widgets::AvatarPhoto> = filtered
                 .iter()
                 .take(shown)
-                .map(|row| app.member_avatar_photo(ctx, &row.address, &row.label))
+                .map(|row| app.member_avatar_state(ctx, &row.address, &row.label))
                 .collect();
             let own_jids = app.own_jids();
             let mut member_action: Option<MemberAction> = None;
@@ -469,7 +469,7 @@ pub(super) fn members_section(
                 if i > 0 {
                     dock_separator(ui, t);
                 }
-                let photo = app.demo_avatar(ctx, name);
+                let photo = app.demo_avatar(ctx, name).into();
                 dock_member_row(ui, t, name, None, false, false, photo);
                 ui.add_space(SP_1);
             }

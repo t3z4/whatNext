@@ -10,6 +10,7 @@
 //! "Live sub-map".
 
 mod actions;
+mod avatar_state;
 mod business;
 mod changed;
 pub(crate) mod comment;

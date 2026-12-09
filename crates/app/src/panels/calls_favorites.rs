@@ -193,14 +193,14 @@ pub(super) fn draw_favorite_row(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
     chat: &Chat,
-    photo: Option<egui::TextureId>,
+    photo: crate::widgets::AvatarPhoto,
 ) -> FavoriteActions {
     let mut actions = FavoriteActions::default();
     let row =
         crate::widgets::list_row_std(ui, t, ("call_favorite_row", chat.id), false, Sense::click());
     let rect = row.rect;
     let painter = ui.painter();
-    crate::widgets::paint_chat_avatar_photo(
+    crate::widgets::paint_chat_avatar_state(
         painter,
         row.avatar_center(),
         crate::chat_list::AVATAR_R,
@@ -266,7 +266,7 @@ pub(super) fn draw_favorites_section(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
     favorites: &[Chat],
-    photos: &std::collections::HashMap<u64, egui::TextureId>,
+    photos: &std::collections::HashMap<u64, crate::widgets::AvatarPhoto>,
 ) -> FavoriteActions {
     let mut actions = FavoriteActions::default();
     if section_header(ui, t, &crate::i18n::t("calls.favorites"), true) {
@@ -274,7 +274,8 @@ pub(super) fn draw_favorites_section(
     }
     ui.add_space(crate::theme::SP_1);
     for chat in favorites.iter().take(FAVORITES_COLLAPSED) {
-        let row_actions = draw_favorite_row(ui, t, chat, photos.get(&chat.id).copied());
+        let row_actions =
+            draw_favorite_row(ui, t, chat, photos.get(&chat.id).copied().unwrap_or_default());
         if row_actions.open.is_some() {
             actions.open = row_actions.open;
         }
@@ -296,7 +297,7 @@ pub(super) fn draw_recent_rows(
     salt: &str,
     rows: &[super::CallRow],
     chats: &[Chat],
-    photos: &std::collections::HashMap<u64, egui::TextureId>,
+    photos: &std::collections::HashMap<u64, crate::widgets::AvatarPhoto>,
     nav_inset: f32,
 ) -> (Option<(u64, super::CallKind)>, f32) {
     let mut open = None;
@@ -313,7 +314,9 @@ pub(super) fn draw_recent_rows(
             painted = range.clone();
             for row in &rows[range] {
                 let chat = chats.iter().find(|c| c.id == row.entry.chat_id);
-                let photo = chat.and_then(|c| photos.get(&c.id).copied());
+                let photo = chat.map_or(crate::widgets::AvatarPhoto::Absent, |c| {
+                    photos.get(&c.id).copied().unwrap_or_default()
+                });
                 if super::draw_call_row(ui, t, &row.entry, row.count, chat, photo) {
                     open = Some((row.entry.chat_id, row.entry.kind));
                 }

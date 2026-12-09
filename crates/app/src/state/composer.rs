@@ -230,6 +230,7 @@ impl Notice {
     /// detail attached: the constructor sites that know
     /// precisely what failed use, so the bug log entry and
     /// its report name the operation, not a guessed area.
+    #[cfg(test)]
     pub(crate) fn error_detailed(
         text: impl Into<String>,
         origin: core::error_report::ErrorOrigin,
