@@ -177,7 +177,11 @@ pub(crate) fn apply_profile_dock_close(app: &mut App, dock: &mut ProfileDockCtx)
                 },
                 Err(e) => {
                     app.shell.notice =
-                        Some(Notice::error(format!("Could not read that file: {e}")));
+                        Some(Notice::error(crate::i18n::tf(
+                            "profile.group_picture_read_failed",
+                            "error",
+                            &e.to_string(),
+                        )));
                 }
             }
         }

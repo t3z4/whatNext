@@ -441,3 +441,6 @@
 "profile.add_member_tag" = "Tambah label anggota"
 "profile.notification_settings" = "Pengaturan notifikasi"
 "profile.and_more" = "… dan {count} lainnya"
+"profile.participant_address_needed" = "Ketik nomor telepon atau alamat terlebih dahulu."
+"profile.remove_contact_no_number" = "Kontak tersebut tidak memiliki nomor telepon untuk dihapus."
+"profile.group_picture_read_failed" = "Tidak dapat membaca file tersebut: {error}"

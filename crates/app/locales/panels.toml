@@ -454,3 +454,6 @@
 "profile.edit_group_info_permission" = "Who can edit group info"
 "profile.add_members_permission" = "Who can add members"
 "profile.share_link_permission" = "Who can share the invite link"
+"profile.participant_address_needed" = "Type a phone number or address first."
+"profile.remove_contact_no_number" = "That contact has no phone number to remove."
+"profile.group_picture_read_failed" = "Could not read that file: {error}"
