@@ -16,7 +16,9 @@ written through to a local encrypted archive that loads at
 start. See [docs/ARCHITECTURE.md](ARCHITECTURE.md).
 Interface motion is spring-based and morphs from each
 surface's anchor; the contract is
-[docs/MOTION.md](MOTION.md).
+[docs/MOTION.md](MOTION.md). Keyboard focus, measured
+contrast, hit targets and the remaining gaps are in
+[docs/ACCESSIBILITY.md](ACCESSIBILITY.md).
 
 ## Workspace layout
 
