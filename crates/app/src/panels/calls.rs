@@ -273,7 +273,7 @@ pub(super) fn draw_call_row(
         painter.text(
             Pos2::new(name_pos.x + name_w, name_pos.y),
             egui::Align2::LEFT_CENTER,
-            count_text,
+            &count_text,
             count_font,
             rgb(t.text_secondary),
         );

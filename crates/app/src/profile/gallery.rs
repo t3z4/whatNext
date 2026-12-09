@@ -369,6 +369,7 @@ pub(crate) fn media_cell(
     // not-yet-loaded tile stands on.
     painter.rect_filled(rect, CornerRadius::same(t.radius.micro), rgb(t.bg_panel_alt));
     let view_once = msg.is_view_once();
+    let info_resp = resp.clone();
     resp.clone().context_menu(|ui| item_context_menu(ui, msg, in_channel, actions));
     match &msg.kind {
         MessageKind::Image { .. } if !view_once => {
@@ -512,8 +513,9 @@ pub(crate) fn media_cell(
         Some(media) => format!("{}, {}", media.label(), msg.time),
         None => msg.time.clone(),
     };
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, cell_label.clone()));
-    if resp.has_focus() {
+    info_resp
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, cell_label.clone()));
+    if info_resp.has_focus() {
         painter.rect_stroke(
             rect,
             CornerRadius::same(t.radius.micro),
