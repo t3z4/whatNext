@@ -53,10 +53,7 @@ pub(crate) fn draw(app: &mut App, ctx: &egui::Context) {
     // Checking and downloading are background work reported
     // by toast; the dialog never rides them, even if a stale
     // open flag survives a phase change.
-    if matches!(
-        app.services.update.phase,
-        UpdatePhase::Checking | UpdatePhase::Downloading
-    ) {
+    if matches!(app.services.update.phase, UpdatePhase::Checking | UpdatePhase::Downloading) {
         app.services.update.dialog_open = false;
     }
     let open = app.services.update.dialog_open;
