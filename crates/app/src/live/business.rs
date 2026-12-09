@@ -993,10 +993,8 @@ impl crate::state::App {
     /// in the draw's frame data, not here: this method only
     /// seeds the draft the open field edits.
     pub(crate) fn begin_own_business_field(&mut self) {
+        // A save in place is still landing: never reseed over its draft.
         if self.panels.business.own_saving {
-            // A save in place is still landing: do not
-            // reseed over its draft. The landing closes
-            // the editor and the field can be tapped again.
             return;
         }
         self.panels.business.own_save_failed = None;
@@ -2083,100 +2081,6 @@ mod tests {
         assert_eq!(update.description, None, "no other field rides along");
     }
 
-    /// The add-another line opens a second website box
-    /// that stays open: the empty box is draft state, so
-    /// repainting the editor (which used to rebuild the
-    /// boxes from a joined string and drop the trailing
-    /// empty line) keeps both boxes, a third never opens,
-    /// and committing with the second box still empty
-    /// sends nothing.
-    #[test]
-    fn own_business_second_website_box_survives_and_commits() {
-        let profile = an_own_profile();
-        let mut form = crate::state::OwnBusinessForm::seed(&profile, "Shop Owner");
-        assert_eq!(form.websites.len(), 1, "one site seeds one box");
-        assert!(form.add_website_box(), "the add-another line opens a second box");
-        assert_eq!(
-            form.websites,
-            vec!["https://shop.example".to_owned(), String::new()],
-            "the empty second box is draft state across frames"
-        );
-        assert!(!form.add_website_box(), "the native cap is two boxes");
-        assert_eq!(
-            form.build_field_update(crate::state::OwnBusinessField::Websites, &profile),
-            Ok(None),
-            "an untouched empty second box commits nothing"
-        );
-        form.websites[1] = "https://second.example".to_owned();
-        let update = form
-            .build_field_update(crate::state::OwnBusinessField::Websites, &profile)
-            .expect("valid hours")
-            .expect("a delta");
-        assert_eq!(
-            update.websites,
-            Some(vec!["https://shop.example".to_owned(), "https://second.example".to_owned()]),
-            "both boxes commit in order"
-        );
-    }
-
-    /// The native caps never drop data the panel cannot
-    /// show: a profile with more than two websites or
-    /// three categories seeds only the shown boxes, an
-    /// untouched commit sends nothing, and an edit keeps
-    /// the overflow entries in the replacement list.
-    #[test]
-    fn own_business_caps_preserve_overflow_data() {
-        let mut profile = an_own_profile();
-        profile.websites = vec![
-            "https://one.example".to_owned(),
-            "https://two.example".to_owned(),
-            "https://three.example".to_owned(),
-        ];
-        profile.categories = ["cat-a", "cat-b", "cat-c", "cat-d"]
-            .iter()
-            .map(|id| backend::LiveBusinessCategory {
-                id: (*id).to_owned(),
-                name: (*id).to_owned(),
-            })
-            .collect();
-        let mut form = crate::state::OwnBusinessForm::seed(&profile, "Shop Owner");
-        assert_eq!(form.websites.len(), 2, "only the native two boxes seed");
-        assert_eq!(
-            form.build_field_update(crate::state::OwnBusinessField::Websites, &profile),
-            Ok(None),
-            "an untouched capped commit drops nothing"
-        );
-        assert_eq!(
-            form.build_field_update(crate::state::OwnBusinessField::Categories, &profile),
-            Ok(None),
-            "an untouched capped category commit drops nothing"
-        );
-        form.websites[0] = "https://new.example".to_owned();
-        let update = form
-            .build_field_update(crate::state::OwnBusinessField::Websites, &profile)
-            .expect("valid hours")
-            .expect("a delta");
-        assert_eq!(
-            update.websites,
-            Some(vec![
-                "https://new.example".to_owned(),
-                "https://two.example".to_owned(),
-                "https://three.example".to_owned()
-            ]),
-            "the overflow website survives the edit"
-        );
-        form.categories[0].keep = false;
-        let update = form
-            .build_field_update(crate::state::OwnBusinessField::Categories, &profile)
-            .expect("valid hours")
-            .expect("a delta");
-        assert_eq!(
-            update.categories,
-            Some(vec!["cat-b".to_owned(), "cat-c".to_owned(), "cat-d".to_owned()]),
-            "removing a shown category promotes the overflow one"
-        );
-    }
-
     /// A specific-hours day with a non HH:MM time is
     /// refused before anything is sent.
     #[test]
@@ -2187,32 +2091,6 @@ mod tests {
         assert_eq!(
             form.build_field_update(crate::state::OwnBusinessField::Hours, &profile),
             Err(())
-        );
-    }
-
-    /// The business name's delta is a push-name delta:
-    /// unchanged sends nothing, a new name sends the
-    /// trimmed name, and an empty draft is refused before
-    /// anything is sent.
-    #[test]
-    fn own_business_name_delta() {
-        let profile = an_own_profile();
-        let mut form = crate::state::OwnBusinessForm::seed(&profile, "Shop Owner");
-        assert_eq!(form.name_delta("Shop Owner"), Ok(None), "an unchanged name sends nothing");
-        form.name = "  Roast House  ".to_owned();
-        assert_eq!(
-            form.name_delta("Shop Owner"),
-            Ok(Some("Roast House".to_owned())),
-            "a changed name sends trimmed"
-        );
-        form.name = "   ".to_owned();
-        assert_eq!(form.name_delta("Shop Owner"), Err(()), "an empty name is refused");
-        // The name never rides the business delta, changed
-        // or not: the profile update carries no name.
-        assert_eq!(
-            form.build_field_update(crate::state::OwnBusinessField::Name, &profile),
-            Ok(None),
-            "the name carries no business delta"
         );
     }
 
@@ -2255,25 +2133,11 @@ mod tests {
             texts.iter().any(|text| text.contains("Shop Owner")),
             "the account name paints as the name value: {texts:?}"
         );
-        // No invented surfaces: the timezone the profile
-        // carries never paints, the add-another line is
-        // WA's wording with no plus prefix, and the phone
-        // readout paints under the email in Contact
-        // information.
-        assert!(
-            !texts.iter().any(|text| text.contains("Asia/Makassar")),
-            "the timezone never paints: {texts:?}"
-        );
-        assert!(
-            texts.iter().any(|text| text == "Add another website"),
-            "the add-another line paints in WA wording: {texts:?}"
-        );
-        assert!(
-            !texts.iter().any(|text| text.contains("+ Add")),
-            "no invented plus prefix: {texts:?}"
-        );
-        let phone = at("+62 858-2242-1144");
-        assert!(email < phone, "the phone readout follows the email: {texts:?}");
+        // No invented surfaces: the timezone never paints,
+        // the add-another line has no plus prefix, and the
+        // phone readout follows the email.
+        assert!(!texts.iter().any(|t| t.contains("Asia/Makassar") || t.contains("+ Add")));
+        assert!(texts.iter().any(|t| t == "Add another website") && email < at("+62 858-2242-1144"));
     }
 
     /// A save failure lands in the editor and keeps it

@@ -586,3 +586,143 @@ impl BusinessState {
         }
     }
 }
+
+#[cfg(test)]
+mod own_business_form_tests {
+    use super::*;
+
+    fn an_own_profile() -> backend::LiveBusinessProfile {
+        backend::LiveBusinessProfile {
+            description: "The account's own shop.".to_owned(),
+            email: Some("shop@example.com".to_owned()),
+            websites: vec!["https://shop.example".to_owned()],
+            categories: vec![
+                backend::LiveBusinessCategory { id: "cat-cafe".into(), name: "Cafe".into() },
+                backend::LiveBusinessCategory { id: "cat-bakery".into(), name: "Bakery".into() },
+            ],
+            address: Some("Jl. Kopi No. 8".to_owned()),
+            hours_timezone: Some("Asia/Makassar".to_owned()),
+            hours: Vec::new(),
+        }
+    }
+
+    /// The add-another line opens a second website box
+    /// that stays open: the empty box is draft state, so
+    /// repainting the editor (which used to rebuild the
+    /// boxes from a joined string and drop the trailing
+    /// empty line) keeps both boxes, a third never opens,
+    /// and committing with the second box still empty
+    /// sends nothing.
+    #[test]
+    fn own_business_second_website_box_survives_and_commits() {
+        let profile = an_own_profile();
+        let mut form = OwnBusinessForm::seed(&profile, "Shop Owner");
+        assert_eq!(form.websites.len(), 1, "one site seeds one box");
+        assert!(form.add_website_box(), "the add-another line opens a second box");
+        assert_eq!(
+            form.websites,
+            vec!["https://shop.example".to_owned(), String::new()],
+            "the empty second box is draft state across frames"
+        );
+        assert!(!form.add_website_box(), "the native cap is two boxes");
+        assert_eq!(
+            form.build_field_update(OwnBusinessField::Websites, &profile),
+            Ok(None),
+            "an untouched empty second box commits nothing"
+        );
+        form.websites[1] = "https://second.example".to_owned();
+        let update = form
+            .build_field_update(OwnBusinessField::Websites, &profile)
+            .expect("valid hours")
+            .expect("a delta");
+        assert_eq!(
+            update.websites,
+            Some(vec!["https://shop.example".to_owned(), "https://second.example".to_owned()]),
+            "both boxes commit in order"
+        );
+    }
+
+    /// The native caps never drop data the panel cannot
+    /// show: a profile with more than two websites or
+    /// three categories seeds only the shown boxes, an
+    /// untouched commit sends nothing, and an edit keeps
+    /// the overflow entries in the replacement list.
+    #[test]
+    fn own_business_caps_preserve_overflow_data() {
+        let mut profile = an_own_profile();
+        profile.websites = vec![
+            "https://one.example".to_owned(),
+            "https://two.example".to_owned(),
+            "https://three.example".to_owned(),
+        ];
+        profile.categories = ["cat-a", "cat-b", "cat-c", "cat-d"]
+            .iter()
+            .map(|id| backend::LiveBusinessCategory {
+                id: (*id).to_owned(),
+                name: (*id).to_owned(),
+            })
+            .collect();
+        let mut form = OwnBusinessForm::seed(&profile, "Shop Owner");
+        assert_eq!(form.websites.len(), 2, "only the native two boxes seed");
+        assert_eq!(
+            form.build_field_update(OwnBusinessField::Websites, &profile),
+            Ok(None),
+            "an untouched capped commit drops nothing"
+        );
+        assert_eq!(
+            form.build_field_update(OwnBusinessField::Categories, &profile),
+            Ok(None),
+            "an untouched capped category commit drops nothing"
+        );
+        form.websites[0] = "https://new.example".to_owned();
+        let update = form
+            .build_field_update(OwnBusinessField::Websites, &profile)
+            .expect("valid hours")
+            .expect("a delta");
+        assert_eq!(
+            update.websites,
+            Some(vec![
+                "https://new.example".to_owned(),
+                "https://two.example".to_owned(),
+                "https://three.example".to_owned()
+            ]),
+            "the overflow website survives the edit"
+        );
+        form.categories[0].keep = false;
+        let update = form
+            .build_field_update(OwnBusinessField::Categories, &profile)
+            .expect("valid hours")
+            .expect("a delta");
+        assert_eq!(
+            update.categories,
+            Some(vec!["cat-b".to_owned(), "cat-c".to_owned(), "cat-d".to_owned()]),
+            "removing a shown category promotes the overflow one"
+        );
+    }
+
+    /// The business name's delta is a push-name delta:
+    /// unchanged sends nothing, a new name sends the
+    /// trimmed name, and an empty draft is refused before
+    /// anything is sent.
+    #[test]
+    fn own_business_name_delta() {
+        let profile = an_own_profile();
+        let mut form = OwnBusinessForm::seed(&profile, "Shop Owner");
+        assert_eq!(form.name_delta("Shop Owner"), Ok(None), "an unchanged name sends nothing");
+        form.name = "  Roast House  ".to_owned();
+        assert_eq!(
+            form.name_delta("Shop Owner"),
+            Ok(Some("Roast House".to_owned())),
+            "a changed name sends trimmed"
+        );
+        form.name = "   ".to_owned();
+        assert_eq!(form.name_delta("Shop Owner"), Err(()), "an empty name is refused");
+        // The name never rides the business delta, changed
+        // or not: the profile update carries no name.
+        assert_eq!(
+            form.build_field_update(OwnBusinessField::Name, &profile),
+            Ok(None),
+            "the name carries no business delta"
+        );
+    }
+}
