@@ -3611,6 +3611,22 @@ impl App {
                         rgb(t.accent),
                     );
                 }
+                resp.widget_info(|| {
+                    egui::WidgetInfo::selected(
+                        egui::Role::Tab,
+                        true,
+                        idx == tab,
+                        crate::i18n::t(group.label_key),
+                    )
+                });
+                if resp.has_focus() {
+                    ui.painter().rect_stroke(
+                        rect.shrink(0.75),
+                        CornerRadius::same(8),
+                        egui::Stroke::new(1.5, rgb(t.accent)),
+                        egui::StrokeKind::Inside,
+                    );
+                }
                 let resp = resp.on_hover_text(crate::i18n::t(group.label_key));
                 if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                     self.panels.updates.composer_emoji_tab = idx;
@@ -3688,6 +3704,14 @@ impl App {
             resp.is_pointer_button_down_on(),
             resp.has_focus(),
         );
+        resp.widget_info(|| {
+            egui::WidgetInfo::selected(
+                egui::Role::Switch,
+                true,
+                on,
+                crate::i18n::t("updates.instagram_story"),
+            )
+        });
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             self.set_status_cross_post(None, Some(!on));
         }
@@ -3749,6 +3773,21 @@ impl App {
                         rgb(t.text_secondary),
                         rgb(t.bg_search),
                     );
+                    resp.widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::Role::Button,
+                            true,
+                            format!("{}: {name}", crate::i18n::t("common.remove")),
+                        )
+                    });
+                    if resp.has_focus() {
+                        ui.painter().rect_stroke(
+                            rect.shrink(0.75),
+                            CornerRadius::same(tokens::status::NAME_CHIP_RADIUS),
+                            egui::Stroke::new(1.5, rgb(t.accent)),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
                     if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                         remove = Some(jid.clone());
                     }
@@ -3802,6 +3841,13 @@ impl App {
             egui::Color32::WHITE,
             rgb(t.accent),
         );
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::t("common.done"))
+        });
+        if resp.has_focus() {
+            ui.painter()
+                .circle_stroke(center, 31.0, egui::Stroke::new(1.5, rgb(t.accent)));
+        }
         let resp = resp.on_hover_text(crate::i18n::t("common.done"));
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             done = true;
