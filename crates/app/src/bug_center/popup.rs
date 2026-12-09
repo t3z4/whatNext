@@ -491,6 +491,18 @@ fn filter_chip(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str, selected:
         egui::FontId::proportional(TEXT_CAPTION),
         rgb(if selected { t.accent } else { t.text_secondary }),
     );
+    let chip_label = label.to_owned();
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, true, selected, chip_label)
+    });
+    if resp.has_focus() {
+        ui.painter().rect_stroke(
+            rect,
+            egui::CornerRadius::same(14),
+            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -518,6 +530,16 @@ fn pill_action(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str, primary: 
         crate::theme::semibold(TEXT_CAPTION),
         rgb(if primary { t.on_accent() } else { t.text_primary }),
     );
+    let pill_label = label.to_owned();
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, pill_label));
+    if resp.has_focus() {
+        ui.painter().rect_stroke(
+            rect,
+            egui::CornerRadius::same(16),
+            egui::Stroke::new(1.5_f32, rgb(if primary { t.on_accent() } else { t.accent })),
+            egui::StrokeKind::Inside,
+        );
+    }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 

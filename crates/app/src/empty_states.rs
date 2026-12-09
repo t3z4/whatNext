@@ -526,6 +526,15 @@ fn shortcut_circle(
         FontId::proportional(12.5),
         rgb(t.text_primary),
     );
+    let circle_label = label.to_owned();
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, circle_label));
+    if resp.has_focus() {
+        ui.painter().circle_stroke(
+            rect.center(),
+            D / 2.0 - 0.75,
+            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+        );
+    }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -559,6 +568,16 @@ fn shortcut_tile(ui: &mut egui::Ui, t: Tokens, spec: TileSpec<'_>, left: f32, to
         FontId::proportional(12.5),
         rgb(t.text_secondary),
     );
+    let tile_label = spec.label.to_owned();
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tile_label));
+    if resp.has_focus() {
+        ui.painter().rect_stroke(
+            rect,
+            egui::CornerRadius::same(14),
+            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
