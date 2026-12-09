@@ -570,15 +570,28 @@ pub(super) async fn run_async(
                     }
                 });
                 // The channel sweep rides the same pattern: one
-                // list of every followed channel per connect,
-                // renaming each from its newsletter metadata.
-                // Channels have no other name source (no payload
-                // book carries them), so without this sweep a
-                // channel no history payload named keeps its raw
-                // JID as its title. Renames are monotonic on the
-                // receiving side, and a failed list stays silent.
+                // list of every channel the account follows,
+                // owns or admins per connect. It answers as
+                // ChannelsListed, so the Channels list
+                // populates from the subscription data itself
+                // (history sync carries no newsletter
+                // conversations to file rows from), and it
+                // renames each channel from its newsletter
+                // metadata: channels have no other name source
+                // (no payload book carries them), so without
+                // the renames a channel no history payload
+                // named keeps its raw JID as its title. Renames
+                // are monotonic on the receiving side, and a
+                // failed list stays silent (the panel's own
+                // ask retries and reports).
                 tokio::spawn(async move {
                     if let Ok(subscribed) = client_channels.newsletter().list_subscribed().await {
+                        sink_channels.emit(BackendEvent::ChannelsListed {
+                            channels: subscribed
+                                .iter()
+                                .map(super::channels::channel_from_metadata)
+                                .collect(),
+                        });
                         for meta in subscribed {
                             if !meta.name.trim().is_empty() {
                                 sink_channels.emit(BackendEvent::ChatRenamed {

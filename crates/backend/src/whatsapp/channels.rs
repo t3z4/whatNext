@@ -43,6 +43,23 @@ pub(super) fn channel_from_metadata(meta: &whatsapp_rust::NewsletterMetadata) ->
     }
 }
 
+/// Answers [`BackendCommand::FetchChannels`]: every
+/// channel this account follows, owns or admins, as the
+/// server reports the subscription list. This is the
+/// Channels list's only source; there is no directory
+/// request anywhere in the path.
+pub(super) async fn fetch_channels(client: &whatsapp_rust::Client, events: &EventSink) {
+    match client.newsletter().list_subscribed().await {
+        Ok(list) => {
+            let channels = list.iter().map(channel_from_metadata).collect();
+            events.emit(BackendEvent::ChannelsListed { channels });
+        }
+        Err(e) => events.emit(BackendEvent::ChannelsListFailed {
+            message: format!("Loading the channel list failed: {}", error_words(&e)),
+        }),
+    }
+}
+
 /// The roster row for a channel this session just brought
 /// into the account (a follow or a creation): the channel's
 /// updates need a chat to land in, and a fresh follow has no

@@ -2079,6 +2079,36 @@ mod channel_tests {
         );
     }
 
+    /// A failed channel list releases the ask latch, so
+    /// the next Channels show asks again instead of
+    /// leaving the list empty for the whole session; the
+    /// re-ask is the subscribed list only.
+    #[test]
+    pub(super) fn channel_list_failure_releases_the_ask_latch() {
+        let (mut app, tx, ctx, cmd_rx) = live_app();
+        app.session.live.as_mut().unwrap().channels_list_requested = true;
+        tx.send(BackendEvent::ChannelsListFailed {
+            message: "Loading the channel list failed: connection lost".to_owned(),
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        assert!(
+            !app.session.live.as_ref().unwrap().channels_list_requested,
+            "the failure releases the latch"
+        );
+        let _ = sent_commands(&cmd_rx);
+        app.channels_request_list();
+        let sent = sent_commands(&cmd_rx);
+        assert!(
+            sent.iter().any(|c| matches!(c, BackendCommand::FetchChannels)),
+            "the next show re-asks for the subscribed list: {sent:?}"
+        );
+        assert!(
+            app.session.live.as_ref().unwrap().channels_list_requested,
+            "the re-ask latches again"
+        );
+    }
+
     /// The subscribed list is the account's own channels:
     /// a followed channel and an owned channel both file
     /// roster rows (so both show in the Channels panel
@@ -2111,6 +2141,7 @@ mod channel_tests {
             !app.chatlist.chats.iter().any(|c| c.id == jid_id("10000000012@newsletter")),
             "a guest entry files no row"
         );
+        assert!(app.shell.notice.is_none(), "a landed list raises no banner");
         let session = app.session.live.as_ref().unwrap();
         assert_eq!(
             session.channel_meta.get("10000000008@newsletter").map(|m| m.role),

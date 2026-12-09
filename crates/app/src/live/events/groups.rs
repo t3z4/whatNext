@@ -144,6 +144,13 @@ pub(super) fn try_apply(
             }
         }
         BackendEvent::ChannelsListFailed { message } => {
+            // Release the ask latch: one failed list (asked
+            // before the connection settled, say) must not
+            // leave the Channels list empty for the whole
+            // session; the next panel show asks again.
+            if let Some(session) = &mut app.session.live {
+                session.channels_list_requested = false;
+            }
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("channels list failed: {message}");
             app.shell.notice = Some(Notice::error(human_error(&message)));
