@@ -35,11 +35,7 @@ impl App {
                 ui.vertical_centered(|ui| {
                     // No app logo, the rail starts straight with navigation.
                     ui.add_space(SP_2);
-                    // The reference client's rail set, in its
-                    // order: Chats, Calls, Status, Channels,
-                    // Communities. Starred, Archived and the
-                    // group filter live in the chat list's own
-                    // surfaces, not on the rail.
+                    // The reference client's rail set, in its order.
                     let rail_labels = [
                         (
                             Screen::Chats,
@@ -65,10 +61,7 @@ impl App {
                     ];
                     for (screen, icon, label) in &rail_labels {
                         let screen = *screen;
-                        // The badge language: Chats carries the
-                        // unread count pill; Status the plain
-                        // accent dot while an unviewed update
-                        // exists. Channels carries no marker.
+                        // Chats carries the count pill; Status the dot.
                         let count = match screen {
                             Screen::Chats => unread,
                             _ => 0,
