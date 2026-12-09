@@ -199,7 +199,6 @@ fn mask_labelled_secrets(text: &str) -> String {
     masked
 }
 
-
 /// Removes WhatsApp JID shapes whole, local part and domain:
 /// masking only the digits would leave `@s.whatsapp.net` or
 /// `@g.us` behind, and a shared log or bundle must not carry a
