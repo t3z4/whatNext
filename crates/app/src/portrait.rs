@@ -431,7 +431,7 @@ impl App {
                     ui.painter().circle_stroke(
                         r.center(),
                         size / 2.0 - 0.75,
-                        egui::Stroke::new(1.5_f32, rgb(t.accent)),
+                        egui::Stroke::new(1.5_f32, rgb(t.text_primary)),
                     );
                 }
                 let label = crate::i18n::t("chats.new_chat");
@@ -483,7 +483,7 @@ impl App {
                     ui.painter().circle_stroke(
                         r.center(),
                         size / 2.0 - 0.75,
-                        egui::Stroke::new(1.5_f32, rgb(t.accent)),
+                        egui::Stroke::new(1.5_f32, rgb(t.text_primary)),
                     );
                 }
                 let label = crate::i18n::t("calls.new_call");
@@ -531,7 +531,7 @@ impl App {
                     ui.painter().circle_stroke(
                         r.center(),
                         size / 2.0 - 0.75,
-                        egui::Stroke::new(1.5_f32, rgb(t.accent)),
+                        egui::Stroke::new(1.5_f32, rgb(t.text_primary)),
                     );
                 }
                 let label = crate::i18n::t("updates.composer_title");
