@@ -6,6 +6,22 @@
 //! these reducers to local state immediately (optimistic UI) and
 //! the backend echoes authoritative state back as upserts.
 
+/// A selection as a set: in-range indices, sorted, each once.
+/// Stored selections can carry duplicates or stale indices
+/// after an archive or wire hiccup; counting must treat a
+/// selection as the set it is, never decrement twice for one
+/// vote.
+mod url;
+
+pub use url::first_url;
+
+fn normalize_selection(selection: &[usize], option_count: usize) -> Vec<usize> {
+    let mut out: Vec<usize> = selection.iter().copied().filter(|i| *i < option_count).collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
 /// Applies my vote for option `idx` to a poll.
 ///
 /// Returns the new `(options, my_votes)`. Rules:
@@ -25,12 +41,7 @@ pub fn apply_vote(
     idx: usize,
 ) -> (Vec<(String, u32)>, Vec<usize>) {
     let mut options = options.to_vec();
-    // A stored selection with duplicates or indices outside
-    // the poll is normalized first, so one vote can never
-    // decrement an option twice on its way out.
-    let mut mine: Vec<usize> = my_votes.iter().copied().filter(|i| *i < options.len()).collect();
-    mine.sort_unstable();
-    mine.dedup();
+    let mut mine: Vec<usize> = normalize_selection(my_votes, options.len());
     if idx >= options.len() {
         return (options, mine);
     }
@@ -81,35 +92,26 @@ pub struct PollTally {
 pub fn apply_poll_ballot(
     options: &[(String, u32)],
     my_votes: &[usize],
-    ballots: &[(String, Vec<usize>)],
+    ballots_in: &[(String, Vec<usize>)],
     voter: &str,
     from_me: bool,
     selected: &[usize],
 ) -> PollTally {
     let mut options = options.to_vec();
-    let mut mine: Vec<usize> = my_votes.iter().copied().filter(|i| *i < options.len()).collect();
-    mine.sort_unstable();
-    mine.dedup();
-    // One ballot per voter, last one wins, each selection
-    // deduplicated and in range: a duplicated stored ballot
-    // must not decrement its options twice when replaced.
-    let mut normalized: Vec<(String, Vec<usize>)> = Vec::new();
-    for (name, selection) in ballots {
-        let mut selection: Vec<usize> =
-            selection.iter().copied().filter(|i| *i < options.len()).collect();
-        selection.sort_unstable();
-        selection.dedup();
-        if let Some(entry) = normalized.iter_mut().find(|(v, _)| v == name) {
+    let mut mine: Vec<usize> = normalize_selection(my_votes, options.len());
+    // One ballot per voter, last one wins: a duplicated voter
+    // entry must not leave a stale ballot behind to count or
+    // retract a second time.
+    let mut ballots: Vec<(String, Vec<usize>)> = Vec::new();
+    for (voter_name, selection) in ballots_in {
+        let selection = normalize_selection(selection, options.len());
+        if let Some(entry) = ballots.iter_mut().find(|(v, _)| v == voter_name) {
             entry.1 = selection;
         } else {
-            normalized.push((name.clone(), selection));
+            ballots.push((voter_name.clone(), selection));
         }
     }
-    let mut ballots = normalized;
-    let mut selected: Vec<usize> =
-        selected.iter().copied().filter(|i| *i < options.len()).collect();
-    selected.sort_unstable();
-    selected.dedup();
+    let selected: Vec<usize> = normalize_selection(selected, options.len());
     let old: Vec<usize> = if from_me {
         mine.clone()
     } else {
@@ -153,9 +155,9 @@ pub struct EventTally {
     pub ballots: Vec<(String, crate::model::EventRsvp)>,
 }
 
-/// One response per responder, last one wins: a duplicated
-/// stored ballot counts once, never twice.
-fn dedup_event_ballots(
+/// One ballot per responder, last answer wins, in first-seen
+/// responder order.
+fn normalize_event_ballots(
     ballots: &[(String, crate::model::EventRsvp)],
 ) -> Vec<(String, crate::model::EventRsvp)> {
     let mut out: Vec<(String, crate::model::EventRsvp)> = Vec::new();
@@ -187,7 +189,7 @@ pub fn apply_event_response(
     response: crate::model::EventRsvp,
 ) -> EventTally {
     let mut mine = my_rsvp;
-    let mut ballots = dedup_event_ballots(ballots);
+    let mut ballots = normalize_event_ballots(ballots);
     if from_me {
         mine = Some(response);
     } else if let Some(entry) = ballots.iter_mut().find(|(v, _)| v == responder) {
@@ -214,8 +216,8 @@ pub fn apply_event_response(
 /// [`apply_event_response`]): my answer is cleared and the
 /// tallies are recomputed from the remaining ballots.
 #[must_use]
-pub fn retract_event_response(ballots: &[(String, crate::model::EventRsvp)]) -> EventTally {
-    let ballots = dedup_event_ballots(ballots);
+pub fn retract_event_response(ballots_in: &[(String, crate::model::EventRsvp)]) -> EventTally {
+    let ballots = normalize_event_ballots(ballots_in);
     let (mut going, mut maybe, mut not_going) = (0_u32, 0_u32, 0_u32);
     for (_, r) in &ballots {
         match r {
@@ -335,15 +337,12 @@ pub fn shift_calendar_month(year: i64, month: u32, months: i64) -> Option<(i64, 
 #[must_use]
 pub fn shift_event_date(date: &str, days: i64) -> Option<String> {
     let secs = parse_event_datetime(date, "00:00")?;
-    let day = secs.div_euclid(86_400).checked_add(days)?;
-    // The shifted date must stay inside the years the parser
-    // accepts, so a step past either end is None rather than
-    // text the form itself would reject on the way back in.
-    if !(days_from_civil(1, 1, 1)..=days_from_civil(9999, 12, 31)).contains(&day) {
-        return None;
-    }
-    let (y, m, d) = civil_from_days(day);
-    Some(format!("{y:04}-{m:02}-{d:02}"))
+    let shifted = secs.div_euclid(86_400).checked_add(days)?;
+    let (y, m, d) = civil_from_days(shifted);
+    // The result must stay a date the parser itself accepts;
+    // a step past either end is no date, not a five-digit
+    // or negative year the form would then reject.
+    (1..=9999).contains(&y).then(|| format!("{y:04}-{m:02}-{d:02}"))
 }
 
 /// Shifts a strict `HH:MM` time by minutes for the event
@@ -352,8 +351,8 @@ pub fn shift_event_date(date: &str, days: i64) -> Option<String> {
 #[must_use]
 pub fn shift_event_time(time: &str, minutes: i64) -> Option<String> {
     let secs = parse_event_datetime("2026-01-01", time)?;
-    // Reduce the shift first so an extreme minute count wraps
-    // inside the day instead of overflowing the addition.
+    // Reduce the step first so an extreme minute count
+    // cannot overflow the addition.
     let total = (secs.rem_euclid(86_400) / 60 + minutes.rem_euclid(24 * 60)).rem_euclid(24 * 60);
     Some(format!("{:02}:{:02}", total / 60, total % 60))
 }
@@ -400,20 +399,6 @@ pub fn apply_my_reaction(
     adjust(tapped, 1, &mut out);
     out.retain(|(_, n)| *n > 0);
     (out, Some(tapped.to_string()))
-}
-
-/// The first `http(s)` URL in a text, if any (used for link
-/// previews). Trailing punctuation is trimmed.
-#[must_use]
-pub fn first_url(text: &str) -> Option<String> {
-    // Scan for the scheme itself, not a word that starts with
-    // it: a link in parentheses or quotes is still the first
-    // link, and the earlier of an http and an https link wins.
-    let start = [text.find("https://"), text.find("http://")].into_iter().flatten().min()?;
-    let rest = &text[start..];
-    let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
-    let trimmed = rest[..end].trim_end_matches(['.', ',', ')', ']', '!', '?', '"', '\'', '>']);
-    (!trimmed.is_empty()).then(|| trimmed.to_string())
 }
 
 /// A parsed OpenGraph preview (title + optional description).
