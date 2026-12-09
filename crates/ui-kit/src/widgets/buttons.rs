@@ -518,6 +518,27 @@ pub fn rail_button(
 }
 
 pub fn chip(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) -> egui::Response {
+    chip_impl(ui, label, selected, t, false)
+}
+
+/// [`chip`] bounded to the row it stands in: for a
+/// non-scrolling surface where a long label must truncate
+/// inside the panel instead of painting past its edge.
+/// The plain [`chip`] keeps its measured width, which
+/// scroll strips and flowing rows rely on: clamping there
+/// shrinks later chips in the strip instead of letting
+/// them scroll or wrap into view.
+pub fn chip_bounded(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) -> egui::Response {
+    chip_impl(ui, label, selected, t, true)
+}
+
+fn chip_impl(
+    ui: &mut egui::Ui,
+    label: &str,
+    selected: bool,
+    t: Tokens,
+    bounded: bool,
+) -> egui::Response {
     // Hand-painted (like the shared menu rows) so hover and press
     // run through the animation helpers and crossfade smoothly
     // instead of snapping between widget states. Geometry is the
@@ -534,14 +555,13 @@ pub fn chip(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) -> egui::
     let text_size = ui
         .ctx()
         .fonts_mut(|f| f.layout_no_wrap(label.to_owned(), font.clone(), Color32::WHITE).size());
-    // One chip wider than its panel (a long localized
-    // filter name in a narrow list) clamps to the panel
-    // and truncates, like the shared button; the flow row
-    // still never squeezes a chip that fits.
-    let (rect, response) = ui.allocate_exact_size(
-        Vec2::new((text_size.x + 2.0 * CHIP_PAD_X).min(ui.available_width()).max(0.0), CHIP_HEIGHT),
-        Sense::click(),
-    );
+    let natural_w = text_size.x + 2.0 * CHIP_PAD_X;
+    let chip_w = if bounded {
+        natural_w.min(ui.available_width()).max(0.0)
+    } else {
+        natural_w
+    };
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(chip_w, CHIP_HEIGHT), Sense::click());
     let hov = crate::anim::hover_factor(ui, ("chip", label, selected), response.hovered());
     let press = crate::anim::press_factor(
         ui,
@@ -732,7 +752,7 @@ mod tests {
                     .layout(egui::Layout::top_down(egui::Align::Min)),
             );
             button(&mut row_ui, t, "A very long localized action label", Btn::Primary);
-            chip(&mut row_ui, "A very long localized filter name", true, t);
+            chip_bounded(&mut row_ui, "A very long localized filter name", true, t);
         });
         out.textures_delta.clear();
         for clipped in &out.shapes {
