@@ -3181,8 +3181,7 @@ impl App {
         // native composer: focus lands once per open, so
         // later sheet searches keep their own focus.
         let focused_once = ui.ctx().data(|d| {
-            d.get_temp::<bool>(egui::Id::unique("status_composer_focused"))
-                .unwrap_or(false)
+            d.get_temp::<bool>(egui::Id::unique("status_composer_focused")).unwrap_or(false)
         });
         if !focused_once {
             resp.request_focus();
@@ -3361,8 +3360,7 @@ impl App {
             )
         });
         if resp.has_focus() {
-            ui.painter()
-                .circle_stroke(center, 31.0, egui::Stroke::new(1.5, egui::Color32::WHITE));
+            ui.painter().circle_stroke(center, 31.0, egui::Stroke::new(1.5, egui::Color32::WHITE));
         }
         let resp = resp.on_hover_text(crate::i18n::t("updates.send_status"));
         if ready && resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
@@ -3410,9 +3408,9 @@ impl App {
         let query = self.panels.updates.composer_emoji_query.trim().to_lowercase();
         let recents = self.conversation.picker.emoji_recents.clone();
         let any_match = query.is_empty()
-            || crate::rich_ui::emoji::GROUPS
-                .iter()
-                .any(|group| group.emoji.iter().any(|entry| crate::rich_ui::emoji::matches(entry, &query)));
+            || crate::rich_ui::emoji::GROUPS.iter().any(|group| {
+                group.emoji.iter().any(|entry| crate::rich_ui::emoji::matches(entry, &query))
+            });
         if !any_match {
             child.label(
                 RichText::new(crate::i18n::t("search.no_results")).color(rgb(t.text_secondary)),
@@ -3912,8 +3910,7 @@ impl App {
             egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::t("common.done"))
         });
         if resp.has_focus() {
-            ui.painter()
-                .circle_stroke(center, 31.0, egui::Stroke::new(1.5, rgb(t.accent)));
+            ui.painter().circle_stroke(center, 31.0, egui::Stroke::new(1.5, rgb(t.accent)));
         }
         let resp = resp.on_hover_text(crate::i18n::t("common.done"));
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
