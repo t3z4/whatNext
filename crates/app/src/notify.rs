@@ -156,16 +156,16 @@ pub(crate) fn compose(settings: NotifySettings, req: &NotifyRequest) -> (String,
     if req.locked {
         // A locked chat notifies without identifying itself:
         // the app name and the plain body, nothing else.
-        return ("whatNext".to_owned(), crate::i18n::t("notifications.new_message"));
+        return ("whatNext".to_owned(), crate::i18n::t("notice.new_message"));
     }
     let title = req.title.trim();
     let summary = match (&req.sender, req.kind) {
         (Some(sender), ChatKind::Group) if !sender.trim().is_empty() && !title.is_empty() => {
-            // Chat first, sender last: a sender literally
-            // named "{chat}" must not be substituted.
-            crate::i18n::t("notifications.sender_in_chat")
-                .replace("{chat}", title)
-                .replace("{sender}", sender.trim())
+            crate::i18n::tf2(
+                "notice.group_sender",
+                ("sender", sender.trim()),
+                ("title", title),
+            )
         }
         _ if !title.is_empty() => title.to_owned(),
         // A chat whose title has not resolved yet still gets
@@ -173,9 +173,9 @@ pub(crate) fn compose(settings: NotifySettings, req: &NotifyRequest) -> (String,
         _ => "whatNext".to_owned(),
     };
     let body = if settings.preview {
-        preview_text(&req.body).unwrap_or_else(|| crate::i18n::t("notifications.new_message"))
+        preview_text(&req.body).unwrap_or_else(|| crate::i18n::t("notice.new_message"))
     } else {
-        crate::i18n::t("notifications.new_message")
+        crate::i18n::t("notice.new_message")
     };
     (summary, body)
 }
@@ -242,13 +242,36 @@ pub(crate) fn plan_popups(
         head.iter().map(|(rep, count)| popup_for(settings, rep, *count)).collect();
     if !tail.is_empty() {
         let messages: usize = tail.iter().map(|(_, count)| count).sum();
-        popups.push((
-            "whatNext".to_owned(),
-            crate::i18n::tf("notifications.new_messages_in_chats", "count", &messages.to_string())
-                .replace("{chats}", &tail.len().to_string()),
-        ));
+        popups.push(("whatNext".to_owned(), overflow_summary(messages, tail.len())));
     }
     popups
+}
+
+/// The coalesced count line, singular and plural forms both
+/// localized (Indonesian keeps one form; English needs both).
+fn new_messages_summary(count: usize) -> String {
+    if count == 1 {
+        crate::i18n::t("notice.new_messages_one")
+    } else {
+        crate::i18n::tf("notice.new_messages", "count", &count.to_string())
+    }
+}
+
+/// The overflow line for chats folded past the popup cap,
+/// with each count's singular/plural form chosen on its own.
+fn overflow_summary(messages: usize, chats: usize) -> String {
+    match (messages, chats) {
+        (1, 1) => crate::i18n::t("notice.new_message_in_one_chat"),
+        (1, _) => crate::i18n::tf("notice.new_message_in_chats", "chats", &chats.to_string()),
+        (_, 1) => {
+            crate::i18n::tf("notice.new_messages_in_one_chat", "messages", &messages.to_string())
+        }
+        _ => crate::i18n::tf2(
+            "notice.new_messages_in_chats",
+            ("messages", &messages.to_string()),
+            ("chats", &chats.to_string()),
+        ),
+    }
 }
 
 /// The popup for one chat's surviving requests: the composed
@@ -259,13 +282,11 @@ pub(crate) fn plan_popups(
 fn popup_for(settings: NotifySettings, rep: &NotifyRequest, count: usize) -> (String, String) {
     if count == 1 {
         compose(settings, rep)
+    } else if rep.locked || rep.title.trim().is_empty() {
+        ("whatNext".to_owned(), new_messages_summary(count))
     } else {
-        let body = crate::i18n::tf("notifications.new_messages", "count", &count.to_string());
-        if rep.locked || rep.title.trim().is_empty() {
-            ("whatNext".to_owned(), body)
-        } else {
-            (rep.title.trim().to_owned(), body)
-        }
+        (rep.title.trim().to_owned(), new_messages_summary(count))
+    }
     }
 }
 
@@ -623,5 +644,26 @@ mod tests {
         r.body = " \n ".to_owned();
         let (_, body) = compose(settings(), &r);
         assert_eq!(body, "New message", "a whitespace body falls back, preview on or not");
+
+    #[test]
+    fn group_summary_inserts_placeholder_like_names_verbatim() {
+        // A sender literally named "{title}" (and a chat titled
+        // "{sender}") must not be substituted a second time:
+        // both values land exactly as written.
+        let mut r = req(ChatKind::Group);
+        r.title = "{sender}".to_owned();
+        r.sender = Some("{title}".to_owned());
+        let (summary, _) = compose(settings(), &r);
+        assert_eq!(summary, "{title} in {sender}");
+    }
+
+    #[test]
+    fn coalesced_summaries_pick_singular_and_plural_forms() {
+        assert_eq!(new_messages_summary(1), "1 new message");
+        assert_eq!(new_messages_summary(2), "2 new messages");
+        assert_eq!(overflow_summary(1, 1), "1 new message in 1 chat");
+        assert_eq!(overflow_summary(1, 3), "1 new message in 3 chats");
+        assert_eq!(overflow_summary(3, 1), "3 new messages in 1 chat");
+        assert_eq!(overflow_summary(3, 2), "3 new messages in 2 chats");
     }
 }

@@ -161,10 +161,6 @@
 "notifications.permission_note" = "Jika notifikasi tidak muncul, pastikan whatNext diizinkan mengirim notifikasi di pengaturan perangkat Anda."
 "notifications.status_title" = "Status"
 "notifications.status_body" = "Pembaruan status baru"
-"notifications.new_message" = "Pesan baru"
-"notifications.new_messages" = "{count} pesan baru"
-"notifications.new_messages_in_chats" = "{count} pesan baru di {chats} chat"
-"notifications.sender_in_chat" = "{sender} di {chat}"
 
 # ---- settings: privacy ----
 "privacy.read_receipts" = "Laporan dibaca"
