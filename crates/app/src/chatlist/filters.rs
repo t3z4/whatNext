@@ -92,6 +92,7 @@ pub(super) struct VerifiedBadgeMemo {
     pub(super) applied: std::collections::HashSet<u64>,
 }
 
+#[cfg(test)]
 pub(crate) fn roster_counts(chats: &[Chat]) -> RosterCounts {
     roster_counts_and_unread(chats).0
 }

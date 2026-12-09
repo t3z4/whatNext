@@ -37,6 +37,7 @@ pub(crate) struct Heights {
 }
 
 impl Heights {
+    #[cfg(test)]
     pub(crate) fn new(items: Vec<Option<f32>>, estimate: f32) -> Self {
         let mut prefix = Vec::with_capacity(items.len() + 1);
         let mut y = 0.0;

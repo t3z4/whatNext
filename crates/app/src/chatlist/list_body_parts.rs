@@ -51,7 +51,7 @@ pub(crate) fn draw_chat_list_back_row(app: &mut App, ui: &mut egui::Ui, t: Token
             t,
             crate::icons::Icon::ChevronLeft,
             28.0,
-            &crate::i18n::ts("common.back"),
+            crate::i18n::ts("common.back"),
             None,
         )
         .clicked()
@@ -96,7 +96,7 @@ pub(crate) fn draw_chat_list_kebab_header(app: &mut App, ui: &mut egui::Ui, t: T
                 t,
                 "header_new_chat",
                 crate::icons::Icon::ChatPlus,
-                &crate::i18n::ts("chats.new_chat"),
+                crate::i18n::ts("chats.new_chat"),
             ) {
                 app.panels.new_chat.open = true;
             }
@@ -153,8 +153,8 @@ pub(crate) fn draw_chat_list_search_pill(app: &mut App, ui: &mut egui::Ui, t: To
             ui,
             t,
             egui::Id::unique("chat_search"),
-            &crate::i18n::ts("chats.search_hint"),
-            &crate::i18n::ts("search.clear"),
+            crate::i18n::ts("chats.search_hint"),
+            crate::i18n::ts("search.clear"),
             &mut app.chatlist.search,
         );
         ui.add_space(SP_1_5);
@@ -460,7 +460,7 @@ pub(crate) fn draw_chat_list_archived_row(
                 t,
                 "archived_entry_row",
                 crate::icons::Icon::Archive,
-                &crate::i18n::ts("nav.archived"),
+                crate::i18n::ts("nav.archived"),
                 &archived_count.to_string(),
             );
             if resp.clicked() {

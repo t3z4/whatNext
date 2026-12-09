@@ -25,7 +25,7 @@ impl App {
                     t,
                     crate::icons::Icon::ChevronLeft,
                     32.0,
-                    &crate::i18n::ts("common.back"),
+                    crate::i18n::ts("common.back"),
                     None,
                 )
                 .clicked()
@@ -56,7 +56,7 @@ impl App {
                     t,
                     crate::icons::Icon::MoreVert,
                     32.0,
-                    &crate::i18n::ts("conversation.more_options"),
+                    crate::i18n::ts("conversation.more_options"),
                     None,
                 );
                 crate::widgets::stock_menu_popup(

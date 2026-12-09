@@ -212,7 +212,7 @@ impl App {
                     t,
                     crate::icons::Icon::ArrowBack,
                     32.0,
-                    &crate::i18n::ts("common.back"),
+                    crate::i18n::ts("common.back"),
                     None,
                 )
                 .clicked()
@@ -225,8 +225,8 @@ impl App {
                     ui,
                     t,
                     egui::Id::unique("updates_portrait_search"),
-                    &crate::i18n::ts("updates.search_hint"),
-                    &crate::i18n::ts("search.clear"),
+                    crate::i18n::ts("updates.search_hint"),
+                    crate::i18n::ts("search.clear"),
                     &mut self.panels.updates.portrait_search,
                 );
             });
@@ -238,12 +238,12 @@ impl App {
         }
         let mut privacy = false;
         ui.horizontal(|ui| {
-            crate::widgets::panel_title(ui, t, &crate::i18n::ts("updates.surface_title"));
+            crate::widgets::panel_title(ui, t, crate::i18n::ts("updates.surface_title"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let kebab = crate::widgets::panel_kebab(
                     ui,
                     t,
-                    &crate::i18n::ts("conversation.more_options"),
+                    crate::i18n::ts("conversation.more_options"),
                 );
                 crate::widgets::stock_menu_popup(
                     &kebab,
@@ -255,7 +255,7 @@ impl App {
                             ui,
                             t,
                             Some(crate::icons::Icon::Lock),
-                            &crate::i18n::ts("updates.status_privacy"),
+                            crate::i18n::ts("updates.status_privacy"),
                             None,
                         )
                         .clicked()
@@ -271,7 +271,7 @@ impl App {
                     t,
                     crate::icons::Icon::Search,
                     32.0,
-                    &crate::i18n::ts("updates.search"),
+                    crate::i18n::ts("updates.search"),
                     None,
                 )
                 .clicked()
