@@ -522,16 +522,45 @@ impl App {
     /// share: the active colour is ringed in the accent.
     fn editor_palette_row(&mut self, ui: &mut egui::Ui, t: Tokens) {
         let Some(editor) = &mut self.conversation.photo_editor else { return };
-        for color in overlay::PALETTE {
+        // Swatch names in palette order, so a swatch is
+        // never identified by color alone.
+        const COLOR_KEYS: [&str; 8] = [
+            "editor.color_white",
+            "editor.color_black",
+            "editor.color_red",
+            "editor.color_orange",
+            "editor.color_yellow",
+            "editor.color_green",
+            "editor.color_blue",
+            "editor.color_purple",
+        ];
+        for (index, color) in overlay::PALETTE.into_iter().enumerate() {
             let (rect, resp) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
-            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+            let label = crate::i18n::t(COLOR_KEYS[index]);
+            let selected = editor.color == color;
+            resp.widget_info(|| {
+                egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, label.clone())
+            });
+            let resp = resp
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(label);
             ui.painter().circle_filled(
                 rect.center(),
                 10.0,
                 egui::Color32::from_rgb(color[0], color[1], color[2]),
             );
-            if editor.color == color {
+            // A hairline keeps the white swatch visible on
+            // a light surface.
+            ui.painter().circle_stroke(rect.center(), 10.0, Stroke::new(1.0_f32, rgb(t.border)));
+            if selected {
                 ui.painter().circle_stroke(rect.center(), 12.0, Stroke::new(2.0, rgb(t.accent)));
+            }
+            if resp.has_focus() {
+                ui.painter().circle_stroke(
+                    rect.center(),
+                    11.25,
+                    Stroke::new(1.5_f32, rgb(t.text_primary)),
+                );
             }
             if resp.clicked() {
                 editor.color = color;
