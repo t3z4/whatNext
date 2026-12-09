@@ -196,7 +196,7 @@ pub(crate) fn message_album(
                 rect.center(),
                 egui::Align2::CENTER_CENTER,
                 format!("+{}", items.len() - shown),
-                eframe::egui::FontId::proportional(19.0),
+                eframe::egui::FontId::proportional(crate::tokens::bubble::ALBUM_OVERFLOW_SIZE),
                 Color32::WHITE,
             );
         }
