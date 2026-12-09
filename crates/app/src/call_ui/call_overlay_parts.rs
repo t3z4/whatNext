@@ -238,6 +238,33 @@ pub(crate) fn draw_call_identity(ui: &mut egui::Ui, app: &mut App, call: &CallUi
         // the flat stage ground without inventing a card.
         ui.painter().circle_filled(center, radius + 6.0, rgb(t.bg_panel_alt));
         ui.painter().circle_stroke(center, radius + 6.0, egui::Stroke::new(1.0, rgb(t.border)));
+        if matches!(call.phase, CallUiPhase::Incoming | CallUiPhase::Ringing)
+            && crate::motion::enabled(ui.ctx())
+        {
+            // The ringing halo: one soft accent ring breathing
+            // out of the avatar seat while the call waits, the
+            // same cycle the Accept disc pulses on, gone the
+            // frame the call connects or ends. Motion off
+            // rests it, like every other ringing cue.
+            let now = ui.ctx().input(|i| i.time);
+            let cycle = (now % 1.6) / 1.6;
+            let alpha = ((1.0 - cycle) * 90.0) as u8;
+            let accent = rgb(t.accent);
+            ui.painter().circle_stroke(
+                center,
+                radius + 8.0 + (cycle as f32) * 10.0,
+                egui::Stroke::new(
+                    2.0,
+                    egui::Color32::from_rgba_unmultiplied(
+                        accent.r(),
+                        accent.g(),
+                        accent.b(),
+                        alpha,
+                    ),
+                ),
+            );
+            ui.ctx().request_repaint();
+        }
         match app.chatlist.chats.iter().find(|c| c.id == call.chat_id).cloned() {
             Some(chat) => {
                 let photo = app.chat_avatar_state(ui.ctx(), &chat);
@@ -482,6 +509,14 @@ pub(crate) fn draw_call_reactions(
                     galley,
                     rgb(t.text_primary),
                 );
+                resp.widget_info(|| {
+                    egui::WidgetInfo::selected(
+                        egui::Role::Button,
+                        true,
+                        mine,
+                        emoji.to_owned(),
+                    )
+                });
                 if resp
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
                     .on_hover_text(emoji)
@@ -749,10 +784,16 @@ pub(crate) fn call_disc_row(
             // caption, so a screen reader names the disc
             // exactly as the stage would caption it.
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !pending, label));
-            if response
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text(label)
-                .clicked()
+            // The pending latch swallows the click here, at
+            // the row: the discs paint dimmed while an action
+            // is in flight, and every action behind them
+            // (speaker, hand, invite included) waits for the
+            // phase event that clears the latch.
+            if !pending
+                && response
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(label)
+                    .clicked()
             {
                 clicked = Some(*id);
             }
