@@ -695,6 +695,10 @@ mod tests {
         assert_eq!(t_in(Locale::Id, "message.photo"), "Foto");
         assert_eq!(t_in(Locale::Id, "message.document"), "Dokumen");
         assert_eq!(t_in(Locale::En, "message.video"), "Video");
+        assert_eq!(
+            tf("video.audio_codec_type", "type", "0x69"),
+            "MPEG-4 audio (type 0x69)"
+        );
         // Failure lines added with the hardcoded-string sweep
         // resolve to real copy, not raw keys, in Indonesian.
         for key in [
