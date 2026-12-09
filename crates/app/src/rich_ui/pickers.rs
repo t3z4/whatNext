@@ -157,7 +157,7 @@ impl App {
                     crate::widgets::soft_separator(ui, t);
                     match self.conversation.picker.tab.as_str() {
                         "stickers" => self.picker_stickers_tab(ui),
-                        _ => self.picker_emoji_tab(ui, t),
+                        _ => super::picker_cells::picker_emoji_tab(self, ui, t),
                     }
                 });
             });
@@ -203,122 +203,6 @@ impl App {
             if outside {
                 self.conversation.picker.open = false;
             }
-        }
-    }
-
-    /// The emoji tab, WA Web anatomy: the shared search pill,
-    /// the skin-tone selector, the horizontal category tabs,
-    /// then the Recent strip and the categorized grid. The
-    /// tab row lives
-    /// outside the panes (draw_picker paints it on top for
-    /// both tabs).
-    fn picker_emoji_tab(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
-        // First need of the color-emoji font: drive its lazy install.
-        crate::emoji_font::poll_lazy_install(ui.ctx());
-        // The shared search pill; matching folds case itself.
-        crate::widgets::search_pill(
-            ui,
-            t,
-            egui::Id::unique("emoji_search"),
-            &crate::i18n::t("emoji.search_hint"),
-            &crate::i18n::t("search.clear"),
-            &mut self.conversation.picker.emoji_search,
-        );
-        super::picker_cells::picker_skin_tone_row(self, ui);
-        ui.add_space(SP_1);
-        let query = self.conversation.picker.emoji_search.trim().to_owned();
-        let recents = self.conversation.picker.emoji_recents.clone();
-        let tone = self.conversation.picker.emoji_skin_tone;
-        let jump = self.conversation.picker.emoji_category_jump;
-        let mut jumped = false;
-        if query.is_empty() {
-            super::picker_cells::picker_category_tabs(self, ui);
-            ui.add_space(SP_1);
-        }
-        // ArrowDown from the search field enters the grid
-        // at its first cell; the grid then walks by column.
-        crate::widgets::list_nav_begin(
-            ui.ctx(),
-            "emoji_grid",
-            Some(egui::Id::unique("emoji_search")),
-            None,
-            176.0,
-        );
-        let grid_w = ui.available_width();
-        ui.vertical(|ui| {
-            crate::widgets::show_scroll_area(
-                ui,
-                "emoji_grid",
-                egui::ScrollArea::vertical().max_height(176.0),
-                |ui| {
-                    ui.set_width(grid_w);
-                    let mut used: Option<String> = None;
-                    // Folded into the paint loop below: a
-                    // separate any-hit scan plus a collected
-                    // hit list per group walked the whole
-                    // table twice more per frame.
-                    let mut any_hit = false;
-                    if query.is_empty() && !recents.is_empty() {
-                        section_label(ui, t, &crate::i18n::t("emoji.recent"));
-                        ui.horizontal_wrapped(|ui| {
-                            for (pos, emoji) in
-                                recents.iter().take(crate::rich_ui::emoji::RECENT_CAP).enumerate()
-                            {
-                                if emoji_button(ui, t, emoji, ("recent", pos)) {
-                                    used = Some(emoji.clone());
-                                }
-                            }
-                        });
-                        ui.add_space(SP_1_5);
-                    }
-                    for (idx, group) in crate::rich_ui::emoji::GROUPS.iter().enumerate() {
-                        if query.is_empty() {
-                            let label = ui.label(
-                                RichText::new(crate::i18n::t(group.label_key))
-                                    .font(egui::FontId::proportional(crate::tokens::TEXT_BODY2))
-                                    .color(rgb(t.text_secondary)),
-                            );
-                            ui.add_space(SP_1);
-                            if jump == Some(idx) {
-                                label.scroll_to_me(Some(egui::Align::TOP));
-                                jumped = true;
-                            }
-                        }
-                        let mut painted = false;
-                        ui.horizontal_wrapped(|ui| {
-                            for (pos, emoji) in
-                                group.emoji.iter().filter(|e| emoji::matches(e, &query)).enumerate()
-                            {
-                                painted = true;
-                                any_hit = true;
-                                let shown = crate::rich_ui::emoji::apply_skin_tone(emoji.0, tone);
-                                if emoji_button(ui, t, &shown, (idx, pos)) {
-                                    used = Some(shown.into_owned());
-                                }
-                            }
-                        });
-                        if painted {
-                            ui.add_space(SP_1_5);
-                        }
-                    }
-                    if !query.is_empty() && !any_hit {
-                        super::picker_cells::picker_empty_search(ui, t);
-                    }
-                    if let Some(emoji) = used {
-                        emoji::note_used(&mut self.conversation.picker.emoji_recents, &emoji);
-                        emoji::insert_emoji_at_caret(
-                            ui.ctx(),
-                            crate::conversation::composer_input_id(),
-                            &mut self.conversation.composer.draft,
-                            &emoji,
-                        );
-                    }
-                },
-            );
-        });
-        crate::widgets::list_nav_end(ui.ctx(), "emoji_grid");
-        if jumped {
-            self.conversation.picker.emoji_category_jump = None;
         }
     }
 

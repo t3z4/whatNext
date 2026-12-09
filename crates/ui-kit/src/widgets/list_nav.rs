@@ -222,6 +222,13 @@ pub fn list_nav_begin(
     });
 }
 
+/// [`list_nav_begin`] for a list or grid under a search
+/// field, with no virtualized total: ArrowDown from the
+/// field enters at the first row.
+pub fn list_nav_begin_search(ctx: &egui::Context, key: &str, search: &str, viewport_h: f32) {
+    list_nav_begin(ctx, key, Some(egui::Id::unique(search)), None, viewport_h);
+}
+
 /// The target index a navigation key asked for that has
 /// not painted yet, for a virtualized list's caller to
 /// scroll into its viewport before the rows paint. `None`

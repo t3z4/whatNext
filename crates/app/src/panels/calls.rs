@@ -685,15 +685,10 @@ impl App {
                 // new call button explains itself).
                 let width = ui.available_width();
                 let content_h = ui.available_height();
-                // One arrow-key walk over the panel: the
-                // favorites section first, then Recent, with
-                // ArrowDown entering from the search field.
-                let fav_shown = favorites.len().min(calls_favorites::FAVORITES_COLLAPSED);
-                crate::widgets::list_nav_begin(
-                    ui.ctx(),
-                    "calls_panel",
-                    Some(egui::Id::unique("calls_search")),
-                    Some(fav_shown + rows.len()),
+                let fav_shown = calls_favorites::calls_panel_nav_begin(
+                    ui,
+                    favorites.len(),
+                    rows.len(),
                     content_h,
                 );
                 ui.allocate_ui_with_layout(
@@ -825,27 +820,8 @@ impl App {
                     crate::widgets::panel_title(ui, t, &crate::i18n::t("calls.favorites"));
                 });
                 ui.add_space(SP_2);
-                crate::widgets::list_nav_begin(
-                    ui.ctx(),
-                    "calls_favorites_page",
-                    None,
-                    Some(favorites.len()),
-                    ui.available_height(),
-                );
-                let fav_offset = crate::widgets::list_nav_pending_offset(
-                    ui.ctx(),
-                    "calls_favorites_page",
-                    64.0,
-                    ui.spacing().item_spacing.y,
-                    ui.available_height(),
-                    0,
-                );
-                let mut fav_area = egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .content_margin(egui::Margin { bottom: nav_inset as i8, ..Default::default() });
-                if let Some(offset) = fav_offset {
-                    fav_area = fav_area.vertical_scroll_offset(offset);
-                }
+                let fav_area =
+                    calls_favorites::favorites_page_area(ui, favorites.len(), nav_inset);
                 crate::widgets::show_scroll_rows_at_panel_edge(
                     ui,
                     "calls_favorites_page",
@@ -1001,12 +977,10 @@ impl App {
                 // phone reference's own strip.
                 calls_filter_chips(ui, t, &mut self.calls.missed_only);
                 ui.add_space(SP_3_5);
-                let fav_shown = favorites.len().min(calls_favorites::FAVORITES_COLLAPSED);
-                crate::widgets::list_nav_begin(
-                    ui.ctx(),
-                    "calls_panel",
-                    Some(egui::Id::unique("calls_search")),
-                    Some(fav_shown + rows.len()),
+                let fav_shown = calls_favorites::calls_panel_nav_begin(
+                    ui,
+                    favorites.len(),
+                    rows.len(),
                     ui.available_height(),
                 );
                 // The Favorites section above Recent, the

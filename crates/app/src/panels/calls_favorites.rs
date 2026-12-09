@@ -365,3 +365,56 @@ pub(super) fn draw_recent_rows(
     store_painted_range(ui.ctx(), salt, &painted);
     (open, out.inner_rect.top() + out.content_size.y)
 }
+
+/// Opens the Calls panel's arrow-key walk: the favorites
+/// section first, then Recent, with ArrowDown entering
+/// from the search field. Returns how many favorites the
+/// collapsed section shows, the Recent rows' index offset
+/// in the walk.
+pub(super) fn calls_panel_nav_begin(
+    ui: &egui::Ui,
+    favorites: usize,
+    recent: usize,
+    viewport_h: f32,
+) -> usize {
+    let fav_shown = favorites.min(FAVORITES_COLLAPSED);
+    crate::widgets::list_nav_begin(
+        ui.ctx(),
+        "calls_panel",
+        Some(egui::Id::unique("calls_search")),
+        Some(fav_shown + recent),
+        viewport_h,
+    );
+    fav_shown
+}
+
+/// Opens the full Favorites list's arrow-key walk and
+/// returns its scroll area, scrolled to a navigation
+/// target outside the painted range when one waits.
+pub(super) fn favorites_page_area(
+    ui: &egui::Ui,
+    favorites: usize,
+    nav_inset: f32,
+) -> egui::ScrollArea {
+    crate::widgets::list_nav_begin(
+        ui.ctx(),
+        "calls_favorites_page",
+        None,
+        Some(favorites),
+        ui.available_height(),
+    );
+    let mut area = egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .content_margin(egui::Margin { bottom: nav_inset as i8, ..Default::default() });
+    if let Some(offset) = crate::widgets::list_nav_pending_offset(
+        ui.ctx(),
+        "calls_favorites_page",
+        64.0,
+        ui.spacing().item_spacing.y,
+        ui.available_height(),
+        0,
+    ) {
+        area = area.vertical_scroll_offset(offset);
+    }
+    area
+}
