@@ -820,8 +820,7 @@ impl App {
                     crate::widgets::panel_title(ui, t, &crate::i18n::t("calls.favorites"));
                 });
                 ui.add_space(SP_2);
-                let fav_area =
-                    calls_favorites::favorites_page_area(ui, favorites.len(), nav_inset);
+                let fav_area = calls_favorites::favorites_page_area(ui, favorites.len(), nav_inset);
                 crate::widgets::show_scroll_rows_at_panel_edge(
                     ui,
                     "calls_favorites_page",

@@ -426,7 +426,6 @@ pub(super) fn picker_emoji_tab(app: &mut App, ui: &mut egui::Ui, t: core::theme:
     }
 }
 
-
 /// Whether a contact-picker row answers `query`: the name
 /// contains it (case-insensitively), or the number
 /// contains its digits, so a query typed the way numbers

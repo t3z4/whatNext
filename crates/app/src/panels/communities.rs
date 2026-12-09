@@ -1071,57 +1071,57 @@ struct PanelChildrenIntents {
 /// creation command, so the row is a working entry, not a
 /// placeholder. Returns whether it was picked.
 fn draw_new_community_row(ui: &mut egui::Ui, t: Tokens) -> bool {
-let (rect, resp) = ui.allocate_exact_size(
-    Vec2::new(ui.available_width(), crate::chat_list::ROW_H),
-    Sense::click(),
-);
-// The shared opaque step wash (this
-// row's cover-thumb geometry is its own;
-// its state wash is not).
-crate::widgets::paint_list_row_wash(
-    ui,
-    t,
-    rect,
-    &resp,
-    "community_new_row",
-    false,
-);
-let thumb = egui::Rect::from_min_size(
-    Pos2::new(rect.left() + 8.0, rect.center().y - 24.0),
-    Vec2::splat(48.0),
-);
-ui.painter().rect_filled(
-    thumb,
-    CornerRadius::same(t.radius.small),
-    rgb(t.accent),
-);
-// The trio's ink spans 0.87 of its draw
-// size; 31 puts the ink at 0.56 of the
-// squircle, the native frame's 0.57.
-crate::icons::draw(
-    ui.painter(),
-    crate::icons::Icon::Communities,
-    thumb.center(),
-    31.0,
-    rgb(t.on_accent()),
-    rgb(t.accent),
-);
-ui.painter().text(
-    Pos2::new(thumb.right() + 12.0, rect.center().y),
-    egui::Align2::LEFT_CENTER,
-    crate::i18n::t("community.new"),
-    crate::theme::medium(tokens::community::TITLE_SIZE),
-    rgb(t.text_primary),
-);
-crate::widgets::list_nav_register(ui, &resp);
-resp.widget_info(|| {
-    egui::WidgetInfo::labeled(
-        egui::Role::Button,
-        true,
+    let (rect, resp) = ui.allocate_exact_size(
+        Vec2::new(ui.available_width(), crate::chat_list::ROW_H),
+        Sense::click(),
+    );
+    // The shared opaque step wash (this
+    // row's cover-thumb geometry is its own;
+    // its state wash is not).
+    crate::widgets::paint_list_row_wash(
+        ui,
+        t,
+        rect,
+        &resp,
+        "community_new_row",
+        false,
+    );
+    let thumb = egui::Rect::from_min_size(
+        Pos2::new(rect.left() + 8.0, rect.center().y - 24.0),
+        Vec2::splat(48.0),
+    );
+    ui.painter().rect_filled(
+        thumb,
+        CornerRadius::same(t.radius.small),
+        rgb(t.accent),
+    );
+    // The trio's ink spans 0.87 of its draw
+    // size; 31 puts the ink at 0.56 of the
+    // squircle, the native frame's 0.57.
+    crate::icons::draw(
+        ui.painter(),
+        crate::icons::Icon::Communities,
+        thumb.center(),
+        31.0,
+        rgb(t.on_accent()),
+        rgb(t.accent),
+    );
+    ui.painter().text(
+        Pos2::new(thumb.right() + 12.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
         crate::i18n::t("community.new"),
-    )
-});
-resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+        crate::theme::medium(tokens::community::TITLE_SIZE),
+        rgb(t.text_primary),
+    );
+    crate::widgets::list_nav_register(ui, &resp);
+    resp.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::Button,
+            true,
+            crate::i18n::t("community.new"),
+        )
+    });
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
 fn panel_children(

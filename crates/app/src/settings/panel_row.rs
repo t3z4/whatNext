@@ -108,4 +108,3 @@ pub(super) fn settings_panel_row(
     }
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
-

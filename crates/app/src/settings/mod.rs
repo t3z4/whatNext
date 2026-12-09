@@ -46,11 +46,11 @@ mod shell_tests;
 mod shortcuts;
 
 use crate::state::{App, Notice};
-use panel_row::settings_panel_row;
 use crate::theme::{rgb, SP_1, SP_2, SP_3, SP_4};
 use crate::widgets::radio_row;
 use core::theme::ThemeId;
 use eframe::egui::{self, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
+use panel_row::settings_panel_row;
 
 /// One native chevron row: the title and its current
 /// value stacked on the left, the chevron on the shared
