@@ -190,7 +190,7 @@ it adds no QA hooks to the app.
   inert in live mode; they only stage in demo or fake mode.
 - `treatment-sweep` exercises the candidate-capture treatment hooks
   (`--emboss`, `--ladder`, `--warmth`, `--saturation`, `--contrast`)
-  in one run. Since wave 0.6.0 the shipped treatment is
-  flat, so the first three hooks parse but resolve to the flat
+  in one run. The shipped treatment is flat, so the first
+  three hooks parse but resolve to the flat
   treatment; `--saturation` and `--contrast` still restamp the
   calibration for that run only. Nothing persists.
