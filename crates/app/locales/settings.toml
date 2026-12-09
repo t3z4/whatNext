@@ -43,7 +43,6 @@
 "about_page.status_up_to_date" = "You are on the latest version."
 "about_page.status_available" = "Version {version} is available."
 "about_page.status_available_generic" = "A new version is available."
-"about_page.status_downloading" = "Downloading the update…"
 "about_page.status_ready" = "The update is installed. Restart whatNext to finish."
 "about_page.status_ready_installer" = "The installer is downloaded and verified. Run it to finish updating."
 "about_page.version_check" = "Version check"

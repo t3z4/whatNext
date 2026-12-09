@@ -421,7 +421,6 @@ mod tests {
             "about_page.status_up_to_date",
             "about_page.status_available",
             "about_page.status_available_generic",
-            "about_page.status_downloading",
             "about_page.status_ready",
             "about_page.status_ready_installer",
             "about_page.version_check",
