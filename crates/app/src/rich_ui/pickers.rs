@@ -1,6 +1,6 @@
 //! Pickers and media sending: the emoji/sticker picker, the forward picker, and the media send paths behind them.
 
-use super::picker_cells::{emoji_button, section_label};
+use super::picker_cells::section_label;
 use super::picker_panel::picker_panel;
 use super::*;
 

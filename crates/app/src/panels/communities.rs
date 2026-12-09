@@ -1121,10 +1121,7 @@ resp.widget_info(|| {
         crate::i18n::t("community.new"),
     )
 });
-if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-    return true;
-}
-    false
+resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
 fn panel_children(
