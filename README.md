@@ -17,7 +17,68 @@
 
 > Your chats, groups, status, and calls, native on your desktop.
 
+whatNext is a native Rust application, not a web wrapper. No
+browser engine, no Electron, just a fast desktop binary. The
+interface is rebuilt surface by surface to match WhatsApp
+native, about 98% of the way there, so chats, status, calls,
+settings, and menus feel like the app you already know.
+
 ![whatNext chats](docs/assets/showcase-home.webp)
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/assets/showcase-conversation.webp" alt="Conversation">
+      <p align="center">Conversation</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/assets/showcase-community.webp" alt="Communities">
+      <p align="center">Communities</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/assets/showcase-channels.webp" alt="Channels">
+      <p align="center">Channels you follow and own</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/assets/showcase-status.webp" alt="Text status composer">
+      <p align="center">Text status, full screen</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/assets/showcase-calls.webp" alt="Incoming call">
+      <p align="center">Voice and video calls</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/assets/showcase-location.webp" alt="Location picker">
+      <p align="center">Location picker</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/assets/showcase-settings.webp" alt="Settings">
+      <p align="center">Settings</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/assets/showcase-theme.webp" alt="Chat theme">
+      <p align="center">Chat theme and wallpaper</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/assets/showcase-lock.webp" alt="App lock">
+      <p align="center">App lock</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/assets/showcase-home.webp" alt="Chat list">
+      <p align="center">Chat list</p>
+    </td>
+  </tr>
+</table>
 
 ## What it brings
 
