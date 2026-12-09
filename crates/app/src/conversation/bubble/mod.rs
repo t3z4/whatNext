@@ -16,7 +16,6 @@ use eframe::egui::{
     self, Align, Color32, CornerRadius, FontFamily, FontId, Layout, Pos2, Rect, Sense, Stroke, Vec2,
 };
 
-mod album;
 mod avatar;
 #[cfg(test)]
 mod clamp_tests;
@@ -46,8 +45,8 @@ use media::{
     DOC_THUMB_H, VIEW_ONCE_THUMB,
 };
 use poll::{
-    paint_poll_option_mark, poll_option_row_h, poll_votes_block_h, quiz_reveal, POLL_VOTER_ROW_H,
-    POLL_VOTES_ROW_H,
+    paint_poll_option_mark, poll_option_row_h, poll_select_hint, poll_votes_block_h, quiz_reveal,
+    POLL_HINT_GAP_BOTTOM, POLL_HINT_GAP_TOP, POLL_VOTER_ROW_H, POLL_VOTES_ROW_H,
 };
 use system::{
     buttons_block_h, event_card_h, event_desc_h, event_head_h, event_row_h, event_show_guests,
@@ -63,12 +62,9 @@ use voice::{
     voice_show_unplayed_dot, voice_wave_rect, VOICE_DL, VOICE_H, VOICE_PILL_W,
 };
 
-pub(crate) use album::message_album;
-#[cfg(test)]
-use album::{album_caption, album_meta_message};
-pub(crate) use media::MediaCtx;
 #[cfg(test)]
 use media::{album_grid, human_size, ALBUM_GAP, ALBUM_TILE_H, ALBUM_TILE_W};
+pub(crate) use media::{message_album, MediaCtx};
 #[cfg(test)]
 use text::{is_placeholder_time, META_GLYPH_SIZE};
 pub(crate) use text::{paint_clock, paint_ticks, tick_count, tick_span};
@@ -282,9 +278,9 @@ pub(crate) fn forwarded_label(msg: &Message) -> Option<(String, bool)> {
         return None;
     }
     if msg.forwarding_score >= backend::FORWARDED_MANY_TIMES_THRESHOLD {
-        Some((crate::i18n::t("conversation.forwarded_many_times"), true))
+        Some((crate::i18n::t("message.forwarded_many"), true))
     } else {
-        Some((crate::i18n::t("conversation.forwarded"), false))
+        Some((crate::i18n::t("message.forwarded"), false))
     }
 }
 
