@@ -690,10 +690,7 @@ mod tests {
                     shift_event_date(&shifted, -i64::from(days)).as_deref(),
                     Some(start.as_str())
                 );
-                assert_eq!(
-                    shift_calendar_month(next_year, next_month, -1),
-                    Some((year, month))
-                );
+                assert_eq!(shift_calendar_month(next_year, next_month, -1), Some((year, month)));
             }
         }
     }
@@ -739,8 +736,8 @@ mod tests {
                 let shifted = shift_event_time(start, minutes).expect("shift");
                 // Shifting back by the same count, reduced the
                 // same way, returns the start of the day cycle.
-                let back = shift_event_time(&shifted, minutes.rem_euclid(1_440) * -1)
-                    .expect("shift back");
+                let back =
+                    shift_event_time(&shifted, minutes.rem_euclid(1_440) * -1).expect("shift back");
                 assert_eq!(back, start, "{start} by {minutes}");
             }
         }
