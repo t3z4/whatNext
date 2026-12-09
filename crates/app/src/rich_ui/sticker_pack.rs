@@ -25,7 +25,8 @@
 //! session), that pack, with the matched file highlighted.
 
 use super::*;
-use crate::tokens::{rich, TEXT_CAPTION, TEXT_MICRO};
+use crate::tokens::rich::{ROW_SIZE as RICH_ROW_SIZE, STICKER_RADIUS};
+use crate::tokens::{TEXT_CAPTION, TEXT_MICRO};
 
 /// Finds the local pack file whose decoded texture is
 /// `target`: the one honest link between a sticker bubble and
@@ -203,7 +204,7 @@ impl App {
                                             .clone()
                                             .unwrap_or_else(|| crate::i18n::t("stickers.sticker")),
                                     )
-                                    .font(crate::theme::semibold(rich::ROW_SIZE)),
+                                    .font(crate::theme::semibold(RICH_ROW_SIZE)),
                                 );
                                 if view.pack_name.is_some() {
                                     ui.label(
@@ -376,7 +377,7 @@ impl App {
                                                             ui.painter().rect_stroke(
                                                                 resp.rect.expand(2.0),
                                                                 CornerRadius::same(
-                                                                    rich::STICKER_RADIUS,
+                                                                    STICKER_RADIUS,
                                                                 ),
                                                                 egui::Stroke::new(
                                                                     2.0,

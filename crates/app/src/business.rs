@@ -6,7 +6,7 @@
 
 use crate::state::{App, OrderDialogState};
 use crate::theme::{rgb, SP_1, SP_3};
-use crate::tokens::{rows, TEXT_CAPTION};
+use crate::tokens::{ROW_TITLE_SIZE as ROW_TITLE_SIZE, TEXT_CAPTION};
 use eframe::egui::{self, RichText, Vec2};
 
 /// The order status's display word for a wire spelling.
@@ -72,9 +72,7 @@ impl App {
                         summary.push_str(word);
                     }
                     ui.label(
-                        RichText::new(summary)
-                            .size(TEXT_CAPTION)
-                            .color(rgb(t.text_secondary)),
+                        RichText::new(summary).size(TEXT_CAPTION).color(rgb(t.text_secondary)),
                     );
                     ui.add_space(SP_3);
                     match &state {
@@ -83,9 +81,7 @@ impl App {
                         }
                         OrderDialogState::Failed(message) => {
                             ui.label(
-                                RichText::new(message)
-                                    .size(TEXT_CAPTION)
-                                    .color(rgb(t.danger)),
+                                RichText::new(message).size(TEXT_CAPTION).color(rgb(t.danger)),
                             );
                             let (c, r) = crate::crash_ui::error_action_row(ui, rgb(t.accent));
                             copy_report |= c;
@@ -110,7 +106,7 @@ impl App {
                                     }
                                     ui.label(
                                         RichText::new(line)
-                                            .size(rows::TITLE_SIZE)
+                                            .size(ROW_TITLE_SIZE)
                                             .color(rgb(t.text_primary)),
                                     );
                                     if let Some(price) = item.price_amount_1000 {
@@ -125,7 +121,7 @@ impl App {
                                                         price.saturating_mul(qty),
                                                         &currency,
                                                     ))
-                                                    .size(rows::TITLE_SIZE)
+                                                    .size(ROW_TITLE_SIZE)
                                                     .color(rgb(t.text_secondary)),
                                                 );
                                             },
@@ -198,16 +194,15 @@ impl App {
 /// right, the total in the stronger voice.
 fn total_row(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str, amount: String, strong: bool) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(label).size(rows::TITLE_SIZE).color(if strong {
+        ui.label(RichText::new(label).size(ROW_TITLE_SIZE).color(if strong {
             rgb(t.text_primary)
         } else {
             rgb(t.text_secondary)
         }));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let text = RichText::new(amount).size(rows::TITLE_SIZE);
+            let text = RichText::new(amount).size(ROW_TITLE_SIZE);
             ui.label(if strong {
-                text.font(crate::theme::semibold(rows::TITLE_SIZE))
-                    .color(rgb(t.text_primary))
+                text.font(crate::theme::semibold(ROW_TITLE_SIZE)).color(rgb(t.text_primary))
             } else {
                 text.color(rgb(t.text_secondary))
             });

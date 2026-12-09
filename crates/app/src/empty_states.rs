@@ -41,10 +41,9 @@
 //! own background so no darker band crosses it. Chats, Status
 //! and Channels right panes have no footer at all.
 
-use crate::{
-    state::{App, NewChatStep, Screen},
-    tokens,
-};
+use crate::state::{App, NewChatStep, Screen};
+use crate::tokens::empty::{CAPTION_SIZE as EMPTY_CAPTION_SIZE, PICTOGRAM_GREY, TILE_RADIUS as EMPTY_TILE_RADIUS};
+use crate::tokens::{TEXT_BODY, TEXT_BODY2, TEXT_HEADING};
 
 /// The composed list-panel empty state by locale keys: the
 /// one-line call every panel uses, so the anatomy
@@ -119,12 +118,7 @@ pub(crate) fn illustrated(
         empty_label(ui, title, crate::theme::semibold(TEXT_BODY), rgb(t.text_primary));
         if !caption.is_empty() {
             ui.add_space(crate::theme::SP_1);
-            empty_label(
-                ui,
-                caption,
-                FontId::proportional(TEXT_BODY2),
-                rgb(t.text_secondary),
-            );
+            empty_label(ui, caption, FontId::proportional(TEXT_BODY2), rgb(t.text_secondary));
         }
     });
 }
@@ -372,7 +366,7 @@ pub(crate) fn paint_pictogram(ui: &egui::Ui, pictogram: Pictogram, rect: egui::R
             icon,
             rect.center(),
             rect.width() * factor,
-            empty::PICTOGRAM_GREY,
+            PICTOGRAM_GREY,
             egui::Color32::TRANSPARENT,
         );
         return;
@@ -418,7 +412,7 @@ pub(crate) fn paint_panel_e2ee_footer_under_content(
 fn e2ee_layout_job(t: Tokens, prefix: &str, accent_phrase: bool) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
     job.wrap.max_width = f32::INFINITY;
-    let font = FontId::proportional(empty::CAPTION_SIZE);
+    let font = FontId::proportional(EMPTY_CAPTION_SIZE);
     job.append(
         prefix,
         0.0,
@@ -531,7 +525,7 @@ fn shortcut_circle(
         Pos2::new(center_x, top + D + 14.0),
         Align2::CENTER_CENTER,
         label,
-        FontId::proportional(empty::CAPTION_SIZE),
+        FontId::proportional(EMPTY_CAPTION_SIZE),
         rgb(t.text_primary),
     );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
@@ -558,13 +552,13 @@ fn shortcut_tile(ui: &mut egui::Ui, t: Tokens, spec: TileSpec<'_>, left: f32, to
     let resp = ui.interact(rect, egui::Id::unique(("empty_tile", spec.id)), Sense::click());
     let hov = crate::anim::hover_factor(ui, ("empty_tile_hov", spec.id), resp.hovered());
     let fill = rgb(core::theme::mix(spec.rung, t.text_primary, 0.07 * hov));
-    ui.painter().rect_filled(rect, egui::CornerRadius::same(empty::TILE_RADIUS), fill);
+    ui.painter().rect_filled(rect, egui::CornerRadius::same(EMPTY_TILE_RADIUS), fill);
     crate::icons::draw(ui.painter(), spec.icon, rect.center(), 26.0, rgb(t.text_primary), fill);
     ui.painter().text(
         Pos2::new(rect.center().x, top + H + 25.0),
         Align2::CENTER_CENTER,
         spec.label,
-        FontId::proportional(empty::CAPTION_SIZE),
+        FontId::proportional(EMPTY_CAPTION_SIZE),
         rgb(t.text_secondary),
     );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()

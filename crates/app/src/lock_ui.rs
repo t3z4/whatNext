@@ -477,15 +477,9 @@ impl App {
     ) -> bool {
         if create {
             ui.add_space(SP_1);
-            ui.label(
-                RichText::new(crate::i18n::t("locked.too_short")).size(TEXT_CAPTION).color(
-                    rgb(if live_error == Some(CodeError::TooShort) {
-                        t.danger
-                    } else {
-                        t.text_faint
-                    }),
-                ),
-            );
+            ui.label(RichText::new(crate::i18n::t("locked.too_short")).size(TEXT_CAPTION).color(
+                rgb(if live_error == Some(CodeError::TooShort) { t.danger } else { t.text_faint }),
+            ));
             ui.add_space(SP_2);
             code_field_label(ui, t, crate::i18n::t("locked.repeat_hint"));
             let shown = *reveal_repeat;
