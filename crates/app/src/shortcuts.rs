@@ -1015,7 +1015,33 @@ mod tests {
         let mut app = handler_app(&ctx);
         app.shell.conversation_open = true;
         app.chatlist.search = "emma".to_owned();
-        ctx.memory_mut(|m| m.request_focus(egui::Id::unique("chat_search")));
+        // Focus the field the way the drawn pill holds it:
+        // a frame with the editor present, then the chord.
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(900.0, 700.0),
+            )),
+            ..Default::default()
+        };
+        let mut query = app.chatlist.search.clone();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 700.0));
+        let mut out = ctx.run_ui(input, |ctx| {
+            let mut root = egui::Ui::new(
+                ctx.clone(),
+                egui::Id::unique("search_focus_test_root"),
+                egui::UiBuilder::new().max_rect(screen),
+            );
+            let resp = root.add(
+                egui::TextEdit::singleline(&mut query).id(egui::Id::unique("chat_search")),
+            );
+            resp.request_focus();
+        });
+        out.textures_delta.clear();
+        assert!(
+            ctx.memory(|m| m.has_focus(egui::Id::unique("chat_search"))),
+            "the field holds focus before Escape"
+        );
         press_chord(&mut app, &ctx, egui::Key::Escape, egui::Modifiers::NONE);
         assert!(app.shell.conversation_open, "the search field answers Escape first");
     }
