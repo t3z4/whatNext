@@ -126,11 +126,13 @@ fn theme_card(
     size: Vec2,
 ) {
     let theme = &app.settings.custom_theme;
-    let selected = theme.enabled
-        && match choice {
-            Some(c) => theme.accent == c && !theme.gradient_enabled,
-            None => theme.gradient_enabled,
-        };
+    // The current choice wears the check even while the
+    // opt-in switch is off: green is the native theme in
+    // use, the way the native page marks its current card.
+    let selected = match choice {
+        Some(c) => theme.accent == c && !theme.gradient_enabled,
+        None => theme.gradient_enabled,
+    };
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let painter = ui.painter();
     let dark = !native.is_light();

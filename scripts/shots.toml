@@ -813,14 +813,14 @@ notes = "The Custom Theme page in light: theme cards, WhatsApp doodle toggle, Cu
 name = "settings-custom-theme-gradient"
 group = "settings"
 mode = "demo"
-args = ["--screen", "settings", "--tab", "custom-theme", "--custom-theme", "--demo-session", "gradient"]
+args = ["--screen", "settings", "--tab", "custom-theme", "--demo-session", "--custom-theme", "gradient"]
 notes = "The Custom Theme page with the gradient example enabled: gradient theme card selected, preview bubbles and send disc wear the gradient, radius at the soft scale."
 
 [[scenario]]
 name = "chats-custom-theme-blue"
 group = "settings"
 mode = "demo"
-args = ["--screen", "chats", "--custom-theme", "--demo-session", "blue"]
+args = ["--screen", "chats", "--demo-session", "--custom-theme", "blue"]
 notes = "The chat list and conversation under the blue accent custom theme."
 
 [[scenario]]
