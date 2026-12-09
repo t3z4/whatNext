@@ -129,10 +129,7 @@ fn label_chat_counts_fold_the_tag_map() {
 #[test]
 fn filter_empty_name_names_the_active_filter() {
     use core::filter::ChatFilter;
-    assert_eq!(
-        super::filter_empty_name(ChatFilter::Favorites, None).as_deref(),
-        Some("Favourites")
-    );
+    assert_eq!(super::filter_empty_name(ChatFilter::Favorites, None).as_deref(), Some("Favorites"));
     assert_eq!(super::filter_empty_name(ChatFilter::Unread, None).as_deref(), Some("Unread"));
     assert_eq!(super::filter_empty_name(ChatFilter::Groups, None).as_deref(), Some("Groups"));
     assert_eq!(super::filter_empty_name(ChatFilter::Archived, None).as_deref(), Some("Archived"));
@@ -472,4 +469,29 @@ fn chip_row_paints_on_the_disc_axis() {
         (glyph.center().y - disc.center().y).abs() <= 1.0,
         "the chevron ink rides the disc axis: {glyph:?} vs {disc:?}"
     );
+}
+
+/// The chips are one mutually exclusive row: while a
+/// custom list narrows the list, the Archived entry row
+/// steps aside like it does under a built-in filter, and
+/// picking a built-in chip leaves the list instead of
+/// narrowing by both at once.
+#[test]
+fn builtin_chip_pick_leaves_the_custom_list() {
+    let ctx = egui::Context::default();
+    let mut app = demo_app(&ctx);
+    app.chatlist.chats[0].archived = true;
+    app.panels.business.label_filter = Some("l1".to_owned());
+    let mut frame = 0;
+    let out = settle(&mut app, &ctx, &mut frame, 4);
+    let painted = texts(&out);
+    assert!(
+        !painted.iter().any(|text| text == "Archived"),
+        "the Archived row steps aside under a custom list: {painted:?}"
+    );
+    let unread = text_rect(&out, "Unread").expect("the Unread chip paints");
+    click(&mut app, &ctx, &mut frame, unread.center());
+    run(&mut app, &ctx, &mut frame, Vec::new());
+    assert_eq!(app.chatlist.filter, ChatFilter::Unread);
+    assert!(app.panels.business.label_filter.is_none(), "the list filter is left behind");
 }

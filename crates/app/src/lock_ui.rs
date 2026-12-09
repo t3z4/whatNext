@@ -25,6 +25,7 @@ use crate::lock_pin::{
 };
 use crate::state::{App, CodeError, CodePrompt};
 use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_3, SP_4, SP_6};
+use crate::tokens::{lock, TEXT_BODY2, TEXT_CAPTION, TEXT_HEADLINE1};
 use eframe::egui::{self, Align2, RichText, Vec2};
 
 /// View state for the code prompt, kept in egui temp data:
@@ -99,38 +100,60 @@ impl App {
                 }
                 crate::widgets::dialog_frame(t).show(ui, |ui| {
                     ui.set_width(crate::widgets::dialog_content_width(ctx));
-                    ui.add_enabled_ui(!exiting, |ui| {
-                        let (title, body) = match prompt {
-                            CodePrompt::CreateThenEnableAppLock => (
-                                crate::i18n::t("app_lock.create_title"),
-                                crate::i18n::t("app_lock.create_body"),
-                            ),
-                            CodePrompt::DisableAppLock => (
-                                crate::i18n::t("app_lock.disable_title"),
-                                crate::i18n::t("app_lock.disable_body"),
-                            ),
-                            _ if create => (
-                                crate::i18n::t("locked.create_title"),
-                                crate::i18n::t("locked.create_body"),
-                            ),
-                            _ => {
-                                (crate::i18n::t("nav.locked"), crate::i18n::t("locked.prompt_body"))
+                    // At the minimum window the dial column is
+                    // taller than the dialog can be: it scrolls
+                    // inside the frame so Cancel and the primary
+                    // action stay reachable. Roomy windows draw
+                    // it plain: a scroll area inside the centred
+                    // Area would cap the dialog at the Area's
+                    // initial height instead of the content's.
+                    let mut content = |ui: &mut egui::Ui| {
+                        ui.add_enabled_ui(!exiting, |ui| {
+                            let (title, body) = match prompt {
+                                CodePrompt::CreateThenEnableAppLock => (
+                                    crate::i18n::t("app_lock.create_title"),
+                                    crate::i18n::t("app_lock.create_body"),
+                                ),
+                                CodePrompt::DisableAppLock => (
+                                    crate::i18n::t("app_lock.disable_title"),
+                                    crate::i18n::t("app_lock.disable_body"),
+                                ),
+                                _ if create => (
+                                    crate::i18n::t("locked.create_title"),
+                                    crate::i18n::t("locked.create_body"),
+                                ),
+                                _ => (
+                                    crate::i18n::t("nav.locked"),
+                                    crate::i18n::t("locked.prompt_body"),
+                                ),
+                            };
+                            if view.password_mode {
+                                let (c, s) = self.code_prompt_password_form(
+                                    ui, ctx, t, &prompt, create, &title, &body, &mut view,
+                                );
+                                cancel |= c;
+                                submit |= s;
+                            } else {
+                                let (c, s) = self.code_prompt_pin_form(
+                                    ui, ctx, t, &prompt, create, &title, &body, &mut view,
+                                );
+                                cancel |= c;
+                                submit |= s;
                             }
-                        };
-                        if view.password_mode {
-                            let (c, s) = self.code_prompt_password_form(
-                                ui, ctx, t, &prompt, create, &title, &body, &mut view,
-                            );
-                            cancel |= c;
-                            submit |= s;
-                        } else {
-                            let (c, s) = self.code_prompt_pin_form(
-                                ui, ctx, t, &prompt, create, &title, &body, &mut view,
-                            );
-                            cancel |= c;
-                            submit |= s;
-                        }
-                    });
+                        });
+                    };
+                    if ctx.content_rect().height() < 640.0 {
+                        egui::ScrollArea::vertical()
+                            .max_height(
+                                (ctx.content_rect().height() - 96.0)
+                                    .max(240.0)
+                                    .min((ctx.content_rect().height() - 80.0).max(0.0)),
+                            )
+                            .auto_shrink([false, true])
+                            .show(ui, &mut content);
+                    } else {
+                        content(ui);
+                    }
                 });
             });
         ctx.data_mut(|d| d.insert_temp(view_id, view));
@@ -184,7 +207,7 @@ impl App {
                 header.center(),
                 Align2::CENTER_CENTER,
                 title,
-                crate::theme::semibold(20.0),
+                crate::theme::semibold(lock::HEADING_SIZE),
                 rgb(t.text_primary),
             );
             if close_button(ui, t, egui::Pos2::new(header.max.x - 18.0, header.center().y)) {
@@ -200,7 +223,7 @@ impl App {
                 } else {
                     body.to_owned()
                 },
-                egui::FontId::proportional(13.0),
+                egui::FontId::proportional(lock::META_SIZE),
                 rgb(t.text_secondary),
                 content_w,
             );
@@ -238,7 +261,7 @@ impl App {
                     slot.center(),
                     Align2::CENTER_CENTER,
                     message,
-                    egui::FontId::proportional(12.5),
+                    egui::FontId::proportional(lock::CAPTION_SIZE),
                     rgb(t.danger),
                 );
             } else if entry_len > 0 && entry_len < core::lockcode::MIN_CODE_LEN {
@@ -250,7 +273,7 @@ impl App {
                     slot.center(),
                     Align2::CENTER_CENTER,
                     crate::i18n::t("app_lock.pin_too_short"),
-                    egui::FontId::proportional(12.5),
+                    egui::FontId::proportional(lock::CAPTION_SIZE),
                     rgb(t.text_secondary),
                 );
             }
@@ -262,7 +285,7 @@ impl App {
             };
             // The dial fills the modal's content width
             // without crowding its padding.
-            let dial_d = (content_w - 64.0).clamp(240.0, 288.0);
+            let dial_d = (content_w - 64.0).clamp(0.0, 288.0);
             if confirm_stage {
                 draw_pin_dial(
                     ui,
@@ -360,7 +383,7 @@ impl App {
             cancel = true;
         }
         ui.add_space(SP_2);
-        ui.label(RichText::new(body).size(12.0).color(rgb(t.text_secondary)));
+        crate::widgets::dialog_body(ui, t, body);
         ui.add_space(SP_2_5);
         let (enter, live_error) = self.code_prompt_fields(ui, ctx, t, create, &mut view.reveal);
         if enter {
@@ -450,7 +473,7 @@ impl App {
             t,
             &mut self.session.code_entry,
             "",
-            280.0,
+            ui.available_width(),
             reveal,
             &crate::i18n::t(if shown { "locked.hide_code" } else { "locked.show_code" }),
         );
@@ -476,9 +499,9 @@ impl App {
     ) -> bool {
         if create {
             ui.add_space(SP_1);
-            ui.label(RichText::new(crate::i18n::t("locked.too_short")).size(12.0).color(rgb(
-                if live_error == Some(CodeError::TooShort) { t.danger } else { t.text_faint },
-            )));
+            ui.label(RichText::new(crate::i18n::t("locked.too_short")).size(TEXT_CAPTION).color(
+                rgb(if live_error == Some(CodeError::TooShort) { t.danger } else { t.text_faint }),
+            ));
             ui.add_space(SP_2);
             code_field_label(ui, t, crate::i18n::t("locked.repeat_hint"));
             let shown = *reveal_repeat;
@@ -487,7 +510,7 @@ impl App {
                 t,
                 &mut self.session.code_entry_repeat,
                 "",
-                280.0,
+                ui.available_width(),
                 reveal_repeat,
                 &crate::i18n::t(if shown { "locked.hide_code" } else { "locked.show_code" }),
             );
@@ -496,7 +519,7 @@ impl App {
                 ui.add_space(SP_1);
                 ui.label(
                     RichText::new(crate::i18n::t("locked.mismatch"))
-                        .size(12.0)
+                        .size(TEXT_CAPTION)
                         .color(rgb(t.danger)),
                 );
             }
@@ -511,7 +534,7 @@ impl App {
                         CodeError::TooShort => "locked.too_short",
                         CodeError::CreateFailed => "locked.create_failed",
                     }))
-                    .size(12.0)
+                    .size(TEXT_CAPTION)
                     .color(rgb(t.danger)),
                 );
             }
@@ -545,7 +568,14 @@ impl App {
         egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_panel))).show(
             root,
             |ui| {
-                submit = self.app_lock_column(ui, t, &ctx, &mut password_mode, &mut reveal);
+                // The gate column scrolls at the minimum
+                // window instead of pushing Unlock and the
+                // password fallback off the bottom edge: a
+                // lock screen whose way out is off-screen is
+                // not a gate, it is a trap.
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                    submit = self.app_lock_column(ui, t, &ctx, &mut password_mode, &mut reveal);
+                });
             },
         );
         view = (password_mode, reveal);
@@ -573,8 +603,13 @@ impl App {
         // The dial shrinks on a short or narrow window
         // instead of pushing Unlock off it; the column is
         // the dial's width so every row aligns to it.
-        let dial_d = (avail_w - 64.0).min(avail_h - 400.0).clamp(232.0, 312.0);
-        let column_w = dial_d.max(280.0);
+        let dial_d = (avail_w - 64.0).min(avail_h - 400.0).clamp(0.0, 312.0);
+        // The 280 pt column preference yields to the
+        // window: at a raised render scale the point width
+        // can fall under it, and a wider column would push
+        // the password field and Unlock off both edges
+        // (the scroll area is vertical only).
+        let column_w = dial_d.max(280.0).min(avail_w.max(0.0));
         let content_h = if *password_mode {
             52.0 + SP_3
                 + 34.0
@@ -623,7 +658,7 @@ impl App {
                     centered_label(
                         ui,
                         &crate::i18n::t("app_lock.title"),
-                        crate::theme::semibold(24.0),
+                        crate::theme::semibold(TEXT_HEADLINE1),
                         rgb(t.text_primary),
                         column_w,
                     );
@@ -635,7 +670,7 @@ impl App {
                         } else {
                             "app_lock.enter_pin"
                         }),
-                        egui::FontId::proportional(14.0),
+                        egui::FontId::proportional(TEXT_BODY2),
                         rgb(t.text_secondary),
                         column_w,
                     );
@@ -730,7 +765,7 @@ impl App {
                     centered_label(
                         ui,
                         &crate::i18n::t("app_lock.body"),
-                        egui::FontId::proportional(12.0),
+                        egui::FontId::proportional(TEXT_CAPTION),
                         rgb(t.text_secondary),
                         column_w,
                     );
@@ -749,7 +784,7 @@ fn code_prompt_header(ui: &mut egui::Ui, t: core::theme::Tokens, title: &str) ->
     ui.horizontal(|ui| {
         brand_mark(ui, t, 34.0);
         ui.add_space(SP_1_5);
-        ui.label(RichText::new(title).size(15.0).strong());
+        crate::widgets::dialog_title(ui, title);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(36.0), egui::Sense::hover());
             if close_button(ui, t, rect.center()) {
@@ -770,14 +805,14 @@ fn close_button(ui: &mut egui::Ui, t: core::theme::Tokens, center: egui::Pos2) -
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
     let hov = crate::anim::hover_factor(ui, "lock_close", resp.hovered());
     if hov > 0.001 {
-        ui.painter().circle_filled(
-            center,
-            18.0,
-            crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 160.0) as u8),
-        );
+        // The search rung stepped in: panel-alt at partial
+        // alpha painted white on the white light dialog.
+        let surface = if t.is_light() { t.bg_panel } else { t.bg_app };
+        let fill = core::theme::mix(surface, t.bg_search, hov);
+        ui.painter().circle_filled(center, 18.0, rgb(fill));
     }
     if resp.has_focus() {
-        ui.painter().circle_stroke(center, 18.0, egui::Stroke::new(2.0_f32, rgb(t.accent)));
+        ui.painter().circle_stroke(center, 17.25, egui::Stroke::new(1.5_f32, rgb(t.accent)));
     }
     crate::icons::draw(
         ui.painter(),
@@ -792,200 +827,14 @@ fn close_button(ui: &mut egui::Ui, t: core::theme::Tokens, center: egui::Pos2) -
 
 /// A code field's label, set above its field.
 fn code_field_label(ui: &mut egui::Ui, t: core::theme::Tokens, text: String) {
-    ui.label(RichText::new(text).font(crate::theme::semibold(12.5)).color(rgb(t.text_primary)));
+    ui.label(
+        RichText::new(text)
+            .font(crate::theme::semibold(lock::CAPTION_SIZE))
+            .color(rgb(t.text_primary)),
+    );
     ui.add_space(SP_1);
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::state::Args;
-
-    /// A test app for the code prompt; the asserted frame
-    /// comes from settled_prompt past the modal span, so
-    /// it paints at its final geometry.
-    fn prompt_app(ctx: &egui::Context, prompt: CodePrompt) -> App {
-        crate::theme::install_fonts(ctx);
-        let mut app = App::new(Args::for_test(), ctx);
-        app.session.live = None;
-        app.session.live_mode = false;
-        app.session.code_prompt = Some(prompt);
-        app
-    }
-
-    fn run_prompt(app: &mut App, ctx: &egui::Context, time: f64) -> egui::FullOutput {
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(1440.0, 900.0),
-            )),
-            time: Some(time),
-            ..Default::default()
-        };
-        let mut out = ctx.run_pass(input, |ctx| app.draw_code_prompt(ctx));
-        // No renderer will ever apply this frame's texture
-        // deltas; clear them so dropping the output is quiet.
-        out.textures_delta.clear();
-        out
-    }
-
-    fn text_bounds(out: &egui::FullOutput, text: &str) -> Option<egui::Rect> {
-        out.shapes.iter().find_map(|clipped| match &clipped.shape {
-            egui::Shape::Text(t) if t.galley.job.text == text => {
-                // A centre-aligned galley paints centred on
-                // its pos, not rightward from it.
-                let size = t.galley.size();
-                let min = if t.galley.job.halign == egui::Align::Center {
-                    egui::Pos2::new(t.pos.x - size.x / 2.0, t.pos.y)
-                } else {
-                    t.pos
-                };
-                Some(egui::Rect::from_min_size(min, size))
-            }
-            _ => None,
-        })
-    }
-
-    /// The painted bounds of the leaf shapes a card can
-    /// be: the glass frame groups its fill, stroke and
-    /// shadow in a vec shape, plain fills are rects and
-    /// rounded fills are paths.
-    fn collect_card_bounds(shape: &egui::Shape, out: &mut Vec<egui::Rect>) {
-        match shape {
-            egui::Shape::Rect(r) => out.push(r.rect),
-            egui::Shape::Path(p) => {
-                let mut bounds: Option<egui::Rect> = None;
-                for point in &p.points {
-                    let pt = egui::Rect::from_min_size(*point, egui::Vec2::ZERO);
-                    bounds = Some(bounds.map_or(pt, |b| b.union(pt)));
-                }
-                if let Some(bounds) = bounds {
-                    out.push(bounds);
-                }
-            }
-            egui::Shape::Vec(v) => {
-                for inner in v {
-                    collect_card_bounds(inner, out);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    /// The whole prompt inside one card: every expected
-    /// text painted, and one card-sized shape containing
-    /// all of them. The first implementation's header
-    /// layout painted the title alone, with no card
-    /// around it and nothing after it; that header-only
-    /// render is the failure this guards against.
-    fn assert_full_card(
-        out: &egui::FullOutput,
-        keys: &[&str],
-        height: std::ops::RangeInclusive<f32>,
-    ) {
-        let bounds: Vec<egui::Rect> = keys
-            .iter()
-            .map(|key| {
-                let text = crate::i18n::t(key);
-                text_bounds(out, &text)
-                    .unwrap_or_else(|| panic!("the prompt paints the '{key}' text"))
-            })
-            .collect();
-        let mut candidates = Vec::new();
-        for clipped in &out.shapes {
-            collect_card_bounds(&clipped.shape, &mut candidates);
-        }
-        let card = candidates.iter().find(|rect| {
-            // The 400 pt dialog class:
-            // 352 of content inside the frame's 24 pt padding.
-            (380.0..=420.0).contains(&rect.width())
-                && height.contains(&rect.height())
-                && bounds.iter().all(|b| rect.contains_rect(*b))
-        });
-        assert!(
-            card.is_some(),
-            "one card shape contains the whole prompt; bounds {bounds:?}, candidates {:?}",
-            candidates.iter().filter(|r| r.width() > 300.0).collect::<Vec<_>>()
-        );
-    }
-
-    fn settled_prompt(prompt: CodePrompt) -> egui::FullOutput {
-        let ctx = egui::Context::default();
-        let mut app = prompt_app(&ctx, prompt);
-        let mut out = run_prompt(&mut app, &ctx, 0.0);
-        for step in 1..=4 {
-            out = run_prompt(&mut app, &ctx, f64::from(step) * 0.1);
-        }
-        out
-    }
-
-    #[test]
-    fn the_unlock_prompt_paints_its_whole_card() {
-        let out = settled_prompt(CodePrompt::OpenFolder);
-        assert_full_card(
-            &out,
-            &[
-                "nav.locked",
-                "locked.prompt_body",
-                "app_lock.use_password",
-                "common.cancel",
-                "locked.unlock",
-            ],
-            480.0..=780.0,
-        );
-    }
-
-    /// the app lock screen paints its whole
-    /// gate column: title, PIN prompt, honest body, the
-    /// Unlock button and the password fallback.
-    #[test]
-    fn the_app_lock_screen_paints_its_whole_card() {
-        let ctx = egui::Context::default();
-        crate::theme::install_fonts(&ctx);
-        let mut app = App::new(Args::for_test(), &ctx);
-        app.session.app_locked = true;
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(1440.0, 900.0),
-            )),
-            ..Default::default()
-        };
-        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1440.0, 900.0));
-        let mut out = ctx.run_pass(input, |ctx| {
-            let mut root = egui::Ui::new(
-                ctx.clone(),
-                egui::Id::unique("app-lock-root"),
-                egui::UiBuilder::new().max_rect(screen),
-            );
-            app.draw_app_lock_screen(&mut root);
-        });
-        out.textures_delta.clear();
-        for key in [
-            "app_lock.title",
-            "app_lock.body",
-            "app_lock.enter_pin",
-            "locked.unlock",
-            "app_lock.use_password",
-        ] {
-            let text = crate::i18n::t(key);
-            assert!(text_bounds(&out, &text).is_some(), "the lock screen paints '{key}'");
-        }
-    }
-
-    #[test]
-    fn the_create_prompt_paints_its_whole_card() {
-        let out = settled_prompt(CodePrompt::CreateThenFolder);
-        assert_full_card(
-            &out,
-            &[
-                "locked.create_title",
-                "app_lock.create_pin",
-                "app_lock.continue",
-                "common.cancel",
-                "app_lock.use_password",
-            ],
-            480.0..=780.0,
-        );
-    }
-}
+#[path = "lock_ui_tests.rs"]
+mod tests;

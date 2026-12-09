@@ -238,6 +238,11 @@ impl App {
                 if !self.send_backend_outcome(cmd) {
                     if let Some(state) = self.panels.business.catalogs.get_mut(&chat_jid) {
                         state.collections_loading = false;
+                        // Recorded like the catalog leg: a
+                        // cleared flag alone left the view
+                        // reading as loading forever, with
+                        // no failure to retry from.
+                        state.collections_failed = Some(crate::i18n::t("notice.dispatch_failed"));
                     }
                 } else {
                     // The fetch is in flight from here: the
@@ -437,7 +442,7 @@ impl App {
         let target = address.unwrap_or_else(|| self.panels.add_participant_input.trim().to_owned());
         if target.is_empty() {
             self.shell.notice =
-                Some(Notice::info("Type a phone number or address first.".to_owned()));
+                Some(Notice::info(crate::i18n::t("profile.participant_address_needed")));
             return;
         }
         let is_add = matches!(op, backend::ParticipantOp::Add);

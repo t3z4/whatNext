@@ -920,6 +920,15 @@ impl crate::state::App {
         }
     }
 
+    /// Re-asks for the own business profile after a
+    /// failure: the failure latch clears first, so the
+    /// ensure below actually dispatches instead of
+    /// reading the latch as its answer.
+    pub(crate) fn retry_own_business_profile(&mut self) {
+        self.panels.business.own_profile_failed = None;
+        self.ensure_own_business_profile();
+    }
+
     /// Adopts the own business profile answer.
     pub(super) fn apply_own_business_fetched(
         &mut self,
@@ -1080,9 +1089,12 @@ impl crate::state::App {
                 self.cancel_own_business_field();
                 return;
             }
-            Err(()) => {
-                self.panels.business.own_save_failed =
-                    Some(crate::i18n::t("business.own_hours_invalid"));
+            Err(invalid) => {
+                self.panels.business.own_save_failed = Some(crate::i18n::t(match invalid {
+                    crate::state::OwnBusinessInvalid::Hours => "business.own_hours_invalid",
+                    crate::state::OwnBusinessInvalid::Email => "business.own_email_invalid",
+                    crate::state::OwnBusinessInvalid::Websites => "business.own_website_invalid",
+                }));
                 return;
             }
         };
@@ -1163,17 +1175,28 @@ pub(crate) fn quick_reply_matches_for(
     fragment: &str,
 ) -> Vec<backend::LiveQuickReply> {
     let token = fragment.to_lowercase();
-    let mut hits: Vec<backend::LiveQuickReply> = replies
+    // Rank indices and clone only the six shown: the popup
+    // re-runs this per frame, and cloning every hit (with
+    // its message body) to truncate the list was waste.
+    // ASCII shortcuts and keywords match in place instead
+    // of allocating a lowercased copy per reply per frame.
+    let starts = |text: &str| {
+        if text.is_ascii() && token.is_ascii() {
+            text.len() >= token.len()
+                && text.as_bytes()[..token.len()].eq_ignore_ascii_case(token.as_bytes())
+        } else {
+            text.to_lowercase().starts_with(&token)
+        }
+    };
+    let mut hits: Vec<usize> = replies
         .iter()
-        .filter(|r| {
-            r.shortcut.to_lowercase().starts_with(&token)
-                || r.keywords.iter().any(|k| k.to_lowercase().starts_with(&token))
-        })
-        .cloned()
+        .enumerate()
+        .filter(|(_, r)| starts(&r.shortcut) || r.keywords.iter().any(|k| starts(k)))
+        .map(|(index, _)| index)
         .collect();
-    hits.sort_by_key(|r| std::cmp::Reverse(r.count));
+    hits.sort_by_key(|&index| std::cmp::Reverse(replies[index].count));
     hits.truncate(6);
-    hits
+    hits.into_iter().map(|index| replies[index].clone()).collect()
 }
 
 /// The composer's quick-reply matches for a draft: the
@@ -2031,7 +2054,7 @@ mod tests {
         // A specific-hours day with a non HH:MM time is
         // refused before anything is sent.
         form.days[0].close = "soon".to_owned();
-        assert_eq!(form.build_update(&profile), Err(()));
+        assert_eq!(form.build_update(&profile), Err(crate::state::OwnBusinessInvalid::Hours));
     }
 
     /// A per-field commit sends only that field: editing
@@ -2092,7 +2115,7 @@ mod tests {
         form.days[0].close = "soon".to_owned();
         assert_eq!(
             form.build_field_update(crate::state::OwnBusinessField::Hours, &profile),
-            Err(())
+            Err(crate::state::OwnBusinessInvalid::Hours)
         );
     }
 

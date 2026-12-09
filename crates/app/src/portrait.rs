@@ -427,8 +427,18 @@ impl App {
                 if resp.clicked() {
                     clicked = true;
                 }
-                resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text(crate::i18n::t("chats.new_chat"));
+                if resp.has_focus() {
+                    ui.painter().circle_stroke(
+                        r.center(),
+                        size / 2.0 - 0.75,
+                        egui::Stroke::new(1.5_f32, rgb(t.text_primary)),
+                    );
+                }
+                let label = crate::i18n::t("chats.new_chat");
+                resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone())
+                });
+                resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label);
             });
         if clicked {
             self.panels.new_chat.open = true;
@@ -469,8 +479,18 @@ impl App {
                 if resp.clicked() {
                     clicked = true;
                 }
-                resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text(crate::i18n::t("calls.new_call"));
+                if resp.has_focus() {
+                    ui.painter().circle_stroke(
+                        r.center(),
+                        size / 2.0 - 0.75,
+                        egui::Stroke::new(1.5_f32, rgb(t.text_primary)),
+                    );
+                }
+                let label = crate::i18n::t("calls.new_call");
+                resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone())
+                });
+                resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label);
             });
         if clicked {
             self.calls.picker_search.clear();
@@ -507,9 +527,19 @@ impl App {
                     rgb(t.on_accent()),
                     fill,
                 );
-                let resp = resp
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text(crate::i18n::t("updates.composer_title"));
+                if resp.has_focus() {
+                    ui.painter().circle_stroke(
+                        r.center(),
+                        size / 2.0 - 0.75,
+                        egui::Stroke::new(1.5_f32, rgb(t.text_primary)),
+                    );
+                }
+                let label = crate::i18n::t("updates.composer_title");
+                resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone())
+                });
+                let resp =
+                    resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label);
                 crate::updates::status_create_menu(t, &resp, &mut media, &mut composer);
             });
         self.open_status_create(media, composer);
@@ -564,31 +594,27 @@ fn paint_tab_pill(
     // instead of teleporting. Hover and press washes paint
     // under it on their own springs.
     let seat = crate::anim::selection_factor(ui, ("portrait_tab", key), selected);
-    if !selected {
-        let hov = crate::anim::hover_factor(ui, ("portrait_tab", key), response.hovered());
-        let press = crate::anim::press_factor(
-            ui,
-            ("portrait_tab", key),
-            response.is_pointer_button_down_on(),
+    // The factors run in both selection states: skipping
+    // them while selected left stale values behind, so the
+    // wash snapped when the tab lost selection under a
+    // parked pointer.
+    let hov = crate::anim::hover_factor(ui, ("portrait_tab", key), response.hovered());
+    let press =
+        crate::anim::press_factor(ui, ("portrait_tab", key), response.is_pointer_button_down_on());
+    if !selected && (hov > 0.001 || press > 0.001) {
+        // Chained mixes, so releasing a press or dragging
+        // off a held tab crossfades instead of snapping.
+        let fill = core::theme::mix(
+            core::theme::mix(t.bg_panel, t.bg_panel_alt, hov),
+            core::theme::pressed_step(t.bg_panel_alt),
+            press,
         );
-        if press > 0.001 {
-            let pressed = core::theme::pressed_step(t.bg_panel_alt);
-            let fill = core::theme::mix(t.bg_panel_alt, pressed, press);
-            glyph_bg = rgb(fill);
-            ui.painter().rect_filled(
-                pill,
-                CornerRadius::same((pill.height() / 2.0).round() as u8),
-                rgb(fill),
-            );
-        } else if hov > 0.001 {
-            let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
-            glyph_bg = rgb(fill);
-            ui.painter().rect_filled(
-                pill,
-                CornerRadius::same((pill.height() / 2.0).round() as u8),
-                rgb(fill),
-            );
-        }
+        glyph_bg = rgb(fill);
+        ui.painter().rect_filled(
+            pill,
+            CornerRadius::same((pill.height() / 2.0).round() as u8),
+            rgb(fill),
+        );
     }
     if seat > 0.001 {
         // The selected pill: the native selected tint, the
@@ -599,10 +625,23 @@ fn paint_tab_pill(
         // phone bar's active tab wears). The glyph background
         // follows the same fill so knocked-out details open
         // onto the pill the user sees.
+        // The selected pill steps on hover and press like
+        // the selected chip it shares its fill with, so the
+        // current tab still answers the pointer.
+        let rest = t.chip_active;
+        let stepped = if selected {
+            core::theme::mix(
+                core::theme::mix(rest, core::theme::hover_step(rest), hov),
+                core::theme::pressed_step(rest),
+                press,
+            )
+        } else {
+            rest
+        };
         if seat > 0.5 {
-            glyph_bg = rgb(t.chip_active);
+            glyph_bg = rgb(stepped);
         }
-        let base = rgb(t.chip_active);
+        let base = rgb(stepped);
         let fill = egui::Color32::from_rgba_unmultiplied(
             base.r(),
             base.g(),
@@ -687,7 +726,12 @@ fn bottom_tab(ui: &mut egui::Ui, t: core::theme::Tokens, slot: Rect, tab: Bottom
     let clicked = response.clicked();
     let pop = crate::anim::activation_pop(ui, ("portrait_tab", key), selected, selected && clicked);
     let icon_center = Pos2::new(slot.center().x, slot.top() + 26.0);
-    let pill = egui::Rect::from_center_size(icon_center, Vec2::new(64.0, 32.0));
+    // The selected pill keeps its native 64 pt width until
+    // the slot itself is narrower than that, then it yields
+    // inside the slot instead of painting over the
+    // neighbouring tab.
+    let pill_w = 64.0_f32.min((slot.width() - 8.0).max(0.0));
+    let pill = egui::Rect::from_center_size(icon_center, Vec2::new(pill_w, 32.0));
     // The background actually behind the glyph, handed to the
     // icon painter so knocked-out details (the chats bubble's
     // lines) open onto the surface the user sees: the selected
@@ -716,14 +760,34 @@ fn bottom_tab(ui: &mut egui::Ui, t: core::theme::Tokens, slot: Rect, tab: Bottom
     } else {
         (crate::theme::medium(12.0), rgb(t.text_secondary))
     };
+    // The label ellipsizes inside its own slot: a long tab
+    // name on a narrow phone window ends with the mark
+    // instead of painting into the neighbouring tab. The
+    // hover text below keeps the full name.
+    let shown_label =
+        crate::widgets::ellipsize(ui, label, label_font.clone(), (slot.width() - 8.0).max(0.0));
     ui.painter().text(
         Pos2::new(slot.center().x, slot.top() + 62.0),
         Align2::CENTER_CENTER,
-        label,
+        shown_label,
         label_font,
         label_color,
     );
-    response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label);
+    if response.has_focus() {
+        // The keyboard focus ring around the pill, the
+        // shared 1.5 px accent idiom.
+        ui.painter().rect_stroke(
+            pill,
+            egui::CornerRadius::same(16),
+            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    // No tooltip: the label is already painted under the
+    // glyph, so a tooltip would only repeat it after a delay.
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Tab, true, selected, label.to_owned())
+    });
     clicked
 }
 

@@ -16,7 +16,9 @@ written through to a local encrypted archive that loads at
 start. See [docs/ARCHITECTURE.md](ARCHITECTURE.md).
 Interface motion is spring-based and morphs from each
 surface's anchor; the contract is
-[docs/MOTION.md](MOTION.md).
+[docs/MOTION.md](MOTION.md). Keyboard focus, measured
+contrast, hit targets and the remaining gaps are in
+[docs/ACCESSIBILITY.md](ACCESSIBILITY.md).
 
 ## Workspace layout
 
@@ -38,11 +40,11 @@ crate and the test command that covers each one.
 
 | Platform | Package |
 | --- | --- |
-| Windows | `whatNext-Setup.exe` installer |
-| macOS (Apple silicon) | `.dmg` and bare binary |
-| Debian / Ubuntu | `.deb` (lowercase package name: `whatnext`) |
-| Fedora / RPM distributions | `.rpm`, or the one-line install script |
-| Any Linux (x86_64) | AppImage and bare binary |
+| Windows (x86_64) | `whatNext-Setup.exe` installer |
+| macOS (Apple silicon) | `whatNext-macos-arm64.dmg` and bare binary `whatNext-macos-arm64` |
+| Debian / Ubuntu (x86_64) | `whatnext_<version>_amd64.deb` (lowercase package name: `whatnext`) |
+| Fedora / RPM distributions (x86_64) | `whatNext-linux-x86_64.rpm`, or the one-line install script |
+| Any Linux (x86_64) | `whatNext-linux-x86_64.AppImage` and bare binary `whatNext-linux-x86_64` |
 | Arch Linux | `PKGBUILD` in `packaging/arch/` (not a release asset yet) |
 
 Install steps per platform are in
@@ -60,18 +62,25 @@ cache size, debug logging, and an optional app lock code
 that gates the window at launch, a casual-access gate on
 this device rather than encryption) live in their own
 Advanced section, separate from the WhatsApp settings.
+The render scale (75 to 150 percent) applies live as the
+zoom factor over the display scaling and the small-mode
+density step, so layout breakpoints, dialogs, menus and
+bubbles all see the window at the chosen scale: raising
+it on a fixed window moves the shell toward single-pane
+like narrowing the window, and floating surfaces clamp
+inside the point width that remains.
 An opt-in Custom Theme (accent colors, gradient, corner
 radius) also lives there and is off by default. Multiple
 accounts can be stored on one device and switched from
 the profile menu, and a demo session with sample data can
 be opened from the link screen without pairing (also
 available offline as `-- --demo`). While content syncs,
-surfaces show the native loading spinner; there are no skeleton screens. Colors and
+surfaces show the native loading spinner. Colors and
 corner radii come from central theme tokens in
 `crates/core/src/theme.rs`, with dark and light schemes.
 Interface text is localized through the locale files
 described in [docs/I18N.md](I18N.md); English and
-Indonesian ship today.
+Indonesian are included, both complete.
 
 ## Diagnostics
 

@@ -106,7 +106,16 @@ fn mention_row(
         seed,
         photo,
     );
-    let name = crate::widgets::ellipsize_fit(&row.label, |p| p.chars().count() <= 42);
+    // Truncate by measured width, not character count: a
+    // wide-glyph name at the old 42-character cap painted
+    // past the popup edge on a narrow window.
+    let text_budget = (rect.width() - 54.0 - 12.0).max(0.0);
+    let name = crate::widgets::ellipsize(
+        ui,
+        &row.label,
+        crate::theme::medium(crate::theme::TEXT_BODY),
+        text_budget,
+    );
     let name_y = if row.detail.is_some() {
         rect.top() + 8.0
     } else {
@@ -120,7 +129,12 @@ fn mention_row(
         rgb(t.text_primary),
     );
     if let Some(detail) = &row.detail {
-        let detail = crate::widgets::ellipsize_fit(detail, |p| p.chars().count() <= 42);
+        let detail = crate::widgets::ellipsize(
+            ui,
+            detail,
+            egui::FontId::proportional(crate::theme::TEXT_LABEL),
+            text_budget,
+        );
         ui.painter().text(
             egui::pos2(rect.left() + 54.0, rect.top() + 29.0),
             egui::Align2::LEFT_TOP,
@@ -259,7 +273,7 @@ pub(crate) fn draw_mention_chooser(
         ui.ctx(),
         egui::Id::unique("mention_popup"),
         egui::Order::Foreground,
-        (full_rect.width() - fmargin * 2.0 - 90.0).max(200.0) + 24.0,
+        super::composer_popup_width(full_rect.width(), fmargin) + 24.0,
     );
     // The shared menu entrance (fade, rise, scale from the
     // composer's edge): the chooser used to pop in at full
@@ -280,7 +294,7 @@ pub(crate) fn draw_mention_chooser(
                 ui.set_opacity(phase);
             }
             crate::theme::popup_frame(t).show(ui, |ui| {
-                ui.set_width((full_rect.width() - fmargin * 2.0 - 90.0).max(200.0));
+                ui.set_width(super::composer_popup_width(full_rect.width(), fmargin));
                 // Six rows stand, the rest scroll: a bare `@`
                 // in a large group matched eight rows and the
                 // popup grew past the conversation's top on a
@@ -351,4 +365,24 @@ pub(crate) fn send_live_text_from_composer(
 ) {
     let mentions = crate::live::mention_send_set(body, &app.conversation.composer.mentions);
     app.send_live_text(body, quoted, &mentions);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::composer_popup_width;
+
+    #[test]
+    fn composer_popup_width_yields_to_a_scaled_pane() {
+        // Desktop pane: the reserved send slot comes off.
+        assert_eq!(composer_popup_width(800.0, 44.0), 622.0);
+        // Narrow pane: the 200 pt floor stands while it fits.
+        assert_eq!(composer_popup_width(320.0, 10.0), 210.0);
+        // A raised render scale leaves 213 pt of pane: the
+        // floor yields so popup plus frame stays inside the
+        // side margins instead of painting past the edge.
+        let w = composer_popup_width(213.0, 10.0);
+        assert_eq!(w, 169.0);
+        assert!(10.0 + w + 24.0 <= 213.0 - 10.0);
+        assert_eq!(composer_popup_width(30.0, 10.0), 0.0);
+    }
 }

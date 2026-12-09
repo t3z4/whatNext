@@ -12,8 +12,11 @@ shrinks (ratchet rule, same as the module fences).
 
 What counts as a literal (all numeric, in non-test code):
   CornerRadius::same(<int>) / .corner_radius(<int>)
-  Color32::from_rgb(<int>, <int>, <int>)
+  Color32::from_rgb(<int>, <int>, <int>) (decimal or hex)
   Color32::from_rgba_unmultiplied(<int>, <int>, <int>, <int>)
+  Color32::from_rgba_unmultiplied_const(<int>, ...)
+  Rgb(<int>, <int>, <int>) (decimal; hex Rgb stays the
+  connect-shell palette home's spelling)
   Color32::from_gray(<int>) / from_black_alpha(<int>) /
   from_white_alpha(<int>)
   FontId::proportional(<num>) / FontId::monospace(<num>) /
@@ -58,13 +61,58 @@ MIGRATED = [
     "crates/app/src/panels/channels.rs",
     "crates/app/src/connect.rs",
     "crates/app/src/connect_shell.rs",
+    "crates/app/src/settings/privacy.rs",
+    "crates/app/src/settings/notifications.rs",
+    "crates/app/src/settings/help.rs",
+    "crates/app/src/settings/advanced.rs",
+    "crates/app/src/settings/blocked.rs",
+    "crates/app/src/empty_states.rs",
+    "crates/app/src/labels.rs",
+    "crates/app/src/business.rs",
+    "crates/app/src/panels/starred.rs",
+    "crates/app/src/profile/dock.rs",
+    "crates/app/src/profile/panel/dock_parts.rs",
+    "crates/app/src/profile/panel/dock_group.rs",
+    "crates/app/src/profile/gallery.rs",
+    "crates/app/src/profile/disappearing.rs",
+    "crates/app/src/profile/channel_dock.rs",
+    "crates/app/src/profile/contact.rs",
+    "crates/app/src/profile/members.rs",
+    "crates/app/src/rich_ui/menus.rs",
+    "crates/app/src/rich_ui/pickers.rs",
+    "crates/app/src/rich_ui/mod.rs",
+    "crates/app/src/rich_ui/group_create.rs",
+    "crates/app/src/rich_ui/group_join.rs",
+    "crates/app/src/rich_ui/menus/new_chat.rs",
+    "crates/app/src/rich_ui/sticker_pack.rs",
+    "crates/app/src/rich_ui/location_footer.rs",
+    "crates/app/src/panels/calls_link_join.rs",
+    "crates/app/src/panels/calls_favorites.rs",
+    "crates/app/src/update/dialog.rs",
+    "crates/app/src/doc_preview.rs",
+    "crates/app/src/panels/channel_admin.rs",
+    "crates/app/src/panels/community_create.rs",
+    "crates/app/src/settings/shell.rs",
+    "crates/app/src/settings/custom_theme.rs",
+    "crates/app/src/lock_ui.rs",
+    "crates/app/src/lock_pin.rs",
+    "crates/app/src/shell/mod.rs",
+    "crates/app/src/connect_passkey.rs",
 ]
 
 PATTERNS = [
     ("radius literal", re.compile(r"CornerRadius::same\(\s*\d")),
     ("radius literal", re.compile(r"\.corner_radius\(\s*\d")),
     ("radius literal", re.compile(r"\.corner_radius\(CornerRadius::same\(\d")),
-    ("color literal", re.compile(r"Color32::from_rgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)")),
+    (
+        "color literal",
+        re.compile(r"Color32::from_rgb\(\s*(?:0x[0-9A-Fa-f]+|\d+)\s*,\s*(?:0x[0-9A-Fa-f]+|\d+)\s*,\s*(?:0x[0-9A-Fa-f]+|\d+)\s*\)"),
+    ),
+    (
+        "color literal",
+        re.compile(r"Color32::from_rgba_unmultiplied_const\(\s*(?:0x[0-9A-Fa-f]+|\d+)\s*,"),
+    ),
+    ("color literal", re.compile(r"\bRgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)")),
     (
         "color literal",
         re.compile(r"Color32::from_rgba_unmultiplied\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)"),

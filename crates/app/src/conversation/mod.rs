@@ -6,6 +6,7 @@ pub(crate) mod anchor;
 mod chrome;
 mod composer;
 mod composer_mentions;
+mod composer_recording;
 mod dock_overlay;
 mod message_select;
 mod quote_jump;
@@ -15,6 +16,7 @@ mod stream;
 
 /// The stream's centered system pill, shared with the bubble
 /// renderer (its system-message fallback draws the same pill).
+pub(crate) use composer::composer_input_id;
 pub(crate) use stream::{notice_card, otp_notice_bubble, system_pill, SystemPillKind};
 
 /// The floating composer's lift off the bottom edge of the
@@ -98,6 +100,19 @@ pub(super) fn side_margin(panel_w: f32) -> f32 {
     } else {
         (panel_w * 0.055).clamp(14.0, 72.0)
     }
+}
+
+/// The content width of a composer-anchored chooser popup
+/// (quick replies, mentions): the composer width less its
+/// side margins and the reserved send slot, floored at
+/// 200 pt while the pane can hold that floor. The floor
+/// yields to the pane itself (less the popup frame's side
+/// margins) so a raised render scale, which shrinks the
+/// point width under the window minimum, cannot push the
+/// popup past the conversation's right edge.
+pub(super) fn composer_popup_width(panel_w: f32, fmargin: f32) -> f32 {
+    let cap = (panel_w - fmargin * 2.0 - 24.0).max(0.0);
+    (panel_w - fmargin * 2.0 - 90.0).max(200.0_f32.min(cap)).min(cap)
 }
 
 /// Re-seeds an [`egui::Area`]'s stored width from the width the
@@ -687,18 +702,32 @@ impl App {
                                     // Reserve the real action row:
                                     // four 28-point buttons plus
                                     // the 9-point rule and spacing
-                                    // (two buttons on a channel).
+                                    // (two buttons on a channel or
+                                    // the Meta AI chat, which carries
+                                    // no call actions).
                                     // The old flat 112 under-
                                     // reserved and the title
                                     // painted through the video
                                     // button at narrow widths.
-                                    let actions_w = if chat.kind == core::model::ChatKind::Channel {
+                                    let actions_w = if chat.kind == core::model::ChatKind::Channel
+                                        || chat.meta_ai
+                                    {
                                         72.0
                                     } else {
                                         168.0
                                     };
+                                    // No width floor here: a
+                                    // floor wider than the space
+                                    // left after the actions
+                                    // paints the title through
+                                    // the buttons on a narrow
+                                    // window. The ellipsize
+                                    // helper ends the title with
+                                    // the mark, or with nothing
+                                    // when even the mark cannot
+                                    // fit beside the actions.
                                     let title_budget =
-                                        (ui.available_width() - actions_w - badge_w).max(48.0);
+                                        (ui.available_width() - actions_w - badge_w).max(0.0);
                                     // The header title is the
                                     // shared display title (the
                                     // self chat's "(You)" form);
@@ -795,12 +824,14 @@ impl App {
                                         &subtitle,
                                         FontId::proportional(13.0),
                                         (ui.available_width()
-                                            - if chat.kind == core::model::ChatKind::Channel {
+                                            - if chat.kind == core::model::ChatKind::Channel
+                                                || chat.meta_ai
+                                            {
                                                 72.0
                                             } else {
                                                 168.0
                                             })
-                                        .max(48.0),
+                                        .max(0.0),
                                     );
                                     ui.label(
                                         RichText::new(subtitle_text)
@@ -835,10 +866,11 @@ impl App {
                                 {
                                     self.open_chat_search();
                                 }
-                                // Channels cannot be called:
-                                // the call actions are not
-                                // offered on a channel header.
-                                if chat.kind != core::model::ChatKind::Channel {
+                                // Channels and the Meta AI bot
+                                // cannot be called: the call
+                                // actions are not offered on
+                                // their headers, matching native.
+                                if chat.kind != core::model::ChatKind::Channel && !chat.meta_ai {
                                     // The hairline native draws
                                     // between the call actions
                                     // and the search and menu

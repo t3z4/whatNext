@@ -862,19 +862,6 @@ impl App {
                                     |ui| {
                                         if composer_icon(
                                             ui,
-                                            crate::icons::Icon::Attach,
-                                            t,
-                                            &crate::i18n::t("attach.menu"),
-                                        ) {
-                                            if self.conversation.composer.rich_menu_open {
-                                                self.conversation.composer.rich_menu_open = false;
-                                            } else {
-                                                self.close_composer_surfaces();
-                                                self.conversation.composer.rich_menu_open = true;
-                                            }
-                                        }
-                                        if composer_icon(
-                                            ui,
                                             crate::icons::Icon::Smile,
                                             t,
                                             &crate::i18n::t("picker.title"),
@@ -884,6 +871,19 @@ impl App {
                                             } else {
                                                 self.close_composer_surfaces();
                                                 self.conversation.picker.open = true;
+                                            }
+                                        }
+                                        if composer_icon(
+                                            ui,
+                                            crate::icons::Icon::Attach,
+                                            t,
+                                            &crate::i18n::t("attach.menu"),
+                                        ) {
+                                            if self.conversation.composer.rich_menu_open {
+                                                self.conversation.composer.rich_menu_open = false;
+                                            } else {
+                                                self.close_composer_surfaces();
+                                                self.conversation.composer.rich_menu_open = true;
                                             }
                                         }
                                         if rec_p > 0.001 {
@@ -899,7 +899,9 @@ impl App {
                                                 if rec_p < 0.999 {
                                                     ui.set_opacity(rec_p);
                                                 }
-                                                draw_recording_bar(self, ui, t, now);
+                                                super::composer_recording::draw_recording_bar(
+                                                    self, ui, t, now,
+                                                );
                                             });
                                             has_text = true;
                                         } else {
@@ -1112,6 +1114,25 @@ impl App {
                                             );
                                             let sresp = sresp
                                                 .on_hover_cursor(egui::CursorIcon::PointingHand);
+                                            // The slot is one button
+                                            // with two faces: the
+                                            // microphone on an empty
+                                            // draft, send once there
+                                            // is a take or a draft to
+                                            // send. Its spoken label
+                                            // follows the face.
+                                            let slot_label = if has_text {
+                                                crate::i18n::t("composer.send")
+                                            } else {
+                                                crate::i18n::t("voice.record_label")
+                                            };
+                                            sresp.widget_info(|| {
+                                                egui::WidgetInfo::labeled(
+                                                    egui::Role::Button,
+                                                    true,
+                                                    slot_label.clone(),
+                                                )
+                                            });
                                             let sc = srect.center();
                                             let pulse_r = slot_r;
                                             // The microphone and the send
@@ -1577,7 +1598,7 @@ impl App {
                     ui.ctx(),
                     egui::Id::unique("qr_popup"),
                     egui::Order::Foreground,
-                    (full_rect.width() - fmargin * 2.0 - 90.0).max(200.0) + 24.0,
+                    super::composer_popup_width(full_rect.width(), fmargin) + 24.0,
                 );
                 egui::Area::new(egui::Id::unique("qr_popup"))
                     .fixed_pos(Pos2::new(
@@ -1591,7 +1612,7 @@ impl App {
                     .order(egui::Order::Foreground)
                     .show(ui.ctx(), |ui| {
                         crate::theme::popup_frame(t).show(ui, |ui| {
-                            ui.set_width((full_rect.width() - fmargin * 2.0 - 90.0).max(200.0));
+                            ui.set_width(super::composer_popup_width(full_rect.width(), fmargin));
                             for (idx, reply) in matches.iter().enumerate() {
                                 let preview = if reply.message.chars().count() <= 48 {
                                     reply.message.clone()
@@ -1938,81 +1959,9 @@ fn composer_card(ui: &mut egui::Ui, t: Tokens, content: impl FnOnce(&mut egui::U
 /// states of one control (the composer's microphone/send morph).
 /// Callers pass opaque colors, so scaling the alpha channel is
 /// the whole fade.
-fn fade(color: Color32, f: f32) -> Color32 {
+pub(super) fn fade(color: Color32, f: f32) -> Color32 {
     let a = (f32::from(color.a()) * f.clamp(0.0, 1.0)) as u8;
     Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), a)
-}
-
-/// The live recording bar: a pulsing red dot, the running timer,
-/// the level waveform as it fills, and the cancel control. It
-/// draws in place of the composer input while a voice note
-/// records; ending the recording is the composer send button's
-/// job, like native, so the bar carries no stop disc .
-fn draw_recording_bar(app: &mut App, ui: &mut egui::Ui, t: Tokens, now: f64) {
-    let secs = app.media.recorder.as_ref().map_or(0, |r| r.elapsed_secs());
-    let levels = app.media.recorder.as_ref().map_or(Vec::new(), |r| r.levels(24));
-    let mut cancel = false;
-    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-        // The pulsing red dot: a soft two-beat breathing alpha so
-        // the bar reads as live without any hard blink.
-        let (dot, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
-        // Animations off: the dot rests at full alpha; the
-        // running timer still carries the live state.
-        let pulse = if crate::motion::enabled(ui.ctx()) {
-            0.55 + 0.45 * f32::sin((now * crate::motion::RECORDING_PULSE_RATE) as f32)
-        } else {
-            1.0
-        };
-        let red = rgb(t.danger);
-        ui.painter().circle_filled(dot.center(), 5.5, fade(red, pulse));
-        let label = format!("{:02}:{:02}", secs / 60, secs % 60);
-        ui.label(
-            RichText::new(label).font(crate::theme::semibold(12.0)).color(rgb(t.text_primary)),
-        );
-        // The level waveform grows across whatever width the row
-        // still has, leaving room for the cancel control.
-        let wave_w = (ui.available_width() - 42.0).max(60.0);
-        let (wave, _) = ui.allocate_exact_size(Vec2::new(wave_w, 22.0), Sense::hover());
-        let bars = levels.len().max(1);
-        let bw = wave.width() / bars as f32;
-        for (i, level) in levels.iter().enumerate() {
-            let h = (wave.height() * level.clamp(0.04, 1.0)).max(2.0);
-            let x = wave.left() + i as f32 * bw;
-            let rect = egui::Rect::from_min_size(
-                Pos2::new(x + 0.5, wave.center().y - h / 2.0),
-                Vec2::new((bw - 1.5).max(1.0), h),
-            );
-            // Neutral waveform, like native: the green accent
-            // belongs to sent voice notes, not the live bar.
-            ui.painter().rect_filled(
-                rect,
-                CornerRadius::same(crate::theme::RADIUS_HAIRLINE),
-                rgb(t.text_secondary),
-            );
-        }
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            // Discard wears the delete glyph, not the generic
-            // close glyph: the control throws the recording
-            // away, and the X stays with the non-destructive
-            // dismissals (the reply and edit bars) whose state
-            // survives being closed.
-            if crate::widgets::icon_button(
-                ui,
-                t,
-                crate::icons::Icon::Delete,
-                30.0,
-                &crate::i18n::t("attach.recording_cancel"),
-                None,
-            )
-            .clicked()
-            {
-                cancel = true;
-            }
-        });
-    });
-    if cancel {
-        app.cancel_recording();
-    }
 }
 
 #[cfg(test)]

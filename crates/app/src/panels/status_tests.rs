@@ -1,7 +1,7 @@
 //! Tests for the status panel (split from status.rs).
 use super::{
     status_age_label, status_audience, status_item_seconds, status_preview, status_progress,
-    status_ring_segments, STATUS_VIEW_SECONDS,
+    status_ring_segments, status_wake_secs, viewer_step_target, STATUS_VIEW_SECONDS,
 };
 use crate::state::{App, Args, Screen};
 use eframe::egui::{Pos2, Vec2};
@@ -184,6 +184,24 @@ fn viewed_marks_advance_the_open_index() {
     let rows = app.feed_rows();
     assert_eq!(rows[0].unviewed, 0);
     assert_eq!(rows[0].open_index, 0);
+}
+
+#[test]
+fn feed_rows_order_segments_by_timestamp_not_arrival() {
+    let ctx = egui::Context::default();
+    let mut app = updates_app(&ctx);
+    // Arrival order is newest first; the ring and the open
+    // index still read oldest first.
+    app.apply_status_received(status("s3", SARAH, "Sarah", "three", 3_000, false));
+    app.apply_status_received(status("s1", SARAH, "Sarah", "one", 1_000, false));
+    app.apply_status_received(status("s2", SARAH, "Sarah", "two", 2_000, false));
+    app.panels.updates.viewed.insert("s1".to_owned());
+    let rows = app.feed_rows();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].count, 3);
+    assert_eq!(rows[0].latest, 3_000);
+    assert_eq!(rows[0].segments, vec![true, false, false]);
+    assert_eq!(rows[0].open_index, 1);
 }
 
 #[test]
@@ -722,7 +740,7 @@ fn portrait_updates_surface_composes_cards() {
     assert!(texts.iter().any(|x| x == "Sarah"), "author card: {texts:?}");
     assert!(texts.iter().any(|x| x == "Channels"), "channels section: {texts:?}");
     assert!(
-        !texts.iter().any(|x| x.contains("Search...")),
+        !texts.iter().any(|x| x.contains("Search…")),
         "no search field while closed: {texts:?}"
     );
 }
@@ -779,7 +797,7 @@ fn portrait_updates_search_filters_both_sections() {
     app.panels.updates.portrait_search_open = true;
     let texts = drive_portrait(&ctx, &mut app);
     assert_eq!(
-        texts.iter().filter(|x| x.contains("Search...")).count(),
+        texts.iter().filter(|x| x.contains("Search…")).count(),
         1,
         "exactly one search field on the surface: {texts:?}"
     );
@@ -902,4 +920,26 @@ fn my_status_card_reads_the_cached_poster_without_the_entry() {
         "the first frame decodes the thumbnail"
     );
     assert!(app.my_status_cover_cached().is_some(), "once cached, the card needs no entry bytes");
+}
+
+#[test]
+fn status_viewer_wakes_on_the_progress_cadence() {
+    // Mid-item the wake is the cadence, so the segment fill
+    // moves with the timer; near the end it is the remaining
+    // span, so the advance lands on time; at the end it is
+    // immediate.
+    assert_eq!(status_wake_secs(0.0, 5.0), 0.05);
+    assert_eq!(status_wake_secs(2.5, 5.0), 0.05);
+    assert!((status_wake_secs(4.98, 5.0) - 0.02).abs() < 1e-9);
+    assert_eq!(status_wake_secs(5.0, 5.0), 0.0);
+    assert_eq!(status_wake_secs(6.0, 5.0), 0.0);
+}
+
+#[test]
+fn viewer_step_back_from_the_first_item_restarts_it() {
+    assert_eq!(viewer_step_target(0, 3, -1), (0, true));
+    assert_eq!(viewer_step_target(2, 3, -1), (1, false));
+    assert_eq!(viewer_step_target(0, 3, 1), (1, false));
+    assert_eq!(viewer_step_target(2, 3, 1), (2, false));
+    assert_eq!(viewer_step_target(0, 1, -1), (0, true));
 }

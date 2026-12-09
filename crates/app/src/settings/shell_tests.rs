@@ -38,6 +38,40 @@ fn settings_home_has_no_pinned_log_out_row() {
 }
 
 #[test]
+fn privacy_page_paints_one_native_header() {
+    // The Privacy page carries its own native header
+    // (back arrow plus "Privacy"), the Chats and
+    // Notifications anatomy. The shell must not stack its
+    // shared "Privacy & Security" header over it: on the
+    // old code both titles painted, one under the other.
+    let ctx = egui::Context::default();
+    crate::theme::install_fonts(&ctx);
+    let mut app = App::new(Args::for_test(), &ctx);
+    app.session.live = None;
+    app.session.live_mode = false;
+    app.settings.settings_tab.tab = "Privacy & Security";
+    app.shell.settings_dest_open = true;
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(1440.0, 900.0));
+    let mut out =
+        ctx.run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
+            app.draw_settings(ui);
+        });
+    out.textures_delta.clear();
+    let paints_exact = |needle: &str| {
+        out.shapes.iter().any(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) => text.galley.job.text == needle,
+            _ => false,
+        })
+    };
+    assert!(paints_exact("Privacy"), "the native Privacy title paints");
+    assert!(
+        !paints_exact("Privacy & Security"),
+        "the shared shell header does not stack over the page"
+    );
+    assert!(paints_exact("Who can see my personal information"), "the page body paints");
+}
+
+#[test]
 fn sync_paused_row_paints_the_warning_lines() {
     // The native conditional row: yellow triangle plus
     // the two lines. On the old code no such row existed
@@ -105,4 +139,39 @@ fn settings_back_returns_to_the_parent_page() {
     app.shell.settings_dest_open = true;
     app.open_settings_page("Advanced");
     assert!(app.settings.settings_tab.parents.is_empty());
+}
+
+#[test]
+fn leaving_a_page_clears_its_subpage_for_the_next_visit() {
+    // The shared back header sits above the Privacy
+    // subpages, so one back step can leave Privacy from
+    // inside About; the next Privacy visit must land on
+    // the Privacy home, not resurrect About. The same
+    // holds for a panel row pick while Help shows a
+    // subpage, and for a jump to a Notifications row
+    // while a category page is open.
+    let ctx = egui::Context::default();
+    let mut app = App::new(Args::for_test(), &ctx);
+    app.open_settings_panel_tab("Privacy & Security");
+    app.panels.privacy_subpage = Some("about");
+    app.settings_back();
+    assert!(!app.shell.settings_dest_open);
+    assert_eq!(app.panels.privacy_subpage, None);
+    app.open_settings_panel_tab("Privacy & Security");
+    assert_eq!(app.panels.privacy_subpage, None, "the revisit lands on the page home");
+
+    app.open_settings_panel_tab("Help");
+    app.panels.help_subpage = Some("whatsapp");
+    app.open_settings_panel_tab("Chats");
+    assert_eq!(app.panels.help_subpage, None);
+    app.open_settings_panel_tab("Help");
+    assert_eq!(app.panels.help_subpage, None, "Help reopens at its home");
+
+    app.open_settings_panel_tab("Notifications");
+    app.panels.notify_subpage = Some("calls");
+    app.open_setting("Notifications", "notifications.preview");
+    assert_eq!(app.panels.notify_subpage, None, "the jump lands on the home switches");
+    // A jump that names a subpage row still opens it.
+    app.open_setting("Privacy & Security", "privacy.lock_code");
+    assert_eq!(app.panels.privacy_subpage, Some("app_lock"));
 }
