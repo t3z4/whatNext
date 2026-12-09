@@ -1023,6 +1023,7 @@ mod tests {
     fn escape_with_search_focused_keeps_the_conversation_open() {
         let ctx = egui::Context::default();
         let mut app = handler_app(&ctx);
+        app.shell.screen = crate::state::Screen::Chats;
         app.shell.conversation_open = true;
         app.chatlist.search = "emma".to_owned();
         // Focus the field the way the drawn pill holds it:
@@ -1043,9 +1044,8 @@ mod tests {
                 egui::Id::unique("search_focus_test_root"),
                 egui::UiBuilder::new().max_rect(screen),
             );
-            let resp = root.add(
-                egui::TextEdit::singleline(&mut query).id(egui::Id::unique("chat_search")),
-            );
+            let resp = root
+                .add(egui::TextEdit::singleline(&mut query).id(egui::Id::unique("chat_search")));
             resp.request_focus();
         });
         out.textures_delta.clear();
