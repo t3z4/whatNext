@@ -600,6 +600,21 @@ pub fn apply_visuals(ctx: &egui::Context, t: Tokens) {
         // stock default only answers the axis the wheel
         // physically reports).
         style.always_scroll_the_only_direction = true;
+        // The interaction contract, pinned instead of left
+        // to egui's defaults so an egui upgrade cannot change
+        // the feel silently. Labels are not selectable: the
+        // stock default puts a text cursor and a drag
+        // selection over every plain label in the app, where
+        // native keeps the arrow and reserves selection for
+        // message text and fields. A surface that truly
+        // offers copyable text opts in per label. Tooltips
+        // wait for the pointer to rest half a second, then
+        // follow across neighbouring controls inside a short
+        // grace window, the native tooltip rhythm.
+        style.interaction.selectable_labels = false;
+        style.interaction.show_tooltips_only_when_still = true;
+        style.interaction.tooltip_delay = 0.5;
+        style.interaction.tooltip_grace_time = 0.2;
         // Whisper-quiet floating scrollbars, everywhere. The
         // stock floating preset paints the handle in the bright
         // foreground (text) color at up to full opacity, which
@@ -1000,5 +1015,16 @@ mod tests {
         assert_eq!(LEADING_BODY2, 20.0);
         assert_eq!(LEADING_BODY3, 16.0);
         assert_eq!(LEADING_TITLE, 32.0);
+    }
+
+    #[test]
+    fn apply_visuals_pins_the_interaction_contract() {
+        let ctx = egui::Context::default();
+        apply_visuals(&ctx, Tokens::dark());
+        let interaction = ctx.global_style().interaction;
+        assert!(!interaction.selectable_labels);
+        assert!(interaction.show_tooltips_only_when_still);
+        assert_eq!(interaction.tooltip_delay, 0.5);
+        assert_eq!(interaction.tooltip_grace_time, 0.2);
     }
 }

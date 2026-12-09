@@ -63,6 +63,17 @@ where native shows one, plain tile surfaces elsewhere,
 content when ready. The switch is published into the
 egui context once per frame; every helper reads it.
 
+## Pointer contract
+
+Cursor and tooltip behaviour is pinned in one place
+(`theme::apply_visuals`), not left to egui defaults: plain
+labels keep the arrow and do not drag-select, tooltips wait
+for the pointer to rest half a second and then follow across
+neighbouring controls inside a short grace window, rows keep
+the arrow like native, buttons and links wear the pointing
+hand, and drag surfaces (the poll grip, the map, the photo
+editor stage) wear the grab family for the whole drag.
+
 ## What deliberately does not move
 
 WhatsApp itself cuts instantly in a few places, and so does
