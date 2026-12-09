@@ -12,18 +12,18 @@ set -eu
 cd "$(dirname "$0")/../.."
 
 echo "== feature-matrix: backend, default features =="
-cargo check -p backend
+cargo check --locked -p backend
 
 echo "== feature-matrix: backend, calls feature =="
-cargo check -p backend --features calls
+cargo check --locked -p backend --features calls
 
 echo "== feature-matrix: backend, no default features =="
-cargo check -p backend --no-default-features
+cargo check --locked -p backend --no-default-features
 
 echo "== feature-matrix: store, standalone resolve =="
-cargo check -p store
+cargo check --locked -p store
 
 echo "== feature-matrix: clippy on the standalone resolves =="
-cargo clippy -p backend -p store --all-targets -- -D warnings
+cargo clippy --locked -p backend -p store --all-targets -- -D warnings
 
 echo "== feature-matrix: ok =="
