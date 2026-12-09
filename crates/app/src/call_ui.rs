@@ -2295,10 +2295,10 @@ mod tests {
         for clipped in &out.shapes {
             let rect = clipped.shape.visual_bounding_rect();
             if let eframe::egui::Shape::Rect(r) = &clipped.shape {
-                // The stage fill is the only radius-12 rect
+                // The stage fill is the panel-radius rect
                 // the overlay paints; its width is the fitted
                 // stage, which the cap can shrink to zero.
-                if r.corner_radius.nw == 12 {
+                if r.corner_radius.nw == 16 {
                     stage = Some(r.rect);
                 }
             }
@@ -2358,10 +2358,10 @@ mod tests {
         let mut glyph: Option<eframe::egui::Rect> = None;
         for clipped in &out.shapes {
             if let eframe::egui::Shape::Rect(r) = &clipped.shape {
-                // The stage fill is the only radius-12 rect
+                // The stage fill is the panel-radius rect
                 // the overlay paints; its width is the fitted
                 // stage, which the cap can shrink to zero.
-                if r.corner_radius.nw == 12 {
+                if r.corner_radius.nw == 16 {
                     stage = Some(r.rect);
                 }
             }
@@ -2426,10 +2426,10 @@ mod tests {
         let mut chip: Option<eframe::egui::Rect> = None;
         for clipped in &out.shapes {
             if let eframe::egui::Shape::Rect(r) = &clipped.shape {
-                // The stage fill is the only radius-12 rect
+                // The stage fill is the panel-radius rect
                 // the overlay paints; its width is the fitted
                 // stage, which the cap can shrink to zero.
-                if r.corner_radius.nw == 12 {
+                if r.corner_radius.nw == 16 {
                     stage = Some(r.rect);
                 }
                 if r.corner_radius.nw == 8 && r.rect.height() <= 24.0 {

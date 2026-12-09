@@ -229,15 +229,10 @@ pub fn card_shadow(_t: Tokens) -> egui::Shadow {
     egui::Shadow::default()
 }
 
-/// The depth under a message bubble: the native client's
-/// thin bottom edge, a one-point drop with a one-point blur
-/// (WA Web's bubble shadow, 0 1px 0.5px at 13 percent of the
-/// deep tint in the light scheme). It is an edge, not a
-/// float: the bubble still rests on the chat ground, and
-/// the line under it is what keeps a white incoming bubble
-/// from melting into the light wallpaper. The dark scheme
-/// keeps the same geometry at a black alpha that reads on
-/// the dark ground without glowing.
+/// The depth under a message bubble: the native thin
+/// bottom edge, a one-point drop and blur (WA Web's
+/// 0 1px 0.5px at 13 percent in light; the same geometry
+/// at a black alpha that reads on the dark ground).
 pub fn bubble_shadow(t: Tokens) -> egui::Shadow {
     if t.is_light() {
         egui::Shadow {

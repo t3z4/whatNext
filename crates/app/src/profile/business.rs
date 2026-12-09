@@ -503,8 +503,7 @@ fn product_row(
                 handle.id(),
                 tile,
                 egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                egui::CornerRadius::same(t.radius.micro),
-                egui::Color32::WHITE,
+                egui::CornerRadius::same(t.radius.micro), egui::Color32::WHITE,
             );
         }
         Some(ProductImageState::Loading) => {
@@ -627,8 +626,7 @@ pub(super) fn product_detail_body(
                     handle.id(),
                     tile,
                     egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                    egui::CornerRadius::same(t.radius.micro),
-                    egui::Color32::WHITE,
+                    egui::CornerRadius::same(t.radius.micro), egui::Color32::WHITE,
                 );
             }
             Some(ProductImageState::Loading) => {

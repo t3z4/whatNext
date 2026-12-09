@@ -770,6 +770,7 @@ impl App {
                                 &self.media.video_textures,
                                 album_demo,
                                 album_group_first,
+                                chat.kind == core::model::ChatKind::Channel,
                             )
                         });
                         let album_rect = album_scope.response.rect;

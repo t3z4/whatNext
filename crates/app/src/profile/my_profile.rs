@@ -369,9 +369,7 @@ fn paint_my_avatar(
     t: Tokens,
 ) {
     if let Some(tex) = &state.photo_texture {
-        // The photo clipped to the avatar disc itself, the
-        // same circular mesh every other photo avatar uses:
-        // a square paint here stuck corners out of the disc.
+        // Clipped to the disc: a square paint stuck out.
         crate::widgets::paint_photo_avatar_cropped(
             painter,
             center,

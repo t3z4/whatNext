@@ -8,6 +8,12 @@ versioning.
 
 ### Changed
 
++ Channel posts lay out as native lays them out: a wide
+  card in a centered column up to 760 pt, filling the
+  column for text, media, link, album, reaction and
+  forwarded posts alike, instead of a narrow chat bubble
+  hugging one side. Group and direct bubbles keep their
+  two-sided share
 + Message bubbles get the native thin bottom edge: a
   one-point shadow line under every bubble, album card
   and system pill, in both schemes, instead of a flat
