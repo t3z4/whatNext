@@ -33,13 +33,17 @@ pub(crate) enum StripPick {
 pub(crate) fn reaction_strip(ui: &mut egui::Ui, t: Tokens) -> Option<StripPick> {
     let mut pick = None;
     ui.horizontal(|ui| {
+        // Tight strip spacing: six 30 pt cells plus the
+        // expand disc must stay inside the native menu width
+        // family, which the grid's 33 pt pitch broke.
+        ui.spacing_mut().item_spacing.x = 4.0;
         for emoji in QUICK_REACTIONS {
             if super::super::picker_cells::glyph_button(
                 ui,
                 t,
                 emoji,
                 19.0,
-                33.0,
+                30.0,
                 false,
                 ("reaction_strip", emoji),
             )
