@@ -29,7 +29,10 @@ focused row (ArrowDown also enters from the search field),
 Home and End jump to the first and last chat, PageDown and
 PageUp move a viewport at a time, and Enter or Space opens
 the focused chat; walking past the painted rows scrolls
-the target row into view. Escape closes one layer per
+the target row into view. The Calls panel walks the same
+way over its Favorites section and Recent log as one
+list, entering from its search field, and the full
+Favorites list answers the same keys. Escape closes one layer per
 press: a menu, picker or dialog standing over the
 conversation takes the press, and only a bare conversation
 closes. The confirmation dialog opens with focus on its
@@ -103,5 +106,5 @@ build, so the widget-info labels above are implemented
 and unit-visible but not yet confirmed end to end with
 NVDA, VoiceOver or Orca. Tab order follows egui's widget
 order per surface; arrow-key navigation exists in the
-composer mention list, in popup menus and in the chat
-list; other panels keep Tab order.
+composer mention list, in popup menus, in the chat list
+and in the Calls panel; other panels keep Tab order.

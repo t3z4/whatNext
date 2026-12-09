@@ -210,10 +210,12 @@ pub(super) fn draw_call_row(
     count: usize,
     chat: Option<&Chat>,
     photo: crate::widgets::AvatarPhoto,
+    nav_index: usize,
 ) -> bool {
     // A call row is a shared list row: same slots and the
     // one opaque step wash as every other panel row.
     let row = crate::widgets::list_row_std(ui, t, ("call_row", entry.id), false, Sense::click());
+    crate::widgets::list_nav_register_at(ui, &row.response, Some(nav_index));
     let rect = row.rect;
     let painter = ui.painter();
     let avatar_center = row.avatar_center();
@@ -683,6 +685,17 @@ impl App {
                 // new call button explains itself).
                 let width = ui.available_width();
                 let content_h = ui.available_height();
+                // One arrow-key walk over the panel: the
+                // favorites section first, then Recent, with
+                // ArrowDown entering from the search field.
+                let fav_shown = favorites.len().min(calls_favorites::FAVORITES_COLLAPSED);
+                crate::widgets::list_nav_begin(
+                    ui.ctx(),
+                    "calls_panel",
+                    Some(egui::Id::unique("calls_search")),
+                    Some(fav_shown + rows.len()),
+                    content_h,
+                );
                 ui.allocate_ui_with_layout(
                     Vec2::new(width, content_h),
                     egui::Layout::top_down(egui::Align::Min),
@@ -716,6 +729,7 @@ impl App {
                                 &self.chatlist.chats,
                                 &photos,
                                 nav_inset,
+                                fav_shown,
                             );
                             if clicked.is_some() {
                                 open = clicked;
@@ -724,6 +738,7 @@ impl App {
                         }
                     },
                 );
+                crate::widgets::list_nav_end(ui.ctx(), "calls_panel");
                 if !self.shell.single_pane {
                     footer_under_content =
                         crate::empty_states::paint_panel_e2ee_footer_under_content(
@@ -810,12 +825,34 @@ impl App {
                     crate::widgets::panel_title(ui, t, &crate::i18n::t("calls.favorites"));
                 });
                 ui.add_space(SP_2);
+                crate::widgets::list_nav_begin(
+                    ui.ctx(),
+                    "calls_favorites_page",
+                    None,
+                    Some(favorites.len()),
+                    ui.available_height(),
+                );
+                let fav_offset = crate::widgets::list_nav_pending_offset(
+                    ui.ctx(),
+                    "calls_favorites_page",
+                    64.0,
+                    ui.spacing().item_spacing.y,
+                    ui.available_height(),
+                    0,
+                );
+                let mut fav_area = egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .content_margin(egui::Margin {
+                        bottom: nav_inset as i8,
+                        ..Default::default()
+                    });
+                if let Some(offset) = fav_offset {
+                    fav_area = fav_area.vertical_scroll_offset(offset);
+                }
                 crate::widgets::show_scroll_rows_at_panel_edge(
                     ui,
                     "calls_favorites_page",
-                    egui::ScrollArea::vertical().auto_shrink([false, false]).content_margin(
-                        egui::Margin { bottom: nav_inset as i8, ..Default::default() },
-                    ),
+                    fav_area,
                     64.0,
                     favorites.len(),
                     |ui, range| {
@@ -824,16 +861,18 @@ impl App {
                             "calls_favorites_page",
                             &range,
                         );
-                        for chat in &favorites[range] {
+                        for (idx, chat) in favorites.iter().enumerate().skip(range.start).take(range.len()) {
                             actions.absorb(calls_favorites::draw_favorite_row(
                                 ui,
                                 t,
                                 chat,
                                 photos.get(&chat.id).copied().unwrap_or_default(),
+                                Some(idx),
                             ));
                         }
                     },
                 );
+                crate::widgets::list_nav_end(ui.ctx(), "calls_favorites_page");
             });
         crate::widgets::soft_right_edge(root, panel.response.rect, t);
         if !self.shell.single_pane {
@@ -963,6 +1002,14 @@ impl App {
                 // phone reference's own strip.
                 calls_filter_chips(ui, t, &mut self.calls.missed_only);
                 ui.add_space(SP_3_5);
+                let fav_shown = favorites.len().min(calls_favorites::FAVORITES_COLLAPSED);
+                crate::widgets::list_nav_begin(
+                    ui.ctx(),
+                    "calls_panel",
+                    Some(egui::Id::unique("calls_search")),
+                    Some(fav_shown + rows.len()),
+                    ui.available_height(),
+                );
                 // The Favorites section above Recent, the
                 // same shared section the wide panel draws:
                 // the portrait reference carries the
@@ -1000,11 +1047,13 @@ impl App {
                         &self.chatlist.chats,
                         &photos,
                         nav_inset,
+                        fav_shown,
                     );
                     if clicked.is_some() {
                         open = clicked;
                     }
                 }
+                crate::widgets::list_nav_end(ui.ctx(), "calls_panel");
             });
         crate::widgets::soft_right_edge(root, panel.response.rect, t);
         if new_call {

@@ -211,10 +211,12 @@ pub(super) fn draw_favorite_row(
     t: core::theme::Tokens,
     chat: &Chat,
     photo: crate::widgets::AvatarPhoto,
+    nav_index: Option<usize>,
 ) -> FavoriteActions {
     let mut actions = FavoriteActions::default();
     let row =
         crate::widgets::list_row_std(ui, t, ("call_favorite_row", chat.id), false, Sense::click());
+    crate::widgets::list_nav_register_at(ui, &row.response, nav_index);
     let rect = row.rect;
     let painter = ui.painter();
     crate::widgets::paint_chat_avatar_state(
@@ -296,7 +298,7 @@ pub(super) fn draw_favorites_section(
     ui.add_space(crate::theme::SP_1);
     for chat in favorites.iter().take(FAVORITES_COLLAPSED) {
         let row_actions =
-            draw_favorite_row(ui, t, chat, photos.get(&chat.id).copied().unwrap_or_default());
+            draw_favorite_row(ui, t, chat, photos.get(&chat.id).copied().unwrap_or_default(), None);
         if row_actions.open.is_some() {
             actions.open = row_actions.open;
         }
@@ -320,25 +322,40 @@ pub(super) fn draw_recent_rows(
     chats: &[Chat],
     photos: &std::collections::HashMap<u64, crate::widgets::AvatarPhoto>,
     nav_inset: f32,
+    nav_offset: usize,
 ) -> (Option<(u64, super::CallKind)>, f32) {
     let mut open = None;
     let mut painted = 0..0;
+    // A navigation target outside the painted range
+    // scrolls into the viewport first, then takes focus
+    // on the frame its row paints.
+    let mut area = egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .content_margin(egui::Margin { bottom: nav_inset as i8, ..Default::default() });
+    if let Some(offset) = crate::widgets::list_nav_pending_offset(
+        ui.ctx(),
+        "calls_panel",
+        64.0,
+        ui.spacing().item_spacing.y,
+        ui.available_height(),
+        nav_offset,
+    ) {
+        area = area.vertical_scroll_offset(offset);
+    }
     let out = crate::widgets::show_scroll_rows_at_panel_edge(
         ui,
         salt,
-        egui::ScrollArea::vertical()
-            .auto_shrink([false, false])
-            .content_margin(egui::Margin { bottom: nav_inset as i8, ..Default::default() }),
+        area,
         64.0,
         rows.len(),
         |ui, range| {
             painted = range.clone();
-            for row in &rows[range] {
+            for (idx, row) in rows.iter().enumerate().skip(range.start).take(range.len()) {
                 let chat = chats.iter().find(|c| c.id == row.entry.chat_id);
                 let photo = chat.map_or(crate::widgets::AvatarPhoto::Absent, |c| {
                     photos.get(&c.id).copied().unwrap_or_default()
                 });
-                if super::draw_call_row(ui, t, &row.entry, row.count, chat, photo) {
+                if super::draw_call_row(ui, t, &row.entry, row.count, chat, photo, nav_offset + idx) {
                     open = Some((row.entry.chat_id, row.entry.kind));
                 }
             }

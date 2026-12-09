@@ -217,6 +217,50 @@ pub fn list_nav_pending(ctx: &egui::Context, key: &str) -> Option<usize> {
     ctx.data_mut(|d| d.get_temp_mut_or_default::<ListNavState>(list_nav_id(key)).pending)
 }
 
+/// The scroll offset that brings the pending target of a
+/// virtualized list into a viewport of `viewport_h`, for
+/// rows of `row_h` on a `row_h + spacing_y` pitch whose
+/// first row stands at index `index_offset` in the scope
+/// (the rows a section above the virtualized strip already
+/// registered). `None` while no target waits, while the
+/// target stands in the strip above the scroll area, or
+/// while it already painted inside the viewport: the
+/// painted row's own scroll-into-view covers that case.
+/// A target below the painted range lands on the
+/// viewport's bottom edge and one above it on the top
+/// edge, the chat list's landing rule.
+pub fn list_nav_pending_offset(
+    ctx: &egui::Context,
+    key: &str,
+    row_h: f32,
+    spacing_y: f32,
+    viewport_h: f32,
+    index_offset: usize,
+) -> Option<f32> {
+    let (pending, painted) = ctx.data_mut(|d| {
+        let state = d.get_temp_mut_or_default::<ListNavState>(list_nav_id(key));
+        let painted: Vec<usize> = state
+            .rows
+            .iter()
+            .map(|row| row.index)
+            .filter(|index| *index >= index_offset)
+            .collect();
+        (state.pending, painted)
+    });
+    let pending = pending?;
+    if pending < index_offset || painted.contains(&pending) {
+        return None;
+    }
+    let local = (pending - index_offset) as f32;
+    let top = local * (row_h + spacing_y);
+    let below = painted.iter().max().is_none_or(|max| pending > *max);
+    if below {
+        Some((top + row_h - viewport_h).max(0.0))
+    } else {
+        Some(top)
+    }
+}
+
 /// Registers one painted row with the innermost open list
 /// scope, at the next index in paint order. Rows painted
 /// outside a scope register nowhere and keep plain Tab
