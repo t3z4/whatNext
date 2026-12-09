@@ -10,6 +10,7 @@
 "chats.new_group" = "New group"
 "chats.select_chats" = "Select chats"
 "chats.archive_selected" = "Archive selected"
+"chats.unarchive_selected" = "Unarchive selected"
 "chats.archive_chat" = "Archive chat"
 "chats.unarchive_chat" = "Unarchive chat"
 "chats.mute_chat" = "Mute"

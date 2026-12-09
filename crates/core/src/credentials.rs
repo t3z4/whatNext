@@ -782,6 +782,34 @@ mod tests {
     }
 
     #[test]
+    fn credential_kind_spelling_round_trips() {
+        assert_eq!(CredentialKind::parse("api_key"), Some(CredentialKind::ApiKey));
+        let kind = CredentialKind::ApiKey;
+        assert_eq!(CredentialKind::parse(kind.as_str()), Some(kind));
+        assert_eq!(CredentialKind::ApiKey.label(), "API key");
+        assert_eq!(CredentialKind::parse("API_KEY"), None);
+        assert_eq!(CredentialKind::parse(""), None);
+    }
+
+    #[test]
+    fn dotenv_local_parses_assignments_and_skips_the_rest() {
+        let dir = std::env::temp_dir().join(format!("whatNext-dotenv-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let path = dir.join(".env.local");
+        let text = "# note\n\nPLAIN=one\nQUOTED=\"two words\"\nEQ=a=b=c\n \
+                    SPACED = three \nNO_EQUALS\nPLAIN=last\n";
+        std::fs::write(&path, text).expect("write");
+        let map = load_dotenv_local(&path);
+        assert_eq!(map.get("PLAIN").map(String::as_str), Some("last"), "later wins");
+        assert_eq!(map.get("QUOTED").map(String::as_str), Some("two words"));
+        assert_eq!(map.get("EQ").map(String::as_str), Some("a=b=c"));
+        assert_eq!(map.get("SPACED").map(String::as_str), Some("three"));
+        assert_eq!(map.len(), 4);
+        assert!(load_dotenv_local(&dir.join("missing")).is_empty());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn file_backend_round_trips_and_stays_private() {
         let dir = std::env::temp_dir().join(format!("whatNext-cred-{}", std::process::id()));
         let path = dir.join("secrets.json");

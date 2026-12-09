@@ -511,6 +511,39 @@ impl App {
         ctx.memory_mut(|m| m.request_focus(egui::Id::unique("chat_search")));
     }
 
+    /// Whether Escape may close the open chat this frame:
+    /// only while no surface above the conversation is
+    /// standing, because that surface answers the same
+    /// press first and one press closes one layer. The
+    /// handler runs before the screens paint, so it cannot
+    /// see a surface consume the key; the standing set is
+    /// therefore named here, including egui's own popups
+    /// (the kebab and picker menus), whose open state lives
+    /// in egui rather than in app state.
+    fn escape_closes_chat(&self, ctx: &egui::Context) -> bool {
+        self.shell.conversation_open
+            && self.calls.active.is_none()
+            && !egui::Popup::is_any_open(ctx)
+            && !self.conversation.picker.open
+            && self.conversation.picker.sticker_pack_view.is_none()
+            && !self.conversation.composer.rich_menu_open
+            && self.conversation.composer.doc_preview.is_none()
+            && self.conversation.composer.poll_draft.is_none()
+            && self.conversation.composer.event_draft.is_none()
+            && !self.conversation.chat_search.open
+            && self.conversation.bubble_menu.is_none()
+            && self.conversation.failed_menu.is_none()
+            && self.conversation.reaction_picker_id.is_none()
+            && self.conversation.message_info_id.is_none()
+            && self.conversation.photo_editor.is_none()
+            && self.chatlist.row_menu.is_none()
+            && !self.panels.profile_open
+            && !self.panels.my_profile_open
+            && !self.panels.new_chat.open
+            && self.media.viewing_photo.is_none()
+            && self.panels.business.label_picker.is_none()
+    }
+
     pub(crate) fn handle_shortcuts(&mut self, ctx: &egui::Context) {
         if self.session.code_prompt.is_some() || self.shell.ui_confirm.is_some() {
             return;
@@ -569,18 +602,9 @@ impl App {
             ShortcutAction::PrevChat => self.step_chat(-1),
             ShortcutAction::CloseChat => {
                 // Escape closes the open chat only when no
-                // surface above it is standing (they answer it).
-                if self.shell.conversation_open
-                    && self.calls.active.is_none()
-                    && !self.conversation.picker.open
-                    && !self.conversation.composer.rich_menu_open
-                    && !self.conversation.chat_search.open
-                    && !self.panels.profile_open
-                    && !self.panels.my_profile_open
-                    && !self.panels.new_chat.open
-                    && self.media.viewing_photo.is_none()
-                    && self.panels.business.label_picker.is_none()
-                {
+                // surface above it is standing (they answer
+                // it first, one layer per press).
+                if self.escape_closes_chat(ctx) {
                     self.shell.conversation_open = false;
                 }
             }

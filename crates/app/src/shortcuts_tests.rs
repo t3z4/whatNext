@@ -1,3 +1,7 @@
+//! The shortcut table and handler tests, split out of
+//! [`super`] so the handler file stays under the module
+//! fence ceiling.
+
 use super::*;
 
 #[test]
@@ -237,6 +241,11 @@ fn press_chord(app: &mut App, ctx: &egui::Context, key: egui::Key, chord: egui::
     out.textures_delta.clear();
 }
 
+/// Runs one frame whose only input is Escape.
+fn press_escape(app: &mut App, ctx: &egui::Context) {
+    press_chord(app, ctx, egui::Key::Escape, egui::Modifiers::NONE);
+}
+
 #[test]
 fn search_chord_from_archived_lands_on_the_plain_list() {
     let ctx = egui::Context::default();
@@ -287,4 +296,32 @@ fn escape_with_search_focused_keeps_the_conversation_open() {
     press_chord(&mut app, &ctx, egui::Key::Escape, egui::Modifiers::NONE);
     assert!(app.shell.conversation_open, "the search field answers Escape first");
     assert!(app.chatlist.search.is_empty(), "Escape clears the live query");
+}
+
+#[test]
+fn escape_closes_one_layer_at_a_time() {
+    let ctx = egui::Context::default();
+    let mut app = handler_app(&ctx);
+    app.shell.conversation_open = true;
+    // A message menu standing over the conversation
+    // answers Escape first: the chat stays open.
+    app.conversation.bubble_menu = Some(1);
+    press_escape(&mut app, &ctx);
+    assert!(app.shell.conversation_open, "the menu layer takes the press");
+    app.conversation.bubble_menu = None;
+    // A chat-row menu standing over the list does the
+    // same, even though it paints outside the
+    // conversation pane.
+    app.chatlist.row_menu = Some(crate::state::RowMenuState {
+        chat_id: 1,
+        anchor: egui::Pos2::ZERO,
+        opened_frame: 0,
+        mute_submenu: false,
+    });
+    press_escape(&mut app, &ctx);
+    assert!(app.shell.conversation_open, "the row menu layer takes the press");
+    app.chatlist.row_menu = None;
+    // Nothing above the conversation: Escape closes it.
+    press_escape(&mut app, &ctx);
+    assert!(!app.shell.conversation_open, "the bare conversation closes");
 }
