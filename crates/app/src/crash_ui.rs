@@ -423,12 +423,17 @@ impl App {
                     t,
                     &crate::i18n::t("notice.retry"),
                     // The accent stepped to AA on the
-                    // card's own fill: the raw light
+                    // card's own fill and on the hover
+                    // wash behind it: the raw light
                     // accent on the white card is
                     // 3.0:1 at this size.
                     core::theme::contrast_stepped(
-                        t.accent,
-                        context_menu_fill_rgb(t),
+                        core::theme::contrast_stepped(
+                            t.accent,
+                            context_menu_fill_rgb(t),
+                            t.text_primary,
+                        ),
+                        t.bg_search,
                         t.text_primary,
                     ),
                     NOTICE_TEXT,
