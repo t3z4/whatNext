@@ -25,7 +25,7 @@ use crate::lock_pin::{
 };
 use crate::state::{App, CodeError, CodePrompt};
 use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_3, SP_4, SP_6};
-use crate::tokens;
+use crate::tokens::{lock, TEXT_BODY2, TEXT_CAPTION, TEXT_HEADLINE1};
 use eframe::egui::{self, Align2, RichText, Vec2};
 
 /// View state for the code prompt, kept in egui temp data:
@@ -185,7 +185,7 @@ impl App {
                 header.center(),
                 Align2::CENTER_CENTER,
                 title,
-                crate::theme::semibold(tokens::lock::HEADING_SIZE),
+                crate::theme::semibold(lock::HEADING_SIZE),
                 rgb(t.text_primary),
             );
             if close_button(ui, t, egui::Pos2::new(header.max.x - 18.0, header.center().y)) {
@@ -201,7 +201,7 @@ impl App {
                 } else {
                     body.to_owned()
                 },
-                egui::FontId::proportional(tokens::lock::META_SIZE),
+                egui::FontId::proportional(lock::META_SIZE),
                 rgb(t.text_secondary),
                 content_w,
             );
@@ -239,7 +239,7 @@ impl App {
                     slot.center(),
                     Align2::CENTER_CENTER,
                     message,
-                    egui::FontId::proportional(tokens::lock::CAPTION_SIZE),
+                    egui::FontId::proportional(lock::CAPTION_SIZE),
                     rgb(t.danger),
                 );
             } else if entry_len > 0 && entry_len < core::lockcode::MIN_CODE_LEN {
@@ -251,7 +251,7 @@ impl App {
                     slot.center(),
                     Align2::CENTER_CENTER,
                     crate::i18n::t("app_lock.pin_too_short"),
-                    egui::FontId::proportional(tokens::lock::CAPTION_SIZE),
+                    egui::FontId::proportional(lock::CAPTION_SIZE),
                     rgb(t.text_secondary),
                 );
             }
@@ -361,7 +361,7 @@ impl App {
             cancel = true;
         }
         ui.add_space(SP_2);
-        ui.label(RichText::new(body).size(tokens::TEXT_CAPTION).color(rgb(t.text_secondary)));
+        ui.label(RichText::new(body).size(TEXT_CAPTION).color(rgb(t.text_secondary)));
         ui.add_space(SP_2_5);
         let (enter, live_error) = self.code_prompt_fields(ui, ctx, t, create, &mut view.reveal);
         if enter {
@@ -478,7 +478,7 @@ impl App {
         if create {
             ui.add_space(SP_1);
             ui.label(
-                RichText::new(crate::i18n::t("locked.too_short")).size(tokens::TEXT_CAPTION).color(
+                RichText::new(crate::i18n::t("locked.too_short")).size(TEXT_CAPTION).color(
                     rgb(if live_error == Some(CodeError::TooShort) {
                         t.danger
                     } else {
@@ -503,7 +503,7 @@ impl App {
                 ui.add_space(SP_1);
                 ui.label(
                     RichText::new(crate::i18n::t("locked.mismatch"))
-                        .size(tokens::TEXT_CAPTION)
+                        .size(TEXT_CAPTION)
                         .color(rgb(t.danger)),
                 );
             }
@@ -518,7 +518,7 @@ impl App {
                         CodeError::TooShort => "locked.too_short",
                         CodeError::CreateFailed => "locked.create_failed",
                     }))
-                    .size(tokens::TEXT_CAPTION)
+                    .size(TEXT_CAPTION)
                     .color(rgb(t.danger)),
                 );
             }
@@ -630,7 +630,7 @@ impl App {
                     centered_label(
                         ui,
                         &crate::i18n::t("app_lock.title"),
-                        crate::theme::semibold(tokens::TEXT_HEADLINE1),
+                        crate::theme::semibold(TEXT_HEADLINE1),
                         rgb(t.text_primary),
                         column_w,
                     );
@@ -642,7 +642,7 @@ impl App {
                         } else {
                             "app_lock.enter_pin"
                         }),
-                        egui::FontId::proportional(tokens::TEXT_BODY2),
+                        egui::FontId::proportional(TEXT_BODY2),
                         rgb(t.text_secondary),
                         column_w,
                     );
@@ -737,7 +737,7 @@ impl App {
                     centered_label(
                         ui,
                         &crate::i18n::t("app_lock.body"),
-                        egui::FontId::proportional(tokens::TEXT_CAPTION),
+                        egui::FontId::proportional(TEXT_CAPTION),
                         rgb(t.text_secondary),
                         column_w,
                     );
@@ -756,7 +756,7 @@ fn code_prompt_header(ui: &mut egui::Ui, t: core::theme::Tokens, title: &str) ->
     ui.horizontal(|ui| {
         brand_mark(ui, t, 34.0);
         ui.add_space(SP_1_5);
-        ui.label(RichText::new(title).size(tokens::lock::BODY_SIZE).strong());
+        ui.label(RichText::new(title).size(lock::BODY_SIZE).strong());
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(36.0), egui::Sense::hover());
             if close_button(ui, t, rect.center()) {
@@ -801,7 +801,7 @@ fn close_button(ui: &mut egui::Ui, t: core::theme::Tokens, center: egui::Pos2) -
 fn code_field_label(ui: &mut egui::Ui, t: core::theme::Tokens, text: String) {
     ui.label(
         RichText::new(text)
-            .font(crate::theme::semibold(tokens::lock::CAPTION_SIZE))
+            .font(crate::theme::semibold(lock::CAPTION_SIZE))
             .color(rgb(t.text_primary)),
     );
     ui.add_space(SP_1);

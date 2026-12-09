@@ -6,7 +6,7 @@
 
 use crate::state::{App, OrderDialogState};
 use crate::theme::{rgb, SP_1, SP_3};
-use crate::tokens;
+use crate::tokens::{rows, TEXT_CAPTION};
 use eframe::egui::{self, RichText, Vec2};
 
 /// The order status's display word for a wire spelling.
@@ -73,7 +73,7 @@ impl App {
                     }
                     ui.label(
                         RichText::new(summary)
-                            .size(tokens::TEXT_CAPTION)
+                            .size(TEXT_CAPTION)
                             .color(rgb(t.text_secondary)),
                     );
                     ui.add_space(SP_3);
@@ -84,7 +84,7 @@ impl App {
                         OrderDialogState::Failed(message) => {
                             ui.label(
                                 RichText::new(message)
-                                    .size(tokens::TEXT_CAPTION)
+                                    .size(TEXT_CAPTION)
                                     .color(rgb(t.danger)),
                             );
                             let (c, r) = crate::crash_ui::error_action_row(ui, rgb(t.accent));
@@ -93,7 +93,7 @@ impl App {
                             if self.error_copied_fresh() {
                                 ui.label(
                                     RichText::new(crate::i18n::t("error.copied"))
-                                        .size(tokens::TEXT_CAPTION)
+                                        .size(TEXT_CAPTION)
                                         .color(rgb(t.text_secondary)),
                                 );
                             }
@@ -110,7 +110,7 @@ impl App {
                                     }
                                     ui.label(
                                         RichText::new(line)
-                                            .size(tokens::rows::TITLE_SIZE)
+                                            .size(rows::TITLE_SIZE)
                                             .color(rgb(t.text_primary)),
                                     );
                                     if let Some(price) = item.price_amount_1000 {
@@ -125,7 +125,7 @@ impl App {
                                                         price.saturating_mul(qty),
                                                         &currency,
                                                     ))
-                                                    .size(tokens::rows::TITLE_SIZE)
+                                                    .size(rows::TITLE_SIZE)
                                                     .color(rgb(t.text_secondary)),
                                                 );
                                             },
@@ -135,7 +135,7 @@ impl App {
                                 for (vname, vvalue) in &item.variant {
                                     ui.label(
                                         RichText::new(format!("{vname}: {vvalue}"))
-                                            .size(tokens::TEXT_CAPTION)
+                                            .size(TEXT_CAPTION)
                                             .color(rgb(t.text_faint)),
                                     );
                                 }
@@ -198,15 +198,15 @@ impl App {
 /// right, the total in the stronger voice.
 fn total_row(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str, amount: String, strong: bool) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(label).size(tokens::rows::TITLE_SIZE).color(if strong {
+        ui.label(RichText::new(label).size(rows::TITLE_SIZE).color(if strong {
             rgb(t.text_primary)
         } else {
             rgb(t.text_secondary)
         }));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let text = RichText::new(amount).size(tokens::rows::TITLE_SIZE);
+            let text = RichText::new(amount).size(rows::TITLE_SIZE);
             ui.label(if strong {
-                text.font(crate::theme::semibold(tokens::rows::TITLE_SIZE))
+                text.font(crate::theme::semibold(rows::TITLE_SIZE))
                     .color(rgb(t.text_primary))
             } else {
                 text.color(rgb(t.text_secondary))
