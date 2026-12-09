@@ -963,13 +963,7 @@ pub fn community_home(
                             FontId::proportional(tokens::community::BODY_SIZE),
                             rgb(t.text_secondary),
                         );
-                        let archive_label = crate::i18n::t("community.see_archive");
-                        resp.widget_info(|| {
-                            egui::WidgetInfo::selected(egui::Role::Button, true, archive_open, archive_label.clone())
-                        });
-                        if resp.has_focus() {
-                            crate::widgets::paint_row_focus_ring(ui, t, rect);
-                        }
+                        archive_row_accessibility(ui, t, &resp, rect, archive_open);
                         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                             intents.toggle_archive = true;
                         }
@@ -1141,6 +1135,23 @@ fn panel_children(
         );
     }
     intents
+}
+
+/// The see-archive row's accessible state and focus ring.
+fn archive_row_accessibility(
+    ui: &egui::Ui,
+    t: Tokens,
+    resp: &egui::Response,
+    rect: egui::Rect,
+    archive_open: bool,
+) {
+    let archive_label = crate::i18n::t("community.see_archive");
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, true, archive_open, archive_label.clone())
+    });
+    if resp.has_focus() {
+        crate::widgets::paint_row_focus_ring(ui, t, rect);
+    }
 }
 
 impl App {

@@ -965,7 +965,11 @@ pub(super) fn page_header(ui: &mut egui::Ui, title: &str) {
 /// label to its group; the larger gap belongs above the
 /// label, where the previous group's close puts it.
 pub(super) fn group_label(ui: &mut egui::Ui, t: core::theme::Tokens, text: &str) {
-    ui.label(RichText::new(text).font(crate::theme::semibold(crate::tokens::TEXT_BODY2)).color(rgb(t.text_secondary)));
+    ui.label(
+        RichText::new(text)
+            .font(crate::theme::semibold(crate::tokens::TEXT_BODY2))
+            .color(rgb(t.text_secondary)),
+    );
     ui.add_space(SP_2);
 }
 
