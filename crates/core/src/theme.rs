@@ -835,6 +835,27 @@ pub fn pressed_step(fill: Rgb) -> Rgb {
     }
 }
 
+/// The active surface step: the fill a selected list row, the
+/// selected rail disc and the search field rest on, composited
+/// over the surface under them. The reference design tokens
+/// define it as an alpha wash rather than a fixed rung: white
+/// at 10 percent on dark schemes, a warm grey (194, 189, 184)
+/// at 15 percent on light ones. Compositing the wash over the
+/// caller's own surface lands on the measured native values
+/// (the dark rail disc at #343636 over the #1D1F1F rail, the
+/// dark selected row at #2D2E2E over the #161717 panel) and
+/// follows custom themes from their own colors. The scheme
+/// side is read from the text token, the same anchor
+/// [`raised_edge`] uses.
+#[must_use]
+pub fn active_surface_step(surface: Rgb, text: Rgb) -> Rgb {
+    if relative_luminance(text) > relative_luminance(surface) {
+        mix(surface, WHITE, 0.10)
+    } else {
+        mix(surface, Rgb(194, 189, 184), 0.15)
+    }
+}
+
 /// The raised top edge for a solid raised surface (a bubble, the
 /// composer, a selected row): the fill stepped a small way toward
 /// the scheme's text color on dark fills, toward white on light
