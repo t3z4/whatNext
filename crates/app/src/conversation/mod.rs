@@ -688,12 +688,16 @@ impl App {
                                     // Reserve the real action row:
                                     // four 28-point buttons plus
                                     // the 9-point rule and spacing
-                                    // (two buttons on a channel).
+                                    // (two buttons on a channel or
+                                    // the Meta AI chat, which carries
+                                    // no call actions).
                                     // The old flat 112 under-
                                     // reserved and the title
                                     // painted through the video
                                     // button at narrow widths.
-                                    let actions_w = if chat.kind == core::model::ChatKind::Channel {
+                                    let actions_w = if chat.kind == core::model::ChatKind::Channel
+                                        || chat.meta_ai
+                                    {
                                         72.0
                                     } else {
                                         168.0
@@ -796,7 +800,9 @@ impl App {
                                         &subtitle,
                                         FontId::proportional(13.0),
                                         (ui.available_width()
-                                            - if chat.kind == core::model::ChatKind::Channel {
+                                            - if chat.kind == core::model::ChatKind::Channel
+                                                || chat.meta_ai
+                                            {
                                                 72.0
                                             } else {
                                                 168.0
@@ -836,10 +842,11 @@ impl App {
                                 {
                                     self.open_chat_search();
                                 }
-                                // Channels cannot be called:
-                                // the call actions are not
-                                // offered on a channel header.
-                                if chat.kind != core::model::ChatKind::Channel {
+                                // Channels and the Meta AI bot
+                                // cannot be called: the call
+                                // actions are not offered on
+                                // their headers, matching native.
+                                if chat.kind != core::model::ChatKind::Channel && !chat.meta_ai {
                                     // The hairline native draws
                                     // between the call actions
                                     // and the search and menu

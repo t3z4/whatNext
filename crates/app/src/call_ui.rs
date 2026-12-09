@@ -680,6 +680,18 @@ impl App {
     /// The shared header start: a group chat's call
     /// belongs to the group, any other chat's is 1:1.
     fn start_header_call(&mut self, video: bool) {
+        // The Meta AI bot takes no calls; its header offers
+        // no call actions, and no other entry point may start
+        // one against it either.
+        if self
+            .chatlist
+            .chats
+            .iter()
+            .find(|c| c.id == self.chatlist.selected_chat)
+            .is_some_and(|c| c.meta_ai)
+        {
+            return;
+        }
         let group = self
             .chatlist
             .chats
