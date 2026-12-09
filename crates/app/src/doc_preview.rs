@@ -415,22 +415,23 @@ impl App {
             rgb(t.text_secondary),
             rgb(t.bg_panel_alt),
         );
-        if let Some(ext) = ext {
+        if let Some(ext) = ext.filter(|_| card_scale >= 0.35) {
             // The extension as a small accent pill under the
             // glyph: the file type is the card's one fact, so
             // it carries the accent instead of sitting as
             // plain grey text.
             let galley = ui.painter().layout_no_wrap(
                 ext,
-                crate::theme::semibold(tokens::TEXT_CAPTION),
+                crate::theme::semibold(tokens::TEXT_CAPTION * card_scale),
                 rgb(t.on_accent()),
             );
             let pill = egui::Rect::from_center_size(
                 egui::pos2(card.center().x, card.top() + 168.0 * card_scale),
-                galley.size() + Vec2::new(20.0, 10.0),
+                galley.size() + Vec2::new(20.0, 10.0) * card_scale,
             );
             ui.painter().rect_filled(pill, CornerRadius::same(t.radius.panel), rgb(t.accent));
-            ui.painter().galley(pill.min + Vec2::new(10.0, 5.0), galley, rgb(t.on_accent()));
+            ui.painter()
+                .galley(pill.min + Vec2::new(10.0, 5.0) * card_scale, galley, rgb(t.on_accent()));
         }
         let name_w = (stage.width() - 96.0).clamp(0.0, 460.0);
         let name =
