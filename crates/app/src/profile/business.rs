@@ -463,9 +463,9 @@ pub(super) fn email_target(email: &str) -> Option<String> {
     let (local, domain) = email.split_once('@')?;
     let plain = |part: &str| {
         !part.is_empty()
-            && part.chars().all(|c| {
-                c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+' | '%')
-            })
+            && part
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+' | '%'))
     };
     if !plain(local) || !plain(domain) || !domain.contains('.') {
         return None;

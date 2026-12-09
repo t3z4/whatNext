@@ -517,8 +517,7 @@ pub(crate) fn external_target_allowed(target: &str) -> bool {
     let Some((scheme, rest)) = target.split_once(':') else {
         return false;
     };
-    !rest.is_empty()
-        && matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https" | "tel")
+    !rest.is_empty() && matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https" | "tel")
 }
 
 #[cfg(test)]
@@ -527,7 +526,12 @@ mod tests {
 
     #[test]
     fn external_targets_are_limited_to_web_and_tel_schemes() {
-        for ok in ["https://example.com/x", "http://example.com", "tel:+15550134472", "HTTPS://example.com"] {
+        for ok in [
+            "https://example.com/x",
+            "http://example.com",
+            "tel:+15550134472",
+            "HTTPS://example.com",
+        ] {
             assert!(external_target_allowed(ok), "{ok} should open");
         }
         for bad in [
