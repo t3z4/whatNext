@@ -442,9 +442,15 @@ impl App {
         }
         if intents.open_about_visibility {
             self.panels.my_profile_open = false;
+            self.settings.settings_tab.parents.clear();
             self.settings.settings_tab.tab = "Privacy & Security";
+            self.clear_settings_subpages();
             self.panels.privacy_subpage = Some("about");
             self.shell.settings_dest_open = true;
+            // Single-pane keys the open page off this
+            // flag; without it the drill landed back on
+            // the panel list instead of the subpage.
+            self.shell.settings_page_open = true;
         }
         if intents.close {
             self.panels.my_profile_open = false;
@@ -528,19 +534,7 @@ impl App {
                     let dot = row.id == "help" && self.update_available();
                     if settings_panel_row(ui, t, row, selected, dot) {
                         match row.tab {
-                            Some(tab) => {
-                                self.settings.settings_tab.parents.clear();
-                                self.settings.settings_tab.tab = tab;
-                                // Row navigation leaves the blocked
-                                // page: it belongs to Privacy &
-                                // Security's flow, not to the panel.
-                                self.panels.settings_blocked_open = false;
-                                self.shell.settings_dest_open = true;
-                                // In single-pane mode this swaps the
-                                // panel for the page (ignored in
-                                // two-pane mode).
-                                self.shell.settings_page_open = true;
-                            }
+                            Some(tab) => self.open_settings_panel_tab(tab),
                             None if row.id == "shortcuts" => {
                                 // The Keyboard shortcuts row
                                 // opens the shortcuts dialog
@@ -663,6 +657,32 @@ impl App {
     /// the bar hugs the window edge through
     /// `show_scroll_area_at_right_edge` with the frame's
     /// 28 px inset.
+    /// The settings page crossfade progress for this frame:
+    /// a key change arms the fade, retargeting a run still in
+    /// flight so rapid tab switches keep their opacity
+    /// instead of dropping back to transparent.
+    fn settings_fade_p(&mut self, ui: &egui::Ui) -> f32 {
+        let key = (self.settings.settings_tab.tab, self.panels.settings_blocked_open);
+        match self.shell.anim.settings_key {
+            None => self.shell.anim.settings_key = Some(key),
+            Some(prev) if prev != key => {
+                self.shell.anim.settings_key = Some(key);
+                let slot = self.shell.anim.settings_fade;
+                self.shell.anim.settings_fade =
+                    Some(self.retarget_or_fresh(slot, crate::motion::dur::SWITCH, ui.ctx()));
+            }
+            _ => {}
+        }
+        let now = ui.ctx().input(|i| i.time);
+        crate::motion::Anim::drive_with(
+            &mut self.shell.anim.settings_fade,
+            ui.ctx(),
+            now,
+            crate::motion::ease_wa_signature,
+        )
+        .clamp(0.0, 1.0)
+    }
+
     fn settings_page(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens, at_panel_edge: bool) {
         // A tab switch (or the blocked page opening or closing)
         // crossfades the page in on the motion system's SWITCH
@@ -671,24 +691,7 @@ impl App {
         // The key is compared before the page draws, and the nav
         // is drawn earlier in the same frame, so a click's first
         // frame of the new page already starts at zero.
-        let key = (self.settings.settings_tab.tab, self.panels.settings_blocked_open);
-        match self.shell.anim.settings_key {
-            None => self.shell.anim.settings_key = Some(key),
-            Some(prev) if prev != key => {
-                self.shell.anim.settings_key = Some(key);
-                self.shell.anim.settings_fade =
-                    Some(self.fresh_anim(crate::motion::dur::SWITCH, ui.ctx()));
-            }
-            _ => {}
-        }
-        let now = ui.ctx().input(|i| i.time);
-        let fade_p = crate::motion::Anim::drive_with(
-            &mut self.shell.anim.settings_fade,
-            ui.ctx(),
-            now,
-            crate::motion::ease_wa_signature,
-        )
-        .clamp(0.0, 1.0);
+        let fade_p = self.settings_fade_p(ui);
         let page_area = egui::ScrollArea::vertical().auto_shrink([false, false]);
         let page_body = |ui: &mut egui::Ui| {
             if fade_p < 0.999 {
@@ -763,6 +766,32 @@ impl App {
         }
     }
 
+    /// Clears every page-local drill state. A subpage
+    /// belongs to the visit that opened it: leaving the
+    /// page (the shared back header above a Privacy
+    /// subpage, a panel row pick while Help shows a
+    /// subpage) must not resurrect that subpage on the
+    /// next visit, skipping the page home the row names.
+    pub(crate) fn clear_settings_subpages(&mut self) {
+        self.panels.settings_blocked_open = false;
+        self.panels.privacy_subpage = None;
+        self.panels.help_subpage = None;
+        self.panels.notify_subpage = None;
+    }
+
+    /// Opens a settings page from its panel row: a fresh
+    /// visit at the page home, with no parent stack and
+    /// no subpage left over from an earlier visit.
+    pub(crate) fn open_settings_panel_tab(&mut self, tab: &'static str) {
+        self.settings.settings_tab.parents.clear();
+        self.settings.settings_tab.tab = tab;
+        self.clear_settings_subpages();
+        self.shell.settings_dest_open = true;
+        // In single-pane mode this swaps the panel for
+        // the page (ignored in two-pane mode).
+        self.shell.settings_page_open = true;
+    }
+
     /// Drills from the current settings page into
     /// another page, remembering the parent so the back
     /// step returns there instead of the settings home
@@ -792,6 +821,7 @@ impl App {
                 self.shell.settings_page_open = true;
             }
             None => {
+                self.clear_settings_subpages();
                 self.shell.settings_dest_open = false;
                 self.shell.settings_page_open = false;
             }
@@ -815,7 +845,7 @@ impl App {
         }
         self.settings.settings_tab.parents.clear();
         self.settings.settings_tab.tab = tab;
-        self.panels.settings_blocked_open = false;
+        self.clear_settings_subpages();
         // The jump lands on the surface that paints the row:
         // the lock code lives inside the app lock subpage.
         // Open that subpage for it, and clear any stale

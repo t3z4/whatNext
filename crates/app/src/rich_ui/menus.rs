@@ -1363,17 +1363,9 @@ impl App {
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             close = true;
         }
-        egui::Area::new(egui::Id::unique("message_info_dim"))
-            .order(egui::Order::Middle)
-            .fixed_pos(egui::Pos2::ZERO)
-            .show(ctx, |ui| {
-                let screen = ui.ctx().content_rect();
-                let resp = ui.allocate_rect(screen, egui::Sense::click());
-                ui.painter().rect_filled(screen, 0.0, crate::theme::modal_backdrop(t, p));
-                if resp.clicked() && !exiting {
-                    close = true;
-                }
-            });
+        if crate::widgets::dialog_backdrop_below_phase(ctx, "message_info", t, p) && !exiting {
+            close = true;
+        }
         let entries = self.session.receipt_log.get(&msg_id).cloned().unwrap_or_default();
         let chat = self.chatlist.chats.iter().find(|c| c.id == self.chatlist.selected_chat);
         let kind = chat.map_or(core::model::ChatKind::Dm, |c| c.kind);
@@ -1394,7 +1386,7 @@ impl App {
                 if p < 0.999 {
                     ui.set_opacity(p);
                 }
-                let frame = crate::theme::dialog_frame(t).fill(crate::theme::popup_fill(t));
+                let frame = crate::widgets::dialog_frame(t);
                 show_popup(frame, t, ui, |ui| {
                     ui.set_width(272.0);
                     ui.add_enabled_ui(!exiting, |ui| {
@@ -2485,7 +2477,11 @@ impl App {
                         t.text_secondary,
                     );
                 }
-                if self.panels.new_chat.checking.is_some() {
+                // One spinner per surface: saving and
+                // checking are the same wait in sequence,
+                // never two loading rows stacked.
+                if self.panels.new_chat.saving.is_none() && self.panels.new_chat.checking.is_some()
+                {
                     ui.add_space(SP_1);
                     crate::widgets::loading_row(
                         ui,
@@ -2565,36 +2561,19 @@ impl App {
                     ui.horizontal(|ui| {
                         crate::widgets::dialog_title(ui, &crate::i18n::t("attach.location"));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let (rect, resp) =
-                                ui.allocate_exact_size(Vec2::splat(36.0), egui::Sense::click());
-                            let hov = crate::anim::hover_factor(
+                            // The shared icon button: its wash
+                            // reads in both schemes and it
+                            // carries the label and focus ring
+                            // the hand-rolled disc lacked.
+                            if crate::widgets::icon_button(
                                 ui,
-                                "location_dialog_close",
-                                resp.hovered(),
-                            );
-                            if hov > 0.001 {
-                                ui.painter().circle_filled(
-                                    rect.center(),
-                                    18.0,
-                                    crate::theme::glass_wash(
-                                        t,
-                                        t.bg_panel_alt,
-                                        (hov * 160.0) as u8,
-                                    ),
-                                );
-                            }
-                            crate::icons::draw(
-                                ui.painter(),
+                                t,
                                 crate::icons::Icon::X,
-                                rect.center(),
-                                20.0,
-                                rgb(t.text_secondary),
-                                rgb(t.bg_panel),
-                            );
-                            if resp
-                                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                .on_hover_text(crate::i18n::t("common.close"))
-                                .clicked()
+                                36.0,
+                                &crate::i18n::t("common.close"),
+                                None,
+                            )
+                            .clicked()
                             {
                                 cancel = true;
                             }

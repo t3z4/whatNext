@@ -17,15 +17,32 @@ impl App {
         }
     }
 
-    pub(crate) fn draw_picker(&mut self, ctx: &egui::Context) {
-        // Motion: fade in/out on WA Web's sourced FADE token;
-        // the invented 12 px rise had no WA source .
+    /// Arms the picker phase for this frame: open and close
+    /// edges retarget the running spring, a fresh opening and
+    /// a stickers-tab switch re-read the pack list, and the
+    /// edge flags advance. Returns whether the picker was
+    /// open last frame (the click-away rule reads it).
+    fn arm_picker_phase(&mut self, ctx: &egui::Context) -> bool {
         let now = ctx.input(|i| i.time);
         // The click-away rule only fires on a click that lands
         // while the picker was already open (see below).
         let was_open = self.shell.anim.picker_was_open;
         if self.conversation.picker.open && !self.shell.anim.picker_was_open {
-            self.shell.anim.picker = Some(self.fresh_anim(crate::motion::dur::FADE, ctx));
+            // Retarget, never restart: reopening mid-exit keeps
+            // the current opacity and velocity instead of
+            // jumping back to transparent. A settled slot is
+            // empty, so a fresh opening starts from 0.
+            self.shell.anim.started += 1;
+            self.shell.anim.picker = Some(match self.shell.anim.picker {
+                Some(run) => run.retarget(now, 1.0, crate::motion::Spring::SNAPPY),
+                None => crate::motion::Anim::spring_to(
+                    now,
+                    0.0,
+                    0.0,
+                    1.0,
+                    crate::motion::Spring::SNAPPY,
+                ),
+            });
             self.shell.anim.picker_closing = false;
             // A fresh opening re-reads the archive's sticker
             // scan: stickers received since the last opening
@@ -37,7 +54,18 @@ impl App {
             self.refresh_sticker_packs();
         }
         if !self.conversation.picker.open && self.shell.anim.picker_was_open {
-            self.shell.anim.picker = Some(self.fresh_anim(crate::motion::dur::EXIT, ctx));
+            // The exit retargets from wherever the entrance had
+            // reached, momentum included; closing a settled
+            // picker (empty slot) starts the exit from rest at
+            // full opacity. Animations off lands on the target
+            // in `drive`, so the panel is simply gone.
+            self.shell.anim.started += 1;
+            self.shell.anim.picker = Some(match self.shell.anim.picker {
+                Some(run) => run.retarget(now, 0.0, crate::motion::Spring::EXIT),
+                None => {
+                    crate::motion::Anim::spring_to(now, 1.0, 0.0, 0.0, crate::motion::Spring::EXIT)
+                }
+            });
             self.shell.anim.picker_closing = true;
         }
         // Switching to the stickers tab re-reads the packs
@@ -54,6 +82,14 @@ impl App {
         }
         self.shell.anim.picker_tab_was = self.conversation.picker.tab.clone();
         self.shell.anim.picker_was_open = self.conversation.picker.open;
+        was_open
+    }
+
+    pub(crate) fn draw_picker(&mut self, ctx: &egui::Context) {
+        // Motion: fade in/out on WA Web's sourced FADE token;
+        // the invented 12 px rise had no WA source .
+        let now = ctx.input(|i| i.time);
+        let was_open = self.arm_picker_phase(ctx);
         if !self.conversation.picker.open && !self.shell.anim.picker_closing {
             return;
         }
@@ -62,10 +98,10 @@ impl App {
             self.shell.anim.picker_closing = false;
             return;
         }
-        // Visual openness: the entrance run drives it 0 to 1,
-        // the exit run drives it 1 back to 0.
-        let picker_p =
-            if self.shell.anim.picker_closing { 1.0 - run_p } else { run_p }.clamp(0.0, 1.0);
+        // Visual openness is the run's own value: the entrance
+        // travels 0 to 1 and the exit retargets back to 0, so
+        // an interrupted toggle never jumps.
+        let picker_p = run_p.clamp(0.0, 1.0);
         // The pack list is refreshed when the picker
         // opens and after a pack changes (see
         // `refresh_sticker_packs`), never per frame: the
@@ -88,10 +124,20 @@ impl App {
             egui::Pos2::new(left - 10.0, screen.bottom() - 470.0 - 10.0),
             Vec2::new(364.0 + 20.0, 360.0 + 20.0),
         );
+        // The underlay fades with the panel: painted at full
+        // strength it appeared before the panel and vanished
+        // a frame after it, a visible pop at both ends.
+        let under = crate::theme::glass_underlay(t);
+        let under = egui::Color32::from_rgba_unmultiplied(
+            under.r(),
+            under.g(),
+            under.b(),
+            (f32::from(under.a()) * picker_p) as u8,
+        );
         ctx.layer_painter(egui::LayerId::background()).rect_filled(
             underlay,
             CornerRadius::same(t.radius.panel),
-            crate::theme::glass_underlay(t),
+            under,
         );
         let panel_resp = egui::Area::new(egui::Id::unique("media_picker"))
             .fixed_pos(egui::Pos2::new(left, screen.bottom() - 470.0))
@@ -115,6 +161,20 @@ impl App {
                     }
                 });
             });
+        if self.shell.anim.picker_closing {
+            // The exiting panel is scenery, not a control: a
+            // transparent blocker over its rect absorbs clicks
+            // for the exit's span, so a tap aimed at the
+            // composer under the fading panel cannot insert an
+            // emoji on its way through.
+            let rect = panel_resp.response.rect;
+            egui::Area::new(egui::Id::unique("media_picker_exit_blocker"))
+                .fixed_pos(rect.min)
+                .order(egui::Order::Foreground)
+                .show(ctx, |ui| {
+                    ui.allocate_exact_size(rect.size(), egui::Sense::click());
+                });
+        }
         self.dismiss_picker_on_click_away(ctx, was_open, panel_resp.response.rect);
     }
     /// Dismissal without a close button: Escape
@@ -187,9 +247,11 @@ impl App {
                 |ui| {
                     ui.set_width(340.0);
                     let mut used: Option<String> = None;
-                    let any_hit = crate::rich_ui::emoji::GROUPS
-                        .iter()
-                        .any(|g| g.emoji.iter().any(|e| emoji::matches(e, &query)));
+                    // Folded into the paint loop below: a
+                    // separate any-hit scan plus a collected
+                    // hit list per group walked the whole
+                    // table twice more per frame.
+                    let mut any_hit = false;
                     if query.is_empty() && !recents.is_empty() {
                         section_label(ui, t, &crate::i18n::t("emoji.recent"));
                         ui.horizontal_wrapped(|ui| {
@@ -202,11 +264,6 @@ impl App {
                         ui.add_space(SP_1_5);
                     }
                     for (idx, group) in crate::rich_ui::emoji::GROUPS.iter().enumerate() {
-                        let hits: Vec<&(&str, &str)> =
-                            group.emoji.iter().filter(|e| emoji::matches(e, &query)).collect();
-                        if hits.is_empty() {
-                            continue;
-                        }
                         if query.is_empty() {
                             let label = ui.label(
                                 RichText::new(crate::i18n::t(group.label_key))
@@ -219,22 +276,32 @@ impl App {
                                 jumped = true;
                             }
                         }
+                        let mut painted = false;
                         ui.horizontal_wrapped(|ui| {
-                            for emoji in hits {
+                            for emoji in group.emoji.iter().filter(|e| emoji::matches(e, &query)) {
+                                painted = true;
+                                any_hit = true;
                                 let shown = crate::rich_ui::emoji::apply_skin_tone(emoji.0, tone);
                                 if emoji_button(ui, t, &shown) {
-                                    used = Some(shown);
+                                    used = Some(shown.into_owned());
                                 }
                             }
                         });
-                        ui.add_space(SP_1_5);
+                        if painted {
+                            ui.add_space(SP_1_5);
+                        }
                     }
                     if !query.is_empty() && !any_hit {
                         super::picker_cells::picker_empty_search(ui, t);
                     }
                     if let Some(emoji) = used {
                         emoji::note_used(&mut self.conversation.picker.emoji_recents, &emoji);
-                        self.conversation.composer.draft.push_str(&emoji);
+                        emoji::insert_emoji_at_caret(
+                            ui.ctx(),
+                            crate::conversation::composer_input_id(),
+                            &mut self.conversation.composer.draft,
+                            &emoji,
+                        );
                     }
                 },
             );
@@ -1185,10 +1252,27 @@ fn forward_target_chip(
                     seed,
                     photo,
                 );
-                ui.label(
-                    RichText::new(title).size(tokens::rich::BODY_SIZE).color(rgb(t.text_primary)),
-                );
-                let (rect, resp) = ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::click());
+                // Long names truncate in the chip; the full
+                // name stays on hover and in the label below.
+                ui.scope(|ui| {
+                    ui.set_max_width(180.0);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(title).size(tokens::rich::BODY_SIZE).color(rgb(t.text_primary)),
+                        )
+                        .truncate(),
+                    )
+                    .on_hover_text(title);
+                });
+                // 24 pt hit target, the WCAG 2.5.8 AA floor.
+                let (rect, resp) = ui.allocate_exact_size(Vec2::splat(24.0), egui::Sense::click());
+                if resp.has_focus() {
+                    ui.painter().circle_stroke(
+                        rect.center(),
+                        11.25,
+                        egui::Stroke::new(1.5_f32, rgb(t.accent)),
+                    );
+                }
                 crate::icons::draw(
                     ui.painter(),
                     crate::icons::Icon::X,
@@ -1197,7 +1281,15 @@ fn forward_target_chip(
                     rgb(t.text_secondary),
                     rgb(t.bg_panel_alt),
                 );
-                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                let remove_label = crate::i18n::tf("common.remove_named", "name", title);
+                resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, remove_label.clone())
+                });
+                if resp
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(remove_label)
+                    .clicked()
+                {
                     remove = true;
                 }
             });

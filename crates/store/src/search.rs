@@ -70,31 +70,25 @@ impl Store {
         if needle.is_empty() || limit == 0 {
             return Ok(Vec::new());
         }
-        // The trigram tokenizer indexes 3-character
-        // substrings, so it can only answer needles at least
-        // that long. The needle rides as a quoted FTS5 phrase
-        // (embedded quotes doubled, the FTS5 escaping rule),
-        // which keeps every other character literal: `%`, `_`,
-        // `-` and spaces match as themselves, exactly as the
-        // scan matched them.
-        let phrase =
-            (needle.chars().count() >= 3).then(|| format!("\"{}\"", needle.replace('"', "\"\"")));
+        let phrase = fts_phrase(&needle);
         let mut stmt = self.conn.prepare(match phrase {
             Some(_) => {
                 "SELECT m.chat_jid, m.id, m.sender, m.body, m.timestamp, m.from_me, m.flags, m.data
                  FROM messages_fts
                  JOIN messages m ON m.rowid = messages_fts.rowid
-                 WHERE messages_fts MATCH ?1 AND instr(m.search_text, ?2) > 0
+                 WHERE messages_fts MATCH ?1 AND instr(m.search_text, ?2) > 0 AND (m.flags & ?3) = 0
                  ORDER BY m.timestamp DESC, m.id DESC, m.chat_jid DESC"
             }
             None => {
                 "SELECT chat_jid, id, sender, body, timestamp, from_me, flags, data
                  FROM messages
-                 WHERE instr(search_text, ?2) > 0
+                 WHERE instr(search_text, ?2) > 0 AND (flags & ?3) = 0
                  ORDER BY timestamp DESC, id DESC, chat_jid DESC"
             }
         })?;
-        let rows = stmt.query_map(params![phrase, needle], |row| {
+        // Deleted rows are filtered in SQL: their payloads
+        // never cross into Rust just to be skipped there.
+        let rows = stmt.query_map(params![phrase, needle, FLAG_DELETED], |row| {
             let data_text: Option<String> = row.get(7)?;
             let sender: Option<String> = row.get(2)?;
             Ok((
@@ -147,5 +141,43 @@ impl Store {
             }
         }
         Ok(hits)
+    }
+}
+
+/// The FTS5 phrase for one normalized search needle, or
+/// `None` when the needle is too short for the trigram index
+/// and the caller keeps the substring scan. The trigram
+/// tokenizer indexes 3-character substrings, so it can only
+/// answer needles at least that long (counted in characters,
+/// not bytes, so a two-character needle in a multibyte script
+/// still scans). The needle rides as a quoted FTS5 phrase
+/// (embedded quotes doubled, the FTS5 escaping rule), which
+/// keeps every other character literal: `%`, `_`, `-` and
+/// spaces match as themselves, exactly as the scan matched
+/// them.
+fn fts_phrase(needle: &str) -> Option<String> {
+    (needle.chars().count() >= 3).then(|| format!("\"{}\"", needle.replace('"', "\"\"")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_needles_stay_on_the_substring_scan() {
+        assert_eq!(fts_phrase(""), None);
+        assert_eq!(fts_phrase("a"), None);
+        assert_eq!(fts_phrase("ze"), None);
+        assert_eq!(fts_phrase("über").as_deref(), Some("\"über\""));
+        assert_eq!(fts_phrase("éé"), None, "two characters, four bytes, still scans");
+    }
+
+    #[test]
+    fn needles_ride_as_quoted_phrases_with_quotes_doubled() {
+        assert_eq!(fts_phrase("abc").as_deref(), Some("\"abc\""));
+        assert_eq!(fts_phrase("report").as_deref(), Some("\"report\""));
+        assert_eq!(fts_phrase("\"café\"").as_deref(), Some("\"\"\"café\"\"\""));
+        assert_eq!(fts_phrase("100% done_").as_deref(), Some("\"100% done_\""));
+        assert_eq!(fts_phrase("meridian briefing").as_deref(), Some("\"meridian briefing\""));
     }
 }

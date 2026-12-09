@@ -134,6 +134,16 @@ fn create_community_photo_step(app: &mut App, ui: &mut egui::Ui, t: Tokens) -> b
                 .size(tokens::community::CAPTION_SIZE)
                 .color(rgb(t.accent)),
         );
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Button,
+                true,
+                crate::i18n::t("community.add_photo"),
+            )
+        });
+        if resp.has_focus() {
+            ui.painter().circle_stroke(rect.center(), 35.25, egui::Stroke::new(1.5, rgb(t.accent)));
+        }
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             pick = true;
         }
@@ -245,7 +255,7 @@ fn pick_community_create_picture(app: &mut App, ctx: &egui::Context) {
         return;
     };
     let prepared = std::fs::read(&path)
-        .map_err(|e| format!("Could not read that file: {e}"))
+        .map_err(|e| crate::i18n::tf("channels.photo_read_error", "error", &e.to_string()))
         .and_then(|bytes| crate::profile::prepare_profile_jpeg(&bytes));
     match prepared {
         Ok(jpeg) => match image::load_from_memory(&jpeg) {
@@ -260,7 +270,11 @@ fn pick_community_create_picture(app: &mut App, ctx: &egui::Context) {
                 app.panels.community_create_picture = Some((jpeg, tex));
             }
             Err(e) => {
-                app.shell.notice = Some(Notice::error(format!("That image cannot be used: {e}")));
+                app.shell.notice = Some(Notice::error(crate::i18n::tf(
+                    "channels.photo_unusable",
+                    "error",
+                    &e.to_string(),
+                )));
             }
         },
         Err(e) => {

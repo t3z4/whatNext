@@ -15,6 +15,7 @@ pub(crate) mod group_join;
 mod interactive;
 mod location_footer;
 mod location_map;
+pub(crate) use location_map::osm_map_url;
 mod menus;
 mod picker_cells;
 mod pickers;
@@ -1166,17 +1167,9 @@ impl App {
         if !exiting && focus_frame.enter_allowed && ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
             decision = Some(true);
         }
-        egui::Area::new(egui::Id::unique("ui_confirm_dim"))
-            .order(egui::Order::Middle)
-            .fixed_pos(egui::Pos2::ZERO)
-            .show(ctx, |ui| {
-                let screen = ui.ctx().content_rect();
-                let resp = ui.allocate_rect(screen, egui::Sense::click());
-                ui.painter().rect_filled(screen, 0.0, crate::theme::modal_backdrop(t, p));
-                if resp.clicked() && !exiting {
-                    decision = Some(false);
-                }
-            });
+        if crate::widgets::dialog_backdrop_below_phase(ctx, "ui_confirm", t, p) && !exiting {
+            decision = Some(false);
+        }
         egui::Area::new(egui::Id::unique("ui_confirm"))
             .pivot(Align2::CENTER_CENTER)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
@@ -1192,7 +1185,7 @@ impl App {
                 // is the dialog frame (WDS radius 32, 24 pt
                 // padding), and the content width makes the
                 // whole dialog 400 pt, the native dialog class.
-                let frame = crate::theme::dialog_frame(t).fill(crate::theme::popup_fill(t));
+                let frame = crate::widgets::dialog_frame(t);
                 show_popup(frame, t, ui, |ui| {
                     ui.set_width(crate::widgets::dialog_content_width(ctx));
                     ui.add_enabled_ui(!exiting, |ui| {

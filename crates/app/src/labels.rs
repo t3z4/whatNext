@@ -793,7 +793,21 @@ fn draw_label_color_grid(ui: &mut egui::Ui, t: Tokens, current: Option<i32>) -> 
                     );
                 }
                 ui.add_space(10.0);
-                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                let label =
+                    crate::i18n::tf("labels.color_number", "number", &(index + 1).to_string());
+                resp.widget_info(|| {
+                    egui::WidgetInfo::selected(
+                        egui::Role::RadioButton,
+                        true,
+                        current == Some(index),
+                        label.clone(),
+                    )
+                });
+                if resp
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(label)
+                    .clicked()
+                {
                     picked = Some(index);
                 }
             }

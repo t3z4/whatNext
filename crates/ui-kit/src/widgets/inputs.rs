@@ -65,26 +65,31 @@ pub fn text_field_password_reveal(
     revealed: &mut bool,
     toggle_hint: &str,
 ) -> egui::Response {
+    // The hairline keeps the field's edge deliberate on
+    // a same-tone dialog surface, where the recessed fill
+    // alone all but vanishes in the light scheme.
     let frame = egui::Frame::new()
         .fill(field_fill(t))
         .corner_radius(t.radius.micro)
+        .stroke(egui::Stroke::new(1.0_f32, crate::theme::hairline(t)))
         .inner_margin(egui::Margin::symmetric(10, 8));
     let shown = frame.show(ui, |ui| {
         ui.horizontal(|ui| {
             // The toggle slot rides inside the frame's total
             // width, the same convention as the plain field:
-            // side margins (10 + 10), the toggle (22) and the
-            // gap before it (6) come off the editor's share.
+            // side margins (10 + 10), the toggle (24, the
+            // WCAG 2.5.8 AA floor) and the gap
+            // before it (6) come off the editor's share.
             let edit = egui::TextEdit::singleline(value)
                 .password(!*revealed)
                 .hint_text(hint)
-                .desired_width((width - 48.0).max(0.0));
+                .desired_width((width - 50.0).max(0.0));
             let resp = ui.add(edit.frame(egui::Frame::NONE));
-            let (irect, iresp) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
+            let (irect, iresp) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
             if iresp.has_focus() {
                 ui.painter().circle_stroke(
                     irect.center(),
-                    10.25,
+                    11.25,
                     Stroke::new(1.5_f32, rgb(t.accent)),
                 );
             }
@@ -131,9 +136,13 @@ fn text_field_impl(
     password: bool,
     rows: usize,
 ) -> egui::Response {
+    // The hairline keeps the field's edge deliberate on
+    // a same-tone dialog surface, where the recessed fill
+    // alone all but vanishes in the light scheme.
     let frame = egui::Frame::new()
         .fill(field_fill(t))
         .corner_radius(t.radius.micro)
+        .stroke(egui::Stroke::new(1.0_f32, crate::theme::hairline(t)))
         .inner_margin(egui::Margin::symmetric(10, 8));
     let shown = frame.show(ui, |ui| {
         let edit = if rows > 1 {

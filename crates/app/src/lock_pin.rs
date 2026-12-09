@@ -382,7 +382,7 @@ pub(crate) fn lock_primary_button(
         painter.rect_stroke(
             rect,
             egui::CornerRadius::same(tokens::lock::SUBMIT_RADIUS),
-            egui::Stroke::new(2.0_f32, rgb(t.on_accent())),
+            egui::Stroke::new(1.5_f32, rgb(t.on_accent())),
             egui::StrokeKind::Inside,
         );
     }
@@ -410,17 +410,18 @@ pub(crate) fn mode_toggle(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
     let hov = crate::anim::hover_factor(ui, ("mode_toggle", label.to_owned()), resp.hovered());
     if hov > 0.001 {
-        ui.painter().rect_filled(
-            rect,
-            egui::CornerRadius::same(tokens::lock::KEY_RADIUS),
-            crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 160.0) as u8),
-        );
+        // The search rung stepped in from the surface:
+        // panel-alt at partial alpha is white on white in
+        // the light scheme, on the dialog and lock screen
+        // alike.
+        let fill = core::theme::mix(t.bg_panel, t.bg_search, hov);
+        ui.painter().rect_filled(rect, egui::CornerRadius::same(tokens::lock::KEY_RADIUS), rgb(fill));
     }
     if resp.has_focus() {
         ui.painter().rect_stroke(
             rect,
             egui::CornerRadius::same(tokens::lock::KEY_RADIUS),
-            egui::Stroke::new(2.0_f32, rgb(t.accent)),
+            egui::Stroke::new(1.5_f32, rgb(t.accent)),
             egui::StrokeKind::Inside,
         );
     }

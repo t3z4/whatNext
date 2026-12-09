@@ -112,31 +112,6 @@ pub mod status {
     pub const VIEWERS_SHEET_FILL: Color32 = Color32::from_rgb(26, 26, 26);
     /// Stage fill behind failed / unloaded media (32,32,32).
     pub const STAGE_FILL: Color32 = Color32::from_rgb(32, 32, 32);
-    /// Composer tool hover wash (white at 36 alpha).
-    pub const TOOL_HOVER_WASH: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 36);
-    /// Composer notice pill radius (17 pt; the pill is 34 pt tall).
-    pub const NOTICE_PILL_RADIUS: u8 = 17;
-    /// Composer notice pill fill (black at 170).
-    pub const NOTICE_PILL_FILL: Color32 = Color32::from_black_alpha(170);
-    /// Play disc over staged video (black at 140).
-    pub const PLAY_DISC: Color32 = Color32::from_black_alpha(140);
-    /// Composer text hint on the coloured stage (white at 200).
-    pub const STAGE_HINT_TEXT: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 200);
-    /// Caption pill radius (23 pt; the pill is 46 pt tall).
-    pub const CAPTION_PILL_RADIUS: u8 = 23;
-    /// Caption pill and staged-file chip fill (black at 150).
-    pub const CAPTION_PILL_FILL: Color32 = Color32::from_black_alpha(150);
-    /// Caption hint text (white at 170).
-    pub const CAPTION_HINT_TEXT: Color32 =
-        Color32::from_rgba_unmultiplied_const(255, 255, 255, 170);
-    /// Audience pill radius (20 pt; the pill is 40 pt tall).
-    pub const AUDIENCE_PILL_RADIUS: u8 = 20;
-    /// Privacy sheet dim (black at 120).
-    pub const SHEET_DIM: Color32 = Color32::from_black_alpha(120);
-    /// Privacy tab glyph size (19 pt, shipped; off-ladder).
-    pub const TAB_GLYPH_SIZE: f32 = 19.0;
-    /// Selected-contact pill radius (17 pt; the pill is 34 pt tall).
-    pub const SELECTED_PILL_RADIUS: u8 = 17;
     /// Viewer header glyph tone (white).
     pub const VIEWER_GLYPH: core::theme::Rgb = core::theme::Rgb(255, 255, 255);
     /// Viewer header menu fill (26,26,26).
@@ -145,6 +120,33 @@ pub mod status {
     pub const VIEWER_MENU_HOVER: core::theme::Rgb = core::theme::Rgb(45, 45, 45);
     /// Progress segment track (white at 60 alpha).
     pub const SEGMENT_TRACK: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 60);
+    /// Composer tool hover wash (white at 36 alpha).
+    pub const TOOL_HOVER_WASH: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 36);
+    /// Composer stage notice pill fill (black at 170).
+    pub const NOTICE_FILL: Color32 = Color32::from_black_alpha(170);
+    /// Composer stage notice pill radius (17 pt; the pill is
+    /// 34 pt tall).
+    pub const NOTICE_RADIUS: u8 = 17;
+    /// Video play disc over the staged media (black at 140).
+    pub const PLAY_DISC: Color32 = Color32::from_black_alpha(140);
+    /// Text-composer hint ink (white at 200 alpha).
+    pub const COMPOSER_HINT: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 200);
+    /// Caption pill radius (23 pt; the pill is 46 pt tall).
+    pub const CAPTION_PILL_RADIUS: u8 = 23;
+    /// Caption pill and staged-file chip fill (black at 150).
+    pub const CAPTION_FILL: Color32 = Color32::from_black_alpha(150);
+    /// Caption hint ink (white at 170 alpha).
+    pub const CAPTION_HINT: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 170);
+    /// Audience pill radius (20 pt; the pill is 40 pt tall).
+    pub const AUDIENCE_PILL_RADIUS: u8 = 20;
+    /// Privacy sheet dim (black at 120).
+    pub const SHEET_DIM: Color32 = Color32::from_black_alpha(120);
+    /// Emoji tab glyphs in the audience picker (19 pt,
+    /// shipped; off-ladder).
+    pub const EMOJI_TAB_SIZE: f32 = 19.0;
+    /// Audience picker name chips: radius (17 pt; the chip is
+    /// 34 pt tall).
+    pub const NAME_CHIP_RADIUS: u8 = 17;
 
     /// The stage scrim: near-black (10,10,10) at 235 times the
     /// stage phase `p`, the dim behind the viewer chrome.
@@ -504,11 +506,11 @@ mod tests {
         assert_eq!(status::CLOSE_FRIENDS_PURPLE, egui::Color32::from_rgb(0xC1, 0x5A, 0xDD));
         assert_eq!(status::PRIVACY_PILL_RADIUS, 14);
         assert_eq!(status::META_SIZE, 13.0);
-        assert_eq!(status::NOTICE_PILL_RADIUS, 17);
+        assert_eq!(status::NOTICE_RADIUS, 17);
         assert_eq!(status::CAPTION_PILL_RADIUS, 23);
         assert_eq!(status::AUDIENCE_PILL_RADIUS, 20);
-        assert_eq!(status::SELECTED_PILL_RADIUS, 17);
-        assert_eq!(status::TAB_GLYPH_SIZE, 19.0);
+        assert_eq!(status::NAME_CHIP_RADIUS, 17);
+        assert_eq!(status::EMOJI_TAB_SIZE, 19.0);
         assert_eq!(status::TOOL_HOVER_WASH.a(), 36);
         assert_eq!(status::SHEET_DIM.a(), 120);
         assert_eq!(status::TITLE_SIZE, 17.0);

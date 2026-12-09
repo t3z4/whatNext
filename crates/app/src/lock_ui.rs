@@ -361,7 +361,7 @@ impl App {
             cancel = true;
         }
         ui.add_space(SP_2);
-        ui.label(RichText::new(body).size(TEXT_CAPTION).color(rgb(t.text_secondary)));
+        crate::widgets::dialog_body(ui, t, body);
         ui.add_space(SP_2_5);
         let (enter, live_error) = self.code_prompt_fields(ui, ctx, t, create, &mut view.reveal);
         if enter {
@@ -451,7 +451,7 @@ impl App {
             t,
             &mut self.session.code_entry,
             "",
-            280.0,
+            ui.available_width(),
             reveal,
             &crate::i18n::t(if shown { "locked.hide_code" } else { "locked.show_code" }),
         );
@@ -488,7 +488,7 @@ impl App {
                 t,
                 &mut self.session.code_entry_repeat,
                 "",
-                280.0,
+                ui.available_width(),
                 reveal_repeat,
                 &crate::i18n::t(if shown { "locked.hide_code" } else { "locked.show_code" }),
             );
@@ -750,7 +750,7 @@ fn code_prompt_header(ui: &mut egui::Ui, t: core::theme::Tokens, title: &str) ->
     ui.horizontal(|ui| {
         brand_mark(ui, t, 34.0);
         ui.add_space(SP_1_5);
-        ui.label(RichText::new(title).size(lock::BODY_SIZE).strong());
+        crate::widgets::dialog_title(ui, title);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(36.0), egui::Sense::hover());
             if close_button(ui, t, rect.center()) {
@@ -771,14 +771,14 @@ fn close_button(ui: &mut egui::Ui, t: core::theme::Tokens, center: egui::Pos2) -
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
     let hov = crate::anim::hover_factor(ui, "lock_close", resp.hovered());
     if hov > 0.001 {
-        ui.painter().circle_filled(
-            center,
-            18.0,
-            crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 160.0) as u8),
-        );
+        // The search rung stepped in: panel-alt at partial
+        // alpha painted white on the white light dialog.
+        let surface = if t.is_light() { t.bg_panel } else { t.bg_app };
+        let fill = core::theme::mix(surface, t.bg_search, hov);
+        ui.painter().circle_filled(center, 18.0, rgb(fill));
     }
     if resp.has_focus() {
-        ui.painter().circle_stroke(center, 18.0, egui::Stroke::new(2.0_f32, rgb(t.accent)));
+        ui.painter().circle_stroke(center, 17.25, egui::Stroke::new(1.5_f32, rgb(t.accent)));
     }
     crate::icons::draw(
         ui.painter(),
