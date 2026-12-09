@@ -254,6 +254,18 @@ impl App {
                         "channels.empty_title",
                         "channels.empty_caption",
                     );
+                } else if rows.is_empty() {
+                    // A search that matches none of the
+                    // account's own channels says so plainly:
+                    // the blank panel this replaces read as a
+                    // loading or broken list, and the answer
+                    // is never a directory suggestion.
+                    crate::empty_states::inline(
+                        ui,
+                        t,
+                        crate::empty_states::Pictogram::Search,
+                        &crate::i18n::t("search.no_results"),
+                    );
                 }
                 let mut clicked: Option<u64> = None;
                 let mut row_pick: Option<(u64, ChannelPick)> = None;
@@ -313,6 +325,17 @@ impl App {
             .collect();
         let (clicked, row_pick) = self.channels_row_list(ui, &rows);
         self.apply_channel_row_pick(clicked, row_pick);
+        if rows.is_empty() && !query.is_empty() {
+            // The section search matched none of the
+            // account's own channels: say so instead of
+            // leaving a bare heading over nothing.
+            crate::empty_states::inline(
+                ui,
+                t,
+                crate::empty_states::Pictogram::Search,
+                &crate::i18n::t("search.no_results"),
+            );
+        }
         if query.is_empty() {
             ui.add_space(SP_4);
             if Self::channel_outline_button(
@@ -1406,6 +1429,10 @@ mod tests {
                 "a no-match search offers no directory surface: {painted:?}"
             );
         }
+        assert!(
+            painted.iter().any(|text| text.contains("No results")),
+            "a no-match search says so instead of leaving a blank panel: {painted:?}"
+        );
     }
 
     /// While a channel create is in flight the Create
