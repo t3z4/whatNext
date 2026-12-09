@@ -113,7 +113,20 @@ fn contains_folded(haystack: &str, needle: &str) -> bool {
         return true;
     }
     if haystack.is_ascii() && needle.is_ascii() {
-        haystack.as_bytes().windows(needle.len()).any(|w| w.eq_ignore_ascii_case(needle.as_bytes()))
+        // Candidate scan: only positions whose first byte
+        // folds to the needle's first byte pay the full
+        // comparison, instead of a window comparison (with
+        // its length check) at every offset.
+        let hay = haystack.as_bytes();
+        let needle = needle.as_bytes();
+        if needle.len() > hay.len() {
+            return false;
+        }
+        let first = needle[0];
+        hay[..=hay.len() - needle.len()].iter().enumerate().any(|(i, b)| {
+            b.eq_ignore_ascii_case(&first)
+                && hay[i + 1..i + needle.len()].eq_ignore_ascii_case(&needle[1..])
+        })
     } else {
         haystack.to_lowercase().contains(needle)
     }
@@ -123,7 +136,10 @@ fn contains_folded(haystack: &str, needle: &str) -> bool {
 /// preserving the input order (which the provider keeps recency-sorted).
 ///
 /// The search matches the chat title, the preview text, and the preview
-/// sender, case-insensitively.
+/// sender, case-insensitively. A multi-word query matches word by
+/// word in any order, each word against any of those fields, so
+/// "johnson mike" and a name plus a word from the preview both
+/// find the chat the way the native search does.
 ///
 /// A typed query on the plain (All) list also matches archived chats:
 /// the Archived panel carries no search control, matching native, so
@@ -135,22 +151,23 @@ fn contains_folded(haystack: &str, needle: &str) -> bool {
 /// channels live under their own preset.
 #[must_use]
 pub fn filter_chats<'a>(chats: &'a [Chat], filter: ChatFilter, query: &str) -> Vec<&'a Chat> {
-    let query = query.trim().to_lowercase();
+    let tokens: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
     let mut matched: Vec<&Chat> = chats
         .iter()
         .filter(|c| {
             filter.matches(c)
                 || (filter == ChatFilter::All
-                    && !query.is_empty()
+                    && !tokens.is_empty()
                     && c.archived
                     && !c.locked
                     && c.kind != ChatKind::Channel)
         })
         .filter(|c| {
-            query.is_empty()
-                || contains_folded(&c.title, &query)
-                || contains_folded(&c.preview, &query)
-                || c.preview_sender.as_deref().is_some_and(|s| contains_folded(s, &query))
+            tokens.iter().all(|token| {
+                contains_folded(&c.title, token)
+                    || contains_folded(&c.preview, token)
+                    || c.preview_sender.as_deref().is_some_and(|s| contains_folded(s, token))
+            })
         })
         .collect();
     // Stable partition: pinned first, original order kept inside each part.
@@ -238,8 +255,16 @@ pub fn visible_text(message: &crate::model::Message) -> &str {
 /// disagree about what a match is.
 #[must_use]
 pub fn message_text_matches(message: &crate::model::Message, query: &str) -> bool {
-    let needle = query.trim().to_lowercase();
-    !needle.is_empty() && !message.deleted && contains_folded(visible_text(message), &needle)
+    message_text_matches_folded(message, &query.trim().to_lowercase())
+}
+
+/// [`message_text_matches`] against a needle the caller has
+/// already trimmed and lowercased: a search over a whole
+/// conversation folds the query once instead of paying a
+/// fresh lowercase allocation for every message it tests.
+#[must_use]
+pub fn message_text_matches_folded(message: &crate::model::Message, needle: &str) -> bool {
+    !needle.is_empty() && !message.deleted && contains_folded(visible_text(message), needle)
 }
 
 /// Call history for the Calls panel: newest first, optionally

@@ -55,6 +55,10 @@ mod views_count_tests;
 #[path = "migration_tests.rs"]
 mod migration_tests;
 
+#[cfg(test)]
+#[path = "lock_tests.rs"]
+mod lock_tests;
+
 pub use search::SearchHit;
 
 use backend::{LiveChat, LiveChatKind, LiveMessage};
@@ -110,10 +114,31 @@ impl fmt::Display for StoreError {
 
 impl std::error::Error for StoreError {}
 
+/// Bounds how long a connection waits for a held archive
+/// lock before surfacing SQLITE_BUSY. More than one
+/// connection can hold the same archive (the replay worker
+/// beside the session store, a second app instance), and
+/// without a timeout a writer that meets a held write lock
+/// fails at once instead of waiting out a transaction that
+/// is about to commit; five seconds covers a checkpoint or
+/// a bulk history write while still surfacing a genuinely
+/// stuck lock as an error instead of hanging startup. Set
+/// before anything else touches the file: keying, WAL
+/// conversion, and the plaintext conversion all read or
+/// write under the same lock, so a timeout applied later
+/// would arrive after the first failure it exists to
+/// prevent. The in-memory archive needs none: its single
+/// connection has no contender.
+fn apply_busy_timeout(conn: &Connection) -> Result<(), StoreError> {
+    conn.execute_batch("PRAGMA busy_timeout = 5000;")?;
+    Ok(())
+}
+
 /// Applies the SQLCipher key to a fresh connection and proves it
 /// by reading the schema: on a wrongly keyed database that read
 /// fails, which is exactly the error the caller should surface.
 fn apply_key(conn: &Connection, key: &[u8; 32]) -> Result<(), StoreError> {
+    apply_busy_timeout(conn)?;
     conn.execute_batch(&format!("PRAGMA key = \"{}\";", dbkey::key_pragma(key)))?;
     conn.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))?;
     Ok(())
@@ -148,6 +173,7 @@ pub fn encrypt_file_in_place(path: &Path, key: &[u8; 32]) -> Result<(), StoreErr
     let _ = std::fs::remove_file(&tmp);
     {
         let conn = Connection::open(path)?;
+        apply_busy_timeout(&conn)?;
         // `sqlcipher_export` copies schema and data but not the
         // header's `user_version`, which the archive's migration
         // ladder keys on; carry it across explicitly or a legacy
@@ -187,7 +213,7 @@ impl From<std::io::Error> for StoreError {
 }
 
 /// The newest schema version this build migrates to.
-pub const SCHEMA_VERSION: i64 = 19;
+pub const SCHEMA_VERSION: i64 = 21;
 
 /// `store_meta` key recording that the one-time freelist purge
 /// (see [`Store::open`]) has run for this archive. The purge
@@ -573,8 +599,32 @@ impl Store {
     fn note_revision(&self) {
         self.revision.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
+
+    /// Flushes the WAL into the database file and truncates
+    /// it to zero length, so frames written before a
+    /// deletion do not linger for the rest of the session.
+    /// The pragma reports (busy, log, checkpointed): busy
+    /// means a reader still pins the WAL and the frames
+    /// were not dropped, so it is an error, never a silent
+    /// success claiming a physical deletion that never
+    /// happened.
+    pub(crate) fn checkpoint_truncate(&self) -> Result<(), StoreError> {
+        let busy: i64 =
+            self.conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
+        if busy != 0 {
+            return Err(StoreError::Sqlite(rusqlite::Error::SqliteFailure(
+                rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY),
+                Some("wal checkpoint could not truncate: a reader holds the archive".to_owned()),
+            )));
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 #[path = "lib_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "checkpoint_tests.rs"]
+mod checkpoint_tests;

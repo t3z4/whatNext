@@ -671,7 +671,11 @@ impl crate::state::App {
         }
         let data_dir = backend::data_dir();
         let mut slots = super::accounts::discover_accounts(&data_dir);
-        if self.session.live_mode && !slots.iter().any(|slot| slot.id == self.session.account_id) {
+        if self.session.live_mode
+            && !slots
+                .iter()
+                .any(|slot| super::accounts::same_slot_id(&slot.id, &self.session.account_id))
+        {
             slots.push(crate::state::AccountSlot {
                 id: self.session.account_id.clone(),
                 label: String::new(),
@@ -679,7 +683,10 @@ impl crate::state::App {
         }
         if let Some(session) = &self.session.live {
             if session.status.is_linked() && !session.account.is_empty() {
-                if let Some(slot) = slots.iter_mut().find(|s| s.id == self.session.account_id) {
+                if let Some(slot) = slots
+                    .iter_mut()
+                    .find(|s| super::accounts::same_slot_id(&s.id, &self.session.account_id))
+                {
                     slot.label = session.account.clone();
                 }
             }

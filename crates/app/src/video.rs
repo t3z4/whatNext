@@ -762,10 +762,8 @@ fn audio_codec_name(entry_kind: u32, object_type: Option<u8>) -> String {
     }
 }
 
-/// Demuxes one sound track. Every failure degrades to an
-/// [`AudioTrack`] marker instead of an error: the video must
-/// still play, with the sound situation stated, never silently
-/// dropped.
+/// Demuxes one sound track. Failures degrade to an
+/// [`AudioTrack`] marker: the video still plays, sound stated.
 fn demux_audio_track(data: &[u8], trak: &[u8], mdia: &[u8], movie_timescale: f64) -> AudioTrack {
     let unreadable = AudioTrack::Unreadable;
     let Some(mdhd) = find_child(mdia, fourcc("mdhd")) else { return unreadable };
@@ -1569,9 +1567,8 @@ impl VideoPlayer {
         self.playing
     }
 
-    /// Whether a sound track is actually playing through the
-    /// output engine: the transport only offers mute then,
-    /// never as a dead button over a silent or absent track.
+    /// Whether a sound track is actually playing: the transport
+    /// only offers mute then, never over a silent track.
     pub(crate) fn has_audio(&self) -> bool {
         self.audio.is_some()
     }
@@ -1660,9 +1657,7 @@ impl VideoPlayer {
     }
 
     /// Applies the worker's sound-track report: a decoded track
-    /// opens the output engine at the presented position, in
-    /// step with the transport; anything else becomes the note
-    /// the viewer shows.
+    /// opens the output in step; anything else becomes the note.
     fn handle_audio_report(&mut self, report: AudioReport) {
         match report {
             AudioReport::Ready(decoded) => {
@@ -1684,9 +1679,8 @@ impl VideoPlayer {
         }
     }
 
-    /// The sound track's own consumed position, in video
-    /// timeline seconds, when sound is playing. Exposed for the
-    /// sync tests; the viewer reads the video position only.
+    /// The sound track's consumed position in video seconds,
+    /// for the sync tests; the viewer reads the video position.
     #[cfg(test)]
     pub(crate) fn audio_position(&self) -> Option<f64> {
         self.audio.as_ref().map(|a| a.position_secs() + self.audio_delay)

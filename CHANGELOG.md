@@ -13,6 +13,10 @@ versioning.
 - Avatar glyphs are centred on their ink in the disc
 - Attachment, call, link, error, and media notices now follow
   the app language in English and Indonesian
+- Dialogs, menus and the toast share one scrim, hairline
+  and pill anatomy that reads in both colour schemes
+- The location picker stacks its footer hint above the
+  actions on narrow windows instead of squeezing them
 
 ## [0.1.0] - 2026-12-09
 
@@ -79,6 +83,9 @@ affiliated with WhatsApp or Meta.
   Channels panel gains an empty state in the same anatomy
 - Default avatar glyphs fill their disc at native scale,
   and photo avatars centre-crop instead of squeezing
+- The Communities empty-state glyph paints at its measured
+  width instead of overflowing its slot, and the Lists
+  intro illustration keeps its native aspect
 - The outgoing sticker timestamp pill wears the outgoing
   bubble colour
 - Reset to native sits in a card row like the other

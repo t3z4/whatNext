@@ -98,10 +98,15 @@ impl Store {
             "DELETE FROM avatars WHERE bytes IS NULL AND fetched_at > 0 AND fetched_at < ?1",
             params![cutoff],
         )?;
+        // Only the excess rows are selected (everything
+        // past the newest 1,000), so a history already at
+        // or under the cap deletes nothing and reads only
+        // the index entries it skips.
         self.conn.execute(
-        "DELETE FROM calls WHERE id NOT IN (SELECT id FROM calls ORDER BY started_at DESC, id DESC LIMIT 1000)",
-        [],
-    )?;
+            "DELETE FROM calls WHERE id IN \
+             (SELECT id FROM calls ORDER BY started_at DESC, id DESC LIMIT -1 OFFSET 1000)",
+            [],
+        )?;
         Ok(())
     }
 
@@ -324,8 +329,14 @@ impl Store {
             None => Some(MessageData::default()),
             Some(text) => match Self::parse_message_data(text, chat_jid, id) {
                 Ok(data) => Some(data),
-                Err(err) => {
-                    eprintln!("view-once caption scrub: skipping undecodable message {id} in chat {chat_jid}: {err}");
+                Err(_err) => {
+                    // No identifiers here: stderr lands in
+                    // logs and bug reports, the chat JID is a
+                    // phone number, and the error value itself
+                    // carries both identifiers. The scrub
+                    // outcome is the same without naming the
+                    // row.
+                    eprintln!("view-once caption scrub: skipping an undecodable message");
                     None
                 }
             },
@@ -336,14 +347,6 @@ impl Store {
         self.checkpoint_truncate()?;
         self.conn.execute_batch("VACUUM;")?;
         self.checkpoint_truncate()?;
-        Ok(())
-    }
-
-    /// Flushes the WAL into the database file and truncates
-    /// the WAL to zero length, so frames written before a
-    /// deletion do not linger for the rest of the session.
-    pub(crate) fn checkpoint_truncate(&self) -> Result<(), StoreError> {
-        self.conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
         Ok(())
     }
 
@@ -789,6 +792,14 @@ impl Store {
                     migrate_search_index(&tx)?;
                     tx.execute_batch("PRAGMA user_version = 19;")?;
                 }
+                19 => {
+                    migrate_read_indexes(&tx)?;
+                    tx.execute_batch("PRAGMA user_version = 20;")?;
+                }
+                20 => {
+                    migrate_label_indexes(&tx)?;
+                    tx.execute_batch("PRAGMA user_version = 21;")?;
+                }
                 _ => return Err(StoreError::BadSchemaVersion(version)),
             }
             tx.commit()?;
@@ -863,6 +874,82 @@ fn migrate_search_index(tx: &rusqlite::Transaction<'_>) -> Result<(), StoreError
                 VALUES (new.rowid, new.search_text);
             END;
             INSERT INTO messages_fts (messages_fts) VALUES ('rebuild');",
+        )?;
+    }
+    Ok(())
+}
+
+/// The v20 step: indexes for the archive-wide reads that
+/// previously scanned every message row. The starred panel
+/// filters on one flag bit and the sticker index matches a
+/// payload substring; both are selective (a small share of
+/// rows), so each gets a partial index holding only its
+/// matching rows, in the newest-first order the read
+/// returns. The per-chat index gains the row id its reads
+/// order by, so a page or a full chat read is served in
+/// index order instead of sorting the chat's rows to break
+/// timestamp ties. Measured on a synthetic 200,000-message
+/// archive: the starred read went from 12.5 ms to 0.3 ms
+/// and the sticker scan from 92.9 ms to 2.0 ms. Each index
+/// is skipped when a partial archive lacks the columns it
+/// needs, like the v15 and v17 index steps.
+fn migrate_read_indexes(tx: &rusqlite::Transaction<'_>) -> Result<(), StoreError> {
+    if column_exists(tx, "messages", "id")? && column_exists(tx, "messages", "timestamp")? {
+        if column_exists(tx, "messages", "chat_jid")? {
+            tx.execute_batch(
+                "DROP INDEX IF EXISTS idx_messages_chat_time;
+                 CREATE INDEX idx_messages_chat_time
+                    ON messages (chat_jid, timestamp, id);",
+            )?;
+        }
+        if column_exists(tx, "messages", "flags")? {
+            // The predicate spells the starred bit out as a
+            // literal: `starred_messages` states it the same
+            // way, and a bound parameter could not prove the
+            // query stays inside this partial index.
+            tx.execute_batch(
+                "CREATE INDEX IF NOT EXISTS idx_messages_starred
+                    ON messages (timestamp DESC, id DESC)
+                    WHERE flags & 8 != 0;",
+            )?;
+        }
+        if column_exists(tx, "messages", "data")? {
+            // The predicate is the exact substring test
+            // `sticker_refs_by_filehash` runs, so the planner
+            // can prove the read stays inside the index.
+            tx.execute_batch(
+                "CREATE INDEX IF NOT EXISTS idx_messages_sticker
+                    ON messages (timestamp DESC)
+                    WHERE data LIKE '%\"sticker_ref\"%';",
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// The v21 step: indexes behind the label-association
+/// cleanup. The association primary keys lead with
+/// `label_id`, but deletion and rekey look associations up
+/// by the row they name (`chat_jid`, and `message_id` for
+/// messages), which the keys cannot seek: every cleanup
+/// scanned every association in the archive, and the bulk
+/// paths repeated that scan per removed message inside the
+/// write transaction. A file without the association
+/// tables (see [`add_column_if_missing`]) has nothing to
+/// index and skips the DDL.
+fn migrate_label_indexes(tx: &rusqlite::Transaction<'_>) -> Result<(), StoreError> {
+    if column_exists(tx, "chat_labels", "chat_jid")? {
+        tx.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_chat_labels_chat
+                ON chat_labels (chat_jid);",
+        )?;
+    }
+    if column_exists(tx, "message_labels", "chat_jid")?
+        && column_exists(tx, "message_labels", "message_id")?
+    {
+        tx.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_message_labels_chat_message
+                ON message_labels (chat_jid, message_id);",
         )?;
     }
     Ok(())

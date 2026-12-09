@@ -98,12 +98,12 @@ impl Recorder {
     /// Starts capturing the default input device. Fails honestly
     /// when there is no microphone or the host refuses the stream.
     pub(crate) fn start() -> Result<Self, String> {
+        use crate::i18n::{t, tf};
         let host = cpal::default_host();
-        let device =
-            host.default_input_device().ok_or_else(|| crate::i18n::t("voice.no_microphone"))?;
-        let supported = device.default_input_config().map_err(|e| {
-            crate::i18n::tf("voice.microphone_unavailable", "error", &e.to_string())
-        })?;
+        let device = host.default_input_device().ok_or_else(|| t("voice.no_microphone"))?;
+        let supported = device
+            .default_input_config()
+            .map_err(|e| tf("voice.microphone_unavailable", "error", &e.to_string()))?;
         let capture = Arc::new(Mutex::new(Capture::default()));
         let stop = Arc::new(AtomicBool::new(false));
         let err_fn = |err: cpal::Error| {
@@ -112,9 +112,8 @@ impl Recorder {
             tracing::warn!("microphone stream error: {err}");
         };
 
-        // The stream lives inside the worker thread (cpal streams
-        // are platform-bound); the stop flag ends the thread and
-        // drops the stream with it.
+        // The stream lives in the worker thread (cpal streams are
+        // platform-bound); the stop flag ends it and drops it.
         let thread_capture = Arc::clone(&capture);
         let thread_stop = Arc::clone(&stop);
         let sample_format = supported.sample_format();
@@ -268,13 +267,10 @@ impl Recorder {
                     ready_tx,
                 ),
                 _ => {
-                    let _ =
-                        ready_tx.send(Err(crate::i18n::t("voice.microphone_format_unsupported")));
+                    let _ = ready_tx.send(Err(t("voice.microphone_format_unsupported")));
                 }
             })
-            .map_err(|e| {
-                crate::i18n::tf("voice.recorder_start_failed_detail", "error", &e.to_string())
-            })?;
+            .map_err(|e| tf("voice.recorder_start_failed_detail", "error", &e.to_string()))?;
         // The capture thread reports its stream startup over
         // the ready channel: a stream that will not open fails
         // the start honestly here instead of leaving a
@@ -288,7 +284,7 @@ impl Recorder {
             }
             Err(_) => {
                 stop.store(true, Ordering::SeqCst);
-                Err(crate::i18n::t("voice.recorder_start_failed"))
+                Err(t("voice.recorder_start_failed"))
             }
         }
     }

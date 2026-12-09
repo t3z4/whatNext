@@ -215,6 +215,24 @@ fn search_matches_title_preview_and_sender() {
     assert!(filter_chats(&chats, ChatFilter::All, "no-such-chat").is_empty());
 }
 
+#[test]
+fn search_matches_words_in_any_order_across_fields() {
+    let chats = demo_chats();
+    // Word order does not matter inside the title.
+    let found = filter_chats(&chats, ChatFilter::All, "johnson mike");
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].title, "Mike Johnson");
+    // One word from the title, one from the preview.
+    let found = filter_chats(&chats, ChatFilter::All, "handover sarah");
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].title, "Sarah Miller");
+    // Every word must land somewhere: a word no field
+    // carries keeps the chat out.
+    assert!(filter_chats(&chats, ChatFilter::All, "mike yoga").is_empty());
+    // Extra spacing between words changes nothing.
+    assert_eq!(filter_chats(&chats, ChatFilter::All, "  mike   johnson ").len(), 1);
+}
+
 /// A title query on the plain list finds archived chats
 /// (PR #233 follow-up, CodeRabbit 6203168273): the Archived
 /// panel carries no search control, matching native, so the
