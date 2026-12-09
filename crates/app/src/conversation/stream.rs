@@ -62,7 +62,7 @@ impl App {
             let ctx = ui.ctx().clone();
             let previous = ctx
                 .data(|d| {
-                    d.get_temp::<crate::conversation::selection::GalleyRegistry>(
+                    d.get_temp::<std::sync::Arc<crate::conversation::selection::GalleyRegistry>>(
                         crate::conversation::selection::registry_id(),
                     )
                 })
@@ -72,10 +72,13 @@ impl App {
                 self.conversation.text_selection,
             );
             ctx.data_mut(|d| {
-                d.insert_temp(crate::conversation::selection::highlights_id(), highlights);
+                d.insert_temp(
+                    crate::conversation::selection::highlights_id(),
+                    std::sync::Arc::new(highlights),
+                );
                 d.insert_temp(
                     crate::conversation::selection::registry_id(),
-                    crate::conversation::selection::GalleyRegistry::new(),
+                    std::sync::Arc::new(crate::conversation::selection::GalleyRegistry::new()),
                 );
             });
         }
@@ -1778,7 +1781,7 @@ impl App {
             let ctx = ui.ctx().clone();
             let registry = ctx
                 .data(|d| {
-                    d.get_temp::<crate::conversation::selection::GalleyRegistry>(
+                    d.get_temp::<std::sync::Arc<crate::conversation::selection::GalleyRegistry>>(
                         crate::conversation::selection::registry_id(),
                     )
                 })
