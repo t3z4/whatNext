@@ -445,19 +445,14 @@ gating.
 ## Fences (scripts/check-modules.sh)
 
 Where the fences run: locally with `scripts/check-modules.sh`,
-in CI by the `fences` job in `.github/workflows/ci.yml`, and
-before merge through the change preflight
-(`scripts/check-change.sh`, CONTRIBUTING.md section 4), which
-runs the fences plain and with `--ratchet` against the change's
-merge-base and reports inherited drift separately from
-violations the change itself introduces.
-That workflow is manual-dispatch only (owner rule for this
-repository), so the fences run on every manual dispatch. The
-`--ratchet <base-ref>` comparison is a local / pre-push gate run
-against the change's own base; a manual dispatch has no
-per-change base ref, so CI runs the plain fence pass, which
-enforces every ceiling in the manifest directly. Exit code 1
-with named violations when any fence fails.
+in CI as part of the `static` job in `.github/workflows/ci.yml`
+(change-scoped, against the pull request base), and before
+merge through the change preflight (`scripts/check-change.sh`,
+CONTRIBUTING.md section 4), which runs the fences plain and
+with `--ratchet` against the change's merge-base and reports
+inherited drift separately from violations the change itself
+introduces. Exit code 1 with named violations when any fence
+fails.
 
 | Fence | Rule | Number |
 |---|---|---|
@@ -473,15 +468,15 @@ with named violations when any fence fails.
 | Dependency direction | ui-kit code (widgets, icons, doodle, emoji_font, anim, motion, theme) must not reference state, live, shell, or feature modules; since step 4 the code lives in `crates/ui-kit`, so the crate boundary enforces this and its dependencies are restricted to the allowlist in `scripts/module-fences.conf` | allowlist, active from step 4 |
 | Locale domains | `crates/app/locales/` holds exactly the seven domain files (`common`, `shell`, `chatlist`, `conversation`, `calls`, `panels`, `settings`); every key's first segment belongs to its file's domain (mapping in `scripts/check_modules.py`); no key defined twice | active from step 1 |
 
-RATCHET RULE (owner directive): every number above, every
+Ratchet rule: every number above, every
 threshold in `clippy.toml`, and every ceiling in the manifest may
 only ever decrease. `scripts/check-modules.sh --ratchet <base-ref>`
 verifies this against a base commit; it runs locally and
 pre-push, against the change's own base (CI runs the plain fence
 pass, per "Where the fences run" above). Loosening any limit
-requires the repository owner's explicit approval.
+requires explicit maintainer approval in review.
 
-Trunk re-baseline (8 Dec 2026, owner-approved): merges had
+Trunk re-baseline (8 Dec 2026): merges had
 drifted main to 98 fence violations against the manifest
 (33 files and 38 functions over their ceilings, 6 new oversize
 files, 14 new oversize functions, 2 new `impl App` files, and
@@ -511,8 +506,8 @@ locale prefix was added to its domain map. No ceiling in the
 manifest, `module-fences.conf`, or `clippy.toml` was raised;
 several entries shrank or were removed.
 
-Fences cleanup (9 Dec 2026, v0.1.0 staging): the staging wave
-had drifted 32 violations past main. They were cleared by
+Fences cleanup (9 Dec 2026, for v0.1.0): the release
+preparation work had drifted 32 violations past main. They were cleared by
 splitting, not by raising ceilings: the bug center tests moved
 to `bug_center/tests.rs`, the settings document round trip to
 `extras/settings_doc.rs` (free functions behind the existing
@@ -524,8 +519,8 @@ notifications home, shell frame, settings document apply,
 live start, instance lock, both profile command handlers)
 extracted coherent helpers. The Advanced and Custom Theme
 pages are free functions, not new `impl App` blocks. Twenty-three
-domain state fields landed with the wave's owner-approved
-features and are recorded in the manifest: `SessionState`
+domain state fields landed with those features and are
+recorded in the manifest: `SessionState`
 `account_id`, `known_accounts`, `return_account`,
 `demo_active`, `demo_resume_account` (add-connection and demo
 session), `PanelState` `notify_subpage` and `SettingsState`
@@ -540,10 +535,10 @@ session), `PanelState` `notify_subpage` and `SettingsState`
 `app_lock_entry`, `app_lock_error`, `app_lock_attempts`
 (app lock). Recording a field is the
 reviewed-addition path: the plain fence pass then holds, and
-`--ratchet` against the pre-promotion main flags exactly
-these twenty-three additions by design, because the ratchet has
+`--ratchet` against the earlier main flags exactly these
+twenty-three additions by design, because the ratchet has
 no allowlist; the flag is the review surface, and it clears
-once the promotion merges them into the base. Thirteen stale
+once the additions merge into the base. Thirteen stale
 `PanelState` manifest entries for fields that no longer exist
 were removed. No ceiling in the manifest,
 `module-fences.conf`, or `clippy.toml` was raised.
