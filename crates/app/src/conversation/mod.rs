@@ -585,30 +585,11 @@ impl App {
         let dock_secs = (crate::motion::dur::SLIDE / 1000.0) as f32;
         let dock_w = crate::anim::scalar(root, "profile_dock_w", dock_target, dock_secs);
         let dock_exiting = !dock_open;
+        if dock_overlay::single_pane_dock(self, root, t, zone_rect, dock_w, dock_exiting) {
+            return;
+        }
         if dock_w > 0.5 && !dock_overlay {
-            let panel = egui::Panel::right("profile_dock")
-                .exact_size(dock_w)
-                .resizable(false)
-                .frame(
-                    egui::Frame::new()
-                        .fill(rgb(t.bg_panel))
-                        .inner_margin(Margin::symmetric(16, 12)),
-                )
-                .show(root, |ui| {
-                    self.draw_dock_content(ui, dock_exiting);
-                });
-            // The seam separating the dock from the
-            // conversation column it narrows, at the standard
-            // soft alpha like every panel seam.
-            let seam = rgb(t.border);
-            root.painter().vline(
-                panel.response.rect.left() + 0.5,
-                panel.response.rect.y_range(),
-                Stroke::new(
-                    1.0_f32,
-                    egui::Color32::from_rgba_unmultiplied(seam.r(), seam.g(), seam.b(), 100),
-                ),
-            );
+            dock_overlay::paint_dock_column(self, root, t, dock_w, dock_exiting);
         }
         egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_chat))).show(
             root,
