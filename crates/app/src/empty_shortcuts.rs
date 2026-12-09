@@ -12,9 +12,9 @@ use eframe::egui::{self, Align2, FontId, Pos2, Sense, Vec2};
 pub(crate) fn shortcut_circle(
     ui: &mut egui::Ui,
     t: Tokens,
-    pub(crate) id: &str,
-    pub(crate) icon: crate::icons::Icon,
-    pub(crate) label: &str,
+    id: &str,
+    icon: crate::icons::Icon,
+    label: &str,
     center_x: f32,
     top: f32,
 ) -> bool {
@@ -52,9 +52,9 @@ pub(crate) fn shortcut_circle(
 /// fills S10 measures. Returns true on click.
 /// What one Calls tile shows and the rung it rests on.
 pub(crate) struct TileSpec<'a> {
-    id: &'a str,
-    icon: crate::icons::Icon,
-    label: &'a str,
+    pub(crate) id: &'a str,
+    pub(crate) icon: crate::icons::Icon,
+    pub(crate) label: &'a str,
     pub(crate) rung: Rgb,
 }
 
