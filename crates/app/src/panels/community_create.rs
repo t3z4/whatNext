@@ -89,12 +89,22 @@ pub(crate) fn register_created_community(app: &mut App, jid: &str, name: &str) {
     // is set through the group picture command (creation
     // itself carries no picture in whatsapp-rust).
     let pending = app.panels.pending_community_create.take().unwrap_or_default();
-    if app.session.session_communities.iter().any(|c| c.name == name) {
-        return;
-    }
-    add_session_community(app, name.to_owned(), chat_id, pending.description);
-    if let Some(picture) = pending.picture {
-        app.set_group_picture(chat_id, Some(picture));
+    // Identity is the community JID, never the name: two
+    // communities may share a name, and the second one's
+    // creation must still register with its description
+    // and picture. Only the same community reported twice
+    // (its announcement chat already registered) is a
+    // duplicate, and even then the Busy card clears.
+    let already = app
+        .session
+        .session_communities
+        .iter()
+        .any(|c| c.announcement_chat_id == chat_id);
+    if !already {
+        add_session_community(app, name.to_owned(), chat_id, pending.description);
+        if let Some(picture) = pending.picture {
+            app.set_group_picture(chat_id, Some(picture));
+        }
     }
     // No success toast: the new community is itself the
     // visible result in the panel. The Busy card the create
