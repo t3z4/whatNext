@@ -15,48 +15,7 @@ pub(super) async fn try_handle_status(
 ) -> Result<(), BackendCommand> {
     match cmd {
         BackendCommand::PostTextStatus { text, recipients, privacy, background_argb, font } => {
-            // A status post is a sender-key fan-out to
-            // its audience, so the command carries the
-            // audience JIDs. Unusable entries are dropped;
-            // an empty text, or a post with nobody left
-            // to receive it, is refused honestly instead
-            // of being sent to nobody.
-            let audience: Vec<Jid> =
-                recipients.iter().filter_map(|r| r.parse::<Jid>().ok()).collect();
-            if text.trim().is_empty() {
-                ctx.events.emit(BackendEvent::StatusPostFailed {
-                    message: "That status is empty, nothing was posted.".to_owned(),
-                });
-            } else if audience.is_empty() {
-                ctx.events.emit(BackendEvent::StatusPostFailed {
-                    message: "There is nobody to post that status to.".to_owned(),
-                });
-            } else if super::super::business::own_account_is_business(&ctx.client).await {
-                ctx.events.emit(BackendEvent::StatusPostFailed {
-                    message: "Adding status is not supported on linked devices for a WhatsApp Business account."
-                        .to_owned(),
-                });
-            } else {
-                let setting = status_privacy_setting(&privacy);
-                match post_text_status(
-                    &ctx.client,
-                    &text,
-                    &audience,
-                    setting,
-                    background_argb,
-                    font,
-                )
-                .await
-                {
-                    Ok(sent) => ctx.events.emit(BackendEvent::StatusPosted {
-                        text,
-                        message_id: sent.message_id.to_string(),
-                    }),
-                    Err(e) => ctx.events.emit(BackendEvent::StatusPostFailed {
-                        message: format!("Posting the status failed: {e}"),
-                    }),
-                }
-            }
+            post_text_arm(ctx, text, recipients, &privacy, background_argb, font).await;
         }
         BackendCommand::PostMediaStatus {
             kind,
@@ -226,4 +185,58 @@ async fn post_media_status_with_deadline(
         Ok(result) => result,
         Err(_) => Err("the upload did not finish in time".to_owned()),
     }
+}
+
+/// The text-status arm of the dispatch: audience fan-out,
+/// the refusal rules, and the post itself.
+async fn post_text_arm(
+    ctx: &mut super::SessionCtx<'_>,
+    text: String,
+    recipients: Vec<String>,
+    privacy: &str,
+    background_argb: u32,
+    font: u8,
+) {
+        // A status post is a sender-key fan-out to
+        // its audience, so the command carries the
+        // audience JIDs. Unusable entries are dropped;
+        // an empty text, or a post with nobody left
+        // to receive it, is refused honestly instead
+        // of being sent to nobody.
+        let audience: Vec<Jid> =
+            recipients.iter().filter_map(|r| r.parse::<Jid>().ok()).collect();
+        if text.trim().is_empty() {
+            ctx.events.emit(BackendEvent::StatusPostFailed {
+                message: "That status is empty, nothing was posted.".to_owned(),
+            });
+        } else if audience.is_empty() {
+            ctx.events.emit(BackendEvent::StatusPostFailed {
+                message: "There is nobody to post that status to.".to_owned(),
+            });
+        } else if super::super::business::own_account_is_business(&ctx.client).await {
+            ctx.events.emit(BackendEvent::StatusPostFailed {
+                message: "Adding status is not supported on linked devices for a WhatsApp Business account."
+                    .to_owned(),
+            });
+        } else {
+            let setting = status_privacy_setting(&privacy);
+            match post_text_status(
+                &ctx.client,
+                &text,
+                &audience,
+                setting,
+                background_argb,
+                font,
+            )
+            .await
+            {
+                Ok(sent) => ctx.events.emit(BackendEvent::StatusPosted {
+                    text,
+                    message_id: sent.message_id.to_string(),
+                }),
+                Err(e) => ctx.events.emit(BackendEvent::StatusPostFailed {
+                    message: format!("Posting the status failed: {e}"),
+                }),
+            }
+        }
 }
