@@ -338,14 +338,14 @@ pub(crate) struct Args {
     /// (screenshots).
     pub(crate) new_group_info: bool,
     /// QA hook (--error-notice): seed a standing Error notice
-    /// (screenshots of the error banner and its actions).
+    /// (screenshots of the error snackbar and its actions).
     pub(crate) error_notice: bool,
     /// QA hook (--frame-fallback): seed the renderer panic
     /// counter at its limit so the fallback surface draws
     /// (screenshots of the contained-frame surface).
     pub(crate) frame_fallback: bool,
     /// QA hook (--info-notice): seed a fresh Info toast
-    /// (screenshots of the unified toast in the banner column).
+    /// (screenshots of the unified bottom-centered snackbar).
     pub(crate) info_notice: bool,
     /// QA hook (--confirm delete|clear|report): park that
     /// confirmation dialog over the selected chat at startup
