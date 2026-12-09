@@ -38,19 +38,6 @@ pub(crate) fn emoji_cell(ui: &mut egui::Ui, t: core::theme::Tokens, emoji: &str)
             egui::StrokeKind::Inside,
         );
     }
-    resp.widget_info(|| {
-        let mut info = egui::WidgetInfo::labeled(egui::Role::CheckBox, true, name.to_owned());
-        info.selected = Some(checked);
-        info
-    });
-    if resp.has_focus() {
-        ui.painter().rect_stroke(
-            rect.shrink(0.75),
-            CornerRadius::same(8),
-            egui::Stroke::new(1.5, rgb(t.accent)),
-            egui::StrokeKind::Inside,
-        );
-    }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
