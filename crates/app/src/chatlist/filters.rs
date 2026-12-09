@@ -780,7 +780,10 @@ impl App {
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 crate::theme::popup_frame(t).show(ui, |ui| {
-                    ui.set_width(400.0);
+                    ui.set_width(crate::widgets::dialog_content_width_for(
+                        ui.ctx().content_rect().width(),
+                        400.0,
+                    ));
                     ui.add_space(crate::theme::SP_4);
                     Self::draw_lists_intro_header(ui, t);
                     ui.add_space(crate::theme::SP_6);
