@@ -174,6 +174,63 @@ mod tests {
     }
 
     #[test]
+    fn registry_keeps_one_entry_per_slot_id() {
+        // A registry that picked up duplicate lines (an
+        // interrupted rewrite, a hand edit, a merge of two
+        // data directories) must not list the same stored
+        // session twice in the switcher, and rewriting it
+        // must heal the file instead of persisting the
+        // duplicates forever.
+        let slots = parse_registry("account-2\tSam\naccount-2\tSam again\ndefault\tAlex\n");
+        let ids: Vec<&str> = slots.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, ["account-2", "default"]);
+        assert_eq!(slots[0].label, "Sam", "the first label wins");
+        let duplicated = vec![
+            AccountSlot { id: "account-2".to_owned(), label: "Sam".to_owned() },
+            AccountSlot { id: "account-2".to_owned(), label: "Sam again".to_owned() },
+        ];
+        assert_eq!(format_registry(&duplicated), "account-2\tSam\n");
+    }
+
+    #[test]
+    fn registry_rejects_ids_that_are_not_portable_folder_names() {
+        // A slot id becomes one folder name under accounts/
+        // on every platform the data directory may move to.
+        // Windows reserves device names, strips a trailing
+        // dot (aliasing the slot without it), reads a colon
+        // as an alternate data stream, and forbids the rest
+        // of these characters outright, so none of them can
+        // name a session store there.
+        for id in [
+            "CON", "con.txt", "PRN", "AUX", "NUL", "COM1", "lpt9", "account-2.", "account-2:old",
+            "a<b", "a>b", "a\"b", "a|b", "a?b", "a*b",
+        ] {
+            assert!(parse_registry(&format!("{id}\tX\n")).is_empty(), "{id} is not portable");
+        }
+        // The ids the app itself mints stay valid.
+        assert_eq!(parse_registry("default\tAlex\naccount-2\tSam\n").len(), 2);
+    }
+
+    #[test]
+    fn discovery_never_lists_a_stored_session_twice() {
+        let dir =
+            std::env::temp_dir().join(format!("whatnext-accounts-dup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let slot = dir.join("accounts").join("account-2");
+        std::fs::create_dir_all(&slot).unwrap();
+        std::fs::write(slot.join("session.db"), b"x").unwrap();
+        std::fs::write(
+            dir.join("accounts-registry.txt"),
+            "account-2\tSam\naccount-2\tSam again\n",
+        )
+        .unwrap();
+        let slots = discover_accounts(&dir);
+        let ids: Vec<&str> = slots.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, ["account-2"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn discovery_lists_every_stored_session() {
         let dir = std::env::temp_dir().join(format!("whatnext-accounts-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
