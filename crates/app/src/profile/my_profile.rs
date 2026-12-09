@@ -585,6 +585,7 @@ pub fn draw_my_profile_body(
                         t,
                         business,
                         &account_name,
+                        rows.phone,
                     );
                     intents.own_business_edit = business_intents.edit_field;
                     intents.own_business_commit = business_intents.commit_field;

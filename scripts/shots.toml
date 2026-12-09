@@ -1088,7 +1088,17 @@ env = { WHATNEXT_FAKE_BUSINESS = "1" }
 args = ["--screen", "settings", "--own-business-editor"]
 settle_seconds = 8.0
 dismiss_call = true
-notes = "The Edit profile panel with the own business profile editor open, seeded by the fake business fixture. This is the capture the business-editor lane originally ran by hand. dismiss_call declines the fake script's incoming call before the capture, the cleanup that lane did with xdotool by hand."
+notes = "The Edit profile panel with the business information section and its opening-hours editor open, seeded by the fake business fixture. dismiss_call declines the fake script's incoming call before the capture, the cleanup that lane did with xdotool by hand."
+
+[[scenario]]
+name = "own-business-editor-light"
+group = "settings"
+mode = "fake"
+env = { WHATNEXT_FAKE_BUSINESS = "1" }
+args = ["--screen", "settings", "--own-business-editor", "--theme", "light"]
+settle_seconds = 8.0
+dismiss_call = true
+notes = "The own-business-editor capture in the light theme, so the business information slicing is verified in both themes."
 
 [[scenario]]
 name = "channels-panel-fake"
