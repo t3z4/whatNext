@@ -505,7 +505,10 @@ pub fn rail_badge_center(button: egui::Rect, size: Vec2, rail_right: f32) -> Pos
 /// badge language every surface shares: a numeric count pill
 /// at the top-right anchor when `badge_count > 0`, a plain
 /// accent dot at the same anchor when `dot` is set, and no
-/// marker at all otherwise.
+/// marker at all otherwise. `dot_label` names what the dot
+/// means for the accessible name, when the caller has
+/// words for it; the badge count names itself.
+#[allow(clippy::too_many_arguments)]
 pub fn rail_button(
     ui: &mut egui::Ui,
     icon: crate::icons::Icon,
@@ -513,6 +516,7 @@ pub fn rail_button(
     selected: bool,
     badge_count: u32,
     dot: bool,
+    dot_label: Option<&str>,
     t: Tokens,
 ) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(40.0, 40.0), Sense::click());
@@ -623,7 +627,21 @@ pub fn rail_button(
     if response.has_focus() {
         ui.painter().circle_stroke(rect.center(), 19.25, Stroke::new(1.5_f32, rgb(t.accent)));
     }
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
+    // The badge count and the dot's meaning ride in the
+    // accessible name: painted markers alone never reach a
+    // screen reader.
+    let accessible = if badge_count > 0 {
+        format!("{label} ({})", core::filter::format_count(u64::from(badge_count)))
+    } else if dot {
+        match dot_label {
+            Some(dot_label) => format!("{label} ({dot_label})"),
+            None => label.to_owned(),
+        }
+    } else {
+        label.to_owned()
+    };
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, accessible.clone()));
     response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label).clicked()
 }
 

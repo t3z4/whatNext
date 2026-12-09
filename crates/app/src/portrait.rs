@@ -764,10 +764,13 @@ fn bottom_tab(ui: &mut egui::Ui, t: core::theme::Tokens, slot: Rect, tab: Bottom
             egui::StrokeKind::Inside,
         );
     }
-    // The badge count rides in the accessible name: painted
-    // text alone never reaches a screen reader.
+    // The badge count and the unviewed dot ride in the
+    // accessible name: painted markers alone never reach a
+    // screen reader.
     let accessible = if badge_count > 0 {
         format!("{label} ({})", core::filter::format_count(u64::from(badge_count)))
+    } else if dot {
+        format!("{label} ({})", crate::i18n::t("nav.new_updates"))
     } else {
         label.to_owned()
     };

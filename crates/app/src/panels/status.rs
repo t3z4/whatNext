@@ -3864,13 +3864,14 @@ impl App {
                 close = true;
             }
         }
+        // Arrows step the run unless the seek slider holds
+        // focus (the shared guard; same stage and slider).
         if !exiting && !reply_focused && !viewer.show_viewers {
-            if ctx.input(|i| i.key_pressed(egui::Key::ArrowLeft)) {
-                step = -1;
-            }
-            if ctx.input(|i| i.key_pressed(egui::Key::ArrowRight)) {
-                step = 1;
-            }
+            let (left, right) = ctx.input(|i| {
+                (i.key_pressed(egui::Key::ArrowLeft), i.key_pressed(egui::Key::ArrowRight))
+            });
+            step = crate::shell::arrow_step(crate::shell::seek_slider_focused(ctx), left, right)
+                .unwrap_or(step);
         }
         egui::Area::new(egui::Id::unique("status_viewer"))
             .order(egui::Order::Foreground)

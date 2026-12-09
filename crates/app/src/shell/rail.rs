@@ -74,7 +74,17 @@ impl App {
                             _ => 0,
                         };
                         let dot = screen == Screen::Updates && status_unviewed;
-                        if rail_button(ui, *icon, label, self.shell.screen == screen, count, dot, t)
+                        let dot_label = dot.then(|| crate::i18n::t("nav.new_updates"));
+                        if rail_button(
+                            ui,
+                            *icon,
+                            label,
+                            self.shell.screen == screen,
+                            count,
+                            dot,
+                            dot_label.as_deref(),
+                            t,
+                        )
                         {
                             self.shell.screen = screen;
                             // Rail navigation lands on the new
@@ -106,8 +116,16 @@ impl App {
                         {
                             let dot = self.update_available();
                             let label = crate::i18n::t("nav.update");
-                            if rail_button(ui, crate::icons::Icon::Update, &label, false, 0, dot, t)
-                            {
+                            if rail_button(
+                                ui,
+                                crate::icons::Icon::Update,
+                                &label,
+                                false,
+                                0,
+                                dot,
+                                None,
+                                t,
+                            ) {
                                 let ctx = ui.ctx().clone();
                                 self.open_update_dialog(&ctx);
                             }
@@ -130,7 +148,7 @@ impl App {
             self.shell.screen == Screen::Chats && self.chatlist.selected_chat == meta_id
         });
         let label = crate::i18n::t("nav.meta_ai");
-        if rail_button(ui, crate::icons::Icon::MetaAi, &label, selected, 0, false, t) {
+        if rail_button(ui, crate::icons::Icon::MetaAi, &label, selected, 0, false, None, t) {
             self.open_meta_ai_chat();
         }
     }
@@ -144,7 +162,7 @@ impl App {
         let dot = self.shell.bug_log.unseen_count() > 0;
         let label = crate::i18n::t("nav.bug_center");
         let selected = self.shell.bug_log.open;
-        if rail_button(ui, crate::icons::Icon::BugReport, &label, selected, 0, dot, t) {
+        if rail_button(ui, crate::icons::Icon::BugReport, &label, selected, 0, dot, None, t) {
             self.shell.bug_log.open = !self.shell.bug_log.open;
         }
     }
