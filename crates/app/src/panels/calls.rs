@@ -113,27 +113,20 @@ fn format_duration_label(secs: u32) -> String {
     }
 }
 
-/// The row's day: "Today" or "Yesterday" while the
-/// timestamp falls on those days, the weekday name inside
-/// the past week, and the calendar date beyond it, all in
-/// the active locale. A weekday alone cannot name a call
-/// from weeks ago, so older rows state the date the missed
-/// subtitle already uses. The relative days are decided on
-/// the local day grid itself, never by matching the day
-/// formatter's words (those follow the locale, so an
-/// English-literal match sent today's calls to the weekday
-/// branch in every other language).
+/// The row's day: "Today"/"Yesterday", the weekday inside
+/// the past week, and the calendar date beyond it (a
+/// weekday alone cannot name a call from weeks ago), all
+/// in the active locale. Relative days are decided on the
+/// local day grid, never by matching the formatter's
+/// locale-following words.
 fn relative_day(timestamp: i64) -> String {
     let day = crate::live::local_day(timestamp);
     let today = crate::live::local_day(crate::state::now_unix() as i64);
     match day - today {
         0 => crate::i18n::t("time.today"),
         -1 => crate::i18n::t("time.yesterday"),
-        -6..=-2 => {
-            // Day 0 of the unix epoch was a Thursday; the
-            // weekday names are indexed from Sunday.
-            crate::i18n::weekday_name(((day + 4).rem_euclid(7)) as u32)
-        }
+        // Epoch day 0 was a Thursday; names index from Sunday.
+        -6..=-2 => crate::i18n::weekday_name(((day + 4).rem_euclid(7)) as u32),
         _ => missed_date_label(timestamp),
     }
 }
