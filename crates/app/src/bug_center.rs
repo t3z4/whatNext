@@ -564,10 +564,7 @@ fn bug_entry_row(
         format!("{} · {}", format_when(entry.at_unix), crate::i18n::t("bug_center.crash"))
     } else if let Some(origin) = &entry.origin {
         // Exact origin, not a guessed area.
-        format!(
-            "{}/{} · {}",
-            origin.subsystem, origin.operation, origin.kind
-        )
+        format!("{}/{} · {}", origin.subsystem, origin.operation, origin.kind)
     } else {
         format!(
             "{} · {}: {}",

@@ -86,11 +86,7 @@ impl ErrorOrigin {
             subsystem: scrub_for_display(&scrub_jids(&self.subsystem)),
             operation: scrub_for_display(&scrub_jids(&self.operation)),
             kind: scrub_for_display(&scrub_jids(&self.kind)),
-            chain: self
-                .chain
-                .iter()
-                .map(|c| scrub_for_display(&scrub_jids(c)))
-                .collect(),
+            chain: self.chain.iter().map(|c| scrub_for_display(&scrub_jids(c))).collect(),
         }
     }
 
@@ -183,10 +179,7 @@ impl ErrorReport {
     #[must_use]
     pub fn to_text(&self) -> String {
         let origin = match &self.origin {
-            Some(o) => format!(
-                "Origin: {}/{} ({})\n",
-                o.subsystem, o.operation, o.kind
-            ),
+            Some(o) => format!("Origin: {}/{} ({})\n", o.subsystem, o.operation, o.kind),
             None => String::new(),
         };
         let chain = match &self.origin {
@@ -449,7 +442,10 @@ mod tests {
             SessionSummary::new("live", true, "synced"),
         );
         let text = report.to_text();
-        assert!(text.contains("Origin: channels/fetch_channel_directory (directory request refused)"), "{text}");
+        assert!(
+            text.contains("Origin: channels/fetch_channel_directory (directory request refused)"),
+            "{text}"
+        );
         assert!(text.contains("Cause chain:"), "{text}");
         assert!(text.contains("1. MEX GraphQL error: code=403"), "{text}");
         assert!(text.contains("Occurrences: 3 (first unix 100, last unix 300)"), "{text}");
