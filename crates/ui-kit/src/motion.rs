@@ -117,6 +117,41 @@ pub const TYPING_REPAINT_MS: u64 = 33;
 /// for the item's whole span.
 pub const STATUS_PROGRESS_REPAINT_MS: u64 = 50;
 
+/// The locate highlight (search and starred jumps): an accent
+/// wash over the target message that fades across this span,
+/// long enough to survive the scroll travel to it. With
+/// animation off the wash rests at a steady alpha for the
+/// same span instead of fading, and the caller wakes once
+/// for its end rather than repainting every frame.
+pub const LOCATE_HIGHLIGHT_SECS: f64 = 1.8;
+
+/// The wash alpha for a locate highlight `elapsed` seconds
+/// in, or `None` once the span is over.
+#[must_use]
+pub fn locate_highlight_alpha(elapsed: f64, animated: bool) -> Option<u8> {
+    if !(0.0..LOCATE_HIGHLIGHT_SECS).contains(&elapsed) {
+        return None;
+    }
+    if animated {
+        Some(((1.0 - elapsed / LOCATE_HIGHLIGHT_SECS) * 70.0) as u8)
+    } else {
+        Some(40)
+    }
+}
+
+/// The scroll travel for a locate jump and the
+/// scroll-to-bottom request: one speed and duration clamp
+/// for both, so every programmed scroll in the stream moves
+/// alike. `None` with animation off: the caller cuts
+/// straight to the target, the end state the travel would
+/// have landed on.
+#[must_use]
+pub fn scroll_animation(ctx: &egui::Context) -> Option<egui::style::ScrollAnimation> {
+    enabled(ctx).then(|| {
+        egui::style::ScrollAnimation::new(2600.0, egui::emath::Rangef::new(0.18, 0.22))
+    })
+}
+
 /// Ease-out cubic: fast start, gentle landing. `t` is clamped to
 /// [0, 1]; the endpoints are exact.
 #[must_use]
@@ -653,6 +688,23 @@ mod tests {
         let fade = Anim::spring_to(0.0, 0.0, 0.0, 1.0, Spring::SNAPPY);
         assert!(!fade.done(0.1));
         assert!(fade.done(0.6));
+    }
+
+    #[test]
+    fn locate_highlight_rests_steady_with_animation_off() {
+        assert_eq!(locate_highlight_alpha(0.0, true), Some(70));
+        assert_eq!(locate_highlight_alpha(0.9, true), Some(35));
+        assert_eq!(locate_highlight_alpha(0.0, false), Some(40));
+        assert_eq!(locate_highlight_alpha(1.7, false), Some(40), "steady, not fading");
+        assert_eq!(locate_highlight_alpha(1.8, true), None);
+        assert_eq!(locate_highlight_alpha(1.8, false), None);
+        assert_eq!(locate_highlight_alpha(-0.1, true), None);
+        // The programmed scroll exists only with animation on.
+        let ctx = egui::Context::default();
+        assert!(scroll_animation(&ctx).is_some());
+        set_enabled(&ctx, false);
+        assert!(scroll_animation(&ctx).is_none());
+        set_enabled(&ctx, true);
     }
 
     #[test]
