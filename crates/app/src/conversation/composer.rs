@@ -2048,8 +2048,7 @@ fn draw_recording_bar(app: &mut App, ui: &mut egui::Ui, t: Tokens, now: f64) {
             } else {
                 (crate::icons::Icon::Pause, crate::i18n::t("voice.pause_recording"))
             };
-            if crate::widgets::icon_button(ui, t, pause_icon, 30.0, &pause_label, None).clicked()
-            {
+            if crate::widgets::icon_button(ui, t, pause_icon, 30.0, &pause_label, None).clicked() {
                 toggle_pause = true;
             }
         });
