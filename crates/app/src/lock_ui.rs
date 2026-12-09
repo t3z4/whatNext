@@ -558,7 +558,15 @@ mod tests {
             )),
             ..Default::default()
         };
-        let mut out = ctx.run_pass(input, |ui| app.draw_app_lock_screen(ui));
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1440.0, 900.0));
+        let mut out = ctx.run_pass(input, |ctx| {
+            let mut root = egui::Ui::new(
+                ctx.clone(),
+                egui::Id::unique("app-lock-root"),
+                egui::UiBuilder::new().max_rect(screen),
+            );
+            app.draw_app_lock_screen(&mut root);
+        });
         out.textures_delta.clear();
         for key in ["app_lock.title", "app_lock.body", "locked.code_hint", "locked.unlock"] {
             let text = crate::i18n::t(key);

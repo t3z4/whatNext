@@ -1107,7 +1107,7 @@ mod tests {
         discard_pasted_temp_in, ext_png_jpeg, pasted_image_path_in, post_camera_frame,
         post_camera_result, read_staged_file, run_staged_reads, staged_from_path,
         staged_photo_editable, staged_send_summary, staged_size_problem, standard_photo_bytes,
-        sweep_stale_pasted_images_in, yuyv_to_rgba, StagedReadJob, MAX_SEND_BYTES,
+        sweep_stale_pasted_images_in, yuyv_to_rgba, MessageKind, StagedReadJob, MAX_SEND_BYTES,
     };
     /// Writes a small temp file for the read tests and returns
     /// its path.
