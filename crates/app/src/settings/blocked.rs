@@ -170,6 +170,24 @@ impl App {
         toggle
     }
 
+    /// The block picker's candidates: direct chats not
+    /// yet blocked, in title order (the blocked list's
+    /// own order; the roster is recency-sorted, which
+    /// buries the contact being looked for).
+    fn blocked_candidates(&self) -> Vec<(u64, String)> {
+        let mut candidates: Vec<(u64, String)> = self
+            .chatlist
+            .chats
+            .iter()
+            .filter(|c| {
+                c.kind == core::model::ChatKind::Dm && !self.session.blocked_chats.contains(&c.id)
+            })
+            .map(|c| (c.id, c.title.clone()))
+            .collect();
+        candidates.sort_by_key(|c| c.1.to_lowercase());
+        candidates
+    }
+
     pub(crate) fn page_blocked(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         let mut back = false;
         ui.horizontal(|ui| {
@@ -278,20 +296,7 @@ impl App {
         // and closes the picker.
         if self.panels.block_picker_open {
             ui.add_space(SP_2);
-            // Title order, the blocked list's own order:
-            // the roster is recency-sorted, which buries
-            // the contact being looked for.
-            let mut candidates: Vec<(u64, String)> = self
-                .chatlist
-                .chats
-                .iter()
-                .filter(|c| {
-                    c.kind == core::model::ChatKind::Dm
-                        && !self.session.blocked_chats.contains(&c.id)
-                })
-                .map(|c| (c.id, c.title.clone()))
-                .collect();
-            candidates.sort_by_key(|c| c.1.to_lowercase());
+            let candidates = self.blocked_candidates();
             let cand_photos: std::collections::HashMap<u64, crate::widgets::AvatarPhoto> =
                 candidates
                     .iter()
