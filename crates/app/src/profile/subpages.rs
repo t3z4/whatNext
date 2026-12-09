@@ -100,7 +100,7 @@ fn starred_entry_row(ui: &mut egui::Ui, t: Tokens, msg: &core::model::Message) -
         rgb(t.text_primary),
     );
     let row_label = format!("{}, {}", meta, crate::starred::snippet(msg));
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
     if resp.has_focus() {
         crate::widgets::paint_row_focus_ring(ui, t, rect);
     }

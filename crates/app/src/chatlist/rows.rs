@@ -835,7 +835,7 @@ pub(crate) fn chat_row_impl(
         );
         let chevron_label = crate::i18n::t("conversation.more_options");
         chevron.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Button, true, chevron_label)
+            egui::WidgetInfo::labeled(egui::Role::Button, true, chevron_label.clone())
         });
         if chevron.has_focus() {
             crate::widgets::paint_row_focus_ring(ui, t, chevron_rect);
@@ -868,7 +868,7 @@ pub(crate) fn chat_row_impl(
     let row_label =
         chat_row_accessible_label(&display_title, &snippet_label, unread_label.as_deref());
     row.response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::Role::Button, true, selected, row_label)
+        egui::WidgetInfo::selected(egui::Role::Button, true, selected, row_label.clone())
     });
     // The row keeps the default arrow cursor, like native
     // no pointing hand on list rows.

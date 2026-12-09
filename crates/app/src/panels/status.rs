@@ -681,7 +681,7 @@ impl App {
                 raw_subtitle
             );
             row.response
-                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label));
+                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
             let pointer_pos = resp.interact_pointer_pos();
             if row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 if let Some(pos) = pointer_pos {
@@ -1331,7 +1331,7 @@ impl App {
         );
         let row_label = format!("{}, {}", row.name, subtitle);
         lrow.response
-            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label));
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
         let mut action = FeedRowAction::None;
         lrow.response.context_menu(|ui| {
             let label = crate::i18n::t(if row.muted { "updates.unmute" } else { "updates.mute" });

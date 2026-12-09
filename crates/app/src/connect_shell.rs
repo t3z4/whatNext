@@ -197,7 +197,7 @@ fn link_impl(
     }
     if interactive {
         let link_label = text.to_owned();
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, link_label));
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, link_label.clone()));
         if resp.has_focus() {
             painter.rect_stroke(
                 rect,
@@ -232,7 +232,7 @@ pub(crate) fn primary_button(ui: &mut egui::Ui, pal: Palette, label: &str) -> eg
     ui.painter().rect_filled(rect, radius, rgb(cur));
     ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, font, Color32::WHITE);
     let button_label = label.to_owned();
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, button_label));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, button_label.clone()));
     if resp.has_focus() {
         ui.painter().rect_stroke(
             rect,
@@ -431,7 +431,7 @@ pub(crate) fn demo_entry(ui: &mut egui::Ui, pal: Palette, label: &str) -> egui::
         rgb(color),
     );
     let entry_label = label.to_owned();
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, entry_label));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, entry_label.clone()));
     if resp.has_focus() {
         ui.painter().rect_stroke(
             rect,

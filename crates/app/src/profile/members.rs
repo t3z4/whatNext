@@ -120,7 +120,7 @@ pub(super) fn media_thumb_strip(
                 }
             }
             let tile_label = crate::i18n::t("profile.media");
-            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tile_label));
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tile_label.clone()));
             if resp.has_focus() {
                 ui.painter().rect_stroke(
                     rect,
@@ -208,7 +208,7 @@ pub(super) fn add_member_row(ui: &mut egui::Ui, t: Tokens) -> egui::Response {
         rgb(t.accent),
     );
     let row_label = crate::i18n::t("profile.add_member");
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
     if resp.has_focus() {
         crate::widgets::paint_row_focus_ring(ui, t, rect);
     }

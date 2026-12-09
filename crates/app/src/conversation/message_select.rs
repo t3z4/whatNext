@@ -281,7 +281,7 @@ pub(crate) fn message_selection_overlay(
     );
     let select_label = crate::i18n::t("conversation.select_messages");
     response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::Role::CheckBox, true, selected, select_label)
+        egui::WidgetInfo::selected(egui::Role::CheckBox, true, selected, select_label.clone())
     });
     if response.has_focus() {
         ui.painter().rect_stroke(

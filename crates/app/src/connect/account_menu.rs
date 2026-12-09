@@ -63,7 +63,7 @@ pub(super) fn account_menu_row(
         rgb(if danger { t.danger } else { t.text_primary }),
     );
     let row_label = label.to_owned();
-    rresp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::MenuItem, true, row_label));
+    rresp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::MenuItem, true, row_label.clone()));
     if rresp.has_focus() {
         crate::widgets::paint_row_focus_ring(ui, t, rrect);
     }
@@ -116,7 +116,7 @@ pub(super) fn account_switch_rows(
             rgb(t.text_primary),
         );
         let row_label = label.clone();
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::MenuItem, true, row_label));
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::MenuItem, true, row_label.clone()));
         if resp.has_focus() {
             crate::widgets::paint_row_focus_ring(ui, t, rect);
         }

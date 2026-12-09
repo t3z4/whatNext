@@ -347,7 +347,7 @@ fn contact_row(
         format!("{}, {}", contact.name, contact.about)
     };
     row.response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::Role::Button, true, selected, row_label)
+        egui::WidgetInfo::selected(egui::Role::Button, true, selected, row_label.clone())
     });
     row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
@@ -392,7 +392,7 @@ fn participant_chip(
                 let remove_label =
                     format!("{}, {}", crate::i18n::t("common.remove"), contact.name);
                 resp.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::Role::Button, true, remove_label)
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, remove_label.clone())
                 });
                 if resp.has_focus() {
                     ui.painter().circle_stroke(

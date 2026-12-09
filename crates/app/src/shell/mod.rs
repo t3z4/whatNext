@@ -505,7 +505,7 @@ impl App {
             );
             let exit_accessible = exit_label.clone();
             response.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::Role::Button, true, exit_accessible)
+                egui::WidgetInfo::labeled(egui::Role::Button, true, exit_accessible.clone())
             });
             if response.has_focus() {
                 ui.painter().rect_stroke(

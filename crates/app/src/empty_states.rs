@@ -527,7 +527,7 @@ fn shortcut_circle(
         rgb(t.text_primary),
     );
     let circle_label = label.to_owned();
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, circle_label));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, circle_label.clone()));
     if resp.has_focus() {
         ui.painter().circle_stroke(
             rect.center(),
@@ -569,7 +569,7 @@ fn shortcut_tile(ui: &mut egui::Ui, t: Tokens, spec: TileSpec<'_>, left: f32, to
         rgb(t.text_secondary),
     );
     let tile_label = spec.label.to_owned();
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tile_label));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tile_label.clone()));
     if resp.has_focus() {
         ui.painter().rect_stroke(
             rect,

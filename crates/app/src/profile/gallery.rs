@@ -247,7 +247,7 @@ pub(crate) fn profile_gallery_body(
         }
         let tab_label = label.clone();
         resp.widget_info(|| {
-            egui::WidgetInfo::selected(egui::Role::Tab, true, active, tab_label)
+            egui::WidgetInfo::selected(egui::Role::Tab, true, active, tab_label.clone())
         });
         if resp.has_focus() {
             ui.painter().rect_stroke(
@@ -512,7 +512,7 @@ pub(crate) fn media_cell(
         Some(media) => format!("{}, {}", media.label(), msg.time),
         None => msg.time.clone(),
     };
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, cell_label));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, cell_label.clone()));
     if resp.has_focus() {
         painter.rect_stroke(
             rect,
@@ -613,7 +613,7 @@ fn links_rows(ui: &mut egui::Ui, t: Tokens, rows: &[(&Message, String)]) {
             rgb(t.accent),
         );
         let row_label = format!("{}, {}", raw_title, url);
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, row_label));
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, row_label.clone()));
         if resp.has_focus() {
             crate::widgets::paint_row_focus_ring(ui, t, rect);
         }
@@ -723,7 +723,7 @@ fn docs_rows(
         );
         resp.clone().context_menu(|ui| item_context_menu(ui, msg, in_channel, actions));
         let row_label = format!("{}, {}", raw_name, meta);
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label));
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
         if resp.has_focus() {
             crate::widgets::paint_row_focus_ring(ui, t, rect);
         }

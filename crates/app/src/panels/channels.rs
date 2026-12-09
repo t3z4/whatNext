@@ -546,7 +546,7 @@ impl App {
             rgb(t.accent),
         );
         let button_label = label.to_owned();
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, button_label));
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, button_label.clone()));
         if resp.has_focus() {
             ui.painter().rect_stroke(
                 rect,
@@ -648,7 +648,7 @@ impl App {
                     }
                     let photo_label = crate::i18n::t("channels.add_photo");
                     resp.widget_info(|| {
-                        egui::WidgetInfo::labeled(egui::Role::Button, true, photo_label)
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, photo_label.clone())
                     });
                     if resp.has_focus() {
                         ui.painter().circle_stroke(

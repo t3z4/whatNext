@@ -2070,7 +2070,7 @@ impl App {
                         crate::i18n::t("conversation.scroll_to_latest")
                     };
                     resp.widget_info(|| {
-                        egui::WidgetInfo::labeled(egui::Role::Button, true, scroll_label)
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, scroll_label.clone())
                     });
                     if resp.has_focus() {
                         painter.circle_stroke(
@@ -2929,7 +2929,7 @@ pub(crate) fn notice_card(ui: &mut egui::Ui, t: Tokens, kind: core::model::Notic
     let card = egui::Rect::from_center_size(row.center(), size);
     if has_span {
         let notice_label = body.clone();
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, notice_label));
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, notice_label.clone()));
     }
     let painter = ui.painter();
     if has_span && resp.has_focus() {

@@ -146,15 +146,6 @@ fn missed_date_label(timestamp: i64) -> String {
 /// missed call whatever its direction, the made / received
 /// glyphs for connected calls.
 fn direction_icon(entry: &CallEntry) -> crate::icons::Icon {
-    let subtitle_label = if entry.missed {
-        format!(
-            "{} · {}",
-            crate::i18n::t("calls.missed"),
-            missed_date_label(entry.timestamp)
-        )
-    } else {
-        day_time_line(entry)
-    };
     if entry.missed {
         crate::icons::Icon::CallMissed
     } else if entry.direction == CallDirection::Outgoing {
@@ -362,7 +353,7 @@ pub(super) fn draw_call_row(
     } else {
         format!("{}, {}", crate::i18n::t("calls.call_back"), name)
     };
-    back_resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, back_label));
+    back_resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, back_label.clone()));
     if back_resp.has_focus() {
         painter.circle_stroke(
             back_rect.center(),
@@ -373,9 +364,14 @@ pub(super) fn draw_call_row(
     let back_resp = back_resp
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(crate::i18n::t("calls.call_back"));
+    let subtitle_label = if entry.missed {
+        format!("{} · {}", crate::i18n::t("calls.missed"), missed_date_label(entry.timestamp))
+    } else {
+        day_time_line(entry)
+    };
     let row_label = format!("{name}{count_text}, {subtitle_label}");
     row.response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label));
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
     let row_clicked = row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
     back_resp.clicked() || row_clicked
 }

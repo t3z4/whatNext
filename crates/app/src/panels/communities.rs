@@ -242,7 +242,7 @@ fn other_group_row(
     );
     let pill_label = format!("{}, {}", join_label, chat.title);
     pill_resp
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, pill_label));
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, pill_label.clone()));
     if pill_resp.has_focus() {
         painter.rect_stroke(
             pill,
@@ -348,7 +348,7 @@ fn joinable_group_row(
         format!("{}, {}", chat.title, members)
     };
     row.response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
     row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -443,7 +443,7 @@ fn managed_group_row(
     } else {
         format!("{}, {}", chat.title, preview_line)
     };
-    open.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, open_label));
+    open.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, open_label.clone()));
     if open.has_focus() {
         crate::widgets::paint_row_focus_ring(ui, t, open_rect);
     }
@@ -454,7 +454,7 @@ fn managed_group_row(
         .interact(kebab_rect, egui::Id::unique(("managed_group_kebab", chat.id)), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     let kebab_label = crate::i18n::t("conversation.more_options");
-    kebab.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, kebab_label));
+    kebab.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, kebab_label.clone()));
     if kebab.has_focus() {
         crate::widgets::paint_row_focus_ring(ui, t, kebab_rect);
     }
@@ -958,7 +958,7 @@ pub fn community_home(
                                 egui::Role::Button,
                                 true,
                                 archive_open,
-                                archive_label,
+                                archive_label.clone(),
                             )
                         });
                         if resp.has_focus() {
@@ -1102,7 +1102,7 @@ fn panel_children(
                 );
                 let see_all_label = crate::i18n::t("community.see_all");
                 resp.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::Role::Button, true, see_all_label)
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, see_all_label.clone())
                 });
                 if resp.has_focus() {
                     crate::widgets::paint_row_focus_ring(ui, t, rect);
@@ -1712,7 +1712,7 @@ impl App {
             ui.interact(link_rect, egui::Id::unique("communities_see_examples"), Sense::click());
         painter.galley(link_rect.min, link_galley, rgb(t.accent));
         let link_label = crate::i18n::t("communities.see_examples");
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, link_label));
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, link_label.clone()));
         if resp.hovered() || resp.has_focus() {
             painter.line_segment(
                 [link_rect.left_bottom(), link_rect.right_bottom()],
@@ -1931,7 +1931,7 @@ impl App {
                             );
                             let new_label = crate::i18n::t("community.new");
                             resp.widget_info(|| {
-                                egui::WidgetInfo::labeled(egui::Role::Button, true, new_label)
+                                egui::WidgetInfo::labeled(egui::Role::Button, true, new_label.clone())
                             });
                             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                                 create_new = true;
@@ -2000,7 +2000,7 @@ impl App {
                             // archive and management live.
                             let row_label = community.name.clone();
                             resp.widget_info(|| {
-                                egui::WidgetInfo::labeled(egui::Role::Button, true, row_label)
+                                egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone())
                             });
                             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                                 open_home = Some(community.id);

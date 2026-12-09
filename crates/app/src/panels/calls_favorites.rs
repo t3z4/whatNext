@@ -152,7 +152,7 @@ fn green_outline_pill(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str) ->
     painter.text(rect.center(), egui::Align2::CENTER_CENTER, label, font, rgb(t.accent));
     let pill_label = label.to_owned();
     response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, pill_label));
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, pill_label.clone()));
     if response.has_focus() {
         painter.rect_stroke(
             rect,
@@ -252,7 +252,7 @@ pub(super) fn draw_favorite_row(
             rgb(t.bg_panel),
         );
         let zone_label = format!("{}, {}", crate::i18n::t(label_key), chat.title);
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, zone_label));
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, zone_label.clone()));
         if resp.has_focus() {
             painter.circle_stroke(zone.center(), 16.25, egui::Stroke::new(1.5_f32, rgb(t.accent)));
         }
@@ -265,7 +265,7 @@ pub(super) fn draw_favorite_row(
     }
     let row_label = chat.title.clone();
     row.response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label));
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
     if row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
         && actions.call.is_none()
     {

@@ -275,7 +275,7 @@ pub fn entry_row(
         format!("{label}, {count}")
     };
     row.response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label));
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
     // List rows keep the default arrow cursor, like native
     // no pointing hand on rows.
     row.response

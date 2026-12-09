@@ -493,7 +493,7 @@ fn filter_chip(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str, selected:
     );
     let chip_label = label.to_owned();
     resp.widget_info(|| {
-        egui::WidgetInfo::selected(egui::Role::Button, true, selected, chip_label)
+        egui::WidgetInfo::selected(egui::Role::Button, true, selected, chip_label.clone())
     });
     if resp.has_focus() {
         ui.painter().rect_stroke(
@@ -531,7 +531,7 @@ fn pill_action(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str, primary: 
         rgb(if primary { t.on_accent() } else { t.text_primary }),
     );
     let pill_label = label.to_owned();
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, pill_label));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, pill_label.clone()));
     if resp.has_focus() {
         ui.painter().rect_stroke(
             rect,

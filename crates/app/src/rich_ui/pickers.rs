@@ -1222,7 +1222,7 @@ fn forward_send_button(ui: &mut egui::Ui, t: core::theme::Tokens) -> bool {
         rgb(t.accent),
     );
     let send_label = crate::i18n::t("common.send");
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, send_label));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, send_label.clone()));
     if resp.has_focus() {
         ui.painter().circle_stroke(
             rect.center(),
@@ -1294,7 +1294,7 @@ fn forward_target_row(
     }
     let row_label = title.to_owned();
     row.response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::Role::Button, true, selected, row_label)
+        egui::WidgetInfo::selected(egui::Role::Button, true, selected, row_label.clone())
     });
     row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }

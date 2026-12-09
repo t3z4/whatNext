@@ -86,7 +86,7 @@ impl App {
                             egui::Role::Button,
                             true,
                             selected,
-                            row_label,
+                            row_label.clone(),
                         )
                     });
                     if response.has_focus() {
@@ -664,7 +664,7 @@ impl App {
             format!("{}, {}", self.panels.my_profile.name.trim(), bubble_text)
         };
         response
-            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, block_label));
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, block_label.clone()));
         if response.has_focus() {
             crate::widgets::paint_row_focus_ring(ui, t, rect);
         }

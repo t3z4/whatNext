@@ -379,7 +379,7 @@ pub(super) fn dock_row(
         );
     }
     let row_label = label.to_owned();
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
     if resp.has_focus() {
         crate::widgets::paint_row_focus_ring(ui, t, rect);
     }
@@ -434,7 +434,7 @@ pub(super) fn dock_stat_row(
         rgb(t.bg_panel),
     );
     let row_label = format!("{label}, {value}");
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
     if resp.has_focus() {
         crate::widgets::paint_row_focus_ring(ui, t, rect);
     }
@@ -561,7 +561,7 @@ pub(super) fn dock_info_row(
     if let Some(value) = value {
         row_label = format!("{row_label}, {value}");
     }
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
     if resp.has_focus() {
         crate::widgets::paint_row_focus_ring(ui, t, rect);
     }

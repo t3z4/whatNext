@@ -122,7 +122,7 @@ fn draw_label_row(
         crate::i18n::t("conversation.more_options"),
         label.name
     );
-    kebab.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, kebab_label));
+    kebab.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, kebab_label.clone()));
     // The kebab answers the pointer like the shared icon
     // button (hover wash disc, press step, focus ring); a
     // painted glyph with no wash read as decoration.
@@ -203,7 +203,7 @@ fn draw_label_row(
         Sense::click(),
     );
     let body_label = format!("{}, {}", label.name, count_text);
-    body.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, body_label));
+    body.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, body_label.clone()));
     if body.has_focus() {
         crate::widgets::paint_row_focus_ring(ui, t, body_rect);
     }
@@ -674,7 +674,7 @@ fn label_picker_row(
     }
     let row_label = label.name.clone();
     resp.widget_info(|| {
-        egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, row_label)
+        egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, row_label.clone())
     });
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
@@ -809,7 +809,7 @@ fn draw_label_color_grid(ui: &mut egui::Ui, t: Tokens, current: Option<i32>) -> 
                         egui::Role::RadioButton,
                         true,
                         current == Some(index),
-                        swatch_label,
+                        swatch_label.clone(),
                     )
                 });
                 if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {

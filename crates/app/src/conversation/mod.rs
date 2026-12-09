@@ -966,7 +966,7 @@ fn header_avatar(
         crate::i18n::t("conversation.view_profile"),
         chat.title
     );
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
     if response.has_focus() {
         ui.painter().circle_stroke(
             rect.center(),

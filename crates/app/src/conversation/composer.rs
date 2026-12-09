@@ -492,7 +492,7 @@ impl App {
                                                     egui::WidgetInfo::labeled(
                                                         egui::Role::Button,
                                                         true,
-                                                        tile_label,
+                                                        tile_label.clone(),
                                                     )
                                                 });
                                                 if tile_resp.has_focus() {
@@ -509,7 +509,7 @@ impl App {
                                                 egui::WidgetInfo::labeled(
                                                     egui::Role::Button,
                                                     true,
-                                                    badge_label,
+                                                    badge_label.clone(),
                                                 )
                                             });
                                             if badge_resp.has_focus() {
@@ -585,7 +585,7 @@ impl App {
                                                             egui::Role::Button,
                                                             true,
                                                             on,
-                                                            tog_label,
+                                                            tog_label.clone(),
                                                         )
                                                     });
                                                     if tog_resp.has_focus() {
@@ -1296,7 +1296,7 @@ impl App {
                                                 egui::WidgetInfo::labeled(
                                                     egui::Role::Button,
                                                     true,
-                                                    slot_label,
+                                                    slot_label.clone(),
                                                 )
                                             });
                                             if sresp.has_focus() {
@@ -1726,7 +1726,7 @@ impl App {
                                                     egui::Role::Button,
                                                     true,
                                                     idx == selected,
-                                                    row_label,
+                                                    row_label.clone(),
                                                 )
                                             });
                                             row_resp.clicked()

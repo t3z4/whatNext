@@ -221,7 +221,7 @@ pub(super) fn filter_labels_button(
         rgb(t.bg_panel_alt),
     );
     let button_label = crate::i18n::t("labels.title");
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, button_label));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, button_label.clone()));
     if resp.has_focus() {
         ui.painter().circle_stroke(
             rect.center(),
@@ -531,7 +531,7 @@ impl App {
                                     egui::Role::CheckBox,
                                     true,
                                     is_in,
-                                    row_label,
+                                    row_label.clone(),
                                 )
                             });
                             if resp.has_focus() {
@@ -581,7 +581,7 @@ impl App {
                     );
                     let row_label = crate::i18n::t("lists.add_people");
                     resp.widget_info(|| {
-                        egui::WidgetInfo::labeled(egui::Role::Button, true, row_label)
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone())
                     });
                     if resp.has_focus() {
                         crate::widgets::paint_row_focus_ring(ui, t, rect);
@@ -641,7 +641,7 @@ impl App {
                                         egui::WidgetInfo::labeled(
                                             egui::Role::Button,
                                             true,
-                                            remove_label,
+                                            remove_label.clone(),
                                         )
                                     });
                                     if xresp.has_focus() {

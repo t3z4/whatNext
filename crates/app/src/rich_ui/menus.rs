@@ -2194,7 +2194,7 @@ impl App {
             let row_label =
                 format!("{}, {}", self_title, crate::i18n::t("chats.message_yourself"));
             row.response
-                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label));
+                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
             if row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 *open_self = true;
             }
@@ -2660,7 +2660,7 @@ fn new_chat_action_row(
     );
     let row_label = label.to_owned();
     row.response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label));
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
     row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -2718,7 +2718,7 @@ fn new_chat_contact_row(
         format!("{}, {}", contact.name, contact.about)
     };
     row.response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label));
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
     row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 

@@ -187,7 +187,7 @@ impl App {
         );
         let profile_label = crate::i18n::t("nav.account");
         resp.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Button, true, profile_label)
+            egui::WidgetInfo::labeled(egui::Role::Button, true, profile_label.clone())
         });
         if resp.has_focus() {
             ui.painter().circle_stroke(

@@ -134,7 +134,7 @@ fn mention_row(
         _ => row.label.clone(),
     };
     resp.widget_info(|| {
-        egui::WidgetInfo::selected(egui::Role::Button, true, selected, row_label)
+        egui::WidgetInfo::selected(egui::Role::Button, true, selected, row_label.clone())
     });
     if resp.has_focus() {
         ui.painter().rect_stroke(

@@ -79,7 +79,7 @@ pub(crate) fn viewer_icon_button(
     }
     let button_label = tooltip.to_owned();
     resp.widget_info(|| {
-        egui::WidgetInfo::selected(egui::Role::Button, true, active, button_label)
+        egui::WidgetInfo::selected(egui::Role::Button, true, active, button_label.clone())
     });
     resp.clicked()
 }
@@ -140,7 +140,7 @@ pub(crate) fn video_transport(
     let play_rect = egui::Rect::from_center_size(play_center, egui::Vec2::splat(36.0));
     let play_resp = ui.interact(play_rect, egui::Id::unique("video_toggle"), egui::Sense::click());
     let play_label = crate::i18n::t(if playing { "viewer.pause" } else { "viewer.play" });
-    play_resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, play_label));
+    play_resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, play_label.clone()));
     if play_resp.has_focus() {
         painter.circle_stroke(play_center, 17.25, egui::Stroke::new(1.5, VIEWER_TEXT));
     }
@@ -171,7 +171,7 @@ pub(crate) fn video_transport(
     let fs_resp = ui
         .interact(fs_rect, egui::Id::unique("video_fullscreen"), egui::Sense::click())
         .on_hover_text(fs_label.clone());
-    fs_resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, fs_label));
+    fs_resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, fs_label.clone()));
     if fs_resp.has_focus() {
         painter.circle_stroke(fs_rect.center(), 17.25, egui::Stroke::new(1.5, VIEWER_TEXT));
     }
@@ -197,7 +197,7 @@ pub(crate) fn video_transport(
             .interact(mute_rect, egui::Id::unique("video_mute"), egui::Sense::click())
             .on_hover_text(mute_label.clone());
         mute_resp
-            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, mute_label));
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, mute_label.clone()));
         if mute_resp.has_focus() {
             painter.circle_stroke(mute_rect.center(), 17.25, egui::Stroke::new(1.5, VIEWER_TEXT));
         }
@@ -253,7 +253,7 @@ pub(crate) fn video_transport(
         video_clock(position),
         video_clock(duration)
     );
-    bar_resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, seek_label));
+    bar_resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, seek_label.clone()));
     if bar_resp.has_focus() {
         painter.rect_stroke(
             bar.expand2(egui::Vec2::new(0.0, 6.0)),
@@ -365,7 +365,7 @@ pub(crate) fn paint_overflow_menu(
             VIEWER_TEXT,
         );
         let row_label = label.to_owned();
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::MenuItem, true, row_label));
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::MenuItem, true, row_label.clone()));
         if resp.has_focus() {
             ui.painter().rect_stroke(
                 row.shrink2(egui::Vec2::new(6.0, 3.0)),

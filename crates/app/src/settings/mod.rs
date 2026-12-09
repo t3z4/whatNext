@@ -101,7 +101,7 @@ pub(super) fn nav_row(
         format!("{title}, {value}")
     };
     response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label));
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
     if response.has_focus() {
         ui.painter().rect_stroke(
             rect,
@@ -313,7 +313,7 @@ fn settings_panel_row(
         crate::i18n::t(row.sub_key)
     );
     response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::Role::Button, true, selected, row_label)
+        egui::WidgetInfo::selected(egui::Role::Button, true, selected, row_label.clone())
     });
     if response.has_focus() {
         crate::widgets::paint_row_focus_ring(ui, t, rect);

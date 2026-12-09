@@ -748,7 +748,7 @@ pub(crate) fn call_disc_row(
             // The accessibility label: the control's own
             // caption, so a screen reader names the disc
             // exactly as the stage would caption it.
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !pending, label));
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !pending, label.clone()));
             if response
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .on_hover_text(label)
