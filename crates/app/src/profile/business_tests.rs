@@ -60,6 +60,59 @@ mod open_status_tests {
     }
 
     #[test]
+    fn overnight_hours_spill_from_yesterday_not_from_today() {
+        // Monday 20:00 to 02:00: Tuesday 01:00 is inside
+        // Monday's interval, and the summary names it.
+        let p = profile(vec![day("mon", "specific_hours", Some(20 * 60), Some(2 * 60))]);
+        let (open, summary) = open_status(&p, TUE_10_UTC - 9 * 3600).expect("hours stated");
+        assert!(open, "01:00 is inside Monday 20:00-02:00");
+        assert_eq!(summary, "20:00 - 02:00");
+        // The same interval stated for Tuesday does not
+        // cover Tuesday 01:00: that half belongs to a
+        // Monday row the profile never stated.
+        let p = profile(vec![day("tue", "specific_hours", Some(20 * 60), Some(2 * 60))]);
+        let (open, _) = open_status(&p, TUE_10_UTC - 9 * 3600).expect("hours stated");
+        assert!(!open, "Tuesday 01:00 needs a Monday overnight row");
+        let (open, _) = open_status(&p, TUE_10_UTC + 11 * 3600).expect("hours stated");
+        assert!(open, "Tuesday 21:00 is the evening half");
+    }
+
+    #[test]
+    fn unusable_specific_hours_never_read_as_open_24_hours() {
+        for (open_m, close_m) in [(None, None), (Some(9 * 60), Some(9 * 60)), (Some(1500), Some(1600))] {
+            let p = profile(vec![day("tue", "specific_hours", open_m, close_m)]);
+            let (open, summary) = open_status(&p, TUE_10_UTC).expect("hours stated");
+            assert!(!open, "no usable interval is not open");
+            assert_eq!(summary, "Specific hours");
+        }
+    }
+
+    #[test]
+    fn duplicate_rows_do_not_hide_the_days_hours() {
+        let p = profile(vec![
+            day("tue", "closed", None, None),
+            day("tue", "specific_hours", Some(9 * 60), Some(17 * 60)),
+        ]);
+        let (open, summary) = open_status(&p, TUE_10_UTC).expect("hours stated");
+        assert!(open, "the specific row opens the day");
+        assert_eq!(summary, "09:00 - 17:00");
+        // Seven copies of Monday open 24 hours say nothing
+        // about Tuesday.
+        let p = profile((0..7).map(|_| day("mon", "open_24h", None, None)).collect());
+        let (open, _) = open_status(&p, TUE_10_UTC).expect("hours stated");
+        assert!(!open, "Monday rows do not open Tuesday");
+    }
+
+    #[test]
+    fn unknown_days_and_modes_are_not_relabelled() {
+        assert!(open_status(&profile(vec![day("funday", "open_24h", None, None)]), TUE_10_UTC).is_none());
+        let p = profile(vec![day("tue", "by_request", None, None)]);
+        let (open, summary) = open_status(&p, TUE_10_UTC).expect("hours stated");
+        assert!(!open);
+        assert_eq!(summary, "by_request", "an unknown mode reads verbatim, not Closed");
+    }
+
+    #[test]
     fn a_day_with_no_stated_hours_is_closed() {
         let p = profile(vec![day("mon", "specific_hours", Some(9 * 60), Some(17 * 60))]);
         let (open, _) = open_status(&p, TUE_10_UTC).expect("hours stated");
