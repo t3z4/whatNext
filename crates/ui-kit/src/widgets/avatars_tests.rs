@@ -462,7 +462,7 @@ mod tests {
         assert_eq!(avatar_initial("\u{00df}eta"), Some('S'));
         assert_eq!(avatar_initial("\t\n  mira"), Some('M'));
         assert_eq!(avatar_initial("\u{1f600} Happy"), None);
-        assert_eq!(avatar_initial("~wave"), None);
+        assert_eq!(avatar_initial("~wave"), Some('W'));
         assert_eq!(avatar_initial("   "), None);
         assert_eq!(avatar_initial("-"), None);
     }
