@@ -172,6 +172,23 @@ pub fn popup_fill(t: Tokens) -> Color32 {
     }
 }
 
+/// The readable hairline for floating surfaces and quiet
+/// outlines: the border token stepped toward the primary
+/// ink. The raw border rung (#262828 dark, #E6E6E6 light)
+/// all but vanishes on the surfaces it outlines (the dark
+/// popup rung, the white light card), so a menu or dialog
+/// read as borderless against a same-tone ground; one
+/// measured step keeps the line a hairline while making
+/// it deliberate in both schemes.
+pub fn hairline_rgb(t: Tokens) -> Rgb {
+    core::theme::mix(t.border, t.text_primary, 0.16)
+}
+
+/// [`hairline_rgb`] as a paint color.
+pub fn hairline(t: Tokens) -> Color32 {
+    rgb(hairline_rgb(t))
+}
+
 /// The chat-row context menu's fill, measured from the owner's
 /// native frame S7: in the dark scheme the menu surface is
 /// #303B41, a rung above every panel tone (it floats over the
