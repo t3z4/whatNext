@@ -124,6 +124,15 @@ fn segmented_track(
                 if selected { 2.5 } else { 1.8 },
                 rgb(if selected { t.accent } else { t.text_faint }),
             );
+            let info_label = format!("{title}, {label}");
+            response.widget_info(|| {
+                egui::WidgetInfo::selected(
+                    egui::Role::RadioButton,
+                    true,
+                    selected,
+                    info_label.clone(),
+                )
+            });
             if response
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .on_hover_text(label)
@@ -253,6 +262,10 @@ fn advanced_language(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
             rgb(t.text_secondary),
             rgb(fill),
         );
+        let info_label = format!("{}, {}", crate::i18n::t("advanced_page.language"), current_label);
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::ComboBox, true, info_label.clone())
+        });
         let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
         crate::widgets::stock_menu_popup_forced(
             &response,
@@ -370,10 +383,12 @@ fn advanced_behavior(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
             &mut d,
         );
         if d != app.settings.advanced_debug {
+            // Applies on the next launch, as the caption
+            // says: turning it on used to raise debug
+            // mode live while turning it off waited for
+            // the restart, so the switch and the banner
+            // disagreed for the rest of the session.
             app.settings.advanced_debug = d;
-            if d {
-                app.shell.debug.mode = true;
-            }
             let _ = app.persist_settings();
         }
     });
