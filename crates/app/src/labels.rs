@@ -200,14 +200,20 @@ fn draw_label_row(
         },
     );
     let body_rect = egui::Rect::from_min_max(rect.min, Pos2::new(kebab_rect.left(), rect.bottom()));
-    if ui
-        .interact(
-            body_rect,
-            egui::Id::unique(("label_row_body", label.id.as_str())),
-            Sense::click(),
-        )
-        .clicked()
-    {
+    let body = ui.interact(
+        body_rect,
+        egui::Id::unique(("label_row_body", label.id.as_str())),
+        Sense::click(),
+    );
+    // A truncated name stays identifiable: the full name
+    // rides the row's hover, so two labels sharing a long
+    // prefix do not read as the same row.
+    let body = if shown_name != label.name {
+        body.on_hover_text(&label.name)
+    } else {
+        body
+    };
+    if body.clicked() {
         action = Some(LabelRowAction::Filter);
     }
     action
