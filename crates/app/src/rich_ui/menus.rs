@@ -2191,6 +2191,10 @@ impl App {
                 rgb(t.text_secondary),
                 row.rect.right() - 14.0,
             );
+            let row_label =
+                format!("{}, {}", self_title, crate::i18n::t("chats.message_yourself"));
+            row.response
+                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label));
             if row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 *open_self = true;
             }
@@ -2654,6 +2658,9 @@ fn new_chat_action_row(
         crate::theme::medium(15.0),
         rgb(t.text_primary),
     );
+    let row_label = label.to_owned();
+    row.response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label));
     row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -2705,6 +2712,13 @@ fn new_chat_contact_row(
             row.rect.right() - 14.0,
         );
     }
+    let row_label = if contact.about.is_empty() {
+        contact.name.clone()
+    } else {
+        format!("{}, {}", contact.name, contact.about)
+    };
+    row.response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label));
     row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 

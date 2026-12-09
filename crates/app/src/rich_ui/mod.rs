@@ -974,6 +974,9 @@ impl App {
                 rgb(t.text_secondary),
                 row.rect.right() - 14.0,
             );
+            let row_label = format!("{}, +{}", name, phone);
+            row.response
+                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label));
             if row.response.clicked() {
                 return Some((name.clone(), phone.clone()));
             }
