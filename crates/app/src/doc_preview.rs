@@ -870,7 +870,6 @@ mod tests {
         assert_eq!(first_staged_item(&staged, 3), None);
     }
 
-
     /// The preview's size label follows the document
     /// bubble's format: bytes, whole KiB, then one-decimal
     /// MiB.
