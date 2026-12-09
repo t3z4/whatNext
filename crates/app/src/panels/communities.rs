@@ -965,12 +965,7 @@ pub fn community_home(
                         );
                         let archive_label = crate::i18n::t("community.see_archive");
                         resp.widget_info(|| {
-                            egui::WidgetInfo::selected(
-                                egui::Role::Button,
-                                true,
-                                archive_open,
-                                archive_label.clone(),
-                            )
+                            egui::WidgetInfo::selected(egui::Role::Button, true, archive_open, archive_label.clone())
                         });
                         if resp.has_focus() {
                             crate::widgets::paint_row_focus_ring(ui, t, rect);
