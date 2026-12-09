@@ -699,6 +699,13 @@ fn docs_rows(
         );
         let left = rect.left() + 38.0;
         let budget = (rect.width() - 48.0).max(0.0);
+        let fallback;
+        let name = if name.is_empty() {
+            fallback = crate::i18n::t("message.document");
+            &fallback
+        } else {
+            name
+        };
         let name = crate::widgets::ellipsize(
             ui,
             name,
