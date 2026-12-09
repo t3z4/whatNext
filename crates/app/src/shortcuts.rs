@@ -534,6 +534,11 @@ impl App {
                     && !self.panels.new_chat.open
                     && self.media.viewing_photo.is_none()
                     && self.panels.business.label_picker.is_none()
+                    // A focused chat-list search answers Escape
+                    // first (clear, then blur, in the pill's draw):
+                    // closing the conversation under a live query
+                    // would strand the search it was typed into.
+                    && !ctx.memory(|m| m.has_focus(egui::Id::unique("chat_search")))
                 {
                     self.shell.conversation_open = false;
                 }
@@ -585,6 +590,22 @@ impl App {
                 // the chat list draws it under, in this same pass.
                 self.shell.screen = crate::state::Screen::Chats;
                 self.shell.conversation_open = false;
+                // A destination filter with no chip of its own
+                // (Archived, Locked, Channels, the retired
+                // Personal) would strand the plain list on a
+                // narrowed view no chip shows as selected, and
+                // Archived has no search pill of its own to
+                // focus. Land on All; chip filters and an active
+                // list chip stay, they read on the row.
+                if matches!(
+                    self.chatlist.filter,
+                    core::filter::ChatFilter::Archived
+                        | core::filter::ChatFilter::Locked
+                        | core::filter::ChatFilter::Channels
+                        | core::filter::ChatFilter::Private
+                ) {
+                    self.chatlist.filter = core::filter::ChatFilter::All;
+                }
                 ctx.memory_mut(|m| m.request_focus(egui::Id::unique("chat_search")));
             }
             ShortcutAction::SearchChat => {
@@ -949,5 +970,54 @@ mod tests {
         assert_eq!(app.shell.screen, crate::state::Screen::Chats);
         assert!(app.panels.new_chat.open);
         assert_eq!(app.panels.new_chat.step, crate::state::NewChatStep::GroupParticipants);
+    }
+    fn press_chord(app: &mut App, ctx: &egui::Context, key: egui::Key, chord: egui::Modifiers) {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(900.0, 700.0),
+            )),
+            events: vec![
+                egui::Event::ModifiersChanged(chord),
+                egui::Event::Key {
+                    key,
+                    physical_key: Some(key),
+                    pressed: true,
+                    repeat: false,
+                    modifiers: chord,
+                },
+            ],
+            ..Default::default()
+        };
+        let mut out = ctx.run_pass(input, |ctx| app.handle_shortcuts(ctx));
+        out.textures_delta.clear();
+    }
+
+    #[test]
+    fn search_chord_from_archived_lands_on_the_plain_list() {
+        let ctx = egui::Context::default();
+        let mut app = handler_app(&ctx);
+        app.shell.screen = crate::state::Screen::Archived;
+        app.chatlist.filter = core::filter::ChatFilter::Archived;
+        let chord =
+            egui::Modifiers { command: true, ctrl: true, alt: true, ..Default::default() };
+        press_chord(&mut app, &ctx, egui::Key::Slash, chord);
+        assert_eq!(app.shell.screen, crate::state::Screen::Chats);
+        assert_eq!(
+            app.chatlist.filter,
+            core::filter::ChatFilter::All,
+            "no stranded archived-only list under the search pill"
+        );
+    }
+
+    #[test]
+    fn escape_with_search_focused_keeps_the_conversation_open() {
+        let ctx = egui::Context::default();
+        let mut app = handler_app(&ctx);
+        app.shell.conversation_open = true;
+        app.chatlist.search = "emma".to_owned();
+        ctx.memory_mut(|m| m.request_focus(egui::Id::unique("chat_search")));
+        press_chord(&mut app, &ctx, egui::Key::Escape, egui::Modifiers::NONE);
+        assert!(app.shell.conversation_open, "the search field answers Escape first");
     }
 }

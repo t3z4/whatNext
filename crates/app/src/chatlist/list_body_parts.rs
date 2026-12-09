@@ -149,7 +149,7 @@ pub(crate) fn draw_chat_list_search_pill(app: &mut App, ui: &mut egui::Ui, t: To
         // field sizes from the full row width now that the
         // title row no longer shares it. The pill itself
         // is the shared list-panel search component.
-        crate::widgets::search_pill(
+        let resp = crate::widgets::search_pill(
             ui,
             t,
             egui::Id::unique("chat_search"),
@@ -157,6 +157,17 @@ pub(crate) fn draw_chat_list_search_pill(app: &mut App, ui: &mut egui::Ui, t: To
             &crate::i18n::t("search.clear"),
             &mut app.chatlist.search,
         );
+        // Escape inside the field clears the query first and
+        // blurs an already-empty field, the native way out of
+        // search; the shortcut handler stands down for this
+        // frame so the conversation does not close under it.
+        if resp.has_focus() && ui.ctx().input(|i| i.key_pressed(egui::Key::Escape)) {
+            if app.chatlist.search.is_empty() {
+                resp.surrender_focus();
+            } else {
+                app.chatlist.search.clear();
+            }
+        }
         ui.add_space(SP_1_5);
     }
 }
