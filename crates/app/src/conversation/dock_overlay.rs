@@ -9,9 +9,9 @@
 //! keeps its legacy size.
 
 use crate::state::App;
-use crate::theme::rgb;
+use crate::theme::{drawer_frame, rgb, DRAWER_INSET_X, DRAWER_INSET_Y};
 use core::theme::Tokens;
-use eframe::egui::{self, Margin, Stroke};
+use eframe::egui::{self, Stroke};
 
 /// The dock's placement decision for one frame: whether the
 /// dock overlays the conversation zone, and the width its
@@ -68,7 +68,9 @@ pub(super) fn paint_overlay_dock(
     );
     let mut dock_ui = root.new_child(
         egui::UiBuilder::new()
-            .max_rect(dock_rect.shrink2(egui::vec2(16.0, 12.0)))
+            .max_rect(
+                dock_rect.shrink2(egui::vec2(f32::from(DRAWER_INSET_X), f32::from(DRAWER_INSET_Y))),
+            )
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
     app.draw_dock_content(&mut dock_ui, exiting);
@@ -110,7 +112,7 @@ pub(super) fn paint_dock_column(
     let panel = egui::Panel::right("profile_dock")
         .exact_size(dock_w)
         .resizable(false)
-        .frame(egui::Frame::new().fill(rgb(t.bg_panel)).inner_margin(Margin::symmetric(16, 12)))
+        .frame(drawer_frame(t))
         .show(root, |ui| {
             app.draw_dock_content(ui, exiting);
         });

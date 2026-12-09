@@ -15,6 +15,7 @@
 
 use crate::state::{App, Screen};
 use crate::theme::rgb;
+use core::filter::channels_have_unread;
 use eframe::egui::{self, Align2, CornerRadius, Pos2, Rect, Sense, Vec2};
 
 /// The bottom bar's own height: the icon on its selected
@@ -357,7 +358,13 @@ impl App {
                             label: crate::i18n::ts("nav.updates"),
                             selected: self.shell.screen == Screen::Updates,
                             badge: 0,
-                            dot: self.updates_has_unviewed(),
+                            // The portrait Updates surface folds
+                            // Status and Channels into one tab,
+                            // so its dot answers for both: an
+                            // unviewed status or an unread
+                            // channel post lights it.
+                            dot: self.updates_has_unviewed()
+                                || channels_have_unread(&self.chatlist.chats),
                         },
                     ),
                     (
@@ -800,9 +807,11 @@ fn bottom_tab(ui: &mut egui::Ui, t: core::theme::Tokens, slot: Rect, tab: Bottom
     }
     // No tooltip: the label is already painted under the
     // glyph, so a tooltip would only repeat it after a delay.
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::Role::Tab, true, selected, label.to_owned())
-    });
+    // The accessible name still carries the badge or dot
+    // the sighted user sees, the rail's own rule.
+    let a11y = crate::shell::nav_a11y_label(label, badge_count, dot);
+    response
+        .widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, selected, a11y.clone()));
     clicked
 }
 

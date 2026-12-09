@@ -18,6 +18,9 @@
 "nav.calls" = "Calls"
 "nav.meta_ai" = "Meta AI"
 "nav.updates" = "Updates"
+"nav.badge_unread_one" = "1 unread message"
+"nav.badge_unread" = "{count} unread messages"
+"nav.badge_new" = "new content"
 "nav.new_updates" = "new updates"
 
 # ---- connect ----

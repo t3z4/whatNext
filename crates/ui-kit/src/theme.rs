@@ -3,6 +3,11 @@
 use core::theme::{Rgb, Tokens};
 use egui::{self, Color32, Stroke};
 
+pub use crate::frames::{
+    bottom_sheet_frame, bubble_shadow, card_shadow, dialog_frame, drawer_frame, glass_frame,
+    glass_panel_frame, glass_shadow, menu_frame, modal_shadow, overlay_shadow, popup_frame,
+};
+
 /// Canonical corner radii: panels, cards, menus and popovers
 /// at the WDS card step 16 (`--card-corner-radius`), small
 /// surfaces 12, micro surfaces 8, pills and avatars fully
@@ -39,6 +44,26 @@ pub const RADIUS_HAIRLINE: u8 = 2;
 /// small media corners. Fixed geometry like the hairline;
 /// the runtime ladder scales panel/dialog/small/micro/bubble.
 pub const RADIUS_TINY: u8 = 4;
+/// The bottom-sheet corner radius (`--bottom-sheet-corner-radius:
+/// 24px`): sheets anchored to the bottom edge round at this
+/// step, between the card (16) and dialog (32) steps. The
+/// runtime ladder derives it as the panel/dialog midpoint, so
+/// a scaled custom theme moves it with the ladder.
+pub const RADIUS_BOTTOM_SHEET: u8 = 24;
+/// The popover padding (`--popover-padding: 16px`): the one
+/// inner inset for padded popups and bottom sheets.
+pub const POPOVER_PADDING: i8 = 16;
+/// The menu frame's vertical padding
+/// (`--options-menu-addon-padding-top: 8px`): rows carry their
+/// own horizontal insets and run edge to edge, so the frame
+/// pads only above the first row and below the last.
+pub const MENU_PAD_Y: i8 = 8;
+/// The drawer (info dock) content inset: 16 pt horizontal,
+/// 12 pt vertical, shared by the inline column and the
+/// narrow-window overlay so the two placements paint the
+/// same content box.
+pub const DRAWER_INSET_X: i8 = 16;
+pub const DRAWER_INSET_Y: i8 = 12;
 
 /// The default-avatar tint pairs, dark register: a tinted
 /// disc and the brighter glyph tone over it, one hue family
@@ -269,93 +294,15 @@ pub fn context_menu_danger(t: Tokens) -> Color32 {
     }
 }
 
-/// Every shadow tier wears the WA shadow tint
-/// (`--shadow-rgb: 11, 20, 26`) in both schemes, never pure
-/// black and never the modal-backdrop tint (#111B21): the
-/// backdrop dims, the shadow grounds, and WA keeps the two
-/// tints distinct. Tier geometry and alphas are pinned by
-/// test; the alphas themselves are shipped values, parity
-/// UNVERIFIED against a native shadow measurement.
-///
-/// The floating-surface shadow: menus, popovers, modals,
-/// banners, the call card, the portrait bar. Resting surfaces
-/// carry no shadow at all (see [`card_shadow`]); floating
-/// surfaces keep this soft shadow because they sit over live
-/// content, which is also WA's split.
-pub fn overlay_shadow(t: Tokens) -> egui::Shadow {
-    // The canonical overlay shadow: thin and neutral, offset
-    // [0, 2], blur 8, alpha at most 32 light / 64 dark.
-    if t.is_light() {
-        egui::Shadow {
-            offset: [0, 2],
-            blur: 8,
-            spread: 0,
-            color: Color32::from_rgba_unmultiplied(11, 20, 26, 32),
-        }
-    } else {
-        egui::Shadow {
-            offset: [0, 2],
-            blur: 8,
-            spread: 0,
-            color: Color32::from_rgba_unmultiplied(11, 20, 26, 64),
-        }
-    }
-}
-
-/// The card shadow: none. WA Web is flat: resting
-/// cards separate by the color ladder alone, with no
-/// under-shadow and no top-edge hairline.
-pub fn card_shadow(_t: Tokens) -> egui::Shadow {
-    egui::Shadow::default()
-}
-
-/// The depth under a message bubble: the native thin
-/// bottom edge, a one-point drop and blur (WA Web's
-/// 0 1px 0.5px at 13 percent in light; the same geometry
-/// at a black alpha that reads on the dark ground).
-pub fn bubble_shadow(t: Tokens) -> egui::Shadow {
-    if t.is_light() {
-        egui::Shadow {
-            offset: [0, 1],
-            blur: 1,
-            spread: 0,
-            color: Color32::from_rgba_unmultiplied(11, 20, 26, 33),
-        }
-    } else {
-        egui::Shadow {
-            offset: [0, 1],
-            blur: 1,
-            spread: 0,
-            color: Color32::from_rgba_unmultiplied(11, 20, 26, 72),
-        }
-    }
-}
-
-/// The modal shadow tier: the deepest of the three shadow tiers
-/// (bubble, float, modal). A modal sits over a dimmed app, so its
-/// drop is long and soft in both schemes and never degrades to
-/// the card shadow; the dim does the separating and the shadow
-/// grounds the sheet.
-pub fn modal_shadow(t: Tokens) -> egui::Shadow {
-    // Deeper than the float tier: a modal must separate
-    // from the dimmed app at a glance, above all in the
-    // light scheme where the card and the app behind it
-    // are both near white.
-    if t.is_light() {
-        egui::Shadow {
-            offset: [0, 8],
-            blur: 28,
-            spread: 0,
-            color: Color32::from_rgba_unmultiplied(11, 20, 26, 72),
-        }
-    } else {
-        egui::Shadow {
-            offset: [0, 8],
-            blur: 28,
-            spread: 0,
-            color: Color32::from_rgba_unmultiplied(11, 20, 26, 110),
-        }
-    }
+/// The one backdrop dim for modal surfaces (account modal,
+/// profile panels): every modal darkens
+/// the app behind it by the same amount, scaled by the surface's
+/// popup phase progress `p` so the dim fades in and out with the
+/// modal it belongs to. The photo viewer is the deliberate
+/// exception: it is a viewer, not a modal, and keeps its own
+/// near-opaque backdrop.
+pub fn modal_dim(p: f32) -> Color32 {
+    Color32::from_black_alpha((140.0 * p.clamp(0.0, 1.0)) as u8)
 }
 
 /// The confirmation dialog's backdrop: the tinted WDS
@@ -474,41 +421,6 @@ pub fn glass_bar_fill(t: Tokens) -> Color32 {
 /// Whole pixels: egui margins are i8 in this version.
 pub const LIST_PANEL_INSET_X: i8 = 16;
 
-/// A ready-made stacked-panel frame: the solid elevated fill
-/// with the native hairline edge and the overlay shadow. The
-/// edge is what separates a popup from a same-tone ground in
-/// the light scheme; a truly flat fill reads as unreadable
-/// (owner report). Used by every
-/// surface that floats over the message stream; centered modals
-/// keep [`glass_frame`] (a dim sits behind them).
-pub fn glass_panel_frame(t: Tokens, radius: u8) -> egui::Frame {
-    egui::Frame::new()
-        .fill(glass_panel_fill(t))
-        .corner_radius(egui::CornerRadius::same(radius))
-        .stroke(Stroke::new(1.0, hairline(t)))
-        .shadow(glass_shadow(t))
-}
-
-/// The one popup and modal frame (UiConfirm
-/// is the exemplar): the stacked-panel fill at the panel
-/// radius with the shared overlay shadow and the (12, 10)
-/// inner margin. Every dialog, menu and modal in the app
-/// frames through here, so the family cannot drift into
-/// per-surface dialects again.
-pub fn popup_frame(t: Tokens) -> egui::Frame {
-    glass_panel_frame(t, t.radius.panel).inner_margin(egui::Margin::symmetric(12, 10))
-}
-
-/// The centered-dialog frame (the confirmation modal is the
-/// exemplar): the stacked-panel fill at the WDS dialog radius
-/// (32) with the shared overlay shadow and 24 pt inner
-/// padding on both axes, the native dialog's content inset.
-/// Menus and popovers keep [`popup_frame`]; only centered
-/// dialogs frame through here.
-pub fn dialog_frame(t: Tokens) -> egui::Frame {
-    glass_panel_frame(t, t.radius.dialog).inner_margin(egui::Margin::symmetric(24, 24))
-}
-
 /// The underlay: a solid rect of the chat background laid under
 /// a floating zone, deepening the read where messages scroll
 /// beneath the float. Together with the solid panel fill it is
@@ -524,25 +436,6 @@ pub fn glass_underlay(t: Tokens) -> Color32 {
 pub fn muted_badge(t: Tokens) -> (Color32, Color32) {
     let fill = core::theme::mix(t.badge_bg, t.text_faint, 0.58);
     (rgb(fill), rgb(core::theme::on_color(fill)))
-}
-
-/// The floating-surface shadow: deeper than a card's (menus
-/// float over live content and must separate at a glance) and
-/// stretched a little longer and softer, so floating surfaces
-/// feel suspended rather than pasted.
-pub fn glass_shadow(t: Tokens) -> egui::Shadow {
-    overlay_shadow(t)
-}
-
-/// A ready-made floating frame: solid fill, the native
-/// hairline edge, the one overlay shadow, the given corner
-/// radius.
-pub fn glass_frame(t: Tokens, radius: u8) -> egui::Frame {
-    egui::Frame::new()
-        .fill(glass_fill(t))
-        .corner_radius(egui::CornerRadius::same(radius))
-        .stroke(Stroke::new(1.0, hairline(t)))
-        .shadow(modal_shadow(t))
 }
 
 /// Paints a rounded rect filled with a left-to-right

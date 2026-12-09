@@ -1071,9 +1071,9 @@ impl App {
                 if p < 0.999 {
                     ui.set_opacity(p);
                 }
-                let frame = self.dialog_frame();
+                let frame = crate::theme::bottom_sheet_frame(t);
                 show_popup(frame, t, ui, |ui| {
-                    ui.set_width(width);
+                    ui.set_width((width - 32.0).max(0.0));
                     ui.add_enabled_ui(!exiting, |ui| {
                         if let Some((title, sections)) = list_data {
                             ui.horizontal(|ui| {

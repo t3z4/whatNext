@@ -1,4 +1,5 @@
 //! Tests for the button widgets (split from buttons.rs).
+use super::super::rail::{rail_badge_center, rail_dot_center};
 use super::*;
 
 /// Mirror of the app shell's rail width (`state::RAIL_WIDTH` in

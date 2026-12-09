@@ -4309,9 +4309,8 @@ impl App {
                     if p < 0.999 {
                         ui.set_opacity(p);
                     }
-                    let frame = egui::Frame::new()
+                    let frame = crate::theme::bottom_sheet_frame(self.tokens())
                         .fill(tokens::status::VIEWERS_SHEET_FILL)
-                        .corner_radius(CornerRadius::same(self.tokens().radius.panel))
                         .inner_margin(Margin::symmetric(16, 12));
                     let _ = frame.show(ui, |ui| {
                         ui.set_width(stage_w - 32.0);

@@ -13,6 +13,7 @@ mod viewer;
 mod viewer_helpers;
 
 pub(crate) use layout::panel_key_str;
+pub(crate) use rail::nav_a11y_label;
 pub(crate) use viewer_helpers::{
     arrow_step, seek_slider_focused, video_size, VIEWER_TEXT, VIEWER_TEXT_SECONDARY,
 };
