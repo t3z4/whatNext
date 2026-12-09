@@ -357,7 +357,7 @@ impl App {
                                                                 ui.painter().rect_filled(
                                                                     rect,
                                                                     CornerRadius::same(
-                                                                        t.radius.micro,
+                                                                        crate::tokens::RADIUS_SMALL,
                                                                     ),
                                                                     rgb(t.bg_panel_alt),
                                                                 );
