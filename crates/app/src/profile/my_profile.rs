@@ -233,7 +233,7 @@ impl MyProfileState {
                 let emoji = self.about_emoji.trim();
                 (!emoji.is_empty()).then(|| emoji.to_owned())
             }),
-            about_expiry_secs: about.as_ref().and_then(|_| self.about_expiry_secs),
+            about_expiry_secs: about.as_ref().and(self.about_expiry_secs),
             about,
             photo,
         }))

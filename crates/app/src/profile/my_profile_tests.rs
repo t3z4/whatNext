@@ -128,19 +128,18 @@ fn prepare_profile_jpeg_rejects_undecodable_bytes() {
     assert!(prepare_profile_jpeg(&[]).is_err());
 }
 
-/// At the 320x480 minimum window an opened inline
-/// editor's field frame must end inside the hosting
-/// surface, not past it. Harness: fonts installed, a
-/// 320x480 screen, the state seeded with an account, the
-/// About editor opened through the panel's frame data
-/// before the draw; the field frame is located in the
-/// painted output as the rect with the shared field fill.
+/// At the 320x480 minimum window the About dialog must
+/// end inside the hosting surface, not past it. Harness:
+/// fonts installed, a 320x480 screen, the state seeded
+/// with an account and the dialog seed; the counter is
+/// located in the painted output.
 #[test]
-fn my_profile_name_and_about_fields_fit_the_minimum_window_panel() {
+fn about_dialog_fits_the_minimum_window_panel() {
     let ctx = egui::Context::default();
     crate::theme::install_fonts(&ctx);
     let t = Tokens::dark();
     let mut state = state_with_account();
+    state.about_dialog_seed = true;
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     let mut frame = 0u32;
     let mut out = None;
@@ -153,9 +152,6 @@ fn my_profile_name_and_about_fields_fit_the_minimum_window_panel() {
         };
         let mut frame_out = ctx.run_ui(input, |ui| {
             egui::CentralPanel::default().show(ui, |ui| {
-                ui.data_mut(|d| {
-                    d.insert_persisted(egui::Id::unique("my_profile_editing"), 2_u8);
-                });
                 draw_my_profile_body(
                     ui,
                     t,
@@ -170,31 +166,29 @@ fn my_profile_name_and_about_fields_fit_the_minimum_window_panel() {
         out = Some(frame_out);
     }
     let out = out.unwrap();
-    let fill = crate::widgets::field_fill(t);
-    let fields: Vec<egui::Rect> = out
+    let counter = out
         .shapes
         .iter()
-        .filter_map(|clipped| match &clipped.shape {
-            egui::Shape::Rect(r) if r.fill == fill => Some(r.rect),
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(g) if g.galley.job.text.ends_with("/50") => {
+                Some(clipped.shape.visual_bounding_rect())
+            }
             _ => None,
         })
-        .collect();
-    assert_eq!(fields.len(), 1, "the open About editor paints one field frame: {fields:?}");
-    let field = fields[0];
+        .expect("the open About dialog paints its counter");
     assert!(
-        field.right() <= 320.5,
-        "the field frame {field:?} ends past the 320-wide surface's right edge"
+        counter.right() <= 320.5,
+        "the dialog counter {counter:?} ends past the 320-wide surface's right edge"
     );
-    assert!(field.left() >= -0.5, "the field frame {field:?} starts offscreen");
+    assert!(counter.left() >= -0.5, "the dialog counter {counter:?} starts offscreen");
 }
 
-/// A click on the About row opens its inline editor:
+/// A click on the About row opens the About dialog:
 /// after the click pass, the next pass paints the
-/// field's frame (the shared field fill) where the
-/// value row was. Raw pointer events through the real
-/// body draw on a root Ui (the routing tests' harness).
+/// dialog's preset list and counter. Raw pointer events
+/// through the real body draw on a root Ui.
 #[test]
-fn row_click_opens_the_inline_editor() {
+fn row_click_opens_the_about_dialog() {
     let ctx = egui::Context::default();
     crate::theme::install_fonts(&ctx);
     let t = Tokens::dark();
@@ -252,12 +246,16 @@ fn row_click_opens_the_inline_editor() {
     draw(&mut state, vec![btn(true)]);
     draw(&mut state, vec![btn(false)]);
     let out = draw(&mut state, Vec::new());
-    let fill = crate::widgets::field_fill(t);
-    let fields = out.shapes.iter().filter(|clipped| match &clipped.shape {
-        egui::Shape::Rect(r) => r.fill == fill,
-        _ => false,
-    });
-    assert_eq!(fields.count(), 1, "the click opened exactly one inline editor");
+    let texts: Vec<&str> = out
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(g) => Some(g.galley.job.text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert!(texts.contains(&"Available to chat"), "the dialog presets paint: {texts:?}");
+    assert!(texts.iter().any(|t| t.ends_with("/50")), "the counter paints: {texts:?}");
 }
 
 /// The reserved username row follows the Phone row's
@@ -378,13 +376,13 @@ fn profile_page_paints_the_native_anatomy_without_a_save_button() {
     assert!(!has("Save profile"), "no global save button remains: {texts:?}");
 }
 
-/// The per-field commit rhythm end to end: a click opens
-/// the About editor, typing changes the buffer, Escape
-/// cancels (buffer restored from the open snapshot, editor
-/// closed, no save), and a reopened editor committed with
-/// Enter raises the save intent and closes.
+/// The About dialog rhythm end to end: a click opens the
+/// dialog, Escape closes it without saving (buffer
+/// untouched), and a reopened dialog whose preset is
+/// picked and confirmed with the check FAB raises the
+/// save intent and writes the buffers.
 #[test]
-fn editor_escape_cancels_and_enter_commits() {
+fn about_dialog_escape_cancels_and_confirm_commits() {
     let ctx = egui::Context::default();
     crate::theme::install_fonts(&ctx);
     let t = Tokens::dark();
@@ -418,26 +416,30 @@ fn editor_escape_cancels_and_enter_commits() {
         out.textures_delta.clear();
         (out, intents)
     };
-    let field_frames = |out: &egui::FullOutput| {
-        let fill = crate::widgets::field_fill(t);
-        out.shapes
-            .iter()
-            .filter(|clipped| matches!(&clipped.shape, egui::Shape::Rect(r) if r.fill == fill))
-            .count()
+    let dialog_open = |out: &egui::FullOutput| {
+        out.shapes.iter().any(|clipped| match &clipped.shape {
+            egui::Shape::Text(g) => g.galley.job.text == "Available to chat",
+            _ => false,
+        })
     };
-    let click_about_row = |state: &mut MyProfileState, draw: &mut ProfileDraw<'_>| {
+    let click_text = |state: &mut MyProfileState,
+                      draw: &mut ProfileDraw<'_>,
+                      needle: &str,
+                      last: bool| {
         let (settled, _) = draw(state, Vec::new());
-        let value_rect = settled
+        let rects: Vec<egui::Rect> = settled
             .shapes
             .iter()
-            .find_map(|clipped| match &clipped.shape {
-                egui::Shape::Text(g) if g.galley.job.text.contains("Account about") => {
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(g) if g.galley.job.text.contains(needle) => {
                     Some(clipped.shape.visual_bounding_rect())
                 }
                 _ => None,
             })
-            .expect("the About value paints");
-        let pos = value_rect.center();
+            .collect();
+        let rect = if last { rects.last() } else { rects.first() }
+            .unwrap_or_else(|| panic!("{needle} paints"));
+        let pos = rect.center();
         let btn = |pressed: bool| egui::Event::PointerButton {
             pos,
             button: egui::PointerButton::Primary,
@@ -446,7 +448,7 @@ fn editor_escape_cancels_and_enter_commits() {
         };
         draw(state, vec![egui::Event::PointerMoved(pos)]);
         draw(state, vec![btn(true)]);
-        draw(state, vec![btn(false)]);
+        draw(state, vec![btn(false)])
     };
     let key = |key: egui::Key| egui::Event::Key {
         key,
@@ -457,31 +459,48 @@ fn editor_escape_cancels_and_enter_commits() {
     };
 
     draw(&mut state, Vec::new());
-    click_about_row(&mut state, &mut draw);
+    click_text(&mut state, &mut draw, "Account about", false);
     let (out, _) = draw(&mut state, Vec::new());
-    assert_eq!(field_frames(&out), 1, "the editor opened");
-    draw(&mut state, vec![egui::Event::Text("!".to_owned())]);
-    assert!(
-        state.about.contains('!') && state.about != "Account about",
-        "typing reached the buffer: {:?}",
-        state.about
-    );
+    assert!(dialog_open(&out), "the dialog opened");
     let (_, intents) = draw(&mut state, vec![key(egui::Key::Escape)]);
     assert!(!intents.save, "Escape never saves");
-    assert_eq!(state.about, "Account about", "Escape restored the snapshot");
+    assert_eq!(state.about, "Account about", "Escape left the buffer untouched");
     let (out, _) = draw(&mut state, Vec::new());
-    assert_eq!(field_frames(&out), 0, "Escape closed the editor");
+    assert!(!dialog_open(&out), "Escape closed the dialog");
 
-    click_about_row(&mut state, &mut draw);
+    click_text(&mut state, &mut draw, "Account about", false);
     let (out, _) = draw(&mut state, Vec::new());
-    assert_eq!(field_frames(&out), 1, "the editor reopened");
-    draw(&mut state, vec![egui::Event::Text("!".to_owned())]);
-    let typed = state.about.clone();
-    let (_, intents) = draw(&mut state, vec![key(egui::Key::Enter)]);
-    assert!(intents.save, "Enter commits through the save intent");
-    assert_eq!(state.about, typed, "the commit keeps the typed value");
+    assert!(dialog_open(&out), "the dialog reopened");
+    click_text(&mut state, &mut draw, "Exciting!", false);
+    // The confirm FAB is the accent disc; its check glyph
+    // is the last text shape the dialog paints.
+    let (settled, _) = draw(&mut state, Vec::new());
+    let check_rect = settled
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(g) if g.galley.job.text == "\u{e668}" => {
+                Some(clipped.shape.visual_bounding_rect())
+            }
+            _ => None,
+        })
+        .last()
+        .expect("the confirm check paints");
+    let pos = check_rect.center();
+    let btn = |pressed: bool| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    draw(&mut state, vec![egui::Event::PointerMoved(pos)]);
+    draw(&mut state, vec![btn(true)]);
+    let (_, intents) = draw(&mut state, vec![btn(false)]);
+    assert!(intents.save, "confirm commits through the save intent");
+    assert_eq!(state.about, "Exciting!", "the preset wrote the buffer");
+    assert!(!state.about_emoji.is_empty(), "the preset emoji rode along");
     let (out, _) = draw(&mut state, Vec::new());
-    assert_eq!(field_frames(&out), 0, "the commit closed the editor");
+    assert!(!dialog_open(&out), "confirm closed the dialog");
 }
 
 #[test]

@@ -166,11 +166,19 @@ impl App {
     /// switch and its caption. The switch is the same state
     /// the row subline reads.
     fn notify_category_page(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens, sub: &str) {
-        let (title_key, caption_key) = match sub {
-            "messages" => ("notifications.messages_row", "notifications.messages_caption"),
-            "groups" => ("notifications.groups_row", "notifications.groups_caption"),
-            "status" => ("notifications.status_row", "notifications.status_caption"),
-            "calls" => ("notifications.calls_row", "notifications.calls_caption"),
+        let (title_key, caption) = match sub {
+            "messages" => {
+                ("notifications.messages_row", crate::i18n::t("notifications.messages_caption"))
+            }
+            "groups" => {
+                ("notifications.groups_row", crate::i18n::t("notifications.groups_caption"))
+            }
+            "status" => {
+                ("notifications.status_row", crate::i18n::t("notifications.status_caption"))
+            }
+            "calls" => {
+                ("notifications.calls_row", crate::i18n::t("notifications.calls_caption"))
+            }
             _ => {
                 self.panels.notify_subpage = None;
                 return;
@@ -206,7 +214,7 @@ impl App {
             ui,
             t,
             &crate::i18n::t("notifications.show"),
-            &crate::i18n::t(caption_key),
+            &caption,
             &mut v,
         );
         match sub {
