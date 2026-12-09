@@ -466,8 +466,6 @@ pub mod doc {
 pub mod lock {
     /// Lock heading (20 pt, shipped; off-ladder).
     pub const HEADING_SIZE: f32 = 20.0;
-    /// Lock body (15 pt, shipped; off-ladder).
-    pub const BODY_SIZE: f32 = 15.0;
     /// Lock meta (13 pt, shipped; off-ladder).
     pub const META_SIZE: f32 = 13.0;
     /// Lock caption (12.5 pt, shipped; off-ladder).

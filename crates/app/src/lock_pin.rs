@@ -415,7 +415,11 @@ pub(crate) fn mode_toggle(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str
         // the light scheme, on the dialog and lock screen
         // alike.
         let fill = core::theme::mix(t.bg_panel, t.bg_search, hov);
-        ui.painter().rect_filled(rect, egui::CornerRadius::same(tokens::lock::KEY_RADIUS), rgb(fill));
+        ui.painter().rect_filled(
+            rect,
+            egui::CornerRadius::same(tokens::lock::KEY_RADIUS),
+            rgb(fill),
+        );
     }
     if resp.has_focus() {
         ui.painter().rect_stroke(

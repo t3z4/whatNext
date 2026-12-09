@@ -384,7 +384,9 @@ fn participant_chip(
                     ui.set_max_width(180.0);
                     ui.add(
                         egui::Label::new(
-                            RichText::new(&contact.name).size(tokens::rich::BODY_SIZE).color(rgb(t.text_primary)),
+                            RichText::new(&contact.name)
+                                .size(tokens::rich::BODY_SIZE)
+                                .color(rgb(t.text_primary)),
                         )
                         .truncate(),
                     )
