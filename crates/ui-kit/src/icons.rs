@@ -187,6 +187,7 @@ pub fn snap_size(v: f32) -> f32 {
     }
     const GRID: [f32; 7] =
         [SIZE_BADGE, SIZE_ROW, SIZE_MENU, SIZE_CONTROL, SIZE_TAB, SIZE_LARGE, SIZE_DISPLAY];
+    let v = v.clamp(SIZE_BADGE, SIZE_DISPLAY);
     // Ties take the smaller size: the fold only replaces
     // the best value on a strictly smaller distance.
     GRID.iter().copied().fold(SIZE_BADGE, |best, size| {
