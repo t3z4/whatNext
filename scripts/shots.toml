@@ -1045,6 +1045,24 @@ args = ["--account-menu"]
 notes = "The account switcher listing every stored account, with Add account below."
 
 [[scenario]]
+name = "connect-narrow"
+group = "connect"
+mode = "demo"
+width = 420
+height = 800
+args = ["--screen", "connect"]
+notes = "The connect screen at a narrow width: steps, QR slot and demo entry stack inside the card."
+
+[[scenario]]
+name = "connect-narrow-dark"
+group = "connect"
+mode = "demo"
+width = 420
+height = 800
+args = ["--screen", "connect", "--theme", "dark", "--pair-form"]
+notes = "The phone-number pairing form at a narrow width in the dark scheme."
+
+[[scenario]]
 name = "treatment-sweep"
 group = "chatlist"
 mode = "demo"
