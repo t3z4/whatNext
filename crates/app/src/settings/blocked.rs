@@ -106,12 +106,8 @@ impl App {
                 let name_max = blocked_name_max(ui.available_width(), unblock_w);
                 let shown_title =
                     crate::widgets::ellipsize(ui, title, crate::theme::medium(15.0), name_max);
-                let shown_subtitle = crate::widgets::ellipsize(
-                    ui,
-                    subtitle,
-                    FontId::proportional(12.0),
-                    name_max,
-                );
+                let shown_subtitle =
+                    crate::widgets::ellipsize(ui, subtitle, FontId::proportional(12.0), name_max);
                 ui.horizontal(|ui| {
                     let (rect, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
                     match chat {

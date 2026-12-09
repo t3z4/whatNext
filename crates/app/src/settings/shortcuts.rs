@@ -107,7 +107,11 @@ impl App {
 /// window leaves each column about 110 px, narrower than
 /// most labels plus their chord).
 fn shortcut_column_count(body_w: f32) -> usize {
-    if body_w < 560.0 { 1 } else { 2 }
+    if body_w < 560.0 {
+        1
+    } else {
+        2
+    }
 }
 
 /// The dialog's row block. The table is in the reference
@@ -142,10 +146,8 @@ fn shortcut_row(ui: &mut egui::Ui, t: core::theme::Tokens, shortcut: &Shortcut) 
     // measured first so the label ellipsizes clear of them
     // instead of painting underneath at narrow widths.
     let parts: Vec<&str> = shortcut.chord.split('+').collect();
-    let chips_w: f32 = parts
-        .iter()
-        .map(|part| 14.0 + part.chars().count() as f32 * 7.0 + 4.0)
-        .sum();
+    let chips_w: f32 =
+        parts.iter().map(|part| 14.0 + part.chars().count() as f32 * 7.0 + 4.0).sum();
     let label = crate::widgets::ellipsize(
         ui,
         &crate::i18n::t(shortcut.label_key),
