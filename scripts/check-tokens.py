@@ -6,9 +6,11 @@ literal again: a numeric corner radius, an all-numeric color, or
 a numeric font size. Values belong in `crates/ui-kit/src/tokens.rs`
 or `crates/app/src/tokens.rs`, never as literals at call sites.
 
-Scanned files: the surfaces T1 migrated (see MIGRATED below). T2
-extends the set as more surfaces migrate; the allowlist only ever
-shrinks (ratchet rule, same as the module fences).
+Scanned files: the surfaces migrated so far (see MIGRATED below):
+the T1 set plus the business profile, bubble card, debug overlay
+and ui-kit widget surfaces. The set only grows as more surfaces
+migrate; the allowlist only ever shrinks (ratchet rule, same as
+the module fences).
 
 What counts as a literal (all numeric, in non-test code):
   CornerRadius::same(<int>) / .corner_radius(<int>)

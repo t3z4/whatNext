@@ -15,7 +15,8 @@
 //! * icon sizes: the size grid in [`crate::icons`].
 //!
 //! New values land here too, never as literals at call sites:
-//! [`RADIUS_HAIRLINE`] and [`TEXT_MICRO`] below. Surface-specific
+//! [`RADIUS_HAIRLINE`], [`TEXT_MICRO`] and the [`widgets`]
+//! group below. Surface-specific
 //! shipped values (viewer stage, status stage, connect shell,
 //! channels, community, chat list) live in the app-side facade
 //! (`crates/app/src/tokens.rs`), grouped per surface with their
