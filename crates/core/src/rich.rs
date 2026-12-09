@@ -322,7 +322,7 @@ pub fn shift_calendar_month(year: i64, month: u32, months: i64) -> Option<(i64, 
     if !(1..=9999).contains(&year) || !(1..=12).contains(&month) {
         return None;
     }
-    let total = year * 12 + i64::from(month) - 1 + months;
+    let total = (year * 12 + i64::from(month) - 1).checked_add(months)?;
     let (year, month) = (total.div_euclid(12), total.rem_euclid(12) as u32 + 1);
     (1..=9999).contains(&year).then_some((year, month))
 }
@@ -333,8 +333,12 @@ pub fn shift_calendar_month(year: i64, month: u32, months: i64) -> Option<(i64, 
 #[must_use]
 pub fn shift_event_date(date: &str, days: i64) -> Option<String> {
     let secs = parse_event_datetime(date, "00:00")?;
-    let (y, m, d) = civil_from_days(secs.div_euclid(86_400) + days);
-    Some(format!("{y:04}-{m:02}-{d:02}"))
+    let shifted = secs.div_euclid(86_400).checked_add(days)?;
+    let (y, m, d) = civil_from_days(shifted);
+    // The result must stay a date the parser itself accepts;
+    // a step past either end is no date, not a five-digit
+    // or negative year the form would then reject.
+    (1..=9999).contains(&y).then(|| format!("{y:04}-{m:02}-{d:02}"))
 }
 
 /// Shifts a strict `HH:MM` time by minutes for the event
@@ -343,7 +347,9 @@ pub fn shift_event_date(date: &str, days: i64) -> Option<String> {
 #[must_use]
 pub fn shift_event_time(time: &str, minutes: i64) -> Option<String> {
     let secs = parse_event_datetime("2026-01-01", time)?;
-    let total = (secs.rem_euclid(86_400) / 60 + minutes).rem_euclid(24 * 60);
+    // Reduce the step first so an extreme minute count
+    // cannot overflow the addition.
+    let total = (secs.rem_euclid(86_400) / 60 + minutes.rem_euclid(24 * 60)).rem_euclid(24 * 60);
     Some(format!("{:02}:{:02}", total / 60, total % 60))
 }
 
@@ -771,6 +777,23 @@ mod tests {
         let t = retract_event_response(&t.ballots);
         assert_eq!((t.going, t.maybe, t.not_going), (0, 1, 1));
         assert_eq!(t.my_rsvp, None);
+    }
+
+    #[test]
+    fn event_date_and_time_steps_stay_in_range() {
+        assert_eq!(shift_event_date("2026-12-31", 1).as_deref(), Some("2027-01-01"));
+        assert_eq!(shift_event_date("9999-12-31", 1), None);
+        assert_eq!(shift_event_date("0001-01-01", -1), None);
+        assert_eq!(shift_event_date("2026-01-01", i64::MAX), None);
+        assert_eq!(shift_event_date("2026-01-01", i64::MIN), None);
+        assert_eq!(shift_calendar_month(2026, 12, 1), Some((2027, 1)));
+        assert_eq!(shift_calendar_month(2026, 1, i64::MAX), None);
+        assert_eq!(shift_calendar_month(2026, 1, i64::MIN), None);
+        assert_eq!(shift_event_time("23:45", 15).as_deref(), Some("00:00"));
+        assert_eq!(
+            shift_event_time("10:00", i64::MAX).as_deref(),
+            shift_event_time("10:00", i64::MAX.rem_euclid(24 * 60)).as_deref()
+        );
     }
 
     #[test]
