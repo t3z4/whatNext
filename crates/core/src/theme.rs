@@ -607,7 +607,10 @@ impl Tokens {
             bubble_in: Rgb(0x24, 0x26, 0x26),
             bubble_out: Rgb(0x14, 0x4D, 0x37),
             badge_bg: accent,
-            badge_text: on_color(accent),
+            // The WDS content-on-accent tone for this scheme
+            // (#0A1014), not pure black: the badge wears the
+            // accent, so its text wears the on-accent token.
+            badge_text: Rgb(0x0A, 0x10, 0x14),
             // The divider rung is the measured tile tone, one
             // step above the app ground: the column hairlines
             // must read as deliberate lines against the panel
@@ -966,10 +969,20 @@ pub fn label_tag_color(color: Rgb, panel: Rgb, text: Rgb) -> Rgb {
 
 impl Tokens {
     /// Text color for content sitting on the accent fill (the
-    /// Primary button); see [`on_color`].
+    /// Primary button). On the native dark accent this is the
+    /// exact WDS `--WDS-content-on-accent` tone (#0A1014), not
+    /// the pure black [`on_color`] computes; a custom accent
+    /// keeps the computed on-color so its contrast rule holds.
+    /// The light scheme's WDS on-accent is white, which fails
+    /// the AA floor this crate pins for the pair, so light
+    /// keeps the computed on-color as a documented deviation.
     #[must_use]
     pub fn on_accent(&self) -> Rgb {
-        on_color(self.accent)
+        if self.accent == Rgb(0x21, 0xC0, 0x63) {
+            Rgb(0x0A, 0x10, 0x14)
+        } else {
+            on_color(self.accent)
+        }
     }
 
     /// Text color for content on the danger fill; same rule as

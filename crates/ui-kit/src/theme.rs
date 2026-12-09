@@ -15,6 +15,17 @@ pub const RADIUS_PANEL: u8 = 16;
 /// round at this step, not at the panel radius the menus and
 /// popovers keep.
 pub const RADIUS_DIALOG: u8 = 32;
+/// The WDS sheet step (`--bottom-sheet-corner-radius: 24px`,
+/// also `--shape-600-corner-radius` and
+/// `--media-large-corner-radius`): bottom sheets, large media
+/// and the connect card round here, between the panel step
+/// (16) and the dialog step (32).
+pub const RADIUS_SHEET: u8 = 24;
+/// The WDS button steps (`--button-corner-radius: 22px`,
+/// `--button-corner-radius-medium: 18px`): pill buttons round
+/// at 22 (large) and 18 (medium), not at the panel radius.
+pub const RADIUS_BUTTON: u8 = 22;
+pub const RADIUS_BUTTON_MEDIUM: u8 = 18;
 pub const RADIUS_SMALL: u8 = 12;
 pub const RADIUS_MICRO: u8 = 8;
 /// The hairline radius (2 px): progress and segment tracks,
@@ -84,8 +95,8 @@ pub const AI_GLYPH: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 25
 
 /// The spacing scale: a 4 px ladder, the one home every gap
 /// in the app snaps to. Steps are named
-/// by their rung, and SP_SECTION is the wider gap above a
-/// section.
+/// by their rung, and SP_SECTION is the section gap, an alias
+/// of the SP_4 rung (16), not a wider step.
 ///
 /// The ladder's half steps are
 /// the tight gaps between a title and its subtitle,
@@ -103,6 +114,7 @@ pub const SP_1: f32 = 4.0;
 pub const SP_2: f32 = 8.0;
 pub const SP_3: f32 = 12.0;
 pub const SP_4: f32 = 16.0;
+pub const SP_5: f32 = 20.0;
 pub const SP_6: f32 = 24.0;
 pub const SP_SECTION: f32 = 16.0;
 /// Hairline gap inside composite controls (2 px).
@@ -113,12 +125,14 @@ pub const SP_1_5: f32 = 6.0;
 pub const SP_2_5: f32 = 10.0;
 /// Half step between SP_3 and SP_4 (14 px).
 pub const SP_3_5: f32 = 14.0;
-/// Half step between SP_4 and SP_SECTION (18 px).
+/// Half step between SP_4 and SP_5 (18 px).
 pub const SP_4_5: f32 = 18.0;
 
 /// Canonical type scale, the WDS ladder: Body3 12,
-/// Body2 14, Body1 16, Headline2 22, Headline1 24, LargeTitle
-/// 28. The off-ladder steps (10, 15, 19, 23) are gone.
+/// Body2 14, Body1 16, Headline2 22, Headline1 24, LargeTitle2
+/// 28, LargeTitle1 32. The off-ladder steps (10, 15, 19, 23)
+/// are gone from the shared ladder; surface tokens that still
+/// pin a shipped off-ladder size say so at their definition.
 /// Hand-rolled text snaps to these steps.
 pub const TEXT_CAPTION: f32 = 12.0;
 pub const TEXT_LABEL: f32 = 12.0;
@@ -127,6 +141,8 @@ pub const TEXT_BODY: f32 = 16.0;
 pub const TEXT_HEADING: f32 = 22.0;
 pub const TEXT_HEADLINE1: f32 = 24.0;
 pub const TEXT_TITLE: f32 = 28.0;
+/// WDS LargeTitle1, the top of the ladder.
+pub const TEXT_LARGE_TITLE: f32 = 32.0;
 
 /// WDS line-heights for the ladder: 24 for Body1
 /// (16), 20 for Body2 (14), 16 for Body3 (12), and 32 for
@@ -172,6 +188,17 @@ pub fn popup_fill(t: Tokens) -> Color32 {
     }
 }
 
+/// The readable hairline for floating surfaces: the border
+/// token stepped toward the ink, since the raw rung vanishes
+/// on the dark popup fill and the white light card.
+pub fn hairline_rgb(t: Tokens) -> Rgb {
+    core::theme::mix(t.border, t.text_primary, 0.16)
+}
+
+pub fn hairline(t: Tokens) -> Color32 {
+    rgb(hairline_rgb(t))
+}
+
 /// The chat-row context menu's fill, measured from the owner's
 /// native frame S7: in the dark scheme the menu surface is
 /// #303B41, a rung above every panel tone (it floats over the
@@ -202,6 +229,14 @@ pub fn context_menu_danger(t: Tokens) -> Color32 {
     }
 }
 
+/// Every shadow tier wears the WA shadow tint
+/// (`--shadow-rgb: 11, 20, 26`) in both schemes, never pure
+/// black and never the modal-backdrop tint (#111B21): the
+/// backdrop dims, the shadow grounds, and WA keeps the two
+/// tints distinct. Tier geometry and alphas are pinned by
+/// test; the alphas themselves are shipped values, parity
+/// UNVERIFIED against a native shadow measurement.
+///
 /// The floating-surface shadow: menus, popovers, modals,
 /// banners, the call card, the portrait bar. Resting surfaces
 /// carry no shadow at all (see [`card_shadow`]); floating
@@ -215,10 +250,15 @@ pub fn overlay_shadow(t: Tokens) -> egui::Shadow {
             offset: [0, 2],
             blur: 8,
             spread: 0,
-            color: Color32::from_rgba_unmultiplied(17, 27, 33, 32),
+            color: Color32::from_rgba_unmultiplied(11, 20, 26, 32),
         }
     } else {
-        egui::Shadow { offset: [0, 2], blur: 8, spread: 0, color: Color32::from_black_alpha(64) }
+        egui::Shadow {
+            offset: [0, 2],
+            blur: 8,
+            spread: 0,
+            color: Color32::from_rgba_unmultiplied(11, 20, 26, 64),
+        }
     }
 }
 
@@ -242,7 +282,12 @@ pub fn bubble_shadow(t: Tokens) -> egui::Shadow {
             color: Color32::from_rgba_unmultiplied(11, 20, 26, 33),
         }
     } else {
-        egui::Shadow { offset: [0, 1], blur: 1, spread: 0, color: Color32::from_black_alpha(72) }
+        egui::Shadow {
+            offset: [0, 1],
+            blur: 1,
+            spread: 0,
+            color: Color32::from_rgba_unmultiplied(11, 20, 26, 72),
+        }
     }
 }
 
@@ -261,22 +306,16 @@ pub fn modal_shadow(t: Tokens) -> egui::Shadow {
             offset: [0, 8],
             blur: 28,
             spread: 0,
-            color: Color32::from_rgba_unmultiplied(17, 27, 33, 72),
+            color: Color32::from_rgba_unmultiplied(11, 20, 26, 72),
         }
     } else {
-        egui::Shadow { offset: [0, 8], blur: 28, spread: 0, color: Color32::from_black_alpha(110) }
+        egui::Shadow {
+            offset: [0, 8],
+            blur: 28,
+            spread: 0,
+            color: Color32::from_rgba_unmultiplied(11, 20, 26, 110),
+        }
     }
-}
-
-/// The one backdrop dim for modal surfaces (account modal,
-/// profile panels): every modal darkens
-/// the app behind it by the same amount, scaled by the surface's
-/// popup phase progress `p` so the dim fades in and out with the
-/// modal it belongs to. The photo viewer is the deliberate
-/// exception: it is a viewer, not a modal, and keeps its own
-/// near-opaque backdrop.
-pub fn modal_dim(p: f32) -> Color32 {
-    Color32::from_black_alpha((140.0 * p.clamp(0.0, 1.0)) as u8)
 }
 
 /// The confirmation dialog's backdrop: the tinted WDS
@@ -406,7 +445,7 @@ pub fn glass_panel_frame(t: Tokens, radius: u8) -> egui::Frame {
     egui::Frame::new()
         .fill(glass_panel_fill(t))
         .corner_radius(egui::CornerRadius::same(radius))
-        .stroke(Stroke::new(1.0, rgb(t.border)))
+        .stroke(Stroke::new(1.0, hairline(t)))
         .shadow(glass_shadow(t))
 }
 
@@ -462,7 +501,7 @@ pub fn glass_frame(t: Tokens, radius: u8) -> egui::Frame {
     egui::Frame::new()
         .fill(glass_fill(t))
         .corner_radius(egui::CornerRadius::same(radius))
-        .stroke(Stroke::new(1.0, rgb(t.border)))
+        .stroke(Stroke::new(1.0, hairline(t)))
         .shadow(modal_shadow(t))
 }
 
@@ -560,7 +599,7 @@ pub fn apply_visuals(ctx: &egui::Context, t: Tokens) {
     // Stock popups and tooltips wear the same native hairline
     // edge as the hand-framed popup family (glass_panel_frame),
     // so a tooltip does not read borderless beside a menu.
-    visuals.window_stroke = Stroke::new(1.0, rgb(t.border));
+    visuals.window_stroke = Stroke::new(1.0, hairline(t));
     // Full widget state table. Before this pass only two fills were set
     // and hovered equalled inactive, so no stock widget ever reacted to
     // the pointer, radii stayed at the 2 px egui default and framed
@@ -882,159 +921,5 @@ pub fn font_definitions(device_emoji: Option<Vec<u8>>) -> egui::FontDefinitions 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The emphasis families are built by replacement, so
-    /// their chains must name an emoji face explicitly: a
-    /// chain of Latin faces alone has no glyph for any emoji
-    /// and egui paints the replacement character (the bug
-    /// behind a community name rendering with a trailing
-    /// replacement character where the name ends in an emoji).
-    /// Every name a chain carries must also have registered
-    /// data: epaint panics at layout time on a dangling name.
-    /// Which emoji faces are registered depends on the build
-    /// graph (epaint's bundled faces need its default-fonts
-    /// feature), so the invariant is conditional: whatever
-    /// emoji data exists, every emphasis chain carries it.
-    #[test]
-    fn emphasis_families_carry_an_emoji_fallback() {
-        let defs = font_definitions(None);
-        let emoji_faces: Vec<&str> = ["NotoEmoji-Regular", "emoji-icon-font"]
-            .into_iter()
-            .filter(|name| defs.font_data.contains_key(*name))
-            .collect();
-        for name in ["medium", "semibold", "bold", "oblique"] {
-            let chain = &defs.families[&egui::FontFamily::Name(name.into())];
-            for face in chain {
-                assert!(
-                    defs.font_data.contains_key(face),
-                    "{name} chain names {face}, which has no registered font data"
-                );
-            }
-            for face in &emoji_faces {
-                assert!(
-                    chain.iter().any(|f| f == face),
-                    "{name} chain lacks the registered emoji fallback {face}: {chain:?}"
-                );
-            }
-        }
-    }
-
-    /// The semibold family leads with the bundled Roboto
-    /// SemiBold face (600), not Medium (500): native
-    /// emphasis is the variable weight 545, and 600 brackets
-    /// it from above. Medium stays second in the chain as the
-    /// same-coverage safety net for any glyph the SemiBold
-    /// subset lacks, ahead of the Inter SemiBold fallback.
-    #[test]
-    fn semibold_family_leads_with_roboto_semibold() {
-        let defs = font_definitions(None);
-        assert!(
-            defs.font_data.contains_key("roboto-semibold"),
-            "roboto-semibold face is not registered"
-        );
-        let chain = &defs.families[&egui::FontFamily::Name("semibold".into())];
-        assert_eq!(
-            chain.first().map(String::as_str),
-            Some("roboto-semibold"),
-            "semibold chain must lead with the bundled Roboto SemiBold 600 face: {chain:?}"
-        );
-        assert!(
-            chain.iter().any(|f| f == "roboto-medium"),
-            "semibold chain lost its Medium safety net: {chain:?}"
-        );
-    }
-
-    /// End to end through the installed font set: an emoji in
-    /// emphasis text (names and headings paint in medium and
-    /// semibold) resolves to a real glyph, not the
-    /// replacement. Only meaningful in a build graph where an
-    /// emoji face is registered (the app's graph; a bare ui-kit
-    /// graph has no emoji data at all, in any family).
-    #[test]
-    fn emoji_resolves_in_emphasis_families() {
-        let defs = font_definitions(None);
-        if !defs.font_data.contains_key("NotoEmoji-Regular")
-            && !defs.font_data.contains_key(crate::emoji_font::FONT_NAME)
-        {
-            return;
-        }
-        let ctx = egui::Context::default();
-        install_fonts(&ctx);
-        // Fonts only exist once the context has run a frame.
-        let mut warm = ctx.run_ui(egui::RawInput::default(), |_| {});
-        warm.textures_delta.clear();
-        ctx.fonts_mut(|fonts| {
-            for font_id in [semibold(15.0), medium(17.0)] {
-                assert!(
-                    fonts.has_glyph(&font_id, '\u{1f525}'),
-                    "fire emoji has no glyph in {font_id:?}"
-                );
-            }
-        });
-    }
-
-    #[test]
-    fn modal_backdrop_is_the_tinted_wds_family_per_scheme() {
-        // Both schemes: the #111B21 tint, dark deeper than
-        // light, and the light step still a real dim over a
-        // near-white app. Color32
-        // stores premultiplied channels, so the assertions
-        // read the unmultiplied form back.
-        // (Channels are asserted within one step: the
-        // premultiplied storage rounds the smallest channel.)
-        let dark = modal_backdrop(Tokens::dark(), 1.0).to_srgba_unmultiplied();
-        for (got, want) in dark[..3].iter().zip([0x11, 0x1B, 0x21]) {
-            assert!((*got as i16 - want as i16).abs() <= 1, "dark channel {got} vs {want}");
-        }
-        assert!(dark[3] > 140, "the tinted dark scrim is deeper than the old dim");
-        let light = modal_backdrop(Tokens::light(), 1.0).to_srgba_unmultiplied();
-        for (got, want) in light[..3].iter().zip([0x11, 0x1B, 0x21]) {
-            assert!((*got as i16 - want as i16).abs() <= 1, "light channel {got} vs {want}");
-        }
-        assert!(light[3] >= 110, "the light scrim actually dims");
-        assert!(light[3] < dark[3], "light stays a step under dark");
-        // The phase scales the alpha, so the scrim fades with
-        // the modal it belongs to.
-        assert_eq!(modal_backdrop(Tokens::dark(), 0.0).a(), 0);
-    }
-
-    #[test]
-    fn dialog_radius_is_the_wds_dialog_step() {
-        assert_eq!(RADIUS_DIALOG, 32);
-        assert_eq!(RADIUS_PANEL, 16, "menus and popovers keep the WDS card radius ");
-    }
-
-    #[test]
-    fn type_scale_is_the_wds_ladder() {
-        // + sizes and line-heights on the WDS
-        // ladder only; the off-ladder steps are gone.
-        assert_eq!(TEXT_CAPTION, 12.0);
-        assert_eq!(TEXT_BODY2, 14.0);
-        assert_eq!(TEXT_BODY, 16.0);
-        assert_eq!(TEXT_HEADING, 22.0);
-        assert_eq!(TEXT_HEADLINE1, 24.0);
-        assert_eq!(TEXT_TITLE, 28.0);
-        assert_eq!(LEADING_BODY1, 24.0);
-        assert_eq!(LEADING_BODY2, 20.0);
-        assert_eq!(LEADING_BODY3, 16.0);
-        assert_eq!(LEADING_TITLE, 32.0);
-    }
-
-    #[test]
-    fn apply_visuals_pins_the_interaction_contract() {
-        let ctx = egui::Context::default();
-        apply_visuals(&ctx, Tokens::dark());
-        let style = ctx.global_style();
-        let interaction = &style.interaction;
-        assert!(!interaction.selectable_labels);
-        assert!(interaction.show_tooltips_only_when_still);
-        assert_eq!(interaction.tooltip_delay, 0.5);
-        assert_eq!(interaction.tooltip_grace_time, 0.2);
-        assert_eq!(
-            ctx.global_style().visuals.interact_cursor,
-            Some(egui::CursorIcon::PointingHand)
-        );
-    }
-}
+#[path = "theme_tests.rs"]
+mod tests;

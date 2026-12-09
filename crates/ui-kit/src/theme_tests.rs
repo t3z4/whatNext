@@ -1,0 +1,201 @@
+//! Tests for theme tokens (split from theme.rs).
+use super::*;
+
+/// The emphasis families are built by replacement, so
+/// their chains must name an emoji face explicitly: a
+/// chain of Latin faces alone has no glyph for any emoji
+/// and egui paints the replacement character (the bug
+/// behind a community name rendering with a trailing
+/// replacement character where the name ends in an emoji).
+/// Every name a chain carries must also have registered
+/// data: epaint panics at layout time on a dangling name.
+/// Which emoji faces are registered depends on the build
+/// graph (epaint's bundled faces need its default-fonts
+/// feature), so the invariant is conditional: whatever
+/// emoji data exists, every emphasis chain carries it.
+#[test]
+fn emphasis_families_carry_an_emoji_fallback() {
+    let defs = font_definitions(None);
+    let emoji_faces: Vec<&str> = ["NotoEmoji-Regular", "emoji-icon-font"]
+        .into_iter()
+        .filter(|name| defs.font_data.contains_key(*name))
+        .collect();
+    for name in ["medium", "semibold", "bold", "oblique"] {
+        let chain = &defs.families[&egui::FontFamily::Name(name.into())];
+        for face in chain {
+            assert!(
+                defs.font_data.contains_key(face),
+                "{name} chain names {face}, which has no registered font data"
+            );
+        }
+        for face in &emoji_faces {
+            assert!(
+                chain.iter().any(|f| f == face),
+                "{name} chain lacks the registered emoji fallback {face}: {chain:?}"
+            );
+        }
+    }
+}
+
+/// The semibold family leads with the bundled Roboto
+/// SemiBold face (600), not Medium (500): native
+/// emphasis is the variable weight 545, and 600 brackets
+/// it from above. Medium stays second in the chain as the
+/// same-coverage safety net for any glyph the SemiBold
+/// subset lacks, ahead of the Inter SemiBold fallback.
+#[test]
+fn semibold_family_leads_with_roboto_semibold() {
+    let defs = font_definitions(None);
+    assert!(
+        defs.font_data.contains_key("roboto-semibold"),
+        "roboto-semibold face is not registered"
+    );
+    let chain = &defs.families[&egui::FontFamily::Name("semibold".into())];
+    assert_eq!(
+        chain.first().map(String::as_str),
+        Some("roboto-semibold"),
+        "semibold chain must lead with the bundled Roboto SemiBold 600 face: {chain:?}"
+    );
+    assert!(
+        chain.iter().any(|f| f == "roboto-medium"),
+        "semibold chain lost its Medium safety net: {chain:?}"
+    );
+}
+
+/// End to end through the installed font set: an emoji in
+/// emphasis text (names and headings paint in medium and
+/// semibold) resolves to a real glyph, not the
+/// replacement. Only meaningful in a build graph where an
+/// emoji face is registered (the app's graph; a bare ui-kit
+/// graph has no emoji data at all, in any family).
+#[test]
+fn emoji_resolves_in_emphasis_families() {
+    let defs = font_definitions(None);
+    if !defs.font_data.contains_key("NotoEmoji-Regular")
+        && !defs.font_data.contains_key(crate::emoji_font::FONT_NAME)
+    {
+        return;
+    }
+    let ctx = egui::Context::default();
+    install_fonts(&ctx);
+    // Fonts only exist once the context has run a frame.
+    let mut warm = ctx.run_ui(egui::RawInput::default(), |_| {});
+    warm.textures_delta.clear();
+    ctx.fonts_mut(|fonts| {
+        for font_id in [semibold(15.0), medium(17.0)] {
+            assert!(
+                fonts.has_glyph(&font_id, '\u{1f525}'),
+                "fire emoji has no glyph in {font_id:?}"
+            );
+        }
+    });
+}
+
+#[test]
+fn modal_backdrop_is_the_tinted_wds_family_per_scheme() {
+    // Both schemes: the #111B21 tint, dark deeper than
+    // light, and the light step still a real dim over a
+    // near-white app. Color32
+    // stores premultiplied channels, so the assertions
+    // read the unmultiplied form back.
+    // (Channels are asserted within one step: the
+    // premultiplied storage rounds the smallest channel.)
+    let dark = modal_backdrop(Tokens::dark(), 1.0).to_srgba_unmultiplied();
+    for (got, want) in dark[..3].iter().zip([0x11, 0x1B, 0x21]) {
+        assert!((*got as i16 - want as i16).abs() <= 1, "dark channel {got} vs {want}");
+    }
+    assert!(dark[3] > 140, "the tinted dark scrim is deeper than the old dim");
+    let light = modal_backdrop(Tokens::light(), 1.0).to_srgba_unmultiplied();
+    for (got, want) in light[..3].iter().zip([0x11, 0x1B, 0x21]) {
+        assert!((*got as i16 - want as i16).abs() <= 1, "light channel {got} vs {want}");
+    }
+    assert!(light[3] >= 110, "the light scrim actually dims");
+    assert!(light[3] < dark[3], "light stays a step under dark");
+    // The phase scales the alpha, so the scrim fades with
+    // the modal it belongs to.
+    assert_eq!(modal_backdrop(Tokens::dark(), 0.0).a(), 0);
+}
+
+#[test]
+fn radius_and_spacing_ladders_are_the_wds_steps() {
+    // WDS shape ladder: 4 / 8 / 12 / 16 / 24 / 32, plus the
+    // button steps 18 / 22. No 20 step exists in WDS shape.
+    assert_eq!(
+        [RADIUS_TINY, RADIUS_MICRO, RADIUS_SMALL, RADIUS_PANEL, RADIUS_SHEET, RADIUS_DIALOG],
+        [4, 8, 12, 16, 24, 32]
+    );
+    assert_eq!(RADIUS_BUTTON, 22);
+    assert_eq!(RADIUS_BUTTON_MEDIUM, 18);
+    assert_eq!(RADIUS_HAIRLINE, 2);
+    // Spacing: the 4 px ladder with its half steps, complete
+    // from SP_HALF to SP_6 with no missing rung.
+    assert_eq!(
+        [SP_HALF, SP_1, SP_1_5, SP_2, SP_2_5, SP_3, SP_3_5, SP_4, SP_4_5, SP_5, SP_6],
+        [2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 24.0]
+    );
+    assert_eq!(SP_SECTION, SP_4, "section gap aliases the 16 rung");
+}
+
+#[test]
+fn shadow_tiers_wear_the_wa_shadow_tint() {
+    // --shadow-rgb: 11, 20, 26 in both schemes, every tier,
+    // at the tier's shipped alpha. Compared as Color32
+    // values: premultiplied storage quantizes the tint at
+    // low alpha, so a channel read-back is not exact.
+    for t in [Tokens::dark(), Tokens::light()] {
+        let (overlay_a, bubble_a, modal_a) =
+            if t.is_light() { (32, 33, 72) } else { (64, 72, 110) };
+        for (shadow, alpha) in [
+            (overlay_shadow(t), overlay_a),
+            (bubble_shadow(t), bubble_a),
+            (modal_shadow(t), modal_a),
+        ] {
+            assert_eq!(shadow.color, Color32::from_rgba_unmultiplied(11, 20, 26, alpha));
+            assert_eq!(shadow.spread, 0);
+        }
+        assert_eq!(card_shadow(t), egui::Shadow::default(), "resting cards stay flat");
+    }
+    let dark = Tokens::dark();
+    assert_eq!((overlay_shadow(dark).offset, overlay_shadow(dark).blur), ([0, 2], 8));
+    assert_eq!((bubble_shadow(dark).offset, bubble_shadow(dark).blur), ([0, 1], 1));
+    assert_eq!((modal_shadow(dark).offset, modal_shadow(dark).blur), ([0, 8], 28));
+}
+
+#[test]
+fn dialog_radius_is_the_wds_dialog_step() {
+    assert_eq!(RADIUS_DIALOG, 32);
+    assert_eq!(RADIUS_PANEL, 16, "menus and popovers keep the WDS card radius ");
+}
+
+#[test]
+fn type_scale_is_the_wds_ladder() {
+    // + sizes and line-heights on the WDS
+    // ladder only; the off-ladder steps are gone.
+    assert_eq!(TEXT_CAPTION, 12.0);
+    assert_eq!(TEXT_BODY2, 14.0);
+    assert_eq!(TEXT_BODY, 16.0);
+    assert_eq!(TEXT_HEADING, 22.0);
+    assert_eq!(TEXT_HEADLINE1, 24.0);
+    assert_eq!(TEXT_TITLE, 28.0);
+    assert_eq!(TEXT_LARGE_TITLE, 32.0);
+    assert_eq!(LEADING_BODY1, 24.0);
+    assert_eq!(LEADING_BODY2, 20.0);
+    assert_eq!(LEADING_BODY3, 16.0);
+    assert_eq!(LEADING_TITLE, 32.0);
+}
+
+#[test]
+fn apply_visuals_pins_the_interaction_contract() {
+    let ctx = egui::Context::default();
+    apply_visuals(&ctx, Tokens::dark());
+    let style = ctx.global_style();
+    let interaction = &style.interaction;
+    assert!(!interaction.selectable_labels);
+    assert!(interaction.show_tooltips_only_when_still);
+    assert_eq!(interaction.tooltip_delay, 0.5);
+    assert_eq!(interaction.tooltip_grace_time, 0.2);
+    assert_eq!(
+        ctx.global_style().visuals.interact_cursor,
+        Some(egui::CursorIcon::PointingHand)
+    );
+}
