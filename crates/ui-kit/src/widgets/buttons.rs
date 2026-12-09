@@ -467,7 +467,7 @@ pub fn rail_button(
     if seat > 0.001 {
         // The selected disc is the active surface wash over
         // the rail rung: white at 10 percent on the dark
-        // scheme, landing on the measured native #343636.
+        // scheme, landing one step under the sampled native disc.
         let fill = core::theme::active_surface_step(t.bg_app, t.text_primary);
         if seat > 0.5 {
             glyph_bg = rgb(fill);

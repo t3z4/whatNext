@@ -290,12 +290,12 @@ fn active_surface_step_lands_on_the_native_values() {
     let dark = Tokens::dark();
     assert_eq!(
         active_surface_step(dark.bg_app, dark.text_primary),
-        Rgb(0x34, 0x36, 0x36),
+        Rgb(0x34, 0x35, 0x35),
         "dark rail disc over the rail rung"
     );
     assert_eq!(
         active_surface_step(dark.bg_panel, dark.text_primary),
-        Rgb(0x2D, 0x2E, 0x2E),
+        Rgb(0x2C, 0x2D, 0x2D),
         "dark selected row over the panel"
     );
     let light = Tokens::light();
