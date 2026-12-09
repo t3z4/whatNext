@@ -4196,7 +4196,7 @@ impl App {
                 ui.add_enabled_ui(!exiting, |ui| {
                     ui.horizontal(|ui| {
                         let t = self.tokens();
-                        let white = core::theme::Rgb(255, 255, 255);
+                        let white = tokens::status::VIEWER_GLYPH;
                         let kebab = crate::widgets::icon_button_on(
                             ui,
                             t,
@@ -4204,8 +4204,8 @@ impl App {
                             32.0,
                             &crate::i18n::t("updates.viewer_menu"),
                             Some(white),
-                            core::theme::Rgb(26, 26, 26),
-                            core::theme::Rgb(45, 45, 45),
+                            tokens::status::VIEWER_MENU_FILL,
+                            tokens::status::VIEWER_MENU_HOVER,
                         );
                         crate::widgets::stock_menu_popup(
                             &kebab,
@@ -4260,8 +4260,8 @@ impl App {
                             32.0,
                             &crate::i18n::t("common.close"),
                             Some(white),
-                            core::theme::Rgb(26, 26, 26),
-                            core::theme::Rgb(45, 45, 45),
+                            tokens::status::VIEWER_MENU_FILL,
+                            tokens::status::VIEWER_MENU_HOVER,
                         )
                         .clicked()
                         {
@@ -4387,7 +4387,7 @@ impl App {
                             let heart_fg = if heart_active {
                                 Some(self.tokens().danger)
                             } else {
-                                Some(core::theme::Rgb(255, 255, 255))
+                                Some(tokens::status::VIEWER_GLYPH)
                             };
                             if crate::widgets::icon_button_on(
                                 ui,
@@ -4396,8 +4396,8 @@ impl App {
                                 36.0,
                                 &crate::i18n::t("updates.react"),
                                 heart_fg,
-                                core::theme::Rgb(26, 26, 26),
-                                core::theme::Rgb(45, 45, 45),
+                                tokens::status::VIEWER_MENU_FILL,
+                                tokens::status::VIEWER_MENU_HOVER,
                             )
                             .clicked()
                             {
@@ -4458,9 +4458,9 @@ impl App {
                                         crate::icons::Icon::X,
                                         28.0,
                                         &crate::i18n::t("common.close"),
-                                        Some(core::theme::Rgb(255, 255, 255)),
-                                        core::theme::Rgb(26, 26, 26),
-                                        core::theme::Rgb(45, 45, 45),
+                                        Some(tokens::status::VIEWER_GLYPH),
+                                        tokens::status::VIEWER_MENU_FILL,
+                                        tokens::status::VIEWER_MENU_HOVER,
                                     )
                                     .clicked()
                                     {

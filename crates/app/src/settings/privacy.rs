@@ -18,6 +18,7 @@
 use super::*;
 use crate::empty_states::composed as empty;
 use crate::icons::Icon;
+use crate::tokens;
 
 impl App {
     pub(crate) fn page_privacy(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
@@ -235,15 +236,21 @@ impl App {
                         / 2.0,
                 );
                 ui.vertical(|ui| {
-                    ui.label(RichText::new(&title).size(16.0));
+                    ui.label(RichText::new(&title).size(tokens::TEXT_BODY));
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing.x = 0.0;
-                        ui.label(RichText::new(&desc).size(14.0).color(rgb(t.text_secondary)));
-                        ui.label(RichText::new(" ").size(14.0));
+                        ui.label(
+                            RichText::new(&desc)
+                                .size(tokens::TEXT_BODY2)
+                                .color(rgb(t.text_secondary)),
+                        );
+                        ui.label(RichText::new(" ").size(tokens::TEXT_BODY2));
                         let link = ui
                             .add(
                                 egui::Label::new(
-                                    RichText::new(&learn).size(14.0).color(rgb(t.accent)),
+                                    RichText::new(&learn)
+                                        .size(tokens::TEXT_BODY2)
+                                        .color(rgb(t.accent)),
                                 )
                                 .sense(Sense::click()),
                             )
@@ -336,7 +343,7 @@ impl App {
         });
         ui.label(
             RichText::new(crate::i18n::t("privacy.last_seen_footnote"))
-                .size(14.0)
+                .size(tokens::TEXT_BODY2)
                 .color(rgb(t.text_secondary)),
         );
     }
@@ -444,7 +451,7 @@ impl App {
             ui.add_space(SP_1);
             ui.label(
                 RichText::new(crate::i18n::tf("privacy.status_excluded_count", "count", &count))
-                    .size(14.0)
+                    .size(tokens::TEXT_BODY2)
                     .color(rgb(t.text_secondary)),
             );
         }
@@ -478,7 +485,7 @@ impl App {
         }
         ui.label(
             RichText::new(crate::i18n::t("privacy.exceptions_caption"))
-                .size(14.0)
+                .size(tokens::TEXT_BODY2)
                 .color(rgb(t.text_secondary)),
         );
         ui.add_space(SP_2);
@@ -526,7 +533,7 @@ impl App {
         settings_card(ui, t, |ui| {
             ui.label(
                 RichText::new(crate::i18n::t("privacy.default_timer_caption"))
-                    .size(14.0)
+                    .size(tokens::TEXT_BODY2)
                     .color(rgb(t.text_secondary)),
             );
             ui.add_space(SP_1);
@@ -566,7 +573,7 @@ impl App {
         settings_card(ui, t, |ui| {
             ui.label(
                 RichText::new(crate::i18n::t("app_lock.privacy_pointer"))
-                    .size(14.0)
+                    .size(tokens::TEXT_BODY2)
                     .color(rgb(t.text_secondary)),
             );
             ui.add_space(SP_2);
@@ -627,7 +634,7 @@ impl App {
             settings_card(ui, t, |ui| {
                 ui.label(
                     RichText::new(crate::i18n::t("privacy.status_privacy_caption"))
-                        .size(14.0)
+                        .size(tokens::TEXT_BODY2)
                         .color(rgb(t.text_secondary)),
                 );
                 ui.add_space(SP_1);
@@ -670,7 +677,7 @@ impl App {
                 ui.add_space(SP_1);
                 ui.label(
                     RichText::new(crate::i18n::t("privacy.status_privacy_footnote"))
-                        .size(13.0)
+                        .size(tokens::settings::META_SIZE)
                         .color(rgb(t.text_secondary)),
                 );
             });
