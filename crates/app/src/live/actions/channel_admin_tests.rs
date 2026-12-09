@@ -79,3 +79,47 @@ pub(super) fn channel_created_opens_the_new_channel() {
         "the created metadata is cached"
     );
 }
+
+/// A dispatched edit reseeds the form baseline: saving a
+/// rename and then reverting the field to its pre-save
+/// value is a real change against the submitted values,
+/// so the second save sends it instead of diffing clean
+/// against the stale seed and sending nothing.
+#[test]
+pub(super) fn channel_edit_reseeds_after_a_dispatched_save() {
+    let (mut app, tx, ctx, cmd_rx) = live_app();
+    tx.send(channel_chat(OWN_JID, "City News")).unwrap();
+    tx.send(BackendEvent::ChannelsListed {
+        channels: vec![channel_meta(OWN_JID, backend::LiveChannelRole::Owner)],
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    let chat_id = jid_id(OWN_JID);
+    app.panels.channel_edit_name = "City News".to_owned();
+    app.panels.channel_edit_desc = "City news and events".to_owned();
+    app.panels.channel_edit_seed_name = "City News".to_owned();
+    app.panels.channel_edit_seed_desc = "City news and events".to_owned();
+    let _ = sent_commands(&cmd_rx);
+    app.panels.channel_edit_name = "City News Live".to_owned();
+    crate::channel_admin::update_channel_info(&mut app, chat_id);
+    let sent = sent_commands(&cmd_rx);
+    assert!(
+        sent.contains(&BackendCommand::UpdateChannelInfo {
+            jid: OWN_JID.to_owned(),
+            name: Some("City News Live".to_owned()),
+            description: None,
+        }),
+        "the rename is dispatched: {sent:?}"
+    );
+    app.panels.channel_edit_name = "City News".to_owned();
+    crate::channel_admin::update_channel_info(&mut app, chat_id);
+    let sent = sent_commands(&cmd_rx);
+    assert!(
+        sent.contains(&BackendCommand::UpdateChannelInfo {
+            jid: OWN_JID.to_owned(),
+            name: Some("City News".to_owned()),
+            description: None,
+        }),
+        "reverting to the pre-save value sends against the new baseline: {sent:?}"
+    );
+}
