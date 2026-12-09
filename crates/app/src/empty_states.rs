@@ -97,6 +97,21 @@ fn pictogram_for(icon: crate::icons::Icon) -> Pictogram {
     }
 }
 
+/// Scales a pictogram down to the surface it stands on,
+/// keeping its aspect: the wide illustrations (the Lists
+/// intro at 240 pt, the generated set at 168 pt) otherwise
+/// clip at both edges inside a narrow picker or a
+/// single-pane panel, where the title under them already
+/// wraps to the surface.
+fn fit_pictogram(size: Vec2, available_width: f32) -> Vec2 {
+    let cap = (available_width - 32.0).max(0.0);
+    if size.x <= cap || size.x <= 0.0 {
+        size
+    } else {
+        size * (cap / size.x)
+    }
+}
+
 /// The one empty-state anatomy: the illustration bare and
 /// centred, the title under it, then the caption. The
 /// surface's action, when it has one, follows below.
@@ -109,7 +124,7 @@ pub(crate) fn illustrated(
 ) {
     ui.add_space(crate::theme::SP_4);
     ui.vertical_centered(|ui| {
-        let size = pictogram.display_size();
+        let size = fit_pictogram(pictogram.display_size(), ui.available_width());
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         paint_pictogram(ui, pictogram, rect);
         ui.add_space(crate::theme::SP_3);
@@ -127,7 +142,7 @@ pub(crate) fn illustrated(
 pub(crate) fn inline(ui: &mut egui::Ui, t: Tokens, pictogram: Pictogram, text: &str) {
     ui.add_space(crate::theme::SP_3);
     ui.vertical_centered(|ui| {
-        let size = pictogram.display_size() * 0.55;
+        let size = fit_pictogram(pictogram.display_size() * 0.55, ui.available_width());
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         paint_pictogram(ui, pictogram, rect);
         ui.add_space(crate::theme::SP_2);
@@ -543,17 +558,22 @@ struct TileSpec<'a> {
     rung: Rgb,
 }
 
-fn shortcut_tile(ui: &mut egui::Ui, t: Tokens, spec: TileSpec<'_>, left: f32, top: f32) -> bool {
-    const W: f32 = 120.0;
-    const H: f32 = 120.0;
-    let rect = egui::Rect::from_min_size(Pos2::new(left, top), Vec2::new(W, H));
+fn shortcut_tile(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    spec: TileSpec<'_>,
+    left: f32,
+    top: f32,
+    tile: f32,
+) -> bool {
+    let rect = egui::Rect::from_min_size(Pos2::new(left, top), Vec2::splat(tile));
     let resp = ui.interact(rect, egui::Id::unique(("empty_tile", spec.id)), Sense::click());
     let hov = crate::anim::hover_factor(ui, ("empty_tile_hov", spec.id), resp.hovered());
     let fill = rgb(core::theme::mix(spec.rung, t.text_primary, 0.07 * hov));
     ui.painter().rect_filled(rect, egui::CornerRadius::same(14), fill);
     crate::icons::draw(ui.painter(), spec.icon, rect.center(), 26.0, rgb(t.text_primary), fill);
     ui.painter().text(
-        Pos2::new(rect.center().x, top + H + 25.0),
+        Pos2::new(rect.center().x, top + tile + 25.0),
         Align2::CENTER_CENTER,
         spec.label,
         FontId::proportional(12.5),
@@ -566,9 +586,32 @@ fn shortcut_tile(ui: &mut egui::Ui, t: Tokens, spec: TileSpec<'_>, left: f32, to
 /// centred below, each label under its tile (S10's measured
 /// geometry: 120pt tiles, a 90pt gap in the row, the second
 /// row 116pt below the first row's foot).
-fn calls_tiles(ui: &mut egui::Ui, t: Tokens, cx: f32, y: f32) -> Option<EmptyAction> {
+/// The Calls tile block's scale at a pane width: the
+/// measured 330 pt row (two 120 pt tiles, a 90 pt gap)
+/// shrinks as one piece inside a narrower pane instead of
+/// clipping the outer tiles, and never grows past the
+/// measured size in a wide one.
+fn calls_tiles_scale(pane_width: f32) -> f32 {
+    ((pane_width - 32.0) / 330.0).clamp(0.0, 1.0)
+}
+
+/// The Calls action block: two tiles on the top
+/// row, one centred below, each label under its
+/// tile (S10's measured geometry: 120pt tiles, a
+/// 90pt gap in the row, the second row 116pt
+/// below the first row's foot).
+fn calls_tiles(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    cx: f32,
+    y: f32,
+    pane_width: f32,
+) -> Option<EmptyAction> {
     let mut action = None;
-    let row_w = 120.0 * 2.0 + 90.0;
+    let scale = calls_tiles_scale(pane_width);
+    let tile = 120.0 * scale;
+    let gap = 90.0 * scale;
+    let row_w = tile * 2.0 + gap;
     let mut x = cx - row_w / 2.0;
     if shortcut_tile(
         ui,
@@ -581,10 +624,11 @@ fn calls_tiles(ui: &mut egui::Ui, t: Tokens, cx: f32, y: f32) -> Option<EmptyAct
         },
         x,
         y,
+        tile,
     ) {
         action = Some(EmptyAction::StartCall);
     }
-    x += 120.0 + 90.0;
+    x += tile + gap;
     if shortcut_tile(
         ui,
         t,
@@ -596,6 +640,7 @@ fn calls_tiles(ui: &mut egui::Ui, t: Tokens, cx: f32, y: f32) -> Option<EmptyAct
         },
         x,
         y,
+        tile,
     ) {
         action = Some(EmptyAction::NewCallLink);
     }
@@ -608,8 +653,9 @@ fn calls_tiles(ui: &mut egui::Ui, t: Tokens, cx: f32, y: f32) -> Option<EmptyAct
             label: &crate::i18n::t("empty.calls_dial"),
             rung: t.bg_tile_alt,
         },
-        cx - 60.0,
-        y + 120.0 + 116.0,
+        cx - tile / 2.0,
+        y + tile + 116.0 * scale,
+        tile,
     ) {
         action = Some(EmptyAction::CallNumber);
     }
@@ -690,7 +736,7 @@ impl App {
                         s.clone(),
                         FontId::proportional(14.0),
                         rgb(t.text_secondary),
-                        420.0,
+                        (rect.width() - 32.0).clamp(0.0, 420.0),
                     )
                 });
                 // The Calls action block: two tiles on the top
@@ -698,7 +744,8 @@ impl App {
                 // tile (S10's measured geometry: 120pt tiles, a
                 // 90pt gap in the row, the second row 116pt
                 // below the first row's foot).
-                const CALLS_BLOCK_H: f32 = 120.0 + 116.0 + 120.0 + 38.0;
+                let calls_block_h =
+                    (120.0 + 116.0 + 120.0) * calls_tiles_scale(rect.width()) + 38.0;
                 let mut block_h = 0.0;
                 if let Some(p) = pictogram {
                     block_h += p.display_size().y + 18.0;
@@ -709,7 +756,7 @@ impl App {
                 if let Some(g) = &sub_galley {
                     block_h += g.size().y + 20.0;
                 }
-                block_h += if screen == Screen::Calls { CALLS_BLOCK_H } else { 56.0 + 28.0 };
+                block_h += if screen == Screen::Calls { calls_block_h } else { 56.0 + 28.0 };
                 // The pane footer (Calls, Communities) reserves
                 // its strip at the foot; the block centres in
                 // what remains above it.
@@ -737,10 +784,15 @@ impl App {
                     ui.painter().galley(Pos2::new(cx - size.x / 2.0, y), g, rgb(t.text_secondary));
                     y += size.y + 20.0;
                 }
-                // The action row, per destination.
+                // The action row, per destination. The
+                // three-circle row keeps its measured 144 pt
+                // pitch in a wide pane and tightens inside a
+                // narrow one, so the outer circles (56 pt)
+                // never clip at the pane edges.
+                let circle_offset = 144.0_f32.min((rect.width() / 2.0 - 36.0).max(64.0));
                 match screen {
                     Screen::Calls => {
-                        if let Some(a) = calls_tiles(ui, t, cx, y) {
+                        if let Some(a) = calls_tiles(ui, t, cx, y, rect.width()) {
                             action = Some(a);
                         }
                     }
@@ -783,7 +835,7 @@ impl App {
                             "chats_document",
                             crate::icons::Icon::Document,
                             &crate::i18n::t("empty.chats_document"),
-                            cx - 144.0,
+                            cx - circle_offset,
                             y,
                         ) {
                             action = Some(EmptyAction::NewChatPicker);
@@ -805,7 +857,7 @@ impl App {
                             "chats_invite",
                             crate::icons::Icon::Mail,
                             &crate::i18n::t("empty.chats_invite"),
-                            cx + 144.0,
+                            cx + circle_offset,
                             y,
                         ) {
                             action = Some(EmptyAction::InviteFriends);
@@ -971,6 +1023,21 @@ mod tests {
         assert_eq!(Pictogram::Status.display_size(), Vec2::new(73.0, 72.0));
         assert_eq!(Pictogram::Channels.display_size(), Vec2::new(73.0, 73.0));
         assert_eq!(Pictogram::Communities.display_size(), Vec2::new(86.0, 56.0));
+    }
+
+    #[test]
+    fn pictograms_and_calls_tiles_fit_a_narrow_pane() {
+        // Wide surfaces keep the measured sizes untouched.
+        assert_eq!(fit_pictogram(Vec2::new(240.0, 120.0), 440.0), Vec2::new(240.0, 120.0));
+        assert_eq!(calls_tiles_scale(800.0), 1.0);
+        // A 272 pt pane leaves 240 pt inside the insets: the
+        // Lists intro fits exactly and the Calls row scales
+        // to the same inner width instead of clipping.
+        assert_eq!(fit_pictogram(Vec2::new(240.0, 120.0), 272.0), Vec2::new(240.0, 120.0));
+        let shrunk = fit_pictogram(Vec2::new(240.0, 120.0), 152.0);
+        assert_eq!(shrunk, Vec2::new(120.0, 60.0), "aspect kept while shrinking");
+        assert!((330.0 * calls_tiles_scale(272.0) - 240.0).abs() < 0.01);
+        assert_eq!(calls_tiles_scale(32.0), 0.0);
     }
 
     #[test]
