@@ -428,7 +428,7 @@ pub fn draw_centered_ink(
 /// around the rendered glyph; the galley rect is the
 /// advance-by-line-height em box, which is the fallback
 /// for a glyph with no ink to bound.
-fn ink_center(galley: &egui::Galley) -> Pos2 {
+pub(crate) fn ink_center(galley: &egui::Galley) -> Pos2 {
     let ink = galley.mesh_bounds;
     if ink.is_finite() && ink.width() > 0.0 && ink.height() > 0.0 {
         ink.center()

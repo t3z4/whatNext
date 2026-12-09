@@ -147,17 +147,19 @@ fn paint_identity_mark(
     painter.circle_filled(center, radius, pair.disc);
     match avatar_initial(name) {
         Some(initial) => {
-            // Optical centre: CENTER_CENTER centres the
-            // line box, whose descender space sits below the
-            // cap, so a bare initial reads high in the disc.
-            // A small downward shift centres the cap itself.
-            painter.text(
-                center + egui::Vec2::new(0.0, radius * 0.04),
-                egui::Align2::CENTER_CENTER,
-                initial.to_string(),
-                crate::theme::medium(radius * 0.85),
-                pair.glyph,
-            );
+            // Centre the letter's ink, not its line box:
+            // the line box carries descender space below
+            // the cap, so a bare initial centred on the box
+            // reads high in the disc, and letters whose ink
+            // sits off the advance centre read sideways.
+            // The tight ink bounds place every initial on
+            // the disc centre at any radius.
+            let font = crate::theme::medium(radius * 0.85);
+            let galley = painter
+                .ctx()
+                .fonts_mut(|f| f.layout_no_wrap(initial.to_string(), font, pair.glyph));
+            let origin = center - crate::icons::ink_center(&galley).to_vec2();
+            painter.galley(origin, galley, pair.glyph);
         }
         None => {
             crate::icons::draw_centered_ink(

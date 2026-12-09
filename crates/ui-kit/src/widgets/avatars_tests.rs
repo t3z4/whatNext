@@ -170,6 +170,32 @@ mod tests {
         assert!(!text_runs(&group).iter().any(|t| t == "L"));
     }
 
+    /// An initial letter paints its ink on the disc centre
+    /// whatever the letter: cap-only letters, the descender
+    /// tail of Q and the off-advance ink of K and J all
+    /// centre by their tight bounds, not the line box.
+    #[test]
+    fn initial_ink_paints_on_disc_centre() {
+        for name in ["Ana", "Katarina", "Quinn", "Juan", "Wulan", "Ira"] {
+            let shapes = painted_placeholder(name, false, 3, true);
+            let ink = shapes
+                .iter()
+                .filter_map(|s| match s {
+                    Shape::Text(text) if text.galley.job.text.chars().count() == 1 => {
+                        Some(text.galley.mesh_bounds.translate(text.pos.to_vec2()))
+                    }
+                    _ => None,
+                })
+                .reduce(|a, b| a.union(b))
+                .expect("the initial paints");
+            assert!(
+                (ink.center().x - 60.0).abs() <= 0.01 && (ink.center().y - 60.0).abs() <= 0.01,
+                "{name} ink centre {:?} vs disc centre (60, 60)",
+                ink.center()
+            );
+        }
+    }
+
     /// The shapes a placeholder paints inside its avatar slot
     /// (a 100 pt square around the harness centre): the panel
     /// background the harness itself paints spans the whole
