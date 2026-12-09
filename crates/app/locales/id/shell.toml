@@ -103,6 +103,7 @@
 "connect.disclaimer" = "Klien tidak resmi. Menggunakannya mungkin melanggar ketentuan layanan WhatsApp."
 "connect.get_pairing_code" = "Berikutnya"
 "connect.enter_number_first" = "Masukkan nomor telepon Anda terlebih dahulu."
+"connect.code_expired" = "Kode penautan itu kedaluwarsa. Minta yang baru."
 "connect.search_country" = "Cari negara"
 "connect.enter_code_on_phone" = "Masukkan kode ini di telepon Anda"
 "connect.enter_phone_number" = "Masukkan nomor telepon Anda"
