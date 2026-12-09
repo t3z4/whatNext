@@ -474,6 +474,67 @@ fn calls_panel_paints_the_callers_live_photo() {
     );
 }
 
+/// The hang regression guard: opening Calls on a live
+/// account whose call log names more distinct chats than
+/// the avatar texture cache holds must not resolve (and
+/// synchronously decode) every caller's picture up front.
+/// The rows are virtualized, so photo resolution is
+/// bounded to a window around the painted range; resolving
+/// the whole log thrashes the LRU cache and re-decodes
+/// hundreds of pictures on the UI thread every frame,
+/// which is the owner's Not Responding window.
+#[test]
+fn calls_panel_photo_resolution_stays_inside_the_painted_window() {
+    let ctx = eframe::egui::Context::default();
+    let (mut app, _cmd_rx) = fake_call_app(&ctx);
+    app.session.live.as_mut().unwrap().fake = false;
+    app.shell.portrait = false;
+    let template = app.chatlist.chats[0].clone();
+    let total = 400u64;
+    app.chatlist.chats = (0..total)
+        .map(|i| {
+            let mut chat = template.clone();
+            chat.id = 10_000 + i;
+            chat.title = format!("Caller {i}");
+            chat.favorite = false;
+            chat.messages = Vec::new();
+            chat
+        })
+        .collect();
+    {
+        let session = app.session.live.as_mut().unwrap();
+        for i in 0..total {
+            let jid = format!("62812{:07}@s.whatsapp.net", i);
+            session.jids.insert(10_000 + i, jid.clone());
+            session.put_avatar_bytes(jid, staged_png());
+        }
+    }
+    app.calls.live_entries = (0..total)
+        .map(|i| {
+            entry(
+                20_000 + i,
+                10_000 + i,
+                CallDirection::Incoming,
+                false,
+                1_700_000_000 - i as i64,
+            )
+        })
+        .collect();
+    drive_calls_panel(&mut app, &ctx);
+    let decoded = (0..total)
+        .filter(|i| {
+            app.media
+                .live_avatar_textures
+                .contains_key(&format!("62812{:07}@s.whatsapp.net", i))
+        })
+        .count();
+    assert!(
+        decoded <= 96,
+        "one panel frame decoded {decoded} caller pictures; resolution must stay \
+         inside the painted window, not walk the whole call log"
+    );
+}
+
 /// The demo regression guard: in demo mode the panel
 /// paints the bundled portraits exactly as before (the
 /// caller's bundled portrait texture is in the frame).
