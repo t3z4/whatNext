@@ -771,17 +771,9 @@ impl App {
         let t = self.tokens();
         let mut close = false;
         let mut proceed = false;
-        egui::Area::new(egui::Id::unique("lists_intro_dim"))
-            .order(egui::Order::Middle)
-            .fixed_pos(egui::Pos2::ZERO)
-            .show(ctx, |ui| {
-                let screen = ui.ctx().content_rect();
-                let resp = ui.allocate_rect(screen, egui::Sense::click());
-                ui.painter().rect_filled(screen, 0.0, crate::theme::modal_dim(1.0));
-                if resp.clicked() {
-                    close = true;
-                }
-            });
+        if crate::widgets::dialog_backdrop_below_phase(ctx, "lists_intro", t, 1.0) {
+            close = true;
+        }
         egui::Area::new(egui::Id::unique("lists_intro"))
             .pivot(egui::Align2::CENTER_CENTER)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)

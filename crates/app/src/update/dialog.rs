@@ -104,8 +104,8 @@ pub(crate) fn draw(app: &mut App, ctx: &egui::Context) {
         // paints at full strength, so a near-zero entrance
         // opacity left a blank white card. Floor it.
         ui.set_opacity(0.35 + 0.65 * p.clamp(0.0, 1.0));
-        crate::theme::dialog_frame(t).fill(crate::theme::popup_fill(t)).show(ui, |ui| {
-            ui.set_width(352.0);
+        crate::widgets::dialog_frame(t).show(ui, |ui| {
+            ui.set_width(crate::widgets::dialog_content_width(ctx));
             let (title, primary) = title_for(&phase, staged_installer);
             ui.label(
                 egui::RichText::new(title)
@@ -145,34 +145,12 @@ pub(crate) fn draw(app: &mut App, ctx: &egui::Context) {
 /// running behind the dialog, and the About page and the rail
 /// dot keep speaking for it.
 fn draw_backdrop(ctx: &egui::Context, t: core::theme::Tokens, p: f32) -> bool {
-    let mut close = false;
-    let backdrop = egui::Area::new(egui::Id::unique("update_dialog_dim"))
-        .order(egui::Order::Middle)
-        .fixed_pos(egui::Pos2::ZERO)
-        .interactable(true);
-    backdrop.show(ctx, |ui| {
-        let rect = ui.ctx().content_rect();
-        ui.painter().rect_filled(rect, 0.0, crate::theme::modal_backdrop(t, p));
-        ui.allocate_rect(rect, egui::Sense::click());
-        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-            close = true;
-        }
-        if ui.ctx().input(|i| i.pointer.any_click())
-            && ui.ctx().input(|i| {
-                i.pointer.interact_pos().is_some_and(|pos| !card_rect(ctx).contains(pos))
-            })
-        {
-            close = true;
-        }
-    });
-    close
-}
-
-/// The dialog card's last painted rect, remembered so the
-/// backdrop can tell a click on the dim from a click on the
-/// card itself.
-fn card_rect(ctx: &egui::Context) -> egui::Rect {
-    ctx.memory(|m| m.area_rect(egui::Id::unique("update_dialog")).unwrap_or(egui::Rect::NOTHING))
+    // The shared below-layer scrim: a click on the card
+    // itself never reaches it (the card's frame rides a
+    // layer above), so no card-rect bookkeeping is needed
+    // to tell a dim click from a card click.
+    crate::widgets::dialog_backdrop_below_phase(ctx, "update_dialog", t, p)
+        || ctx.input(|i| i.key_pressed(egui::Key::Escape))
 }
 
 /// The title and primary action for a phase. Informational
@@ -338,7 +316,9 @@ fn download_body(ui: &mut egui::Ui, t: core::theme::Tokens, progress: Option<(u6
                 egui::Sense::hover(),
             );
             let painter = ui.painter();
-            painter.rect_filled(rect, 3.0, crate::theme::rgb(t.bg_panel_alt));
+            // The search rung: panel-alt is white in the light
+            // scheme, where the track vanished into the card.
+            painter.rect_filled(rect, 3.0, crate::theme::rgb(t.bg_search));
             let mut fill = rect;
             fill.max.x = rect.min.x + rect.width() * frac;
             painter.rect_filled(fill, 3.0, crate::theme::rgb(t.accent));
@@ -372,26 +352,39 @@ fn actions_row(
     primary: &Option<(String, Action)>,
 ) -> Outcome {
     let mut outcome = Outcome::None;
+    let suppressed =
+        matches!(phase, UpdatePhase::Available) && install_kind == InstallKind::SystemPackage;
+    let primary = if suppressed { None } else { primary.as_ref() };
     ui.horizontal(|ui| {
-        if crate::widgets::button(
-            ui,
-            t,
-            &crate::i18n::t("about_page.dialog_later"),
-            crate::widgets::Btn::Quiet,
-        )
-        .clicked()
+        // With a primary action the safe action sits left
+        // and the primary right; alone, the safe action
+        // takes the primary's right seat instead of
+        // stranding as an orphan at the left edge.
+        if primary.is_some()
+            && crate::widgets::button(
+                ui,
+                t,
+                &crate::i18n::t("about_page.dialog_later"),
+                crate::widgets::Btn::Quiet,
+            )
+            .clicked()
         {
             outcome = Outcome::Close;
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if let Some((label, action)) = primary {
-                let suppressed = matches!(phase, UpdatePhase::Available)
-                    && install_kind == InstallKind::SystemPackage;
-                if !suppressed
-                    && crate::widgets::button(ui, t, label, crate::widgets::Btn::Primary).clicked()
-                {
+                if crate::widgets::button(ui, t, label, crate::widgets::Btn::Primary).clicked() {
                     outcome = Outcome::Act(*action);
                 }
+            } else if crate::widgets::button(
+                ui,
+                t,
+                &crate::i18n::t("about_page.dialog_later"),
+                crate::widgets::Btn::Quiet,
+            )
+            .clicked()
+            {
+                outcome = Outcome::Close;
             }
         });
     });

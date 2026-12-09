@@ -66,9 +66,13 @@ pub fn text_field_password_reveal(
     toggle_hint: &str,
 ) -> egui::Response {
     let width = width.min(ui.available_width()).max(0.0);
+    // The hairline keeps the field's edge deliberate on
+    // a same-tone dialog surface, where the recessed fill
+    // alone all but vanishes in the light scheme.
     let frame = egui::Frame::new()
         .fill(field_fill(t))
         .corner_radius(t.radius.micro)
+        .stroke(egui::Stroke::new(1.0_f32, crate::theme::hairline(t)))
         .inner_margin(egui::Margin::symmetric(10, 8));
     let shown = frame.show(ui, |ui| {
         ui.horizontal(|ui| {
@@ -137,9 +141,13 @@ fn text_field_impl(
     // kit width inside a narrow panel) clamps to the row
     // instead of painting past its right edge.
     let width = width.min(ui.available_width()).max(0.0);
+    // The hairline keeps the field's edge deliberate on
+    // a same-tone dialog surface, where the recessed fill
+    // alone all but vanishes in the light scheme.
     let frame = egui::Frame::new()
         .fill(field_fill(t))
         .corner_radius(t.radius.micro)
+        .stroke(egui::Stroke::new(1.0_f32, crate::theme::hairline(t)))
         .inner_margin(egui::Margin::symmetric(10, 8));
     let shown = frame.show(ui, |ui| {
         let edit = if rows > 1 {
