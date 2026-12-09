@@ -163,7 +163,13 @@ impl App {
         self.settings.notify_sound = v;
         divider(ui, t);
         let mut v = self.settings.notify_outgoing_sound;
-        switch_row_with(ui, t, &crate::i18n::t("notifications.outgoing_sound"), "", &mut v);
+        switch_row_with(
+            ui,
+            t,
+            &crate::i18n::t("notifications.outgoing_sound"),
+            &crate::i18n::t("notifications.outgoing_sound_caption"),
+            &mut v,
+        );
         self.settings.notify_outgoing_sound = v;
         divider(ui, t);
         let mut v = self.services.tray_residence;
@@ -335,7 +341,13 @@ fn notify_category_row(
 ) -> bool {
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 56.0), Sense::click());
-    let hov = crate::anim::hover_factor(ui, ("notify_category", id), response.hovered());
+    // Keyboard focus answers with the same wash as hover,
+    // so tabbing through the categories is visible.
+    let hov = crate::anim::hover_factor(
+        ui,
+        ("notify_category", id),
+        response.hovered() || response.has_focus(),
+    );
     if hov > 0.001 {
         let fill = core::theme::mix(t.bg_panel, t.bg_search, hov);
         ui.painter().rect_filled(rect, crate::theme::RADIUS_MICRO, rgb(fill));
@@ -349,17 +361,25 @@ fn notify_category_row(
         rgb(t.text_secondary),
         rgb(t.bg_panel),
     );
+    // Both lines ellipsize inside the space left of the
+    // chevron: a long localized title must not paint under
+    // it on a narrow panel.
+    let budget = (rect.right() - 28.0 - (rect.left() + 44.0)).max(0.0);
+    let shown_title =
+        crate::widgets::ellipsize(ui, title, FontId::proportional(tokens::TEXT_BODY), budget);
     ui.painter().text(
         Pos2::new(rect.left() + 44.0, cy - 11.0),
         egui::Align2::LEFT_CENTER,
-        title,
+        shown_title,
         FontId::proportional(tokens::TEXT_BODY),
         rgb(t.text_primary),
     );
+    let shown_state =
+        crate::widgets::ellipsize(ui, state, FontId::proportional(tokens::TEXT_BODY2), budget);
     ui.painter().text(
         Pos2::new(rect.left() + 44.0, cy + 12.0),
         egui::Align2::LEFT_CENTER,
-        state,
+        shown_state,
         FontId::proportional(tokens::TEXT_BODY2),
         rgb(t.text_secondary),
     );

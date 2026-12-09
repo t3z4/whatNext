@@ -86,20 +86,87 @@ pub(crate) struct OwnBusinessForm {
     pub(crate) days: Vec<OwnBusinessDayForm>,
 }
 
+/// Why a field's draft was refused before anything was
+/// sent, so the editor words the actual field's problem
+/// instead of blaming the hours for every refusal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OwnBusinessInvalid {
+    Hours,
+    Email,
+    Websites,
+}
+
 /// Formats minutes past midnight as `HH:MM`.
 fn minutes_to_hhmm(minutes: u32) -> String {
     format!("{:02}:{:02}", minutes / 60, minutes % 60)
 }
 
 /// Parses an `HH:MM` field into minutes past midnight.
+/// Digits only, one or two per side: a signed, spaced or
+/// worded time is refused, not reinterpreted. `24:00`
+/// parses to 1440 and is only a valid close (the caller
+/// bounds each side).
 fn hhmm_to_minutes(text: &str) -> Option<u32> {
     let (h, m) = text.trim().split_once(':')?;
-    let h: u32 = h.trim().parse().ok()?;
-    let m: u32 = m.trim().parse().ok()?;
-    if h > 23 || m > 59 {
+    let digits = |part: &str| {
+        (!part.is_empty() && part.len() <= 2 && part.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| part.parse::<u32>().ok())
+            .flatten()
+    };
+    let (h, m) = (digits(h)?, digits(m)?);
+    if h > 24 || m > 59 || (h == 24 && m != 0) {
         return None;
     }
     Some(h * 60 + m)
+}
+
+/// Whether an email draft is one plain address, the same
+/// rule the profile dock uses before handing an address
+/// to the OS: no parameters, no second recipient, no
+/// whitespace or control characters.
+fn valid_email(email: &str) -> bool {
+    let Some((local, domain)) = email.split_once('@') else {
+        return false;
+    };
+    let plain = |part: &str, extra: &[char]| {
+        !part.is_empty()
+            && part.chars().all(|c| {
+                c.is_ascii_alphanumeric()
+                    || matches!(c, '.' | '-' | '_' | '+' | '%')
+                    || extra.contains(&c)
+            })
+    };
+    plain(local, &['\''])
+        && plain(domain, &[])
+        && domain.contains('.')
+        && !domain.starts_with('.')
+        && !domain.ends_with('.')
+        && !domain.contains("..")
+}
+
+/// Whether a website draft is one plain web address:
+/// http or https when a scheme is stated, a dotted host,
+/// and no whitespace or control characters anywhere.
+fn valid_website(site: &str) -> bool {
+    if site.is_empty() || site.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return false;
+    }
+    let rest = match site.split_once("://") {
+        Some((scheme, rest)) => {
+            if !matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https") {
+                return false;
+            }
+            rest
+        }
+        None => site,
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = host.rsplit('@').next().unwrap_or("");
+    let host = host.split(':').next().unwrap_or("");
+    host.contains('.')
+        && host.split('.').all(|label| {
+            !label.is_empty() && label.chars().all(|c| c.is_alphanumeric() || c == '-')
+        })
 }
 
 impl OwnBusinessForm {
@@ -156,8 +223,14 @@ impl OwnBusinessForm {
                     .map(|d| OwnBusinessDayForm {
                         day: d.day.clone(),
                         mode: d.mode.clone(),
-                        open: d.open_minutes.map_or_else(String::new, minutes_to_hhmm),
-                        close: d.close_minutes.map_or_else(String::new, minutes_to_hhmm),
+                        open: d
+                            .open_minutes
+                            .filter(|m| *m < 1440)
+                            .map_or_else(String::new, minutes_to_hhmm),
+                        close: d
+                            .close_minutes
+                            .filter(|m| *m <= 1440)
+                            .map_or_else(String::new, minutes_to_hhmm),
                     })
                     .collect()
             },
@@ -182,14 +255,14 @@ impl OwnBusinessForm {
     /// Builds the save delta against the fetched profile:
     /// only the fields the draft actually changed are set,
     /// so a save can never clear a field the form did not
-    /// touch. `Ok(None)` means nothing changed. `Err(())`
-    /// means a `specific_hours` day carries a time that is
-    /// not `HH:MM`; the caller words that for the user.
+    /// touch. `Ok(None)` means nothing changed. An `Err`
+    /// names the field whose draft is not sendable; the
+    /// caller words that for the user.
     #[allow(dead_code)]
     pub(crate) fn build_update(
         &self,
         profile: &backend::LiveBusinessProfile,
-    ) -> Result<Option<backend::LiveBusinessProfileUpdate>, ()> {
+    ) -> Result<Option<backend::LiveBusinessProfileUpdate>, OwnBusinessInvalid> {
         let mut update = backend::LiveBusinessProfileUpdate::default();
         for field in [
             OwnBusinessField::Description,
@@ -211,7 +284,7 @@ impl OwnBusinessForm {
     /// Builds the delta for one field only, for the
     /// per-field edit rhythm: committing one field sends
     /// exactly that field's change, and the rest of the
-    /// profile stays untouched. Same `Ok(None)` / `Err(())`
+    /// profile stays untouched. Same `Ok(None)` / `Err`
     /// contract as [`build_update`](Self::build_update).
     /// The name carries no business delta (it travels on
     /// `UpdateOwnProfile`): `Ok(None)` for it always.
@@ -219,7 +292,7 @@ impl OwnBusinessForm {
         &self,
         field: OwnBusinessField,
         profile: &backend::LiveBusinessProfile,
-    ) -> Result<Option<backend::LiveBusinessProfileUpdate>, ()> {
+    ) -> Result<Option<backend::LiveBusinessProfileUpdate>, OwnBusinessInvalid> {
         let mut update = backend::LiveBusinessProfileUpdate::default();
         self.fill_field_update(field, profile, &mut update)?;
         if update == backend::LiveBusinessProfileUpdate::default() {
@@ -250,14 +323,14 @@ impl OwnBusinessForm {
 
     /// Fills `update` with one field's delta against the
     /// fetched profile, leaving the other fields alone.
-    /// Returns `Err(())` when the hours field carries a
-    /// `specific_hours` day whose time is not `HH:MM`.
+    /// Returns an `Err` naming the field when its draft
+    /// is not sendable.
     fn fill_field_update(
         &self,
         field: OwnBusinessField,
         profile: &backend::LiveBusinessProfile,
         update: &mut backend::LiveBusinessProfileUpdate,
-    ) -> Result<(), ()> {
+    ) -> Result<(), OwnBusinessInvalid> {
         match field {
             OwnBusinessField::Name => {
                 // The name travels on UpdateOwnProfile, never
@@ -268,20 +341,30 @@ impl OwnBusinessForm {
                     text_delta(&self.description, Some(profile.description.as_str()));
             }
             OwnBusinessField::Email => {
+                let email = self.email.trim();
+                if !email.is_empty() && !valid_email(email) {
+                    return Err(OwnBusinessInvalid::Email);
+                }
                 update.email = text_delta(&self.email, profile.email.as_deref());
             }
             OwnBusinessField::Address => {
                 update.address = text_delta(&self.address, profile.address.as_deref());
             }
             OwnBusinessField::Websites => {
-                let mut websites: Vec<String> = self
-                    .websites
-                    .iter()
-                    .map(|site| site.trim())
-                    .filter(|site| !site.is_empty())
-                    .take(2)
-                    .map(str::to_owned)
-                    .collect();
+                let mut websites: Vec<String> = Vec::new();
+                for site in self.websites.iter().map(|site| site.trim()).filter(|s| !s.is_empty()) {
+                    if !valid_website(site) {
+                        return Err(OwnBusinessInvalid::Websites);
+                    }
+                    // The same site in both boxes is one
+                    // link, stated once.
+                    if !websites.iter().any(|w| w.eq_ignore_ascii_case(site)) {
+                        websites.push(site.to_owned());
+                    }
+                    if websites.len() == 2 {
+                        break;
+                    }
+                }
                 // A profile carrying more than the native
                 // two sites keeps the extras: the panel
                 // shows two boxes, and committing them must
@@ -327,19 +410,25 @@ impl OwnBusinessForm {
     /// nor the note changed (an all-closed seeded week
     /// against an empty profile counts as unchanged, so
     /// the rows alone never send an hours delta).
-    /// `Err(())` means a `specific_hours` day carries a
-    /// time that is not `HH:MM`.
+    /// An `Err` means a `specific_hours` day carries a
+    /// time that is not a usable `HH:MM` interval.
     fn build_hours_update(
         &self,
         profile: &backend::LiveBusinessProfile,
-    ) -> Result<Option<backend::LiveBusinessHoursUpdate>, ()> {
+    ) -> Result<Option<backend::LiveBusinessHoursUpdate>, OwnBusinessInvalid> {
         let mut days = Vec::with_capacity(self.days.len());
         for day in &self.days {
             let (open, close) = if day.mode == "specific_hours" {
-                (
-                    Some(hhmm_to_minutes(&day.open).ok_or(())?),
-                    Some(hhmm_to_minutes(&day.close).ok_or(())?),
-                )
+                let open = hhmm_to_minutes(&day.open).ok_or(OwnBusinessInvalid::Hours)?;
+                let close = hhmm_to_minutes(&day.close).ok_or(OwnBusinessInvalid::Hours)?;
+                // The open sits inside the day, the close
+                // at or before midnight (24:00), and an
+                // equal pair is not an interval: a 24 hour
+                // day is the open_24h mode, not 09:00-09:00.
+                if open >= 1440 || close > 1440 || open == close {
+                    return Err(OwnBusinessInvalid::Hours);
+                }
+                (Some(open), Some(close))
             } else {
                 (None, None)
             };
@@ -723,6 +812,53 @@ mod own_business_form_tests {
             form.build_field_update(OwnBusinessField::Name, &profile),
             Ok(None),
             "the name carries no business delta"
+        );
+    }
+    /// Bad contact drafts are refused in the editor with
+    /// the field named, a duplicated website commits once,
+    /// and a midnight close (24:00) is a real interval
+    /// while an equal open and close is not.
+    #[test]
+    fn own_business_contact_and_hours_validation() {
+        let profile = an_own_profile();
+        let mut form = OwnBusinessForm::seed(&profile, "Shop Owner");
+        form.email = "shop@example.com, other@example.com".to_owned();
+        assert_eq!(
+            form.build_field_update(OwnBusinessField::Email, &profile),
+            Err(OwnBusinessInvalid::Email)
+        );
+        form.websites = vec!["file:///etc/passwd".to_owned()];
+        assert_eq!(
+            form.build_field_update(OwnBusinessField::Websites, &profile),
+            Err(OwnBusinessInvalid::Websites)
+        );
+        form.websites = vec!["example.com".to_owned(), "EXAMPLE.com".to_owned()];
+        let update = form
+            .build_field_update(OwnBusinessField::Websites, &profile)
+            .expect("valid website")
+            .expect("a delta");
+        assert_eq!(update.websites, Some(vec!["example.com".to_owned()]));
+        form.days = vec![OwnBusinessDayForm {
+            day: "mon".to_owned(),
+            mode: "specific_hours".to_owned(),
+            open: "09:00".to_owned(),
+            close: "24:00".to_owned(),
+        }];
+        let update = form
+            .build_field_update(OwnBusinessField::Hours, &profile)
+            .expect("midnight close")
+            .expect("a delta");
+        assert_eq!(update.hours.expect("hours").days[0].close_minutes, Some(1440));
+        form.days[0].close = "09:00".to_owned();
+        assert_eq!(
+            form.build_field_update(OwnBusinessField::Hours, &profile),
+            Err(OwnBusinessInvalid::Hours),
+            "an equal pair is not a 24 hour day"
+        );
+        form.days[0].close = "+17:00".to_owned();
+        assert_eq!(
+            form.build_field_update(OwnBusinessField::Hours, &profile),
+            Err(OwnBusinessInvalid::Hours)
         );
     }
 }
