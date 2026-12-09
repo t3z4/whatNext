@@ -5,10 +5,11 @@ are the same thing, mechanically.
 Checks, all derived from the files themselves:
 
   1. Triggers. ci.yml runs the fast affected-packages gate on
-     pull requests to main and the full multi-platform matrix
-     on pushes to main and v* tags and on workflow_dispatch,
-     with docs-only main pushes skipped by path filter and
-     superseded pull request and main runs cancelled;
+     pull requests to staging and main and on pushes to
+     staging, and the full multi-platform matrix on pushes to
+     main and v* tags and on workflow_dispatch, with docs-only
+     branch pushes skipped by path filter and superseded pull
+     request and branch runs cancelled;
      build.yml triggers are exactly push of v* tags and
      workflow_dispatch with a required tag input, so the
      release app builds only from a version tag. There is no
@@ -20,7 +21,8 @@ Checks, all derived from the files themselves:
      the changes job selects, and skip docs-only changes; the
      static, feature-matrix, and linux-arm jobs call the
      shared scripts, and the full-suite jobs (feature matrix
-     and the platform test jobs) never run on a pull request.
+     and the platform test jobs) never run on a pull request
+     or a staging push.
      The gate job needs every leg.
      No ci.yml job builds the release app and no leg is
      informational (continue-on-error).
@@ -135,16 +137,22 @@ def trigger_block(text):
 
 
 trig = trigger_block(ci)
-for needle in ("pull_request:", "push:", "branches: [main]",
+for needle in ("pull_request:", "push:",
+               "branches: [main, staging]",
                'tags: ["v*"]', "paths-ignore:",
                "workflow_dispatch:"):
+    if trig.count("branches: [main, staging]") != 2:
+        fail("ci.yml: pull requests and pushes must both "
+             "target exactly main and staging")
+        break
     if needle not in trig:
         fail(f"ci.yml: expected trigger content missing: {needle!r}")
-for bad in ("schedule:", "staging"):
+for bad in ("schedule:", "nightly", "beta"):
     if bad in trig:
         fail(f"ci.yml: unexpected trigger content {bad!r} "
-             f"(must stay pull requests to main, pushes to main "
-             f"and v* tags, and workflow_dispatch)")
+             f"(must stay pull requests to staging and main, "
+             f"pushes to staging, main, and v* tags, and "
+             f"workflow_dispatch)")
 if "cancel-in-progress:" not in ci:
     fail("ci.yml: superseded runs must cancel in progress")
 
@@ -168,13 +176,19 @@ if "cargo build --release" in ci:
 
 for job, cmd in (("changes", "scripts/ci/affected-packages.py"),
                  ("fmt", "cargo fmt --all -- --check"),
-                 ("clippy", "cargo clippy $PACKAGES --all-targets "
+                 ("clippy", "cargo clippy --locked $PACKAGES --all-targets "
                             "--all-features -- -D warnings"),
-                 ("clippy", "cargo check $PACKAGES --all-targets"),
-                 ("tests", "cargo test $PACKAGES"),
+                 ("clippy", "cargo check --locked $PACKAGES --all-targets"),
+                 ("tests", "cargo test --locked $PACKAGES"),
                  ("static", "scripts/check-change.sh --fences-only"),
+                 ("static", "scripts/check-commits.sh"),
                  ("static", "scripts/check-locales.sh"),
                  ("static", "scripts/check-docs.sh"),
+                 ("static", "scripts/check-version.sh"),
+                 ("static", "scripts/check-icons.sh"),
+                 ("static", "scripts/check-no-evidence.sh"),
+                 ("static", "packaging/debian/test-deb-version.sh"),
+                 ("static", "scripts/ci/test-affected-packages.py"),
                  ("static", "scripts/check-ci-parity.sh")):
     block = job_block(ci, job)
     if not block:
@@ -190,10 +204,11 @@ for job in ("fmt", "clippy", "tests"):
         fail(f"ci.yml: job {job} must skip docs-only changes")
 for job in ("feature-matrix", "windows", "macos",
             "linux-arm", "windows-arm"):
-    if "if: github.event_name != 'pull_request'" \
+    if ("if: github.event_name != 'pull_request' "
+            "&& github.ref != 'refs/heads/staging'") \
             not in job_block(ci, job):
         fail(f"ci.yml: full-suite job {job} must not run on "
-             f"pull requests")
+             f"pull requests or staging pushes")
 gate_block = job_block(ci, "gate")
 for leg in ("changes", "static", "fmt", "clippy", "tests",
             "feature-matrix", "windows", "macos",
@@ -204,8 +219,12 @@ for leg in ("changes", "static", "fmt", "clippy", "tests",
 # --- 2. wiring ---------------------------------------------------
 
 for job, script in (("static", "scripts/check-change.sh"),
-                    ("static", "scripts/check-locales.sh"),
+                    ("static", "scripts/check-commits.sh"),
+                 ("static", "scripts/check-locales.sh"),
                     ("static", "scripts/check-docs.sh"),
+                    ("static", "scripts/check-version.sh"),
+                    ("static", "scripts/check-icons.sh"),
+                    ("static", "scripts/check-no-evidence.sh"),
                     ("static", "scripts/check-ci-parity.sh"),
                     ("feature-matrix", "scripts/ci/feature-matrix.sh"),
                     ("linux-arm", "scripts/ci/linux-deps.sh"),
@@ -229,6 +248,23 @@ for job in ("feature-matrix", "linux-arm"):
         if "apt-get" in line and "scripts/ci" not in line:
             fail(f"ci.yml: job {job} carries an inline apt-get line: {line.strip()}")
 
+# Every job in both workflows carries a timeout, so a hung
+# runner cannot burn the full default job limit, and the
+# build jobs wait for the tag validation job.
+for label, text in (("ci.yml", ci), ("build.yml", build)):
+    jobs = re.findall(r"^  ([A-Za-z0-9_-]+):\s*$",
+                      text.split("\njobs:\n", 1)[-1], re.M)
+    for job in jobs:
+        if "timeout-minutes:" not in job_block(text, job):
+            fail(f"{label}: job {job} has no timeout-minutes")
+for job in ("linux-x86_64", "windows-x86_64", "macos-arm64"):
+    if "needs: validate" not in job_block(build, job):
+        fail(f"build.yml: job {job} does not need validate")
+if "scripts/check-version.sh" not in job_block(build, "validate"):
+    fail("build.yml: validate job does not run check-version.sh")
+if "queue: max" not in build:
+    fail("build.yml: same-tag runs must queue, not race")
+
 if build.count("scripts/ci/verify-binary-name.sh") != 3:
     fail("build.yml: expected the shared binary-name guard in "
          "all three build jobs")
@@ -241,18 +277,19 @@ if "scripts/ci/package-linux.sh" not in build:
 
 gate = read("scripts/ci/gate.sh")
 for cmd in ("cargo fmt --all -- --check",
-            "cargo clippy --workspace --all-targets --all-features -- -D warnings",
-            "cargo test --workspace",
-            "cargo build --release -p app"):
+            "cargo check --locked --workspace --all-targets",
+            "cargo clippy --locked --workspace --all-targets --all-features -- -D warnings",
+            "cargo test --locked --workspace",
+            "cargo build --locked --release -p app"):
     if cmd not in gate:
         fail(f"gate.sh: missing the ci.yml leg command: {cmd}")
 
 fm = read("scripts/ci/feature-matrix.sh")
-for cmd in ("cargo check -p backend\n",
-            "cargo check -p backend --features calls",
-            "cargo check -p backend --no-default-features",
-            "cargo check -p store",
-            "cargo clippy -p backend -p store --all-targets -- -D warnings"):
+for cmd in ("cargo check --locked -p backend\n",
+            "cargo check --locked -p backend --features calls",
+            "cargo check --locked -p backend --no-default-features",
+            "cargo check --locked -p store",
+            "cargo clippy --locked -p backend -p store --all-targets -- -D warnings"):
     if cmd.strip() not in fm:
         fail(f"feature-matrix.sh: missing command: {cmd.strip()}")
 
@@ -407,4 +444,4 @@ if failures:
     print(f"ci parity: {len(failures)} failure(s)")
     sys.exit(1)
 print("ci parity: ok (local gate and CI run the same commands; "
-      "trunk triggers hold; release shape matches)")
+      "staging triggers hold; release shape matches)")

@@ -73,18 +73,18 @@ FENCES = ROOT / "scripts" / "check_modules.py"
 
 CARGO_LEGS = [
     ("clippy workspace (workspace lint table)",
-     ["cargo", "clippy", "--workspace", "--all-targets",
+     ["cargo", "clippy", "--locked", "--workspace", "--all-targets",
       "--all-features", "--", "-D", "warnings"]),
     ("backend, default features (standalone resolve)",
-     ["cargo", "check", "-p", "backend"]),
+     ["cargo", "check", "--locked", "-p", "backend"]),
     ("backend, calls feature",
-     ["cargo", "check", "-p", "backend", "--features", "calls"]),
+     ["cargo", "check", "--locked", "-p", "backend", "--features", "calls"]),
     ("backend, no default features (fake backend only)",
-     ["cargo", "check", "-p", "backend", "--no-default-features"]),
+     ["cargo", "check", "--locked", "-p", "backend", "--no-default-features"]),
     ("store (standalone resolve)",
-     ["cargo", "check", "-p", "store"]),
+     ["cargo", "check", "--locked", "-p", "store"]),
     ("clippy on the standalone resolves",
-     ["cargo", "clippy", "-p", "backend", "-p", "store",
+     ["cargo", "clippy", "--locked", "-p", "backend", "-p", "store",
       "--all-targets", "--", "-D", "warnings"]),
 ]
 
