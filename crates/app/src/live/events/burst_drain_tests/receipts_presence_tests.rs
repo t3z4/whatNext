@@ -876,7 +876,7 @@ pub(super) fn history_catch_up_queues_no_notification_but_live_does() {
 pub(super) fn archived_chat_plans_no_popup_but_a_mention_does() {
     let (mut app, tx, ctx, _cmd_rx) = live_app();
     let settings =
-        crate::notify::NotifySettings { messages: true, groups: true, sound: false, preview: true };
+        crate::notify::NotifySettings { messages: true, groups: true, status: true, calls: true, sound: false, preview: true };
     // A direct chat, archived after its first message.
     tx.send(incoming("a-1", BASE_TS)).unwrap();
     drain_all(&mut app, &ctx);
