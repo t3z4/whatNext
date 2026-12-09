@@ -928,18 +928,47 @@ impl App {
 }
 
 /// Resolves the admin target field into the JID the
-/// backend commands carry: an address typed with its
-/// domain passes as it is, a bare phone number (the form
-/// the group participant ops accept) gains the WhatsApp
-/// user domain, and anything else is not an address.
+/// backend commands carry: a user address typed with its
+/// domain (phone or LID) passes normalized, a bare phone
+/// number (the form the group participant ops accept)
+/// gains the WhatsApp user domain, and anything else is
+/// not an admin address.
 pub(crate) fn channel_admin_jid(input: &str) -> Option<String> {
     let trimmed = input.trim();
     if trimmed.contains('@') {
+        // Only a user address can hold a channel role: a
+        // channel, group or arbitrary domain typed here is
+        // not an admin, and sending it would park a demote
+        // or transfer confirmation on an address the
+        // backend can only refuse. A device suffix names
+        // one of the user's devices, not the user, so it
+        // is stripped to the bare address.
         let (local, domain) = trimmed.split_once('@')?;
-        if local.is_empty() || domain.is_empty() {
+        let (user, device) = match local.split_once(':') {
+            Some((user, device)) => (user, Some(device)),
+            None => (local, None),
+        };
+        if device.is_some_and(|d| d.is_empty() || !d.bytes().all(|b| b.is_ascii_digit())) {
             return None;
         }
-        return Some(trimmed.to_owned());
+        let digits = (7..=15).contains(&user.len())
+            && user.bytes().all(|b| b.is_ascii_digit());
+        let lid = (7..=20).contains(&user.len()) && user.bytes().all(|b| b.is_ascii_digit());
+        return match domain {
+            "s.whatsapp.net" if digits => Some(format!("{user}@s.whatsapp.net")),
+            "lid" if lid => Some(format!("{user}@lid")),
+            _ => None,
+        };
+    }
+    // A bare number may carry the usual phone punctuation,
+    // but letters anywhere in it mean it is not a number:
+    // harvesting the digits out of prose would invent an
+    // address the user never typed.
+    if !trimmed
+        .chars()
+        .all(|c| c.is_ascii_digit() || matches!(c, '+' | ' ' | '-' | '(' | ')' | '.'))
+    {
+        return None;
     }
     let digits: String = trimmed.chars().filter(char::is_ascii_digit).collect();
     if (7..=15).contains(&digits.len()) {
@@ -1112,10 +1141,25 @@ mod tests {
             Some("15551234567@s.whatsapp.net")
         );
         assert_eq!(channel_admin_jid("15551234567@lid").as_deref(), Some("15551234567@lid"));
+        assert_eq!(
+            channel_admin_jid("15551234567:2@s.whatsapp.net").as_deref(),
+            Some("15551234567@s.whatsapp.net"),
+            "a device suffix resolves to the bare user"
+        );
         assert_eq!(channel_admin_jid("not an address"), None);
         assert_eq!(channel_admin_jid("123"), None);
         assert_eq!(channel_admin_jid("@s.whatsapp.net"), None);
         assert_eq!(channel_admin_jid(""), None);
+        // Only a user can hold a channel role: the channel
+        // itself, a group and an arbitrary domain are not
+        // admin targets, and neither is a name carrying
+        // digits the field could harvest into a number.
+        assert_eq!(channel_admin_jid("10000000008@newsletter"), None);
+        assert_eq!(channel_admin_jid("120207000000000000@g.us"), None);
+        assert_eq!(channel_admin_jid("15551234567@example.com"), None);
+        assert_eq!(channel_admin_jid("admin15551234567"), None);
+        assert_eq!(channel_admin_jid("15551234567@lid@lid"), None);
+        assert_eq!(channel_admin_jid("15551234567:x@s.whatsapp.net"), None);
     }
 
     /// The row context menu carries no Open row (the row
