@@ -838,7 +838,6 @@ impl App {
                 );
             });
     }
-
 }
 
 /// Resolves the admin target field into the JID the

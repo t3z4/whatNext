@@ -431,10 +431,7 @@ mod tests {
                 "persisted query fetch_newsletter".to_owned(),
             ],
         );
-        assert_eq!(
-            origin.dedupe_key(),
-            "channels/fetch_channels/list request refused"
-        );
+        assert_eq!(origin.dedupe_key(), "channels/fetch_channels/list request refused");
         let report = ErrorReport::capture_detailed(
             "Could not load your channels.",
             Some("MEX GraphQL error: code=403"),
@@ -447,10 +444,7 @@ mod tests {
             SessionSummary::new("live", true, "synced"),
         );
         let text = report.to_text();
-        assert!(
-            text.contains("Origin: channels/fetch_channels (list request refused)"),
-            "{text}"
-        );
+        assert!(text.contains("Origin: channels/fetch_channels (list request refused)"), "{text}");
         assert!(text.contains("Cause chain:"), "{text}");
         assert!(text.contains("1. MEX GraphQL error: code=403"), "{text}");
         assert!(text.contains("Occurrences: 3 (first unix 100, last unix 300)"), "{text}");

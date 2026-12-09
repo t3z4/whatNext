@@ -2069,8 +2069,11 @@ mod channel_tests {
         .unwrap();
         drain_all(&mut app, &ctx);
         assert!(
-            app.shell.notice.as_ref().is_some_and(|n| n.kind == crate::state::NoticeKind::Error
-                && n.text.contains("channel list")),
+            app.shell
+                .notice
+                .as_ref()
+                .is_some_and(|n| n.kind == crate::state::NoticeKind::Error
+                    && n.text.contains("channel list")),
             "the failure is stated in the banner: {:?}",
             app.shell.notice.as_ref().map(|n| &n.text)
         );
