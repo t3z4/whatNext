@@ -42,6 +42,7 @@
 "conversation.audio_file" = "File audio"
 "conversation.pinned" = "Disematkan"
 "conversation.kept" = "Disimpan"
+"conversation.scroll_to_bottom" = "Gulir ke bawah"
 "conversation.mute_8_hours" = "Senyapkan selama 8 jam"
 "conversation.mute_1_week" = "Senyapkan selama 1 minggu"
 "conversation.mute_always" = "Senyapkan selalu"

@@ -43,6 +43,7 @@
 "conversation.audio_file" = "Audio file"
 "conversation.pinned" = "Pinned"
 "conversation.kept" = "Kept"
+"conversation.scroll_to_bottom" = "Scroll to bottom"
 
 # ---- composer hint bar ----
 # ---- attach menu and composer attachments ----

@@ -2015,6 +2015,13 @@ impl App {
                         ui.set_opacity(btn_p);
                     }
                     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
+                    let label = crate::i18n::t("conversation.scroll_to_bottom");
+                    let resp = resp
+                        .on_hover_text(&label)
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    resp.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone())
+                    });
                     let painter = ui.painter();
                     painter.add(
                         crate::theme::glass_shadow(t)
