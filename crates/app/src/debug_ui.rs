@@ -299,7 +299,7 @@ impl App {
                     );
                     ui.label(
                         RichText::new("Debug mode")
-                            .size(12.0)
+                            .size(crate::tokens::TEXT_CAPTION)
                             .strong()
                             .color(crate::tokens::debug::ACCENT),
                     );
@@ -307,7 +307,7 @@ impl App {
                         RichText::new(
                             "tracing to data dir debug/ · bodies stay local unless exported with opt-in",
                         )
-                        .size(10.0),
+                        .size(crate::tokens::TEXT_MICRO),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if crate::widgets::button(ui, t, "Export bundle…", crate::widgets::Btn::Primary).clicked() {
@@ -388,7 +388,9 @@ impl App {
             .anchor(egui::Align2::RIGHT_TOP, egui::Vec2::new(-12.0, 42.0))
             .show(root.ctx(), |ui| {
                 ui.set_width(240.0);
-                ui.label(RichText::new("Performance (F9)").size(12.0).strong());
+                ui.label(
+                    RichText::new("Performance (F9)").size(crate::tokens::TEXT_CAPTION).strong(),
+                );
                 let (rect, _) =
                     ui.allocate_exact_size(egui::Vec2::new(240.0, 56.0), egui::Sense::hover());
                 let painter = ui.painter_at(rect);
@@ -421,7 +423,7 @@ impl App {
                             frames.len()
                         )
                     })
-                    .size(11.0),
+                    .size(crate::tokens::debug::STAT_SIZE),
                 );
                 ui.label(
                     RichText::new(format!(
@@ -429,11 +431,11 @@ impl App {
                         rss.map_or_else(|| "n/a".to_owned(), format_bytes),
                         store.map_or_else(|| "n/a".to_owned(), format_bytes),
                     ))
-                    .size(11.0),
+                    .size(crate::tokens::debug::STAT_SIZE),
                 );
                 ui.label(
                     RichText::new(format!("backend events {event_rate:.1}/s · queued {queued}"))
-                        .size(11.0),
+                        .size(crate::tokens::debug::STAT_SIZE),
                 );
             });
     }
@@ -457,7 +459,10 @@ impl App {
                     } else {
                         "demo mode".to_owned()
                     };
-                    ui.label(RichText::new(format!("Connection: {status}")).size(12.0));
+                    ui.label(
+                        RichText::new(format!("Connection: {status}"))
+                            .size(crate::tokens::TEXT_CAPTION),
+                    );
                     let animating = usize::from(self.shell.anim.picker.is_some());
                     ui.label(
                         RichText::new(format!(
@@ -465,10 +470,13 @@ impl App {
                          Idle frames request no repaints.",
                             self.shell.anim.started
                         ))
-                        .size(12.0),
+                        .size(crate::tokens::TEXT_CAPTION),
                     );
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Reveal message bodies (local only)").size(12.0));
+                        ui.label(
+                            RichText::new("Reveal message bodies (local only)")
+                                .size(crate::tokens::TEXT_CAPTION),
+                        );
                         let mut v = self.shell.debug.reveal_bodies;
                         if ui.checkbox(&mut v, "").changed() {
                             self.shell.debug.reveal_bodies = v;
@@ -506,7 +514,9 @@ impl App {
             .unwrap_or_default();
         let shown = matching.len().min(100);
         ui.label(
-            RichText::new(count_heading("Live logs", shown, matching.len())).size(12.0).strong(),
+            RichText::new(count_heading("Live logs", shown, matching.len()))
+                .size(crate::tokens::TEXT_CAPTION)
+                .strong(),
         );
         ui.horizontal(|ui| {
             for (label, rank) in [
@@ -528,7 +538,7 @@ impl App {
             );
         });
         if matching.is_empty() {
-            ui.label(RichText::new("(no log entries match)").size(10.0));
+            ui.label(RichText::new("(no log entries match)").size(crate::tokens::TEXT_MICRO));
         }
         for entry in matching.iter().rev().take(shown) {
             ui.label(
@@ -536,7 +546,7 @@ impl App {
                     "#{} {:<5} {} {}",
                     entry.seq, entry.level, entry.target, entry.message
                 ))
-                .size(10.0)
+                .size(crate::tokens::TEXT_MICRO)
                 .monospace(),
             );
         }
@@ -545,7 +555,11 @@ impl App {
     fn trace_section(&self, ui: &mut egui::Ui, title: &str, stages: &[&str]) {
         let entries = self.shell.debug.trace.entries();
         let total = entries.iter().filter(|e| stages.contains(&e.stage.as_str())).count();
-        ui.label(RichText::new(count_heading(title, total.min(30), total)).size(12.0).strong());
+        ui.label(
+            RichText::new(count_heading(title, total.min(30), total))
+                .size(crate::tokens::TEXT_CAPTION)
+                .strong(),
+        );
         let mut shown = 0;
         for entry in entries.iter().rev() {
             if stages.contains(&entry.stage.as_str()) {
@@ -560,16 +574,19 @@ impl App {
                 if let Some(d) = entry.duration_ms {
                     line.push_str(&format!(" ({d}ms)"));
                 }
-                ui.label(RichText::new(line).size(10.0));
+                ui.label(RichText::new(line).size(crate::tokens::TEXT_MICRO));
                 if self.shell.debug.reveal_bodies {
                     if let Some(body) = &entry.body {
-                        ui.label(RichText::new(format!("    body: {body}")).size(10.0));
+                        ui.label(
+                            RichText::new(format!("    body: {body}"))
+                                .size(crate::tokens::TEXT_MICRO),
+                        );
                     }
                 }
             }
         }
         if shown == 0 {
-            ui.label(RichText::new("(no entries yet)").size(10.0));
+            ui.label(RichText::new("(no entries yet)").size(crate::tokens::TEXT_MICRO));
         }
         ui.add_space(SP_2);
     }
@@ -604,7 +621,7 @@ impl App {
                         "Timeline right now: {trace_total} entries, {trace_bodies} carrying a \
                          message body. Bodies are left out unless you opt in below."
                     ))
-                    .size(12.0),
+                    .size(crate::tokens::TEXT_CAPTION),
                 );
                 ui.add_space(SP_1_5);
                 let mut include = self.shell.debug.include_bodies;
@@ -617,7 +634,7 @@ impl App {
                             "Warning: bodies are your private conversations. \
                              Only include them for your own debugging.",
                         )
-                        .size(12.0)
+                        .size(crate::tokens::TEXT_CAPTION)
                         .color(crate::tokens::debug::ACCENT),
                     );
                 }

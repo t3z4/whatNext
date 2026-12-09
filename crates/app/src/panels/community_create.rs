@@ -88,13 +88,29 @@ pub(crate) fn register_created_community(app: &mut App, jid: &str, name: &str) {
     // the description is filed on it, and a picked picture
     // is set through the group picture command (creation
     // itself carries no picture in whatsapp-rust).
-    let pending = app.panels.pending_community_create.take().unwrap_or_default();
-    if app.session.session_communities.iter().any(|c| c.name == name) {
-        return;
-    }
-    add_session_community(app, name.to_owned(), chat_id, pending.description);
-    if let Some(picture) = pending.picture {
-        app.set_group_picture(chat_id, Some(picture));
+    // The pending payload belongs to the create that
+    // dispatched it, named in the payload: an event for a
+    // different community (an earlier create landing after
+    // a second was dispatched) registers without claiming
+    // the second create's description or picture.
+    let pending = match &app.panels.pending_community_create {
+        Some(pending) if pending.name.is_empty() || pending.name == name => {
+            app.panels.pending_community_create.take().unwrap_or_default()
+        }
+        _ => Default::default(),
+    };
+    // Identity is the community JID, never the name: two
+    // communities may share a name, and the second one's
+    // creation must still register with its description
+    // and picture. Only the same community reported twice
+    // (its announcement chat already registered) is a
+    // duplicate, and even then the Busy card clears.
+    let already = app.session.session_communities.iter().any(|c| c.announcement_chat_id == chat_id);
+    if !already {
+        add_session_community(app, name.to_owned(), chat_id, pending.description);
+        if let Some(picture) = pending.picture {
+            app.set_group_picture(chat_id, Some(picture));
+        }
     }
     // No success toast: the new community is itself the
     // visible result in the panel. The Busy card the create
@@ -214,6 +230,7 @@ pub(crate) fn do_create_community(app: &mut App) -> bool {
         // the CommunityCreated event registers the community
         // (register_created_community consumes this).
         app.panels.pending_community_create = Some(crate::state::PendingCommunityCreate {
+            name: name.clone(),
             description,
             picture: app.panels.community_create_picture.take().map(|(bytes, _)| bytes),
         });

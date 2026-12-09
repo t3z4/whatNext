@@ -5,6 +5,7 @@
 //! through the frame and the parameter list.
 
 use super::*;
+use crate::tokens::{bubble, TEXT_BODY2, TEXT_CAPTION, TEXT_MICRO};
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn paint_cards(
@@ -86,13 +87,18 @@ pub(super) fn paint_cards(
             let col_x = row_x + DOC_DISC + DOC_GAP;
             let col_w = (row_w - DOC_DISC - DOC_GAP - doc_dl_w(mine)).max(60.0);
             let display_name = card_display_name(name, "message.document");
-            let name_g =
-                layout_text(ui, &display_name, crate::theme::semibold(15.0), text_color, col_w);
+            let name_g = layout_text(
+                ui,
+                &display_name,
+                crate::theme::semibold(bubble::BODY_SIZE),
+                text_color,
+                col_w,
+            );
             painter.galley(Pos2::new(col_x, row_y + 5.0), name_g.clone(), text_color);
             let size_g = layout_text(
                 ui,
                 frame.derived.doc_sub.as_deref().unwrap_or(""),
-                FontId::proportional(12.0),
+                FontId::proportional(TEXT_CAPTION),
                 secondary,
                 col_w,
             );
@@ -202,13 +208,18 @@ pub(super) fn paint_cards(
             let col_x = row_x + DOC_DISC + DOC_GAP;
             let col_w = (row_w - DOC_DISC - DOC_GAP - doc_dl_w(mine)).max(60.0);
             let display_name = card_display_name(name, "message.audio_file");
-            let name_g =
-                layout_text(ui, &display_name, crate::theme::semibold(15.0), text_color, col_w);
+            let name_g = layout_text(
+                ui,
+                &display_name,
+                crate::theme::semibold(bubble::BODY_SIZE),
+                text_color,
+                col_w,
+            );
             painter.galley(Pos2::new(col_x, row_y + 5.0), name_g.clone(), text_color);
             let size_g = layout_text(
                 ui,
                 frame.derived.audio_sub.as_deref().unwrap_or(""),
-                FontId::proportional(12.0),
+                FontId::proportional(TEXT_CAPTION),
                 secondary,
                 col_w,
             );
@@ -274,7 +285,13 @@ pub(super) fn paint_cards(
         }
         MessageKind::Poll { question, options, multiple, my_votes, correct, .. } => {
             // The question carries the native semibold face.
-            let g = layout_text(ui, question, crate::theme::semibold(15.0), text_color, inner_w);
+            let g = layout_text(
+                ui,
+                question,
+                crate::theme::semibold(bubble::BODY_SIZE),
+                text_color,
+                inner_w,
+            );
             painter.galley(Pos2::new(x, y), g, text_color);
             let hint = layout_text(
                 ui,
@@ -323,8 +340,8 @@ pub(super) fn paint_cards(
                 let label_h = g.size().y;
                 painter.galley(Pos2::new(x + 21.0, oy), g, text_color);
                 let vt = frame.derived.poll_vote_texts.get(opt_idx).map_or("", String::as_str);
-                let vw = measure_text(ui, vt, FontId::proportional(12.0));
-                let g = layout_text(ui, vt, FontId::proportional(12.0), secondary, 40.0);
+                let vw = measure_text(ui, vt, FontId::proportional(TEXT_CAPTION));
+                let g = layout_text(ui, vt, FontId::proportional(TEXT_CAPTION), secondary, 40.0);
                 painter.galley(Pos2::new(x + inner_w - vw, oy + 1.0), g, secondary);
                 // The bar rides under the label's last line,
                 // however many lines the label wrapped to:
@@ -362,7 +379,7 @@ pub(super) fn paint_cards(
                 let g = layout_text(
                     ui,
                     &label,
-                    FontId::proportional(13.0),
+                    FontId::proportional(bubble::ACTION_SIZE),
                     rgb(t.accent),
                     inner_w - 24.0,
                 );
@@ -392,7 +409,7 @@ pub(super) fn paint_cards(
                         let g = layout_text(
                             ui,
                             voter,
-                            FontId::proportional(12.0),
+                            FontId::proportional(TEXT_CAPTION),
                             text_color,
                             inner_w - 26.0,
                         );
@@ -403,11 +420,15 @@ pub(super) fn paint_cards(
                             .collect();
                         if !pick_labels.is_empty() {
                             let joined = pick_labels.join(", ");
-                            let gw = measure_text(ui, &joined, FontId::proportional(11.0));
+                            let gw = measure_text(
+                                ui,
+                                &joined,
+                                FontId::proportional(bubble::VOTER_PICK_SIZE),
+                            );
                             let g = layout_text(
                                 ui,
                                 &joined,
-                                FontId::proportional(11.0),
+                                FontId::proportional(bubble::VOTER_PICK_SIZE),
                                 secondary,
                                 inner_w - 26.0,
                             );
@@ -450,13 +471,20 @@ pub(super) fn paint_cards(
             let tile = Rect::from_min_size(Pos2::new(x, y), Vec2::splat(EVENT_TILE));
             painter.rect_filled(tile, CornerRadius::same(t.radius.micro), inner_card_fill(t, mine));
             if let Some((month, day)) = &frame.derived.event_tile {
-                let g = layout_text(ui, month, FontId::proportional(10.0), secondary, EVENT_TILE);
+                let g =
+                    layout_text(ui, month, FontId::proportional(TEXT_MICRO), secondary, EVENT_TILE);
                 painter.galley(
                     Pos2::new(x + (EVENT_TILE - g.size().x) / 2.0, y + 5.0),
                     g,
                     secondary,
                 );
-                let g = layout_text(ui, day, crate::theme::semibold(17.0), text_color, EVENT_TILE);
+                let g = layout_text(
+                    ui,
+                    day,
+                    crate::theme::semibold(bubble::EVENT_DAY_SIZE),
+                    text_color,
+                    EVENT_TILE,
+                );
                 painter.galley(
                     Pos2::new(x + (EVENT_TILE - g.size().x) / 2.0, y + 17.0),
                     g,
@@ -586,9 +614,9 @@ pub(super) fn paint_cards(
                     }
                     let selected = *my_rsvp == Some(*value);
                     let (font, fg) = if selected {
-                        (crate::theme::semibold(14.0), rgb(t.accent))
+                        (crate::theme::semibold(TEXT_BODY2), rgb(t.accent))
                     } else {
-                        (FontId::proportional(14.0), text_color)
+                        (FontId::proportional(TEXT_BODY2), text_color)
                     };
                     let g = layout_text(ui, label, font, fg, bw);
                     painter.galley(
@@ -630,8 +658,14 @@ pub(super) fn paint_cards(
                     );
                     painter.galley(Pos2::new(x + 34.0, cy + 3.0), g, secondary);
                     let count = format!("{}", layout.event_guests);
-                    let cw = measure_text(ui, &count, FontId::proportional(15.0));
-                    let g = layout_text(ui, &count, FontId::proportional(15.0), text_color, 30.0);
+                    let cw = measure_text(ui, &count, FontId::proportional(bubble::BODY_SIZE));
+                    let g = layout_text(
+                        ui,
+                        &count,
+                        FontId::proportional(bubble::BODY_SIZE),
+                        text_color,
+                        30.0,
+                    );
                     painter.galley(Pos2::new(x + inner_w - 34.0 - cw, cy + 3.0), g, text_color);
                     painter.circle_filled(
                         Pos2::new(x + inner_w - 13.0, cy + 12.0),
@@ -713,7 +747,13 @@ pub(super) fn paint_cards(
             let title_h = g.size().y;
             painter.galley(Pos2::new(x + 34.0, row_y + 2.0), g, text_color);
             let coords = frame.derived.location_coords.as_deref().unwrap_or("");
-            let g = layout_text(ui, coords, FontId::proportional(12.0), secondary, inner_w - 34.0);
+            let g = layout_text(
+                ui,
+                coords,
+                FontId::proportional(TEXT_CAPTION),
+                secondary,
+                inner_w - 34.0,
+            );
             painter.galley(Pos2::new(x + 34.0, row_y + 2.0 + title_h), g, secondary);
         }
         MessageKind::Contact { name, phone } => {
@@ -734,7 +774,13 @@ pub(super) fn paint_cards(
             let g = layout_text(ui, name, body_font.clone(), text_color, inner_w - 40.0);
             let name_h = g.size().y;
             painter.galley(Pos2::new(x + 36.0, y + 2.0), g, text_color);
-            let g = layout_text(ui, phone, FontId::proportional(12.0), secondary, inner_w - 40.0);
+            let g = layout_text(
+                ui,
+                phone,
+                FontId::proportional(TEXT_CAPTION),
+                secondary,
+                inner_w - 40.0,
+            );
             painter.galley(Pos2::new(x + 36.0, y + 2.0 + name_h), g, secondary);
             let head_h = name_h + 22.0;
             for (i, (icon, label)) in [
@@ -757,7 +803,7 @@ pub(super) fn paint_cards(
                 let g = layout_text(
                     ui,
                     label,
-                    FontId::proportional(13.0),
+                    FontId::proportional(bubble::ACTION_SIZE),
                     rgb(t.accent),
                     inner_w - 32.0,
                 );
@@ -796,7 +842,13 @@ pub(super) fn paint_cards(
             );
             painter.galley(Pos2::new(x + 36.0, y + 2.0), g, text_color);
             let summary = frame.derived.order_summary.as_deref().unwrap_or("");
-            let g = layout_text(ui, summary, FontId::proportional(12.0), secondary, inner_w - 40.0);
+            let g = layout_text(
+                ui,
+                summary,
+                FontId::proportional(TEXT_CAPTION),
+                secondary,
+                inner_w - 40.0,
+            );
             painter.galley(Pos2::new(x + 36.0, y + 22.0), g, secondary);
         }
         _ => {}

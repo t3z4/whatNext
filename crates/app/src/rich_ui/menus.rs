@@ -1678,13 +1678,7 @@ impl App {
                                     .color(rgb(t.text_faint)),
                             );
                         }
-                        super::group_join::draw_join_preview(self, t, ui);
-                        if let Some(error) = &self.panels.groups.join_link_error {
-                            ui.add_space(SP_1);
-                            ui.label(
-                                RichText::new(error.clone()).size(CAPTION).color(rgb(t.danger)),
-                            );
-                        }
+                        super::group_join::draw_join_status(self, t, ui);
                         ui.add_space(SP_6);
                         ui.horizontal(|ui| {
                             if crate::widgets::button(
@@ -1701,7 +1695,9 @@ impl App {
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
-                                        if crate::widgets::button(
+                                        let preview_pending =
+                                            super::group_join::join_preview_pending(self);
+                                        if crate::widgets::button_enabled(
                                             ui,
                                             t,
                                             &crate::i18n::t(
@@ -1712,6 +1708,7 @@ impl App {
                                                 },
                                             ),
                                             crate::widgets::Btn::Primary,
+                                            !preview_pending,
                                         )
                                         .clicked()
                                         {
@@ -1742,6 +1739,7 @@ impl App {
             self.panels.groups.join_link_open = false;
             self.panels.groups.join_link_error = None;
             self.panels.groups.join_preview = None;
+            self.panels.groups.join_preview_pending = None;
         }
     }
 
@@ -1964,6 +1962,10 @@ impl App {
             if digits.len() >= 7 {
                 self.panels.new_chat.phone = self.panels.new_chat.search.trim().to_owned();
             }
+            // Leaving the picker abandons its lookups, the
+            // group flow's rule: a late outcome must not
+            // open a chat over the form being filled in.
+            self.panels.new_chat.clear_lookup_state();
             // A fresh entry re-seeds the form's country and
             // national split from the number it was handed.
             self.panels.new_chat.form_dirty = false;
@@ -1986,6 +1988,10 @@ impl App {
             self.panels.community_create_open = true;
         }
         if open_dialpad {
+            // Leaving the picker abandons its lookups, the
+            // group flow's rule: a late outcome must not
+            // open a chat over the dialpad.
+            self.panels.new_chat.clear_lookup_state();
             self.panels.new_chat.step = crate::state::NewChatStep::Dialpad;
         }
         if open_self {
