@@ -5,17 +5,13 @@
 //! clamped to [`MENU_MIN_W`]..=[`MENU_MAX_W`] for standard rows
 //! ([`MENU_WIDE_MAX_W`] for the stacked rows, whose title and
 //! description are sender-controlled). No menu takes the width of
-//! its plumbing: egui offers an unsized popup or area
-//! `Spacing::default_area_size` (600 pt), and a row that allocates
-//! `available_width()` renders the whole menu at that width. The
-//! rows below therefore resolve their width through
-//! [`menu_row_width`]: on a sizing pass (egui runs one when a
-//! popup opens) a row claims only its measured content width, so
-//! the popup sizes to the widest row; on a normal pass a row
-//! fills the width the popup settled on, so every row stays
-//! clickable across the full menu width. Inside a fixed-width
-//! sheet (the caller set an explicit width) a row fills that
-//! width, exactly as before.
+//! its plumbing: an unsized popup or a row allocating
+//! `available_width()` renders at egui's 600 pt default area
+//! width. Rows therefore resolve width through [`menu_row_width`]:
+//! on a sizing pass a row claims only its measured content width,
+//! so the popup sizes to the widest row; on a normal pass a row
+//! fills the settled width, staying clickable across the menu.
+//! Inside a fixed-width sheet a row fills that width, as before.
 
 use crate::anim::menu_transform;
 use crate::theme::rgb;
@@ -60,11 +56,10 @@ pub fn menu_scope_close(ctx: &egui::Context, key: &str, anchor: Option<egui::Id>
 /// two-row menu from collapsing to a sliver.
 pub const MENU_MIN_W: f32 = 168.0;
 
-/// The widest a standard popup menu's inner width may be. With
-/// the frame margins (16 pt stock popup frame, 24 pt for the
-/// shared `popup_frame`) a capped menu totals 272 to 280 pt,
-/// the top of the native menu family; a longer label truncates
-/// with an ellipsis instead of widening the menu past it.
+/// The widest a standard popup menu's inner width may be. The
+/// menu frame pads only vertically, so a capped menu totals
+/// 256 pt, inside the native menu family; a longer label
+/// truncates with an ellipsis instead of widening the menu.
 pub const MENU_MAX_W: f32 = 256.0;
 
 /// The attach menu's icon disc: a 32 pt coloured disc in the
@@ -425,11 +420,12 @@ fn menu_item_context_row(
 }
 
 /// The context menu rows' hover and pressed wash: the shared
-/// animation factors over the menu fill, lightened toward
-/// white in the dark scheme (the fill is a mid rung; a panel
-/// step would darken it) and stepped toward the panel alt in
-/// the light scheme. The wash insets 6 pt at each side with
-/// the micro radius, the flyout rhythm.
+/// animation factors over the menu fill, lightened toward white
+/// in the dark scheme and stepped toward the panel alt in the
+/// light scheme. The wash insets 6 pt at each side with the
+/// micro radius, the flyout rhythm: egui cannot clip a square
+/// wash to the frame's rounded corners, so the inset rounded
+/// wash is what keeps the hover inside the frame.
 fn context_wash(ui: &mut egui::Ui, t: Tokens, rect: egui::Rect, resp: &egui::Response, key: &str) {
     resp.widget_info(|| {
         egui::WidgetInfo::labeled(egui::Role::MenuItem, ui.is_enabled(), key.to_owned())
@@ -694,7 +690,7 @@ pub struct MenuPopup {
 }
 
 /// The one anchored menu popup shell: an `Area` at the
-/// anchor wearing the shared `popup_frame`, fading and
+/// anchor wearing the shared `menu_frame`, fading and
 /// scaling in on the caller's popup phase and out on the
 /// same motion reversed, its rows disabled while it
 /// exits, and dismissed by Escape or the caller's
@@ -766,7 +762,7 @@ pub fn menu_popup<R>(
         // frame's response. The navigation scope wraps the
         // rows so arrows, Home, End and Tab move inside
         // the menu while it stands open.
-        crate::theme::popup_frame(t)
+        crate::theme::menu_frame(t)
             .show(ui, |ui| {
                 ui.add_enabled_ui(!exiting, |ui| {
                     menu_nav_begin(ui.ctx(), nav_id, None, !exiting);
@@ -785,18 +781,17 @@ pub fn menu_popup<R>(
     (out.inner, MenuPopup { rect: out.response.rect, dismissed })
 }
 
-/// The frame a stock menu popup wears. The two variants
-/// are the two frames the call sites already used, named
-/// once here so a surface cannot drift into a third
-/// dialect: row menus sit edge to edge in the glass
-/// panel frame, pickers keep the padded popup frame.
+/// The frame a stock menu popup wears. The two variants are
+/// the two frames the call sites already used, named once
+/// here so a surface cannot drift into a third dialect: row
+/// menus sit edge to edge, pickers keep the padded frame.
 #[derive(Clone, Copy, Debug)]
 pub enum StockMenuFrame {
-    /// Glass panel frame at the panel radius, no inner
-    /// margin: the menu rows carry their own padding and
-    /// run edge to edge (the kebab menu family).
+    /// The shared menu frame: 8 pt vertical padding, none at
+    /// the sides, so rows carry their own horizontal insets
+    /// and run edge to edge (the kebab menu family).
     Menu,
-    /// The shared popup frame, inner margin (12, 10):
+    /// The shared popup frame at the popover padding:
     /// content that is not menu rows (the emoji grids,
     /// the channel find filter).
     Padded,
@@ -845,7 +840,7 @@ pub fn stock_menu_popup_forced<R>(
 /// the variant exists.
 fn stock_menu_frame(t: Tokens, frame: StockMenuFrame) -> egui::Frame {
     match frame {
-        StockMenuFrame::Menu => crate::theme::glass_panel_frame(t, t.radius.panel),
+        StockMenuFrame::Menu => crate::theme::menu_frame(t),
         StockMenuFrame::Padded => crate::theme::popup_frame(t),
     }
 }
@@ -959,18 +954,23 @@ mod tests {
 
     #[test]
     fn stock_menu_frames_differ_only_in_inner_margin() {
-        // The migration contract: the shared
-        // shell must reproduce the two frames the call
-        // sites hand-rolled, so a migrated surface paints
-        // the same box. Same fill and radius, margin is
-        // the only difference.
+        // The variants share fill, radius, border and shadow;
+        // the inner margin is the only difference.
         for t in [core::theme::Tokens::dark(), core::theme::Tokens::light()] {
             let menu = stock_menu_frame(t, StockMenuFrame::Menu);
             let padded = stock_menu_frame(t, StockMenuFrame::Padded);
             assert_eq!(menu.fill, padded.fill);
             assert_eq!(menu.corner_radius, padded.corner_radius);
-            assert_eq!(menu.inner_margin, egui::Margin::ZERO);
-            assert_eq!(padded.inner_margin, egui::Margin::symmetric(12, 10));
+            assert_eq!(menu.inner_margin, egui::Margin::symmetric(0, crate::theme::MENU_PAD_Y));
+            assert_eq!(
+                padded.inner_margin,
+                egui::Margin::symmetric(
+                    crate::theme::POPOVER_PADDING,
+                    crate::theme::POPOVER_PADDING
+                )
+            );
+            assert_eq!(menu.shadow, padded.shadow);
+            assert_eq!(menu.stroke, padded.stroke);
         }
     }
 

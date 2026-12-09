@@ -48,51 +48,48 @@ impl App {
                 let screen = ui.ctx().content_rect();
                 let width = (screen.width() - 32.0).clamp(0.0, 880.0);
                 let height = (screen.height() - 48.0).clamp(0.0, 640.0);
-                crate::widgets::dialog_frame(t).inner_margin(Margin::symmetric(28, 24)).show(
-                    ui,
-                    |ui| {
-                        ui.set_width(width - 56.0);
-                        ui.set_height(height - 48.0);
-                        crate::widgets::dialog_title(ui, &crate::i18n::t("shortcuts.title"));
-                        ui.add_space(SP_3);
-                        let body_h = (height - 48.0 - 120.0).max(120.0);
-                        egui::ScrollArea::vertical()
-                            .id_salt("shortcuts_dialog_scroll")
-                            .max_height(body_h)
-                            .show(ui, |ui| {
-                                let main: Vec<&Shortcut> = crate::shortcuts::SHORTCUTS
-                                    .iter()
-                                    .filter(|s| s.section == ShortcutSection::Main)
-                                    .collect();
-                                shortcut_columns(ui, t, &main);
-                                ui.add_space(SP_4);
-                                ui.label(
-                                    RichText::new(crate::i18n::t("shortcuts.calls"))
-                                        .font(crate::theme::semibold(crate::theme::TEXT_HEADING))
-                                        .color(rgb(t.text_primary)),
-                                );
-                                ui.add_space(SP_3);
-                                let calls: Vec<&Shortcut> = crate::shortcuts::SHORTCUTS
-                                    .iter()
-                                    .filter(|s| s.section == ShortcutSection::Calls)
-                                    .collect();
-                                shortcut_columns(ui, t, &calls);
-                            });
-                        ui.add_space(SP_3);
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if crate::widgets::button(
-                                ui,
-                                t,
-                                &crate::i18n::t("shortcuts.ok"),
-                                crate::widgets::Btn::Primary,
-                            )
-                            .clicked()
-                            {
-                                close = true;
-                            }
+                crate::widgets::dialog_frame(t).show(ui, |ui| {
+                    ui.set_width((width - 48.0).max(0.0));
+                    ui.set_height((height - 48.0).max(0.0));
+                    crate::widgets::dialog_title(ui, &crate::i18n::t("shortcuts.title"));
+                    ui.add_space(SP_3);
+                    let body_h = (height - 48.0 - 120.0).max(120.0);
+                    egui::ScrollArea::vertical()
+                        .id_salt("shortcuts_dialog_scroll")
+                        .max_height(body_h)
+                        .show(ui, |ui| {
+                            let main: Vec<&Shortcut> = crate::shortcuts::SHORTCUTS
+                                .iter()
+                                .filter(|s| s.section == ShortcutSection::Main)
+                                .collect();
+                            shortcut_columns(ui, t, &main);
+                            ui.add_space(SP_4);
+                            ui.label(
+                                RichText::new(crate::i18n::t("shortcuts.calls"))
+                                    .font(crate::theme::semibold(crate::theme::TEXT_HEADING))
+                                    .color(rgb(t.text_primary)),
+                            );
+                            ui.add_space(SP_3);
+                            let calls: Vec<&Shortcut> = crate::shortcuts::SHORTCUTS
+                                .iter()
+                                .filter(|s| s.section == ShortcutSection::Calls)
+                                .collect();
+                            shortcut_columns(ui, t, &calls);
                         });
-                    },
-                );
+                    ui.add_space(SP_3);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if crate::widgets::button(
+                            ui,
+                            t,
+                            &crate::i18n::t("shortcuts.ok"),
+                            crate::widgets::Btn::Primary,
+                        )
+                        .clicked()
+                        {
+                            close = true;
+                        }
+                    });
+                });
             });
         if close {
             self.shell.shortcuts_open = false;
