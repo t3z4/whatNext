@@ -277,7 +277,7 @@ pub(super) fn paint_media(
                     rgb(t.bg_panel_alt),
                     mention_color,
                     inner_w,
-                    None,
+                    Some(crate::theme::TEXT_BODY * BODY_LEADING),
                 );
                 paint_caption_galley(
                     ui,
@@ -487,7 +487,7 @@ pub(super) fn paint_media(
                         rgb(t.bg_panel_alt),
                         mention_color,
                         inner_w,
-                        None,
+                        Some(crate::theme::TEXT_BODY * BODY_LEADING),
                     );
                     paint_caption_galley(
                         ui,
