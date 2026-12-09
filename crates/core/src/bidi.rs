@@ -536,4 +536,45 @@ mod tests {
     fn reshape_leaves_hebrew_and_latin_alone() {
         assert_eq!(reshape_arabic("שלום abc"), "שלום abc");
     }
+
+    #[test]
+    fn paragraphs_reorder_independently_and_keep_blank_lines() {
+        // Each paragraph takes its own base direction; blank
+        // lines and the trailing newline survive untouched.
+        assert_eq!(
+            display("abc\n\n\u{05e9}\u{05dc}\u{05d5}\u{05dd}\n"),
+            "abc\n\n\u{05dd}\u{05d5}\u{05dc}\u{05e9}\n"
+        );
+        assert_eq!(display("\n\n"), "\n\n");
+    }
+
+    #[test]
+    fn zero_width_non_joiner_breaks_the_join() {
+        // Beh beh joins initial-to-final; with a ZWNJ between
+        // them both letters stand isolated, and the ZWNJ
+        // itself stays in the display string.
+        assert_eq!(reshape_arabic("\u{0628}\u{0628}"), "\u{FE91}\u{FE90}");
+        assert_eq!(reshape_arabic("\u{0628}\u{200C}\u{0628}"), "\u{FE8F}\u{200C}\u{FE8F}");
+    }
+
+    #[test]
+    fn combining_marks_are_transparent_to_joining() {
+        // A fatha between two beh letters neither joins nor
+        // breaks the join: initial beh, the mark, final beh.
+        assert_eq!(reshape_arabic("\u{0628}\u{064E}\u{0628}"), "\u{FE91}\u{064E}\u{FE90}");
+    }
+
+    #[test]
+    fn contains_rtl_covers_the_handled_ranges_only() {
+        assert!(contains_rtl("\u{0590}"));
+        assert!(contains_rtl("\u{0600}"));
+        assert!(contains_rtl("\u{FB50}"));
+        assert!(contains_rtl("abc \u{05e9}"));
+        // Neighbouring scripts this module does not handle
+        // stay on the byte-identical Latin path.
+        assert!(!contains_rtl("\u{058F}"));
+        assert!(!contains_rtl("\u{0700}"));
+        assert!(!contains_rtl("\u{4E2D}\u{6587}"));
+        assert_eq!(display("\u{4E2D}\u{6587} abc"), "\u{4E2D}\u{6587} abc");
+    }
 }
