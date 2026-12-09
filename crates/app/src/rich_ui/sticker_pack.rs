@@ -173,7 +173,10 @@ impl App {
                     // content width gave this surface:
                     // a sticker grid needs the columns, and
                     // the width is content, not the shell.
-                    ui.set_width(400.0);
+                    ui.set_width(crate::widgets::dialog_content_width_for(
+                        ui.ctx().content_rect().width(),
+                        400.0,
+                    ));
                     ui.add_enabled_ui(!exiting, |ui| {
                         // Header: the pack's first decoded
                         // sticker as its icon beside the name,

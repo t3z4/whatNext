@@ -70,9 +70,11 @@ impl App {
             )
             .show(ctx, |ui| {
                 ui.set_opacity(p);
-                ui.set_width(320.0);
                 crate::widgets::dialog_frame(t).show(ui, |ui| {
-                    ui.set_width(272.0);
+                    ui.set_width(crate::widgets::dialog_content_width_for(
+                        ui.ctx().content_rect().width(),
+                        272.0,
+                    ));
                     crate::widgets::dialog_title(ui, &crate::i18n::t("appearance.theme"));
                     ui.add_space(8.0);
                     for id in [ThemeId::Light, ThemeId::Dark, ThemeId::Auto] {

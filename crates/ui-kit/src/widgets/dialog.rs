@@ -76,12 +76,26 @@ fn dialog_backdrop_at(
     clicked
 }
 
+/// The content width for a centered dialog that prefers
+/// `preferred` points of content at a given window width:
+/// the preference stands on desktop widths, and on a narrow
+/// window the content yields so the whole card (the frame's
+/// 24 pt padding on both sides) keeps a 16 pt margin from
+/// each window edge instead of centring partly off-screen.
+/// The app's minimum window is 320 pt, and a raised render
+/// scale can take the point width under that, so there is no
+/// content floor here: a floor is exactly what pushed the
+/// card past the edge.
+pub fn dialog_content_width_for(window_width: f32, preferred: f32) -> f32 {
+    preferred.min((window_width - 80.0).max(0.0))
+}
+
 /// The dialog content width: the 400 pt dialog class (352 of
-/// content inside the frame's 24 pt padding), clamped so the
-/// whole dialog still fits the app's minimum window instead
-/// of centring off-screen.
+/// content inside the frame's 24 pt padding), clamped by
+/// [`dialog_content_width_for`] so the whole dialog still
+/// fits a narrow window instead of centring off-screen.
 pub fn dialog_content_width(ctx: &egui::Context) -> f32 {
-    (ctx.content_rect().width() - 48.0).clamp(200.0, 352.0)
+    dialog_content_width_for(ctx.content_rect().width(), 352.0)
 }
 
 /// The dialog title: the WDS dialog headline step (20 pt
@@ -125,4 +139,33 @@ pub fn dialog_actions(
         });
     });
     (cancel, confirm)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::dialog_content_width_for;
+
+    #[test]
+    fn dialog_content_keeps_its_preference_on_desktop() {
+        assert_eq!(dialog_content_width_for(1440.0, 352.0), 352.0);
+        assert_eq!(dialog_content_width_for(1440.0, 400.0), 400.0);
+        // The narrowest window that still holds the full card
+        // plus both edge margins.
+        assert_eq!(dialog_content_width_for(432.0, 352.0), 352.0);
+    }
+
+    #[test]
+    fn dialog_content_yields_inside_a_narrow_window() {
+        // The app minimum window: content plus the frame
+        // padding leaves the 16 pt edge margin on both sides.
+        let content = dialog_content_width_for(320.0, 352.0);
+        assert_eq!(content, 240.0);
+        assert_eq!(320.0 - (content + 48.0), 32.0);
+        // A wider preference yields by the same rule.
+        assert_eq!(dialog_content_width_for(320.0, 400.0), 240.0);
+        // A point width under the minimum (a raised render
+        // scale) keeps yielding instead of hitting a floor.
+        assert_eq!(dialog_content_width_for(240.0, 352.0), 160.0);
+        assert_eq!(dialog_content_width_for(60.0, 352.0), 0.0);
+    }
 }

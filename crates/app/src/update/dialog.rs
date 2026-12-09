@@ -105,7 +105,7 @@ pub(crate) fn draw(app: &mut App, ctx: &egui::Context) {
         // opacity left a blank white card. Floor it.
         ui.set_opacity(0.35 + 0.65 * p.clamp(0.0, 1.0));
         crate::theme::dialog_frame(t).fill(crate::theme::popup_fill(t)).show(ui, |ui| {
-            ui.set_width(352.0);
+            ui.set_width(crate::widgets::dialog_content_width(ctx));
             let (title, primary) = title_for(&phase, staged_installer);
             ui.label(
                 egui::RichText::new(title)

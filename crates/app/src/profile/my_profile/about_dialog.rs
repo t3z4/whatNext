@@ -99,7 +99,7 @@ pub(super) fn draw_about_dialog(
         .order(egui::Order::Foreground)
         .show(&ctx, |ui| {
             crate::widgets::dialog_frame(t).show(ui, |ui| {
-                ui.set_width(crate::widgets::dialog_content_width(&ctx).max(320.0));
+                ui.set_width(crate::widgets::dialog_content_width(&ctx));
                 ui.horizontal(|ui| {
                     if crate::widgets::icon_button(
                         ui,

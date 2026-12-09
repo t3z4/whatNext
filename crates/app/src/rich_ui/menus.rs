@@ -1234,7 +1234,10 @@ impl App {
             show_popup(self.popup_frame(), self.shell.tokens, ui, |ui| {
                 ui.add_enabled_ui(!exiting, |ui| {
                     if expanded {
-                        ui.set_width(320.0);
+                        ui.set_width(crate::widgets::dialog_content_width_for(
+                            ui.ctx().content_rect().width(),
+                            320.0,
+                        ));
                         crate::widgets::show_scroll_area(
                             ui,
                             "reaction_emoji_grid",
@@ -1641,7 +1644,7 @@ impl App {
                     ui.set_opacity(grp_p);
                 }
                 show_popup(self.dialog_frame(), self.shell.tokens, ui, |ui| {
-                    ui.set_width(352.0);
+                    ui.set_width(crate::widgets::dialog_content_width(ui.ctx()));
                     ui.add_enabled_ui(!exiting, |ui| {
                         crate::widgets::dialog_title(ui, &crate::i18n::t("groups.join_title"));
                         ui.add_space(SP_2);
