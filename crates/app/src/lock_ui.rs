@@ -169,10 +169,11 @@ impl App {
         let mut cancel = false;
         let mut submit = false;
         let confirm_stage = create && view.stage == 1;
+        let content_w = ui.available_width();
         ui.vertical_centered(|ui| {
             lock_badge(ui, t);
             ui.add_space(SP_2);
-            centered_label(ui, title, crate::theme::semibold(20.0), rgb(t.text_primary));
+            centered_label(ui, title, crate::theme::semibold(20.0), rgb(t.text_primary), content_w);
             ui.add_space(SP_1);
             centered_label(
                 ui,
@@ -185,6 +186,7 @@ impl App {
                 },
                 egui::FontId::proportional(13.0),
                 rgb(t.text_secondary),
+                content_w,
             );
             ui.add_space(SP_4);
             let entry_len = if confirm_stage {
@@ -569,6 +571,7 @@ impl App {
                         &crate::i18n::t("app_lock.title"),
                         crate::theme::semibold(24.0),
                         rgb(t.text_primary),
+                        column_w,
                     );
                     ui.add_space(SP_1);
                     centered_label(
@@ -576,6 +579,7 @@ impl App {
                         &crate::i18n::t("app_lock.enter_pin"),
                         egui::FontId::proportional(14.0),
                         rgb(t.text_secondary),
+                        column_w,
                     );
                     ui.add_space(SP_6);
                     if *password_mode {
@@ -678,6 +682,7 @@ impl App {
                         &crate::i18n::t("app_lock.body"),
                         egui::FontId::proportional(12.0),
                         rgb(t.text_faint),
+                        column_w,
                     );
                 },
             );

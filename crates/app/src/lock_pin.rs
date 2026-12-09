@@ -256,28 +256,33 @@ pub(crate) fn shake_offset(ctx: &egui::Context, id_salt: &'static str, nonce: u3
     ((elapsed * 42.0).sin() * 9.0 * (-elapsed * 7.0).exp()) as f32
 }
 
-/// A centred, wrapping label across the available width.
+/// A centred, wrapping label across an explicit width.
 /// Plain labels in a centred layout left-align their text
 /// from the centre point and overflow the card on long
 /// strings (the unlock prompt's body did exactly that),
-/// so the lock surfaces paint their centred text through
-/// a layout job with centre alignment instead.
+/// and the available width inside a centred layout is not
+/// the surface width, so callers pass the width and the
+/// text paints through a centre-aligned layout job in a
+/// rect allocated at exactly that width.
 pub(crate) fn centered_label(
     ui: &mut egui::Ui,
     text: &str,
     font: egui::FontId,
     color: egui::Color32,
+    width: f32,
 ) {
-    let width = ui.available_width();
-    let mut job = egui::text::LayoutJob::simple(text.to_owned(), font, color, width);
-    job.halign = egui::Align::Center;
+    let mut job = egui::text::LayoutJob {
+        halign: egui::Align::Center,
+        wrap: egui::text::TextWrapping { max_width: width, ..Default::default() },
+        ..Default::default()
+    };
+    job.append(
+        text,
+        0.0,
+        egui::text::TextFormat { font_id: font, color, ..Default::default() },
+    );
     let galley = ui.ctx().fonts_mut(|f| f.layout_job(job));
-    // Allocate height only and paint centred on the
-    // surface's own centre: allocating the full width in
-    // a centred layout shifts the rect (and the text with
-    // it) half a column left, as the first screenshots of
-    // this surface showed.
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(0.0, galley.size().y), egui::Sense::hover());
-    let pos = egui::Pos2::new(ui.max_rect().center().x - galley.size().x / 2.0, rect.min.y);
-    ui.painter().galley(pos, galley, color);
+    let (rect, _) =
+        ui.allocate_exact_size(Vec2::new(width, galley.size().y), egui::Sense::hover());
+    ui.painter().galley(rect.min, galley, color);
 }
