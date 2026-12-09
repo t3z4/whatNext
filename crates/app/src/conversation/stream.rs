@@ -347,10 +347,12 @@ impl App {
                 } = &*prepass;
                 // The identity key of one message's sender,
                 // resolved per message in the loop below.
-                // Owned snapshot: the GIF pump inside the
+                // Shared snapshot: the GIF pump inside the
                 // loop below starts fetches and players
                 // through &mut self, which a closure borrowing
-                // the live map would forbid.
+                // the live map would forbid. The map rides in
+                // an `Arc`, so the snapshot is a refcount bump
+                // instead of a deep copy of every author JID.
                 let sender_jids_owned = self.session.sender_jids.clone();
                 let key_of = |m: &Message| sender_key(live_now, &sender_jids_owned, m);
                 // Owned id list for the same reason as the

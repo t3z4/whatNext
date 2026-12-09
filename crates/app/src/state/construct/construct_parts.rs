@@ -602,7 +602,7 @@ pub(crate) fn initial_session(args: &Args) -> SessionState {
         privacy_exception_lists: std::collections::BTreeMap::new(),
         privacy_exceptions_open: None,
         protocol_ids: std::collections::HashMap::new(),
-        sender_jids: std::collections::HashMap::new(),
+        sender_jids: std::sync::Arc::default(),
         interactive_answers: std::collections::HashMap::new(),
         sender_msgs: std::collections::HashMap::new(),
         unread_live: std::collections::HashMap::new(),
