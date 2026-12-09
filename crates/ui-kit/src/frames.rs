@@ -53,7 +53,12 @@ pub fn bubble_shadow(t: Tokens) -> egui::Shadow {
             color: Color32::from_rgba_unmultiplied(11, 20, 26, 33),
         }
     } else {
-        egui::Shadow { offset: [0, 1], blur: 1, spread: 0, color: Color32::from_black_alpha(72) }
+        egui::Shadow {
+            offset: [0, 1],
+            blur: 1,
+            spread: 0,
+            color: Color32::from_rgba_unmultiplied(11, 20, 26, 72),
+        }
     }
 }
 
