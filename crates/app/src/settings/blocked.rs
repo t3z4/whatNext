@@ -148,8 +148,8 @@ impl App {
             if crate::widgets::icon_button(
                 ui,
                 t,
-                crate::icons::Icon::ChevronLeft,
-                28.0,
+                crate::icons::Icon::ArrowBack,
+                32.0,
                 &crate::i18n::t("common.back"),
                 None,
             )
