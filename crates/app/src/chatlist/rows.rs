@@ -1,5 +1,4 @@
 use super::rows_preview::chat_row_accessible_label;
-pub(super) use super::rows_preview::preview_adds_beyond_label;
 pub(crate) use super::rows_preview::{chat_preview_display, chat_preview_line};
 use super::*;
 use crate::state::App;

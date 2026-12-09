@@ -49,7 +49,7 @@ pub(super) fn safety_card_row(ui: &mut egui::Ui, t: Tokens) -> Option<bool> {
         (galley.size().y + 28.0).max(56.0)
     };
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, card_h), Sense::hover());
-    let painter = ui.painter();
+    let painter = ui.painter().clone();
     painter.rect(
         rect,
         CornerRadius::same(t.radius.panel),
@@ -77,7 +77,7 @@ pub(super) fn safety_card_row(ui: &mut egui::Ui, t: Tokens) -> Option<bool> {
     ] {
         if safety_card_button(
             ui,
-            painter,
+            &painter,
             t,
             brect,
             icon,

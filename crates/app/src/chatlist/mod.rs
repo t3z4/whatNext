@@ -35,7 +35,7 @@ mod select;
 use filters::{filter_label_key, VerifiedBadgeMemo};
 pub(crate) use filters::{roster_counts, FilterMemo};
 #[cfg(test)]
-use rows::preview_adds_beyond_label;
+use rows_preview::preview_adds_beyond_label;
 #[allow(unused_imports)] // chat_preview_display is called from test code only
 pub(crate) use rows::{
     chat_has_parent_line, chat_preview_display, chat_preview_line, is_self_chat,
