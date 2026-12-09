@@ -245,6 +245,18 @@ pub(crate) fn profile_gallery_body(
                 Stroke::new(2.0_f32, rgb(t.accent)),
             );
         }
+        let tab_label = label.clone();
+        resp.widget_info(|| {
+            egui::WidgetInfo::selected(egui::Role::Tab, true, active, tab_label)
+        });
+        if resp.has_focus() {
+            ui.painter().rect_stroke(
+                cell,
+                CornerRadius::same(t.radius.micro),
+                Stroke::new(1.5_f32, rgb(t.accent)),
+                egui::StrokeKind::Inside,
+            );
+        }
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             actions.section = Some(*sec);
         }
@@ -496,6 +508,19 @@ pub(crate) fn media_cell(
     // the cell holds. The wash is
     // lighter than a list row's (it lies over imagery) and
     // crossfades on the shared factors.
+    let cell_label = match core::model::PreviewMedia::of(&msg.kind) {
+        Some(media) => format!("{}, {}", media.label(), msg.time),
+        None => msg.time.clone(),
+    };
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, cell_label));
+    if resp.has_focus() {
+        painter.rect_stroke(
+            rect,
+            CornerRadius::same(t.radius.micro),
+            Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
     let hov = cell_hov;
     let press = cell_press;
     if press > 0.001 {
@@ -570,6 +595,7 @@ fn links_rows(ui: &mut egui::Ui, t: Tokens, rows: &[(&Message, String)]) {
             .map_or_else(|| link_host(url), str::to_owned);
         let left = rect.left() + 10.0;
         let budget = (rect.width() - 20.0).max(0.0);
+        let raw_title = title.clone();
         let title = crate::widgets::ellipsize(ui, &title, crate::theme::medium(15.0), budget);
         painter.text(
             Pos2::new(left, rect.top() + 15.0),
@@ -586,6 +612,11 @@ fn links_rows(ui: &mut egui::Ui, t: Tokens, rows: &[(&Message, String)]) {
             egui::FontId::proportional(12.0),
             rgb(t.accent),
         );
+        let row_label = format!("{}, {}", raw_title, url);
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, row_label));
+        if resp.has_focus() {
+            crate::widgets::paint_row_focus_ring(ui, t, rect);
+        }
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             let _ = open::that(url);
         }
@@ -663,6 +694,7 @@ fn docs_rows(
         );
         let left = rect.left() + 38.0;
         let budget = (rect.width() - 48.0).max(0.0);
+        let raw_name = name.clone();
         let name = crate::widgets::ellipsize(ui, name, crate::theme::medium(15.0), budget);
         painter.text(
             Pos2::new(left, rect.top() + 15.0),
@@ -685,11 +717,16 @@ fn docs_rows(
         painter.text(
             Pos2::new(left, rect.top() + 35.0),
             egui::Align2::LEFT_CENTER,
-            meta,
+            meta.clone(),
             egui::FontId::proportional(12.0),
             rgb(t.text_secondary),
         );
         resp.clone().context_menu(|ui| item_context_menu(ui, msg, in_channel, actions));
+        let row_label = format!("{}, {}", raw_name, meta);
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label));
+        if resp.has_focus() {
+            crate::widgets::paint_row_focus_ring(ui, t, rect);
+        }
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             actions.download = Some(msg.id);
         }

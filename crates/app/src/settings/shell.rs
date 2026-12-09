@@ -80,6 +80,18 @@ impl App {
                         FontId::proportional(15.0),
                         label_color,
                     );
+                    let row_label = tab_label(item);
+                    response.widget_info(|| {
+                        egui::WidgetInfo::selected(
+                            egui::Role::Button,
+                            true,
+                            selected,
+                            row_label,
+                        )
+                    });
+                    if response.has_focus() {
+                        crate::widgets::paint_row_focus_ring(ui, t, rect);
+                    }
                 }
             });
         crate::widgets::soft_right_edge(root, panel.response.rect, t);
@@ -646,6 +658,16 @@ impl App {
             &self.panels.my_profile,
             t,
         );
+        let block_label = if self.panels.my_profile.name.trim().is_empty() {
+            bubble_text.clone()
+        } else {
+            format!("{}, {}", self.panels.my_profile.name.trim(), bubble_text)
+        };
+        response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, block_label));
+        if response.has_focus() {
+            crate::widgets::paint_row_focus_ring(ui, t, rect);
+        }
         if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             self.shell.account_menu_open = true;
             self.shell.account_menu_open_frame = Some(ui.ctx().cumulative_frame_nr());
