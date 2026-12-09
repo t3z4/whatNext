@@ -3,6 +3,13 @@ use crate::state::App;
 use crate::theme::{rgb, SP_1, SP_2, SP_2_5, SP_3, SP_3_5, SP_SECTION};
 use crate::tokens;
 
+/// The sentence a failed settings save shows. The error
+/// rides along so the notice names the cause instead of
+/// asking the user to guess why the change did not stick.
+pub(super) fn settings_save_failed_text(error: &str) -> String {
+    crate::i18n::tf("settings.save_failed", "error", error)
+}
+
 impl App {
     pub(crate) fn draw_simple_list_panel(&mut self, root: &mut egui::Ui, title: &str) {
         let t = self.tokens();
@@ -807,7 +814,9 @@ impl App {
     /// next visit, skipping the page home the row names.
     pub(crate) fn clear_settings_subpages(&mut self) {
         self.panels.settings_blocked_open = false;
+        self.panels.block_picker_open = false;
         self.panels.privacy_subpage = None;
+        self.session.privacy_exceptions_open = None;
         self.panels.help_subpage = None;
         self.panels.notify_subpage = None;
     }
@@ -868,10 +877,11 @@ impl App {
     /// dialog and leaves the current page alone.
     pub(crate) fn open_setting(&mut self, tab: &'static str, id: &'static str) {
         if tab == "Shortcuts" {
-            self.panels.settings_blocked_open = false;
-            self.panels.privacy_subpage = None;
-            self.shell.settings_dest_open = true;
-            self.shell.settings_page_open = true;
+            // The dialog is the whole destination: the
+            // page behind it stays exactly as it was. In
+            // particular a jump from the panel list must
+            // not open whatever stale tab was last shown
+            // behind the dialog.
             self.shell.shortcuts_open = true;
             self.settings.settings_search.clear();
             return;
@@ -898,6 +908,19 @@ impl App {
         self.shell.settings_dest_open = true;
         self.shell.settings_page_open = true;
         self.settings.settings_search.clear();
+    }
+
+    /// Persists the settings document after a settings
+    /// surface changed it, surfacing a failed save as an
+    /// error notice. A settings change that cannot be
+    /// written would otherwise look applied and silently
+    /// revert on the next launch; the notice is the honest
+    /// state, the same treatment the autostart flip
+    /// already gives its save.
+    pub(super) fn persist_settings_or_notice(&mut self) {
+        if let Err(error) = self.persist_settings() {
+            self.shell.notice = Some(Notice::error(settings_save_failed_text(&error.to_string())));
+        }
     }
 }
 

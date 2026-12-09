@@ -80,13 +80,16 @@ pub fn paint_list_row_wash_with_press(
     // hover or press answer at all.
     let hov = crate::anim::hover_factor(ui, ("list_row", key.clone()), hovered);
     let press = crate::anim::press_factor(ui, ("list_row", key), pressed);
-    // The selected row rests on the ladder's top rung, the
-    // pinned `bg_search` token: measured on the native app,
-    // the open conversation's row is the LIGHTEST panel-side
-    // step (#2E2F2F on dark), not a pressed step down. Hover
-    // and press step from that resting fill like every other
-    // control, so the open row still answers the pointer.
-    let rest = if selected { t.bg_search } else { t.bg_panel };
+    // The selected row rests on the active surface wash over
+    // the panel, the lightest panel-side step, not a pressed
+    // step down. Hover and press step from that resting fill
+    // like every other control, so the open row still
+    // answers the pointer.
+    let rest = if selected {
+        core::theme::active_surface_step(t.bg_panel, t.text_primary)
+    } else {
+        t.bg_panel
+    };
     if !selected && hov <= 0.001 && press <= 0.001 {
         return rgb(rest);
     }
