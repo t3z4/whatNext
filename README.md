@@ -53,7 +53,7 @@ list of changes in [CHANGELOG.md](CHANGELOG.md).
 
 - Chats, groups, communities, and channels (the channels
   you follow and own, no directory)
-- Lazy-load skeleton states while content syncs
+- Native loading spinner while content syncs, no skeleton screens
 - Share a thought with emoji, visibility, and duration
 - Multiple accounts on one device, switched from the profile menu
 - A demo session from the link screen, no pairing needed
