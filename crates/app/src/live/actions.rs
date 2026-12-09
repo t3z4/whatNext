@@ -1379,12 +1379,7 @@ impl crate::state::App {
                 out.push(crate::state::NewChatContact {
                     name: name.clone(),
                     phone,
-                    username: picker_username(
-                        self,
-                        session,
-                        Some(jid),
-                        &phone_forms,
-                    ),
+                    username: picker_username(self, session, Some(jid), &phone_forms),
                     chat_id: None,
                     jid: jid.clone(),
                     about: self

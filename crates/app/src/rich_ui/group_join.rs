@@ -109,7 +109,11 @@ pub(crate) fn draw_join_pending(
 
 /// The join dialog's status block: the checking line, the
 /// preview card, and the inline error, in that order.
-pub(crate) fn draw_join_status(app: &mut crate::state::App, t: core::theme::Tokens, ui: &mut egui::Ui) {
+pub(crate) fn draw_join_status(
+    app: &mut crate::state::App,
+    t: core::theme::Tokens,
+    ui: &mut egui::Ui,
+) {
     draw_join_pending(app, t, ui);
     draw_join_preview(app, t, ui);
     if let Some(error) = &app.panels.groups.join_link_error {

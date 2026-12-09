@@ -32,4 +32,3 @@ pub(crate) fn dialpad_press(phone: &mut String, key: &str) {
 pub(crate) fn dialpad_can_submit(phone: &str) -> bool {
     (7..=MAX_PHONE_DIGITS).contains(&phone.chars().filter(char::is_ascii_digit).count())
 }
-
