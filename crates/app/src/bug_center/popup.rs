@@ -126,7 +126,7 @@ fn popup_body(
     filter: &mut IssueFilter,
     actions: &mut PopupActions,
 ) {
-    let width = (ctx.content_rect().width() - 32.0).clamp(240.0, 560.0);
+    let width = (ctx.content_rect().width() - 32.0).clamp(0.0, 560.0);
     ui.set_width(width);
     let (want_close, want_clear) = popup_header(ui, t, view);
     actions.close |= want_close;
@@ -152,10 +152,19 @@ fn popup_controls(
     filter: &mut IssueFilter,
     actions: &mut PopupActions,
 ) {
-    ui.add(
-        egui::TextEdit::singleline(query)
-            .hint_text(crate::i18n::t("bug_center.search_hint"))
-            .desired_width(f32::INFINITY),
+    // The shared search pill, not a stock text edit: the
+    // stock field's fill is the recessed field step with
+    // no stroke, which on the light dialog card read as
+    // bare placeholder text with no field around it. The
+    // pill carries the search rung, the glyph and the
+    // clear disc every other search surface has.
+    crate::widgets::search_pill(
+        ui,
+        t,
+        egui::Id::unique("bug_center_search"),
+        &crate::i18n::t("bug_center.search_hint"),
+        &crate::i18n::t("search.clear"),
+        query,
     );
     ui.add_space(SP_2);
     ui.horizontal_wrapped(|ui| {

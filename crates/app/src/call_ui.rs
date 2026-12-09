@@ -680,6 +680,18 @@ impl App {
     /// The shared header start: a group chat's call
     /// belongs to the group, any other chat's is 1:1.
     fn start_header_call(&mut self, video: bool) {
+        // The Meta AI bot takes no calls; its header offers
+        // no call actions, and no other entry point may start
+        // one against it either.
+        if self
+            .chatlist
+            .chats
+            .iter()
+            .find(|c| c.id == self.chatlist.selected_chat)
+            .is_some_and(|c| c.meta_ai)
+        {
+            return;
+        }
         let group = self
             .chatlist
             .chats
@@ -1784,7 +1796,10 @@ impl App {
             .collapsible(false)
             .resizable(false)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-            .fixed_size(Vec2::new(crate::widgets::dialog_content_width(ctx) + 48.0, 428.0))
+            .fixed_size(Vec2::new(
+                crate::widgets::dialog_content_width(ctx) + 48.0,
+                crate::widgets::dialog_height_for(ctx.content_rect().height(), 428.0),
+            ))
             .frame(crate::widgets::dialog_frame(t))
             .show(ctx, |ui| {
                 ui.set_width(crate::widgets::dialog_content_width(ctx));
