@@ -20,25 +20,39 @@ pub(crate) fn chat_list_community_avatars(
     ui: &mut egui::Ui,
     visible_idx: &[usize],
 ) -> std::collections::HashMap<String, (u8, crate::widgets::AvatarPhoto)> {
-    let community_avatars: std::collections::HashMap<String, (u8, crate::widgets::AvatarPhoto)> =
-        if visible_idx.iter().any(|&i| app.chatlist.chats.get(i).is_some_and(chat_has_parent_line))
-        {
-            app.communities()
-                .into_iter()
-                .map(|c| {
-                    let photo = app.chat_avatar_state_for(
-                        ui.ctx(),
-                        c.announcement_chat_id,
-                        ChatKind::Group,
-                        &c.name,
-                    );
-                    (c.name, (c.avatar_seed, photo))
-                })
-                .collect()
-        } else {
-            std::collections::HashMap::new()
-        };
-    community_avatars
+    // Only the communities named on a visible parent line
+    // can be looked up by the row strip, so only those get
+    // their avatar resolved: resolving every community the
+    // account belongs to, every frame, paid the avatar
+    // funnel for rows that are not on screen.
+    let mut needed: Vec<&str> = Vec::new();
+    for &i in visible_idx {
+        if let Some(chat) = app.chatlist.chats.get(i) {
+            if chat_has_parent_line(chat) {
+                if let Some(name) = chat.community.as_deref() {
+                    if !needed.contains(&name) {
+                        needed.push(name);
+                    }
+                }
+            }
+        }
+    }
+    if needed.is_empty() {
+        return std::collections::HashMap::new();
+    }
+    app.communities()
+        .into_iter()
+        .filter(|c| needed.contains(&c.name.as_str()))
+        .map(|c| {
+            let photo = app.chat_avatar_state_for(
+                ui.ctx(),
+                c.announcement_chat_id,
+                ChatKind::Group,
+                &c.name,
+            );
+            (c.name, (c.avatar_seed, photo))
+        })
+        .collect()
 }
 
 pub(crate) fn draw_chat_list_visible(
