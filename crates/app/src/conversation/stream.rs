@@ -2732,18 +2732,11 @@ fn paint_system_pill(ui: &egui::Ui, t: Tokens, rect: egui::Rect, kind: SystemPil
     } else {
         // The system chip tone retires onto the card-soft step
         // (design standard section 1): a resting pill on the
-        // chat ground, with the bubble's thin bottom edge.
+        // chat ground, with its own thin bottom edge.
         crate::theme::card_soft(t)
     };
     let painter = ui.painter();
-<<<<<<< HEAD
-    // The system pill rests on the chat ground with the
-    // same thin bottom edge as a bubble.
-    painter.add(crate::theme::bubble_shadow(t).as_shape(rect, CornerRadius::same(radius)));
-    painter.rect(rect, CornerRadius::same(radius), fill, Stroke::NONE, egui::StrokeKind::Inside);
-=======
     paint_system_chip_surface(painter, t, rect, fill);
->>>>>>> origin/staging
     fill
 }
 
