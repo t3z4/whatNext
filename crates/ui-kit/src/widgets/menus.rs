@@ -205,16 +205,15 @@ fn menu_wash_fill(t: Tokens, hov: f32, press: f32) -> Option<Rgb> {
     Some(super::wash_fill(surface, t.bg_search, core::theme::pressed_step(t.bg_search), hov, press))
 }
 
-/// The keyboard focus ring on a menu row: the text fields'
-/// 1.5 px accent ring inside the wash rect, so tabbing through
-/// a menu shows where the keyboard stands (the hover wash
-/// alone left keyboard focus invisible).
+/// The keyboard focus ring on a menu row: a 1.5 px ring inside
+/// the wash rect in [`Tokens::focus_ring`], so tabbing shows
+/// where the keyboard stands (the hover wash alone did not).
 fn menu_focus_ring(ui: &egui::Ui, t: Tokens, rect: egui::Rect, resp: &egui::Response) {
     if resp.has_focus() {
         ui.painter().rect_stroke(
             rect.shrink(0.75),
             egui::CornerRadius::same(t.radius.micro),
-            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::Stroke::new(1.5_f32, rgb(t.focus_ring())),
             egui::StrokeKind::Inside,
         );
     }
@@ -728,7 +727,8 @@ pub fn menu_popup<R>(
                     .fixed_pos(egui::Pos2::ZERO)
                     .show(ctx, |ui| {
                         let screen = ui.ctx().content_rect();
-                        if ui.allocate_rect(screen, egui::Sense::click()).clicked() {
+                        // Pointer-only catcher: Escape dismisses.
+                        if ui.allocate_rect(screen, egui::Sense::CLICK).clicked() {
                             dismissed = true;
                         }
                     });

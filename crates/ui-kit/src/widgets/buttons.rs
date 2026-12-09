@@ -493,14 +493,12 @@ pub fn rail_dot_center(button: egui::Rect, size: Vec2) -> Pos2 {
     Pos2::new(button.right() - size.x / 2.0, button.top() + size.y / 2.0)
 }
 
-/// A navigation rail button: icon in a 40 px square with the
-/// reference client's selected treatment (a filled circle
-/// behind the icon: the native client's selected disc,
-/// measured at 40 points in its 64 point rail), plus the one
-/// badge language every surface shares: a numeric count pill
-/// at the top-right anchor when `badge_count > 0`, a plain
-/// accent dot at the same anchor when `dot` is set, and no
-/// marker at all otherwise.
+/// A navigation rail button: icon in a 40 px square with
+/// the selected disc (40 points in the 64 point rail), plus
+/// the shared badge language: a count pill when
+/// `badge_count > 0`, a plain dot when `dot` is set.
+/// `dot_label` names the dot for the accessible name.
+#[allow(clippy::too_many_arguments)]
 pub fn rail_button(
     ui: &mut egui::Ui,
     icon: crate::icons::Icon,
@@ -508,6 +506,7 @@ pub fn rail_button(
     selected: bool,
     badge_count: u32,
     dot: bool,
+    dot_label: Option<&str>,
     t: Tokens,
 ) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(40.0, 40.0), Sense::click());
@@ -596,9 +595,7 @@ pub fn rail_button(
         );
     }
     if badge_count > 0 {
-        // A count badge at the button's top-right, painted by
-        // the shared badge component, anchored to sit on the
-        // 40 px rail button.
+        // Count badge at the top-right, shared component.
         let label = core::filter::format_count(u64::from(badge_count));
         let size = badge_size(ui, &label, 1.0);
         let center = rail_badge_center(rect, size, ui.max_rect().right());
@@ -614,7 +611,17 @@ pub fn rail_button(
     if response.has_focus() {
         ui.painter().circle_stroke(rect.center(), 19.25, Stroke::new(1.5_f32, rgb(t.accent)));
     }
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
+    // Badge count and dot meaning ride in the accessible
+    // name: painted markers never reach a screen reader.
+    let accessible = if badge_count > 0 {
+        format!("{label} ({})", core::filter::format_count(u64::from(badge_count)))
+    } else if dot && dot_label.is_some() {
+        format!("{label} ({})", dot_label.unwrap_or_default())
+    } else {
+        label.to_owned()
+    };
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, accessible.clone()));
     response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label).clicked()
 }
 

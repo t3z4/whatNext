@@ -61,11 +61,7 @@ const STATUS_LIFETIME_SECS: i64 = 24 * 3600;
 /// uppercase section language ("RECENT UPDATES", "VIEWED
 /// UPDATES", "HIDDEN"), not a sentence-case header.
 fn section_label(ui: &mut egui::Ui, t: core::theme::Tokens, key: &str) {
-    ui.label(
-        RichText::new(crate::i18n::t(key).to_uppercase())
-            .font(crate::theme::semibold(tokens::TEXT_LABEL))
-            .color(rgb(t.text_secondary)),
-    );
+    crate::widgets::section_label(ui, t, &crate::i18n::t(key).to_uppercase());
 }
 
 /// The background a text status post carries, as an ARGB
@@ -3881,13 +3877,14 @@ impl App {
                 close = true;
             }
         }
+        // Arrows step the run unless the seek slider holds
+        // focus (the shared guard; same stage and slider).
         if !exiting && !reply_focused && !viewer.show_viewers {
-            if ctx.input(|i| i.key_pressed(egui::Key::ArrowLeft)) {
-                step = -1;
-            }
-            if ctx.input(|i| i.key_pressed(egui::Key::ArrowRight)) {
-                step = 1;
-            }
+            let (left, right) = ctx.input(|i| {
+                (i.key_pressed(egui::Key::ArrowLeft), i.key_pressed(egui::Key::ArrowRight))
+            });
+            step = crate::shell::arrow_step(crate::shell::seek_slider_focused(ctx), left, right)
+                .unwrap_or(step);
         }
         egui::Area::new(egui::Id::unique("status_viewer"))
             .order(egui::Order::Foreground)

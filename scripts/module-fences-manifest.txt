@@ -27,7 +27,6 @@ file crates/app/src/panels/calls.rs 1650
 file crates/app/src/panels/channels.rs 2398
 file crates/app/src/panels/communities.rs 2532
 file crates/app/src/panels/status.rs 4740
-file crates/app/src/profile/dock.rs 1009
 file crates/app/src/rich_ui/menus.rs 4111
 file crates/app/src/rich_ui/mod.rs 1770
 file crates/app/src/rich_ui/pickers.rs 1224
