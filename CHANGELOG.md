@@ -26,6 +26,22 @@ versioning.
 + Dialogs separate properly in the light scheme: the
   modal scrim actually dims and the modal shadow is
   deeper than the float tier
++ Settings back returns to the parent page: Custom
+  Theme back lands on Advanced, and every drill page
+  pops its own parent before the settings home
++ App language is a dropdown field with a checked
+  menu, ready for more languages, switching live
++ Demo banner exit button stays fully inside the
+  right edge at every width; the banner body
+  ellipsizes instead of pushing it out
++ Advanced choices are segmented tracks with a spring
+  seat, detent dots and the current value read out
+  beside each group title, replacing the radio stacks;
+  the connect demo entry is a quiet pill under the
+  footer; settings selected and hover rows, the
+  thought bubble and the doodle card use the raised
+  rung so they read in the light scheme; theme cards
+  lift on hover
 + Custom Theme page now follows the native chat-theme
   layout: theme cards previewing wallpaper and bubbles
   per accent and gradient with a See all disclosure, a

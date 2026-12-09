@@ -46,6 +46,19 @@ pub(crate) struct ShellState {
     /// settings landing state. Set by the QA tab and search
     /// flags, which name a destination up front.
     pub(crate) settings_dest_open: bool,
+    /// Parents of the current settings page, innermost
+    /// last: a page drilled into from another page
+    /// (Custom Theme from Advanced, Advanced from the
+    /// Privacy app-lock pointer) pushes its parent, and
+    /// the back step pops to it. Empty means the parent
+    /// is the settings home list. Sub-pages inside a
+    /// page (Privacy, Notifications, Help, blocked)
+    /// keep their own parent state and never enter
+    /// this stack.
+    pub(crate) settings_back_stack: Vec<&'static str>,
+    /// QA hook (--language-menu): hold the Advanced
+    /// language dropdown open (screenshots).
+    pub(crate) language_menu_open: bool,
     /// The Keyboard shortcuts modal is standing (opened from
     /// the settings panel's Keyboard shortcuts row or a
     /// settings search jump, dismissed by its OK button or

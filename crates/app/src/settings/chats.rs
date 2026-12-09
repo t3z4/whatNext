@@ -64,8 +64,7 @@ impl App {
     /// layout swaps the page back for the panel list (its
     /// frame keys off `settings_page_open`).
     pub(crate) fn chats_back(&mut self) {
-        self.shell.settings_page_open = false;
-        self.shell.settings_dest_open = false;
+        self.settings_back();
     }
 
     /// The native header for this panel: a back arrow
