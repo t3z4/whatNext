@@ -647,8 +647,7 @@ impl App {
             call_log_source(self.session.live_mode, &self.calls.live_entries, &self.calls.entries);
         let rows = self.visible_call_rows(source);
         let window = photo_window_range(root.ctx(), "calls_recent_panel", rows.len());
-        let mut photo_ids: Vec<u64> =
-            rows[window].iter().map(|row| row.entry.chat_id).collect();
+        let mut photo_ids: Vec<u64> = rows[window].iter().map(|row| row.entry.chat_id).collect();
         photo_ids.extend(favorites.iter().take(FAVORITES_COLLAPSED).map(|c| c.id));
         let photos = self.call_photos(root.ctx(), &photo_ids);
         let nav_inset = self.nav_scroll_inset();
@@ -917,8 +916,7 @@ impl App {
             call_log_source(self.session.live_mode, &self.calls.live_entries, &self.calls.entries);
         let rows = self.visible_call_rows(source);
         let window = photo_window_range(root.ctx(), "calls_recent_page", rows.len());
-        let mut photo_ids: Vec<u64> =
-            rows[window].iter().map(|row| row.entry.chat_id).collect();
+        let mut photo_ids: Vec<u64> = rows[window].iter().map(|row| row.entry.chat_id).collect();
         photo_ids.extend(favorites.iter().take(FAVORITES_COLLAPSED).map(|c| c.id));
         let photos = self.call_photos(root.ctx(), &photo_ids);
         let nav_inset = self.nav_scroll_inset();

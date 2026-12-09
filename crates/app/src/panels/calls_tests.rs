@@ -511,21 +511,13 @@ fn calls_panel_photo_resolution_stays_inside_the_painted_window() {
     }
     app.calls.live_entries = (0..total)
         .map(|i| {
-            entry(
-                20_000 + i,
-                10_000 + i,
-                CallDirection::Incoming,
-                false,
-                1_700_000_000 - i as i64,
-            )
+            entry(20_000 + i, 10_000 + i, CallDirection::Incoming, false, 1_700_000_000 - i as i64)
         })
         .collect();
     drive_calls_panel(&mut app, &ctx);
     let decoded = (0..total)
         .filter(|i| {
-            app.media
-                .live_avatar_textures
-                .contains_key(&format!("62812{:07}@s.whatsapp.net", i))
+            app.media.live_avatar_textures.contains_key(&format!("62812{:07}@s.whatsapp.net", i))
         })
         .count();
     assert!(

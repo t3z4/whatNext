@@ -64,16 +64,9 @@ pub(super) fn photo_window_range(
 
 /// Records the range a virtualized list just painted, so
 /// the next frame resolves photos for exactly that window.
-pub(super) fn store_painted_range(
-    ctx: &egui::Context,
-    salt: &str,
-    range: &std::ops::Range<usize>,
-) {
+pub(super) fn store_painted_range(ctx: &egui::Context, salt: &str, range: &std::ops::Range<usize>) {
     ctx.data_mut(|d| {
-        d.insert_persisted(
-            egui::Id::unique(("calls_photo_window", salt)),
-            (range.start, range.end),
-        )
+        d.insert_persisted(egui::Id::unique(("calls_photo_window", salt)), (range.start, range.end))
     });
 }
 
