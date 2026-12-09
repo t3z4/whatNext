@@ -7,8 +7,8 @@ use super::*;
 
 /// What the visible-rows preparation hands to the row strip.
 pub(crate) struct ChatListRows {
-    pub(crate) visible_idx: Vec<usize>,
-    pub(crate) row_heights: Vec<f32>,
+    pub(crate) visible_idx: std::sync::Arc<Vec<usize>>,
+    pub(crate) row_heights: std::sync::Arc<Vec<f32>>,
     pub(crate) scroll: egui::ScrollArea,
     pub(crate) no_visible: bool,
     pub(crate) community_avatars:
@@ -46,24 +46,17 @@ pub(crate) fn draw_chat_list_visible(
     ui: &mut egui::Ui,
     _searching: bool,
 ) -> ChatListRows {
-    let visible = app.visible_chats();
-    // Per-row heights: a row carrying a community
-    // parent line stands taller than the standard
-    // row (PARENT_ROW_H), so the scroll code below
-    // works from this table instead of one shared
-    // height. The row painter and this table read
-    // the same condition (`chat_has_parent_line`),
-    // so they cannot disagree about a row's height.
-    let row_heights: Vec<f32> = visible
-        .iter()
-        .map(|&i| {
-            if app.chatlist.chats.get(i).is_some_and(chat_has_parent_line) {
-                PARENT_ROW_H
-            } else {
-                ROW_H
-            }
-        })
-        .collect();
+    // The visible ordering and its per-row heights, shared
+    // from the filter memo: a row carrying a community
+    // parent line stands taller than the standard row
+    // (PARENT_ROW_H), so the scroll code below works from
+    // this table instead of one shared height. The row
+    // painter and this table read the same condition
+    // (`chat_has_parent_line`), so they cannot disagree
+    // about a row's height; the memo rebuilds the table
+    // when that condition's fold moves.
+    let (visible_idx, row_heights) = app.visible_rows();
+    let visible = &visible_idx;
     // The bottom content margin is the portrait nav
     // inset plus an end runway (SP_6, 24pt): empty
     // scroll extent after the last row, so at full
@@ -88,15 +81,10 @@ pub(crate) fn draw_chat_list_visible(
         scroll = scroll.auto_shrink([false, true]).max_height(0.0);
     }
     let no_visible = visible.is_empty();
-    // Row indices into the roster, copied out
-    // before the row closure so the closure can
-    // hold the app mutably (its avatar pass ensures
-    // pictures) while it paints: the memo's own
-    // indices, cloned once, instead of a vector of
-    // chat references that would keep the roster
-    // borrowed for the whole call.
-    let visible_idx: Vec<usize> = visible.iter().copied().collect();
-    drop(visible);
+    // The indices ride in the memo's `Arc`, so the row
+    // closure can hold the app mutably (its avatar pass
+    // ensures pictures) while it paints without a fresh
+    // roster-sized copy of the ordering every frame.
     // The community avatar inputs for parent-line
     // rows, resolved once per frame from the
     // community entities themselves: each
@@ -142,7 +130,7 @@ pub(crate) fn draw_chat_list_row_strip(
         ui,
         "chat_rows",
         scroll,
-        &row_heights,
+        row_heights.as_slice(),
         |ui, range| {
             // The avatar pass runs for exactly the
             // rows about to be painted:
