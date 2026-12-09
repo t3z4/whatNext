@@ -15,6 +15,8 @@ versioning.
   and pill anatomy that reads in both color schemes
 - The location picker stacks its footer hint above the
   actions on narrow windows instead of squeezing them
+- Muted text and the light accent step to WCAG AA contrast
+  on the surfaces they paint on
 
 ### Fixed
 
