@@ -952,6 +952,18 @@ pub fn community_home(
                             FontId::proportional(tokens::community::BODY_SIZE),
                             rgb(t.text_secondary),
                         );
+                        let archive_label = crate::i18n::t("community.see_archive");
+                        resp.widget_info(|| {
+                            egui::WidgetInfo::selected(
+                                egui::Role::Button,
+                                true,
+                                archive_open,
+                                archive_label,
+                            )
+                        });
+                        if resp.has_focus() {
+                            crate::widgets::paint_row_focus_ring(ui, t, rect);
+                        }
                         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                             intents.toggle_archive = true;
                         }
@@ -1088,6 +1100,13 @@ fn panel_children(
                     FontId::proportional(tokens::community::BODY_SIZE),
                     rgb(t.accent),
                 );
+                let see_all_label = crate::i18n::t("community.see_all");
+                resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, see_all_label)
+                });
+                if resp.has_focus() {
+                    crate::widgets::paint_row_focus_ring(ui, t, rect);
+                }
                 if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                     intents.open_home = Some(community_id);
                 }
@@ -1692,7 +1711,9 @@ impl App {
         let resp =
             ui.interact(link_rect, egui::Id::unique("communities_see_examples"), Sense::click());
         painter.galley(link_rect.min, link_galley, rgb(t.accent));
-        if resp.hovered() {
+        let link_label = crate::i18n::t("communities.see_examples");
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, link_label));
+        if resp.hovered() || resp.has_focus() {
             painter.line_segment(
                 [link_rect.left_bottom(), link_rect.right_bottom()],
                 egui::Stroke::new(1.0, rgb(t.accent)),
@@ -1908,6 +1929,10 @@ impl App {
                                 crate::theme::medium(tokens::community::TITLE_SIZE),
                                 rgb(t.text_primary),
                             );
+                            let new_label = crate::i18n::t("community.new");
+                            resp.widget_info(|| {
+                                egui::WidgetInfo::labeled(egui::Role::Button, true, new_label)
+                            });
                             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                                 create_new = true;
                             }
@@ -1973,6 +1998,10 @@ impl App {
                             // surface, not a plain group, and
                             // the home is where its groups,
                             // archive and management live.
+                            let row_label = community.name.clone();
+                            resp.widget_info(|| {
+                                egui::WidgetInfo::labeled(egui::Role::Button, true, row_label)
+                            });
                             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                                 open_home = Some(community.id);
                             }
