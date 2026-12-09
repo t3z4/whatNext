@@ -283,7 +283,7 @@ pub(super) async fn post_text_status(
     let font = match font {
         2 => wa::message::extended_text_message::FontType::FB_SCRIPT,
         3 => wa::message::extended_text_message::FontType::SYSTEM_BOLD,
-        7 => wa::message::extended_text_message::FontType::COURIER_PRIME_BOLD,
+        7 => wa::message::extended_text_message::FontType::COURIERPRIME_BOLD,
         _ => wa::message::extended_text_message::FontType::SYSTEM,
     };
     client
