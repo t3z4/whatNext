@@ -400,10 +400,18 @@ impl Store {
     /// [`StoreError`] on SQLite failures.
     pub fn delete_message(&self, chat_jid: &str, id: &str) -> Result<bool, StoreError> {
         self.note_revision();
-        let changed = self.conn.execute(
+        let tx = self.conn.unchecked_transaction()?;
+        let changed = tx.execute(
             "DELETE FROM messages WHERE chat_jid = ?1 AND id = ?2",
             params![chat_jid, id],
         )?;
+        // The message's label associations go with the row,
+        // in the same transaction.
+        tx.execute(
+            "DELETE FROM message_labels WHERE chat_jid = ?1 AND message_id = ?2",
+            params![chat_jid, id],
+        )?;
+        tx.commit()?;
         if changed > 0 {
             self.checkpoint_truncate()?;
         }
@@ -430,6 +438,10 @@ impl Store {
         for (chat_jid, id) in keys {
             deleted += tx.execute(
                 "DELETE FROM messages WHERE chat_jid = ?1 AND id = ?2",
+                params![chat_jid, id],
+            )?;
+            tx.execute(
+                "DELETE FROM message_labels WHERE chat_jid = ?1 AND message_id = ?2",
                 params![chat_jid, id],
             )?;
         }
@@ -490,6 +502,10 @@ impl Store {
                 "DELETE FROM messages WHERE chat_jid = ?1 AND id = ?2",
                 params![chat_jid, id],
             )?;
+            tx.execute(
+                "DELETE FROM message_labels WHERE chat_jid = ?1 AND message_id = ?2",
+                params![chat_jid, id],
+            )?;
         }
         tx.commit()?;
         if !removed.is_empty() {
@@ -536,6 +552,12 @@ impl Store {
             for row in rows {
                 removed.push(row?);
             }
+        }
+        for id in &removed {
+            tx.execute(
+                "DELETE FROM message_labels WHERE chat_jid = ?1 AND message_id = ?2",
+                params![chat_jid, id],
+            )?;
         }
         tx.execute(
             "DELETE FROM messages
@@ -1258,26 +1280,70 @@ impl Store {
         if old_id == new_id {
             return Ok(false);
         }
-        let target_exists: bool = self.conn.query_row(
+        // One transaction for the row, its flags and its
+        // label associations: the associations name the
+        // message by id, so they move to the assigned id
+        // with the row instead of pointing at the minted id
+        // the archive no longer holds.
+        let tx = self.conn.unchecked_transaction()?;
+        let source_exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM messages WHERE chat_jid = ?1 AND id = ?2)",
+            params![chat_jid, old_id],
+            |row| row.get(0),
+        )?;
+        if !source_exists {
+            return Ok(false);
+        }
+        let target_exists: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM messages WHERE chat_jid = ?1 AND id = ?2)",
             params![chat_jid, new_id],
             |row| row.get(0),
         )?;
         let changed = if target_exists {
-            self.conn.execute(
+            tx.execute(
                 "UPDATE messages SET flags = flags | COALESCE((SELECT flags FROM messages WHERE chat_jid = ?1 AND id = ?2), 0) WHERE chat_jid = ?1 AND id = ?3",
                 params![chat_jid, old_id, new_id],
             )?;
-            self.conn.execute(
+            tx.execute(
+                "INSERT OR IGNORE INTO message_labels (label_id, chat_jid, message_id)
+                 SELECT label_id, chat_jid, ?3 FROM message_labels
+                 WHERE chat_jid = ?1 AND message_id = ?2",
+                params![chat_jid, old_id, new_id],
+            )?;
+            tx.execute(
+                "DELETE FROM message_labels WHERE chat_jid = ?1 AND message_id = ?2",
+                params![chat_jid, old_id],
+            )?;
+            tx.execute(
                 "DELETE FROM messages WHERE chat_jid = ?1 AND id = ?2",
                 params![chat_jid, old_id],
             )?
         } else {
-            self.conn.execute(
+            let changed = tx.execute(
                 "UPDATE messages SET id = ?3 WHERE chat_jid = ?1 AND id = ?2",
                 params![chat_jid, old_id, new_id],
-            )?
+            )?;
+            if changed > 0 {
+                // Insert-and-delete, not a plain UPDATE: an
+                // association may already name the assigned
+                // id (associations do not require a message
+                // row), and updating into it would violate
+                // the association primary key and fail a
+                // rekey that should simply merge.
+                tx.execute(
+                    "INSERT OR IGNORE INTO message_labels (label_id, chat_jid, message_id)
+                     SELECT label_id, chat_jid, ?3 FROM message_labels
+                     WHERE chat_jid = ?1 AND message_id = ?2",
+                    params![chat_jid, old_id, new_id],
+                )?;
+                tx.execute(
+                    "DELETE FROM message_labels WHERE chat_jid = ?1 AND message_id = ?2",
+                    params![chat_jid, old_id],
+                )?;
+            }
+            changed
         };
+        tx.commit()?;
         if changed > 0 {
             self.note_write_commit();
             // The row's identity is content: a search or reload
