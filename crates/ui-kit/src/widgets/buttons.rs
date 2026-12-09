@@ -1,8 +1,7 @@
 //! Buttons and button-like controls: the app button, rail buttons,
 //! icon buttons and chips.
 
-use crate::theme::rgb;
-use crate::tokens::TEXT_HEADING;
+use crate::theme::{rgb, semibold, TEXT_HEADING};
 use core::theme::{Rgb, Tokens};
 use egui::{self, Color32, CornerRadius, FontId, Pos2, Sense, Stroke, Vec2};
 
@@ -13,9 +12,7 @@ use egui::{self, Color32, CornerRadius, FontId, Pos2, Sense, Stroke, Vec2};
 /// drift apart.
 pub fn panel_title(ui: &mut egui::Ui, t: Tokens, text: &str) {
     ui.label(
-        egui::RichText::new(text)
-            .font(crate::theme::semibold(TEXT_HEADING))
-            .color(rgb(t.text_primary)),
+        egui::RichText::new(text).font(semibold(TEXT_HEADING)).color(rgb(t.text_primary)),
     );
 }
 
