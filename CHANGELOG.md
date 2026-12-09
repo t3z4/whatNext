@@ -41,6 +41,15 @@ versioning.
   and Customize rows for chat bubble and wallpaper.
   Picking a card applies it; Reset returns to native
 
+### Fixed
+
++ Pressing the rail update button no longer hangs the
+  app: the checking dialog's spinner repainted the whole
+  window at display rate for the check's whole span (up
+  to the 30 s network timeout). Waiting surfaces now
+  wake on a timer, and the dialog resolves its install
+  kind once instead of stat-ing paths every frame
+
 ## [0.9.0] - 2026-12-09
 
 ### Added
