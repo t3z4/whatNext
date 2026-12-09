@@ -71,8 +71,8 @@ pub(crate) fn initial_settings(args: &Args, tab_arg: &Option<String>) -> Setting
         replace_emoticons: true,
         animated_autoplay: true,
         settings_tab: SettingsTabState {
-                parents: Vec::new(),
-                tab: match tab_arg.as_deref() {
+            parents: Vec::new(),
+            tab: match tab_arg.as_deref() {
                 Some("chats") => "Chats",
                 Some("notifications") => "Notifications",
                 Some("privacy") => "Privacy & Security",
@@ -82,8 +82,8 @@ pub(crate) fn initial_settings(args: &Args, tab_arg: &Option<String>) -> Setting
                 Some("custom-theme") => "Custom Theme",
                 // The Appearance page is gone; its tab
                 // name (and the no-flag default, which
-            // used to land there) now lands on the
-            // Chats page, where the theme row lives.
+                // used to land there) now lands on the
+                // Chats page, where the theme row lives.
                 _ => "Chats",
             },
         },
