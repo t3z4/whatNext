@@ -87,6 +87,27 @@ pub(crate) fn chat_preview_display(chat: &Chat) -> String {
     }
 }
 
+/// The accessible name of a chat row: the display title, the
+/// snippet line the row paints (preview, typing, or draft),
+/// and the unread count when there is one, joined in reading
+/// order. Empty parts drop out rather than leaving stray
+/// separators, so a chat with no preview announces as its
+/// title alone.
+pub(crate) fn chat_row_accessible_label(
+    title: &str,
+    snippet: &str,
+    unread: Option<&str>,
+) -> String {
+    let mut parts = vec![title.trim()];
+    if !snippet.trim().is_empty() {
+        parts.push(snippet.trim());
+    }
+    if let Some(unread) = unread.filter(|u| !u.trim().is_empty()) {
+        parts.push(unread.trim());
+    }
+    parts.join(", ")
+}
+
 /// The preview sender a group row keeps when its preview is
 /// recomputed from the surviving message's sender label (the
 /// app-side refresh after a removal or an edit): the backend
@@ -424,6 +445,7 @@ pub(crate) fn chat_row_impl(
     // parent-line slots; the chat list's height table reads
     // the same condition through `chat_has_parent_line`, so
     // the two cannot disagree about a row's height.
+    let display_title = title.to_owned();
     let parent =
         if parent_line && chat_has_parent_line(chat) { chat.community.as_deref() } else { None };
     let (parent_dy, title_dy, snippet_dy) = if parent.is_some() {
@@ -811,13 +833,69 @@ pub(crate) fn chat_row_impl(
             rgb(t.text_secondary),
             row.surface,
         );
+        let chevron_label = crate::i18n::t("conversation.more_options");
+        chevron.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, chevron_label)
+        });
+        if chevron.has_focus() {
+            crate::widgets::paint_row_focus_ring(ui, t, chevron_rect);
+        }
         if chevron.clicked() {
             menu_anchor = Some(chevron_rect.left_bottom());
         }
     }
+    // The accessible name carries what the row paints: the
+    // resolved display title (not its ellipsized form), the
+    // snippet line in its current state, and the unread
+    // count, with the selection state beside it.
+    let snippet_label = match &row_state {
+        Some(RowState::Typing(name)) => match (name, chat.kind) {
+            (Some(n), ChatKind::Group) => crate::i18n::tf("chats.typing_named", "name", n),
+            _ => crate::i18n::t("chats.typing"),
+        },
+        Some(RowState::Draft(draft)) => {
+            format!("{} {}", crate::i18n::t("chats.draft"), draft.trim())
+        }
+        None => chat_preview_display(chat),
+    };
+    let unread_label = (chat.unread > 0).then(|| {
+        crate::i18n::tf(
+            "conversation.unread_messages",
+            "count",
+            &chat.unread.to_string(),
+        )
+    });
+    let row_label =
+        chat_row_accessible_label(&display_title, &snippet_label, unread_label.as_deref());
+    row.response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, true, selected, row_label)
+    });
     // The row keeps the default arrow cursor, like native
     // no pointing hand on list rows.
     ChatRowOutcome { response: row.response, menu_anchor }
+}
+
+#[cfg(test)]
+mod accessible_label_tests {
+    use super::chat_row_accessible_label;
+
+    #[test]
+    fn label_joins_title_snippet_and_unread_in_reading_order() {
+        assert_eq!(
+            chat_row_accessible_label("Ada", "Ada: see you", Some("3 unread messages")),
+            "Ada, Ada: see you, 3 unread messages"
+        );
+    }
+
+    #[test]
+    fn label_drops_empty_parts_without_stray_separators() {
+        assert_eq!(chat_row_accessible_label("Ada", "", None), "Ada");
+        assert_eq!(chat_row_accessible_label("Ada", "  ", Some("")), "Ada");
+        assert_eq!(
+            chat_row_accessible_label("Ada", "", Some("1 unread messages")),
+            "Ada, 1 unread messages"
+        );
+    }
 }
 
 #[cfg(test)]
