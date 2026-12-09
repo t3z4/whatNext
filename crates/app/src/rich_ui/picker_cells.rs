@@ -47,12 +47,8 @@ pub(super) fn picker_tab_row(
         // The seat is one disc whose centre springs to the
         // active tab; first sight seeds on the target, so
         // opening the picker never slides it in.
-        let seat_x = crate::anim::scalar(
-            ui,
-            "picker_tab_seat_x",
-            idx as f32 * (tab_size + spacing),
-            0.28,
-        );
+        let seat_x =
+            crate::anim::scalar(ui, "picker_tab_seat_x", idx as f32 * (tab_size + spacing), 0.28);
         let origin = ui.cursor().min;
         ui.painter().circle_filled(
             egui::pos2(origin.x + seat_x + tab_size / 2.0, origin.y + tab_size / 2.0),
@@ -296,6 +292,20 @@ pub(super) fn picker_empty_search(ui: &mut egui::Ui, t: core::theme::Tokens) {
     });
 }
 
+/// Names a sticker tile (or pack row) for assistive
+/// tech: the tiles paint artwork only, so without this
+/// they announce as unlabelled buttons.
+pub(super) fn tile_label(resp: &egui::Response, label: String) {
+    tile_label_enabled(resp, true, label);
+}
+
+/// [`tile_label`] with the control's enabled state, for
+/// the picker controls that rest inert (a zoom bound, a
+/// search already running).
+pub(super) fn tile_label_enabled(resp: &egui::Response, enabled: bool, label: String) {
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
+}
+
 /// Whether a contact-picker row answers `query`: the name
 /// contains it (case-insensitively), or the number
 /// contains its digits, so a query typed the way numbers
@@ -323,5 +333,57 @@ mod contact_picker_match_tests {
         assert!(contact_picker_matches("Rifan", "6285196519731", "851 9651"));
         assert!(!contact_picker_matches("Rifan", "6285196519731", "zzz"));
         assert!(!contact_picker_matches("Rifan", "6285196519731", "+"));
+    }
+}
+
+#[cfg(test)]
+mod tab_seat_tests {
+    /// The tab seat is one disc that travels: switching
+    /// tabs moves the same accent-tinted circle by exactly
+    /// one tab pitch instead of fading a second disc in.
+    #[test]
+    fn picker_tab_seat_travels_one_pitch_per_tab() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = crate::state::App::new(crate::state::Args::for_test(), &ctx);
+        app.session.live = None;
+        app.session.live_mode = false;
+        app.conversation.picker.open = true;
+        app.conversation.picker.tab = "emoji".to_owned();
+        let run = |app: &mut crate::state::App, time: f64| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1440.0, 900.0),
+                )),
+                time: Some(time),
+                ..Default::default()
+            };
+            let mut out = ctx.run_pass(input, |ctx| app.draw_picker(ctx));
+            out.textures_delta.clear();
+            out
+        };
+        let seat = |out: &egui::FullOutput, t: core::theme::Tokens| {
+            let fill = crate::theme::rgb(core::theme::mix(t.bg_panel, t.accent, 0.22));
+            out.shapes.iter().find_map(|clipped| match &clipped.shape {
+                egui::Shape::Circle(c) if c.fill == fill && (c.radius - 16.0).abs() < 0.01 => {
+                    Some(c.center)
+                }
+                _ => None,
+            })
+        };
+        let mut out = run(&mut app, 0.0);
+        for i in 1..10 {
+            out = run(&mut app, f64::from(i) * 0.05);
+        }
+        let emoji_seat = seat(&out, app.shell.tokens).expect("emoji seat paints");
+        app.conversation.picker.tab = "stickers".to_owned();
+        for i in 10..30 {
+            out = run(&mut app, f64::from(i) * 0.05);
+        }
+        let sticker_seat = seat(&out, app.shell.tokens).expect("sticker seat paints");
+        let pitch = crate::tokens::pickers::TAB_BUTTON_SIZE + 8.0;
+        assert!((sticker_seat.x - emoji_seat.x - pitch).abs() < 0.5);
+        assert!((sticker_seat.y - emoji_seat.y).abs() < 0.5);
     }
 }

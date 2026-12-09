@@ -946,9 +946,7 @@ impl App {
         ui.add_space(SP_2);
         let shown: Vec<&(u64, String, String)> = contacts
             .iter()
-            .filter(|(_, name, phone)| {
-                picker_cells::contact_picker_matches(name, phone, &query)
-            })
+            .filter(|(_, name, phone)| picker_cells::contact_picker_matches(name, phone, &query))
             .collect();
         if shown.is_empty() {
             crate::empty_states::inline(

@@ -382,15 +382,10 @@ fn poll_send_disc(ui: &mut egui::Ui, t: core::theme::Tokens, valid: bool) -> boo
             egui::WidgetInfo::labeled(egui::Role::Button, valid, crate::i18n::t("poll.send"))
         });
         let resp = resp.on_hover_text(crate::i18n::t("poll.send"));
-        let resp = if valid {
-            resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-        } else {
-            resp
-        };
+        let resp = if valid { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp };
         let base = if valid { t.accent } else { t.bg_panel_alt };
         let fill = rgb(core::theme::mix(base, core::theme::hover_step(base), hov));
-        ui.painter()
-            .circle_filled(rect.center(), 24.0 * (1.0 - 0.04 * press), fill);
+        ui.painter().circle_filled(rect.center(), 24.0 * (1.0 - 0.04 * press), fill);
         if valid && resp.has_focus() {
             ui.painter().circle_stroke(
                 rect.center(),
@@ -563,11 +558,7 @@ fn poll_option_grip(
     let (grip, grip_resp) =
         ui.allocate_exact_size(Vec2::new(20.0, 36.0), egui::Sense::click_and_drag());
     grip_resp.widget_info(|| {
-        egui::WidgetInfo::labeled(
-            egui::Role::Button,
-            true,
-            crate::i18n::t("poll.reorder_option"),
-        )
+        egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::t("poll.reorder_option"))
     });
     let grip_resp = grip_resp
         .on_hover_cursor(egui::CursorIcon::Grab)

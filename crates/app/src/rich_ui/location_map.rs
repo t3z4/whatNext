@@ -640,13 +640,7 @@ fn draw_search_layer(
             rgb(t.text_secondary),
             rgb(t.bg_panel),
         );
-        clear_resp.widget_info(|| {
-            egui::WidgetInfo::labeled(
-                egui::Role::Button,
-                true,
-                crate::i18n::t("attach.location_search_clear"),
-            )
-        });
+        super::picker_cells::tile_label(&clear_resp, crate::i18n::t("attach.location_search_clear"));
         if clear_resp.has_focus() {
             painter.circle_stroke(clear_rect.center(), 13.0, Stroke::new(1.5_f32, rgb(t.accent)));
         }
@@ -677,13 +671,11 @@ fn draw_search_layer(
         painter.text(
             action_rect.center(),
             Align2::CENTER_CENTER,
-            label,
+            &label,
             crate::theme::semibold(13.5),
             rgb(if searching { t.text_faint } else { t.accent }),
         );
-        action_resp.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Button, !searching, label.clone())
-        });
+        super::picker_cells::tile_label_enabled(&action_resp, !searching, label.clone());
         if !searching && action_resp.has_focus() {
             painter.rect_stroke(
                 action_rect.shrink(0.75),
@@ -784,12 +776,8 @@ fn draw_search_layer(
                 egui::StrokeKind::Inside,
             );
         }
-        resp.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Button, true, hit.name.clone())
-        });
-        // Ellipsized to the row, not clipped mid-glyph: a
-        // long Nominatim name used to run under the panel
-        // edge and stop wherever the clip fell.
+        super::picker_cells::tile_label(&resp, hit.name.clone());
+        // Ellipsized to the row, not clipped mid-glyph.
         let shown = crate::widgets::ellipsize(
             ui,
             &hit.name,
@@ -871,9 +859,7 @@ fn draw_zoom_capsule(ui: &mut egui::Ui, t: Tokens, draft: &mut LocationDraft, re
             FontId::proportional(20.0),
             rgb(if enabled { t.text_primary } else { t.text_faint }),
         );
-        resp.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Button, enabled, crate::i18n::t(hint_key))
-        });
+        super::picker_cells::tile_label_enabled(&resp, enabled, crate::i18n::t(hint_key));
         if enabled && resp.has_focus() {
             painter.rect_stroke(
                 cell.shrink(3.75),

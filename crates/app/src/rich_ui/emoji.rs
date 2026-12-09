@@ -416,9 +416,7 @@ pub(crate) fn matches(emoji: &(&'static str, &'static str), query: &str) -> bool
     let query = query.trim().to_lowercase();
     query.is_empty()
         || emoji.0.contains(&query)
-        || query
-            .split_whitespace()
-            .all(|word| emoji.1.split_whitespace().any(|k| k.contains(word)))
+        || query.split_whitespace().all(|word| emoji.1.split_whitespace().any(|k| k.contains(word)))
 }
 
 /// The five Fitzpatrick skin-tone modifiers, lightest first.
@@ -457,9 +455,7 @@ pub(crate) fn apply_skin_tone(emoji: &str, tone: u8) -> String {
 /// search honestly covers.
 pub(crate) fn sticker_name_matches(name: &str, query: &str) -> bool {
     let name = name.to_lowercase();
-    query
-        .split_whitespace()
-        .all(|word| name.contains(&word.to_lowercase()))
+    query.split_whitespace().all(|word| name.contains(&word.to_lowercase()))
 }
 
 /// Loads the recent-emoji list from disk (empty on first run).

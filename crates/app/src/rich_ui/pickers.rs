@@ -53,9 +53,7 @@ impl App {
             // greet the user as an empty grid.
             self.conversation.picker.emoji_search.clear();
             self.conversation.picker.sticker_search.clear();
-            ctx.data_mut(|d| {
-                d.insert_temp(egui::Id::unique("emoji_category_active"), 0usize)
-            });
+            ctx.data_mut(|d| d.insert_temp(egui::Id::unique("emoji_category_active"), 0usize));
             // The local pack list is re-read here, once per
             // opening (and after a pack changes), not on
             // every frame the picker is drawn.
@@ -415,13 +413,7 @@ impl App {
                             id,
                             Vec2::new(52.0, 52.0),
                         )));
-                        resp.widget_info(|| {
-                            egui::WidgetInfo::labeled(
-                                egui::Role::Button,
-                                true,
-                                crate::i18n::t("stickers.sticker"),
-                            )
-                        });
+                        super::picker_cells::tile_label(&resp, crate::i18n::t("stickers.sticker"));
                         resp.on_hover_text(crate::i18n::t("stickers.sticker")).clicked()
                     }),
                     None => tile_add(ui, t, |ui| {
@@ -479,13 +471,7 @@ impl App {
                                 ),
                                 egui::StrokeKind::Inside,
                             );
-                            resp.widget_info(|| {
-                                egui::WidgetInfo::labeled(
-                                    egui::Role::Button,
-                                    true,
-                                    crate::i18n::t("stickers.sticker"),
-                                )
-                            });
+                            super::picker_cells::tile_label(&resp, crate::i18n::t("stickers.sticker"));
                         }
                         resp.clicked()
                     }),
@@ -637,9 +623,7 @@ impl App {
                         rgb(core::theme::mix(t.text_faint, t.text_secondary, head_hov)),
                         rgb(t.bg_panel),
                     );
-                    head_resp.widget_info(|| {
-                        egui::WidgetInfo::labeled(egui::Role::Button, true, pack.name.clone())
-                    });
+                    super::picker_cells::tile_label(&head_resp, pack.name.clone());
                     if head_resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                         self.open_sticker_pack(pack);
                     }
@@ -663,18 +647,10 @@ impl App {
                             }
                             let clicked = match texture_id {
                                 Some(id) => tile_add(ui, t, |ui| {
-                                    let resp =
-                                        ui.add(egui::Button::image(egui::load::SizedTexture::new(
-                                            id,
-                                            Vec2::new(52.0, 52.0),
-                                        )));
-                                    resp.widget_info(|| {
-                                        egui::WidgetInfo::labeled(
-                                            egui::Role::Button,
-                                            true,
-                                            name.clone(),
-                                        )
-                                    });
+                                    let resp = ui.add(egui::Button::image(
+                                        egui::load::SizedTexture::new(id, Vec2::new(52.0, 52.0)),
+                                    ));
+                                    super::picker_cells::tile_label(&resp, name.clone());
                                     resp.on_hover_text(&name).clicked()
                                 }),
                                 None => tile_add(ui, t, |ui| {
@@ -724,13 +700,7 @@ impl App {
                                         ),
                                         egui::StrokeKind::Inside,
                                     );
-                                    resp.widget_info(|| {
-                                        egui::WidgetInfo::labeled(
-                                            egui::Role::Button,
-                                            true,
-                                            name.clone(),
-                                        )
-                                    });
+                                    super::picker_cells::tile_label(&resp, name.clone());
                                     resp.on_hover_text(&name).clicked()
                                 }),
                             };
@@ -1666,43 +1636,6 @@ mod tests {
             paints_text(&out, &crate::i18n::t("search.no_results")),
             "the empty search names itself"
         );
-    }
-
-    /// The tab seat is one disc that travels: switching
-    /// tabs moves the same accent-tinted circle by exactly
-    /// one tab pitch instead of fading a second disc in.
-    #[test]
-    fn picker_tab_seat_travels_one_pitch_per_tab() {
-        let ctx = egui::Context::default();
-        let mut app = picker_app(&ctx);
-        app.conversation.picker.open = true;
-        app.conversation.picker.tab = "emoji".to_owned();
-        let seat_centre = |out: &egui::FullOutput, t: core::theme::Tokens| {
-            let fill = rgb(core::theme::mix(t.bg_panel, t.accent, 0.22));
-            out.shapes.iter().find_map(|clipped| match &clipped.shape {
-                egui::Shape::Circle(c) if c.fill == fill && (c.radius - 16.0).abs() < 0.01 => {
-                    Some(c.center)
-                }
-                _ => None,
-            })
-        };
-        let mut out = run_sticker_picker(&mut app, &ctx, 0.0);
-        for i in 1..10 {
-            out = run_sticker_picker(&mut app, &ctx, f64::from(i) * 0.05);
-        }
-        let emoji_seat = seat_centre(&out, app.shell.tokens).expect("emoji seat paints");
-        app.conversation.picker.tab = "stickers".to_owned();
-        for i in 10..30 {
-            out = run_sticker_picker(&mut app, &ctx, f64::from(i) * 0.05);
-        }
-        let sticker_seat = seat_centre(&out, app.shell.tokens).expect("sticker seat paints");
-        let pitch = crate::tokens::pickers::TAB_BUTTON_SIZE + 8.0;
-        assert!(
-            (sticker_seat.x - emoji_seat.x - pitch).abs() < 0.5,
-            "seat moved {} pt, one pitch is {pitch}",
-            sticker_seat.x - emoji_seat.x
-        );
-        assert!((sticker_seat.y - emoji_seat.y).abs() < 0.5, "seat stays on the tab row");
     }
 
     /// A staged live session (the literal mirrors the one in
