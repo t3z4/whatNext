@@ -510,8 +510,7 @@ fn pill_action(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str, primary: 
     let hov = crate::anim::hover_factor(ui, ("bug_pill_action", label), resp.hovered());
     let press = crate::anim::press_factor(ui, ("bug_pill_action", label), resp.is_pointer_button_down_on());
     let base = if primary { t.accent } else { t.bg_search };
-    let toward = if primary { t.text_primary } else { t.text_primary };
-    let fill = rgb(core::theme::mix(base, toward, 0.08 * hov + 0.06 * press));
+    let fill = rgb(core::theme::mix(base, t.text_primary, 0.08 * hov + 0.06 * press));
     ui.painter().rect_filled(rect, egui::CornerRadius::same(16), fill);
     ui.painter().text(
         rect.center(),
