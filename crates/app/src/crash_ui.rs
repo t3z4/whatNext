@@ -272,7 +272,12 @@ impl App {
                 if banner_p < 0.999 {
                     ui.set_opacity(banner_p);
                 }
+                // The elevated floating fill (the context menu's
+                // measured rung), not the rail tone: the card
+                // floats over the chat ground and must separate
+                // from it at a glance in both schemes.
                 let frame = crate::theme::popup_frame(t)
+                    .fill(crate::theme::context_menu_fill(t))
                     .inner_margin(egui::Margin::symmetric(16, 12))
                     .show(ui, |ui| {
                         ui.set_width(card_w - 32.0);
