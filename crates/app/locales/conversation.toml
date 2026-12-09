@@ -34,6 +34,9 @@
 "conversation.type_message" = "Type a message"
 "conversation.unsupported" = "This message is not supported"
 "conversation.list_open" = "View list"
+"conversation.pinned" = "Pinned"
+"conversation.kept" = "Kept"
+"conversation.scroll_to_bottom" = "Scroll to bottom"
 
 # ---- composer hint bar ----
 # ---- attach menu and composer attachments ----

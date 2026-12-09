@@ -532,8 +532,8 @@ impl App {
                                                         .color(qs_color),
                                                 );
                                                 ui.label(
-                                                    RichText::new(crate::widgets::truncate_chars(
-                                                        &qbody, 64,
+                                                    RichText::new(core::bidi::display(
+                                                        &crate::widgets::truncate_chars(&qbody, 64),
                                                     ))
                                                     .size(crate::bubble::INNER_BODY_SIZE)
                                                     .color(rgb(t.text_secondary)),
@@ -599,8 +599,8 @@ impl App {
                                                     .color(cs_color),
                                                 );
                                                 ui.label(
-                                                    RichText::new(crate::widgets::truncate_chars(
-                                                        &cbody, 64,
+                                                    RichText::new(core::bidi::display(
+                                                        &crate::widgets::truncate_chars(&cbody, 64),
                                                     ))
                                                     .size(crate::bubble::INNER_BODY_SIZE)
                                                     .color(rgb(t.text_secondary)),
