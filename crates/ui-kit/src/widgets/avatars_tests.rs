@@ -392,8 +392,9 @@ mod tests {
         assert!(shapes.iter().any(|s| matches!(s, Shape::Rect(_))), "loading block paints");
     }
 
-    /// Loading rows and fields paint bars and discs only:
-    /// no placeholder text rides on a loading surface.
+    /// Loading surfaces paint the spinner only: no fake
+    /// rows, bars, discs or placeholder text (WhatsApp
+    /// has no skeleton screens).
     #[test]
     fn loading_rows_and_fields_paint_no_text() {
         let ctx = egui::Context::default();
@@ -409,6 +410,6 @@ mod tests {
         out.textures_delta.clear();
         let shapes: Vec<Shape> = out.shapes.into_iter().map(|c| c.shape).collect();
         assert!(text_runs(&shapes).is_empty(), "loadings carry no text: {:?}", text_runs(&shapes));
-        assert!(disc_fills(&shapes).len() >= 3, "row discs paint");
+        assert!(disc_fills(&shapes).is_empty(), "no fake row discs");
     }
 }
