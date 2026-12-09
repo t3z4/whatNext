@@ -1,7 +1,7 @@
 use super::calls_favorites::favorite_chats;
 use super::{
     call_back_icon, call_log_source, day_time_line, format_duration_label, group_calls,
-    missed_date_label, picker_call_actions, picker_targets, relative_day,
+    call_search_matches, missed_date_label, picker_call_actions, picker_targets, relative_day,
 };
 use crate::state::{App, Args};
 use core::model::{CallDirection, CallEntry, CallKind, ChatKind};
@@ -211,6 +211,26 @@ fn picker_search_narrows_by_name() {
     assert_eq!(targets[0].id, 1, "only the matching chat survives");
     let targets = picker_targets(&chats, "");
     assert_eq!(targets.len(), 3, "an empty query leaves the list alone");
+}
+
+/// The Calls search keeps the hint's promise: a number
+/// typed with formatting finds the chat by its digits,
+/// through the title of an unsaved chat or the live
+/// address of a saved one, and the @ form matches the
+/// name. A short digit run is a name query, not a
+/// number match against every address carrying it.
+#[test]
+fn call_search_matches_numbers_and_usernames() {
+    let saved = picker_chat(1, ChatKind::Dm, "Maya Chen");
+    assert!(call_search_matches(&saved, Some("628123456789@s.whatsapp.net"), "+62 812-3456"));
+    assert!(call_search_matches(&saved, None, "@maya"));
+    assert!(!call_search_matches(&saved, Some("628123456789@s.whatsapp.net"), "62"));
+    assert!(!call_search_matches(&saved, Some("628123456789@s.whatsapp.net"), "9999"));
+    let unsaved = picker_chat(2, ChatKind::Dm, "+62 851-9651-9731");
+    assert!(call_search_matches(&unsaved, None, "8519651"));
+    let targets = picker_targets(&[saved, unsaved], "851 9651");
+    assert_eq!(targets.len(), 1);
+    assert_eq!(targets[0].id, 2, "the picker search finds the number too");
 }
 
 /// Batch 6: the unified row has no per-row info button left

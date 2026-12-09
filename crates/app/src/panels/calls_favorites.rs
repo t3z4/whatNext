@@ -79,7 +79,7 @@ pub(super) fn favorite_chats<'a>(chats: &'a [Chat], query: &str) -> Vec<&'a Chat
     chats
         .iter()
         .filter(|c| c.favorite && !c.locked && c.kind != ChatKind::Channel)
-        .filter(|c| query.is_empty() || c.title.to_lowercase().contains(query))
+        .filter(|c| super::call_search_matches(c, None, query))
         .collect()
 }
 
