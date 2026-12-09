@@ -11,6 +11,8 @@ versioning.
 - Update checks run in the background with toast results;
   the dialog is reserved for the update offer and restart
 - Avatar glyphs are centered on their ink in the disc
+- Attachment, call, link, error, and media notices now follow
+  the app language in English and Indonesian
 - Dialogs, menus and the toast share one scrim, hairline
   and pill anatomy that reads in both color schemes
 - The location picker stacks its footer hint above the
@@ -18,6 +20,14 @@ versioning.
 - The search field keeps one exact height with or without a
   query, and the in-chat search uses the same field as the
   list panels
+- Muted text and the light accent step up in contrast,
+  reaching WCAG AA (4.5:1) for primary and secondary text
+  on every surface, for faint text on the panel and
+  incoming bubble, and for the accent on the panel, app
+  ground and incoming bubble; faint text
+  on the remaining tinted surfaces (3:1 floor) and the
+  accent on the chat ground, search, chip and outgoing
+  bubble (4:1 floor) remain below AA for small text
 
 ### Fixed
 

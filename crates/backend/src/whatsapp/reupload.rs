@@ -227,7 +227,22 @@ impl ReuploadBatcher {
                 std::mem::take(&mut state.pending)
             };
             let (asks, waiters): (Vec<ReuploadAsk>, Vec<_>) = batch.into_iter().unzip();
-            let results = self.executor.reupload_many(&asks).await;
+            // The batch runs on its own task: an executor
+            // panic observed as a join error settles this
+            // batch's waiters with `None` and leaves the
+            // flush loop alive, instead of killing the loop
+            // with `flush_scheduled` still set, which would
+            // strand every later ask on a channel that never
+            // fires.
+            let executor = self.executor.clone();
+            let results =
+                match tokio::spawn(async move { executor.reupload_many(&asks).await }).await {
+                    Ok(results) => results,
+                    Err(join_error) => {
+                        tracing::error!("a media reupload batch failed to complete: {join_error}");
+                        Vec::new()
+                    }
+                };
             // The executor contract is one slot per ask; a
             // short answer still settles every waiter with
             // `None` rather than stranding it.
@@ -548,5 +563,29 @@ mod tests {
         let outcome = reupload_test_runtime()
             .block_on(async move { batcher.request(reupload_ask("m1")).await });
         assert_eq!(outcome, None);
+    }
+
+    /// An executor panic settles its batch's waiters with
+    /// `None` and does not wedge the batcher: the next ask
+    /// still gets an answer instead of waiting forever.
+    #[test]
+    fn reupload_executor_panic_settles_waiters_and_the_batcher_lives() {
+        struct PanickingExecutor;
+        impl ReuploadExecutor for PanickingExecutor {
+            fn reupload_many<'a>(
+                &'a self,
+                _asks: &'a [ReuploadAsk],
+            ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Vec<Option<String>>> + Send + 'a>>
+            {
+                Box::pin(async move { panic!("executor blew up") })
+            }
+        }
+        let batcher = ReuploadBatcher::new(std::sync::Arc::new(PanickingExecutor));
+        let outcomes = reupload_test_runtime().block_on(async move {
+            let first = batcher.request(reupload_ask("m1")).await;
+            let second = batcher.request(reupload_ask("m2")).await;
+            (first, second)
+        });
+        assert_eq!(outcomes, (None, None));
     }
 }

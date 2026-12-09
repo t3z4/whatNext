@@ -67,17 +67,25 @@ fn match_ranges(text: &str, query: &str) -> Vec<std::ops::Range<usize>> {
     let mut ranges = Vec::new();
     let mut i = 0usize;
     while i < text_chars.len() {
-        let matches = i + query_chars.len() <= text_chars.len()
-            && text_chars[i..i + query_chars.len()]
-                .iter()
-                .flat_map(|(_, c)| c.to_lowercase())
-                .eq(query_chars.iter().copied());
+        // Match over lowercased chars, consuming whole text
+        // chars: a char whose lowercase expands (the dotted
+        // capital I folds to two chars) matches as one span,
+        // where a fixed window of query-length text chars
+        // either missed it or ended the span a char late.
+        let mut folded: Vec<char> = Vec::new();
+        let mut consumed = 0usize;
+        while i + consumed < text_chars.len() && folded.len() < query_chars.len() {
+            folded.extend(text_chars[i + consumed].1.to_lowercase());
+            consumed += 1;
+        }
+        let matches = consumed > 0
+            && folded.len() >= query_chars.len()
+            && folded[..query_chars.len()] == query_chars[..];
         if matches {
             let match_start = text_chars[i].0;
-            let match_end =
-                text_chars.get(i + query_chars.len()).map_or(text.len(), |(byte, _)| *byte);
+            let match_end = text_chars.get(i + consumed).map_or(text.len(), |(byte, _)| *byte);
             ranges.push(match_start..match_end);
-            i += query_chars.len();
+            i += consumed;
         } else {
             i += 1;
         }
@@ -144,6 +152,17 @@ mod tests {
         assert_eq!(highlight_spans("Emma", "zz"), vec![(0..4, false)]);
         assert_eq!(highlight_spans("Emma", "  "), vec![(0..4, false)]);
         assert_eq!(highlight_spans("", "emma"), vec![(0..0, false)]);
+    }
+
+    #[test]
+    fn spans_match_chars_whose_lowercase_expands() {
+        // The dotted capital I lowercases to two chars: the
+        // whole char is the match span, never a span ending
+        // inside it or a char past it.
+        let text = "İstanbul";
+        assert_eq!(highlight_spans(text, "i̇"), vec![(0..2, true), (2..9, false)]);
+        assert_eq!(highlight_spans(text, "İ"), vec![(0..2, true), (2..9, false)]);
+        assert_eq!(highlight_spans("aİb", "i̇b"), vec![(0..1, false), (1..4, true)]);
     }
 
     #[test]

@@ -441,6 +441,9 @@ pub struct MyProfileIntents {
     /// The own business category picker was opened while
     /// the directory had not landed: the shell fetches it.
     pub own_business_fetch_categories: bool,
+    /// The own business section's retry was clicked after
+    /// its profile fetch failed: the shell re-asks.
+    pub own_business_retry_profile: bool,
     /// The About dialog's visibility row was clicked: the
     /// shell opens Privacy settings on the About audience
     /// page, where the audience actually lives.
@@ -573,6 +576,7 @@ pub fn draw_my_profile_body(
                     intents.own_business_commit = business_intents.commit_field;
                     intents.own_business_cancel = business_intents.cancel_field;
                     intents.own_business_fetch_categories = business_intents.fetch_categories;
+                    intents.own_business_retry_profile = business_intents.retry_profile;
                 }
             }
         },
