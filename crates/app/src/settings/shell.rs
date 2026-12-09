@@ -302,7 +302,6 @@ impl App {
             });
     }
 
-
     /// Single-pane Edit profile: the panel takes the whole
     /// width; its back arrow returns to the settings landing.
     fn draw_settings_single_pane_profile(&mut self, root: &mut egui::Ui, t: core::theme::Tokens) {
@@ -486,7 +485,7 @@ impl App {
     /// the centred avatar block, and the menu rows the search
     /// keeps. Log out lives in the account menu, not here:
     /// the native S4 row list carries no Log out row.
-    fn settings_panel_body(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
+    pub(super) fn settings_panel_body(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         let name = self.settings_account_name();
         let name = crate::widgets::ellipsize(
             ui,
@@ -892,4 +891,3 @@ pub(super) fn settings_sync_paused_row(ui: &mut egui::Ui, t: core::theme::Tokens
         rgb(t.text_secondary),
     );
 }
-

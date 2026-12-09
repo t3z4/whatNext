@@ -44,10 +44,7 @@ fn shell_app(ctx: &egui::Context) -> (App, backend::DataDirGuard) {
 /// (`eframe::App::ui`), with synthetic input.
 fn run_frame(app: &mut App, ctx: &egui::Context, events: Vec<egui::Event>, time: f64) {
     let input = egui::RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(
-            egui::Pos2::ZERO,
-            egui::vec2(1180.0, 760.0),
-        )),
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1180.0, 760.0))),
         time: Some(time),
         events,
         ..Default::default()
@@ -224,10 +221,7 @@ fn logic_drains_a_forwarded_link_while_hidden() {
     let (mut app, _data_dir_guard) = shell_app(&ctx);
     let home = std::env::temp_dir().join("whatNext-shell-test-home");
     let _ = std::fs::remove_dir_all(crate::deep_link::inbox_dir(&home));
-    assert!(crate::deep_link::forward_link(
-        &home,
-        "whatNext://chat/6281234567890@s.whatsapp.net"
-    ));
+    assert!(crate::deep_link::forward_link(&home, "whatNext://chat/6281234567890@s.whatsapp.net"));
     let mut frame = eframe::Frame::_new_kittest();
     <App as eframe::App>::logic(&mut app, &ctx, &mut frame);
     assert!(
@@ -357,10 +351,7 @@ fn run_frame_shapes(
     time: f64,
 ) -> Vec<egui::epaint::ClippedShape> {
     let input = egui::RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(
-            egui::Pos2::ZERO,
-            egui::vec2(1180.0, 760.0),
-        )),
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1180.0, 760.0))),
         time: Some(time),
         ..Default::default()
     };
@@ -386,10 +377,8 @@ fn parked_clear_chat_confirm_paints_with_no_conversation_open() {
     let (mut app, _guard) = shell_app(&ctx);
     let mut time = 0.0;
     assert!(!app.shell.conversation_open, "precondition: no chat is open");
-    app.shell.ui_confirm = Some(crate::state::UiConfirm::ClearChat {
-        chat_id: 2,
-        name: "Sarah Miller".to_string(),
-    });
+    app.shell.ui_confirm =
+        Some(crate::state::UiConfirm::ClearChat { chat_id: 2, name: "Sarah Miller".to_string() });
     let mut shapes = Vec::new();
     for _ in 0..5 {
         time += 0.05;

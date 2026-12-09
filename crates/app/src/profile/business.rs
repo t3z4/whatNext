@@ -899,4 +899,3 @@ pub(crate) fn catalog_body(
         }
     }
 }
-

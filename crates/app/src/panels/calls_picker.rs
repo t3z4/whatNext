@@ -11,9 +11,9 @@ use eframe::egui::{self, Pos2, Sense, Vec2};
 /// can never offer one kind without the other.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct PickerAction {
-    video: bool,
-    icon: crate::icons::Icon,
-    label_key: &'static str,
+    pub(super) video: bool,
+    pub(super) icon: crate::icons::Icon,
+    pub(super) label_key: &'static str,
 }
 
 /// The call actions a picker row carries, voice first. Both
@@ -67,12 +67,7 @@ pub(super) fn picker_row_actions(
     let actions = picker_call_actions(live_mode);
     for (i, action) in actions.iter().enumerate() {
         let btn_rect = egui::Rect::from_center_size(
-            Pos2::new(
-                rect.right()
-                    - 22.0
-                    - 34.0 * (actions.len() - 1 - i) as f32,
-                rect.center().y,
-            ),
+            Pos2::new(rect.right() - 22.0 - 34.0 * (actions.len() - 1 - i) as f32, rect.center().y),
             Vec2::splat(32.0),
         );
         let btn_resp = ui.interact(
@@ -81,11 +76,7 @@ pub(super) fn picker_row_actions(
             Sense::click(),
         );
         if btn_resp.hovered() {
-            painter.circle_filled(
-                btn_rect.center(),
-                16.0,
-                rgb(t.bg_panel),
-            );
+            painter.circle_filled(btn_rect.center(), 16.0, rgb(t.bg_panel));
         }
         crate::icons::draw(
             painter,
@@ -105,4 +96,3 @@ pub(super) fn picker_row_actions(
     }
     action_chosen
 }
-

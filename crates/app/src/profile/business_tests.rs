@@ -1,6 +1,6 @@
 #[cfg(test)]
 mod open_status_tests {
-    use super::business::open_status;
+    use super::super::business::open_status;
     use backend::{LiveBusinessCategory, LiveBusinessDayHours, LiveBusinessProfile};
 
     fn profile(hours: Vec<LiveBusinessDayHours>) -> LiveBusinessProfile {
@@ -69,7 +69,7 @@ mod open_status_tests {
 
 #[cfg(test)]
 mod hours_expansion_tests {
-    use super::business::{hours_chevron, hours_expanded, toggle_hours_expanded};
+    use super::super::business::{hours_chevron, hours_expanded, toggle_hours_expanded};
     use crate::icons::Icon;
 
     const JID: &str = "6281200000001@s.whatsapp.net";

@@ -49,15 +49,15 @@ mod calls_link_join;
 mod calls_link_send;
 #[path = "calls_picker.rs"]
 mod calls_picker;
-use calls_picker::picker_row_actions;
-#[cfg(test)]
-use calls_picker::picker_call_actions;
 use calls_favorites::{
     draw_favorites_section, draw_recent_rows, favorite_identities, favorites_all_open,
     photo_window_range, set_favorites_all_open, FAVORITES_COLLAPSED,
 };
 #[cfg(test)]
 use calls_link_join::link_creator_name;
+#[cfg(test)]
+use calls_picker::picker_call_actions;
+use calls_picker::picker_row_actions;
 
 /// The demo call history, seeded from the demo contacts and
 /// spread across the past week relative to `now` (unix
@@ -1244,8 +1244,13 @@ impl App {
                                     crate::theme::medium(12.0),
                                     rgb(t.text_primary),
                                 );
-                                let action_chosen =
-                                    picker_row_actions(ui, t, chat.id, rect, self.session.live_mode);
+                                let action_chosen = picker_row_actions(
+                                    ui,
+                                    t,
+                                    chat.id,
+                                    rect,
+                                    self.session.live_mode,
+                                );
                                 if let Some(video) = action_chosen {
                                     chosen = Some((chat.id, video));
                                 } else if resp

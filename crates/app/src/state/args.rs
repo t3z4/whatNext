@@ -1,7 +1,7 @@
 //! Command line arguments and the QA treatment overrides.
 
-use super::*;
 use super::args_helpers::{parse_custom_theme_seed, qa_state};
+use super::*;
 
 /// The QA treatment overrides: hidden flags kept for
 /// capture-script compatibility. Since wave 0.6.0 (RIF-227)
@@ -970,4 +970,3 @@ impl Args {
         }
     }
 }
-
