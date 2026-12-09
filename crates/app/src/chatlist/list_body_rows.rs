@@ -25,13 +25,13 @@ pub(crate) fn chat_list_community_avatars(
     // their avatar resolved: resolving every community the
     // account belongs to, every frame, paid the avatar
     // funnel for rows that are not on screen.
-    let mut needed: Vec<&str> = Vec::new();
+    let mut needed: Vec<String> = Vec::new();
     for &i in visible_idx {
         if let Some(chat) = app.chatlist.chats.get(i) {
             if chat_has_parent_line(chat) {
                 if let Some(name) = chat.community.as_deref() {
-                    if !needed.contains(&name) {
-                        needed.push(name);
+                    if !needed.iter().any(|n| n == name) {
+                        needed.push(name.to_owned());
                     }
                 }
             }
@@ -42,7 +42,7 @@ pub(crate) fn chat_list_community_avatars(
     }
     app.communities()
         .into_iter()
-        .filter(|c| needed.contains(&c.name.as_str()))
+        .filter(|c| needed.iter().any(|n| n == &c.name))
         .map(|c| {
             let photo = app.chat_avatar_state_for(
                 ui.ctx(),
