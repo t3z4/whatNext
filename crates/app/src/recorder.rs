@@ -107,6 +107,179 @@ pub(crate) struct Recorder {
     clock: Mutex<PauseClock>,
 }
 
+
+/// Spawns the capture thread for one input device, in the
+/// sample format the device reported. The stream lives in
+/// the worker thread (cpal streams are platform-bound); the
+/// stop flag ends it and drops it.
+#[allow(clippy::too_many_arguments)]
+fn spawn_capture_thread(
+    device: cpal::Device,
+    sample_format: cpal::SampleFormat,
+    rate: u32,
+    channels: u16,
+    config: cpal::StreamConfig,
+    err_fn: impl FnMut(cpal::Error) + Send + 'static,
+    thread_capture: Arc<Mutex<Capture>>,
+    thread_stop: Arc<AtomicBool>,
+    ready_tx: std::sync::mpsc::SyncSender<Result<(), String>>,
+) -> Result<std::thread::JoinHandle<()>, String> {
+    use crate::i18n::t;
+    std::thread::Builder::new()
+        .name("whatNext-recorder".into())
+        .spawn(move || match sample_format {
+            cpal::SampleFormat::F32 => {
+                let mut conv = ToTarget::new(rate, channels);
+                run_stream::<f32, _>(
+                    &device,
+                    config,
+                    &thread_stop,
+                    err_fn,
+                    thread_capture,
+                    ready_tx,
+                    move |d, c| {
+                        let scaled: Vec<i16> =
+                            d.iter().map(|s| (s.clamp(-1.0, 1.0) * 32767.0) as i16).collect();
+                        let mut out = Vec::new();
+                        conv.push(&scaled, &mut out);
+                        push_samples(&out, c);
+                    },
+                )
+            }
+            cpal::SampleFormat::I16 => {
+                let mut conv = ToTarget::new(rate, channels);
+                run_stream::<i16, _>(
+                    &device,
+                    config,
+                    &thread_stop,
+                    err_fn,
+                    thread_capture,
+                    ready_tx,
+                    move |d, c| {
+                        let mut out = Vec::new();
+                        conv.push(d, &mut out);
+                        push_samples(&out, c);
+                    },
+                )
+            }
+            cpal::SampleFormat::U16 => {
+                let mut conv = ToTarget::new(rate, channels);
+                run_stream::<u16, _>(
+                    &device,
+                    config,
+                    &thread_stop,
+                    err_fn,
+                    thread_capture,
+                    ready_tx,
+                    move |d, c| {
+                        let scaled: Vec<i16> =
+                            d.iter().map(|s| (*s as i32 - 32768) as i16).collect();
+                        let mut out = Vec::new();
+                        conv.push(&scaled, &mut out);
+                        push_samples(&out, c);
+                    },
+                )
+            }
+            cpal::SampleFormat::F64 => capture_via_f32::<f64>(
+                &device,
+                config,
+                &thread_stop,
+                err_fn,
+                thread_capture,
+                rate,
+                channels,
+                ready_tx,
+            ),
+            cpal::SampleFormat::I32 => capture_via_f32::<i32>(
+                &device,
+                config,
+                &thread_stop,
+                err_fn,
+                thread_capture,
+                rate,
+                channels,
+                ready_tx,
+            ),
+            cpal::SampleFormat::U32 => capture_via_f32::<u32>(
+                &device,
+                config,
+                &thread_stop,
+                err_fn,
+                thread_capture,
+                rate,
+                channels,
+                ready_tx,
+            ),
+            cpal::SampleFormat::I64 => capture_via_f32::<i64>(
+                &device,
+                config,
+                &thread_stop,
+                err_fn,
+                thread_capture,
+                rate,
+                channels,
+                ready_tx,
+            ),
+            cpal::SampleFormat::U64 => capture_via_f32::<u64>(
+                &device,
+                config,
+                &thread_stop,
+                err_fn,
+                thread_capture,
+                rate,
+                channels,
+                ready_tx,
+            ),
+            cpal::SampleFormat::I8 => capture_via_f32::<i8>(
+                &device,
+                config,
+                &thread_stop,
+                err_fn,
+                thread_capture,
+                rate,
+                channels,
+                ready_tx,
+            ),
+            cpal::SampleFormat::U8 => capture_via_f32::<u8>(
+                &device,
+                config,
+                &thread_stop,
+                err_fn,
+                thread_capture,
+                rate,
+                channels,
+                ready_tx,
+            ),
+            cpal::SampleFormat::I24 => capture_via_f32::<cpal::I24>(
+                &device,
+                config,
+                &thread_stop,
+                err_fn,
+                thread_capture,
+                rate,
+                channels,
+                ready_tx,
+            ),
+            cpal::SampleFormat::U24 => capture_via_f32::<cpal::U24>(
+                &device,
+                config,
+                &thread_stop,
+                err_fn,
+                thread_capture,
+                rate,
+                channels,
+                ready_tx,
+            ),
+            _ => {
+                let _ = ready_tx.send(Err(t("voice.microphone_format_unsupported")));
+            }
+        })
+        .map_err(|e| {
+            tracing::warn!("recorder thread did not start: {e}");
+            t("voice.recorder_start_failed")
+        })
+}
+
 impl Recorder {
     /// Starts capturing the default input device. Fails honestly
     /// when there is no microphone or the host refuses the stream.
@@ -126,8 +299,6 @@ impl Recorder {
             tracing::warn!("microphone stream error: {err}");
         };
 
-        // The stream lives in the worker thread (cpal streams are
-        // platform-bound); the stop flag ends it and drops it.
         let thread_capture = Arc::clone(&capture);
         let thread_stop = Arc::clone(&stop);
         let sample_format = supported.sample_format();
@@ -135,159 +306,17 @@ impl Recorder {
         let channels = supported.channels();
         let config: cpal::StreamConfig = supported.into();
         let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel::<Result<(), String>>(1);
-        let thread = std::thread::Builder::new()
-            .name("whatNext-recorder".into())
-            .spawn(move || match sample_format {
-                cpal::SampleFormat::F32 => {
-                    let mut conv = ToTarget::new(rate, channels);
-                    run_stream::<f32, _>(
-                        &device,
-                        config,
-                        &thread_stop,
-                        err_fn,
-                        thread_capture,
-                        ready_tx,
-                        move |d, c| {
-                            let scaled: Vec<i16> =
-                                d.iter().map(|s| (s.clamp(-1.0, 1.0) * 32767.0) as i16).collect();
-                            let mut out = Vec::new();
-                            conv.push(&scaled, &mut out);
-                            push_samples(&out, c);
-                        },
-                    )
-                }
-                cpal::SampleFormat::I16 => {
-                    let mut conv = ToTarget::new(rate, channels);
-                    run_stream::<i16, _>(
-                        &device,
-                        config,
-                        &thread_stop,
-                        err_fn,
-                        thread_capture,
-                        ready_tx,
-                        move |d, c| {
-                            let mut out = Vec::new();
-                            conv.push(d, &mut out);
-                            push_samples(&out, c);
-                        },
-                    )
-                }
-                cpal::SampleFormat::U16 => {
-                    let mut conv = ToTarget::new(rate, channels);
-                    run_stream::<u16, _>(
-                        &device,
-                        config,
-                        &thread_stop,
-                        err_fn,
-                        thread_capture,
-                        ready_tx,
-                        move |d, c| {
-                            let scaled: Vec<i16> =
-                                d.iter().map(|s| (*s as i32 - 32768) as i16).collect();
-                            let mut out = Vec::new();
-                            conv.push(&scaled, &mut out);
-                            push_samples(&out, c);
-                        },
-                    )
-                }
-                cpal::SampleFormat::F64 => capture_via_f32::<f64>(
-                    &device,
-                    config,
-                    &thread_stop,
-                    err_fn,
-                    thread_capture,
-                    rate,
-                    channels,
-                    ready_tx,
-                ),
-                cpal::SampleFormat::I32 => capture_via_f32::<i32>(
-                    &device,
-                    config,
-                    &thread_stop,
-                    err_fn,
-                    thread_capture,
-                    rate,
-                    channels,
-                    ready_tx,
-                ),
-                cpal::SampleFormat::U32 => capture_via_f32::<u32>(
-                    &device,
-                    config,
-                    &thread_stop,
-                    err_fn,
-                    thread_capture,
-                    rate,
-                    channels,
-                    ready_tx,
-                ),
-                cpal::SampleFormat::I64 => capture_via_f32::<i64>(
-                    &device,
-                    config,
-                    &thread_stop,
-                    err_fn,
-                    thread_capture,
-                    rate,
-                    channels,
-                    ready_tx,
-                ),
-                cpal::SampleFormat::U64 => capture_via_f32::<u64>(
-                    &device,
-                    config,
-                    &thread_stop,
-                    err_fn,
-                    thread_capture,
-                    rate,
-                    channels,
-                    ready_tx,
-                ),
-                cpal::SampleFormat::I8 => capture_via_f32::<i8>(
-                    &device,
-                    config,
-                    &thread_stop,
-                    err_fn,
-                    thread_capture,
-                    rate,
-                    channels,
-                    ready_tx,
-                ),
-                cpal::SampleFormat::U8 => capture_via_f32::<u8>(
-                    &device,
-                    config,
-                    &thread_stop,
-                    err_fn,
-                    thread_capture,
-                    rate,
-                    channels,
-                    ready_tx,
-                ),
-                cpal::SampleFormat::I24 => capture_via_f32::<cpal::I24>(
-                    &device,
-                    config,
-                    &thread_stop,
-                    err_fn,
-                    thread_capture,
-                    rate,
-                    channels,
-                    ready_tx,
-                ),
-                cpal::SampleFormat::U24 => capture_via_f32::<cpal::U24>(
-                    &device,
-                    config,
-                    &thread_stop,
-                    err_fn,
-                    thread_capture,
-                    rate,
-                    channels,
-                    ready_tx,
-                ),
-                _ => {
-                    let _ = ready_tx.send(Err(t("voice.microphone_format_unsupported")));
-                }
-            })
-            .map_err(|e| {
-                tracing::warn!("recorder thread did not start: {e}");
-                t("voice.recorder_start_failed")
-            })?;
+        let thread = spawn_capture_thread(
+            device,
+            sample_format,
+            rate,
+            channels,
+            config,
+            err_fn,
+            thread_capture,
+            thread_stop,
+            ready_tx,
+        )?;
         // The capture thread reports its stream startup over
         // the ready channel: a stream that will not open fails
         // the start honestly here instead of leaving a
