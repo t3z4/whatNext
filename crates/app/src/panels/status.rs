@@ -1775,7 +1775,7 @@ fn share_oval(
 ) -> bool {
     let resp = ui.interact(rect, egui::Id::unique(("status_share_oval", id)), Sense::click());
     let hov = crate::anim::hover_factor(ui, ("status_share_oval_hov", id), resp.hovered());
-    let fill = rgb(core::theme::mix(t.bg_search, t.text_primary, 0.07 * hov));
+    let fill = crate::theme::ground_step_fill(t, 0.08, hov);
     ui.painter().circle_filled(rect.center(), rect.width() / 2.0, fill);
     crate::icons::draw(
         ui.painter(),
