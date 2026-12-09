@@ -579,9 +579,7 @@ impl Args {
                         };
                     }
                 }
-                "--about-dialog" => {
-                    args.about_dialog = true;
-                }
+                "--about-dialog" => args.about_dialog = true,
                 "--theme-dialog" => args.theme_dialog = true,
                 "--status-privacy-page" => {
                     // QA hook: open the Status panel's Status
