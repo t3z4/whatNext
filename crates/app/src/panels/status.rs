@@ -2966,8 +2966,21 @@ impl App {
                 ui.interact(rect, egui::Id::unique("status_composer_palette"), Sense::click());
             let next =
                 crate::status_composer::composer_bg_argb(self.panels.updates.composer_bg + 1);
+            if resp.hovered() {
+                painter.circle_filled(center, 20.0, tokens::status::TOOL_HOVER_WASH);
+            }
             painter.circle_filled(center, 13.0, crate::status_composer::argb_color(next));
             painter.circle_stroke(center, 13.0, egui::Stroke::new(2.0, egui::Color32::WHITE));
+            resp.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::Role::Button,
+                    true,
+                    crate::i18n::t("updates.background_color"),
+                )
+            });
+            if resp.has_focus() {
+                painter.circle_stroke(center, 20.0, egui::Stroke::new(1.5, egui::Color32::WHITE));
+            }
             let resp = resp.on_hover_text(crate::i18n::t("updates.background_color"));
             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 self.panels.updates.composer_bg = (self.panels.updates.composer_bg + 1)
@@ -2988,6 +3001,16 @@ impl App {
                 crate::status_composer::composer_font_id(self.panels.updates.composer_font, 19.0),
                 egui::Color32::WHITE,
             );
+            resp.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::Role::Button,
+                    true,
+                    crate::i18n::t("updates.font_style"),
+                )
+            });
+            if resp.has_focus() {
+                painter.circle_stroke(center, 20.0, egui::Stroke::new(1.5, egui::Color32::WHITE));
+            }
             let resp = resp.on_hover_text(crate::i18n::t("updates.font_style"));
             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 self.panels.updates.composer_font = (self.panels.updates.composer_font + 1)
@@ -3246,6 +3269,28 @@ impl App {
             egui::Color32::WHITE,
             egui::Color32::TRANSPARENT,
         );
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Button,
+                true,
+                format!(
+                    "{}: {}",
+                    crate::i18n::t("updates.audience"),
+                    crate::status_composer::audience_pill_label(
+                        &self.panels.updates.status_privacy_mode,
+                        self.panels.updates.status_privacy_list.len(),
+                    )
+                ),
+            )
+        });
+        if resp.has_focus() {
+            ui.painter().rect_stroke(
+                pill.shrink(0.75),
+                CornerRadius::same(tokens::status::AUDIENCE_PILL_RADIUS),
+                egui::Stroke::new(1.5, egui::Color32::WHITE),
+                egui::StrokeKind::Inside,
+            );
+        }
         let resp = resp.on_hover_text(crate::i18n::t("updates.audience"));
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             self.panels.updates.composer_privacy_open = true;
@@ -3267,6 +3312,17 @@ impl App {
             egui::Color32::WHITE,
             fill,
         );
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Button,
+                ready,
+                crate::i18n::t("updates.send_status"),
+            )
+        });
+        if resp.has_focus() {
+            ui.painter()
+                .circle_stroke(center, 31.0, egui::Stroke::new(1.5, egui::Color32::WHITE));
+        }
         let resp = resp.on_hover_text(crate::i18n::t("updates.send_status"));
         if ready && resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             *post = true;
