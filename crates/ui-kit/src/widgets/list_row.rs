@@ -17,7 +17,7 @@
 
 use crate::theme::rgb;
 use core::theme::Tokens;
-use egui::{self, CornerRadius, FontId, Pos2, Sense, Vec2};
+use egui::{self, CornerRadius, FontId, Pos2, Sense, Stroke, Vec2};
 
 /// Shared list-row metrics: the one geometry every row built on
 /// the chat row's anatomy uses, so the rows can never drift
@@ -106,7 +106,7 @@ pub fn paint_list_row_wash(
     key: impl std::hash::Hash + std::fmt::Debug + Clone,
     selected: bool,
 ) -> egui::Color32 {
-    paint_list_row_wash_with_press(
+    let surface = paint_list_row_wash_with_press(
         ui,
         t,
         rect,
@@ -114,7 +114,18 @@ pub fn paint_list_row_wash(
         selected,
         resp.hovered(),
         resp.is_pointer_button_down_on(),
-    )
+    );
+    if resp.has_focus() {
+        // Keyboard focus must read apart from selection and
+        // hover: the shared 1.5 px accent ring inside the row.
+        ui.painter().rect_stroke(
+            rect,
+            CornerRadius::same(t.radius.small),
+            Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    surface
 }
 
 /// One allocated list row: its rect and response plus the
@@ -250,6 +261,8 @@ pub fn entry_row(
         FontId::proportional(12.0),
         rgb(t.text_faint),
     );
+    row.response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
     // List rows keep the default arrow cursor, like native
     // no pointing hand on rows.
     row.response
