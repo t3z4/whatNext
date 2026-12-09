@@ -782,6 +782,13 @@ args = ["--screen", "settings", "--tab", "chats"]
 notes = "The Chats settings page: Display and Chat settings cards. The native media rows and Default chat theme row stay omitted until their verified anatomy and backing land (RIF-198)."
 
 [[scenario]]
+name = "settings-advanced"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--tab", "advanced"]
+notes = "The Advanced page: whatNext's own settings, separate from the WhatsApp settings (renderer, render scale, frame rate cap, animations, media quality, cache size, debug logging)."
+
+[[scenario]]
 name = "settings-light"
 group = "settings"
 mode = "demo"
@@ -1279,3 +1286,30 @@ group = "debug"
 mode = "demo"
 args = ["--screen", "chats", "--debug-overlay"]
 notes = "Live performance overlay over the chat list (RIF-268)."
+
+[[scenario]]
+name = "conversation-narrow"
+group = "conversation"
+mode = "demo"
+width = 400
+height = 800
+args = ["--screen", "chats", "--select-chat", "1"]
+notes = "The open conversation at phone width: header name truncation, action row, composer and notice cards must stay inside 400 points."
+
+[[scenario]]
+name = "chats-narrow"
+group = "chatlist"
+mode = "demo"
+width = 400
+height = 800
+args = ["--screen", "chats"]
+notes = "The chat list at phone width with the portrait bottom bar."
+
+[[scenario]]
+name = "settings-narrow"
+group = "settings"
+mode = "demo"
+width = 400
+height = 800
+args = ["--screen", "settings"]
+notes = "Settings at phone width: row labels keep the width their controls do not use."

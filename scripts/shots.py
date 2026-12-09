@@ -221,8 +221,8 @@ class Rig:
         self.binary = binary
 
     def capture_one(self, scenario, out_path):
-        width = int(self.rig["width"])
-        height = int(self.rig["height"])
+        width = int(scenario.get("width", self.rig["width"]))
+        height = int(scenario.get("height", self.rig["height"]))
         settle = float(scenario.get("settle_seconds",
                                      self.rig["settle_seconds"]))
         tmp = tempfile.mkdtemp(prefix=f"shots-{scenario['name']}-")
