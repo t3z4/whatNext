@@ -205,9 +205,8 @@ fn redact_url_credentials(text: &str) -> String {
     while let Some(idx) = rest.find("://") {
         let authority_start = idx + 3;
         let tail = &rest[authority_start..];
-        let authority_end = tail
-            .find(['/', '?', '#', ' ', '\t', '\n', '"', '\''])
-            .unwrap_or(tail.len());
+        let authority_end =
+            tail.find(['/', '?', '#', ' ', '\t', '\n', '"', '\'']).unwrap_or(tail.len());
         let authority = &tail[..authority_end];
         out.push_str(&rest[..authority_start]);
         match authority.rfind('@') {
