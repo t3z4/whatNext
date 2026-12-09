@@ -77,9 +77,12 @@ fn spring_factor(ui: &egui::Ui, id: Id, target: f64, spring: crate::motion::Spri
         return target as f32;
     }
     let now = ctx.input(|i| i.time);
-    let state = ctx.data_mut(|d| *d.get_temp_mut_or_insert_with::<FactorState>(id, || {
-        FactorState { run: crate::motion::Anim::resting(target), target }
-    }));
+    let state = ctx.data_mut(|d| {
+        *d.get_temp_mut_or_insert_with::<FactorState>(id, || FactorState {
+            run: crate::motion::Anim::resting(target),
+            target,
+        })
+    });
     let run = if (state.target - target).abs() > f64::EPSILON {
         state.run.retarget(now, target, spring)
     } else {

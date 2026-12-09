@@ -218,7 +218,6 @@ pub fn glimmer_factor(time: f64, stagger: f64) -> f32 {
     ease_css_in_out(leg) as f32
 }
 
-
 /// Whether interface animation is on, published by the app
 /// once per frame from the Advanced Animations switch. Stored
 /// in egui temp data so the free-function helpers in `anim`
@@ -399,8 +398,7 @@ impl Anim {
             let e = (-zeta * omega * t).exp();
             let (sin, cos) = (wd * t).sin_cos();
             let x = self.target + e * (a * cos + b * sin);
-            let v = e * ((b * wd - zeta * omega * a) * cos
-                - (a * wd + zeta * omega * b) * sin);
+            let v = e * ((b * wd - zeta * omega * a) * cos - (a * wd + zeta * omega * b) * sin);
             (x, v)
         } else {
             // Overdamped: two real roots, no oscillation.
@@ -667,11 +665,19 @@ mod tests {
 
     #[test]
     fn morph_travels_geometry_radius_and_opacity_together() {
-        let from = Morph::new(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(40.0, 40.0)), 20.0, 0.0);
-        let to = Morph::new(egui::Rect::from_min_size(egui::pos2(100.0, 50.0), egui::vec2(320.0, 200.0)), 16.0, 1.0);
+        let from = Morph::new(
+            egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(40.0, 40.0)),
+            20.0,
+            0.0,
+        );
+        let to = Morph::new(
+            egui::Rect::from_min_size(egui::pos2(100.0, 50.0), egui::vec2(320.0, 200.0)),
+            16.0,
+            1.0,
+        );
         let mid = from.toward(to, 0.5);
         assert_eq!(mid.rect.min, egui::pos2(50.0, 25.0));
-        assert_eq!(mid.rect.max, egui::pos2(210.0, 145.0));
+        assert_eq!(mid.rect.max, egui::pos2(230.0, 145.0));
         assert_eq!(mid.radius, 18.0);
         assert_eq!(mid.opacity, 0.5);
         // Overshoot moves geometry past the seat but opacity

@@ -226,12 +226,10 @@ impl App {
                 let _ = self.draw_notice_strip(root, notice, area.width(), bottom, true);
             }
             None => {
-                let kept = root
-                    .ctx()
-                    .data_mut(|d| *d.get_temp_mut_or_default::<Option<Notice>>(keep_id));
+                let kept =
+                    root.ctx().data_mut(|d| *d.get_temp_mut_or_default::<Option<Notice>>(keep_id));
                 if let Some(kept) = kept {
-                    if self.draw_notice_strip(root, &kept, area.width(), bottom, false).is_none()
-                    {
+                    if self.draw_notice_strip(root, &kept, area.width(), bottom, false).is_none() {
                         root.ctx().data_mut(|d| d.insert_temp(keep_id, Option::<Notice>::None));
                     }
                 } else {

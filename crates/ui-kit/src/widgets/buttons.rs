@@ -428,11 +428,8 @@ pub fn rail_button(
     // own springs.
     let seat = crate::anim::selection_factor(ui, ("rail_button", label), selected);
     let hov = crate::anim::hover_factor(ui, ("rail_button", label), response.hovered());
-    let press = crate::anim::press_factor(
-        ui,
-        ("rail_button", label),
-        response.is_pointer_button_down_on(),
-    );
+    let press =
+        crate::anim::press_factor(ui, ("rail_button", label), response.is_pointer_button_down_on());
     if !selected && press > 0.001 {
         let pressed = core::theme::pressed_step(t.bg_panel_alt);
         let fill = core::theme::mix(t.bg_panel_alt, pressed, press);
