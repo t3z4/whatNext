@@ -880,7 +880,8 @@ pub(crate) fn message_album(
         let inner = t.radius.micro;
         let tile_radius = CornerRadius {
             nw: if i == 0 { outer } else { inner },
-            ne: if col == 1.0 || shown == 1 { outer } else { inner },
+            // Only the top row meets the card's top corners.
+            ne: if row == 0.0 && (col == 1.0 || shown == 1) { outer } else { inner },
             se: if caption.is_none() && i / 2 == last_row && (col == 1.0 || shown == 1) {
                 outer
             } else {
@@ -942,20 +943,24 @@ pub(crate) fn message_album(
                 Color32::WHITE,
             );
         }
-        // No hairline between tiles: resting surfaces carry no
-        // frame stroke; the 2 px grid gap separates
-        // the tiles on its own.
+        // No hairline between tiles; the 2 px gap separates them.
         let resp = ui
             .interact(rect, egui::Id::unique(("album_tile", item.id)), egui::Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
-        // The tile wears the same hover chevron as a bubble,
-        // in its own top-right corner: the corner fade and
-        // glyph a single photo gets, anchored on the tile (the
-        // grid's top-right tile shares the card's rounded
-        // corner, the rest are square). The chevron opens this
-        // item's context menu, as a secondary click on the
-        // tile does too; a primary click anywhere else on the
-        // tile opens the photo.
+        let kind_key = match item.kind {
+            MessageKind::Video { .. } => "profile.gallery_video",
+            _ => "profile.gallery_photo",
+        };
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::t(kind_key))
+        });
+        if resp.has_focus() {
+            let stroke = egui::Stroke::new(1.5, rgb(t.accent));
+            painter.rect_stroke(rect.expand(2.0), tile_radius, stroke, egui::StrokeKind::Outside);
+        }
+        // Same hover chevron as a bubble, in the tile's own
+        // top-right corner; it (or a secondary click) opens
+        // the context menu, a primary click opens the photo.
         let chev = crate::anim::hover_factor(ui, ("album_chevron", item.id), resp.hovered());
         if chev > 0.01 {
             let corner = if i == 1 || shown == 1 { f32::from(BUBBLE_RADIUS) } else { 0.0 };
