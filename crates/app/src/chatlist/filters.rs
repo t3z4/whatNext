@@ -51,10 +51,13 @@ pub(super) fn filter_empty_name(filter: ChatFilter, label_name: Option<&str>) ->
 /// groups), the archived entry row (archived), and the locked
 /// folder's entry row (locked). These were five separate
 /// full-roster passes per frame, each re-walking the roster
-/// with its own filter closure. The counted chip filters
-/// exclude archived and locked chats, like the lists they
-/// label do; the archived and locked counts cover every chat
-/// in their state, matching the entry rows that carry them.
+/// with its own filter closure. Each count is the size of
+/// the list it labels, decided by that list's own filter:
+/// a channel with unread posts or a favorite flag belongs
+/// to the Channels list, so it never inflates the Unread or
+/// Favourites chip, and a chat that is both archived and
+/// locked belongs to the locked folder, so the Archived
+/// entry row does not count it either.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct RosterCounts {
     pub(super) unread: usize,
@@ -105,25 +108,23 @@ fn roster_counts_and_unread(chats: &[Chat]) -> (RosterCounts, u32) {
     let mut counts = RosterCounts::default();
     let mut total_unread = 0u32;
     for c in chats {
-        if c.archived {
+        if ChatFilter::Archived.matches(c) {
             counts.archived += 1;
         }
-        if c.locked {
+        if ChatFilter::Locked.matches(c) {
             counts.locked += 1;
         }
         if !c.locked && c.kind != ChatKind::Channel {
             total_unread = total_unread.saturating_add(c.unread);
         }
-        if !c.archived && !c.locked {
-            if c.unread > 0 {
-                counts.unread += 1;
-            }
-            if c.favorite {
-                counts.favorites += 1;
-            }
-            if c.kind == ChatKind::Group {
-                counts.groups += 1;
-            }
+        if ChatFilter::Unread.matches(c) {
+            counts.unread += 1;
+        }
+        if ChatFilter::Favorites.matches(c) {
+            counts.favorites += 1;
+        }
+        if ChatFilter::Groups.matches(c) {
+            counts.groups += 1;
         }
     }
     (counts, total_unread)

@@ -241,7 +241,11 @@ pub(crate) fn draw_filter_chip(
     f: ChatFilter,
     suppress_click: bool,
 ) {
-    let selected = app.chatlist.filter == f;
+    // The chips are one mutually exclusive row, the native
+    // Lists construction: while a custom list narrows the
+    // list, its chip is the selected one and no built-in
+    // chip wears the selected fill beside it.
+    let selected = app.chatlist.filter == f && app.panels.business.label_filter.is_none();
     // Unread, Favorites
     // and Groups carry
     // counts (Unread 12,
@@ -270,6 +274,9 @@ pub(crate) fn draw_filter_chip(
     };
     let resp = chip(ui, &label, selected, t);
     if resp.clicked() && !suppress_click {
+        // Picking a built-in chip leaves the custom list:
+        // the two never narrow the list at once.
+        app.panels.business.label_filter = None;
         app.chatlist.filter = f;
     }
 }
@@ -336,6 +343,7 @@ pub(crate) fn draw_filter_chips_strip(
                                         let resp = chip(ui, &label.name, true, t);
                                         if resp.clicked() && !suppress_click {
                                             app.panels.business.label_filter = None;
+                                            app.chatlist.filter = ChatFilter::All;
                                         }
                                     }
                                 }
@@ -447,9 +455,12 @@ pub(crate) fn draw_chat_list_archived_row(
     // no rail destination for it). Shown on the
     // unfiltered, unsearched list while archived
     // chats exist, and it carries the archived
-    // count at its right edge.
+    // count at its right edge. A custom list is a
+    // filter like the chips, so the row steps aside
+    // while one narrows the list.
     if app.shell.screen != crate::state::Screen::Archived
         && app.chatlist.filter == ChatFilter::All
+        && app.panels.business.label_filter.is_none()
         && app.chatlist.search.trim().is_empty()
     {
         let archived_count = counts.archived;
@@ -461,7 +472,7 @@ pub(crate) fn draw_chat_list_archived_row(
                 "archived_entry_row",
                 crate::icons::Icon::Archive,
                 crate::i18n::ts("nav.archived"),
-                &archived_count.to_string(),
+                &core::filter::format_count(archived_count as u64),
             );
             if resp.clicked() {
                 app.shell.screen = crate::state::Screen::Archived;

@@ -76,17 +76,19 @@ impl Store {
                 "SELECT m.chat_jid, m.id, m.sender, m.body, m.timestamp, m.from_me, m.flags, m.data
                  FROM messages_fts
                  JOIN messages m ON m.rowid = messages_fts.rowid
-                 WHERE messages_fts MATCH ?1 AND instr(m.search_text, ?2) > 0
+                 WHERE messages_fts MATCH ?1 AND instr(m.search_text, ?2) > 0 AND (m.flags & ?3) = 0
                  ORDER BY m.timestamp DESC, m.id DESC, m.chat_jid DESC"
             }
             None => {
                 "SELECT chat_jid, id, sender, body, timestamp, from_me, flags, data
                  FROM messages
-                 WHERE instr(search_text, ?2) > 0
+                 WHERE instr(search_text, ?2) > 0 AND (flags & ?3) = 0
                  ORDER BY timestamp DESC, id DESC, chat_jid DESC"
             }
         })?;
-        let rows = stmt.query_map(params![phrase, needle], |row| {
+        // Deleted rows are filtered in SQL: their payloads
+        // never cross into Rust just to be skipped there.
+        let rows = stmt.query_map(params![phrase, needle, FLAG_DELETED], |row| {
             let data_text: Option<String> = row.get(7)?;
             let sender: Option<String> = row.get(2)?;
             Ok((
