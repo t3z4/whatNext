@@ -656,6 +656,32 @@ impl App {
     /// the bar hugs the window edge through
     /// `show_scroll_area_at_right_edge` with the frame's
     /// 28 px inset.
+    /// The settings page crossfade progress for this frame:
+    /// a key change arms the fade, retargeting a run still in
+    /// flight so rapid tab switches keep their opacity
+    /// instead of dropping back to transparent.
+    fn settings_fade_p(&mut self, ui: &egui::Ui) -> f32 {
+        let key = (self.settings.settings_tab.tab, self.panels.settings_blocked_open);
+        match self.shell.anim.settings_key {
+            None => self.shell.anim.settings_key = Some(key),
+            Some(prev) if prev != key => {
+                self.shell.anim.settings_key = Some(key);
+                let slot = self.shell.anim.settings_fade;
+                self.shell.anim.settings_fade =
+                    Some(self.retarget_or_fresh(slot, crate::motion::dur::SWITCH, ui.ctx()));
+            }
+            _ => {}
+        }
+        let now = ui.ctx().input(|i| i.time);
+        crate::motion::Anim::drive_with(
+            &mut self.shell.anim.settings_fade,
+            ui.ctx(),
+            now,
+            crate::motion::ease_wa_signature,
+        )
+        .clamp(0.0, 1.0)
+    }
+
     fn settings_page(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens, at_panel_edge: bool) {
         // A tab switch (or the blocked page opening or closing)
         // crossfades the page in on the motion system's SWITCH
@@ -664,24 +690,7 @@ impl App {
         // The key is compared before the page draws, and the nav
         // is drawn earlier in the same frame, so a click's first
         // frame of the new page already starts at zero.
-        let key = (self.settings.settings_tab.tab, self.panels.settings_blocked_open);
-        match self.shell.anim.settings_key {
-            None => self.shell.anim.settings_key = Some(key),
-            Some(prev) if prev != key => {
-                self.shell.anim.settings_key = Some(key);
-                self.shell.anim.settings_fade =
-                    Some(self.fresh_anim(crate::motion::dur::SWITCH, ui.ctx()));
-            }
-            _ => {}
-        }
-        let now = ui.ctx().input(|i| i.time);
-        let fade_p = crate::motion::Anim::drive_with(
-            &mut self.shell.anim.settings_fade,
-            ui.ctx(),
-            now,
-            crate::motion::ease_wa_signature,
-        )
-        .clamp(0.0, 1.0);
+        let fade_p = self.settings_fade_p(ui);
         let page_area = egui::ScrollArea::vertical().auto_shrink([false, false]);
         let page_body = |ui: &mut egui::Ui| {
             if fade_p < 0.999 {

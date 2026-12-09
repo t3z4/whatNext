@@ -275,17 +275,25 @@ pub(super) fn picker_tab_button(
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tooltip).clicked()
 }
 
-/// A picker search with no match says so in the composed
+/// A picker search with no match says so in the shared
 /// empty anatomy instead of leaving a blank grid that reads
-/// as a picker that failed to load.
+/// as a picker that failed to load: the search illustration
+/// bare at inline size, the title under it, then the hint,
+/// the same form every other search empty state carries.
 pub(super) fn picker_empty_search(ui: &mut egui::Ui, t: core::theme::Tokens) {
-    crate::widgets::empty_state_composed(
+    crate::empty_states::inline(
         ui,
         t,
-        crate::icons::Icon::Search,
+        crate::empty_states::Pictogram::Search,
         &crate::i18n::t("search.no_results"),
-        &crate::i18n::t("chats.no_match_caption"),
     );
+    ui.vertical_centered(|ui| {
+        ui.label(
+            RichText::new(crate::i18n::t("chats.no_match_caption"))
+                .size(14.0)
+                .color(rgb(t.text_secondary)),
+        );
+    });
 }
 
 /// Whether a contact-picker row answers `query`: the name

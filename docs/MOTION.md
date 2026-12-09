@@ -48,7 +48,12 @@ and drifts against vsync, which steps the motion visibly;
 the previous system did exactly that (50 ms wakes on panel
 slides, 16 ms on popups), and
 that pacing, more than any easing curve, was the stiffness.
-When nothing is moving, nothing requests repaints.
+When nothing is moving, nothing requests repaints. A run
+counts as settled once its remaining travel is under a
+tenth of a percent of its span, so a pixel-scale glide (the
+dock width, a card width) stops repainting when the rest of
+its travel is sub-point instead of chasing an absolute
+thousandth-of-a-point error.
 
 The Advanced Animations switch governs everything: off lands
 every surface in its end state on the same frame, app-wide,
@@ -77,18 +82,20 @@ Audited 9 December 2026. "Before" is the mechanism found;
 | Menus, context menus, kebab popups | 200 ms bezier tween, 16 ms repaint timer | Snappy spring morph from the anchor, vsync repaint, interruptible exit |
 | Dialogs and modals (confirm, update, theme, sticker pack, Share a thought family) | 300 ms bezier tween, 16 ms timer | Gentle spring, rise and fade together, interruptible |
 | Account popup, bug center popup, location dialog, camera dialog, contact and label pickers, status composer and viewer, media viewer | Popup tween as above | Snappy spring morph from the anchor |
-| Emoji and sticker picker | 200/150 ms tween at 20 fps repaint cap | Spring on the same spans, vsync repaint |
+| Emoji and sticker picker | 200/150 ms tween at 20 fps repaint cap | Spring on the same spans, vsync repaint, interruptible retarget, underlay fades with the panel, clicks absorbed while exiting |
 | Left-panel page drills (settings, profile, business, privacy sub-pages) | 300 ms slide at 20 fps repaint cap | Spring slide, vsync repaint, slight settle past the seat |
 | Settings page crossfade | 180 ms tween at 20 fps cap | Spring, vsync repaint |
 | Profile dock (drawer) width | egui value tween, dead-stop reversal | Spring glide, velocity-continuous reversal |
 | Rail selection disc | Instant teleport between icons | Subtle-bounce morph in and out per seat |
 | Bottom-bar selection pill | Instant teleport | Subtle-bounce morph |
 | Toast snackbar | Slide-in tween, instant vanish on dismiss or expiry, width jump between notices | Spring in, morph-out exit, card width morphs between notices |
-| Hover, press and press-scale washes | egui bool tweens, restart on flip | Hover and press springs, velocity-continuous flips |
+| Hover, press and press-scale washes | egui bool tweens, restart on flip | Hover and press springs, velocity-continuous flips; the WDS press dip on the app button, header circles, chips and icon-button washes |
 | Switch thumb, composer mic/send swap | egui bool tweens | Snappy spring |
 | Composer stack height, recording bar, scroll-to-bottom reveal | egui value tweens | Spring scalar |
 | Skeleton glimmer | WA 1 s ease-in-out, repainted at 20 fps | Same WA glimmer, vsync repaint; static mid tone when animations are off |
 | Typing indicator | Staggered sine wave, 33 ms timer | Unchanged (activity indicator, not a transition) |
+| Recording bar, ringing-call ring, spinner | Recording bar froze after its entrance (no wake); ring repainted every display frame; spinner literals at the call site | All paced on named cadence tokens in `motion.rs`; the recording bar wakes while mounted so timer and levels stay live, the ring and spinner wake on a 50 ms cadence |
+| Locate jump (search, starred) and scroll-to-bottom | Programmed scroll on local literals, highlight fade ignoring the Animations switch | One shared scroll travel; Animations off cuts straight to the target and the highlight wash rests steady with a single end wake |
 | Chat open, message send and receive, badge counts | Instant, like native | Instant, like native |
 | Call overlay, app lock screen | Instant appearance, shared washes | Instant appearance, shared spring washes; the code prompt popup morphs like other popups |
 

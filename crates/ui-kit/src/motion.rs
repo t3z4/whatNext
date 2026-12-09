@@ -75,6 +75,10 @@ pub mod dur {
     pub const PRESS: f64 = 120.0;
     /// The scroll-to-bottom button fading in or out.
     pub const REVEAL: f64 = 180.0;
+    /// The segmented control's seat glide between detents.
+    /// No WA source yet; the value the control already used,
+    /// named here so the call site invents no span.
+    pub const SEAT: f64 = 280.0;
 }
 
 /// Scale and distance tokens. Durations live in `dur` above;
@@ -104,12 +108,68 @@ pub const MODAL_RISE_PX: f32 = 20.0;
 /// The recording bar's live dot: a soft two-beat breathing pace
 /// that reads as recording without a hard blink.
 pub const RECORDING_PULSE_RATE: f64 = 2.4;
+/// The recording bar's repaint cadence while it is mounted:
+/// the pulse, the running timer and the level waveform all
+/// read live state, so the bar wakes on this pace instead of
+/// freezing after its entrance (or spinning at display
+/// rate). Animations off rests the pulse; the timer and
+/// levels still wake on the same cadence.
+pub const RECORDING_REPAINT_MS: u64 = 50;
+/// The ringing call's accept-disc ring: one breathing cycle
+/// on this span, repainted on the spinner's cadence rather
+/// than every display frame.
+pub const CALL_RING_CYCLE_SECS: f64 = 1.6;
+/// The shared spinner's turn period and repaint cadence: a
+/// 50 ms wake keeps the arc turning smoothly at a fifth of
+/// the frame cost of an immediate repaint.
+pub const SPINNER_PERIOD_SECS: f64 = 0.9;
+pub const SPINNER_REPAINT_MS: u64 = 50;
 /// Typing-indicator wave rate (radians per second) and its
 /// repaint cadence: a pulse rate is a motion parameter
 /// (design standard section 14), so draw code carries no
 /// local tempo literals.
 pub const TYPING_WAVE_RATE: f64 = 3.2;
 pub const TYPING_REPAINT_MS: u64 = 33;
+/// The status viewer's progress segment repaint cadence: a
+/// segment a few hundred points wide over a five-second item
+/// grows about a point per wake at this pace, so the fill
+/// reads as continuous without repainting at display rate
+/// for the item's whole span.
+pub const STATUS_PROGRESS_REPAINT_MS: u64 = 50;
+
+/// The locate highlight (search and starred jumps): an accent
+/// wash over the target message that fades across this span,
+/// long enough to survive the scroll travel to it. With
+/// animation off the wash rests at a steady alpha for the
+/// same span instead of fading, and the caller wakes once
+/// for its end rather than repainting every frame.
+pub const LOCATE_HIGHLIGHT_SECS: f64 = 1.8;
+
+/// The wash alpha for a locate highlight `elapsed` seconds
+/// in, or `None` once the span is over.
+#[must_use]
+pub fn locate_highlight_alpha(elapsed: f64, animated: bool) -> Option<u8> {
+    if !(0.0..LOCATE_HIGHLIGHT_SECS).contains(&elapsed) {
+        return None;
+    }
+    if animated {
+        Some(((1.0 - elapsed / LOCATE_HIGHLIGHT_SECS) * 70.0) as u8)
+    } else {
+        Some(40)
+    }
+}
+
+/// The scroll travel for a locate jump and the
+/// scroll-to-bottom request: one speed and duration clamp
+/// for both, so every programmed scroll in the stream moves
+/// alike. `None` with animation off: the caller cuts
+/// straight to the target, the end state the travel would
+/// have landed on.
+#[must_use]
+pub fn scroll_animation(ctx: &egui::Context) -> Option<egui::style::ScrollAnimation> {
+    enabled(ctx)
+        .then(|| egui::style::ScrollAnimation::new(2600.0, egui::emath::Rangef::new(0.18, 0.22)))
+}
 
 /// Ease-out cubic: fast start, gentle landing. `t` is clamped to
 /// [0, 1]; the endpoints are exact.
@@ -417,9 +477,14 @@ impl Anim {
 
     /// Whether the spring has settled at `now`: close enough
     /// to the target and slow enough that the remaining travel
-    /// is invisible (under a tenth of a percent of a 0..1 run,
-    /// under a tenth of a point of a width glide), with a hard
-    /// cap so a pathological run still terminates.
+    /// is invisible, with a hard cap so a pathological run
+    /// still terminates. The thresholds scale with the run's
+    /// travel: a tenth of a percent of the span (and two
+    /// percent of the span per second of remaining velocity),
+    /// floored at the 0..1 values. A fixed absolute threshold
+    /// kept a 440 pt dock glide requesting repaints long after
+    /// its remaining travel dropped under half a point, which
+    /// is repaint work nobody can see.
     #[must_use]
     pub fn done(&self, now: f64) -> bool {
         if self.instant {
@@ -428,8 +493,10 @@ impl Anim {
         if now - self.start > 2.0 {
             return true;
         }
+        let span = (self.from - self.target).abs();
         let (value, velocity) = self.state_at(now);
-        (value - self.target).abs() < 0.001 && velocity.abs() < 0.02
+        (value - self.target).abs() < (span * 0.001).max(0.001)
+            && velocity.abs() < (span * 0.02).max(0.02)
     }
 
     /// Whether the animation still needs repaints at `now`. This
@@ -623,6 +690,40 @@ mod tests {
         let turned = dock.retarget(0.1, 0.0, Spring::EXIT);
         assert!((turned.state_at(0.1).0 - dock.state_at(0.1).0).abs() < 1e-9);
         assert!(turned.done(1.0));
+    }
+
+    #[test]
+    fn pixel_scale_runs_settle_without_invisible_repaint_tail() {
+        // A dock-width glide: still travelling at a third of a
+        // second, settled once the remaining travel is under
+        // half a point, instead of repainting until the error
+        // reaches a thousandth of a point.
+        let dock = Anim::spring_to(0.0, 0.0, 0.0, 440.0, Spring::GENTLE);
+        assert!(!dock.done(0.35), "mid-glide at {}", dock.progress(0.35));
+        assert!(dock.done(0.6), "settled at {}", dock.progress(0.6));
+        assert!((dock.progress(0.6) - 440.0).abs() < 0.5, "snap is sub-point");
+        assert!(!dock.needs_repaint(0.6));
+        // The 0..1 thresholds are unchanged by the scaling.
+        let fade = Anim::spring_to(0.0, 0.0, 0.0, 1.0, Spring::SNAPPY);
+        assert!(!fade.done(0.1));
+        assert!(fade.done(0.6));
+    }
+
+    #[test]
+    fn locate_highlight_rests_steady_with_animation_off() {
+        assert_eq!(locate_highlight_alpha(0.0, true), Some(70));
+        assert_eq!(locate_highlight_alpha(0.9, true), Some(35));
+        assert_eq!(locate_highlight_alpha(0.0, false), Some(40));
+        assert_eq!(locate_highlight_alpha(1.7, false), Some(40), "steady, not fading");
+        assert_eq!(locate_highlight_alpha(1.8, true), None);
+        assert_eq!(locate_highlight_alpha(1.8, false), None);
+        assert_eq!(locate_highlight_alpha(-0.1, true), None);
+        // The programmed scroll exists only with animation on.
+        let ctx = egui::Context::default();
+        assert!(scroll_animation(&ctx).is_some());
+        set_enabled(&ctx, false);
+        assert!(scroll_animation(&ctx).is_none());
+        set_enabled(&ctx, true);
     }
 
     #[test]
