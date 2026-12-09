@@ -536,13 +536,16 @@ pub fn chip(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) -> egui::
     // pill family's Chip size: the label plus the chip padding,
     // at the fixed chip height. The global button padding made
     // the filter row wide enough to wrap a label mid-word.
-    // State fills are solid: a selected chip rests on the
-    // pinned `chip_active` token (measured on the native dark
-    // scheme at #103529; the light value is the family pale
-    // green), hover is one step from the resting fill and
-    // pressed one step the other way; unselected chips step
-    // their panel-alt fill the same way.
-    let font = FontId::proportional(CHIP_FONT);
+    // State fills follow the reference chip construction: an
+    // unselected chip is transparent over the panel (the panel
+    // fill itself, so the pill reads through its 1 px inset
+    // outline ring alone), hover raises it to the elevated
+    // rung, and a selected chip rests on the pinned
+    // `chip_active` token (measured on the native dark scheme
+    // at #103529; the light value is the family pale green)
+    // with its label in the accent-emphasized tone. The label
+    // wears the emphasized body weight, not the regular one.
+    let font = crate::theme::medium(CHIP_FONT);
     let text_size = ui
         .ctx()
         .fonts_mut(|f| f.layout_no_wrap(label.to_owned(), font.clone(), Color32::WHITE).size());
@@ -561,13 +564,23 @@ pub fn chip(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) -> egui::
         let base = core::theme::mix(rest, core::theme::hover_step(rest), hov);
         rgb(core::theme::mix(base, core::theme::pressed_step(rest), press))
     } else {
-        let base = core::theme::mix(t.bg_panel_alt, core::theme::hover_step(t.bg_panel_alt), hov);
+        let base = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
         rgb(core::theme::mix(base, core::theme::pressed_step(t.bg_panel_alt), press))
     };
     // True pill geometry: the radius derives from the chip
     // height, like every pill in the family.
     let radius = CornerRadius::same((rect.height() / 2.0).round() as u8);
     ui.painter().rect_filled(rect, radius, fill);
+    // The inset outline ring every reference chip carries:
+    // white at 10 percent over the panel on dark schemes,
+    // black at 20 percent on light ones, composited through
+    // the text token as the scheme pole.
+    let dark_scheme = u32::from(t.text_primary.0)
+        + u32::from(t.text_primary.1)
+        + u32::from(t.text_primary.2)
+        > u32::from(t.bg_panel.0) + u32::from(t.bg_panel.1) + u32::from(t.bg_panel.2);
+    let ring = core::theme::mix(t.bg_panel, t.text_primary, if dark_scheme { 0.10 } else { 0.20 });
+    ui.painter().rect_stroke(rect, radius, Stroke::new(1.0, rgb(ring)), egui::StrokeKind::Inside);
     if response.has_focus() {
         // The keyboard focus ring, the text fields' idiom
         // (1.5 px, inside the rect): the accent in both states,
@@ -581,8 +594,7 @@ pub fn chip(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) -> egui::
             egui::StrokeKind::Inside,
         );
     }
-    let text =
-        if selected { core::theme::mix(t.accent, t.text_primary, 0.3) } else { t.text_secondary };
+    let text = if selected { t.nav_selected_glyph } else { t.text_secondary };
     ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, label, font, rgb(text));
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
     response.on_hover_cursor(egui::CursorIcon::PointingHand)

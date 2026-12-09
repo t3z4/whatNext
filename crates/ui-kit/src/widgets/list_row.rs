@@ -72,11 +72,11 @@ pub fn paint_list_row_wash_with_press(
     pressed: bool,
 ) -> egui::Color32 {
     if selected {
-        // The selected row rests on the ladder's top rung, the
-        // pinned `bg_search` token: measured on the native app,
-        // the open conversation's row is the LIGHTEST panel-side
-        // step (#2E2F2F on dark), not a pressed step down.
-        let fill = rgb(t.bg_search);
+        // The selected row rests on the active surface wash
+        // over the panel: white at 10 percent on the dark
+        // scheme, the lightest panel-side step (#2D2E2E),
+        // not a pressed step down.
+        let fill = rgb(core::theme::active_surface_step(t.bg_panel, t.text_primary));
         ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), fill);
         return fill;
     }

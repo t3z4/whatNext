@@ -1,7 +1,7 @@
 //! Text inputs and form controls: text fields, selects, number fields,
 //! form rows, radio rows, switches and the search pill.
 
-use crate::theme::{rgb, SP_HALF};
+use crate::theme::rgb;
 use core::theme::Tokens;
 use egui::{self, Color32, CornerRadius, FontId, Pos2, Sense, Stroke, Vec2};
 
@@ -477,8 +477,10 @@ pub fn checkbox_row(ui: &mut egui::Ui, t: Tokens, checked: bool, label: &str) ->
 }
 
 /// The one search pill for list panels (chat list, starred,
-/// calls) and the pickers: a glass pill with the search glyph,
-/// a frameless 15 pt editor, a clear disc while the query is
+/// calls) and the pickers: a 40 pt pill on the active surface
+/// wash, the search glyph 16 px in with a 12 px gap to the
+/// frameless 15 pt editor (the reference search bar's pointer
+/// density), a clear disc while the query is
 /// non-empty (the native field's own way out, so a query never
 /// has to be selected and deleted by hand), and the shared
 /// accent focus ring, which fades in on the switch spring
@@ -496,17 +498,21 @@ pub fn search_pill(
     value: &mut String,
 ) -> egui::Response {
     let has_query = !value.is_empty();
-    let clear_w = if has_query { 28.0 } else { 0.0 };
-    let search_width = (ui.available_width() - 46.0 - clear_w).max(60.0);
+    // The editor takes what the pill's fixed anatomy leaves:
+    // 16 px margins, the 20 px glyph and its 12 px gap, and
+    // the clear disc with its gap while a query stands.
+    let clear_w = if has_query { 36.0 } else { 0.0 };
+    let search_width = (ui.available_width() - 64.0 - clear_w).max(60.0);
     let focused = ui.ctx().memory(|m| m.has_focus(id));
     let focus_p = crate::anim::switch_factor(ui, ("search_pill_focus", id), focused);
+    let fill = core::theme::active_surface_step(t.bg_panel, t.text_primary);
     let search_frame = egui::Frame::new()
-        .fill(crate::theme::glass_tint(t, t.bg_search))
+        .fill(rgb(fill))
         .corner_radius(CornerRadius::same(20))
-        .inner_margin(egui::Margin::symmetric(crate::theme::SP_3 as i8, crate::theme::SP_2_5 as i8))
+        .inner_margin(egui::Margin::symmetric(16, crate::theme::SP_2_5 as i8))
         .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
             ui.horizontal(|ui| {
-                ui.add_space(SP_HALF);
                 {
                     let (irect, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
                     crate::icons::draw(
@@ -515,7 +521,7 @@ pub fn search_pill(
                         irect.center(),
                         crate::icons::SIZE_MENU,
                         rgb(core::theme::mix(t.text_faint, t.accent, focus_p)),
-                        crate::theme::glass_tint(t, t.bg_search),
+                        rgb(fill),
                     );
                 }
                 let search = egui::TextEdit::singleline(value)
@@ -540,7 +546,7 @@ pub fn search_pill(
                         ui.painter().circle_filled(
                             x_rect.center(),
                             11.0 * (1.0 - 0.08 * press),
-                            rgb(core::theme::mix(t.bg_search, t.bg_panel_alt, hov)),
+                            rgb(core::theme::mix(fill, t.bg_panel_alt, hov)),
                         );
                     }
                     crate::icons::draw(
@@ -549,7 +555,7 @@ pub fn search_pill(
                         x_rect.center(),
                         15.0 * (1.0 - 0.08 * press),
                         rgb(core::theme::mix(t.text_secondary, t.text_primary, hov)),
-                        crate::theme::glass_tint(t, t.bg_search),
+                        rgb(fill),
                     );
                     if x_resp.has_focus() {
                         ui.painter().circle_stroke(
