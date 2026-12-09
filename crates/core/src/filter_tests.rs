@@ -528,10 +528,7 @@ fn phantom_dm_rows_are_hidden_from_the_list() {
 /// to or vanishing from its state folder.
 #[test]
 fn every_chat_state_lands_in_exactly_its_folders() {
-    let base = demo_chats()
-        .into_iter()
-        .find(|c| c.kind == ChatKind::Dm)
-        .unwrap();
+    let base = demo_chats().into_iter().find(|c| c.kind == ChatKind::Dm).unwrap();
     let mut chats = Vec::new();
     let mut id = 0u64;
     for kind in [ChatKind::Dm, ChatKind::Group, ChatKind::Channel] {
@@ -566,11 +563,7 @@ fn every_chat_state_lands_in_exactly_its_folders() {
         );
         // The state folders are exact.
         assert_eq!(ChatFilter::Locked.matches(chat), chat.locked, "{state}");
-        assert_eq!(
-            ChatFilter::Archived.matches(chat),
-            chat.archived && !chat.locked,
-            "{state}"
-        );
+        assert_eq!(ChatFilter::Archived.matches(chat), chat.archived && !chat.locked, "{state}");
         // No ordinary list ever shows a locked or archived
         // chat, whatever its other fields say.
         for filter in [
@@ -594,11 +587,7 @@ fn every_chat_state_lands_in_exactly_its_folders() {
             if chat.kind != ChatKind::Channel {
                 assert!(ChatFilter::All.matches(chat), "{state}");
                 assert_eq!(ChatFilter::Unread.matches(chat), chat.unread > 0, "{state}");
-                assert_eq!(
-                    ChatFilter::Private.matches(chat),
-                    chat.kind == ChatKind::Dm,
-                    "{state}"
-                );
+                assert_eq!(ChatFilter::Private.matches(chat), chat.kind == ChatKind::Dm, "{state}");
                 assert_eq!(
                     ChatFilter::Groups.matches(chat),
                     chat.kind == ChatKind::Group,
@@ -611,11 +600,8 @@ fn every_chat_state_lands_in_exactly_its_folders() {
     // The badge counts agree with the same matrix.
     assert_eq!(locked_count(&chats), 48);
     assert_eq!(archived_unread_count(&chats), 24);
-    let expected_unread: u32 = chats
-        .iter()
-        .filter(|c| !c.locked && c.kind != ChatKind::Channel)
-        .map(|c| c.unread)
-        .sum();
+    let expected_unread: u32 =
+        chats.iter().filter(|c| !c.locked && c.kind != ChatKind::Channel).map(|c| c.unread).sum();
     assert_eq!(total_unread(&chats), expected_unread);
     // A plain-list search over the matrix finds archived
     // chats by title but never locked chats or channels.
