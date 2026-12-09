@@ -343,7 +343,11 @@ pub fn radio_row(
         let w = ui
             .ctx()
             .fonts_mut(|f| {
-                f.layout_no_wrap(label.to_owned(), FontId::proportional(widgets::BODY_SIZE), rgb(t.text_primary))
+                f.layout_no_wrap(
+                    label.to_owned(),
+                    FontId::proportional(widgets::BODY_SIZE),
+                    rgb(t.text_primary),
+                )
             })
             .size()
             .x;

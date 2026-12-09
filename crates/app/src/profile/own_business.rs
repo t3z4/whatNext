@@ -278,7 +278,9 @@ fn section_header(ui: &mut egui::Ui, t: Tokens, label: &str) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 1.0), egui::Sense::hover());
     ui.painter().rect_filled(rect, egui::CornerRadius::ZERO, rgb(t.border));
     ui.add_space(SP_4);
-    ui.label(RichText::new(label).font(crate::theme::semibold(TEXT_BODY)).color(rgb(t.text_primary)));
+    ui.label(
+        RichText::new(label).font(crate::theme::semibold(TEXT_BODY)).color(rgb(t.text_primary)),
+    );
     ui.add_space(SP_2_5);
 }
 
@@ -326,7 +328,9 @@ pub fn draw_own_business_section(
     ui.add_space(SP_4);
     if let Some(message) = &business.own_profile_failed {
         ui.label(
-            RichText::new(crate::i18n::t("business.own_failed")).size(TEXT_BODY2).color(rgb(t.danger)),
+            RichText::new(crate::i18n::t("business.own_failed"))
+                .size(TEXT_BODY2)
+                .color(rgb(t.danger)),
         );
         ui.add_space(SP_1);
         ui.label(RichText::new(message.clone()).size(TEXT_CAPTION).color(rgb(t.text_secondary)));
@@ -355,7 +359,9 @@ pub fn draw_own_business_section(
         // Business name: small label over the value.
         field_block(ui, t, Icon::Storefront, |ui| {
             small_label(ui, t, &crate::i18n::t("business.business_name"));
-            ui.label(RichText::new(account_name).size(profile::ROW_SIZE).color(rgb(t.text_primary)));
+            ui.label(
+                RichText::new(account_name).size(profile::ROW_SIZE).color(rgb(t.text_primary)),
+            );
         });
         ui.add_space(SP_4);
         text_field_block(
@@ -627,9 +633,13 @@ fn categories_block(
 /// selectable chip answers its tap.
 fn chip(ui: &mut egui::Ui, t: Tokens, label: &str, chosen: bool, selectable: bool) -> bool {
     let text_w = ui.ctx().fonts_mut(|f| {
-        f.layout_no_wrap(label.to_owned(), egui::FontId::proportional(TEXT_BODY2), egui::Color32::WHITE)
-            .size()
-            .x
+        f.layout_no_wrap(
+            label.to_owned(),
+            egui::FontId::proportional(TEXT_BODY2),
+            egui::Color32::WHITE,
+        )
+        .size()
+        .x
     });
     let sense = if selectable { egui::Sense::click() } else { egui::Sense::hover() };
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(text_w + 24.0, 32.0), sense);

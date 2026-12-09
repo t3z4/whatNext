@@ -40,12 +40,16 @@ pub(super) fn carousel_card_h(
         let title_h = if card.title.is_empty() {
             0.0
         } else {
-            layout_text(ui, &card.title, FontId::proportional(TEXT_CAPTION), text_color, 134.0).size().y
+            layout_text(ui, &card.title, FontId::proportional(TEXT_CAPTION), text_color, 134.0)
+                .size()
+                .y
         };
         let body_h = if card.body.is_empty() {
             0.0
         } else {
-            layout_text(ui, &card.body, FontId::proportional(TEXT_CAPTION), secondary, 134.0).size().y
+            layout_text(ui, &card.body, FontId::proportional(TEXT_CAPTION), secondary, 134.0)
+                .size()
+                .y
         };
         // The body starts at the fixed +27 offset, pushed
         // down by however far the title wrapped past its
@@ -528,7 +532,13 @@ pub(super) fn paint_view_once_row(
     );
     let label_color = if opened { rgb(t.text_faint) } else { rgb(t.text_primary) };
     let text_x = x + VIEW_ONCE_THUMB + 30.0;
-    let g = layout_text(ui, label, FontId::proportional(bubble::BODY_SIZE), label_color, inner_w - (text_x - x));
+    let g = layout_text(
+        ui,
+        label,
+        FontId::proportional(bubble::BODY_SIZE),
+        label_color,
+        inner_w - (text_x - x),
+    );
     painter.galley(Pos2::new(text_x, y + 8.0), g, label_color);
     if !opened {
         let g = layout_text(
@@ -583,8 +593,13 @@ pub(super) fn paint_view_once_special_row(
         accent,
     );
     let color = rgb(t.text_primary);
-    let g =
-        layout_text(ui, sentence, FontId::proportional(bubble::BODY_SIZE), color, (inner_w - 34.0).max(40.0));
+    let g = layout_text(
+        ui,
+        sentence,
+        FontId::proportional(bubble::BODY_SIZE),
+        color,
+        (inner_w - 34.0).max(40.0),
+    );
     painter.galley(Pos2::new(x + 32.0, y + 3.0), g, color);
 }
 
@@ -609,7 +624,8 @@ pub(super) fn paint_opened_receipt(
         faint,
         faint,
     );
-    let g = layout_text(ui, "Opened", FontId::proportional(bubble::BODY_SIZE), faint, inner_w - 34.0);
+    let g =
+        layout_text(ui, "Opened", FontId::proportional(bubble::BODY_SIZE), faint, inner_w - 34.0);
     painter.galley(Pos2::new(x + 32.0, y + 3.0), g, faint);
 }
 

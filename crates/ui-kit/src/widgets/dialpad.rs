@@ -77,7 +77,11 @@ pub fn dialpad_body(
     }
     ui.add_space(SP_2);
     ui.vertical_centered(|ui| {
-        ui.label(RichText::new(labels.subtitle).size(widgets::DIALPAD_SUBTITLE_SIZE).color(rgb(t.text_secondary)));
+        ui.label(
+            RichText::new(labels.subtitle)
+                .size(widgets::DIALPAD_SUBTITLE_SIZE)
+                .color(rgb(t.text_secondary)),
+        );
     });
     // The lookup state's reserved slot: one line tall whether
     // or not a state is showing, so the keypad below holds

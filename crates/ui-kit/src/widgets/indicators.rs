@@ -293,7 +293,12 @@ fn loading_spinner_block(ui: &mut egui::Ui, height: f32) {
 pub fn empty_state(ui: &mut egui::Ui, t: Tokens, text: &str) {
     ui.add_space(SP_6);
     ui.vertical_centered(|ui| {
-        centered_empty_label(ui, text, FontId::proportional(widgets::BODY_SIZE), rgb(t.text_secondary));
+        centered_empty_label(
+            ui,
+            text,
+            FontId::proportional(widgets::BODY_SIZE),
+            rgb(t.text_secondary),
+        );
     });
     ui.add_space(SP_4);
 }

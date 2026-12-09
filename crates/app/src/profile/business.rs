@@ -149,7 +149,9 @@ pub(super) fn business_identity_lines(
     if !profile.categories.is_empty() {
         let names: Vec<&str> = profile.categories.iter().map(|c| c.name.as_str()).collect();
         ui.vertical_centered(|ui| {
-            ui.label(RichText::new(names.join(" • ")).size(TEXT_CAPTION).color(rgb(t.text_secondary)));
+            ui.label(
+                RichText::new(names.join(" • ")).size(TEXT_CAPTION).color(rgb(t.text_secondary)),
+            );
         });
     }
     if let Some((open, summary)) = open_status(profile, crate::state::now_unix() as i64) {
@@ -297,7 +299,11 @@ pub(super) fn business_section(
         dock_separator(ui, t);
         if !profile.description.is_empty() {
             dock_prose(ui, |ui| {
-                ui.label(RichText::new(&profile.description).size(profile::ROW_SIZE).color(rgb(t.text_primary)));
+                ui.label(
+                    RichText::new(&profile.description)
+                        .size(profile::ROW_SIZE)
+                        .color(rgb(t.text_primary)),
+                );
             });
             ui.add_space(SP_1);
         }
@@ -380,7 +386,11 @@ fn hours_list(ui: &mut egui::Ui, t: Tokens, profile: &LiveBusinessProfile) {
                     .color(rgb(t.text_secondary)),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(RichText::new(day_hours_text(day)).size(TEXT_CAPTION).color(rgb(t.text_primary)));
+                ui.label(
+                    RichText::new(day_hours_text(day))
+                        .size(TEXT_CAPTION)
+                        .color(rgb(t.text_primary)),
+                );
             });
         });
     }
@@ -683,7 +693,9 @@ pub(super) fn product_detail_body(
     if !name.is_empty() {
         dock_prose(ui, |ui| {
             ui.label(
-                RichText::new(name).font(crate::theme::semibold(profile::PRODUCT_TITLE_SIZE)).color(rgb(t.text_primary)),
+                RichText::new(name)
+                    .font(crate::theme::semibold(profile::PRODUCT_TITLE_SIZE))
+                    .color(rgb(t.text_primary)),
             );
         });
     }

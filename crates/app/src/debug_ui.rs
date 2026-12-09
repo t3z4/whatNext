@@ -386,7 +386,9 @@ impl App {
             .anchor(egui::Align2::RIGHT_TOP, egui::Vec2::new(-12.0, 42.0))
             .show(root.ctx(), |ui| {
                 ui.set_width(240.0);
-                ui.label(RichText::new("Performance (F9)").size(crate::tokens::TEXT_CAPTION).strong());
+                ui.label(
+                    RichText::new("Performance (F9)").size(crate::tokens::TEXT_CAPTION).strong(),
+                );
                 let (rect, _) =
                     ui.allocate_exact_size(egui::Vec2::new(240.0, 56.0), egui::Sense::hover());
                 let painter = ui.painter_at(rect);
@@ -448,7 +450,10 @@ impl App {
                     } else {
                         "demo mode".to_owned()
                     };
-                    ui.label(RichText::new(format!("Connection: {status}")).size(crate::tokens::TEXT_CAPTION));
+                    ui.label(
+                        RichText::new(format!("Connection: {status}"))
+                            .size(crate::tokens::TEXT_CAPTION),
+                    );
                     let animating = usize::from(self.shell.anim.picker.is_some());
                     ui.label(
                         RichText::new(format!(
@@ -459,7 +464,10 @@ impl App {
                         .size(crate::tokens::TEXT_CAPTION),
                     );
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Reveal message bodies (local only)").size(crate::tokens::TEXT_CAPTION));
+                        ui.label(
+                            RichText::new("Reveal message bodies (local only)")
+                                .size(crate::tokens::TEXT_CAPTION),
+                        );
                         let mut v = self.shell.debug.reveal_bodies;
                         if ui.checkbox(&mut v, "").changed() {
                             self.shell.debug.reveal_bodies = v;
@@ -543,7 +551,10 @@ impl App {
                 ui.label(RichText::new(line).size(crate::tokens::TEXT_MICRO));
                 if self.shell.debug.reveal_bodies {
                     if let Some(body) = &entry.body {
-                        ui.label(RichText::new(format!("    body: {body}")).size(crate::tokens::TEXT_MICRO));
+                        ui.label(
+                            RichText::new(format!("    body: {body}"))
+                                .size(crate::tokens::TEXT_MICRO),
+                        );
                     }
                 }
             }

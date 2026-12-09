@@ -12,8 +12,8 @@
 //! right-aligned, in the accent (or the danger treatment only
 //! when the action itself is destructive).
 
-use core::theme::Tokens;
 use crate::tokens::widgets;
+use core::theme::Tokens;
 
 use crate::theme::{
     dialog_frame as theme_dialog_frame, modal_backdrop, modal_shadow, popup_fill, rgb, SP_6,

@@ -232,7 +232,8 @@ pub(super) fn measure_kind(
             // file) and is not painted twice.
             let col_w =
                 (inner_max - 2.0 * DOC_CARD_PAD_X - DOC_DISC - DOC_GAP - doc_dl_w(mine)).max(80.0);
-            let name_g = layout_text(ui, name, crate::theme::semibold(bubble::BODY_SIZE), text_color, col_w);
+            let name_g =
+                layout_text(ui, name, crate::theme::semibold(bubble::BODY_SIZE), text_color, col_w);
             let size_g = layout_text(
                 ui,
                 frame.derived.doc_sub.as_deref().unwrap_or(""),
@@ -266,7 +267,8 @@ pub(super) fn measure_kind(
             // waveform, no playback pill.
             let col_w =
                 (inner_max - 2.0 * DOC_CARD_PAD_X - DOC_DISC - DOC_GAP - doc_dl_w(mine)).max(80.0);
-            let name_g = layout_text(ui, name, crate::theme::semibold(bubble::BODY_SIZE), text_color, col_w);
+            let name_g =
+                layout_text(ui, name, crate::theme::semibold(bubble::BODY_SIZE), text_color, col_w);
             let size_g = layout_text(
                 ui,
                 frame.derived.audio_sub.as_deref().unwrap_or(""),
@@ -492,9 +494,15 @@ pub(super) fn measure_kind(
                 0.0
             } else {
                 interactive_line_h(
-                    layout_text(ui, footer, FontId::proportional(TEXT_CAPTION), secondary, inner_max)
-                        .size()
-                        .y,
+                    layout_text(
+                        ui,
+                        footer,
+                        FontId::proportional(TEXT_CAPTION),
+                        secondary,
+                        inner_max,
+                    )
+                    .size()
+                    .y,
                 )
             };
             kind_h = body_galley.size().y + 6.0 + buttons_block_h(buttons.len(), footer_h);
@@ -522,9 +530,11 @@ pub(super) fn measure_kind(
             // the wider inner_max it wraps to fewer lines than
             // the paint pass gives it, and the bubble comes up
             // short.
-            let opener_w =
-                measure_text(ui, &list_opener_label(button_label), FontId::proportional(bubble::BODY_SIZE))
-                    + 26.0;
+            let opener_w = measure_text(
+                ui,
+                &list_opener_label(button_label),
+                FontId::proportional(bubble::BODY_SIZE),
+            ) + 26.0;
             content_w = content_w.max(body_galley.size().x.max((opener_w + 24.0).min(inner_max)));
             let wrap_w = content_w.min(inner_max);
             let desc_h = if description.is_empty() {
@@ -548,7 +558,9 @@ pub(super) fn measure_kind(
                 0.0
             } else {
                 interactive_line_h(
-                    layout_text(ui, footer, FontId::proportional(TEXT_CAPTION), secondary, wrap_w).size().y,
+                    layout_text(ui, footer, FontId::proportional(TEXT_CAPTION), secondary, wrap_w)
+                        .size()
+                        .y,
                 )
             };
             kind_h = body_galley.size().y + desc_h + 6.0 + list_block_h(footer_h);
