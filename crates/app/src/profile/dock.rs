@@ -156,8 +156,10 @@ pub(super) fn profile_title_block(
         (ui.available_width() - 2.0 * DOCK_TITLE_MARGIN).max(0.0),
     );
     let galley = ui.painter().layout_job(job);
-    let (row, _) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), galley.size().y), egui::Sense::hover());
+    let (row, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), galley.size().y),
+        egui::Sense::hover(),
+    );
     let origin = egui::pos2(row.center().x - galley.size().x / 2.0, row.top());
     ui.painter().galley(origin, galley, rgb(t.text_secondary));
 }

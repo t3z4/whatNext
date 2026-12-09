@@ -83,8 +83,7 @@ pub(crate) fn contact_phone(app: &App, chat_id: u64) -> Option<String> {
 /// that could only fail.
 pub(crate) fn remove_contact_confirmed(app: &mut App, chat_id: u64) {
     let Some(phone) = contact_phone(app, chat_id) else {
-        app.shell.notice =
-            Some(Notice::error(crate::i18n::t("profile.remove_contact_no_number")));
+        app.shell.notice = Some(Notice::error(crate::i18n::t("profile.remove_contact_no_number")));
         return;
     };
     app.conversation.contact_remove_seq += 1;

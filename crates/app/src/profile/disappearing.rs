@@ -86,7 +86,6 @@ fn illustration(ui: &mut egui::Ui, _t: Tokens) {
     }
 }
 
-
 /// One inline accent link inside a wrapped paragraph: the
 /// native green link text, with an underline while hovered
 /// so the tappable segment reads as a link before the click.

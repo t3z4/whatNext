@@ -87,11 +87,7 @@ fn starred_entry_row(ui: &mut egui::Ui, t: Tokens, msg: &core::model::Message) -
     );
     let meta_galley = ui.painter().layout_job(meta_job);
     let meta_y = rect.top() + 12.0 - meta_galley.size().y / 2.0;
-    ui.painter().galley(
-        egui::pos2(rect.left() + 16.0, meta_y),
-        meta_galley,
-        rgb(t.text_secondary),
-    );
+    ui.painter().galley(egui::pos2(rect.left() + 16.0, meta_y), meta_galley, rgb(t.text_secondary));
     // The row's text is the global Starred panel's snippet,
     // not the raw body: a deleted or view-once message keeps
     // its surviving body in the field, and painting it here
