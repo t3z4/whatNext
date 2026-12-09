@@ -468,6 +468,49 @@ impl App {
             && !self.session.live.as_ref().is_some_and(|s| s.status.is_linked())
     }
 
+    /// Escape answers a live chat-list query first: clear it
+    /// and stay, instead of closing the conversation under
+    /// the search it was typed into. The pill's own Escape
+    /// handling blurs an already-empty field. Returns whether
+    /// the key was consumed.
+    fn escape_clears_search(&mut self, ctx: &egui::Context) -> bool {
+        let live = self.shell.screen == crate::state::Screen::Chats
+            && self.panels.business.label_picker.is_none()
+            && !self.panels.new_chat.open
+            && self.media.viewing_photo.is_none()
+            && !self.chatlist.search.is_empty()
+            && ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        if live {
+            self.chatlist.search.clear();
+        }
+        live
+    }
+
+    /// The search chord's landing: the Chats screen with the
+    /// list in front (in single-pane an open conversation
+    /// would cover it), then focus for the field by the id
+    /// the chat list draws it under, in this same pass. A
+    /// destination filter with no chip of its own (Archived,
+    /// Locked, Channels, the retired Personal) would strand
+    /// the plain list on a narrowed view no chip shows as
+    /// selected, and Archived has no search pill of its own
+    /// to focus, so it lands on All; chip filters and an
+    /// active list chip stay, they read on the row.
+    fn focus_chat_search(&mut self, ctx: &egui::Context) {
+        self.shell.screen = crate::state::Screen::Chats;
+        self.shell.conversation_open = false;
+        if matches!(
+            self.chatlist.filter,
+            core::filter::ChatFilter::Archived
+                | core::filter::ChatFilter::Locked
+                | core::filter::ChatFilter::Channels
+                | core::filter::ChatFilter::Private
+        ) {
+            self.chatlist.filter = core::filter::ChatFilter::All;
+        }
+        ctx.memory_mut(|m| m.request_focus(egui::Id::unique("chat_search")));
+    }
+
     /// Whether Escape may close the open chat this frame:
     /// only while no surface above the conversation is
     /// standing, because that surface answers the same
@@ -511,6 +554,9 @@ impl App {
             if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
                 self.shell.shortcuts_open = false;
             }
+            return;
+        }
+        if self.escape_clears_search(ctx) {
             return;
         }
         let fired = ctx.input(fired_shortcut);
@@ -601,16 +647,7 @@ impl App {
                     self.toggle_block_contact(id);
                 }
             }
-            ShortcutAction::FocusSearch => {
-                // The search field lives on the chat list: land
-                // on the Chats screen with the list in front (in
-                // single-pane an open conversation would cover
-                // it), then ask egui to focus the field by the id
-                // the chat list draws it under, in this same pass.
-                self.shell.screen = crate::state::Screen::Chats;
-                self.shell.conversation_open = false;
-                ctx.memory_mut(|m| m.request_focus(egui::Id::unique("chat_search")));
-            }
+            ShortcutAction::FocusSearch => self.focus_chat_search(ctx),
             ShortcutAction::SearchChat => {
                 if self.shell.conversation_open {
                     self.open_chat_search();

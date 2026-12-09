@@ -444,8 +444,9 @@ pub(super) fn product_detail_back_row_returns_to_the_catalog() {
 }
 
 /// A later page's failure on a visibly empty
-/// catalog (a hidden-only first page) keeps the
-/// load-more row painted: it is that page's retry.
+/// catalog (a hidden-only first page) keeps a retry
+/// painted for the stranded cursor: the failed view's
+/// retry re-asks that page in place.
 #[test]
 pub(super) fn a_failed_second_page_on_an_empty_catalog_keeps_its_load_more() {
     let (mut app, _tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
@@ -486,11 +487,11 @@ pub(super) fn a_failed_second_page_on_an_empty_catalog_keeps_its_load_more() {
         );
     });
     out.textures_delta.clear();
-    let load_more = out.shapes.iter().any(|clipped| match &clipped.shape {
-        egui::Shape::Text(t) => t.galley.job.text.contains("Load more"),
+    let retry = out.shapes.iter().any(|clipped| match &clipped.shape {
+        egui::Shape::Text(t) => t.galley.job.text.contains("Retry"),
         _ => false,
     });
-    assert!(load_more, "the load-more retry paints for the stranded cursor");
+    assert!(retry, "the retry paints for the stranded cursor");
 }
 
 /// A catalog fetch whose dispatch fails

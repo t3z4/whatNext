@@ -36,17 +36,36 @@ fn layout_text(
     ui.ctx().fonts_mut(|f| f.layout(text.to_owned(), font, color, wrap))
 }
 
-/// The wire day name's locale key.
-fn day_key(day: &str) -> &'static str {
-    match day {
+/// The wire day name's locale key, or `None` for a day
+/// name this client does not know: an unknown day must
+/// never be relabelled Sunday.
+fn day_key(day: &str) -> Option<&'static str> {
+    Some(match day {
         "mon" => "business.day_mon",
         "tue" => "business.day_tue",
         "wed" => "business.day_wed",
         "thu" => "business.day_thu",
         "fri" => "business.day_fri",
         "sat" => "business.day_sat",
-        _ => "business.day_sun",
-    }
+        "sun" => "business.day_sun",
+        _ => return None,
+    })
+}
+
+/// Sunday-first position of a wire day name, for the week
+/// list's order; unknown names sort after the week.
+fn day_order(day: &str) -> usize {
+    ["sun", "mon", "tue", "wed", "thu", "fri", "sat"].iter().position(|d| *d == day).unwrap_or(7)
+}
+
+/// A specific-hours interval the wire can actually mean:
+/// both ends present, the open inside the day, the close
+/// at or before midnight, and the two ends different (an
+/// equal pair is not a 24 hour day; that is `open_24h`).
+/// A close before the open is the overnight form.
+fn valid_interval(day: &backend::LiveBusinessDayHours) -> Option<(u32, u32)> {
+    let (open, close) = (day.open_minutes?, day.close_minutes?);
+    (open < 1440 && close <= 1440 && open != close).then_some((open, close))
 }
 
 /// One day's hours as display text: the mode word, or the
@@ -57,12 +76,18 @@ fn day_hours_text(day: &backend::LiveBusinessDayHours) -> String {
         "appointment_only" => crate::i18n::t("business.appointment_only"),
         "specific_hours" => {
             let fmt = |mins: u32| format!("{:02}:{:02}", mins / 60, mins % 60);
-            match (day.open_minutes, day.close_minutes) {
-                (Some(o), Some(c)) => format!("{} - {}", fmt(o), fmt(c)),
-                _ => crate::i18n::t("business.open_24h"),
+            match valid_interval(day) {
+                Some((o, c)) => format!("{} - {}", fmt(o), fmt(c)),
+                // Stated as specific hours but carrying no
+                // usable interval: name the mode, never
+                // invent a 24 hour day for it.
+                None => crate::i18n::t("business.day_specific"),
             }
         }
-        _ => crate::i18n::t("business.closed"),
+        "closed" => crate::i18n::t("business.closed"),
+        // A mode this client does not know reads verbatim,
+        // the own editor's rule, instead of as Closed.
+        other => other.to_owned(),
     }
 }
 
@@ -80,11 +105,13 @@ pub(super) fn business_profile(business: &BusinessState, jid: &str) -> Option<Li
 /// none or an unknown one). `None` when the profile states
 /// no hours at all, in which case no status row is painted.
 pub(super) fn open_status(profile: &LiveBusinessProfile, now_unix: i64) -> Option<(bool, String)> {
-    if profile.hours.is_empty() {
+    // Only days this client can name count as stated
+    // hours; a profile whose rows are all unreadable
+    // paints no status row rather than a guessed one.
+    let stated: Vec<&backend::LiveBusinessDayHours> =
+        profile.hours.iter().filter(|d| day_key(&d.day).is_some()).collect();
+    if stated.is_empty() {
         return None;
-    }
-    if profile.hours.iter().all(|d| d.mode == "open_24h") && profile.hours.len() >= 7 {
-        return Some((true, crate::i18n::t("business.open_24h_short")));
     }
     let zone = profile.hours_timezone.as_deref().and_then(tzdb::tz_by_name).or_else(tzdb::local_tz);
     let offset = zone
@@ -95,28 +122,66 @@ pub(super) fn open_status(profile: &LiveBusinessProfile, now_unix: i64) -> Optio
     let minute = (local.rem_euclid(86_400) / 60) as u32;
     // Day 0 of the unix epoch was a Thursday.
     const DAYS: [&str; 7] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
-    let today = DAYS[((day_index.rem_euclid(7) + 4) % 7) as usize];
-    let todays: Vec<&backend::LiveBusinessDayHours> =
-        profile.hours.iter().filter(|d| d.day == today).collect();
+    let today_index = ((day_index.rem_euclid(7) + 4) % 7) as usize;
+    let today = DAYS[today_index];
+    let yesterday = DAYS[(today_index + 6) % 7];
+    // Open around the clock only when every day of the
+    // week states it; seven copies of one day do not.
+    if DAYS.iter().all(|day| stated.iter().any(|d| d.day == *day && d.mode == "open_24h")) {
+        return Some((true, crate::i18n::t("business.open_24h_short")));
+    }
+    let todays: Vec<&&backend::LiveBusinessDayHours> =
+        stated.iter().filter(|d| d.day == today).collect();
+    // The entry that makes the business open now, when
+    // one does. An overnight interval belongs to the day
+    // it opens: its evening part is today's row, its
+    // after-midnight part is yesterday's row spilling
+    // into today, and neither half may borrow the other
+    // day's row.
+    let mut open_entry: Option<&backend::LiveBusinessDayHours> = None;
+    for day in &todays {
+        let open = match day.mode.as_str() {
+            "open_24h" => true,
+            "specific_hours" => valid_interval(day).is_some_and(|(o, c)| {
+                if c > o {
+                    minute >= o && minute < c
+                } else {
+                    minute >= o
+                }
+            }),
+            _ => false,
+        };
+        if open {
+            open_entry = Some(day);
+            break;
+        }
+    }
+    if open_entry.is_none() {
+        open_entry = stated.iter().copied().find(|day| {
+            day.day == yesterday
+                && day.mode == "specific_hours"
+                && valid_interval(day).is_some_and(|(o, c)| c < o && minute < c)
+        });
+    }
+    if let Some(entry) = open_entry {
+        return Some((true, day_hours_text(entry)));
+    }
     if todays.is_empty() {
         return Some((false, crate::i18n::t("business.closed")));
     }
-    let mut open = false;
-    for day in &todays {
-        match day.mode.as_str() {
-            "open_24h" => open = true,
-            "specific_hours" => {
-                if let (Some(o), Some(c)) = (day.open_minutes, day.close_minutes) {
-                    let inside =
-                        if c > o { minute >= o && minute < c } else { minute >= o || minute < c };
-                    open = open || inside;
-                }
-            }
-            _ => {}
-        }
-    }
-    let summary = day_hours_text(todays[0]);
-    Some((open, summary))
+    // Closed now: the summary names today's most specific
+    // stated form, so a duplicate closed row cannot hide
+    // the day's real hours behind it.
+    let rank = |day: &backend::LiveBusinessDayHours| match day.mode.as_str() {
+        "specific_hours" if valid_interval(day).is_some() => 0,
+        "open_24h" => 1,
+        "appointment_only" => 2,
+        "specific_hours" => 3,
+        "closed" => 4,
+        _ => 5,
+    };
+    let summary = todays.iter().min_by_key(|day| rank(day)).expect("today stated");
+    Some((false, day_hours_text(summary)))
 }
 
 /// What the business identity area's action circles ask
@@ -145,8 +210,9 @@ pub(super) fn business_identity_lines(
     share_text: &str,
 ) -> BusinessIdentityActions {
     let mut actions = BusinessIdentityActions::default();
-    if !profile.categories.is_empty() {
-        let names: Vec<&str> = profile.categories.iter().map(|c| c.name.as_str()).collect();
+    let names: Vec<&str> =
+        profile.categories.iter().map(|c| c.name.trim()).filter(|name| !name.is_empty()).collect();
+    if !names.is_empty() {
         ui.vertical_centered(|ui| {
             ui.label(RichText::new(names.join(" • ")).size(12.0).color(rgb(t.text_secondary)));
         });
@@ -233,6 +299,19 @@ pub(super) fn business_section(
     let Some(profile) = business_profile(business, jid) else {
         if business.profile_fetching.contains(jid) {
             crate::widgets::loading_fields(ui, t, 3);
+        } else if business.profiles_failed.contains_key(jid) && !business.profiles.contains_key(jid)
+        {
+            // The fetch failed: say so in place instead of
+            // presenting the contact as a plain non-business
+            // account. Closing and reopening the dock
+            // re-asks (the failure latch clears then).
+            dock_prose(ui, |ui| {
+                ui.label(
+                    RichText::new(crate::i18n::t("business.profile_failed"))
+                        .size(13.0)
+                        .color(rgb(t.text_secondary)),
+                );
+            });
         }
         return;
     };
@@ -294,25 +373,27 @@ pub(super) fn business_section(
             }
         }
         dock_separator(ui, t);
-        if !profile.description.is_empty() {
+        if !profile.description.trim().is_empty() {
             dock_prose(ui, |ui| {
-                ui.label(RichText::new(&profile.description).size(15.0).color(rgb(t.text_primary)));
+                ui.label(
+                    RichText::new(profile.description.trim()).size(15.0).color(rgb(t.text_primary)),
+                );
             });
             ui.add_space(SP_1);
         }
-        if let Some(email) = &profile.email {
+        if let Some(email) = profile.email.as_deref().map(str::trim).filter(|e| !e.is_empty()) {
             match email_target(email) {
                 Some(target) => link_line(ui, t, email, &target),
                 None => info_line(ui, t, email),
             }
         }
-        for site in &profile.websites {
+        for site in profile.websites.iter().map(|site| site.trim()).filter(|s| !s.is_empty()) {
             match website_target(site) {
                 Some(target) => link_line(ui, t, site, &target),
                 None => info_line(ui, t, site),
             }
         }
-        if let Some(address) = &profile.address {
+        if let Some(address) = profile.address.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
             info_line(ui, t, address);
         }
         ui.add_space(SP_2);
@@ -370,15 +451,19 @@ pub(super) fn business_section(
 /// row is expanded (see [`hours_expanded`]).
 fn hours_list(ui: &mut egui::Ui, t: Tokens, profile: &LiveBusinessProfile) {
     ui.add_space(SP_2);
-    for day in &profile.hours {
+    // Sunday first, the native week order, whatever order
+    // the wire stated the rows in; a day name this client
+    // cannot name is skipped, never relabelled.
+    let mut days: Vec<&backend::LiveBusinessDayHours> =
+        profile.hours.iter().filter(|d| day_key(&d.day).is_some()).collect();
+    days.sort_by_key(|d| day_order(&d.day));
+    for day in days {
+        let Some(key) = day_key(&day.day) else { continue };
         ui.horizontal(|ui| {
             ui.add_space(super::dock::DOCK_LABEL_X);
-            ui.label(
-                RichText::new(crate::i18n::t(day_key(&day.day)))
-                    .size(12.0)
-                    .color(rgb(t.text_secondary)),
-            );
+            ui.label(RichText::new(crate::i18n::t(key)).size(12.0).color(rgb(t.text_secondary)));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_space(SP_3);
                 ui.label(RichText::new(day_hours_text(day)).size(12.0).color(rgb(t.text_primary)));
             });
         });
@@ -553,50 +638,58 @@ fn product_row(
         }
     }
     let text_x = tile.right() + 10.0;
-    let name = product.name.as_deref().unwrap_or("");
-    let name_g = layout_text(
-        ui,
-        name,
-        crate::theme::semibold(15.0),
-        rgb(t.text_primary),
-        rect.right() - text_x - 8.0,
-    );
+    let text_w = (rect.right() - text_x - 8.0).max(0.0);
+    // One line, ellipsized: the row is a fixed height, so
+    // a long name must not wrap over the price line.
+    let name = product.name.as_deref().unwrap_or("").trim();
+    let name = crate::widgets::ellipsize(ui, name, crate::theme::semibold(15.0), text_w);
+    let name_g = layout_text(ui, &name, crate::theme::semibold(15.0), rgb(t.text_primary), text_w);
     painter.galley(egui::pos2(text_x, rect.top() + 8.0), name_g, rgb(t.text_primary));
-    // The price line: sale price first (it is the price that
-    // applies), the regular price struck through after it.
-    let mut price_line = String::new();
+    // The price line as segments: sale price first (it is
+    // the price that applies), the regular price struck
+    // through after it, then the stock note.
+    let currency = product.price_currency.as_deref().unwrap_or("");
+    let mut segments: Vec<(String, bool)> = Vec::new();
     if let Some(sale) = product.sale_amount_1000 {
-        price_line.push_str(&crate::live::format_money(
-            sale,
-            product.price_currency.as_deref().unwrap_or(""),
-        ));
+        segments.push((crate::live::format_money(sale, currency), false));
         if let Some(price) = product.price_amount_1000 {
-            price_line.push_str("  ");
-            price_line.push_str(&crate::live::format_money(
-                price,
-                product.price_currency.as_deref().unwrap_or(""),
-            ));
+            segments.push((crate::live::format_money(price, currency), true));
         }
     } else if let Some(price) = product.price_amount_1000 {
-        price_line.push_str(&crate::live::format_money(
-            price,
-            product.price_currency.as_deref().unwrap_or(""),
-        ));
+        segments.push((crate::live::format_money(price, currency), false));
     }
     if product.availability.as_deref() == Some("OUT_OF_STOCK") {
-        if !price_line.is_empty() {
-            price_line.push_str("  ·  ");
+        if !segments.is_empty() {
+            segments.push(("·".to_owned(), false));
         }
-        price_line.push_str(&crate::i18n::t("business.out_of_stock"));
+        segments.push((crate::i18n::t("business.out_of_stock"), false));
     }
-    let price_g = layout_text(
-        ui,
-        &price_line,
-        egui::FontId::proportional(12.0),
-        rgb(t.text_secondary),
-        rect.right() - text_x - 8.0,
-    );
-    painter.galley(egui::pos2(text_x, rect.top() + 30.0), price_g, rgb(t.text_secondary));
+    let mut x = text_x;
+    for (text, struck) in segments {
+        if x >= rect.right() - 8.0 {
+            break;
+        }
+        let text = crate::widgets::ellipsize(
+            ui,
+            &text,
+            egui::FontId::proportional(12.0),
+            rect.right() - x - 8.0,
+        );
+        let galley = layout_text(
+            ui,
+            &text,
+            egui::FontId::proportional(12.0),
+            rgb(t.text_secondary),
+            rect.right() - x - 8.0,
+        );
+        let w = galley.size().x;
+        let y = rect.top() + 30.0;
+        painter.galley(egui::pos2(x, y), galley, rgb(t.text_secondary));
+        if struck {
+            painter.hline(x..=(x + w), y + 8.0, egui::Stroke::new(1.0_f32, rgb(t.text_secondary)));
+        }
+        x += w + 8.0;
+    }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -732,27 +825,38 @@ pub(super) fn product_detail_body(
             ui.label(RichText::new(description).size(15.0).color(rgb(t.text_primary)));
         });
     }
-    ui.add_space(SP_2);
-    dock_separator(ui, t);
-    ui.add_space(SP_1);
-    dock_prose(ui, |ui| {
-        ui.horizontal(|ui| {
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(20.0, 20.0), egui::Sense::hover());
-            crate::icons::draw(
-                ui.painter(),
-                Icon::Storefront,
-                rect.center(),
-                18.0,
-                rgb(t.text_secondary),
-                rgb(t.bg_panel),
-            );
-            ui.label(
-                RichText::new(crate::i18n::tf("business.product_sold_by", "name", business_name))
+    // The retailer line only when the business has a
+    // name to state; an empty name paints no dangling
+    // "Sold by" and no separator for it.
+    let business_name = business_name.trim();
+    if !business_name.is_empty() {
+        ui.add_space(SP_2);
+        dock_separator(ui, t);
+        ui.add_space(SP_1);
+        dock_prose(ui, |ui| {
+            ui.horizontal(|ui| {
+                let (rect, _) =
+                    ui.allocate_exact_size(egui::vec2(20.0, 20.0), egui::Sense::hover());
+                crate::icons::draw(
+                    ui.painter(),
+                    Icon::Storefront,
+                    rect.center(),
+                    18.0,
+                    rgb(t.text_secondary),
+                    rgb(t.bg_panel),
+                );
+                ui.label(
+                    RichText::new(crate::i18n::tf(
+                        "business.product_sold_by",
+                        "name",
+                        business_name,
+                    ))
                     .size(14.0)
                     .color(rgb(t.text_secondary)),
-            );
+                );
+            });
         });
-    });
+    }
 }
 
 /// Opens one product's detail page for `jid`: the row
@@ -839,6 +943,7 @@ pub(crate) fn catalog_body(
     let loading = state.loading;
     let catalog_failed = state.failed.is_some();
     let collections_failed = state.collections_failed.is_some();
+    let view = state.view_kind();
     let offers_next_page = state.offers_next_page();
     // QA hook (--product-detail): stage the first visible
     // product's detail open once the catalog has landed,
@@ -853,50 +958,110 @@ pub(crate) fn catalog_body(
             open_product_detail(business, jid, product);
         }
     }
-    // The failure text replaces the view only when nothing
-    // ever landed; with products or collections on screen a
-    // later page's failure must not hide them, and the
-    // load-more row below is that page's retry.
-    let failed = (catalog_failed || collections_failed)
-        && products.is_empty()
-        && collections.as_ref().is_none_or(|c| c.is_empty());
-    if failed {
-        crate::empty_states::inline(
-            ui,
-            t,
-            crate::empty_states::Pictogram::Catalog,
-            &crate::i18n::t("business.catalog_failed"),
-        );
-        // A surviving cursor still owes the load-more row
-        // below: it is that page's retry in the failure
-        // branch too.
-        if !offers_next_page {
+    // One honest state at a time (see `CatalogView`): a
+    // fetch in flight is loading, never the empty text; a
+    // failure with nothing landed offers its retry here
+    // instead of stranding the view until a reopen; empty
+    // means both legs landed with nothing to show.
+    match view {
+        crate::state::CatalogView::Loading => {
+            crate::widgets::loading_rows(ui, t, 4, 64.0, 24.0);
             return;
+        }
+        crate::state::CatalogView::Failed => {
+            crate::empty_states::inline(
+                ui,
+                t,
+                crate::empty_states::Pictogram::Catalog,
+                &crate::i18n::t("business.catalog_failed"),
+            );
+            ui.add_space(SP_2);
+            if crate::widgets::button(
+                ui,
+                t,
+                &crate::i18n::t("business.retry"),
+                crate::widgets::Btn::Secondary,
+            )
+            .clicked()
+            {
+                retry_catalog(business, jid, commands);
+            }
+            return;
+        }
+        crate::state::CatalogView::Empty => {
+            crate::empty_states::inline(
+                ui,
+                t,
+                crate::empty_states::Pictogram::Catalog,
+                &crate::i18n::t("business.catalog_empty"),
+            );
+            // An empty view with a surviving cursor still
+            // owes the load-more row below: it is the only
+            // route to the next page (a page of only hidden
+            // products lands here with its cursor alive).
+            if !offers_next_page {
+                return;
+            }
+        }
+        crate::state::CatalogView::Content => {
+            // A partial failure keeps the content and says
+            // what is missing, with its retry, instead of
+            // silently presenting a partial catalog as
+            // whole.
+            if collections_failed {
+                partial_failure_line(ui, t, "business.collections_failed");
+                if crate::widgets::button(
+                    ui,
+                    t,
+                    &crate::i18n::t("business.retry"),
+                    crate::widgets::Btn::Secondary,
+                )
+                .clicked()
+                {
+                    if let Some(state) = business.catalogs.get_mut(jid) {
+                        state.collections_loading = true;
+                        state.collections_failed = None;
+                    }
+                    commands.push(BackendCommand::FetchCollections { chat_jid: jid.to_owned() });
+                }
+                ui.add_space(SP_2);
+            } else if catalog_failed && after.is_none() {
+                partial_failure_line(ui, t, "business.catalog_page_failed");
+                if crate::widgets::button(
+                    ui,
+                    t,
+                    &crate::i18n::t("business.retry"),
+                    crate::widgets::Btn::Secondary,
+                )
+                .clicked()
+                {
+                    retry_catalog(business, jid, commands);
+                }
+                ui.add_space(SP_2);
+            }
         }
     }
     let collections: Vec<backend::LiveCollection> = collections.unwrap_or_default();
-    if !failed && products.is_empty() && collections.is_empty() {
-        crate::empty_states::inline(
-            ui,
-            t,
-            crate::empty_states::Pictogram::Catalog,
-            &crate::i18n::t("business.catalog_empty"),
-        );
-        // An empty view with a surviving cursor still owes
-        // the load-more row below: it is the only route to
-        // the next page.
-        if !offers_next_page {
-            return;
-        }
-    }
-    if !collections.is_empty() {
-        for collection in &collections {
-            ui.label(
-                RichText::new(collection.name.as_deref().unwrap_or(""))
-                    .font(crate::theme::semibold(15.0))
-                    .color(rgb(t.text_primary)),
-            );
-            ui.add_space(SP_1);
+    // Collections as sections only when a collection has
+    // something customer-facing in it; a hidden-only or
+    // empty collection leaves no orphan header, and a
+    // nameless one paints its products without a blank
+    // title line.
+    let visible_collections: Vec<&backend::LiveCollection> =
+        collections.iter().filter(|c| c.products.iter().any(|p| !p.hidden)).collect();
+    if !visible_collections.is_empty() {
+        for collection in visible_collections {
+            if let Some(name) = collection.name.as_deref().map(str::trim).filter(|n| !n.is_empty())
+            {
+                dock_prose(ui, |ui| {
+                    ui.label(
+                        RichText::new(name)
+                            .font(crate::theme::semibold(15.0))
+                            .color(rgb(t.text_primary)),
+                    );
+                });
+                ui.add_space(SP_1);
+            }
             for product in collection.products.iter().filter(|p| !p.hidden) {
                 if product_row(ui, t, business, commands, product) {
                     open_product_detail(business, jid, product);
@@ -904,8 +1069,8 @@ pub(crate) fn catalog_body(
             }
             ui.add_space(SP_3);
         }
-    } else if !products.is_empty() {
-        for product in &products {
+    } else {
+        for product in products.iter().filter(|p| !p.hidden) {
             if product_row(ui, t, business, commands, product) {
                 open_product_detail(business, jid, product);
             }
@@ -915,14 +1080,14 @@ pub(crate) fn catalog_body(
         crate::widgets::loading_rows(ui, t, 2, 64.0, 24.0);
     } else if let Some(after) = &after {
         let after = after.clone();
-        if crate::widgets::button(
-            ui,
-            t,
-            &crate::i18n::t("business.load_more"),
-            crate::widgets::Btn::Secondary,
-        )
-        .clicked()
-        {
+        // After a failed page this row is that page's
+        // retry, and it says so.
+        let label = if catalog_failed {
+            crate::i18n::t("business.retry")
+        } else {
+            crate::i18n::t("business.load_more")
+        };
+        if crate::widgets::button(ui, t, &label, crate::widgets::Btn::Secondary).clicked() {
             if let Some(state) = business.catalogs.get_mut(jid) {
                 state.loading = true;
             }
@@ -932,4 +1097,45 @@ pub(crate) fn catalog_body(
             });
         }
     }
+}
+
+/// Re-asks whichever catalog legs the fetch plan owes:
+/// the failed view's retry, in place, without a back and
+/// reopen round trip.
+fn retry_catalog(business: &mut BusinessState, jid: &str, commands: &mut Vec<BackendCommand>) {
+    let Some(state) = business.catalogs.get_mut(jid) else {
+        return;
+    };
+    let (fetch_catalog, fetch_collections) = state.fetch_plan();
+    // A recorded collections failure re-asks even when an
+    // older directory landed: the plan alone would leave
+    // the failure standing over the retry.
+    let fetch_collections = fetch_collections || state.collections_failed.is_some();
+    // A landed-but-failed first page is in the plan; a
+    // collections failure with no landed collections is
+    // too. When neither leg is owed (a failure recorded
+    // over landed content), re-ask the catalog page so
+    // the retry is never a dead button.
+    if fetch_collections {
+        state.collections_loading = true;
+        state.collections_failed = None;
+        commands.push(BackendCommand::FetchCollections { chat_jid: jid.to_owned() });
+    }
+    if fetch_catalog || !fetch_collections {
+        state.loading = true;
+        commands.push(BackendCommand::FetchCatalog {
+            chat_jid: jid.to_owned(),
+            after: state.after.clone(),
+        });
+    }
+}
+
+/// The partial-failure note over catalog content: what
+/// could not load, in the secondary voice at the prose
+/// inset.
+fn partial_failure_line(ui: &mut egui::Ui, t: Tokens, key: &'static str) {
+    dock_prose(ui, |ui| {
+        ui.label(RichText::new(crate::i18n::t(key)).size(13.0).color(rgb(t.text_secondary)));
+    });
+    ui.add_space(SP_1);
 }
