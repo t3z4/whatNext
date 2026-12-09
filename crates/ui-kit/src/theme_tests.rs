@@ -143,8 +143,10 @@ fn shadow_tiers_wear_the_wa_shadow_tint() {
     // values: premultiplied storage quantizes the tint at
     // low alpha, so a channel read-back is not exact.
     for t in [Tokens::dark(), Tokens::light()] {
-        let (overlay_a, bubble_a, modal_a) =
-            if t.is_light() { (32, 33, 72) } else { (64, 72, 110) };
+        // Dropdown and modal alphas are the native layers
+        // (26 and 20 percent), the same in both schemes;
+        // the bubble alpha keeps its scheme step.
+        let (overlay_a, bubble_a, modal_a) = if t.is_light() { (66, 33, 51) } else { (66, 72, 51) };
         for (shadow, alpha) in [
             (overlay_shadow(t), overlay_a),
             (bubble_shadow(t), bubble_a),
@@ -156,9 +158,9 @@ fn shadow_tiers_wear_the_wa_shadow_tint() {
         assert_eq!(card_shadow(t), egui::Shadow::default(), "resting cards stay flat");
     }
     let dark = Tokens::dark();
-    assert_eq!((overlay_shadow(dark).offset, overlay_shadow(dark).blur), ([0, 2], 8));
+    assert_eq!((overlay_shadow(dark).offset, overlay_shadow(dark).blur), ([0, 2], 10));
     assert_eq!((bubble_shadow(dark).offset, bubble_shadow(dark).blur), ([0, 1], 1));
-    assert_eq!((modal_shadow(dark).offset, modal_shadow(dark).blur), ([0, 8], 28));
+    assert_eq!((modal_shadow(dark).offset, modal_shadow(dark).blur), ([0, 12], 28));
 }
 
 #[test]
@@ -169,6 +171,7 @@ fn dialog_radius_is_the_wds_dialog_step() {
     assert_eq!(POPOVER_PADDING, 16);
     assert_eq!(MENU_PAD_Y, 8);
 }
+
 #[test]
 fn type_scale_is_the_wds_ladder() {
     // + sizes and line-heights on the WDS
