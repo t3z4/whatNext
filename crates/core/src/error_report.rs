@@ -258,32 +258,41 @@ impl ErrorReport {
     /// remains available through "Copy error details".
     #[must_use]
     pub fn issue_url(&self) -> String {
-        /// Kept below the roughly 8K URL ceiling GitHub
-        /// enforces, with headroom for the title parameter.
-        const MAX_URL_CHARS: usize = 7_500;
-        const TRUNCATED_NOTE: &str = "\n\n[Truncated: the full report is longer than a browser URL can carry. Use \"Copy error details\" in the app and paste the full text here.]";
-        let build = |body: &str| {
-            format!(
-                "https://github.com/{GITHUB_REPO}/issues/new?title={}&body={}",
-                percent_encode(&self.issue_title()),
-                percent_encode(body),
-            )
-        };
-        let full = self.to_text();
-        let url = build(&full);
-        if url.len() <= MAX_URL_CHARS {
+        issue_url_for(&self.issue_title(), &self.to_text())
+    }
+}
+
+/// Prefilled GitHub new-issue URL for an arbitrary title and
+/// body (a single report, or a whole bug bundle). Opening it
+/// sends nothing. Bodies past the browser URL ceiling are
+/// truncated in the URL only, with a note; the full text
+/// stays available through copy/export in the app.
+#[must_use]
+pub fn issue_url_for(title: &str, body: &str) -> String {
+    /// Kept below the roughly 8K URL ceiling GitHub
+    /// enforces, with headroom for the title parameter.
+    const MAX_URL_CHARS: usize = 7_500;
+    const TRUNCATED_NOTE: &str = "\n\n[Truncated: the full report is longer than a browser URL can carry. Use \"Copy error details\" in the app and paste the full text here.]";
+    let build = |body: &str| {
+        format!(
+            "https://github.com/{GITHUB_REPO}/issues/new?title={}&body={}",
+            percent_encode(title),
+            percent_encode(body),
+        )
+    };
+    let url = build(body);
+    if url.len() <= MAX_URL_CHARS {
+        return url;
+    }
+    let mut body = body.to_owned();
+    loop {
+        let candidate = format!("{body}{TRUNCATED_NOTE}");
+        let url = build(&candidate);
+        if url.len() <= MAX_URL_CHARS || body.is_empty() {
             return url;
         }
-        let mut body = full;
-        loop {
-            let candidate = format!("{body}{TRUNCATED_NOTE}");
-            let url = build(&candidate);
-            if url.len() <= MAX_URL_CHARS || body.is_empty() {
-                return url;
-            }
-            let half = body.char_indices().nth(body.chars().count() / 2).map_or(0, |(i, _)| i);
-            body.truncate(half);
-        }
+        let half = body.char_indices().nth(body.chars().count() / 2).map_or(0, |(i, _)| i);
+        body.truncate(half);
     }
 }
 
