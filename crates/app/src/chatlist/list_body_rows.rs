@@ -621,6 +621,7 @@ pub(crate) fn draw_chat_list_empty(app: &mut App, ui: &mut egui::Ui, t: Tokens, 
     });
     let filter_name = filters::filter_empty_name(app.chatlist.filter, label_name.as_deref());
     let mut show_all = false;
+    let mut clear_search = false;
     if roster_empty || searching || filter_name.is_none() {
         // The composed native anatomy: glyph disc,
         // title, caption. A search names the search
@@ -643,6 +644,16 @@ pub(crate) fn draw_chat_list_empty(app: &mut App, ui: &mut egui::Ui, t: Tokens, 
             &crate::i18n::t(title_key),
             &crate::i18n::t(caption_key),
         );
+        if searching {
+            // The way out of a dead search sits with the
+            // empty state, not only in the field above it.
+            ui.vertical_centered(|ui| {
+                ui.add_space(SP_1);
+                if ui.link(crate::i18n::t("search.clear")).clicked() {
+                    clear_search = true;
+                }
+            });
+        }
     } else {
         // The native filter empty state: the
         // message names the filter and centers in
@@ -675,6 +686,9 @@ pub(crate) fn draw_chat_list_empty(app: &mut App, ui: &mut egui::Ui, t: Tokens, 
                 show_all = true;
             }
         });
+    }
+    if clear_search {
+        app.chatlist.search.clear();
     }
     if show_all {
         app.panels.business.label_filter = None;

@@ -252,6 +252,14 @@
 # ---- starred messages ----
 "starred.empty" = "Nothing starred yet"
 "starred.empty_caption" = "Star a message and it shows up here."
+"starred.kind_photo" = "Photo"
+"starred.kind_video" = "Video"
+"starred.kind_voice" = "Voice message"
+"starred.kind_audio" = "Audio"
+"starred.kind_document" = "Document"
+"starred.kind_poll" = "Poll"
+"starred.kind_event" = "Event"
+"starred.kind_sticker" = "Sticker"
 
 # ---- my profile (own profile editing) ----
 "profile.my_title" = "My profile"
