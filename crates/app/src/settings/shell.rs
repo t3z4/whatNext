@@ -535,17 +535,7 @@ impl App {
                     if settings_panel_row(ui, t, row, selected, dot) {
                         match row.tab {
                             Some(tab) => {
-                                self.settings.settings_tab.parents.clear();
-                                self.settings.settings_tab.tab = tab;
-                                // Row navigation leaves the blocked
-                                // page: it belongs to Privacy &
-                                // Security's flow, not to the panel.
-                                self.panels.settings_blocked_open = false;
-                                self.shell.settings_dest_open = true;
-                                // In single-pane mode this swaps the
-                                // panel for the page (ignored in
-                                // two-pane mode).
-                                self.shell.settings_page_open = true;
+                                self.open_settings_tab(tab);
                             }
                             None if row.id == "shortcuts" => {
                                 // The Keyboard shortcuts row
@@ -767,6 +757,28 @@ impl App {
                 page_body,
             );
         }
+    }
+
+    /// Opens a settings page from the panel list: the
+    /// page's own home, every time. A sub-page left open
+    /// on a previous visit (a notification category, a
+    /// privacy picker, a Help sub-page, the blocked list
+    /// and its picker) does not greet the next visit;
+    /// the panel row names the page, not wherever the
+    /// last visit wandered to.
+    pub(crate) fn open_settings_tab(&mut self, tab: &'static str) {
+        self.settings.settings_tab.parents.clear();
+        self.settings.settings_tab.tab = tab;
+        self.panels.settings_blocked_open = false;
+        self.panels.block_picker_open = false;
+        self.panels.privacy_subpage = None;
+        self.session.privacy_exceptions_open = None;
+        self.panels.notify_subpage = None;
+        self.panels.help_subpage = None;
+        self.shell.settings_dest_open = true;
+        // In single-pane mode this swaps the panel for
+        // the page (ignored in two-pane mode).
+        self.shell.settings_page_open = true;
     }
 
     /// Drills from the current settings page into

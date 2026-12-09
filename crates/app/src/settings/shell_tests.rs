@@ -132,3 +132,24 @@ fn open_setting_for_shortcuts_opens_only_the_dialog() {
     assert_eq!(app.settings.settings_tab.tab, "Chats");
     assert!(app.settings.settings_search.is_empty());
 }
+
+#[test]
+fn panel_row_lands_on_the_page_home() {
+    let ctx = egui::Context::default();
+    let mut app = App::new(Args::for_test(), &ctx);
+    // A previous visit wandered into sub-pages.
+    app.panels.notify_subpage = Some("groups");
+    app.panels.privacy_subpage = Some("last_seen");
+    app.panels.help_subpage = Some("github");
+    app.panels.settings_blocked_open = true;
+    app.panels.block_picker_open = true;
+    app.open_settings_tab("Notifications");
+    assert_eq!(app.settings.settings_tab.tab, "Notifications");
+    assert_eq!(app.panels.notify_subpage, None);
+    assert_eq!(app.panels.privacy_subpage, None);
+    assert_eq!(app.panels.help_subpage, None);
+    assert!(!app.panels.settings_blocked_open);
+    assert!(!app.panels.block_picker_open);
+    assert!(app.shell.settings_dest_open);
+    assert!(app.shell.settings_page_open);
+}
