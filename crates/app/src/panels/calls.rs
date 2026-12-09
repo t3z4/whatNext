@@ -155,8 +155,8 @@ fn direction_icon(entry: &CallEntry) -> crate::icons::Icon {
 /// many entries the run holds. The reference writes the count
 /// after the name ("Name (2)"); the row's status line and date
 /// are the newest entry's, the same thing the reference shows.
-pub(super) struct CallRow<'a> {
-    pub(super) entry: &'a CallEntry,
+pub(super) struct CallRow {
+    pub(super) entry: CallEntry,
     pub(super) count: usize,
 }
 
@@ -388,8 +388,8 @@ pub(super) fn draw_call_row(
 /// consecutive entries that share chat, direction and outcome.
 /// Entries for the same chat separated by another chat's entry
 /// stay separate rows, exactly like the reference log.
-fn group_calls<'a>(entries: &[&'a CallEntry]) -> Vec<CallRow<'a>> {
-    let mut rows: Vec<CallRow<'a>> = Vec::with_capacity(entries.len());
+fn group_calls(entries: &[&CallEntry]) -> Vec<CallRow> {
+    let mut rows: Vec<CallRow> = Vec::with_capacity(entries.len());
     for entry in entries {
         match rows.last_mut() {
             Some(last)
@@ -399,7 +399,7 @@ fn group_calls<'a>(entries: &[&'a CallEntry]) -> Vec<CallRow<'a>> {
             {
                 last.count += 1;
             }
-            _ => rows.push(CallRow { entry, count: 1 }),
+            _ => rows.push(CallRow { entry: (*entry).clone(), count: 1 }),
         }
     }
     rows
@@ -429,7 +429,7 @@ impl App {
     /// filters (Missed, search),
     /// grouped the reference way. Shared by the panel and its
     /// portrait slice so both modes list exactly the same rows.
-    fn visible_call_rows<'a>(&self, source: &'a [CallEntry]) -> Vec<CallRow<'a>> {
+    fn visible_call_rows(&self, source: &[CallEntry]) -> Vec<CallRow> {
         let query = self.calls.search.trim().to_lowercase();
         let visible: Vec<&CallEntry> = core::filter::filter_calls(source, self.calls.missed_only)
             .into_iter()
@@ -649,9 +649,9 @@ impl App {
         let window = photo_window_range(root.ctx(), "calls_recent_panel", rows.len());
         let mut photo_ids: Vec<u64> = rows[window].iter().map(|row| row.entry.chat_id).collect();
         photo_ids.extend(favorites.iter().take(FAVORITES_COLLAPSED).map(|c| c.id));
+        let source_empty = source.is_empty();
         let photos = self.call_photos(root.ctx(), &photo_ids);
         let nav_inset = self.nav_scroll_inset();
-        let source_empty = source.is_empty();
         let mut open: Option<(u64, CallKind)> = None;
         let mut fav_actions = calls_favorites::FavoriteActions::default();
         let mut new_call = false;
@@ -918,9 +918,9 @@ impl App {
         let window = photo_window_range(root.ctx(), "calls_recent_page", rows.len());
         let mut photo_ids: Vec<u64> = rows[window].iter().map(|row| row.entry.chat_id).collect();
         photo_ids.extend(favorites.iter().take(FAVORITES_COLLAPSED).map(|c| c.id));
+        let source_empty = source.is_empty();
         let photos = self.call_photos(root.ctx(), &photo_ids);
         let nav_inset = self.nav_scroll_inset();
-        let source_empty = source.is_empty();
         let mut open: Option<(u64, CallKind)> = None;
         let mut fav_actions = calls_favorites::FavoriteActions::default();
         let mut new_call = false;

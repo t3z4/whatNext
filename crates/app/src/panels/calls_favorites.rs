@@ -314,7 +314,7 @@ pub(super) fn draw_recent_rows(
             for row in &rows[range] {
                 let chat = chats.iter().find(|c| c.id == row.entry.chat_id);
                 let photo = chat.and_then(|c| photos.get(&c.id).copied());
-                if super::draw_call_row(ui, t, row.entry, row.count, chat, photo) {
+                if super::draw_call_row(ui, t, &row.entry, row.count, chat, photo) {
                     open = Some((row.entry.chat_id, row.entry.kind));
                 }
             }
