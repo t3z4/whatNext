@@ -47,8 +47,10 @@ scripts/shots.sh --verify-stability chats
 
 ## Determinism rules
 
-- Fixed viewport: 1440x900, the app's own default inner size and the
-  Xvfb screen size. A capture at any other size is not comparable.
+- Fixed viewport: 1440x900 by default, the app's own default inner
+  size and the Xvfb screen size. A scenario may declare its own
+  `width` and `height` (the narrow phone-width scenarios do); pairs
+  are comparable only at the same declared size.
 - Fixed data: demo scenarios run the offline demo dataset (`--demo`);
   fake scenarios run the deterministic fake backend
   (`--fake-backend --fake-linked`) with the fixture toggles named in
