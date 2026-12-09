@@ -148,7 +148,12 @@ fn editor_toolbar(
 ) -> (bool, bool, bool, bool, bool, bool) {
     let (mut cancel, mut apply, mut rotate, mut undo, mut redo, mut hd_toggle) =
         (false, false, false, false, false, false);
-    ui.horizontal(|ui| {
+    // The window can narrow to 320 pt, where close, title
+    // and six actions cannot share one row: below the
+    // threshold the actions wrap onto their own row under
+    // the title instead of clipping off the stage edge.
+    let narrow = ui.available_width() < 640.0;
+    ui.horizontal_wrapped(|ui| {
         if crate::widgets::icon_button(
             ui,
             t,
@@ -162,6 +167,9 @@ fn editor_toolbar(
             cancel = true;
         }
         crate::widgets::dialog_title(ui, &crate::i18n::t("editor.title"));
+        if narrow {
+            ui.end_row();
+        }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if crate::widgets::button(
                 ui,
@@ -234,7 +242,7 @@ fn editor_toolbar(
 fn editor_aspect_row(app: &mut App, ui: &mut egui::Ui, t: Tokens) {
     // Aspect presets as chips under the
     // toolbar.
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         let aspects = [
             (crate::i18n::t("editor.aspect_free"), state::CropAspect::Free),
             (crate::i18n::t("editor.aspect_original"), state::CropAspect::Original),
@@ -546,7 +554,7 @@ impl App {
     fn editor_tool_row(&mut self, ui: &mut egui::Ui, t: Tokens) {
         let Some(editor) = &mut self.conversation.photo_editor else { return };
         let tool = editor.tool;
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let tools = [
                 (crate::i18n::t("editor.tool_crop"), state::EditorTool::Crop),
                 (crate::i18n::t("editor.tool_pen"), state::EditorTool::Pen),
@@ -634,7 +642,7 @@ impl App {
 
     /// The pen row: colour palette and three stroke widths.
     fn editor_pen_row(&mut self, ui: &mut egui::Ui, t: Tokens) {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             self.editor_palette_row(ui, t);
             let Some(editor) = &mut self.conversation.photo_editor else { return };
             for (label, width) in [("S", 0.006_f32), ("M", 0.012), ("L", 0.024)] {
@@ -650,7 +658,7 @@ impl App {
     /// field and Add, which places the text at the centre
     /// for dragging into place.
     fn editor_text_row(&mut self, ui: &mut egui::Ui, t: Tokens) {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             self.editor_palette_row(ui, t);
             let Some(editor) = &mut self.conversation.photo_editor else { return };
             for (label, size) in [("S", 0.05_f32), ("M", 0.08), ("L", 0.13)] {
@@ -692,8 +700,12 @@ impl App {
             return;
         }
         let files = editor.sticker_files.clone();
-        ui.horizontal(|ui| {
-            for path in files.iter().take(18) {
+        // Every local sticker is reachable: the row scrolls
+        // sideways instead of silently stopping at the
+        // first eighteen files of the first pack.
+        egui::ScrollArea::horizontal().max_height(48.0).show(ui, |ui| {
+          ui.horizontal(|ui| {
+            for path in files.iter() {
                 let (rect, resp) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::click());
                 let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
                 if resp.hovered() {
@@ -723,6 +735,7 @@ impl App {
                     editor.selected = Some(editor.elements.len() - 1);
                 }
             }
+          });
         });
     }
 
