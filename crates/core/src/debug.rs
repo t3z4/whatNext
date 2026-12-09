@@ -131,13 +131,36 @@ pub fn redact(text: &str) -> String {
     let out = masked_bearer;
     // GitHub / AWS style tokens.
     let mut out = out;
-    for prefix in ["ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "AKIA", "ASIA", "AIza"] {
+    for prefix in [
+        "ghp_",
+        "gho_",
+        "ghu_",
+        "ghs_",
+        "ghr_",
+        "github_pat_",
+        "AKIA",
+        "ASIA",
+        "AIza",
+        "xoxb-",
+        "xoxp-",
+        "xoxa-",
+        "xoxr-",
+        "xoxs-",
+        "glpat-",
+        "npm_",
+        "pypi-",
+        "hf_",
+        "sk_live_",
+        "rk_live_",
+        "whsec_",
+    ] {
         let mut rebuilt = String::with_capacity(out.len());
         let mut rest = out.as_str();
         while let Some(idx) = rest.find(prefix) {
             let tail = &rest[idx..];
-            let end =
-                tail.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).unwrap_or(tail.len());
+            let end = tail
+                .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '-')))
+                .unwrap_or(tail.len());
             rebuilt.push_str(&rest[..idx]);
             rebuilt.push_str(prefix);
             rebuilt.push_str("***");
@@ -146,7 +169,9 @@ pub fn redact(text: &str) -> String {
         rebuilt.push_str(rest);
         out = rebuilt;
     }
-    mask_phones(&redact_url_credentials(&redact_jids(&mask_labelled_secrets(&out))))
+    mask_phones(&redact_emails(&redact_url_credentials(&redact_jids(&mask_labelled_secrets(
+        &redact_pem_blocks(&out),
+    )))))
 }
 
 /// Masks labelled secrets wherever they appear: `token=value`,
@@ -240,6 +265,80 @@ fn mask_labelled_secrets(text: &str) -> String {
         search_from = start + 3;
     }
     masked
+}
+
+/// Masks PEM private key blocks whole, header to footer: a
+/// pasted or logged key must not survive in pieces, and the
+/// base64 body alone is the secret even without the markers
+/// around it. An unterminated block masks to the end.
+fn redact_pem_blocks(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("-----BEGIN ") {
+        let after = &rest[start..];
+        let header_end = after[11..].find("-----").map_or(after.len(), |e| 11 + e);
+        if !after[11..header_end].contains("PRIVATE KEY") {
+            out.push_str(&rest[..start + 11]);
+            rest = &rest[start + 11..];
+            continue;
+        }
+        out.push_str(&rest[..start]);
+        out.push_str("-----BEGIN PRIVATE KEY-----***-----END PRIVATE KEY-----");
+        rest = match after.find("-----END ") {
+            Some(end) => match after[end..].find("-----") {
+                Some(close) => &after[end + close + 5..],
+                None => "",
+            },
+            None => "",
+        };
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Masks the local part of email addresses, keeping the
+/// domain as the diagnostic: `***@example.com`. Runs after
+/// JID removal, so chat identifiers are already gone whole.
+fn redact_emails(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'@' {
+            // Domain: labels and dots, ending in a letter TLD.
+            let mut j = i + 1;
+            while j < bytes.len()
+                && (bytes[j].is_ascii_alphanumeric() || matches!(bytes[j], b'.' | b'-'))
+            {
+                j += 1;
+            }
+            let domain = &text[i + 1..j];
+            let is_email_domain = domain.contains('.')
+                && domain.rsplit('.').next().is_some_and(|tld| {
+                    tld.len() >= 2 && tld.bytes().all(|b| b.is_ascii_alphabetic())
+                });
+            // Local part already emitted: pop it if present.
+            let local_len = out
+                .chars()
+                .rev()
+                .take_while(|c| {
+                    c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '%' | '+')
+                })
+                .map(char::len_utf8)
+                .sum::<usize>();
+            if is_email_domain && local_len > 0 {
+                out.truncate(out.len() - local_len);
+                out.push_str("***@");
+                out.push_str(domain);
+                i = j;
+                continue;
+            }
+        }
+        let ch_len = text[i..].chars().next().map_or(1, char::len_utf8);
+        out.push_str(&text[i..i + ch_len]);
+        i += ch_len;
+    }
+    out
 }
 
 /// Removes WhatsApp JID shapes whole, local part and domain:
@@ -1103,6 +1202,26 @@ mod tests {
         let out = redact("user \u{130}rem token=zzz999888 done");
         assert!(!out.contains("zzz999888"), "{out}");
         assert!(out.contains("token=***"), "{out}");
+    }
+
+    #[test]
+    fn redact_masks_provider_tokens_pem_blocks_and_emails() {
+        let out = redact(
+            "slack xoxb-1234567890-abcdefghij gitlab glpat-abcdefghij123456 \
+             stripe sk_live_abcdefghij123456 mail rifan.example+tag@mail.example.com \
+             key -----BEGIN RSA PRIVATE KEY----- MIIsecretbody -----END RSA PRIVATE KEY----- end",
+        );
+        for leaked in [
+            "1234567890-abcdefghij",
+            "glpat-abcdefghij",
+            "sk_live_abcdefghij",
+            "rifan.example",
+            "MIIsecretbody",
+        ] {
+            assert!(!out.contains(leaked), "{leaked} leaked: {out}");
+        }
+        assert!(out.contains("***@mail.example.com"), "{out}");
+        assert!(out.contains("PRIVATE KEY-----***"), "{out}");
     }
 
     #[test]

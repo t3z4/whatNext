@@ -452,7 +452,7 @@ impl App {
                         // 9 Dec 2026).
                         ui.painter().rect_filled(
                             rect,
-                            CornerRadius::same(12),
+                            CornerRadius::same(tokens::RADIUS_SMALL),
                             rgb(core::theme::mix(t.bg_panel_alt, t.border, 0.35)),
                         );
                         if !landed {
@@ -464,7 +464,7 @@ impl App {
                         if landed {
                             ui.painter().rect_stroke(
                                 rect,
-                                CornerRadius::same(12),
+                                CornerRadius::same(tokens::RADIUS_SMALL),
                                 egui::Stroke::new(1.0_f32, rgb(t.border)),
                                 egui::StrokeKind::Inside,
                             );
@@ -680,7 +680,7 @@ impl App {
                                     // preview rests static.
                                     ui.painter().rect_filled(
                                         rect,
-                                        CornerRadius::same(12),
+                                        CornerRadius::same(tokens::RADIUS_SMALL),
                                         rgb(core::theme::mix(t.bg_panel_alt, t.border, 0.35)),
                                     );
                                     if !failed {
@@ -1198,7 +1198,10 @@ fn synced_sticker_fetch_plan(
 /// form WhatsApp stickers use: square 512x512, transparent
 /// background preserved, image fitted inside without distortion.
 pub(crate) fn sticker_webp(bytes: &[u8]) -> Result<Vec<u8>, String> {
-    let img = image::load_from_memory(bytes).map_err(|e| format!("not a readable image: {e}"))?;
+    // Sticker source bytes can come from an imported pack, so
+    // they decode under the shared dimension limits.
+    let img = crate::extras::decode_image_limited(bytes)
+        .ok_or_else(|| "not a readable image, or it exceeds the size limits".to_owned())?;
     let fitted = img.resize(512, 512, image::imageops::FilterType::Lanczos3);
     let mut canvas = image::RgbaImage::new(512, 512);
     let x = (512u32.saturating_sub(fitted.width())) / 2;
@@ -1260,7 +1263,7 @@ fn forward_target_chip(
     let mut remove = false;
     egui::Frame::new()
         .fill(rgb(t.bg_panel_alt))
-        .corner_radius(egui::CornerRadius::same(14))
+        .corner_radius(egui::CornerRadius::same(tokens::rich::CHIP_RADIUS))
         .inner_margin(egui::Margin::symmetric(10, 4))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -1280,7 +1283,9 @@ fn forward_target_chip(
                     ui.set_max_width(180.0);
                     ui.add(
                         egui::Label::new(
-                            RichText::new(title).size(13.0).color(rgb(t.text_primary)),
+                            RichText::new(title)
+                                .size(tokens::rich::BODY_SIZE)
+                                .color(rgb(t.text_primary)),
                         )
                         .truncate(),
                     )
@@ -1379,10 +1384,10 @@ fn forward_target_row(
         crate::widgets::ellipsize(
             ui,
             title,
-            crate::theme::medium(12.0),
+            crate::theme::medium(tokens::TEXT_CAPTION),
             (row.rect.right() - 52.0 - (row.rect.left() + 36.0)).max(0.0),
         ),
-        crate::theme::medium(12.0),
+        crate::theme::medium(tokens::TEXT_CAPTION),
         rgb(t.text_primary),
     );
     // WhatsApp paints the accent disc with its check on a
@@ -1456,7 +1461,7 @@ fn forward_target_list(
                 ui.add_space(SP_2);
                 ui.label(
                     RichText::new(crate::i18n::t("forward.recent_chats"))
-                        .size(13.0)
+                        .size(tokens::rich::BODY_SIZE)
                         .color(rgb(t.text_secondary)),
                 );
                 ui.add_space(SP_1);
