@@ -754,6 +754,26 @@ fn bottom_tab(ui: &mut egui::Ui, t: core::theme::Tokens, slot: Rect, tab: Bottom
     } else {
         crate::icons::draw(ui.painter(), icon, icon_center, TAB_GLYPH_SIZE * pop, color, glyph_bg);
     }
+    if response.has_focus() {
+        // The focus ring follows the selected pill's shape, so
+        // keyboard focus reads on the tab the pill marks.
+        ui.painter().rect_stroke(
+            pill,
+            CornerRadius::same((pill.height() / 2.0).round() as u8),
+            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    // The badge count rides in the accessible name: painted
+    // text alone never reaches a screen reader.
+    let accessible = if badge_count > 0 {
+        format!("{label} ({})", core::filter::format_count(u64::from(badge_count)))
+    } else {
+        label.to_owned()
+    };
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Tab, true, selected, accessible.clone())
+    });
     paint_tab_badge(ui, t, icon_center, badge_count, dot);
     let (label_font, label_color) = if selected {
         (crate::theme::semibold(12.0), rgb(t.text_primary))
