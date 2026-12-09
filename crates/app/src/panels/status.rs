@@ -202,6 +202,16 @@ pub(crate) fn status_audience_row(
 ) -> AudienceRowAction {
     let (rect, resp) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 64.0), Sense::click());
+    // The shared row wash carries hover, press and the
+    // keyboard focus ring; the row painted none of them,
+    // so tabbing through the audience list was invisible.
+    crate::widgets::paint_list_row_wash(ui, t, rect, &resp, ("status_audience_row", label), false);
+    resp.widget_info(|| {
+        let mut info =
+            egui::WidgetInfo::labeled(egui::Role::RadioButton, true, label.to_owned());
+        info.selected = Some(selected);
+        info
+    });
     let painter = ui.painter();
     let disc_center = Pos2::new(rect.left() + 24.0, rect.center().y);
     painter.circle_filled(disc_center, 20.0, rgb(t.bg_search));
@@ -234,7 +244,12 @@ pub(crate) fn status_audience_row(
     painter.text(
         Pos2::new(text_left, label_dy),
         Align2::LEFT_CENTER,
-        label,
+        crate::widgets::ellipsize(
+            ui,
+            label,
+            FontId::proportional(tokens::TEXT_BODY),
+            (rect.right() - 32.0 - text_left).max(0.0),
+        ),
         FontId::proportional(tokens::TEXT_BODY),
         rgb(t.text_primary),
     );
@@ -274,6 +289,21 @@ pub(crate) fn status_audience_row(
             egui::Id::unique(("status_audience_edit", label)),
             Sense::click(),
         );
+        sub_resp.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Button,
+                true,
+                format!("{}: {}", crate::i18n::t("common.edit"), label),
+            )
+        });
+        if sub_resp.has_focus() {
+            painter.rect_stroke(
+                sub_rect.expand(2.0),
+                egui::CornerRadius::same(t.radius.micro),
+                egui::Stroke::new(1.5, rgb(t.accent)),
+                egui::StrokeKind::Outside,
+            );
+        }
         if sub_resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             action = AudienceRowAction::OpenPicker;
         }
@@ -362,10 +392,22 @@ pub(crate) fn status_cross_post_rows(
     ] {
         let (rect, resp) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), 52.0), Sense::click());
+        crate::widgets::paint_list_row_wash(ui, t, rect, &resp, ("status_cross_post", key), false);
+        resp.widget_info(|| {
+            let mut info =
+                egui::WidgetInfo::labeled(egui::Role::Switch, true, crate::i18n::t(key));
+            info.selected = Some(on);
+            info
+        });
         ui.painter().text(
             Pos2::new(rect.left() + 56.0, rect.center().y),
             Align2::LEFT_CENTER,
-            crate::i18n::t(key),
+            crate::widgets::ellipsize(
+                ui,
+                &crate::i18n::t(key),
+                FontId::proportional(tokens::TEXT_BODY),
+                (rect.right() - 72.0 - (rect.left() + 56.0)).max(0.0),
+            ),
             FontId::proportional(tokens::TEXT_BODY),
             rgb(t.text_primary),
         );
