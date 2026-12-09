@@ -81,6 +81,15 @@ pub(crate) fn push_editor_undo(editor: &mut state::PhotoEditor) {
     editor.redo.clear();
 }
 
+/// The crop rectangle after a clockwise quarter turn of
+/// the image: a point (x, y) lands at (1 - y, x), so the
+/// rectangle's corners transpose the same way the overlay
+/// elements do. Rotating keeps the user's crop on the same
+/// pixels instead of restarting from the full frame.
+fn rotated_crop(crop: [f32; 4]) -> [f32; 4] {
+    [1.0 - crop[3], crop[0], 1.0 - crop[1], crop[2]]
+}
+
 /// Quarter turns clockwise that take an image turned `from`
 /// to one turned `to`, both modulo 4.
 fn quarter_turns(from: u8, to: u8) -> u8 {
@@ -437,11 +446,13 @@ impl App {
                 editor.image = editor.image.rotate90();
                 editor.rotations = (editor.rotations + 1) % 4;
                 editor.texture = None;
-                // The crop restarts from the full frame in the
-                // rotated space: carrying a rectangle across a
-                // rotation invites off-by-transpose mistakes,
-                // and the full frame is the honest default.
-                editor.crop = [0.0, 0.0, 1.0, 1.0];
+                // The crop turns with the image, on the same
+                // pixels the elements stay on, so a framed
+                // crop survives a rotate instead of silently
+                // widening back to the full frame (which also
+                // left a locked aspect preset describing a
+                // rectangle that no longer matched it).
+                editor.crop = rotated_crop(editor.crop);
             }
             if actions.undo {
                 if let Some(snapshot) = editor.undo.pop() {
@@ -775,7 +786,7 @@ struct EditorActions {
 
 #[cfg(test)]
 mod tests {
-    use super::{clamped_crop, editor_preview_size, quarter_turns, reframed_crop};
+    use super::{clamped_crop, editor_preview_size, quarter_turns, reframed_crop, rotated_crop};
 
     #[test]
     fn editor_preview_fills_the_stage_on_the_binding_axis() {
@@ -804,6 +815,26 @@ mod tests {
         assert_eq!(quarter_turns(0, 1), 1);
         assert_eq!(quarter_turns(1, 0), 3);
         assert_eq!(quarter_turns(3, 1), 2);
+    }
+
+    /// A crop turns with the image: four quarter turns land
+    /// back on the original rectangle, and one turn maps a
+    /// top-left crop to the top-right of the turned frame.
+    #[test]
+    fn crop_turns_with_the_image() {
+        let crop = [0.1, 0.2, 0.6, 0.9];
+        let once = rotated_crop(crop);
+        for (got, want) in once.iter().zip([0.1, 0.1, 0.8, 0.6]) {
+            assert!((got - want).abs() < 1e-6, "{once:?}");
+        }
+        let mut turned = crop;
+        for _ in 0..4 {
+            turned = rotated_crop(turned);
+        }
+        for (got, want) in turned.iter().zip(crop) {
+            assert!((got - want).abs() < 1e-6, "{turned:?} vs {crop:?}");
+        }
+        assert_eq!(rotated_crop([0.0, 0.0, 1.0, 1.0]), [0.0, 0.0, 1.0, 1.0]);
     }
 
     #[test]
