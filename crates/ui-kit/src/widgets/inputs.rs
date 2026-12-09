@@ -348,7 +348,11 @@ pub fn radio_row(
     } else {
         ui.ctx()
             .fonts_mut(|f| {
-                f.layout_no_wrap(hint.to_owned(), FontId::proportional(TEXT_CAPTION), rgb(t.text_faint))
+                f.layout_no_wrap(
+                    hint.to_owned(),
+                    FontId::proportional(TEXT_CAPTION),
+                    rgb(t.text_faint),
+                )
             })
             .size()
             .x
