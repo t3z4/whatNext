@@ -16,6 +16,16 @@ pub fn panel_title(ui: &mut egui::Ui, t: Tokens, text: &str) {
     );
 }
 
+/// The WDS press dip as a scale factor for the shared
+/// round and pill controls, on the same press-scale spring
+/// the app button uses: 1 at rest, PRESS_SCALE fully
+/// pressed, velocity-continuous on a flip, and exactly 1
+/// with animation off.
+fn press_dip(ui: &egui::Ui, key: impl std::hash::Hash + std::fmt::Debug, pressed: bool) -> f32 {
+    let f = crate::anim::press_scale_factor(ui, key, pressed);
+    1.0 - (1.0 - crate::motion::PRESS_SCALE) * f
+}
+
 /// The panel header's full green circle action (Chats' new
 /// chat, Calls' new call): a 40 pt accent disc, flat on the
 /// panel, its fill crossfading through the shared hover and
@@ -33,11 +43,13 @@ pub fn green_circle_button(
         crate::anim::press_factor(ui, ("green_circle", key), resp.is_pointer_button_down_on());
     let hovered = core::theme::mix(t.accent, core::theme::hover_step(t.accent), hov);
     let fill = rgb(core::theme::mix(hovered, core::theme::pressed_step(t.accent), press));
-    ui.painter().circle_filled(rect.center(), 20.0, fill);
+    let dip = press_dip(ui, ("green_circle", key), resp.is_pointer_button_down_on());
+    ui.painter().circle_filled(rect.center(), 20.0 * dip, fill);
     if resp.has_focus() {
-        ui.painter().circle_stroke(rect.center(), 19.25, Stroke::new(1.5_f32, rgb(t.on_accent())));
+        ui.painter()
+            .circle_stroke(rect.center(), 19.25 * dip, Stroke::new(1.5_f32, rgb(t.on_accent())));
     }
-    crate::icons::draw(ui.painter(), icon, rect.center(), 22.0, rgb(t.on_accent()), fill);
+    crate::icons::draw(ui.painter(), icon, rect.center(), 22.0 * dip, rgb(t.on_accent()), fill);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tooltip.to_owned()));
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tooltip).clicked()
 }
@@ -65,16 +77,18 @@ pub fn outline_plus_circle_response(
         crate::anim::press_factor(ui, ("outline_plus", key), resp.is_pointer_button_down_on());
     let hovered = core::theme::mix(t.bg_search, core::theme::hover_step(t.bg_search), hov);
     let base = core::theme::mix(hovered, core::theme::pressed_step(t.bg_search), press);
-    ui.painter().circle_filled(rect.center(), 20.0, rgb(base));
-    ui.painter().circle_stroke(rect.center(), 20.0, Stroke::new(1.0, rgb(t.border)));
+    let dip = press_dip(ui, ("outline_plus", key), resp.is_pointer_button_down_on());
+    ui.painter().circle_filled(rect.center(), 20.0 * dip, rgb(base));
+    ui.painter().circle_stroke(rect.center(), 20.0 * dip, Stroke::new(1.0, rgb(t.border)));
     if resp.has_focus() {
-        ui.painter().circle_stroke(rect.center(), 19.25, Stroke::new(1.5_f32, rgb(t.accent)));
+        ui.painter()
+            .circle_stroke(rect.center(), 19.25 * dip, Stroke::new(1.5_f32, rgb(t.accent)));
     }
     crate::icons::draw(
         ui.painter(),
         crate::icons::Icon::Plus,
         rect.center(),
-        20.0,
+        20.0 * dip,
         rgb(t.text_primary),
         rgb(base),
     );
@@ -558,9 +572,12 @@ pub fn chip(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) -> egui::
         rgb(core::theme::mix(base, core::theme::pressed_step(t.bg_panel_alt), press))
     };
     // True pill geometry: the radius derives from the chip
-    // height, like every pill in the family.
-    let radius = CornerRadius::same((rect.height() / 2.0).round() as u8);
-    ui.painter().rect_filled(rect, radius, fill);
+    // height, like every pill in the family. The pill dips
+    // on the shared press scale around its center.
+    let dip = press_dip(ui, ("chip", label), response.is_pointer_button_down_on());
+    let prect = egui::Rect::from_center_size(rect.center(), rect.size() * dip);
+    let radius = CornerRadius::same((prect.height() / 2.0).round() as u8);
+    ui.painter().rect_filled(prect, radius, fill);
     if response.has_focus() {
         // The keyboard focus ring, the text fields' idiom
         // (1.5 px, inside the rect): the accent in both states,
@@ -568,7 +585,7 @@ pub fn chip(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) -> egui::
         // accent ring visible against it.
         let ring = t.accent;
         ui.painter().rect_stroke(
-            rect,
+            prect,
             radius,
             Stroke::new(1.5_f32, rgb(ring)),
             egui::StrokeKind::Inside,
@@ -576,7 +593,13 @@ pub fn chip(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) -> egui::
     }
     let text =
         if selected { core::theme::mix(t.accent, t.text_primary, 0.3) } else { t.text_secondary };
-    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, label, font, rgb(text));
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        label,
+        FontId::proportional(CHIP_FONT * dip),
+        rgb(text),
+    );
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
@@ -652,13 +675,17 @@ pub fn icon_button_on(
     let hov = crate::anim::hover_factor(ui, ("icon_button", tooltip), resp.hovered());
     let press =
         crate::anim::press_factor(ui, ("icon_button", tooltip), resp.is_pointer_button_down_on());
+    // The wash disc dips on the press scale; the glyph keeps
+    // its snapped grid size, which a continuous scale would
+    // step between grid stops.
+    let dip = press_dip(ui, ("icon_button", tooltip), resp.is_pointer_button_down_on());
     if press > 0.001 {
         let base = core::theme::mix(t.bg_panel, hover, hov);
         let fill = core::theme::mix(base, pressed, press);
-        ui.painter().circle_filled(rect.center(), size / 2.0, rgb(fill));
+        ui.painter().circle_filled(rect.center(), size / 2.0 * dip, rgb(fill));
     } else if hov > 0.001 {
         let fill = core::theme::mix(t.bg_panel, hover, hov);
-        ui.painter().circle_filled(rect.center(), size / 2.0, rgb(fill));
+        ui.painter().circle_filled(rect.center(), size / 2.0 * dip, rgb(fill));
     }
     // The glyph tone crossfades on the same hover factor as
     // the wash; snapping it on the hover edge while the wash
