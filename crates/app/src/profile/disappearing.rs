@@ -86,6 +86,30 @@ fn illustration(ui: &mut egui::Ui, _t: Tokens) {
     }
 }
 
+
+/// One inline accent link inside a wrapped paragraph: the
+/// native green link text, with an underline while hovered
+/// so the tappable segment reads as a link before the click.
+/// Returns true on the click frame.
+fn inline_link(ui: &mut egui::Ui, t: Tokens, label_key: &str) -> bool {
+    let link = ui
+        .add(
+            egui::Label::new(
+                RichText::new(crate::i18n::t(label_key)).size(13.0).color(rgb(t.accent)),
+            )
+            .sense(Sense::click()),
+        )
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    if link.hovered() {
+        ui.painter().hline(
+            link.rect.left()..=link.rect.right(),
+            link.rect.bottom() - 1.0,
+            egui::Stroke::new(1.0_f32, rgb(t.accent)),
+        );
+    }
+    link.clicked()
+}
+
 /// The panel body: back row and title, illustration,
 /// heading, explanation, the duration radios, and the
 /// Settings footer.
@@ -135,17 +159,7 @@ pub(super) fn disappearing_panel_body(
                 .color(rgb(t.text_secondary)),
         );
         ui.label(RichText::new(" ").size(13.0));
-        let link = ui
-            .add(
-                egui::Label::new(
-                    RichText::new(crate::i18n::t("profile.disappearing_learn_more"))
-                        .size(13.0)
-                        .color(rgb(t.accent)),
-                )
-                .sense(Sense::click()),
-            )
-            .on_hover_cursor(egui::CursorIcon::PointingHand);
-        if link.clicked() {
+        if inline_link(ui, t, "profile.disappearing_learn_more") {
             let _ = open::that("https://faq.whatsapp.com/673193694148537");
         }
     });
@@ -166,17 +180,7 @@ pub(super) fn disappearing_panel_body(
                 .size(13.0)
                 .color(rgb(t.text_secondary)),
         );
-        let link = ui
-            .add(
-                egui::Label::new(
-                    RichText::new(crate::i18n::t("profile.disappearing_footer_link"))
-                        .size(13.0)
-                        .color(rgb(t.accent)),
-                )
-                .sense(Sense::click()),
-            )
-            .on_hover_cursor(egui::CursorIcon::PointingHand);
-        if link.clicked() {
+        if inline_link(ui, t, "profile.disappearing_footer_link") {
             actions.open_settings = true;
         }
         ui.label(
