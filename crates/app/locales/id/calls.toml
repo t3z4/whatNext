@@ -32,6 +32,7 @@
 "calls.see_all" = "Lihat semua"
 "calls.new_call" = "Panggilan baru"
 "calls.picker_empty" = "Tidak ada kontak yang cocok dengan pencarian ini."
+"call.incoming" = "Panggilan masuk"
 "call.incoming_video" = "Panggilan video masuk"
 "call.incoming_voice" = "Panggilan suara masuk"
 "call.ringing" = "Berdering…"
