@@ -625,50 +625,62 @@ fn product_row(
         }
     }
     let text_x = tile.right() + 10.0;
-    let name = product.name.as_deref().unwrap_or("");
+    let text_w = (rect.right() - text_x - 8.0).max(0.0);
+    // One line, ellipsized: the row is a fixed height, so
+    // a long name must not wrap over the price line.
+    let name = product.name.as_deref().unwrap_or("").trim();
+    let name = crate::widgets::ellipsize(ui, name, crate::theme::semibold(15.0), text_w);
     let name_g = layout_text(
         ui,
-        name,
+        &name,
         crate::theme::semibold(15.0),
         rgb(t.text_primary),
-        rect.right() - text_x - 8.0,
+        text_w,
     );
     painter.galley(egui::pos2(text_x, rect.top() + 8.0), name_g, rgb(t.text_primary));
-    // The price line: sale price first (it is the price that
-    // applies), the regular price struck through after it.
-    let mut price_line = String::new();
+    // The price line as segments: sale price first (it is
+    // the price that applies), the regular price struck
+    // through after it, then the stock note.
+    let currency = product.price_currency.as_deref().unwrap_or("");
+    let mut segments: Vec<(String, bool)> = Vec::new();
     if let Some(sale) = product.sale_amount_1000 {
-        price_line.push_str(&crate::live::format_money(
-            sale,
-            product.price_currency.as_deref().unwrap_or(""),
-        ));
+        segments.push((crate::live::format_money(sale, currency), false));
         if let Some(price) = product.price_amount_1000 {
-            price_line.push_str("  ");
-            price_line.push_str(&crate::live::format_money(
-                price,
-                product.price_currency.as_deref().unwrap_or(""),
-            ));
+            segments.push((crate::live::format_money(price, currency), true));
         }
     } else if let Some(price) = product.price_amount_1000 {
-        price_line.push_str(&crate::live::format_money(
-            price,
-            product.price_currency.as_deref().unwrap_or(""),
-        ));
+        segments.push((crate::live::format_money(price, currency), false));
     }
     if product.availability.as_deref() == Some("OUT_OF_STOCK") {
-        if !price_line.is_empty() {
-            price_line.push_str("  ·  ");
+        if !segments.is_empty() {
+            segments.push(("·".to_owned(), false));
         }
-        price_line.push_str(&crate::i18n::t("business.out_of_stock"));
+        segments.push((crate::i18n::t("business.out_of_stock"), false));
     }
-    let price_g = layout_text(
-        ui,
-        &price_line,
-        egui::FontId::proportional(12.0),
-        rgb(t.text_secondary),
-        rect.right() - text_x - 8.0,
-    );
-    painter.galley(egui::pos2(text_x, rect.top() + 30.0), price_g, rgb(t.text_secondary));
+    let mut x = text_x;
+    for (text, struck) in segments {
+        if x >= rect.right() - 8.0 {
+            break;
+        }
+        let galley = layout_text(
+            ui,
+            &text,
+            egui::FontId::proportional(12.0),
+            rgb(t.text_secondary),
+            rect.right() - x - 8.0,
+        );
+        let w = galley.size().x;
+        let y = rect.top() + 30.0;
+        painter.galley(egui::pos2(x, y), galley, rgb(t.text_secondary));
+        if struck {
+            painter.hline(
+                x..=(x + w),
+                y + 8.0,
+                egui::Stroke::new(1.0_f32, rgb(t.text_secondary)),
+            );
+        }
+        x += w + 8.0;
+    }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -804,27 +816,37 @@ pub(super) fn product_detail_body(
             ui.label(RichText::new(description).size(15.0).color(rgb(t.text_primary)));
         });
     }
-    ui.add_space(SP_2);
-    dock_separator(ui, t);
-    ui.add_space(SP_1);
-    dock_prose(ui, |ui| {
-        ui.horizontal(|ui| {
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(20.0, 20.0), egui::Sense::hover());
-            crate::icons::draw(
-                ui.painter(),
-                Icon::Storefront,
-                rect.center(),
-                18.0,
-                rgb(t.text_secondary),
-                rgb(t.bg_panel),
-            );
-            ui.label(
-                RichText::new(crate::i18n::tf("business.product_sold_by", "name", business_name))
+    // The retailer line only when the business has a
+    // name to state; an empty name paints no dangling
+    // "Sold by" and no separator for it.
+    let business_name = business_name.trim();
+    if !business_name.is_empty() {
+        ui.add_space(SP_2);
+        dock_separator(ui, t);
+        ui.add_space(SP_1);
+        dock_prose(ui, |ui| {
+            ui.horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(20.0, 20.0), egui::Sense::hover());
+                crate::icons::draw(
+                    ui.painter(),
+                    Icon::Storefront,
+                    rect.center(),
+                    18.0,
+                    rgb(t.text_secondary),
+                    rgb(t.bg_panel),
+                );
+                ui.label(
+                    RichText::new(crate::i18n::tf(
+                        "business.product_sold_by",
+                        "name",
+                        business_name,
+                    ))
                     .size(14.0)
                     .color(rgb(t.text_secondary)),
-            );
+                );
+            });
         });
-    });
+    }
 }
 
 /// Opens one product's detail page for `jid`: the row
@@ -911,6 +933,7 @@ pub(crate) fn catalog_body(
     let loading = state.loading;
     let catalog_failed = state.failed.is_some();
     let collections_failed = state.collections_failed.is_some();
+    let view = state.view_kind();
     let offers_next_page = state.offers_next_page();
     // QA hook (--product-detail): stage the first visible
     // product's detail open once the catalog has landed,
@@ -925,50 +948,114 @@ pub(crate) fn catalog_body(
             open_product_detail(business, jid, product);
         }
     }
-    // The failure text replaces the view only when nothing
-    // ever landed; with products or collections on screen a
-    // later page's failure must not hide them, and the
-    // load-more row below is that page's retry.
-    let failed = (catalog_failed || collections_failed)
-        && products.is_empty()
-        && collections.as_ref().is_none_or(|c| c.is_empty());
-    if failed {
-        crate::empty_states::inline(
-            ui,
-            t,
-            crate::empty_states::Pictogram::Catalog,
-            &crate::i18n::t("business.catalog_failed"),
-        );
-        // A surviving cursor still owes the load-more row
-        // below: it is that page's retry in the failure
-        // branch too.
-        if !offers_next_page {
+    // One honest state at a time (see `CatalogView`): a
+    // fetch in flight is loading, never the empty text; a
+    // failure with nothing landed offers its retry here
+    // instead of stranding the view until a reopen; empty
+    // means both legs landed with nothing to show.
+    match view {
+        crate::state::CatalogView::Loading => {
+            crate::widgets::loading_rows(ui, t, 4, 64.0, 24.0);
             return;
+        }
+        crate::state::CatalogView::Failed => {
+            crate::empty_states::inline(
+                ui,
+                t,
+                crate::empty_states::Pictogram::Catalog,
+                &crate::i18n::t("business.catalog_failed"),
+            );
+            ui.add_space(SP_2);
+            if crate::widgets::button(
+                ui,
+                t,
+                &crate::i18n::t("business.retry"),
+                crate::widgets::Btn::Secondary,
+            )
+            .clicked()
+            {
+                retry_catalog(business, jid, commands);
+            }
+            return;
+        }
+        crate::state::CatalogView::Empty => {
+            crate::empty_states::inline(
+                ui,
+                t,
+                crate::empty_states::Pictogram::Catalog,
+                &crate::i18n::t("business.catalog_empty"),
+            );
+            // An empty view with a surviving cursor still
+            // owes the load-more row below: it is the only
+            // route to the next page (a page of only hidden
+            // products lands here with its cursor alive).
+            if !offers_next_page {
+                return;
+            }
+        }
+        crate::state::CatalogView::Content => {
+            // A partial failure keeps the content and says
+            // what is missing, with its retry, instead of
+            // silently presenting a partial catalog as
+            // whole.
+            if collections_failed {
+                partial_failure_line(ui, t, "business.collections_failed");
+                if crate::widgets::button(
+                    ui,
+                    t,
+                    &crate::i18n::t("business.retry"),
+                    crate::widgets::Btn::Secondary,
+                )
+                .clicked()
+                {
+                    if let Some(state) = business.catalogs.get_mut(jid) {
+                        state.collections_loading = true;
+                        state.collections_failed = None;
+                    }
+                    commands.push(BackendCommand::FetchCollections {
+                        chat_jid: jid.to_owned(),
+                    });
+                }
+                ui.add_space(SP_2);
+            } else if catalog_failed && after.is_none() {
+                partial_failure_line(ui, t, "business.catalog_page_failed");
+                if crate::widgets::button(
+                    ui,
+                    t,
+                    &crate::i18n::t("business.retry"),
+                    crate::widgets::Btn::Secondary,
+                )
+                .clicked()
+                {
+                    retry_catalog(business, jid, commands);
+                }
+                ui.add_space(SP_2);
+            }
         }
     }
     let collections: Vec<backend::LiveCollection> = collections.unwrap_or_default();
-    if !failed && products.is_empty() && collections.is_empty() {
-        crate::empty_states::inline(
-            ui,
-            t,
-            crate::empty_states::Pictogram::Catalog,
-            &crate::i18n::t("business.catalog_empty"),
-        );
-        // An empty view with a surviving cursor still owes
-        // the load-more row below: it is the only route to
-        // the next page.
-        if !offers_next_page {
-            return;
-        }
-    }
-    if !collections.is_empty() {
-        for collection in &collections {
-            ui.label(
-                RichText::new(collection.name.as_deref().unwrap_or(""))
-                    .font(crate::theme::semibold(15.0))
-                    .color(rgb(t.text_primary)),
-            );
-            ui.add_space(SP_1);
+    // Collections as sections only when a collection has
+    // something customer-facing in it; a hidden-only or
+    // empty collection leaves no orphan header, and a
+    // nameless one paints its products without a blank
+    // title line.
+    let visible_collections: Vec<&backend::LiveCollection> = collections
+        .iter()
+        .filter(|c| c.products.iter().any(|p| !p.hidden))
+        .collect();
+    if !visible_collections.is_empty() {
+        for collection in visible_collections {
+            if let Some(name) = collection.name.as_deref().map(str::trim).filter(|n| !n.is_empty())
+            {
+                dock_prose(ui, |ui| {
+                    ui.label(
+                        RichText::new(name)
+                            .font(crate::theme::semibold(15.0))
+                            .color(rgb(t.text_primary)),
+                    );
+                });
+                ui.add_space(SP_1);
+            }
             for product in collection.products.iter().filter(|p| !p.hidden) {
                 if product_row(ui, t, business, commands, product) {
                     open_product_detail(business, jid, product);
@@ -976,8 +1063,8 @@ pub(crate) fn catalog_body(
             }
             ui.add_space(SP_3);
         }
-    } else if !products.is_empty() {
-        for product in &products {
+    } else {
+        for product in products.iter().filter(|p| !p.hidden) {
             if product_row(ui, t, business, commands, product) {
                 open_product_detail(business, jid, product);
             }
@@ -987,14 +1074,14 @@ pub(crate) fn catalog_body(
         crate::widgets::loading_rows(ui, t, 2, 64.0, 24.0);
     } else if let Some(after) = &after {
         let after = after.clone();
-        if crate::widgets::button(
-            ui,
-            t,
-            &crate::i18n::t("business.load_more"),
-            crate::widgets::Btn::Secondary,
-        )
-        .clicked()
-        {
+        // After a failed page this row is that page's
+        // retry, and it says so.
+        let label = if catalog_failed {
+            crate::i18n::t("business.retry")
+        } else {
+            crate::i18n::t("business.load_more")
+        };
+        if crate::widgets::button(ui, t, &label, crate::widgets::Btn::Secondary).clicked() {
             if let Some(state) = business.catalogs.get_mut(jid) {
                 state.loading = true;
             }
@@ -1004,4 +1091,45 @@ pub(crate) fn catalog_body(
             });
         }
     }
+}
+
+/// Re-asks whichever catalog legs the fetch plan owes:
+/// the failed view's retry, in place, without a back and
+/// reopen round trip.
+fn retry_catalog(
+    business: &mut BusinessState,
+    jid: &str,
+    commands: &mut Vec<BackendCommand>,
+) {
+    let Some(state) = business.catalogs.get_mut(jid) else {
+        return;
+    };
+    let (fetch_catalog, fetch_collections) = state.fetch_plan();
+    // A landed-but-failed first page is in the plan; a
+    // collections failure with no landed collections is
+    // too. When neither leg is owed (a failure recorded
+    // over landed content), re-ask the catalog page so
+    // the retry is never a dead button.
+    if fetch_collections {
+        state.collections_loading = true;
+        state.collections_failed = None;
+        commands.push(BackendCommand::FetchCollections { chat_jid: jid.to_owned() });
+    }
+    if fetch_catalog || !fetch_collections {
+        state.loading = true;
+        commands.push(BackendCommand::FetchCatalog {
+            chat_jid: jid.to_owned(),
+            after: state.after.clone(),
+        });
+    }
+}
+
+/// The partial-failure note over catalog content: what
+/// could not load, in the secondary voice at the prose
+/// inset.
+fn partial_failure_line(ui: &mut egui::Ui, t: Tokens, key: &'static str) {
+    dock_prose(ui, |ui| {
+        ui.label(RichText::new(crate::i18n::t(key)).size(13.0).color(rgb(t.text_secondary)));
+    });
+    ui.add_space(SP_1);
 }

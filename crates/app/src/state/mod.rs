@@ -59,7 +59,7 @@ pub(crate) use business::{
     OwnBusinessQa,
 };
 pub(crate) use catalog::{
-    CatalogState, LabelForm, ListsCreateDraft, OrderDialog, OrderDialogState, ProductDetail,
+    CatalogState, CatalogView, LabelForm, ListsCreateDraft, OrderDialog, OrderDialogState, ProductDetail,
     ProductImageMap, ProductImageState,
 };
 #[cfg(test)]
