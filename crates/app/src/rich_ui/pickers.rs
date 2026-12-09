@@ -152,10 +152,7 @@ impl App {
     /// outside the panes (draw_picker paints it on top for
     /// both tabs).
     fn picker_emoji_tab(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
-        // The picker is the color-emoji font's first-need
-        // surface: opening it drives the lazy install, so the
-        // device face is registered here first if the frame
-        // loop has not landed it yet.
+        // First need of the color-emoji font: drive its lazy install.
         crate::emoji_font::poll_lazy_install(ui.ctx());
         // The shared search pill; filtering lowercases the query.
         let search = crate::widgets::search_pill(
