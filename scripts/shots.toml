@@ -771,7 +771,7 @@ notes = "The emoji picker in the light scheme: seated tab, search pill and grid 
 name = "conversation-sticker"
 group = "conversation"
 mode = "demo"
-args = ["--screen", "chats", "--select-chat", "1", "--scroll-to", "26"]
+args = ["--screen", "chats", "--select-chat", "1", "--scroll-to", "24"]
 notes = "The open conversation located at its sticker message: bare transparent artwork, timestamp pill below, no bubble fill."
 
 [[scenario]]
