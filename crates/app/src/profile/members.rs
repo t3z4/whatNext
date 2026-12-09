@@ -127,7 +127,7 @@ pub(super) fn media_thumb_strip(
                         rect.center(),
                         crate::icons::SIZE_CONTROL,
                         rgb(t.text_faint),
-                        crate::theme::panel_step_rgb(t),
+                        crate::theme::panel_step_fill(t),
                     );
                 }
             }

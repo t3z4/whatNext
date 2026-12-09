@@ -823,7 +823,7 @@ impl App {
                         rect.center(),
                         44.0,
                         rgb(t.text_secondary),
-                        crate::theme::panel_step_rgb(t),
+                        crate::theme::panel_step_fill(t),
                     );
                     crate::icons::draw(
                         ui.painter(),
@@ -831,7 +831,7 @@ impl App {
                         rect.center() + Vec2::new(16.0, -16.0),
                         16.0,
                         rgb(t.text_secondary),
-                        crate::theme::panel_step_rgb(t),
+                        crate::theme::panel_step_fill(t),
                     );
                 }
             }

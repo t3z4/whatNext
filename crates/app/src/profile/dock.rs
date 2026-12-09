@@ -653,7 +653,7 @@ pub(crate) fn verify_body(
                     rect.center(),
                     32.0,
                     rgb(t.text_secondary),
-                    crate::theme::panel_step_rgb(t),
+                    crate::theme::panel_step_fill(t),
                 );
             });
         }
