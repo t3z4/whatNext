@@ -109,7 +109,7 @@ impl App {
                         {
                             let dot = self.update_available();
                             let label = crate::i18n::ts("nav.update");
-                            if rail_button(ui, crate::icons::Icon::Update, &label, false, 0, dot, t)
+                            if rail_button(ui, crate::icons::Icon::Update, label, false, 0, dot, t)
                             {
                                 let ctx = ui.ctx().clone();
                                 self.open_update_dialog(&ctx);
@@ -133,7 +133,7 @@ impl App {
             self.shell.screen == Screen::Chats && self.chatlist.selected_chat == meta_id
         });
         let label = crate::i18n::ts("nav.meta_ai");
-        if rail_button(ui, crate::icons::Icon::MetaAi, &label, selected, 0, false, t) {
+        if rail_button(ui, crate::icons::Icon::MetaAi, label, selected, 0, false, t) {
             self.open_meta_ai_chat();
         }
     }
@@ -147,7 +147,7 @@ impl App {
         let dot = self.shell.bug_log.unseen_count() > 0;
         let label = crate::i18n::ts("nav.bug_center");
         let selected = self.shell.bug_log.open;
-        if rail_button(ui, crate::icons::Icon::BugReport, &label, selected, 0, dot, t) {
+        if rail_button(ui, crate::icons::Icon::BugReport, label, selected, 0, dot, t) {
             self.shell.bug_log.open = !self.shell.bug_log.open;
         }
     }
