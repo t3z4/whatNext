@@ -284,19 +284,21 @@ pub fn shift_calendar_month(year: i64, month: u32, months: i64) -> Option<(i64, 
     if !(1..=9999).contains(&year) || !(1..=12).contains(&month) {
         return None;
     }
-    let total = year * 12 + i64::from(month) - 1 + months;
+    let total = (year * 12 + i64::from(month) - 1).checked_add(months)?;
     let (year, month) = (total.div_euclid(12), total.rem_euclid(12) as u32 + 1);
     (1..=9999).contains(&year).then_some((year, month))
 }
 
 /// Shifts a strict `YYYY-MM-DD` date by whole days for the
 /// event form's date stepper; None when the text is not a
-/// real date, so the stepper never invents one.
+/// real date or the shift leaves the years the form's parser
+/// accepts, so the stepper never invents one.
 #[must_use]
 pub fn shift_event_date(date: &str, days: i64) -> Option<String> {
     let secs = parse_event_datetime(date, "00:00")?;
-    let (y, m, d) = civil_from_days(secs.div_euclid(86_400) + days);
-    Some(format!("{y:04}-{m:02}-{d:02}"))
+    let shifted = secs.div_euclid(86_400).checked_add(days)?;
+    let (y, m, d) = civil_from_days(shifted);
+    (1..=9999).contains(&y).then(|| format!("{y:04}-{m:02}-{d:02}"))
 }
 
 /// Shifts a strict `HH:MM` time by minutes for the event
@@ -305,7 +307,9 @@ pub fn shift_event_date(date: &str, days: i64) -> Option<String> {
 #[must_use]
 pub fn shift_event_time(time: &str, minutes: i64) -> Option<String> {
     let secs = parse_event_datetime("2026-01-01", time)?;
-    let total = (secs.rem_euclid(86_400) / 60 + minutes).rem_euclid(24 * 60);
+    // Reduce the shift first so an extreme minute count wraps
+    // inside the day instead of overflowing the addition.
+    let total = (secs.rem_euclid(86_400) / 60 + minutes.rem_euclid(24 * 60)).rem_euclid(24 * 60);
     Some(format!("{:02}:{:02}", total / 60, total % 60))
 }
 
@@ -666,6 +670,83 @@ mod tests {
         assert_eq!(shift_calendar_month(2026, 12, 1), Some((2027, 1)));
         assert_eq!(shift_calendar_month(2026, 1, -1), Some((2025, 12)));
         assert_eq!(shift_calendar_month(9999, 12, 1), None);
+    }
+
+    #[test]
+    fn calendar_shifts_round_trip_across_leap_and_century_years() {
+        // Every month of a leap year, a plain year, a century
+        // year that is not leap, and a 400-year leap: shifting
+        // by the month's length lands on the same day of the
+        // next month, and shifting back returns the start.
+        for year in [1900, 2000, 2024, 2026, 2100] {
+            for month in 1..=12u32 {
+                let (_, days) = month_calendar(year, month).expect("calendar");
+                let start = format!("{year:04}-{month:02}-01");
+                let (next_year, next_month) =
+                    shift_calendar_month(year, month, 1).expect("next month");
+                let shifted = shift_event_date(&start, i64::from(days)).expect("shift");
+                assert_eq!(shifted, format!("{next_year:04}-{next_month:02}-01"), "{start}");
+                assert_eq!(
+                    shift_event_date(&shifted, -i64::from(days)).as_deref(),
+                    Some(start.as_str())
+                );
+                assert_eq!(
+                    shift_calendar_month(next_year, next_month, -1),
+                    Some((year, month))
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn month_calendar_leading_blanks_advance_with_the_month_length() {
+        // The Monday-first blank count of a month plus its day
+        // count, modulo a week, is the next month's blank count:
+        // the picker grid never gains or loses a weekday.
+        for year in [1999, 2024, 2026, 2031] {
+            for month in 1..=12u32 {
+                let (leading, days) = month_calendar(year, month).expect("calendar");
+                assert!(leading < 7, "{year}-{month} leading {leading}");
+                let (next_year, next_month) =
+                    shift_calendar_month(year, month, 1).expect("next month");
+                let (next_leading, _) =
+                    month_calendar(next_year, next_month).expect("next calendar");
+                assert_eq!(next_leading, (leading + days) % 7, "{year}-{month}");
+            }
+        }
+        assert_eq!(month_calendar(10000, 1), None);
+        assert_eq!(month_calendar(2026, 0), None);
+    }
+
+    #[test]
+    fn calendar_shifts_refuse_to_leave_the_supported_years() {
+        assert_eq!(shift_event_date("0001-01-01", -1), None);
+        assert_eq!(shift_event_date("9999-12-31", 1), None);
+        assert_eq!(shift_event_date("2026-01-01", i64::MAX), None);
+        assert_eq!(shift_event_date("2026-01-01", i64::MIN), None);
+        assert_eq!(shift_calendar_month(2026, 6, i64::MAX), None);
+        assert_eq!(shift_calendar_month(2026, 6, i64::MIN), None);
+        assert_eq!(shift_calendar_month(1, 1, -1), None);
+        // The largest in-range month move still lands exactly.
+        assert_eq!(shift_calendar_month(1, 1, 119_987), Some((9999, 12)));
+        assert_eq!(shift_calendar_month(9999, 12, -119_987), Some((1, 1)));
+    }
+
+    #[test]
+    fn event_time_shifts_wrap_and_round_trip_at_any_magnitude() {
+        for start in ["00:00", "00:14", "12:30", "23:45", "23:59"] {
+            for minutes in [1i64, 15, 90, 1_439, 1_440, -1, -1_441, i64::MAX, i64::MIN] {
+                let shifted = shift_event_time(start, minutes).expect("shift");
+                // Shifting back by the same count, reduced the
+                // same way, returns the start of the day cycle.
+                let back = shift_event_time(&shifted, minutes.rem_euclid(1_440) * -1)
+                    .expect("shift back");
+                assert_eq!(back, start, "{start} by {minutes}");
+            }
+        }
+        assert_eq!(shift_event_time("24:00", 15), None);
+        assert_eq!(shift_event_time("12:60", 15), None);
+        assert_eq!(shift_event_time("", 15), None);
     }
 
     #[test]
