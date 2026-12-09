@@ -41,11 +41,7 @@ impl Rgb {
         };
         let bytes = digits.as_bytes();
         match bytes.len() {
-            3 => Ok(Self(
-                nibble(bytes[0])? * 17,
-                nibble(bytes[1])? * 17,
-                nibble(bytes[2])? * 17,
-            )),
+            3 => Ok(Self(nibble(bytes[0])? * 17, nibble(bytes[1])? * 17, nibble(bytes[2])? * 17)),
             6 => {
                 let pair = |i: usize| -> Result<u8, HexError> {
                     Ok(nibble(bytes[i])? * 16 + nibble(bytes[i + 1])?)
@@ -307,10 +303,8 @@ fn contrast_warnings(t: &Tokens) -> Vec<ContrastWarning> {
         .into_iter()
         .filter_map(|(pair, fg, bg)| {
             let ratio = contrast_ratio(fg, bg);
-            (ratio < 4.5).then_some(ContrastWarning {
-                pair,
-                ratio_x100: (ratio * 100.0).round() as u16,
-            })
+            (ratio < 4.5)
+                .then_some(ContrastWarning { pair, ratio_x100: (ratio * 100.0).round() as u16 })
         })
         .collect()
 }
