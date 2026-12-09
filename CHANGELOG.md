@@ -16,6 +16,12 @@ versioning.
 
 ### Changed
 
+- README gained a technical reference (architecture,
+  workspace layout, platform packages, settings split,
+  diagnostics) and credits ZapZap as its inspiration and
+  whatsapp-rust as the protocol library; the
+  whatsapp-rust integration choices are recorded in
+  docs/WHATSAPP-RUST.md
 - The bug center is a popup over the current screen instead
   of a list panel replacing the chat list, with the complete
   bug surface inside it
@@ -351,9 +357,9 @@ across the app.
 
 ### Fixed
 
-- Continued parity slicing across the shell, chat list,
+- Continued parity work across the shell, chat list,
   conversation, menus, panels, dock, media, and settings
-  surfaces, tracked in the slicing audit
+  surfaces
 - Settings: removed the pinned Log out row and the Remove
   photo button, matching native
 - The ended-call summary card is gone
