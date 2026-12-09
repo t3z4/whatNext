@@ -62,6 +62,13 @@ cache size, debug logging, and an optional app lock code
 that gates the window at launch, a casual-access gate on
 this device rather than encryption) live in their own
 Advanced section, separate from the WhatsApp settings.
+The render scale (75 to 150 percent) applies live as the
+zoom factor over the display scaling and the small-mode
+density step, so layout breakpoints, dialogs, menus and
+bubbles all see the window at the chosen scale: raising
+it on a fixed window moves the shell toward single-pane
+like narrowing the window, and floating surfaces clamp
+inside the point width that remains.
 An opt-in Custom Theme (accent colors, gradient, corner
 radius) also lives there and is off by default. Multiple
 accounts can be stored on one device and switched from

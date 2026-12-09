@@ -6,6 +6,7 @@ pub(crate) mod anchor;
 mod chrome;
 mod composer;
 mod composer_mentions;
+mod composer_recording;
 mod dock_overlay;
 mod message_select;
 mod quote_jump;
@@ -99,6 +100,19 @@ pub(super) fn side_margin(panel_w: f32) -> f32 {
     } else {
         (panel_w * 0.055).clamp(14.0, 72.0)
     }
+}
+
+/// The content width of a composer-anchored chooser popup
+/// (quick replies, mentions): the composer width less its
+/// side margins and the reserved send slot, floored at
+/// 200 pt while the pane can hold that floor. The floor
+/// yields to the pane itself (less the popup frame's side
+/// margins) so a raised render scale, which shrinks the
+/// point width under the window minimum, cannot push the
+/// popup past the conversation's right edge.
+pub(super) fn composer_popup_width(panel_w: f32, fmargin: f32) -> f32 {
+    let cap = (panel_w - fmargin * 2.0 - 24.0).max(0.0);
+    (panel_w - fmargin * 2.0 - 90.0).max(200.0_f32.min(cap)).min(cap)
 }
 
 /// Re-seeds an [`egui::Area`]'s stored width from the width the
@@ -515,14 +529,10 @@ impl App {
         self.panels.new_chat.step = crate::state::NewChatStep::ContactForm;
     }
 
-    pub(crate) fn draw_conversation(&mut self, root: &mut egui::Ui) {
-        // The header badges from the same verified book as
-        // the chat list.
-        self.apply_verified_badges();
-        let t = self.tokens();
-        // The demo photo texture is built only when this view can
-        // actually show it: when the open conversation contains a
-        // photo or video message.
+    /// Builds the demo photo texture only when this view can
+    /// actually show it: when the open conversation contains
+    /// a photo or video message.
+    fn ensure_demo_photo_texture(&mut self, ctx: &egui::Context) {
         if self.media.photo_texture.is_none()
             && self.conversation.conversation.iter().any(|m| {
                 matches!(
@@ -531,8 +541,16 @@ impl App {
                 )
             })
         {
-            self.media.photo_texture = Some(crate::media::demo_photo(root.ctx()));
+            self.media.photo_texture = Some(crate::media::demo_photo(ctx));
         }
+    }
+
+    pub(crate) fn draw_conversation(&mut self, root: &mut egui::Ui) {
+        // The header badges from the same verified book as
+        // the chat list.
+        self.apply_verified_badges();
+        let t = self.tokens();
+        self.ensure_demo_photo_texture(root.ctx());
         let now = root.ctx().input(|i| i.time);
         // Bottom clearance for the floating composer stack: the
         // stack's height as measured the last time it was drawn

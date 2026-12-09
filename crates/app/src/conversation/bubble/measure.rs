@@ -142,7 +142,7 @@ pub(super) fn measure_kind(
         }
         MessageKind::Image { caption: _, view_once: true } => {
             body_galley = layout_text(ui, "", body_font.clone(), text_color, inner_max);
-            content_w = content_w.max(222.0);
+            content_w = content_w.max(222.0_f32.min(inner_max.max(0.0)));
             kind_h = VIEW_ONCE_THUMB;
         }
         MessageKind::Image { caption, view_once: false } => {
@@ -160,12 +160,12 @@ pub(super) fn measure_kind(
             // A spent view-once sticker collapses to its
             // receipt, like a spent view-once photo.
             body_galley = layout_text(ui, "", body_font.clone(), text_color, inner_max);
-            content_w = content_w.max(170.0);
+            content_w = content_w.max(170.0_f32.min(inner_max.max(0.0)));
             kind_h = 34.0;
         }
         MessageKind::Sticker => {
             body_galley = layout_text(ui, "", body_font.clone(), text_color, inner_max);
-            let (w, h) = sticker_dims(media.photo_aspect);
+            let (w, h) = sticker_dims_capped(media.photo_aspect, inner_max.max(0.0));
             content_w = content_w.max(w);
             kind_h = h;
         }
@@ -180,7 +180,7 @@ pub(super) fn measure_kind(
                 kind_h = h;
             } else if *view_once {
                 body_galley = layout_text(ui, "", body_font.clone(), text_color, inner_max);
-                content_w = content_w.max(222.0);
+                content_w = content_w.max(222.0_f32.min(inner_max.max(0.0)));
                 kind_h = VIEW_ONCE_THUMB;
             } else {
                 body_galley = layout_text(ui, "", body_font.clone(), text_color, inner_max);
@@ -200,7 +200,7 @@ pub(super) fn measure_kind(
             // A spent view-once voice note collapses to its
             // receipt, like a spent view-once photo.
             body_galley = layout_text(ui, "", body_font.clone(), text_color, inner_max);
-            content_w = content_w.max(170.0);
+            content_w = content_w.max(170.0_f32.min(inner_max.max(0.0)));
             kind_h = 34.0;
         }
         MessageKind::Voice { .. }
@@ -360,8 +360,11 @@ pub(super) fn measure_kind(
             let show_guests = event_show_guests(*extra_guests, *my_rsvp, *canceled);
             // The RSVP row needs room for three buttons; the
             // card never goes narrower than that.
-            content_w =
-                content_w.max(body_galley.size().x).max(if *canceled { 0.0 } else { 280.0 });
+            content_w = content_w.max(body_galley.size().x).max(if *canceled {
+                0.0
+            } else {
+                280.0_f32.min(inner_max.max(0.0))
+            });
             let when = frame.derived.event_when.as_deref().unwrap_or("");
             // The metadata rows lay out at the final inner
             // width in the paint pass; grow the card to their
@@ -445,7 +448,7 @@ pub(super) fn measure_kind(
             body_galley = layout_text(ui, "", body_font.clone(), text_color, inner_max);
             let summary = frame.derived.order_summary.as_deref().unwrap_or("");
             let sw = measure_text(ui, summary, FontId::proportional(12.0));
-            content_w = content_w.max((sw + 52.0).max(190.0));
+            content_w = content_w.max((sw + 52.0).max(190.0).min(inner_max.max(0.0)));
             kind_h = 42.0;
         }
         MessageKind::Carousel { body, cards } => {
@@ -461,7 +464,13 @@ pub(super) fn measure_kind(
                 Some(crate::theme::TEXT_BODY * BODY_LEADING),
             );
             let shown = cards.len().min(CAROUSEL_MAX_CARDS);
-            let row_w = (shown.min(CAROUSEL_CARDS_PER_ROW) as f32 * 158.0).min(316.0);
+            let per_row = shown.min(CAROUSEL_CARDS_PER_ROW);
+            let card_w = carousel_card_w(inner_max.max(0.0));
+            let row_w = if per_row == 0 {
+                0.0
+            } else {
+                per_row as f32 * card_w + (per_row - 1) as f32 * 8.0
+            };
             content_w = content_w.max(body_galley.size().x.max(row_w));
             // Cards wrap two per row: the rows stack with an
             // 8 px gap, each row at the uniform card height.
@@ -470,7 +479,14 @@ pub(super) fn measure_kind(
                 + if cards.is_empty() {
                     0.0
                 } else {
-                    6.0 + rows as f32 * carousel_card_h(ui, cards, text_color, secondary)
+                    6.0 + rows as f32
+                        * carousel_card_h(
+                            ui,
+                            cards,
+                            text_color,
+                            secondary,
+                            (card_w - 16.0).max(0.0),
+                        )
                         + (rows - 1) as f32 * 8.0
                         + 8.0
                 };
