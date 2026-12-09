@@ -23,7 +23,11 @@ ArrowUp enter from the trigger and wrap at both ends, Home
 and End jump to the first and last row, Tab and Shift+Tab
 cycle inside the open menu, Enter and Space activate the
 focused row, and Escape closes the menu and returns focus
-to the widget that held it when the menu opened. In the
+to the widget that held it when the menu opened. The chat
+row menu answers the same keys; ArrowRight on its Mute
+row opens the submenu flyout and enters it, ArrowLeft or
+Escape inside the flyout steps back to the Mute row, and
+ArrowRight on the list row opens the list picker. In the
 chat list, ArrowDown and ArrowUp walk the rows from a
 focused row (ArrowDown also enters from the search field),
 Home and End jump to the first and last chat, PageDown and
