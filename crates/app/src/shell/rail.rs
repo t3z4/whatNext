@@ -67,15 +67,15 @@ impl App {
                             _ => 0,
                         };
                         let dot = screen == Screen::Updates && status_unviewed;
-                        let dot_label = dot.then(|| crate::i18n::t("nav.new_updates"));
+                        let a11y = nav_a11y_label(label, count, dot);
                         if rail_button(
                             ui,
                             *icon,
                             label,
-                            self.shell.screen == screen,
+                            &a11y,
+                            Some(self.shell.screen == screen),
                             count,
                             dot,
-                            dot_label.as_deref(),
                             t,
                         ) {
                             self.shell.screen = screen;
@@ -99,26 +99,7 @@ impl App {
                         ui.add_space(SP_1);
                         self.rail_bug_center_entry(ui, t);
                         ui.add_space(SP_1);
-                        // The update entry: a click checks in the
-                        // background and answers by toast; only a
-                        // standing offer opens the dialog.
-                        {
-                            let dot = self.update_available();
-                            let label = crate::i18n::ts("nav.update");
-                            if rail_button(
-                                ui,
-                                crate::icons::Icon::Update,
-                                label,
-                                false,
-                                0,
-                                dot,
-                                None,
-                                t,
-                            ) {
-                                let ctx = ui.ctx().clone();
-                                self.open_update_dialog(&ctx);
-                            }
-                        }
+                        self.rail_update_entry(ui, t);
                     });
                 });
             });
@@ -137,8 +118,30 @@ impl App {
             self.shell.screen == Screen::Chats && self.chatlist.selected_chat == meta_id
         });
         let label = crate::i18n::ts("nav.meta_ai");
-        if rail_button(ui, crate::icons::Icon::MetaAi, label, selected, 0, false, None, t) {
+        if rail_button(ui, crate::icons::Icon::MetaAi, label, label, Some(selected), 0, false, t) {
             self.open_meta_ai_chat();
+        }
+    }
+
+    /// The update entry in the rail's lower set, above the
+    /// bug center entry: a click checks in the background
+    /// and answers by toast, and only a standing offer or
+    /// staged restart opens the dialog; the dot is the
+    /// standing offer or staged restart, the same signal
+    /// the Settings > About row carries. The tooltip stays
+    /// the plain entry name; the accessible name says when
+    /// an update is standing.
+    fn rail_update_entry(&mut self, ui: &mut egui::Ui, t: Tokens) {
+        let dot = self.update_available();
+        let label = crate::i18n::ts("nav.update");
+        let a11y = if dot {
+            crate::i18n::t("about_page.dialog_title_available")
+        } else {
+            label.to_owned()
+        };
+        if rail_button(ui, crate::icons::Icon::Update, label, &a11y, None, 0, dot, t) {
+            let ctx = ui.ctx().clone();
+            self.open_update_dialog(&ctx);
         }
     }
 
@@ -151,10 +154,8 @@ impl App {
         let dot = self.shell.bug_log.unseen_count() > 0;
         let label = crate::i18n::ts("nav.bug_center");
         let selected = self.shell.bug_log.open;
-        if rail_button(ui, crate::icons::Icon::BugReport, label, selected, 0, dot, None, t) {
-            if self.shell.bug_log.open {
-                self.shell.bug_log.mark_seen();
-            }
+        let a11y = nav_a11y_label(label, 0, dot);
+        if rail_button(ui, crate::icons::Icon::BugReport, label, &a11y, Some(selected), 0, dot, t) {
             self.shell.bug_log.open = !self.shell.bug_log.open;
         }
     }
@@ -186,13 +187,6 @@ impl App {
                 crate::theme::glass_wash(t, t.bg_panel_alt, wash_a as u8),
             );
         }
-        if resp.has_focus() {
-            ui.painter().circle_stroke(
-                rect.center(),
-                19.25,
-                egui::Stroke::new(1.5_f32, rgb(t.accent)),
-            );
-        }
         crate::profile::paint_my_avatar_disc(
             ui.painter(),
             rect.center(),
@@ -200,6 +194,23 @@ impl App {
             &self.panels.my_profile,
             t,
         );
+        // The keyboard focus ring, the rail button's own
+        // circle: the avatar is a click target like every
+        // other rail control, so tabbing to it must show.
+        if resp.has_focus() {
+            ui.painter().circle_stroke(
+                rect.center(),
+                19.25,
+                egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            );
+        }
+        let account_label = crate::i18n::ts("nav.account");
+        let menu_open = self.shell.account_menu_open;
+        resp.widget_info(|| {
+            let mut info = egui::WidgetInfo::labeled(egui::Role::Button, true, account_label);
+            info.selected = Some(menu_open);
+            info
+        });
         if resp.clicked() {
             // The avatar is the account popup's
             // door (owner's ruling, 6 Dec 2026:
@@ -290,5 +301,21 @@ impl App {
         self.panels.community_home_from_overview = false;
         self.panels.community_origin = None;
         self.select_chat_now(id);
+    }
+}
+
+/// The navigation entry's accessible name: the plain label, plus
+/// what its badge or dot says visually, so a screen reader
+/// hears the unread count or the new-content marker the
+/// sighted user sees. The tooltip keeps the plain label.
+pub(crate) fn nav_a11y_label(label: &str, count: u32, dot: bool) -> String {
+    if count == 1 {
+        format!("{label}, {}", crate::i18n::t("nav.badge_unread_one"))
+    } else if count > 1 {
+        format!("{label}, {}", crate::i18n::tf("nav.badge_unread", "count", &count.to_string()))
+    } else if dot {
+        format!("{label}, {}", crate::i18n::t("nav.badge_new"))
+    } else {
+        label.to_owned()
     }
 }

@@ -17,6 +17,9 @@
 "nav.bug_center" = "Pusat bug"
 "nav.calls" = "Panggilan"
 "nav.updates" = "Pembaruan"
+"nav.badge_unread_one" = "1 pesan belum dibaca"
+"nav.badge_unread" = "{count} pesan belum dibaca"
+"nav.badge_new" = "konten baru"
 "nav.new_updates" = "pembaruan baru"
 
 # ---- connect ----

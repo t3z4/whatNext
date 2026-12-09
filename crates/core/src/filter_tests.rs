@@ -73,6 +73,39 @@ fn channel_chats_live_only_in_the_channels_filter() {
 }
 
 #[test]
+fn channels_have_unread_answers_only_for_live_unread_channels() {
+    let mut chats = demo_chats();
+    for chat in &mut chats {
+        chat.unread = 0;
+    }
+    assert!(!channels_have_unread(&chats));
+    // An unread direct chat never lights the channel signal.
+    let dm = chats.iter_mut().find(|c| c.kind == ChatKind::Dm).unwrap();
+    dm.unread = 3;
+    assert!(!channels_have_unread(&chats));
+    // A live channel with unread posts does.
+    let channel = chats.iter_mut().find(|c| c.kind != ChatKind::Dm).unwrap();
+    channel.kind = ChatKind::Channel;
+    channel.unread = 2;
+    channel.muted = false;
+    channel.archived = false;
+    channel.locked = false;
+    assert!(channels_have_unread(&chats));
+    // Muted, archived and locked channels stay quiet: the
+    // user has already put each of those out of the way.
+    for quiet in ["muted", "archived", "locked"] {
+        let mut chats = chats.clone();
+        let channel = chats.iter_mut().find(|c| c.kind == ChatKind::Channel).unwrap();
+        match quiet {
+            "muted" => channel.muted = true,
+            "archived" => channel.archived = true,
+            _ => channel.locked = true,
+        }
+        assert!(!channels_have_unread(&chats), "{quiet} channel must stay quiet");
+    }
+}
+
+#[test]
 fn locked_chats_live_only_in_the_locked_filter() {
     let mut chats = demo_chats();
     let target = chats.iter_mut().find(|c| !c.archived).unwrap();

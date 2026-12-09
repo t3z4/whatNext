@@ -17,6 +17,7 @@ mod inputs;
 mod list_nav;
 mod list_row;
 mod menus;
+mod rail;
 mod scroll;
 mod search;
 
@@ -32,6 +33,7 @@ pub use inputs::*;
 pub use list_nav::*;
 pub use list_row::*;
 pub use menus::*;
+pub use rail::*;
 pub use scroll::*;
 pub use search::*;
 
