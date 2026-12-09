@@ -3273,7 +3273,7 @@ impl App {
             self.panels.updates.status_privacy_list.len(),
         );
         let galley = ui.painter().layout_no_wrap(
-            label,
+            label.clone(),
             FontId::proportional(tokens::TEXT_BODY2),
             egui::Color32::WHITE,
         );
@@ -3309,19 +3309,9 @@ impl App {
             egui::Color32::WHITE,
             egui::Color32::TRANSPARENT,
         );
+        let audience_label = format!("{}: {}", crate::i18n::t("updates.audience"), label);
         resp.widget_info(|| {
-            egui::WidgetInfo::labeled(
-                egui::Role::Button,
-                true,
-                format!(
-                    "{}: {}",
-                    crate::i18n::t("updates.audience"),
-                    crate::status_composer::audience_pill_label(
-                        &self.panels.updates.status_privacy_mode,
-                        self.panels.updates.status_privacy_list.len(),
-                    )
-                ),
-            )
+            egui::WidgetInfo::labeled(egui::Role::Button, true, audience_label.clone())
         });
         if resp.has_focus() {
             ui.painter().rect_stroke(
@@ -3402,7 +3392,7 @@ impl App {
             &mut self.panels.updates.composer_emoji_query,
         );
         child.add_space(8.0);
-        self.composer_emoji_tabs(&mut child, t);
+        crate::status_composer_sheets::composer_emoji_tabs(self, &mut child, t);
         child.add_space(4.0);
         let tab = self.panels.updates.composer_emoji_tab;
         let query = self.panels.updates.composer_emoji_query.trim().to_lowercase();
@@ -3524,14 +3514,14 @@ impl App {
             "status_composer_privacy_rows",
             egui::ScrollArea::vertical().auto_shrink([false, false]),
             |ui| {
-                self.composer_privacy_rows(ui, t);
+                crate::status_composer_sheets::composer_privacy_rows(self, ui, t);
                 ui.add_space(10.0);
                 ui.label(
                     RichText::new(crate::i18n::t("privacy.status_cross_post_caption"))
                         .size(tokens::TEXT_BODY2)
                         .color(rgb(t.text_secondary)),
                 );
-                self.composer_instagram_row(ui, t);
+                crate::status_composer_sheets::composer_instagram_row(self, ui, t);
                 ui.add_space(8.0);
                 ui.label(
                     RichText::new(crate::i18n::t("privacy.status_privacy_footnote"))
@@ -3596,7 +3586,7 @@ impl App {
             &crate::i18n::t("search.clear"),
             &mut self.panels.updates.composer_picker_query,
         );
-        self.composer_picker_chips(&mut child, t, &contacts);
+        crate::status_composer_sheets::composer_picker_chips(self, &mut child, t, &contacts);
         let query = self.panels.updates.composer_picker_query.trim().to_lowercase();
         let footer_h = 84.0;
         let list_h = (child.available_height() - footer_h).max(80.0);
@@ -3634,7 +3624,7 @@ impl App {
                 },
             );
         }
-        if self.composer_picker_footer(ui, screen, t, footer_h) {
+        if crate::status_composer_sheets::composer_picker_footer(self, ui, screen, t, footer_h) {
             done = true;
         }
         if back {
@@ -3646,277 +3636,6 @@ impl App {
             self.panels.updates.composer_picker = None;
             self.set_status_privacy(mode, draft);
         }
-    }
-    /// The emoji category tabs: one per group, the
-    /// group first emoji as its glyph, the selected tab
-    /// underlined in the accent.
-    fn composer_emoji_tabs(&mut self, child: &mut egui::Ui, t: core::theme::Tokens) {
-        // The category tabs: one per group, the group's first
-        // emoji as its glyph, the selected tab underlined in
-        // the accent.
-        let tab = self.panels.updates.composer_emoji_tab;
-        child.horizontal(|ui| {
-            for (idx, group) in crate::rich_ui::emoji::GROUPS.iter().enumerate() {
-                let glyph = group.emoji.first().map(|e| e.0).unwrap_or("");
-                let (rect, resp) = ui.allocate_exact_size(Vec2::new(44.0, 36.0), Sense::click());
-                ui.painter().text(
-                    rect.center(),
-                    Align2::CENTER_CENTER,
-                    glyph,
-                    FontId::proportional(tokens::status::EMOJI_TAB_SIZE),
-                    rgb(t.text_primary),
-                );
-                if idx == tab {
-                    ui.painter().rect_filled(
-                        egui::Rect::from_min_size(
-                            Pos2::new(rect.left() + 6.0, rect.bottom() - 3.0),
-                            Vec2::new(rect.width() - 12.0, 3.0),
-                        ),
-                        CornerRadius::same(tokens::RADIUS_HAIRLINE),
-                        rgb(t.accent),
-                    );
-                }
-                resp.widget_info(|| {
-                    egui::WidgetInfo::selected(
-                        egui::Role::Tab,
-                        true,
-                        idx == tab,
-                        crate::i18n::t(group.label_key),
-                    )
-                });
-                if resp.has_focus() {
-                    ui.painter().rect_stroke(
-                        rect.shrink(0.75),
-                        CornerRadius::same(8),
-                        egui::Stroke::new(1.5, rgb(t.accent)),
-                        egui::StrokeKind::Inside,
-                    );
-                }
-                let resp = resp.on_hover_text(crate::i18n::t(group.label_key));
-                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                    self.panels.updates.composer_emoji_tab = idx;
-                }
-            }
-        });
-    }
-
-    /// The radio audience rows of the privacy sheet,
-    /// with their Edit sublines opening the picker.
-    fn composer_privacy_rows(&mut self, child: &mut egui::Ui, t: core::theme::Tokens) {
-        let current_mode = self.panels.updates.status_privacy_mode.clone();
-        let current_list = self.panels.updates.status_privacy_list.clone();
-        let mut change: Option<(String, Vec<String>)> = None;
-        let mut open_picker: Option<String> = None;
-        let excluded = self.panels.updates.status_privacy_list.len();
-        for (value, key, icon, check_badge, glyph, subline) in
-            crate::updates::status_audience_rows(excluded, self.status_audience_label())
-        {
-            let label = crate::i18n::t(key);
-            match crate::updates::status_audience_row(
-                child,
-                t,
-                icon,
-                check_badge,
-                glyph,
-                &label,
-                subline.as_deref(),
-                current_mode == value,
-            ) {
-                crate::updates::AudienceRowAction::Select => {
-                    change = Some((value.to_owned(), current_list.clone()));
-                }
-                crate::updates::AudienceRowAction::OpenPicker => {
-                    open_picker = Some(value.to_owned());
-                }
-                crate::updates::AudienceRowAction::None => {}
-            }
-        }
-        if let Some((mode, jids)) = change {
-            self.set_status_privacy(&mode, jids);
-        }
-        if let Some(mode) = open_picker {
-            self.panels.updates.privacy_picker_draft =
-                self.panels.updates.status_privacy_list.clone();
-            self.panels.updates.composer_picker_query.clear();
-            self.panels.updates.composer_picker = Some(mode);
-        }
-    }
-
-    /// The Instagram story toggle row.
-    fn composer_instagram_row(&mut self, child: &mut egui::Ui, t: core::theme::Tokens) {
-        // The Instagram story toggle, the WA Web row.
-        let on = self.panels.updates.status_share_ig;
-        let (rect, resp) =
-            child.allocate_exact_size(Vec2::new(child.available_width(), 52.0), Sense::click());
-        child.painter().text(
-            Pos2::new(rect.left() + 56.0, rect.center().y),
-            Align2::LEFT_CENTER,
-            crate::i18n::t("updates.instagram_story"),
-            FontId::proportional(tokens::TEXT_BODY),
-            rgb(t.text_primary),
-        );
-        let switch_rect = egui::Rect::from_center_size(
-            Pos2::new(rect.right() - 32.0, rect.center().y),
-            Vec2::new(44.0, 26.0),
-        );
-        crate::widgets::switch_hosted(
-            child,
-            switch_rect,
-            t,
-            on,
-            resp.id,
-            resp.hovered(),
-            resp.is_pointer_button_down_on(),
-            resp.has_focus(),
-        );
-        resp.widget_info(|| {
-            egui::WidgetInfo::selected(
-                egui::Role::Switch,
-                true,
-                on,
-                crate::i18n::t("updates.instagram_story"),
-            )
-        });
-        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-            self.set_status_cross_post(None, Some(!on));
-        }
-    }
-
-    /// The selected chips: avatar, name, remove cross.
-    fn composer_picker_chips(
-        &mut self,
-        child: &mut egui::Ui,
-        t: core::theme::Tokens,
-        contacts: &[(String, String)],
-    ) {
-        // The selected chips: avatar, name, remove cross.
-        let draft = self.panels.updates.privacy_picker_draft.clone();
-        if !draft.is_empty() {
-            child.add_space(10.0);
-            let mut remove: Option<String> = None;
-            child.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
-                for jid in &draft {
-                    let name = contacts
-                        .iter()
-                        .find(|(j, _)| j == jid)
-                        .map(|(_, n)| n.clone())
-                        .unwrap_or_else(|| crate::live::masked_identifier(jid));
-                    let galley = ui.painter().layout_no_wrap(
-                        name.clone(),
-                        FontId::proportional(tokens::status::META_SIZE),
-                        rgb(t.text_primary),
-                    );
-                    let (rect, resp) = ui.allocate_exact_size(
-                        Vec2::new(galley.size().x + 62.0, 34.0),
-                        Sense::click(),
-                    );
-                    ui.painter().rect_filled(
-                        rect,
-                        CornerRadius::same(tokens::status::NAME_CHIP_RADIUS),
-                        rgb(t.bg_search),
-                    );
-                    let photo = self.member_avatar_state(ui.ctx(), jid, &name);
-                    crate::widgets::paint_person_avatar_state(
-                        ui.painter(),
-                        Pos2::new(rect.left() + 17.0, rect.center().y),
-                        13.0,
-                        &name,
-                        (crate::live::jid_id(jid) & 0xff) as u8,
-                        photo,
-                    );
-                    ui.painter().galley(
-                        Pos2::new(rect.left() + 36.0, rect.center().y - galley.size().y / 2.0),
-                        galley,
-                        rgb(t.text_primary),
-                    );
-                    crate::icons::draw(
-                        ui.painter(),
-                        crate::icons::Icon::X,
-                        Pos2::new(rect.right() - 14.0, rect.center().y),
-                        12.0,
-                        rgb(t.text_secondary),
-                        rgb(t.bg_search),
-                    );
-                    resp.widget_info(|| {
-                        egui::WidgetInfo::labeled(
-                            egui::Role::Button,
-                            true,
-                            format!("{}: {name}", crate::i18n::t("common.remove")),
-                        )
-                    });
-                    if resp.has_focus() {
-                        ui.painter().rect_stroke(
-                            rect.shrink(0.75),
-                            CornerRadius::same(tokens::status::NAME_CHIP_RADIUS),
-                            egui::Stroke::new(1.5, rgb(t.accent)),
-                            egui::StrokeKind::Inside,
-                        );
-                    }
-                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                        remove = Some(jid.clone());
-                    }
-                }
-            });
-            if let Some(jid) = remove {
-                self.panels.updates.privacy_picker_draft.retain(|j| j != &jid);
-            }
-        }
-        child.add_space(10.0);
-    }
-
-    /// The picker footer: the selected count at the
-    /// left, the green confirm FAB at the right.
-    /// Returns the confirm click.
-    fn composer_picker_footer(
-        &mut self,
-        ui: &mut egui::Ui,
-        screen: egui::Rect,
-        t: core::theme::Tokens,
-        footer_h: f32,
-    ) -> bool {
-        let mut done = false;
-        // The footer: the selected count at the left, the
-        // green confirm FAB at the right.
-        let footer = egui::Rect::from_min_max(
-            Pos2::new(screen.left() + 20.0, screen.bottom() - footer_h),
-            Pos2::new(screen.right() - 20.0, screen.bottom() - 16.0),
-        );
-        ui.painter().text(
-            Pos2::new(footer.left(), footer.center().y),
-            Align2::LEFT_CENTER,
-            crate::i18n::tf(
-                "updates.selected_count",
-                "count",
-                &self.panels.updates.privacy_picker_draft.len().to_string(),
-            ),
-            FontId::proportional(tokens::TEXT_BODY2),
-            rgb(t.text_secondary),
-        );
-        let center = Pos2::new(footer.right() - 28.0, footer.center().y);
-        let rect = egui::Rect::from_center_size(center, Vec2::splat(56.0));
-        let resp =
-            ui.interact(rect, egui::Id::unique("status_composer_picker_done"), Sense::click());
-        ui.painter().circle_filled(center, 28.0, rgb(t.accent));
-        crate::icons::draw(
-            ui.painter(),
-            crate::icons::Icon::Check,
-            center,
-            crate::icons::SIZE_CONTROL,
-            egui::Color32::WHITE,
-            rgb(t.accent),
-        );
-        resp.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::t("common.done"))
-        });
-        if resp.has_focus() {
-            ui.painter().circle_stroke(center, 31.0, egui::Stroke::new(1.5, rgb(t.accent)));
-        }
-        let resp = resp.on_hover_text(crate::i18n::t("common.done"));
-        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-            done = true;
-        }
-        done
     }
 }
 
@@ -4135,12 +3854,9 @@ impl App {
         let mut close = false;
         let mut step: i32 = 0;
         let mut retry_photo = false;
-        // Escape peels one layer: the viewers sheet first,
-        // then the reply field's focus (the field itself
-        // surrenders it), then the viewer. The arrow keys
-        // step the run only while nothing else owns them:
-        // typing a reply moves its caret, and the viewers
-        // sheet reads over a paused run.
+        // Escape peels one layer: the viewers sheet, then
+        // the reply field's focus, then the viewer. Arrow
+        // keys step only while nothing else owns them.
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             if viewer.show_viewers {
                 if let Some(live_viewer) = &mut self.panels.updates.viewer {
@@ -4334,52 +4050,7 @@ impl App {
                                 self.paint_status_label(ui, stage_rect, &status);
                             }
                         }
-                        if !caption.trim().is_empty() {
-                            // The caption rests on a dark band
-                            // across the stage foot, wrapped and
-                            // centred like the native viewer, so
-                            // it stays readable over a bright
-                            // photo instead of ellipsizing to one
-                            // line over the image itself.
-                            let mut job = egui::text::LayoutJob {
-                                halign: egui::Align::Center,
-                                wrap: egui::text::TextWrapping {
-                                    max_width: stage_w - 32.0,
-                                    max_rows: 3,
-                                    ..Default::default()
-                                },
-                                ..Default::default()
-                            };
-                            job.append(
-                                caption.trim(),
-                                0.0,
-                                egui::text::TextFormat {
-                                    font_id: FontId::proportional(tokens::TEXT_LABEL),
-                                    color: crate::shell::VIEWER_TEXT,
-                                    ..Default::default()
-                                },
-                            );
-                            let galley = ui.ctx().fonts_mut(|f| f.layout_job(job));
-                            let band_h = galley.size().y + 20.0;
-                            let band = egui::Rect::from_min_max(
-                                Pos2::new(stage_rect.left(), stage_rect.bottom() - band_h),
-                                stage_rect.max,
-                            );
-                            let radius = self.tokens().radius.small;
-                            painter.rect_filled(
-                                band,
-                                CornerRadius { nw: 0, ne: 0, sw: radius, se: radius },
-                                tokens::status::CAPTION_FILL,
-                            );
-                            painter.galley(
-                                Pos2::new(
-                                    stage_rect.center().x - galley.size().x / 2.0,
-                                    band.center().y - galley.size().y / 2.0,
-                                ),
-                                galley,
-                                crate::shell::VIEWER_TEXT,
-                            );
-                        }
+                        crate::status_composer_sheets::paint_status_caption(ui, stage_rect, stage_w, caption, self.tokens().radius.small);
                     }
                     _ => {
                         self.paint_status_label(ui, stage_rect, &status);
