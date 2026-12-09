@@ -314,11 +314,11 @@ class Rig:
 
         The fake script rings a 1:1 voice call a few seconds after
         linking; its stage covers the window. The Decline disc sits
-        at the top row of the current full-window stage (measured
-        from the RIF-251 fake capture at 1440x900: red disc center
-        x 675.5, y 229.5, so x 0.4691, y 0.2550 of the window; the
-        green Accept disc sits at x 0.5358, y 0.2549 and must not
-        be clicked). The old card layout put Decline at x 0.4396,
+        in the centered column of the current full-window stage
+        (red disc center x 0.4691, y about 0.564 of the window at
+        1440x900; the green Accept disc sits at x 0.5358 and must
+        not be clicked). The top-anchored layout put Decline at
+        y 0.2550, the old card layout at x 0.4396,
         y 0.5856, and an earlier full-window layout at x 0.4722,
         y 0.9244; both spots are clicked next so the cleanup works
         on either layout. The ended stage dismisses itself, so
@@ -329,7 +329,7 @@ class Rig:
         """
         if not shutil.which("xdotool"):
             return
-        for fx, fy, wait in ((0.4691, 0.2550, 1.5), (0.4722, 0.9244, 1.5), (0.4396, 0.5856, 1.0), (0.4993, 0.7022, 1.0)):
+        for fx, fy, wait in ((0.4691, 0.564, 1.5), (0.4691, 0.2550, 1.5), (0.4722, 0.9244, 1.5), (0.4396, 0.5856, 1.0), (0.4993, 0.7022, 1.0)):
             x = int(width * fx)
             y = int(height * fy)
             subprocess.run(

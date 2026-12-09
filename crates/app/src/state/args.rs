@@ -332,11 +332,9 @@ pub(crate) struct Args {
     /// QA hook (--notify-page <key>): open Settings >
     /// Notifications on one category sub-page (screenshots).
     pub(crate) notify_page: Option<&'static str>,
-    /// QA hook (--about-dialog): open the profile About
-    /// dialog (screenshots).
+    /// QA hook (--about-dialog): profile About dialog.
     pub(crate) about_dialog: bool,
-    /// QA hook (--theme-dialog): open the Settings theme
-    /// chooser dialog (screenshots).
+    /// QA hook (--theme-dialog): theme chooser dialog.
     pub(crate) theme_dialog: bool,
     /// QA hook (--status-privacy-page <mode>): open the
     /// Status panel's Status privacy page with the named
@@ -584,9 +582,7 @@ impl Args {
                 "--about-dialog" => {
                     args.about_dialog = true;
                 }
-                "--theme-dialog" => {
-                    args.theme_dialog = true;
-                }
+                "--theme-dialog" => args.theme_dialog = true,
                 "--status-privacy-page" => {
                     // QA hook: open the Status panel's Status
                     // privacy page with the named audience

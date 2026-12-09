@@ -66,7 +66,12 @@ pub(crate) fn call_overlay_layout(
     // height the window leaves after the stage and the
     // fixed chrome, so the actions stay on screen at any
     // window height.
-    let sections_budget = (window.height() - fixed_h - stage_h).max(0.0);
+    // The budget is the sections' natural height capped by
+    // what the window leaves, not the whole remainder: a
+    // voice call with no stage and no roster is a short
+    // column, and it centers in the window instead of
+    // clinging to the top with the lower half empty.
+    let sections_budget = sections_natural.min((window.height() - fixed_h - stage_h).max(0.0));
     let content_h = fixed_h + stage_h + sections_budget;
     let start_y = ((window.height() - content_h) / 2.0).max(STAGE_TOP_PAD);
     let col_x = (window.width() - col_w) / 2.0;
@@ -748,7 +753,7 @@ pub(crate) fn dispatch_call_action(app: &mut App, action: Option<String>) {
         Some("end") => app.end_active_call(),
         Some("mute") => app.toggle_call_mute(),
         Some("speaker") => {
-            let staged = self
+            let staged = app
                 .calls
                 .active
                 .as_ref()

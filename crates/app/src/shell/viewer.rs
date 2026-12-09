@@ -312,10 +312,7 @@ impl App {
                     ui.painter().hline(
                         bar.x_range(),
                         bar.bottom(),
-                        egui::Stroke::new(
-                            1.0,
-                            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 18),
-                        ),
+                        egui::Stroke::new(1.0, tokens::viewer::BAR_HAIRLINE),
                     );
                     let when = if day_label.is_empty() {
                         time_label.clone()
