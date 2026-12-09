@@ -25,6 +25,7 @@ struct PopupActions {
     copy_bundle: bool,
     export_bundle: bool,
     toggle_expand: Option<String>,
+    clear_filters: bool,
     set_state: Option<(usize, IssueState)>,
     cycle_severity: Option<usize>,
 }
@@ -57,7 +58,9 @@ pub(crate) fn draw_bug_center_popup(app: &mut App, ctx: &egui::Context) {
             app.shell.notice = None;
         }
     }
-    app.shell.bug_log.mark_seen();
+    if !exiting {
+        app.shell.bug_log.mark_opened();
+    }
     let entries = app.shell.bug_log.entries.clone();
     let groups = app.shell.bug_log.visible_groups();
     let visible: Vec<usize> = groups.iter().flat_map(|(_, m)| m.iter().copied()).collect();
@@ -98,6 +101,10 @@ pub(crate) fn draw_bug_center_popup(app: &mut App, ctx: &egui::Context) {
     }
     if exiting {
         return;
+    }
+    if actions.clear_filters {
+        query.clear();
+        filter = IssueFilter::All;
     }
     app.shell.bug_log.query = query;
     app.shell.bug_log.filter = filter;
@@ -169,7 +176,8 @@ fn popup_controls(
     ui.add_space(SP_2);
     ui.horizontal_wrapped(|ui| {
         for candidate in IssueFilter::ALL {
-            let label = crate::i18n::t(filter_key(candidate));
+            let count = view.entries.iter().filter(|e| candidate.matches(e.state)).count();
+            let label = format!("{} {count}", crate::i18n::t(filter_key(candidate)));
             if crate::widgets::chip(ui, &label, *filter == candidate, t).clicked() {
                 *filter = candidate;
             }
@@ -178,37 +186,46 @@ fn popup_controls(
     });
     ui.add_space(SP_2);
     ui.horizontal_wrapped(|ui| {
-        if crate::widgets::button(
+        let bundle_resp = crate::widgets::button_enabled(
             ui,
             t,
             &crate::i18n::t("bug_center.report_all"),
             crate::widgets::Btn::Primary,
-        )
-        .clicked()
-        {
+            !view.visible.is_empty(),
+        );
+        if bundle_resp.clicked() {
             actions.report_all = true;
         }
+        if view.visible.is_empty() {
+            bundle_resp.on_hover_text(crate::i18n::t("bug_center.nothing_to_report"));
+        }
         ui.add_space(SP_2);
-        if crate::widgets::button(
+        let bundle_resp = crate::widgets::button_enabled(
             ui,
             t,
             &crate::i18n::t("bug_center.copy_bundle"),
             crate::widgets::Btn::Secondary,
-        )
-        .clicked()
-        {
+            !view.visible.is_empty(),
+        );
+        if bundle_resp.clicked() {
             actions.copy_bundle = true;
         }
+        if view.visible.is_empty() {
+            bundle_resp.on_hover_text(crate::i18n::t("bug_center.nothing_to_report"));
+        }
         ui.add_space(SP_2);
-        if crate::widgets::button(
+        let bundle_resp = crate::widgets::button_enabled(
             ui,
             t,
             &crate::i18n::t("bug_center.export_bundle"),
             crate::widgets::Btn::Secondary,
-        )
-        .clicked()
-        {
+            !view.visible.is_empty(),
+        );
+        if bundle_resp.clicked() {
             actions.export_bundle = true;
+        }
+        if view.visible.is_empty() {
+            bundle_resp.on_hover_text(crate::i18n::t("bug_center.nothing_to_report"));
         }
         if view.copied_fresh {
             ui.add_space(SP_2);
@@ -219,6 +236,12 @@ fn popup_controls(
             );
         }
     });
+    ui.add_space(SP_2);
+    ui.label(
+        RichText::new(crate::i18n::t("bug_center.privacy_note"))
+            .size(TEXT_CAPTION)
+            .color(rgb(t.text_faint)),
+    );
     ui.add_space(SP_3);
 }
 
@@ -238,6 +261,19 @@ fn popup_list(
             "bug_center.no_matches",
             "chats.no_match_caption",
         );
+        ui.add_space(SP_3);
+        ui.vertical_centered(|ui| {
+            if crate::widgets::button(
+                ui,
+                t,
+                &crate::i18n::t("bug_center.show_all"),
+                crate::widgets::Btn::Secondary,
+            )
+            .clicked()
+            {
+                actions.clear_filters = true;
+            }
+        });
     } else {
         let max_h = (ctx.content_rect().height() - 320.0).clamp(120.0, 520.0);
         egui::ScrollArea::vertical().max_height(max_h).show(ui, |ui| {
@@ -319,7 +355,7 @@ fn group_label(group: &str) -> String {
     };
     match area {
         Some(area) => crate::i18n::t(area_key(area)),
-        None => group.to_owned(),
+        None => core::crash::scrub_for_display(group),
     }
 }
 
@@ -332,6 +368,7 @@ fn apply_actions(
     actions: PopupActions,
 ) {
     if actions.close {
+        app.shell.bug_log.mark_seen();
         app.shell.bug_log.open = false;
     }
     if actions.clear {
@@ -495,7 +532,7 @@ fn popup_header(ui: &mut egui::Ui, t: core::theme::Tokens, view: &PopupView<'_>)
 /// severity state, not decoration. Low stays neutral,
 /// Medium wears the warning tone, High and Critical the
 /// danger tone at two strengths.
-fn severity_chip(ui: &mut egui::Ui, t: core::theme::Tokens, severity: Severity) {
+fn severity_chip(ui: &mut egui::Ui, t: core::theme::Tokens, severity: Severity) -> bool {
     let label = crate::i18n::t(severity_key(severity));
     // The tinted inks step toward the primary text until
     // they clear the AA floor on their own tint: the raw
@@ -517,16 +554,29 @@ fn severity_chip(ui: &mut egui::Ui, t: core::theme::Tokens, severity: Severity) 
     };
     let font = egui::FontId::proportional(TEXT_CAPTION);
     let text_w = ui.ctx().fonts_mut(|f| f.layout_no_wrap(label.clone(), font, rgb(ink)).size().x);
-    let (rect, _) =
-        ui.allocate_exact_size(egui::Vec2::new(text_w + 16.0, 20.0), egui::Sense::hover());
+    let (rect, resp) =
+        ui.allocate_exact_size(egui::Vec2::new(text_w + 16.0, 20.0), egui::Sense::click());
+    let fill = if resp.hovered() { core::theme::mix(fill, t.text_primary, 0.10) } else { fill };
     ui.painter().rect_filled(rect, egui::CornerRadius::same(10), rgb(fill));
+    if resp.has_focus() {
+        ui.painter().rect_stroke(
+            rect.shrink(0.75),
+            egui::CornerRadius::same(10),
+            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
     ui.painter().text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
-        label,
+        label.clone(),
         crate::theme::semibold(TEXT_CAPTION),
         rgb(ink),
     );
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(crate::i18n::t("bug_center.change_severity"))
+        .clicked()
 }
 
 /// One issue as a card on the alternate panel rung: the
@@ -562,7 +612,9 @@ fn bug_entry_row(
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                severity_chip(ui, t, entry.severity);
+                if severity_chip(ui, t, entry.severity) {
+                    actions.cycle_severity = Some(index);
+                }
                 ui.add_space(SP_2);
                 ui.label(
                     RichText::new(state_label).size(TEXT_CAPTION).color(rgb(t.text_secondary)),
@@ -590,11 +642,25 @@ fn bug_entry_row(
                 });
             });
             ui.add_space(SP_2);
-            ui.label(
-                RichText::new(&entry.message)
-                    .font(crate::theme::semibold(TEXT_BODY2))
-                    .color(rgb(t.text_primary)),
+            let title = ui.add(
+                egui::Label::new(
+                    RichText::new(core::crash::scrub_for_display(&entry.message))
+                        .font(crate::theme::semibold(TEXT_BODY2))
+                        .color(rgb(t.text_primary)),
+                )
+                .sense(egui::Sense::click()),
             );
+            if title
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(crate::i18n::t(if expanded {
+                    "bug_center.hide_details"
+                } else {
+                    "bug_center.details"
+                }))
+                .clicked()
+            {
+                actions.toggle_expand = Some(entry.fingerprint());
+            }
             ui.add_space(SP_1);
             let meta = if entry.kind == BugKind::Crash {
                 format!(
@@ -603,7 +669,10 @@ fn bug_entry_row(
                     crate::i18n::t("bug_center.crash")
                 )
             } else if let Some(origin) = &entry.origin {
-                format!("{}/{} \u{b7} {}", origin.subsystem, origin.operation, origin.kind)
+                core::crash::scrub_for_display(&format!(
+                    "{}/{} \u{b7} {}",
+                    origin.subsystem, origin.operation, origin.kind
+                ))
             } else {
                 format!(
                     "{} \u{b7} {}: {}",
@@ -699,16 +768,25 @@ fn developer_detail_body(
     );
     if let Some(origin) = &entry.origin {
         ui.label(
-            RichText::new(format!("{}/{} ({})", origin.subsystem, origin.operation, origin.kind))
-                .size(TEXT_CAPTION)
-                .color(dim),
+            RichText::new(core::crash::scrub_for_display(&format!(
+                "{}/{} ({})",
+                origin.subsystem, origin.operation, origin.kind
+            )))
+            .size(TEXT_CAPTION)
+            .color(dim),
         );
         for (i, cause) in origin.chain.iter().enumerate() {
-            ui.label(RichText::new(format!("  {}. {cause}", i + 1)).size(TEXT_CAPTION).color(dim));
+            ui.label(
+                RichText::new(core::crash::scrub_for_display(&format!("  {}. {cause}", i + 1)))
+                    .size(TEXT_CAPTION)
+                    .color(dim),
+            );
         }
     }
     if let Some(detail) = &entry.detail {
-        ui.label(RichText::new(detail).size(TEXT_CAPTION).color(dim));
+        ui.label(
+            RichText::new(core::crash::scrub_for_display(detail)).size(TEXT_CAPTION).color(dim),
+        );
     }
     ui.add_space(SP_1);
     ui.horizontal_wrapped(|ui| {
@@ -731,10 +809,10 @@ fn developer_detail_body(
         if text_action(
             ui,
             t,
-            &format!(
-                "{}: {}",
-                crate::i18n::t(severity_key(entry.severity)),
-                entry.severity.as_str()
+            &crate::i18n::tf(
+                "bug_center.severity_action",
+                "level",
+                &crate::i18n::t(severity_key(entry.severity)),
             ),
             t.text_secondary,
         ) {
