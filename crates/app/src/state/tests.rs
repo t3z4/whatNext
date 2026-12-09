@@ -332,7 +332,12 @@ fn advanced_settings_round_trip_and_clamp() {
     app.settings.advanced_debug = true;
     let doc = app.settings_json();
     let fresh = reload_from_document(&doc);
+    // Windows builds carry no wgpu renderer and clamp
+    // the stored choice to glow.
+    #[cfg(not(windows))]
     assert_eq!(fresh.settings.advanced_renderer, "wgpu");
+    #[cfg(windows)]
+    assert_eq!(fresh.settings.advanced_renderer, "glow");
     assert_eq!(fresh.settings.advanced_render_scale, 125);
     assert_eq!(fresh.settings.advanced_frame_cap, 60);
     assert!(!fresh.settings.advanced_animations);

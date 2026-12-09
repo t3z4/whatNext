@@ -133,9 +133,16 @@ fn advanced_language(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
 fn advanced_renderer(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
     group_label(ui, t, &crate::i18n::t("advanced_page.renderer"));
     settings_card(ui, t, |ui| {
-        for (value, key) in
-            [("glow", "advanced_page.renderer_glow"), ("wgpu", "advanced_page.renderer_wgpu")]
-        {
+        // Windows builds carry no wgpu renderer, so the
+        // page offers glow only there.
+        #[cfg(not(windows))]
+        let options: &[(&str, &str)] = &[
+            ("glow", "advanced_page.renderer_glow"),
+            ("wgpu", "advanced_page.renderer_wgpu"),
+        ];
+        #[cfg(windows)]
+        let options: &[(&str, &str)] = &[("glow", "advanced_page.renderer_glow")];
+        for &(value, key) in options {
             let label = crate::i18n::t(key);
             if radio_row(ui, t, app.settings.advanced_renderer == value, None, &label, "")
                 && app.settings.advanced_renderer != value

@@ -56,7 +56,6 @@ open = "5"
 # lookups return; tzdb does not re-export it.
 tzdb = "0.6"
 tz-rs = "0.6"
-eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow", "wgpu", "x11", "wayland", "clipboard"] }
 egui = { version = "0.37", features = ["default_fonts"] }
 unicode-segmentation = "1.13"
 # Bundled monochrome Noto Emoji: without this the emoji picker,
@@ -120,6 +119,17 @@ symphonia-codec-aac = "0.5"
 # Bundled libopus: the voice-note encoder builds its own C sources so
 # no platform needs a system opus package.
 opusic-sys = { version = "0.7", features = ["bundled"] }
+
+# The wgpu renderer is not compiled on Windows: wgpu-hal
+# 30.0.2 binds the windows 0.62 crate while its
+# gpu-allocator 0.28 dependency binds windows 0.61, so
+# the dx12 backend does not compile there. Windows runs
+# the glow renderer only until upstream aligns them.
+[target.'cfg(not(windows))'.dependencies]
+eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow", "wgpu", "x11", "wayland", "clipboard"] }
+
+[target.'cfg(windows)'.dependencies]
+eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow", "x11", "wayland", "clipboard"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # System tray residence (StatusNotifierItem): a pure-Rust
