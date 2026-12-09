@@ -33,7 +33,8 @@ pub use crate::icons::{
 pub use crate::motion::*;
 pub use crate::theme::*;
 pub use core::theme::{
-    elevated_step, hover_step, label_tag_color, mix, on_color, pressed_step, raised_edge,
+    contrast_stepped, elevated_step, hover_step, label_tag_color, mix, on_color, pressed_step,
+    raised_edge,
     AccentChoice, ContrastWarning, CustomTheme, EmbossStrength, Gradient, HexError, RadiusTokens,
     Rgb, ThemeId, Tokens, Treatment, Warmth, LABEL_PALETTE,
 };

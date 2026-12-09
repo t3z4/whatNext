@@ -527,11 +527,23 @@ fn pill_action(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str, primary: 
 /// danger tone at two strengths.
 fn severity_chip(ui: &mut egui::Ui, t: core::theme::Tokens, severity: Severity) {
     let label = crate::i18n::t(severity_key(severity));
+    // The tinted inks step toward the primary text until
+    // they clear the AA floor on their own tint: the raw
+    // warning tone on its light-scheme tint sits near
+    // 1.6:1, and the raw danger tone near 3.4:1, both
+    // illegible at caption size. Dark keeps its raw tones,
+    // which already clear the floor.
     let (fill, ink) = match severity {
         Severity::Low => (t.bg_search, t.text_secondary),
-        Severity::Medium => (core::theme::mix(t.bg_panel_alt, t.warning, 0.28), t.warning),
-        Severity::High => (core::theme::mix(t.bg_panel_alt, t.danger, 0.24), t.danger),
-        Severity::Critical => (t.danger, t.on_accent()),
+        Severity::Medium => {
+            let fill = core::theme::mix(t.bg_panel_alt, t.warning, 0.28);
+            (fill, core::theme::contrast_stepped(t.warning, fill, t.text_primary))
+        }
+        Severity::High => {
+            let fill = core::theme::mix(t.bg_panel_alt, t.danger, 0.24);
+            (fill, core::theme::contrast_stepped(t.danger, fill, t.text_primary))
+        }
+        Severity::Critical => (t.danger, t.on_danger()),
     };
     let font = egui::FontId::proportional(TEXT_CAPTION);
     let text_w = ui.ctx().fonts_mut(|f| f.layout_no_wrap(label.clone(), font, rgb(ink)).size().x);
