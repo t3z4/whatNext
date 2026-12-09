@@ -95,6 +95,10 @@ pub(super) fn nav_row(
         rgb(t.text_secondary),
         rgb(t.bg_panel),
     );
+    // The row paints its text, so assistive tech gets
+    // the same title and value from the widget info.
+    let label = if value.is_empty() { title.to_owned() } else { format!("{title}, {value}") };
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -292,6 +296,10 @@ fn settings_panel_row(
         FontId::proportional(13.0),
         rgb(t.text_secondary),
     );
+    let label = format!("{}, {}", crate::i18n::t(row.title_key), crate::i18n::t(row.sub_key));
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, true, selected, label.clone())
+    });
     if update_dot {
         ui.painter().circle_filled(
             Pos2::new(rect.right() - 14.0, rect.center().y),
@@ -739,6 +747,11 @@ pub(super) fn switch_row(
         response.is_pointer_button_down_on(),
         response.has_focus(),
     );
+    let label = if desc.is_empty() { title.to_owned() } else { format!("{title}, {desc}") };
+    let checked = *on;
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Switch, true, checked, label.clone())
+    });
     if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
         *on = !*on;
     }

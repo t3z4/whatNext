@@ -108,7 +108,12 @@ impl App {
             }
         }
         if start_run {
-            let anim = self.fresh_anim(crate::motion::dur::PANEL, ui.ctx());
+            // A drill issued mid-slide retargets the running
+            // spring: the offset magnitude and its velocity
+            // carry over, so rapid forward/back navigation
+            // never jumps the page back to a full-width offset.
+            let slot = *self.slide_slots(family).0;
+            let anim = self.retarget_or_fresh(slot, crate::motion::dur::PANEL, ui.ctx());
             *self.slide_slots(family).0 = Some(anim);
         }
         let now = ui.ctx().input(|i| i.time);
