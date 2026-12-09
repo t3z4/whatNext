@@ -17,9 +17,12 @@ impl App {
         }
     }
 
-    pub(crate) fn draw_picker(&mut self, ctx: &egui::Context) {
-        // Motion: fade in/out on WA Web's sourced FADE token;
-        // the invented 12 px rise had no WA source .
+    /// Arms the picker phase for this frame: open and close
+    /// edges retarget the running spring, a fresh opening and
+    /// a stickers-tab switch re-read the pack list, and the
+    /// edge flags advance. Returns whether the picker was
+    /// open last frame (the click-away rule reads it).
+    fn arm_picker_phase(&mut self, ctx: &egui::Context) -> bool {
         let now = ctx.input(|i| i.time);
         // The click-away rule only fires on a click that lands
         // while the picker was already open (see below).
@@ -79,6 +82,14 @@ impl App {
         }
         self.shell.anim.picker_tab_was = self.conversation.picker.tab.clone();
         self.shell.anim.picker_was_open = self.conversation.picker.open;
+        was_open
+    }
+
+    pub(crate) fn draw_picker(&mut self, ctx: &egui::Context) {
+        // Motion: fade in/out on WA Web's sourced FADE token;
+        // the invented 12 px rise had no WA source .
+        let now = ctx.input(|i| i.time);
+        let was_open = self.arm_picker_phase(ctx);
         if !self.conversation.picker.open && !self.shell.anim.picker_closing {
             return;
         }

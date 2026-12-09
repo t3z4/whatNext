@@ -1943,25 +1943,17 @@ fn fade(color: Color32, f: f32) -> Color32 {
     Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), a)
 }
 
-/// The live recording bar: a pulsing red dot, the running timer,
-/// the level waveform as it fills, and the cancel control. It
-/// draws in place of the composer input while a voice note
-/// records; ending the recording is the composer send button's
-/// job, like native, so the bar carries no stop disc .
+/// The live recording bar: pulsing dot, running timer, level
+/// waveform and cancel, in place of the composer input.
 fn draw_recording_bar(app: &mut App, ui: &mut egui::Ui, t: Tokens, now: f64) {
-    // The bar reads live state (timer, levels, pulse), so it
-    // wakes on the recording cadence for as long as it is
-    // mounted; without this the timer and waveform froze
-    // once the entrance spring settled.
-    ui.ctx().request_repaint_after(std::time::Duration::from_millis(
-        crate::motion::RECORDING_REPAINT_MS,
-    ));
+    // Live state (timer, levels, pulse): wake on cadence while mounted.
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_millis(crate::motion::RECORDING_REPAINT_MS));
     let secs = app.media.recorder.as_ref().map_or(0, |r| r.elapsed_secs());
     let levels = app.media.recorder.as_ref().map_or(Vec::new(), |r| r.levels(24));
     let mut cancel = false;
     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-        // The pulsing red dot: a soft two-beat breathing alpha so
-        // the bar reads as live without any hard blink.
+        // The pulsing red dot, a soft breathing alpha.
         let (dot, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
         // Animations off: the dot rests at full alpha; the
         // running timer still carries the live state.
