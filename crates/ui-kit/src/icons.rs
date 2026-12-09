@@ -507,13 +507,7 @@ mod tests {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
         let center = Pos2::new(100.0, 100.0);
-        for icon in [
-            Icon::Person,
-            Icon::Group,
-            Icon::Channel,
-            Icon::Communities,
-            Icon::Check,
-        ] {
+        for icon in [Icon::Person, Icon::Group, Icon::Channel, Icon::Communities, Icon::Check] {
             let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
                 let painter = ctx.layer_painter(egui::LayerId::background());
                 draw_centered_ink(&painter, icon, center, 32.0, Color32::WHITE, Color32::BLACK);
