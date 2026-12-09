@@ -858,4 +858,3 @@ mod tests {
         assert_eq!(start + 368.0, 200.0, "selected tile centred");
     }
 }
-

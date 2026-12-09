@@ -346,8 +346,7 @@ impl App {
                 });
             }
             Err(_) => {
-                self.shell.notice =
-                    Some(Notice::error(crate::i18n::t("editor.open_failed")));
+                self.shell.notice = Some(Notice::error(crate::i18n::t("editor.open_failed")));
             }
         }
     }
@@ -363,8 +362,7 @@ impl App {
         let valid = self.conversation.composer.staged_chat == Some(editor.chat_id)
             && self.conversation.composer.staged.get(editor.staged_index).is_some();
         if !valid {
-            self.shell.notice =
-                Some(Notice::error(crate::i18n::t("editor.no_longer_staged")));
+            self.shell.notice = Some(Notice::error(crate::i18n::t("editor.no_longer_staged")));
             return;
         }
         if editor_is_noop(&editor) {
@@ -382,21 +380,18 @@ impl App {
         let encoded =
             cropped.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Jpeg);
         if encoded.is_err() {
-            self.shell.notice =
-                Some(Notice::error(crate::i18n::t("editor.write_failed")));
+            self.shell.notice = Some(Notice::error(crate::i18n::t("editor.write_failed")));
             return;
         }
         let dir = pasted_dir();
         if std::fs::create_dir_all(&dir).is_err() {
-            self.shell.notice =
-                Some(Notice::error(crate::i18n::t("editor.write_failed")));
+            self.shell.notice = Some(Notice::error(crate::i18n::t("editor.write_failed")));
             return;
         }
         let mut path = pasted_image_path_in(&dir);
         path.set_extension("jpg");
         if std::fs::write(&path, &bytes).is_err() {
-            self.shell.notice =
-                Some(Notice::error(crate::i18n::t("editor.write_failed")));
+            self.shell.notice = Some(Notice::error(crate::i18n::t("editor.write_failed")));
             return;
         }
         let item = &mut self.conversation.composer.staged[editor.staged_index];
@@ -700,38 +695,38 @@ impl App {
         // sideways instead of silently stopping at the
         // first eighteen files of the first pack.
         egui::ScrollArea::horizontal().max_height(48.0).show(ui, |ui| {
-          ui.horizontal(|ui| {
-            for path in files.iter() {
-                let (rect, resp) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::click());
-                let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-                if resp.hovered() {
-                    ui.painter().rect_filled(
-                        rect,
-                        CornerRadius::same(t.radius.micro),
-                        rgb(t.bg_panel_alt),
-                    );
+            ui.horizontal(|ui| {
+                for path in files.iter() {
+                    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::click());
+                    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if resp.hovered() {
+                        ui.painter().rect_filled(
+                            rect,
+                            CornerRadius::same(t.radius.micro),
+                            rgb(t.bg_panel_alt),
+                        );
+                    }
+                    if let Some((tex_id, tex_size)) = overlay::sticker_texture(ui, editor, path) {
+                        let scale = (40.0 / tex_size.x).min(40.0 / tex_size.y);
+                        let thumb = egui::Rect::from_center_size(rect.center(), tex_size * scale);
+                        ui.painter().image(
+                            tex_id,
+                            thumb,
+                            egui::Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                            egui::Color32::WHITE,
+                        );
+                    }
+                    if resp.clicked() {
+                        push_editor_undo(editor);
+                        editor.elements.push(state::OverlayElement::Sticker {
+                            path: path.clone(),
+                            center: [0.5, 0.5],
+                            width: 0.3,
+                        });
+                        editor.selected = Some(editor.elements.len() - 1);
+                    }
                 }
-                if let Some((tex_id, tex_size)) = overlay::sticker_texture(ui, editor, path) {
-                    let scale = (40.0 / tex_size.x).min(40.0 / tex_size.y);
-                    let thumb = egui::Rect::from_center_size(rect.center(), tex_size * scale);
-                    ui.painter().image(
-                        tex_id,
-                        thumb,
-                        egui::Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                        egui::Color32::WHITE,
-                    );
-                }
-                if resp.clicked() {
-                    push_editor_undo(editor);
-                    editor.elements.push(state::OverlayElement::Sticker {
-                        path: path.clone(),
-                        center: [0.5, 0.5],
-                        width: 0.3,
-                    });
-                    editor.selected = Some(editor.elements.len() - 1);
-                }
-            }
-          });
+            });
         });
     }
 
@@ -847,11 +842,11 @@ struct EditorActions {
 
 #[cfg(test)]
 mod tests {
-    use crate::state;
     use super::{
-        add_text_element, clamped_crop, editor_is_noop, editor_snapshot, push_editor_undo, EDITOR_UNDO_LIMIT, editor_preview_size, quarter_turns, reframed_crop,
-        rotated_crop,
+        add_text_element, clamped_crop, editor_is_noop, editor_preview_size, editor_snapshot,
+        push_editor_undo, quarter_turns, reframed_crop, rotated_crop, EDITOR_UNDO_LIMIT,
     };
+    use crate::state;
 
     #[test]
     fn editor_preview_fills_the_stage_on_the_binding_axis() {
@@ -1005,4 +1000,3 @@ mod tests {
         assert!(editor.redo.is_empty(), "a fresh edit invalidates redo");
     }
 }
-

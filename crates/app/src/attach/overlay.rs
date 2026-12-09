@@ -75,8 +75,7 @@ pub(crate) fn element_half_extent(element: &OverlayElement) -> Option<[f32; 2]> 
 
 /// Whether a normalized point lands on a movable element.
 pub(crate) fn element_hit(element: &OverlayElement, point: [f32; 2]) -> bool {
-    let (Some(center), Some(half)) = (element_center(element), element_half_extent(element))
-    else {
+    let (Some(center), Some(half)) = (element_center(element), element_half_extent(element)) else {
         return false;
     };
     (point[0] - center[0]).abs() <= half[0] && (point[1] - center[1]).abs() <= half[1]
@@ -900,12 +899,8 @@ mod tests {
             width: 0.3,
         };
         assert_eq!(element_half_extent(&sticker), Some([0.15, 0.15]));
-        let stroke = OverlayElement::Stroke {
-            points: vec![[0.5, 0.5]],
-            color: [255, 0, 0],
-            width: 0.012,
-        };
+        let stroke =
+            OverlayElement::Stroke { points: vec![[0.5, 0.5]], color: [255, 0, 0], width: 0.012 };
         assert_eq!(element_half_extent(&stroke), None);
     }
 }
-
