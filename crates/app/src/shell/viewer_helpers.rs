@@ -29,9 +29,7 @@ pub(crate) fn viewer_icon_button(
         .interact(rect, egui::Id::unique(("viewer_bar", tooltip.to_owned())), egui::Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(tooltip);
-    resp.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::Role::Button, true, tooltip.to_owned())
-    });
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tooltip.to_owned()));
     // The wash springs in and deepens under a press, like
     // every other control; the starred seat rests at full
     // wash. The focus ring keeps the bar keyboard-readable
@@ -181,9 +179,8 @@ pub(crate) fn video_transport(
         .interact(play_rect, egui::Id::unique("video_toggle"), egui::Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(&play_label);
-    play_resp.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::Role::Button, true, play_label.clone())
-    });
+    play_resp
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, play_label.clone()));
     transport_button_wash(ui, play_rect, &play_resp, "video_toggle");
     if play_resp.clicked() {
         action = Some(TransportAction::TogglePlay);
@@ -213,9 +210,7 @@ pub(crate) fn video_transport(
         .interact(fs_rect, egui::Id::unique("video_fullscreen"), egui::Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(&fs_label);
-    fs_resp.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::Role::Button, true, fs_label.clone())
-    });
+    fs_resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, fs_label.clone()));
     transport_button_wash(ui, fs_rect, &fs_resp, "video_fullscreen");
     if fs_resp.clicked() {
         action = Some(TransportAction::ToggleFullscreen);
@@ -302,11 +297,7 @@ pub(crate) fn video_transport(
         );
     }
     bar_resp.widget_info(|| {
-        egui::WidgetInfo::labeled(
-            egui::Role::Slider,
-            duration > 0.0,
-            crate::i18n::t("viewer.seek"),
-        )
+        egui::WidgetInfo::labeled(egui::Role::Slider, duration > 0.0, crate::i18n::t("viewer.seek"))
     });
     if bar_resp.has_focus() {
         painter.rect_stroke(
@@ -405,11 +396,7 @@ pub(crate) fn paint_overflow_menu(
             egui::Vec2::new(menu_w, 42.0),
         );
         let resp = ui
-            .interact(
-                row,
-                egui::Id::unique(("viewer_overflow_row", which)),
-                egui::Sense::click(),
-            )
+            .interact(row, egui::Id::unique(("viewer_overflow_row", which)), egui::Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         resp.widget_info(|| {
             egui::WidgetInfo::labeled(egui::Role::MenuItem, true, label.to_owned())

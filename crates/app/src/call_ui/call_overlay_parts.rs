@@ -510,12 +510,7 @@ pub(crate) fn draw_call_reactions(
                     rgb(t.text_primary),
                 );
                 resp.widget_info(|| {
-                    egui::WidgetInfo::selected(
-                        egui::Role::Button,
-                        true,
-                        mine,
-                        emoji.to_owned(),
-                    )
+                    egui::WidgetInfo::selected(egui::Role::Button, true, mine, emoji.to_owned())
                 });
                 if resp
                     .on_hover_cursor(egui::CursorIcon::PointingHand)

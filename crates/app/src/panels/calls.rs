@@ -362,18 +362,10 @@ pub(super) fn draw_call_row(
         painter.circle_filled(back_rect.center(), 17.0, rgb(t.bg_panel_alt));
     }
     if back_resp.has_focus() {
-        painter.circle_stroke(
-            back_rect.center(),
-            19.0,
-            egui::Stroke::new(1.5, rgb(t.accent)),
-        );
+        painter.circle_stroke(back_rect.center(), 19.0, egui::Stroke::new(1.5, rgb(t.accent)));
     }
     back_resp.widget_info(|| {
-        egui::WidgetInfo::labeled(
-            egui::Role::Button,
-            true,
-            crate::i18n::t("calls.call_back"),
-        )
+        egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::t("calls.call_back"))
     });
     crate::icons::draw(
         painter,

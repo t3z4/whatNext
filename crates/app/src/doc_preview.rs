@@ -261,11 +261,7 @@ impl App {
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .on_hover_text(crate::i18n::t("common.close"));
         resp.widget_info(|| {
-            egui::WidgetInfo::labeled(
-                egui::Role::Button,
-                true,
-                crate::i18n::t("common.close"),
-            )
+            egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::t("common.close"))
         });
         stage_disc_wash(ui, "close", rect, &resp, t, None);
         crate::icons::draw(
@@ -573,18 +569,10 @@ impl App {
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .on_hover_text(crate::i18n::t("common.remove"));
             badge.widget_info(|| {
-                egui::WidgetInfo::labeled(
-                    egui::Role::Button,
-                    true,
-                    crate::i18n::t("common.remove"),
-                )
+                egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::t("common.remove"))
             });
             if badge.has_focus() {
-                ui.painter().circle_stroke(
-                    badge_c,
-                    11.0,
-                    Stroke::new(1.5, rgb(t.accent)),
-                );
+                ui.painter().circle_stroke(badge_c, 11.0, Stroke::new(1.5, rgb(t.accent)));
             }
             ui.painter().circle_filled(badge_c, 8.0, rgb(t.bg_panel));
             crate::icons::draw(
@@ -606,11 +594,7 @@ impl App {
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .on_hover_text(crate::i18n::t("common.add"));
         add_resp.widget_info(|| {
-            egui::WidgetInfo::labeled(
-                egui::Role::Button,
-                true,
-                crate::i18n::t("common.add"),
-            )
+            egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::t("common.add"))
         });
         let add_hov = crate::anim::hover_factor(ui, ("doc_stage_add",), add_resp.hovered());
         if add_hov > 0.001 {

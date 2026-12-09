@@ -158,9 +158,7 @@ fn green_outline_pill(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str) ->
             egui::StrokeKind::Outside,
         );
     }
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned())
-    });
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -247,11 +245,7 @@ pub(super) fn draw_favorite_row(
             painter.circle_stroke(zone.center(), 19.0, Stroke::new(1.5, rgb(t.accent)));
         }
         resp.widget_info(|| {
-            egui::WidgetInfo::labeled(
-                egui::Role::Button,
-                true,
-                crate::i18n::t(label_key),
-            )
+            egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::t(label_key))
         });
         crate::icons::draw(
             painter,

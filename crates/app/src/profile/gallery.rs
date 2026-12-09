@@ -378,9 +378,7 @@ pub(crate) fn media_cell(
         MessageKind::Sticker => "profile.gallery_sticker",
         _ => "profile.gallery_photo",
     });
-    resp.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::Role::Button, true, cell_label.clone())
-    });
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, cell_label.clone()));
     // Captured before the match arms move the response into
     // their cursor calls; the focus ring paints after them.
     let cell_focused = resp.has_focus();
