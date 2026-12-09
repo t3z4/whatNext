@@ -99,7 +99,17 @@ pub(super) fn draw_about_dialog(
         .order(egui::Order::Foreground)
         .show(&ctx, |ui| {
             crate::widgets::dialog_frame(t).show(ui, |ui| {
-                ui.set_width(crate::widgets::dialog_content_width(&ctx).max(320.0));
+                // The shared dialog width already clamps to
+                // the window; forcing a wider floor painted
+                // the dialog past both edges at the minimum
+                // window. The column scrolls inside the frame
+                // on short windows so the confirm check stays
+                // reachable.
+                ui.set_width(crate::widgets::dialog_content_width(&ctx));
+                egui::ScrollArea::vertical()
+                    .max_height((ctx.content_rect().height() - 96.0).max(240.0))
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     if crate::widgets::icon_button(
                         ui,
@@ -207,10 +217,11 @@ pub(super) fn draw_about_dialog(
                 }
                 ui.add_space(SP_2_5);
                 // Visibility row: lock, label, audience, chevron.
-                let visibility = rows
-                    .about_visibility
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| crate::i18n::t("privacy.status_contacts"));
+                // No read-back yet means the audience is
+                // unknown, not "My contacts": naming an
+                // audience the app has not read would state
+                // a privacy setting it cannot prove.
+                let visibility = rows.about_visibility.map(str::to_owned);
                 let width = ui.available_width();
                 let (rect, resp) =
                     ui.allocate_exact_size(Vec2::new(width, 44.0), egui::Sense::click());
@@ -223,8 +234,12 @@ pub(super) fn draw_about_dialog(
                     rgb(t.text_secondary),
                     rgb(t.bg_panel),
                 );
-                let vis_text =
-                    crate::i18n::tf("profile.my_about_visibility", "audience", &visibility);
+                let vis_text = match &visibility {
+                    Some(audience) => {
+                        crate::i18n::tf("profile.my_about_visibility", "audience", audience)
+                    }
+                    None => crate::i18n::t("profile.my_about_visibility_unknown"),
+                };
                 ui.painter().text(
                     egui::Pos2::new(rect.left() + 40.0, cy),
                     egui::Align2::LEFT_CENTER,
@@ -392,6 +407,7 @@ pub(super) fn draw_about_dialog(
                         confirm = true;
                     }
                 }
+                    });
             });
         });
     about_dlg_set(ui, "about_dlg_text", text.clone());
