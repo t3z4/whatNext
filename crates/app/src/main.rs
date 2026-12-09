@@ -350,29 +350,8 @@ fn main() -> eframe::Result {
     // branch below needs the captured deep link, if any, so it
     // can forward it to the running instance before exiting.
     let args = Args::from_env();
-    // One instance per data directory: every instance
-    // shares the archive, the session state, and the
-    // linked account, so a second full instance would
-    // sync the same account twice and write the same
-    // files concurrently. A second launch exits here
-    // instead of opening another window.
-    let _instance_lock = match acquire_instance_lock_in(&backend::data_dir()) {
-        LockOutcome::Acquired(lock) => lock,
-        LockOutcome::Held => {
-            // A link that launched this process is forwarded to
-            // the running instance through the link inbox
-            // (validated here; an invalid link writes nothing),
-            // then this process exits exactly as before.
-            if let Some(link) = &args.deep_link {
-                crate::deep_link::forward_link(&backend::data_dir(), link);
-            }
-            eprintln!("whatNext is already running; not starting a second instance.");
-            return Ok(());
-        }
-        LockOutcome::Failed(error) => {
-            eprintln!("whatNext could not take its instance lock: {error}");
-            std::process::exit(1);
-        }
+    let Some(_instance_lock) = take_instance_lock(&args) else {
+        return Ok(());
     };
     // Desktop integration (Wayland icon resolution) is
     // user-level state the app maintains itself; see
@@ -439,6 +418,39 @@ fn main() -> eframe::Result {
             Ok(Box::new(app))
         }),
     )
+}
+
+/// Takes the instance lock for this launch: `Some`
+/// when this process owns it, `None` when another
+/// instance already runs (a deep link that launched
+/// this process is forwarded to it first). A broken
+/// lock file exits the process: it must never be
+/// reported as a second instance.
+fn take_instance_lock(args: &Args) -> Option<InstanceLock> {
+    // One instance per data directory: every instance
+    // shares the archive, the session state, and the
+    // linked account, so a second full instance would
+    // sync the same account twice and write the same
+    // files concurrently. A second launch exits here
+    // instead of opening another window.
+    match acquire_instance_lock_in(&backend::data_dir()) {
+        LockOutcome::Acquired(lock) => Some(lock),
+        LockOutcome::Held => {
+            // A link that launched this process is forwarded to
+            // the running instance through the link inbox
+            // (validated here; an invalid link writes nothing),
+            // then this process exits exactly as before.
+            if let Some(link) = &args.deep_link {
+                crate::deep_link::forward_link(&backend::data_dir(), link);
+            }
+            eprintln!("whatNext is already running; not starting a second instance.");
+            None
+        }
+        LockOutcome::Failed(error) => {
+            eprintln!("whatNext could not take its instance lock: {error}");
+            std::process::exit(1);
+        }
+    }
 }
 
 /// Installs the global panic hook (crash safety): every panic is

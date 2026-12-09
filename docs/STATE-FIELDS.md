@@ -315,3 +315,18 @@ root `App` struct lives in `state/root.rs`, its construction
 in `state/construct.rs`, and the remaining shared state types
 in the sibling files listed in MODULES.md (App feature
 modules). No field or access path changed.
+
+## Fields added after the partition (9 Dec 2026)
+
+The v0.9.0 staging wave added eighteen domain state fields,
+each recorded in `scripts/module-fences-manifest.txt` (the
+reviewed-addition path; see MODULES.md, Fences):
+
+| Field | Owning feature |
+|---|---|
+| `app.session.account_id`, `app.session.known_accounts`, `app.session.return_account` | add-connection account switcher |
+| `app.session.demo_active`, `app.session.demo_resume_account` | in-app demo session |
+| `app.panels.notify_subpage` | Notifications category sub-pages |
+| `app.settings.notify_status`, `app.settings.notify_calls`, `app.settings.notify_outgoing_sound` | Notifications page |
+| `app.settings.advanced_renderer`, `app.settings.advanced_render_scale`, `app.settings.advanced_frame_cap`, `app.settings.advanced_animations`, `app.settings.advanced_media_cap`, `app.settings.advanced_cache_scale`, `app.settings.advanced_debug`, `app.settings.advanced_last_frame` | Advanced page |
+| `app.settings.custom_theme` | Custom Theme page |

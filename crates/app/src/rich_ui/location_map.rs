@@ -165,11 +165,59 @@ fn drain_fetches(ctx: &egui::Context, draft: &mut LocationDraft) {
     }
 }
 
+/// The map's projection for one frame: zoom plus the
+/// centre and top-left origin in world pixels.
+struct MapView {
+    zoom: u8,
+    center_x: f64,
+    center_y: f64,
+    origin_x: f64,
+    origin_y: f64,
+}
+
 /// Draws the map, pin, search row, and results into the dialog.
 /// Returns nothing; the draft carries every change.
 pub(crate) fn draw_location_map(ui: &mut egui::Ui, t: Tokens, draft: &mut LocationDraft) {
     drain_fetches(ui.ctx(), draft);
+    draw_location_search(ui, t, draft);
+    ui.add_space(crate::theme::SP_1);
 
+    // The map itself.
+    let width = ui.available_width();
+    let height = 300.0_f32.min(width * 0.85);
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(width, height), Sense::click_and_drag());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, egui::CornerRadius::same(t.radius.panel), rgb(t.bg_tile));
+    let view = paint_map_tiles(ui, t, draft, rect, &painter);
+    let (pin_pos, pin_x, pin_y) = paint_map_pin(&painter, t, rect, draft, &view);
+    paint_map_attribution(&painter, t, rect);
+    handle_map_interaction(ui, draft, &response, rect, &view, pin_pos, pin_x, pin_y);
+    // Zoom controls and the pin readout under the map.
+    ui.horizontal(|ui| {
+        if ui.add_enabled(draft.zoom > MIN_ZOOM, egui::Button::new("−")).clicked() {
+            draft.zoom -= 1;
+        }
+        if ui.add_enabled(draft.zoom < MAX_ZOOM, egui::Button::new("+")).clicked() {
+            draft.zoom += 1;
+        }
+        ui.label(
+            RichText::new(format!("{:.5}, {:.5}", draft.pin_latitude, draft.pin_longitude))
+                .font(FontId::proportional(12.0))
+                .color(rgb(t.text_secondary)),
+        );
+        ui.label(
+            RichText::new(crate::i18n::t("attach.location_map_hint"))
+                .font(FontId::proportional(12.0))
+                .color(rgb(t.text_secondary)),
+        );
+    });
+}
+
+/// The search row, its state line, and the result
+/// list; picking a result centres the map and drops
+/// the pin on it.
+fn draw_location_search(ui: &mut egui::Ui, t: Tokens, draft: &mut LocationDraft) {
     // Search row: query field plus the search action. Enter in
     // the field searches too.
     let mut start_search = false;
@@ -247,17 +295,18 @@ pub(crate) fn draw_location_map(ui: &mut egui::Ui, t: Tokens, draft: &mut Locati
         draft.results.clear();
         draft.zoom = draft.zoom.max(15);
     }
+}
 
-    ui.add_space(crate::theme::SP_1);
-
-    // The map itself.
-    let width = ui.available_width();
-    let height = 300.0_f32.min(width * 0.85);
-    let (rect, response) =
-        ui.allocate_exact_size(Vec2::new(width, height), Sense::click_and_drag());
-    let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, egui::CornerRadius::same(t.radius.panel), rgb(t.bg_tile));
-
+/// Paints every tile the viewport covers, spawning
+/// fetches for the missing ones, and returns the
+/// frame's projection.
+fn paint_map_tiles(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    draft: &mut LocationDraft,
+    rect: Rect,
+    painter: &egui::Painter,
+) -> MapView {
     let zoom = draft.zoom;
     let (center_x, center_y) = world_pixel(draft.center_latitude, draft.center_longitude, zoom);
     let origin_x = center_x - f64::from(rect.width()) / 2.0;
@@ -312,21 +361,36 @@ pub(crate) fn draw_location_map(ui: &mut egui::Ui, t: Tokens, draft: &mut Locati
     {
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(120));
     }
+    MapView { zoom, center_x, center_y, origin_x, origin_y }
+}
 
-    // Pin at its coordinates, tip on the point.
-    let (pin_x, pin_y) = world_pixel(draft.pin_latitude, draft.pin_longitude, zoom);
-    let pin_pos =
-        Pos2::new(rect.min.x + (pin_x - origin_x) as f32, rect.min.y + (pin_y - origin_y) as f32);
+/// The pin at its coordinates, tip on the point.
+/// Returns the pin's screen position and world pixel.
+fn paint_map_pin(
+    painter: &egui::Painter,
+    t: Tokens,
+    rect: Rect,
+    draft: &LocationDraft,
+    view: &MapView,
+) -> (Pos2, f64, f64) {
+    let (pin_x, pin_y) = world_pixel(draft.pin_latitude, draft.pin_longitude, view.zoom);
+    let pin_pos = Pos2::new(
+        rect.min.x + (pin_x - view.origin_x) as f32,
+        rect.min.y + (pin_y - view.origin_y) as f32,
+    );
     crate::icons::draw(
-        &painter,
+        painter,
         crate::icons::Icon::LocationOn,
         Pos2::new(pin_pos.x, pin_pos.y - 14.0),
         32.0,
         rgb(t.danger),
         Color32::TRANSPARENT,
     );
+    (pin_pos, pin_x, pin_y)
+}
 
-    // Attribution, as the OSM tile policy requires.
+/// Attribution, as the OSM tile policy requires.
+fn paint_map_attribution(painter: &egui::Painter, t: Tokens, rect: Rect) {
     let attribution = "© OpenStreetMap contributors";
     let galley = painter.layout_no_wrap(
         attribution.to_owned(),
@@ -339,9 +403,24 @@ pub(crate) fn draw_location_map(ui: &mut egui::Ui, t: Tokens, draft: &mut Locati
     );
     painter.rect_filled(chip, 4.0, rgb(t.bg_panel).gamma_multiply(0.9));
     painter.galley(chip.min + Vec2::new(4.0, 2.0), galley, rgb(t.text_secondary));
+}
 
-    // Interaction: drag pans the map, a click drops the pin,
-    // dragging near the pin moves the pin, wheel zooms.
+/// Drag pans the map, a click drops the pin,
+/// dragging near the pin moves the pin, wheel zooms.
+#[allow(clippy::too_many_arguments)]
+fn handle_map_interaction(
+    ui: &mut egui::Ui,
+    draft: &mut LocationDraft,
+    response: &egui::Response,
+    rect: Rect,
+    view: &MapView,
+    pin_pos: Pos2,
+    pin_x: f64,
+    pin_y: f64,
+) {
+    let zoom = view.zoom;
+    let (center_x, center_y) = (view.center_x, view.center_y);
+    let (origin_x, origin_y) = (view.origin_x, view.origin_y);
     if response.dragged() {
         let delta = response.drag_delta();
         let near_pin =
@@ -380,26 +459,6 @@ pub(crate) fn draw_location_map(ui: &mut egui::Ui, t: Tokens, draft: &mut Locati
             draft.zoom -= 1;
         }
     }
-
-    // Zoom controls and the pin readout under the map.
-    ui.horizontal(|ui| {
-        if ui.add_enabled(draft.zoom > MIN_ZOOM, egui::Button::new("−")).clicked() {
-            draft.zoom -= 1;
-        }
-        if ui.add_enabled(draft.zoom < MAX_ZOOM, egui::Button::new("+")).clicked() {
-            draft.zoom += 1;
-        }
-        ui.label(
-            RichText::new(format!("{:.5}, {:.5}", draft.pin_latitude, draft.pin_longitude))
-                .font(FontId::proportional(12.0))
-                .color(rgb(t.text_secondary)),
-        );
-        ui.label(
-            RichText::new(crate::i18n::t("attach.location_map_hint"))
-                .font(FontId::proportional(12.0))
-                .color(rgb(t.text_secondary)),
-        );
-    });
 }
 
 #[cfg(test)]
