@@ -169,7 +169,7 @@ mod tests {
         let pos_before = before.offset_of(anchor.0) - offset;
 
         let mut items: Vec<Option<f32>> = vec![Some(25.0), Some(35.0)];
-        items.extend(before.items.iter().copied());
+        items.extend((0..before.len()).map(|i| Some(before.height(i))));
         let after = Heights::new(items, 50.0);
         let shifted = offset + 60.0;
         let anchor_after = after.anchor_at(shifted);
@@ -184,10 +184,10 @@ mod tests {
     /// the newest bottom stays at the viewport bottom.
     #[test]
     fn append_with_stick_keeps_the_newest_bottom_pinned() {
-        let mut table = heights(&[40.0, 60.0, 30.0]);
+        let table = heights(&[40.0, 60.0, 30.0]);
         let viewport = 100.0;
         assert!(approx(table.offset_stuck_to_bottom(viewport), 30.0));
-        table.items.push(Some(70.0));
+        let table = heights(&[40.0, 60.0, 30.0, 70.0]);
         let stuck = table.offset_stuck_to_bottom(viewport);
         assert!(approx(stuck, 100.0), "the offset follows the growth");
         assert!(
@@ -234,7 +234,7 @@ mod tests {
                 assert!(start <= first && first < end, "the top row is rendered");
                 let mut last = first;
                 let mut y = table.offset_of(first);
-                while last + 1 < table.items.len() && y + table.height(last) < offset + viewport {
+                while last + 1 < table.len() && y + table.height(last) < offset + viewport {
                     y += table.height(last);
                     last += 1;
                 }
