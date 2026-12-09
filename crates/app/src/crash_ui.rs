@@ -27,7 +27,7 @@
 //! the banner scope.
 
 use crate::state::{App, Notice, NoticeKind};
-use crate::theme::{rgb, SP_2, SP_2_5, SP_3};
+use crate::theme::{context_menu_fill_rgb, rgb, SP_2, SP_2_5, SP_3, TEXT_BODY2};
 use eframe::egui::{self, RichText, Vec2};
 
 /// The snackbar's widest card: long messages wrap inside this
@@ -42,7 +42,7 @@ const NOTICE_BOTTOM: f32 = 84.0;
 /// The same lift on the connect screen, which has no composer.
 const NOTICE_BOTTOM_CONNECT: f32 = 24.0;
 /// The message type size, the WDS Body2 step.
-const NOTICE_TEXT: f32 = 14.0;
+const NOTICE_TEXT: f32 = TEXT_BODY2;
 
 /// The snackbar card's width for one notice: the measured
 /// message plus its chrome (padding, the leading glyph or
@@ -390,7 +390,7 @@ impl App {
                     f.layout_no_wrap(
                         crate::i18n::t("notice.retry"),
                         egui::FontId::proportional(NOTICE_TEXT),
-                        rgb(t.accent),
+                        rgb(t.text_primary),
                     )
                     .size()
                     .x
@@ -415,7 +415,17 @@ impl App {
                 let label = crate::i18n::t("notice.retry");
                 let resp = ui.add(
                     egui::Label::new(
-                        RichText::new(label).size(NOTICE_TEXT).strong().color(rgb(t.accent)),
+                        RichText::new(label).size(NOTICE_TEXT).strong().color(rgb(
+                            // The accent stepped to AA on the
+                            // card's own fill: the raw light
+                            // accent on the white card is
+                            // 3.0:1 at this size.
+                            core::theme::contrast_stepped(
+                                t.accent,
+                                context_menu_fill_rgb(t),
+                                t.text_primary,
+                            ),
+                        )),
                     )
                     .sense(egui::Sense::click()),
                 );
