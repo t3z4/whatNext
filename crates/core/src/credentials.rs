@@ -181,7 +181,10 @@ impl KeyPool {
         };
         match status {
             200..=299 => self.health[idx] = KeyHealth::Ready,
-            429 => self.health[idx] = KeyHealth::CooldownUntil(now + RATE_LIMIT_COOLDOWN_SECS),
+            429 => {
+                self.health[idx] =
+                    KeyHealth::CooldownUntil(now.saturating_add(RATE_LIMIT_COOLDOWN_SECS))
+            }
             401 | 403 => self.health[idx] = KeyHealth::Bad,
             _ => {}
         }
@@ -1082,5 +1085,41 @@ mod tests {
         assert!(load_all_slots(&current).expect("load").is_empty());
         assert_eq!(current.stored("s"), None);
         assert_eq!(current.stored("__slots__"), Some(Vec::new()));
+    }
+
+    #[test]
+    fn pool_status_edges() {
+        let mut pool = pool_of(&["k1", "k2"]);
+        // Unknown keys and unhandled statuses change nothing.
+        pool.report_http_status("nope", 401, 0);
+        pool.report_http_status("k1", 500, 0);
+        pool.report_http_status("k1", 404, 0);
+        assert_eq!(pool.usable_count(0), 2);
+        assert!(!pool.is_bad("nope"));
+        // A cooldown at the end of time saturates instead of
+        // overflowing into the past, where the key would
+        // immediately look usable again.
+        pool.report_http_status("k1", 429, u64::MAX);
+        assert_eq!(pool.acquire(u64::MAX - 1), Some("k2"), "k1 is still cooling");
+        assert_eq!(pool.usable_count(u64::MAX), 2, "the saturated cooldown ends at u64::MAX");
+        // A success report revives even a bad key: the pool
+        // trusts the latest outcome it is told about.
+        pool.report_http_status("k2", 403, 0);
+        assert!(pool.is_bad("k2"));
+        pool.report_http_status("k2", 204, 0);
+        assert!(!pool.is_bad("k2"));
+    }
+
+    #[test]
+    fn mask_counts_characters_not_bytes() {
+        // Multi-byte secrets mask by character: the head and
+        // tail are whole characters, never split bytes.
+        assert_eq!(
+            mask("\u{00e9}\u{00e9}\u{00e9}secret\u{00e9}\u{00e9}"),
+            "\u{00e9}\u{00e9}\u{00e9}\u{2022}\u{2022}\u{2022}\u{2022}\u{00e9}\u{00e9}"
+        );
+        assert_eq!(mask(""), "\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}");
+        assert_eq!(mask("123456"), "\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}");
+        assert_eq!(mask("1234567"), "123\u{2022}\u{2022}\u{2022}\u{2022}67");
     }
 }
