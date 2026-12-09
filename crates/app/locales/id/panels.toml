@@ -45,6 +45,7 @@
 "groups.join" = "Gabung grup"
 "groups.join_preview_members" = "{count} anggota"
 "groups.join_preview_action" = "Pratinjau grup"
+"groups.join_preview_checking" = "Memeriksa tautan undangan…"
 "groups.join_preview_creator" = "Dibuat oleh {name}"
 "group.history_added" = "{count} anggota ditambahkan."
 "group.history_refused" = "{address} tidak dapat ditambahkan: {reason}."
