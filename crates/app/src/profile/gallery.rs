@@ -381,6 +381,9 @@ pub(crate) fn media_cell(
     resp.widget_info(|| {
         egui::WidgetInfo::labeled(egui::Role::Button, true, cell_label.clone())
     });
+    // Captured before the match arms move the response into
+    // their cursor calls; the focus ring paints after them.
+    let cell_focused = resp.has_focus();
     // Pointer factors are read here, before the match arms move
     // the response into their cursor calls; the wash itself is
     // painted after the match so it lies over the cell content.
@@ -533,7 +536,7 @@ pub(crate) fn media_cell(
     // crossfades on the shared factors.
     let hov = cell_hov;
     let press = cell_press;
-    if resp.has_focus() {
+    if cell_focused {
         painter.rect_stroke(
             rect.expand(2.0),
             CornerRadius::same(t.radius.micro),
