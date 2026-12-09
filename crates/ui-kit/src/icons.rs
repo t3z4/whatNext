@@ -391,10 +391,13 @@ pub fn draw(
 
 /// Draws `icon` with its ink centred exactly on `center`:
 /// font metrics centre the em box, and glyphs whose ink
-/// sits off that box (the channel bubble and its tail,
-/// the group trio, the Meta AI flower) read off-centre
-/// inside a disc. Avatar painters use this so the mark is
-/// pixel-symmetric in its disc; layout icons keep [`draw`].
+/// sits off that box read off-centre inside a disc. The
+/// communities trio is the measured case: its ink centre
+/// sits 20 font units above the em-box centre, two thirds
+/// of a point high at disc scale. Avatar painters use
+/// this so the mark is pixel-symmetric in its disc;
+/// layout icons keep [`draw`], where the design grid's
+/// em-box placement is the reference client's own.
 pub fn draw_centered_ink(
     painter: &egui::Painter,
     icon: Icon,
@@ -408,18 +411,30 @@ pub fn draw_centered_ink(
     } else {
         (glyph(icon), "whatNext-material", size * optical(icon))
     };
-    let font = FontId::new(font_size, FontFamily::Name(family.into()));
-    let galley = painter.ctx().fonts_mut(|f| f.layout_no_wrap(ch.to_string(), font, color));
     if icon == Icon::MetaAi {
+        // The flower's ink already centres on its em box
+        // (measured bounds symmetric on both axes), and
+        // the gradient bands are laid out around `center`.
         let _ = bg;
         return draw_meta_ai(painter, center, size, "whatNext-wds");
     }
-    // The galley rect is the advance-by-line-height box;
-    // placing its centre on `center` centres the em box,
-    // and avatar glyphs carry centred ink inside that box
-    // (their font bearings place the ink, verified by the
-    // centred-ink test below).
-    painter.galley(center - galley.rect.center().to_vec2(), galley, color);
+    let font = FontId::new(font_size, FontFamily::Name(family.into()));
+    let galley = painter.ctx().fonts_mut(|f| f.layout_no_wrap(ch.to_string(), font, color));
+    painter.galley(center - ink_center(&galley).to_vec2(), galley, color);
+}
+
+/// The centre of a laid-out glyph's ink, relative to the
+/// galley origin. The mesh bounds are the tight box
+/// around the rendered glyph; the galley rect is the
+/// advance-by-line-height em box, which is the fallback
+/// for a glyph with no ink to bound.
+fn ink_center(galley: &egui::Galley) -> Pos2 {
+    let ink = galley.mesh_bounds;
+    if ink.is_finite() && ink.width() > 0.0 && ink.height() > 0.0 {
+        ink.center()
+    } else {
+        galley.rect.center()
+    }
 }
 
 /// The selected state of [`draw`]: Material glyphs
@@ -512,39 +527,48 @@ mod tests {
         assert_eq!(meta_ai_ramp(-1.0), meta_ai_ramp(0.0));
         assert_eq!(meta_ai_ramp(2.0), meta_ai_ramp(1.0));
     }
-    /// Every glyph an avatar disc can carry paints its ink centred on the requested centre
-    /// within half a point at disc scale. The channel mark
-    /// measured 3 px left of its disc centre before the
-    /// bearing double-count was removed.
+    /// Every glyph an avatar disc can carry paints its ink
+    /// centred on the requested centre at every scale the
+    /// discs use, from a badge check to a header avatar.
+    /// The painted shape's origin plus the galley's tight
+    /// ink bounds is the ink box on screen; the layout
+    /// rect alone would only prove the em box centred,
+    /// which is how the communities trio sat two thirds
+    /// of a point high at disc scale unnoticed.
     #[test]
     fn centered_ink_glyphs_paint_on_centre() {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
         let center = Pos2::new(100.0, 100.0);
-        for icon in
-            [Icon::Person, Icon::Group, Icon::Channel, Icon::Communities, Icon::Check, Icon::MetaAi]
-        {
-            let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
-                let painter = ctx.layer_painter(egui::LayerId::background());
-                draw_centered_ink(&painter, icon, center, 32.0, Color32::WHITE, Color32::BLACK);
-            });
-            out.textures_delta.clear();
-            let ink = out
-                .shapes
-                .iter()
-                .map(|clipped| clipped.shape.visual_bounding_rect())
-                .reduce(|a, b| a.union(b))
-                .expect("the glyph paints");
-            assert!(
-                (ink.center().x - center.x).abs() <= 0.51,
-                "{icon:?} ink centre x {} vs {center:?}",
-                ink.center().x
-            );
-            assert!(
-                (ink.center().y - center.y).abs() <= 0.51,
-                "{icon:?} ink centre y {} vs {center:?}",
-                ink.center().y
-            );
+        for icon in [Icon::Person, Icon::Group, Icon::Channel, Icon::Communities, Icon::Check, Icon::MetaAi] {
+            for size in [12.0, 20.0, 32.0, 40.0, 53.6] {
+                let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+                    let painter = ctx.layer_painter(egui::LayerId::background());
+                    draw_centered_ink(&painter, icon, center, size, Color32::WHITE, Color32::BLACK);
+                });
+                out.textures_delta.clear();
+                let ink = out
+                    .shapes
+                    .iter()
+                    .filter_map(|clipped| match &clipped.shape {
+                        egui::Shape::Text(text) => {
+                            Some(text.galley.mesh_bounds.translate(text.pos.to_vec2()))
+                        }
+                        _ => None,
+                    })
+                    .reduce(|a, b| a.union(b))
+                    .expect("the glyph paints");
+                assert!(
+                    (ink.center().x - center.x).abs() <= 0.01,
+                    "{icon:?} at {size} ink centre x {} vs {center:?}",
+                    ink.center().x
+                );
+                assert!(
+                    (ink.center().y - center.y).abs() <= 0.01,
+                    "{icon:?} at {size} ink centre y {} vs {center:?}",
+                    ink.center().y
+                );
+            }
         }
     }
     #[test]
