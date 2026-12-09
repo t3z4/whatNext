@@ -95,7 +95,9 @@ fn inline_link(ui: &mut egui::Ui, t: Tokens, label_key: &str) -> bool {
     let link = ui
         .add(
             egui::Label::new(
-                RichText::new(crate::i18n::t(label_key)).size(tokens::profile::BODY_SIZE).color(rgb(t.accent)),
+                RichText::new(crate::i18n::t(label_key))
+                    .size(tokens::profile::BODY_SIZE)
+                    .color(rgb(t.accent)),
             )
             .sense(Sense::click()),
         )
