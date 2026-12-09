@@ -18,6 +18,7 @@ mod location_map;
 pub(crate) use location_map::osm_map_url;
 mod menus;
 mod picker_cells;
+mod picker_panel;
 mod pickers;
 mod poll;
 mod popup;
@@ -1277,10 +1278,21 @@ impl App {
                             // OFF, the native dialog's unmade
                             // choice; no open site re-arms it.
                             ui.add_space(SP_1_5);
-                            ui.checkbox(
-                                &mut self.shell.clear_keep_starred,
-                                crate::i18n::t("chat.keep_starred"),
-                            );
+                            // The themed checkbox row, not the
+                            // stock egui checkbox: the stock
+                            // box paints in the inactive widget
+                            // fill with no stroke, which is the
+                            // dialog fill itself, so the unmade
+                            // choice read as a bare label with
+                            // no box beside it.
+                            if crate::widgets::checkbox_row(
+                                ui,
+                                t,
+                                self.shell.clear_keep_starred,
+                                &crate::i18n::t("chat.keep_starred"),
+                            ) {
+                                self.shell.clear_keep_starred = !self.shell.clear_keep_starred;
+                            }
                         }
                         ui.add_space(SP_6);
                         // Dialog convention: the safe action

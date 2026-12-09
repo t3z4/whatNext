@@ -972,7 +972,20 @@ pub const LABEL_PALETTE: [Rgb; 20] = [
 /// light, instead of returning a color known to fail.
 #[must_use]
 pub fn label_tag_color(color: Rgb, panel: Rgb, text: Rgb) -> Rgb {
-    let fill = mix(panel, color, 0.22);
+    contrast_stepped(color, mix(panel, color, 0.22), text)
+}
+
+/// A tone stepped toward the scheme's primary text token
+/// until it clears the 4.5:1 AA floor against the fill it
+/// actually sits on: the general form of
+/// [`label_tag_color`] for tinted chips whose fill is not
+/// the label tag's own mix (a warning tone on its tint is
+/// illegible in the light scheme until it steps toward the
+/// ink). The raw tone returns unchanged wherever it is
+/// already legible, so a scheme that reads keeps its exact
+/// native tone.
+#[must_use]
+pub fn contrast_stepped(color: Rgb, fill: Rgb, text: Rgb) -> Rgb {
     for step in 0..=20 {
         let candidate = mix(color, text, step as f32 / 20.0);
         if contrast_ratio(candidate, fill) >= 4.5 {

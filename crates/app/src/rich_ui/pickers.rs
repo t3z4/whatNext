@@ -1,6 +1,7 @@
 //! Pickers and media sending: the emoji/sticker picker, the forward picker, and the media send paths behind them.
 
 use super::picker_cells::{emoji_button, section_label};
+use super::picker_panel::picker_panel;
 use super::*;
 
 impl App {
@@ -115,21 +116,14 @@ impl App {
         // which made the whole picker feel sticky.
         let screen = ctx.content_rect();
         let t = self.shell.tokens;
-        // The panel anchors to the composer's left edge (the
-        // conversation column's left edge, never a hard-coded
-        // screen offset: ); the vertical slot is
-        // unchanged (bottom-470, 340 panel).
-        let left = crate::state::composer_left(screen, self.shell.single_pane, self.shell.portrait);
-        // Fake-frost underlay behind the panel: the panel's outer
-        // size is its 340 px content plus the popup frame's
-        // margins, and the underlay rect pads it a little on every
-        // side. Painted on the background layer, it deepens the
-        // frost under the near-opaque panel fill so stream text
-        // stops bleeding through in two layers.
-        let underlay = egui::Rect::from_min_size(
-            egui::Pos2::new(left - 10.0, screen.bottom() - 470.0 - 10.0),
-            Vec2::new(364.0 + 20.0, 360.0 + 20.0),
-        );
+        // The panel anchors to the composer's left edge,
+        // never a hard-coded screen offset.
+        let anchor_left =
+            crate::state::composer_left(screen, self.shell.single_pane, self.shell.portrait);
+        let (panel, content) = picker_panel(screen, anchor_left);
+        // Fake-frost underlay behind the panel, padded a
+        // little on every side and clipped to the window.
+        let underlay = panel.expand(10.0).intersect(screen);
         // The underlay fades with the panel: painted at full
         // strength it appeared before the panel and vanished
         // a frame after it, a visible pop at both ends.
@@ -146,15 +140,15 @@ impl App {
             under,
         );
         let panel_resp = egui::Area::new(egui::Id::unique("media_picker"))
-            .fixed_pos(egui::Pos2::new(left, screen.bottom() - 470.0))
+            .fixed_pos(panel.min)
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 show_popup(self.popup_frame(), self.shell.tokens, ui, |ui| {
                     if picker_p < 0.999 {
                         ui.set_opacity(picker_p);
                     }
-                    ui.set_width(340.0);
-                    ui.set_height(340.0);
+                    ui.set_width(content.x);
+                    ui.set_height(content.y);
                     // Native anatomy: the icon tab row sits
                     // on top of the pane, not as text chips
                     // along the bottom .
@@ -221,9 +215,7 @@ impl App {
     fn picker_emoji_tab(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         // First need of the color-emoji font: drive its lazy install.
         crate::emoji_font::poll_lazy_install(ui.ctx());
-        // The shared search pill; filtering lowercases the query.
-        // The query keeps the case the user typed; matching
-        // folds case itself (emoji::matches).
+        // The shared search pill; matching folds case itself.
         crate::widgets::search_pill(
             ui,
             t,
@@ -243,13 +235,14 @@ impl App {
             super::picker_cells::picker_category_tabs(self, ui);
             ui.add_space(SP_1);
         }
+        let grid_w = ui.available_width();
         ui.vertical(|ui| {
             crate::widgets::show_scroll_area(
                 ui,
                 "emoji_grid",
                 egui::ScrollArea::vertical().max_height(176.0),
                 |ui| {
-                    ui.set_width(340.0);
+                    ui.set_width(grid_w);
                     let mut used: Option<String> = None;
                     // Folded into the paint loop below: a
                     // separate any-hit scan plus a collected

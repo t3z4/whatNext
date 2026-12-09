@@ -91,20 +91,19 @@ fn draw_label_row(
         7.0,
         rgb(color),
     );
-    // The name ends before the kebab seat: a long label
-    // name (the editor allows 100 characters) ellipsizes
-    // instead of painting under the menu button.
-    let name_budget = (rect.width() - crate::widgets::TEXT_X - 44.0).max(0.0);
-    let name_text = core::bidi::display(&crate::widgets::ellipsize(
+    // The name ellipsizes before the kebab slot: a long
+    // label name otherwise paints under the kebab.
+    let name_budget = (rect.right() - 44.0 - (rect.left() + crate::widgets::TEXT_X)).max(0.0);
+    let shown_name = crate::widgets::ellipsize(
         ui,
         &label.name,
         crate::theme::medium(tokens::rows::TITLE_SIZE),
         name_budget,
-    ));
+    );
     ui.painter().text(
         Pos2::new(rect.left() + crate::widgets::TEXT_X, rect.top() + crate::widgets::TITLE_DY),
         egui::Align2::LEFT_CENTER,
-        name_text,
+        core::bidi::display(&shown_name),
         crate::theme::medium(tokens::rows::TITLE_SIZE),
         rgb(t.text_primary),
     );
@@ -112,14 +111,14 @@ fn draw_label_row(
     let count_text = if count == 1 {
         crate::i18n::t("labels.chat_count_one")
     } else {
-        crate::i18n::tf("labels.chat_count", "count", &count.to_string())
+        crate::i18n::tf("labels.chat_count_many", "count", &count.to_string())
     };
     ui.painter().text(
         Pos2::new(rect.left() + crate::widgets::TEXT_X, rect.top() + crate::widgets::SNIPPET_DY),
         egui::Align2::LEFT_CENTER,
         count_text,
         FontId::proportional(tokens::TEXT_CAPTION),
-        rgb(t.text_faint),
+        rgb(t.text_secondary),
     );
     // The row's kebab is a real button
     // carrying Edit and Delete (Delete in
@@ -229,6 +228,15 @@ fn draw_label_row(
         Sense::click(),
     );
     body.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.name.clone()));
+    // A truncated name stays identifiable: the full name
+    // rides the row's hover, so two labels sharing a long
+    // prefix do not read as the same row.
+    let body = if shown_name != label.name { body.on_hover_text(&label.name) } else { body };
+    if shown_name != label.name && body.has_focus() {
+        egui::Tooltip::for_widget(&body).show(|ui| {
+            ui.label(&label.name);
+        });
+    }
     if body.clicked() {
         action = Some(LabelRowAction::Filter);
     }

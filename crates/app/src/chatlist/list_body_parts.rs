@@ -101,7 +101,7 @@ pub(crate) fn draw_chat_list_kebab_header(app: &mut App, ui: &mut egui::Ui, t: T
                 app.panels.new_chat.open = true;
             }
             ui.add_space(SP_1);
-            pick = kebab::list_kebab(ui, t, is_business);
+            pick = kebab::list_kebab(ui, t, is_business, app.chatlist.qa_list_menu);
         });
     });
     match pick {

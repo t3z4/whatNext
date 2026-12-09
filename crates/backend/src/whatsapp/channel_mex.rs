@@ -36,7 +36,7 @@ fn json_time(value: &serde_json::Value) -> i64 {
 /// id, no thread metadata, or a NON_EXISTING state is not
 /// a channel and returns None.
 pub(super) fn channel_from_node(value: &serde_json::Value) -> Option<LiveChannel> {
-    let jid = value["id"].as_str()?;
+    let jid = value["id"].as_str().filter(|id| !id.trim().is_empty())?;
     let thread = &value["thread_metadata"];
     if thread.is_null() {
         return None;
@@ -278,5 +278,50 @@ mod tests {
     fn a_node_without_a_picture_block_has_no_picture() {
         assert!(channel_picture_from_node(&fetched_node()).is_none());
         assert!(channel_picture_from_node(&serde_json::json!({})).is_none());
+    }
+
+    #[test]
+    fn channel_node_tolerates_count_and_role_spellings() {
+        // Counts arrive as numbers, padded strings, or junk;
+        // only a real count reads, junk degrades to zero
+        // instead of failing the channel.
+        let mut node = fetched_node();
+        node["thread_metadata"]["subscribers_count"] = serde_json::json!(" 42 ");
+        node["viewer_metadata"]["role"] = serde_json::json!("Owner");
+        let channel = channel_from_node(&node).expect("a channel node parses");
+        assert_eq!(channel.followers, 42);
+        assert_eq!(channel.role, LiveChannelRole::Owner);
+
+        node["thread_metadata"]["subscribers_count"] = serde_json::json!(-5);
+        node["thread_metadata"]["creation_time"] = serde_json::json!("not a time");
+        node["viewer_metadata"]["role"] = serde_json::json!("ADMIN");
+        node["thread_metadata"]["verification"] = serde_json::json!("verified");
+        let channel = channel_from_node(&node).expect("a channel node parses");
+        assert_eq!(channel.followers, 0, "a negative count is not a count");
+        assert_eq!(channel.created_at, 0);
+        assert_eq!(channel.role, LiveChannelRole::Admin);
+        assert!(channel.verified, "verification spelling is case-insensitive");
+
+        node["viewer_metadata"]["role"] = serde_json::json!("superuser");
+        let channel = channel_from_node(&node).expect("a channel node parses");
+        assert_eq!(channel.role, LiveChannelRole::Guest, "an unknown role is a guest");
+    }
+
+    #[test]
+    fn a_channel_node_without_a_usable_id_is_not_a_channel() {
+        for id in ["", "   "] {
+            let mut node = fetched_node();
+            node["id"] = serde_json::json!(id);
+            assert!(channel_from_node(&node).is_none(), "id {id:?}");
+        }
+        // A missing name or description degrades to empty
+        // text; the channel itself still parses.
+        let mut node = fetched_node();
+        node["thread_metadata"].as_object_mut().unwrap().remove("name");
+        node["thread_metadata"].as_object_mut().unwrap().remove("description");
+        let channel = channel_from_node(&node).expect("a channel node parses");
+        assert_eq!(channel.name, "");
+        assert_eq!(channel.description, "");
+        assert_eq!(channel.invite_code.as_deref(), Some("AbCdEfGh1234"));
     }
 }
