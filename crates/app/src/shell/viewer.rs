@@ -81,12 +81,10 @@ impl App {
                     )
                 })
                 .unwrap_or_default();
-        // The conversation's media items in stream order: the
-        // viewer's navigation set (see `viewer_media_ids`).
-        let media_ids = viewer_media_ids(&self.conversation.conversation, id, view_once);
-        let media_index = media_ids.iter().position(|&mid| mid == id);
-        let prev_id = media_index.and_then(|i| i.checked_sub(1)).map(|i| media_ids[i]);
-        let next_id = media_index.and_then(|i| media_ids.get(i + 1)).copied();
+        // The viewer's navigation neighbours in stream order
+        // (see `viewer_neighbors`): one pass, no collected
+        // media list rebuilt every frame the viewer paints.
+        let (prev_id, next_id) = viewer_neighbors(&self.conversation.conversation, id, view_once);
         // The size half of the metadata row, where the session
         // actually holds the bytes: a fetched video's byte count.
         // Photos keep no byte store (textures only), and the
@@ -99,13 +97,7 @@ impl App {
                 .video_bytes
                 .get(&id)
                 .map(|b| b.len() as u64)
-                .or_else(|| {
-                    self.media
-                        .video_files
-                        .get(&id)
-                        .and_then(|p| std::fs::metadata(p).ok())
-                        .map(|m| m.len())
-                })
+                .or_else(|| self.video_file_size(id))
                 .map(video_size)
         };
         // Opening the viewer on a photo is what starts (or
@@ -562,6 +554,23 @@ impl App {
 }
 
 impl App {
+    /// The fetched video file's byte count, statted once per
+    /// (message, path) and cached: both viewer surfaces paint
+    /// the size every frame, and a filesystem stat per frame
+    /// for a file that does not change under the viewer is
+    /// pure overhead. A replaced path re-stats.
+    fn video_file_size(&mut self, id: u64) -> Option<u64> {
+        let path = self.media.video_files.get(&id)?.clone();
+        if let Some((cached_path, size)) = self.media.video_file_sizes.get(&id) {
+            if *cached_path == path {
+                return Some(*size);
+            }
+        }
+        let size = std::fs::metadata(&path).ok()?.len();
+        self.media.video_file_sizes.insert(id, (path, size));
+        Some(size)
+    }
+
     /// Paints the video stage itself: the poster or decoded
     /// frame, the transport when a player is running, and the
     /// loading / failed / demo states of the fetch. Shared by
@@ -899,14 +908,12 @@ impl App {
             }
             // The video's facts, under the poster: duration and,
             // once the bytes are here, their size.
-            let size_bytes =
-                self.media.video_bytes.get(&id).map(|b| b.len() as u64).or_else(|| {
-                    self.media
-                        .video_files
-                        .get(&id)
-                        .and_then(|p| std::fs::metadata(p).ok())
-                        .map(|m| m.len())
-                });
+            let size_bytes = self
+                .media
+                .video_bytes
+                .get(&id)
+                .map(|b| b.len() as u64)
+                .or_else(|| self.video_file_size(id));
             let facts = match size_bytes {
                 Some(bytes) => {
                     format!("{}  ·  {}", video_clock(f64::from(secs)), video_size(bytes))
@@ -925,33 +932,50 @@ impl App {
     }
 }
 
-/// The viewer's navigation set for the item `id`. A view-once
-/// item stands alone: native gives its viewer no lateral
-/// prev/next, so from a view-once photo there is no stepping
-/// to a regular one . From a regular item the set is
-/// the conversation's regular media in stream order; no
-/// view-once item joins it, because an opened one has
-/// collapsed to its receipt and an unopened one's thumbnail
-/// must not be shown here (the bubble withholds it too).
-fn viewer_media_ids(messages: &[core::model::Message], id: u64, view_once: bool) -> Vec<u64> {
+/// The media items either side of `id` in stream order: the
+/// viewer's lateral navigation. View-once media has no
+/// neighbours, and regular navigation steps over view-once
+/// items. One pass with no allocation; the viewer paints
+/// every frame it is open, so collecting the conversation's
+/// whole media list per frame to read two neighbours was
+/// waste that grew with the conversation.
+fn viewer_neighbors(
+    messages: &[core::model::Message],
+    id: u64,
+    view_once: bool,
+) -> (Option<u64>, Option<u64>) {
     if view_once {
-        return vec![id];
+        return (None, None);
     }
-    messages
-        .iter()
-        .filter(|m| {
-            matches!(
-                m.kind,
-                core::model::MessageKind::Image { .. } | core::model::MessageKind::Video { .. }
-            ) && !m.is_view_once()
-        })
-        .map(|m| m.id)
-        .collect()
+    let mut prev = None;
+    let mut found = false;
+    for m in messages {
+        let is_media = matches!(
+            m.kind,
+            core::model::MessageKind::Image { .. } | core::model::MessageKind::Video { .. }
+        ) && !m.is_view_once();
+        if !is_media {
+            continue;
+        }
+        if found {
+            return (prev, Some(m.id));
+        }
+        if m.id == id {
+            found = true;
+        } else {
+            prev = Some(m.id);
+        }
+    }
+    if found {
+        (prev, None)
+    } else {
+        (None, None)
+    }
 }
 
 #[cfg(test)]
-mod viewer_media_ids_tests {
-    use super::viewer_media_ids;
+mod viewer_neighbors_tests {
+    use super::viewer_neighbors;
     use core::model::{Message, MessageKind};
 
     fn media(id: u64, view_once: bool) -> Message {
@@ -963,12 +987,14 @@ mod viewer_media_ids_tests {
     #[test]
     fn view_once_viewer_has_no_lateral_navigation() {
         let messages = vec![media(1, false), media(2, true), media(3, false)];
-        assert_eq!(viewer_media_ids(&messages, 2, true), vec![2]);
+        assert_eq!(viewer_neighbors(&messages, 2, true), (None, None));
     }
 
     #[test]
     fn regular_viewer_steps_over_view_once_items() {
         let messages = vec![media(1, false), media(2, true), media(3, false)];
-        assert_eq!(viewer_media_ids(&messages, 1, false), vec![1, 3]);
+        assert_eq!(viewer_neighbors(&messages, 1, false), (None, Some(3)));
+        assert_eq!(viewer_neighbors(&messages, 3, false), (Some(1), None));
+        assert_eq!(viewer_neighbors(&messages, 99, false), (None, None));
     }
 }
