@@ -193,8 +193,10 @@ impl App {
                     if query.is_empty() && !recents.is_empty() {
                         section_label(ui, t, &crate::i18n::t("emoji.recent"));
                         ui.horizontal_wrapped(|ui| {
-                            for emoji in recents.iter().take(crate::rich_ui::emoji::RECENT_CAP) {
-                                if emoji_button(ui, t, emoji) {
+                            for (pos, emoji) in
+                                recents.iter().take(crate::rich_ui::emoji::RECENT_CAP).enumerate()
+                            {
+                                if emoji_button(ui, t, emoji, ("recent", pos)) {
                                     used = Some(emoji.clone());
                                 }
                             }
@@ -220,9 +222,9 @@ impl App {
                             }
                         }
                         ui.horizontal_wrapped(|ui| {
-                            for emoji in hits {
+                            for (pos, emoji) in hits.iter().enumerate() {
                                 let shown = crate::rich_ui::emoji::apply_skin_tone(emoji.0, tone);
-                                if emoji_button(ui, t, &shown) {
+                                if emoji_button(ui, t, &shown, (idx, pos)) {
                                     used = Some(shown);
                                 }
                             }
@@ -1556,6 +1558,43 @@ mod tests {
             paints_text(&out, &crate::i18n::t("search.no_results")),
             "the empty search names itself"
         );
+    }
+
+    /// The tab seat is one disc that travels: switching
+    /// tabs moves the same accent-tinted circle by exactly
+    /// one tab pitch instead of fading a second disc in.
+    #[test]
+    fn picker_tab_seat_travels_one_pitch_per_tab() {
+        let ctx = egui::Context::default();
+        let mut app = picker_app(&ctx);
+        app.conversation.picker.open = true;
+        app.conversation.picker.tab = "emoji".to_owned();
+        let seat_centre = |out: &egui::FullOutput, t: core::theme::Tokens| {
+            let fill = rgb(core::theme::mix(t.bg_panel, t.accent, 0.22));
+            out.shapes.iter().find_map(|clipped| match &clipped.shape {
+                egui::Shape::Circle(c) if c.fill == fill && (c.radius - 16.0).abs() < 0.01 => {
+                    Some(c.center)
+                }
+                _ => None,
+            })
+        };
+        let mut out = run_sticker_picker(&mut app, &ctx, 0.0);
+        for i in 1..10 {
+            out = run_sticker_picker(&mut app, &ctx, f64::from(i) * 0.05);
+        }
+        let emoji_seat = seat_centre(&out, app.shell.tokens).expect("emoji seat paints");
+        app.conversation.picker.tab = "stickers".to_owned();
+        for i in 10..30 {
+            out = run_sticker_picker(&mut app, &ctx, f64::from(i) * 0.05);
+        }
+        let sticker_seat = seat_centre(&out, app.shell.tokens).expect("sticker seat paints");
+        let pitch = crate::tokens::pickers::TAB_BUTTON_SIZE + 8.0;
+        assert!(
+            (sticker_seat.x - emoji_seat.x - pitch).abs() < 0.5,
+            "seat moved {} pt, one pitch is {pitch}",
+            sticker_seat.x - emoji_seat.x
+        );
+        assert!((sticker_seat.y - emoji_seat.y).abs() < 0.5, "seat stays on the tab row");
     }
 
     /// A staged live session (the literal mirrors the one in

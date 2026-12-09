@@ -18,13 +18,14 @@ pub(super) fn picker_tab_icon(tab_id: &str) -> crate::icons::Icon {
     }
 }
 
-/// The one tab row for the whole picker, along the bottom
-/// for every tab: icon tabs, no close button .
+/// The one tab row for the whole picker, along the top
+/// for every tab: icon tabs, no close button.
 /// Emoji (always present) plus the feature-owned tabs
-/// declare their own tab icon; the active tab wears the
-/// spring seat (an accent-tinted disc that morphs between
-/// tabs) with its glyph in the accent, the rest in the
-/// secondary text colour.
+/// declare their own tab icon; one accent-tinted seat
+/// disc springs sideways between tabs (a single disc
+/// travelling, not one disc fading out while another
+/// fades in) and the active glyph wears the accent, the
+/// rest the secondary text colour.
 /// Dismissal is the composer emoji button toggle, a
 /// primary click outside the panel, or Escape (see
 /// draw_picker).
@@ -34,8 +35,32 @@ pub(super) fn picker_tab_row(
     t: core::theme::Tokens,
     active: &str,
 ) {
+    let tabs = App::picker_tabs();
+    let tab_size = crate::tokens::pickers::TAB_BUTTON_SIZE;
+    let spacing = ui.spacing().item_spacing.x;
+    let active_idx = if active == "emoji" {
+        Some(0)
+    } else {
+        tabs.iter().position(|tab| tab.tab_id == active).map(|idx| idx + 1)
+    };
+    if let Some(idx) = active_idx {
+        // The seat is one disc whose centre springs to the
+        // active tab; first sight seeds on the target, so
+        // opening the picker never slides it in.
+        let seat_x = crate::anim::scalar(
+            ui,
+            "picker_tab_seat_x",
+            idx as f32 * (tab_size + spacing),
+            0.28,
+        );
+        let origin = ui.cursor().min;
+        ui.painter().circle_filled(
+            egui::pos2(origin.x + seat_x + tab_size / 2.0, origin.y + tab_size / 2.0),
+            tab_size / 2.0 - 2.0,
+            rgb(core::theme::mix(t.bg_panel, t.accent, 0.22)),
+        );
+    }
     ui.horizontal(|ui| {
-        let tab_size = crate::tokens::pickers::TAB_BUTTON_SIZE;
         if picker_tab_button(
             ui,
             t,
@@ -46,7 +71,7 @@ pub(super) fn picker_tab_row(
         ) {
             app.conversation.picker.tab = "emoji".to_owned();
         }
-        for tab in App::picker_tabs() {
+        for tab in &tabs {
             if picker_tab_button(
                 ui,
                 t,
@@ -92,7 +117,7 @@ pub(super) fn picker_category_tabs(app: &mut App, ui: &mut egui::Ui) {
     // lands; temp data, because it is view state, not
     // picker state worth persisting.
     let active_id = egui::Id::unique("emoji_category_active");
-    let active = ui.ctx().data(|d| d.get_temp::<usize>(active_id));
+    let active = ui.ctx().data(|d| d.get_temp::<usize>(active_id)).or(Some(0));
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         for (idx, group) in crate::rich_ui::emoji::GROUPS.iter().enumerate() {
@@ -178,14 +203,26 @@ pub(super) fn glyph_button(
         egui::FontId::proportional(size * scale),
         rgb(t.text_primary),
     );
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, true, selected, glyph.to_owned())
+    });
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// One emoji cell of the grid: the glyph cell at the grid's
 /// 33 pt pitch, inserting into the draft on click (the caller
 /// records the recent use).
-pub(super) fn emoji_button(ui: &mut egui::Ui, t: core::theme::Tokens, emoji: &str) -> bool {
-    glyph_button(ui, t, emoji, 19.0, 33.0, false, ("emoji_cell", emoji)).clicked()
+/// `key` names this cell instance (its section and place
+/// in it): the same glyph can stand in Recent and in its
+/// category at once, and keying the springs on the glyph
+/// alone made both cells hover and press as one.
+pub(super) fn emoji_button(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    emoji: &str,
+    key: impl std::hash::Hash + std::fmt::Debug,
+) -> bool {
+    glyph_button(ui, t, emoji, 19.0, 33.0, false, ("emoji_cell", key)).clicked()
 }
 
 /// One picker tab: the icon on the spring seat while active
@@ -208,11 +245,12 @@ pub(super) fn picker_tab_button(
         ("picker_tab_press", tooltip),
         resp.is_pointer_button_down_on(),
     );
-    let disc = (seat.clamp(0.0, 1.0)).max(hov * 0.6);
+    // The active seat is the row's travelling disc,
+    // painted under this button; here only the hover wash
+    // remains, and never over the seat.
+    let disc = if active { 0.0 } else { hov * 0.6 };
     if disc > 0.001 {
-        let base =
-            if active { core::theme::mix(t.bg_panel, t.accent, 0.22) } else { t.bg_panel_alt };
-        let fill = core::theme::mix(t.bg_panel, base, disc);
+        let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, disc);
         ui.painter().circle_filled(rect.center(), size / 2.0 - 2.0, rgb(fill));
     }
     if resp.has_focus() {
@@ -231,6 +269,9 @@ pub(super) fn picker_tab_button(
         rgb(ink),
         rgb(t.bg_panel),
     );
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, true, active, tooltip.to_owned())
+    });
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tooltip).clicked()
 }
 
