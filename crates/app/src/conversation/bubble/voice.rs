@@ -127,10 +127,30 @@ pub(crate) fn voice_is_played(recorded: bool, has_session: bool) -> bool {
 /// [`voice_is_played`].
 pub(crate) fn voice_paint_progress(recorded: bool, session_progress: Option<f32>) -> f32 {
     match session_progress {
-        Some(progress) => progress,
+        // The engine's position is bounded by construction,
+        // but the paint derivation does not trust it: an
+        // out-of-range or non-finite progress paints as the
+        // nearest end instead of a waveform filled past its
+        // lane or not at all.
+        Some(progress) if progress.is_finite() => progress.clamp(0.0, 1.0),
+        Some(_) => 0.0,
         None if recorded => 1.0,
         None => 0.0,
     }
+}
+
+/// The elapsed seconds a playing note states: the engine's
+/// consumed position rounded, never past the note's own
+/// stated duration, so the last frame of a 0:09 note does
+/// not read 0:10. A note with no stated duration states
+/// the position as it is.
+pub(super) fn voice_shown_secs(elapsed_secs: f32, total_secs: u32) -> u32 {
+    let shown = if elapsed_secs.is_finite() && elapsed_secs > 0.0 {
+        elapsed_secs.round() as u32
+    } else {
+        0
+    };
+    if total_secs > 0 { shown.min(total_secs) } else { shown }
 }
 
 /// Whether an incoming voice note wears the unplayed dot:
@@ -197,6 +217,21 @@ mod tests {
         assert_eq!(voice_paint_progress(true, Some(0.25)), 0.25);
         // Own notes never wear the dot, played or not.
         assert!(!voice_show_unplayed_dot(true, false, false));
+        // Out-of-range session progress paints at the
+        // nearest end, never past the lane.
+        assert_eq!(voice_paint_progress(false, Some(1.4)), 1.0);
+        assert_eq!(voice_paint_progress(false, Some(-0.2)), 0.0);
+        assert_eq!(voice_paint_progress(false, Some(f32::NAN)), 0.0);
+    }
+
+    #[test]
+    fn elapsed_display_never_passes_the_stated_duration() {
+        assert_eq!(voice_shown_secs(3.4, 9), 3);
+        assert_eq!(voice_shown_secs(3.6, 9), 4);
+        assert_eq!(voice_shown_secs(9.6, 9), 9, "the last frame stays at the duration");
+        assert_eq!(voice_shown_secs(9.6, 0), 10, "no stated duration, no clamp");
+        assert_eq!(voice_shown_secs(f32::NAN, 9), 0);
+        assert_eq!(voice_shown_secs(-1.0, 9), 0);
     }
 
     #[test]

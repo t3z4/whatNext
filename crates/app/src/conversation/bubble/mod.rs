@@ -58,6 +58,7 @@ use text::{
 };
 use voice::{
     speed_label, voice_dl_rect, voice_paint_progress, voice_pill_rect, voice_seek_fraction,
+    voice_shown_secs,
     voice_show_unplayed_dot, voice_wave_rect, VOICE_DL, VOICE_H, VOICE_PILL_W,
 };
 

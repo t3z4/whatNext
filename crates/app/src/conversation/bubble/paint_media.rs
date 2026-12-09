@@ -653,7 +653,7 @@ pub(super) fn paint_media(
             // while no playback session occupies it (the speed
             // pill parks there when one is).
             let shown_secs = match snap {
-                Some(s) => s.elapsed_secs.round() as u32,
+                Some(s) => voice_shown_secs(s.elapsed_secs, *secs),
                 None => *secs,
             };
             let dur = format!("{}:{:02}", shown_secs / 60, shown_secs % 60);
