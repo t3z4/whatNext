@@ -1,8 +1,8 @@
 # Feature development: the vertical slice playbook
 
-How a feature or fix lands in whatNext, end to end: the lane a
-change travels (branch, tests, preflight, gate, evidence, review,
-merge), and, inside that lane, the vertical slice a
+How a feature or fix lands in whatNext, end to end: the path a
+change travels (branch, tests, preflight, checks, review,
+merge), and, along that path, the vertical slice a
 protocol-visible feature is built as (contract, real backend,
 fake backend, app adoption, UI, locales, persistence, tests,
 feature matrix, demo reachability).
@@ -13,7 +13,7 @@ document owns the details, this one links to it instead of
 restating it. If a step here ever conflicts with `MODULES.md`,
 `MODULES.md` wins.
 
-## The lane, in one view
+## The workflow, in one view
 
 1. Branch one short-lived branch off `main`, one job per
    branch. Nothing else shares the branch.
@@ -29,13 +29,14 @@ restating it. If a step here ever conflicts with `MODULES.md`,
 5. Open the pull request to `main` using
    `.github/pull_request_template.md`: what, why, how it was
    tested, and before/after screenshots for any UI change.
-   The required CI matrix runs on the pull request: fences,
-   locales, docs, format, check, clippy, tests, the feature
-   matrix, and the platform test jobs.
-6. The coordinator merges the branch into `main` after review
-   and a green CI matrix. That is the whole flow: no promotion
-   train, no other long-lived branch, and no direct pushes to
-   `main`, ever (CONTRIBUTING.md section 8).
+   CI runs the fast checks on the pull request: fences,
+   locales, docs, format, check, clippy, and tests for the
+   affected packages. The full matrix (workspace-wide legs,
+   the feature matrix, and the platform test jobs) runs on
+   pushes to `main` and on version tags.
+6. The branch merges into `main` after review and green CI.
+   That is the whole flow: no other long-lived branch, and
+   no direct pushes to `main` (CONTRIBUTING.md section 8).
 7. Docs move in the same commit as the code they describe
    (the docs-truth rule, last section). A change that alters a
    version, a behavior, a surface, or a limit updates its docs
