@@ -430,8 +430,11 @@ impl App {
                 galley.size() + Vec2::new(20.0, 10.0) * card_scale,
             );
             ui.painter().rect_filled(pill, CornerRadius::same(t.radius.panel), rgb(t.accent));
-            ui.painter()
-                .galley(pill.min + Vec2::new(10.0, 5.0) * card_scale, galley, rgb(t.on_accent()));
+            ui.painter().galley(
+                pill.min + Vec2::new(10.0, 5.0) * card_scale,
+                galley,
+                rgb(t.on_accent()),
+            );
         }
         let name_w = (stage.width() - 96.0).clamp(0.0, 460.0);
         let name =
