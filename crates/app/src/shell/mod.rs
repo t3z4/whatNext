@@ -503,6 +503,18 @@ impl App {
                 exit_font,
                 rgb(t.text_primary),
             );
+            let exit_accessible = exit_label.clone();
+            response.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Button, true, exit_accessible)
+            });
+            if response.has_focus() {
+                ui.painter().rect_stroke(
+                    button,
+                    egui::CornerRadius::same((button.height() / 2.0).round() as u8),
+                    egui::Stroke::new(1.5_f32, rgb(t.accent)),
+                    egui::StrokeKind::Inside,
+                );
+            }
             if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 exit = true;
             }

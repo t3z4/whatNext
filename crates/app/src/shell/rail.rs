@@ -185,6 +185,17 @@ impl App {
             &self.panels.my_profile,
             t,
         );
+        let profile_label = crate::i18n::t("nav.account");
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, profile_label)
+        });
+        if resp.has_focus() {
+            ui.painter().circle_stroke(
+                rect.center(),
+                19.25,
+                egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            );
+        }
         if resp.clicked() {
             // The avatar is the account popup's
             // door (owner's ruling, 6 Dec 2026:
