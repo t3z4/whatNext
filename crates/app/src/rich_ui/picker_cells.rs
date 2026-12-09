@@ -218,7 +218,9 @@ pub(super) fn emoji_button(
     emoji: &str,
     key: impl std::hash::Hash + std::fmt::Debug,
 ) -> bool {
-    glyph_button(ui, t, emoji, 19.0, 33.0, false, ("emoji_cell", key)).clicked()
+    let resp = glyph_button(ui, t, emoji, 19.0, 33.0, false, ("emoji_cell", key));
+    crate::widgets::list_nav_register(ui, &resp);
+    resp.clicked()
 }
 
 /// One picker tab: the icon on the spring seat while active

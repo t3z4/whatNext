@@ -243,6 +243,15 @@ impl App {
             super::picker_cells::picker_category_tabs(self, ui);
             ui.add_space(SP_1);
         }
+        // ArrowDown from the search field enters the grid
+        // at its first cell; the grid then walks by column.
+        crate::widgets::list_nav_begin(
+            ui.ctx(),
+            "emoji_grid",
+            Some(egui::Id::unique("emoji_search")),
+            None,
+            176.0,
+        );
         ui.vertical(|ui| {
             crate::widgets::show_scroll_area(
                 ui,
@@ -314,6 +323,7 @@ impl App {
                 },
             );
         });
+        crate::widgets::list_nav_end(ui.ctx(), "emoji_grid");
         if jumped {
             self.conversation.picker.emoji_category_jump = None;
         }
@@ -422,6 +432,7 @@ impl App {
                             id,
                             Vec2::new(52.0, 52.0),
                         )));
+                        crate::widgets::list_nav_register(ui, &resp);
                         super::picker_cells::tile_label(&resp, crate::i18n::t("stickers.sticker"));
                         resp.on_hover_text(crate::i18n::t("stickers.sticker")).clicked()
                     }),
@@ -480,6 +491,7 @@ impl App {
                                 ),
                                 egui::StrokeKind::Inside,
                             );
+                            crate::widgets::list_nav_register(ui, &resp);
                             super::picker_cells::tile_label(
                                 &resp,
                                 crate::i18n::t("stickers.sticker"),
@@ -565,6 +577,13 @@ impl App {
         // sections and packs) grew the panel
         // past its 340 px and out over the composer, where
         // it ate the send button's clicks.
+        crate::widgets::list_nav_begin(
+            ui.ctx(),
+            "stickers_grid",
+            Some(egui::Id::unique("sticker_search")),
+            None,
+            ui.available_height(),
+        );
         let missing = crate::widgets::show_scroll_area(
             ui,
             "stickers_grid",
@@ -672,6 +691,7 @@ impl App {
                                     let resp = ui.add(egui::Button::image(
                                         egui::load::SizedTexture::new(id, Vec2::new(52.0, 52.0)),
                                     ));
+                                    crate::widgets::list_nav_register(ui, &resp);
                                     super::picker_cells::tile_label(&resp, name.clone());
                                     resp.on_hover_text(&name).clicked()
                                 }),
@@ -722,6 +742,7 @@ impl App {
                                         ),
                                         egui::StrokeKind::Inside,
                                     );
+                                    crate::widgets::list_nav_register(ui, &resp);
                                     super::picker_cells::tile_label(&resp, name.clone());
                                     resp.on_hover_text(&name).clicked()
                                 }),
@@ -736,6 +757,7 @@ impl App {
             },
         )
         .inner;
+        crate::widgets::list_nav_end(ui.ctx(), "stickers_grid");
         if !searching {
             self.conversation.picker.sticker_packs = packs;
         }

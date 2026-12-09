@@ -15,6 +15,7 @@ use eframe::egui::{self, Align2, CornerRadius, FontId, Pos2, Sense, Vec2};
 /// One emoji grid cell.
 pub(crate) fn emoji_cell(ui: &mut egui::Ui, t: core::theme::Tokens, emoji: &str) -> bool {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
+    crate::widgets::list_nav_register(ui, &resp);
     if resp.hovered() {
         ui.painter().rect_filled(
             rect,

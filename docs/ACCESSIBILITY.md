@@ -113,4 +113,7 @@ NVDA, VoiceOver or Orca. Tab order follows egui's widget
 order per surface; arrow-key navigation exists in the
 composer mention list, in popup menus, in the chat list
 and in the Calls, Status, Communities and Settings
-panels; other surfaces keep Tab order.
+panels; other surfaces keep Tab order. In the emoji and
+sticker pickers, ArrowDown from the search field enters
+the grid at its first cell and the arrows then walk the
+grid by column, clamping at its ends.

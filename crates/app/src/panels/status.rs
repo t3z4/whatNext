@@ -3323,6 +3323,13 @@ impl App {
         let tab = self.panels.updates.composer_emoji_tab;
         let query = self.panels.updates.composer_emoji_query.trim().to_lowercase();
         let recents = self.conversation.picker.emoji_recents.clone();
+        crate::widgets::list_nav_begin(
+            child.ctx(),
+            "status_composer_emoji_grid",
+            Some(egui::Id::unique("status_composer_emoji_search")),
+            None,
+            child.available_height(),
+        );
         crate::widgets::show_scroll_area(
             &mut child,
             "status_composer_emoji_grid",
@@ -3353,6 +3360,7 @@ impl App {
                 });
             },
         );
+        crate::widgets::list_nav_end(child.ctx(), "status_composer_emoji_grid");
         if let Some(emoji) = picked {
             crate::rich_ui::emoji::note_used(&mut self.conversation.picker.emoji_recents, &emoji);
             // The draft field is the caption pill over staged
