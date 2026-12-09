@@ -862,19 +862,6 @@ impl App {
                                     |ui| {
                                         if composer_icon(
                                             ui,
-                                            crate::icons::Icon::Attach,
-                                            t,
-                                            &crate::i18n::t("attach.menu"),
-                                        ) {
-                                            if self.conversation.composer.rich_menu_open {
-                                                self.conversation.composer.rich_menu_open = false;
-                                            } else {
-                                                self.close_composer_surfaces();
-                                                self.conversation.composer.rich_menu_open = true;
-                                            }
-                                        }
-                                        if composer_icon(
-                                            ui,
                                             crate::icons::Icon::Smile,
                                             t,
                                             &crate::i18n::t("picker.title"),
@@ -884,6 +871,19 @@ impl App {
                                             } else {
                                                 self.close_composer_surfaces();
                                                 self.conversation.picker.open = true;
+                                            }
+                                        }
+                                        if composer_icon(
+                                            ui,
+                                            crate::icons::Icon::Attach,
+                                            t,
+                                            &crate::i18n::t("attach.menu"),
+                                        ) {
+                                            if self.conversation.composer.rich_menu_open {
+                                                self.conversation.composer.rich_menu_open = false;
+                                            } else {
+                                                self.close_composer_surfaces();
+                                                self.conversation.composer.rich_menu_open = true;
                                             }
                                         }
                                         if rec_p > 0.001 {
@@ -1577,7 +1577,7 @@ impl App {
                     ui.ctx(),
                     egui::Id::unique("qr_popup"),
                     egui::Order::Foreground,
-                    (full_rect.width() - fmargin * 2.0 - 90.0).max(200.0) + 24.0,
+                    super::composer_popup_width(full_rect.width(), fmargin) + 24.0,
                 );
                 egui::Area::new(egui::Id::unique("qr_popup"))
                     .fixed_pos(Pos2::new(
@@ -1591,7 +1591,7 @@ impl App {
                     .order(egui::Order::Foreground)
                     .show(ui.ctx(), |ui| {
                         crate::theme::popup_frame(t).show(ui, |ui| {
-                            ui.set_width((full_rect.width() - fmargin * 2.0 - 90.0).max(200.0));
+                            ui.set_width(super::composer_popup_width(full_rect.width(), fmargin));
                             for (idx, reply) in matches.iter().enumerate() {
                                 let preview = if reply.message.chars().count() <= 48 {
                                     reply.message.clone()

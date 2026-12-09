@@ -192,7 +192,7 @@ pub(super) fn paint_media(
                 // The thumbnail's own aspect, or the demo
                 // fixture's when the row paints that .
                 media.photo_aspect.or_else(|| media.photo.map(|_| crate::media::DEMO_PHOTO_ASPECT)),
-                if opened { "Opened" } else { "Photo" },
+                &crate::i18n::t(if opened { "message.opened" } else { "message.photo" }),
                 opened,
             );
         }
@@ -294,7 +294,7 @@ pub(super) fn paint_media(
             // A sticker paints at sticker size (its longest
             // side capped, its own aspect kept), never as a
             // photo card: no frame, no caption, no label.
-            let (w, h) = sticker_dims(media.photo_aspect);
+            let (w, h) = sticker_dims_capped(media.photo_aspect, frame.inner_max.max(0.0));
             let rect = Rect::from_min_size(Pos2::new(x, y), Vec2::new(w, h));
             if media.sticker_tile == crate::media::PhotoTile::Real {
                 if let Some(tex) = media.own_photo {
@@ -368,7 +368,7 @@ pub(super) fn paint_media(
                     mine,
                     tex,
                     media.video_aspect,
-                    if opened { "Opened" } else { "Video" },
+                    &crate::i18n::t(if opened { "message.opened" } else { "message.video" }),
                     opened,
                 );
             } else {

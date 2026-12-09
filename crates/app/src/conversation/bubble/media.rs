@@ -16,8 +16,17 @@ pub(super) const CAROUSEL_MAX_CARDS: usize = 10;
 pub(super) const CAROUSEL_MAX_BUTTONS_PER_CARD: usize = 10;
 pub(super) const CAROUSEL_CARDS_PER_ROW: usize = 2;
 
+/// One carousel card's width inside a bubble inner width:
+/// the native 150 pt card while two of them plus their gap
+/// fit, yielding together when a raised render scale leaves
+/// a narrower pane, so the second card never paints past
+/// the bubble's edge.
+pub(super) fn carousel_card_w(inner_w: f32) -> f32 {
+    ((inner_w - 8.0) / 2.0).clamp(0.0, 150.0)
+}
+
 /// The carousel cards' uniform height: the tallest card's
-/// content at the cards' fixed text width (title, body and
+/// content at the cards' text width (title, body and
 /// the button block), floored at the 118 px the cards have
 /// always taken so short content keeps its exact geometry.
 /// The heights come from real galleys: the fixed height let
@@ -28,6 +37,7 @@ pub(super) fn carousel_card_h(
     cards: &[core::model::CarouselCard],
     text_color: Color32,
     secondary: Color32,
+    text_w: f32,
 ) -> f32 {
     let mut block_max = 0.0_f32;
     for card in cards.iter().take(CAROUSEL_MAX_CARDS) {
@@ -39,12 +49,12 @@ pub(super) fn carousel_card_h(
         let title_h = if card.title.is_empty() {
             0.0
         } else {
-            layout_text(ui, &card.title, FontId::proportional(12.0), text_color, 134.0).size().y
+            layout_text(ui, &card.title, FontId::proportional(12.0), text_color, text_w).size().y
         };
         let body_h = if card.body.is_empty() {
             0.0
         } else {
-            layout_text(ui, &card.body, FontId::proportional(12.0), secondary, 134.0).size().y
+            layout_text(ui, &card.body, FontId::proportional(12.0), secondary, text_w).size().y
         };
         // The body starts at the fixed +27 offset, pushed
         // down by however far the title wrapped past its
@@ -160,6 +170,23 @@ pub(crate) fn sticker_dims(aspect: Option<f32>) -> (f32, f32) {
             }
         }
         _ => (140.0, 140.0),
+    }
+}
+
+/// [`sticker_dims`] capped to the bubble's inner width: a
+/// raised render scale can leave a pane narrower than the
+/// sticker's 160 pt longest side, and the artwork scales
+/// down with its aspect kept instead of painting past the
+/// stream edge. Measure and paint share this so the
+/// reserved height is the painted height.
+pub(crate) fn sticker_dims_capped(aspect: Option<f32>, max_w: f32) -> (f32, f32) {
+    let (w, h) = sticker_dims(aspect);
+    if w <= max_w {
+        (w, h)
+    } else if max_w <= 0.0 {
+        (0.0, 0.0)
+    } else {
+        (max_w, h * max_w / w)
     }
 }
 
@@ -420,12 +447,23 @@ pub(super) fn doc_sub_line(
     view_once: bool,
     opened: bool,
 ) -> String {
-    let mut line = if size_bytes > 0 { human_size(size_bytes) } else { "Document".to_owned() };
+    let mut line =
+        if size_bytes > 0 { human_size(size_bytes) } else { crate::i18n::t("attach.document") };
     if let Some(pages) = page_count {
-        line.push_str(&format!(" · {pages} pages"));
+        if pages == 1 {
+            line.push_str(&format!(" · {}", crate::i18n::t("message.page_one")));
+        } else {
+            line.push_str(&format!(
+                " · {}",
+                crate::i18n::tf("message.pages", "count", &pages.to_string())
+            ));
+        }
     }
     if view_once {
-        line.push_str(if opened { " · Opened" } else { " · View once" });
+        line.push_str(&format!(
+            " · {}",
+            crate::i18n::t(if opened { "message.opened" } else { "view_once.label" })
+        ));
     }
     line
 }
@@ -494,7 +532,12 @@ pub(super) fn paint_view_once_row(
     label: &str,
     opened: bool,
 ) {
-    let thumb = Rect::from_min_size(Pos2::new(x, y), Vec2::splat(VIEW_ONCE_THUMB));
+    // The thumbnail yields to a bubble narrower than
+    // itself (a raised render scale on the minimum
+    // window); the label column only stands while it has
+    // room beside the thumbnail.
+    let thumb_side = VIEW_ONCE_THUMB.min(inner_w.max(0.0));
+    let thumb = Rect::from_min_size(Pos2::new(x, y), Vec2::splat(thumb_side));
     painter.rect_filled(thumb, CornerRadius::same(t.radius.micro), inner_card_fill(t, mine));
     if let Some(tex) = tex {
         let uv = tex_aspect.map_or(Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), |a| {
@@ -515,8 +558,11 @@ pub(super) fn paint_view_once_row(
             Color32::from_rgba_unmultiplied(bubble.0, bubble.1, bubble.2, 150),
         );
     }
+    if inner_w <= thumb_side + 30.0 {
+        return;
+    }
     let icon_color = if opened { rgb(t.text_faint) } else { rgb(t.accent) };
-    let center = Pos2::new(x + VIEW_ONCE_THUMB + 18.0, y + VIEW_ONCE_THUMB / 2.0);
+    let center = Pos2::new(x + thumb_side + 18.0, y + VIEW_ONCE_THUMB / 2.0);
     crate::icons::draw(
         painter,
         crate::icons::Icon::LooksOne,
@@ -526,13 +572,19 @@ pub(super) fn paint_view_once_row(
         icon_color,
     );
     let label_color = if opened { rgb(t.text_faint) } else { rgb(t.text_primary) };
-    let text_x = x + VIEW_ONCE_THUMB + 30.0;
-    let g = layout_text(ui, label, FontId::proportional(15.0), label_color, inner_w - (text_x - x));
+    let text_x = x + thumb_side + 30.0;
+    let g = layout_text(
+        ui,
+        label,
+        FontId::proportional(15.0),
+        label_color,
+        (inner_w - (text_x - x)).max(0.0),
+    );
     painter.galley(Pos2::new(text_x, y + 8.0), g, label_color);
     if !opened {
         let g = layout_text(
             ui,
-            "View once",
+            &crate::i18n::t("view_once.label"),
             FontId::proportional(10.0),
             rgb(t.text_faint),
             inner_w - (text_x - x),
@@ -608,8 +660,27 @@ pub(super) fn paint_opened_receipt(
         faint,
         faint,
     );
-    let g = layout_text(ui, "Opened", FontId::proportional(15.0), faint, inner_w - 34.0);
+    let g = layout_text(
+        ui,
+        &crate::i18n::t("message.opened"),
+        FontId::proportional(15.0),
+        faint,
+        inner_w - 34.0,
+    );
     painter.galley(Pos2::new(x + 32.0, y + 3.0), g, faint);
+}
+
+/// A document or audio card's display name: the file's own
+/// name when the payload carried one, else the localized
+/// kind label (`fallback_key`). The model keeps an unnamed
+/// file's name empty so the label follows the interface
+/// language instead of the language at conversion time.
+pub(super) fn card_display_name(name: &str, fallback_key: &str) -> String {
+    if name.is_empty() {
+        crate::i18n::t(fallback_key)
+    } else {
+        name.to_owned()
+    }
 }
 
 /// An audio file card's sub-line: its duration and honest
@@ -624,7 +695,7 @@ pub(super) fn audio_sub_line(secs: u32, size_bytes: u64) -> String {
         parts.push(human_size(size_bytes));
     }
     if parts.is_empty() {
-        "Audio file".to_owned()
+        crate::i18n::t("message.audio_file")
     } else {
         parts.join(" · ")
     }
@@ -797,9 +868,7 @@ pub(crate) fn message_album(
         let inner = t.radius.micro;
         let tile_radius = CornerRadius {
             nw: if i == 0 { outer } else { inner },
-            // Only the top row meets the card's top corners:
-            // the second row's right tile has an inner corner
-            // at its top right, not the bubble radius.
+            // Only the top row meets the card's top corners.
             ne: if row == 0.0 && (col == 1.0 || shown == 1) { outer } else { inner },
             se: if caption.is_none() && i / 2 == last_row && (col == 1.0 || shown == 1) {
                 outer
@@ -868,24 +937,17 @@ pub(crate) fn message_album(
         let resp = ui
             .interact(rect, egui::Id::unique(("album_tile", item.id)), egui::Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
+        let kind_key = if matches!(item.kind, MessageKind::Video { .. }) {
+            "profile.gallery_video"
+        } else {
+            "profile.gallery_photo"
+        };
         resp.widget_info(|| {
-            egui::WidgetInfo::labeled(
-                egui::Role::Button,
-                true,
-                crate::i18n::t(if matches!(item.kind, MessageKind::Video { .. }) {
-                    "profile.gallery_video"
-                } else {
-                    "profile.gallery_photo"
-                }),
-            )
+            egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::t(kind_key))
         });
         if resp.has_focus() {
-            painter.rect_stroke(
-                rect.expand(2.0),
-                tile_radius,
-                egui::Stroke::new(1.5, rgb(t.accent)),
-                egui::StrokeKind::Outside,
-            );
+            let stroke = egui::Stroke::new(1.5, rgb(t.accent));
+            painter.rect_stroke(rect.expand(2.0), tile_radius, stroke, egui::StrokeKind::Outside);
         }
         // The tile wears the same hover chevron as a bubble,
         // in its own top-right corner: the corner fade and

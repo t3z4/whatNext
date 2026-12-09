@@ -24,17 +24,37 @@ pub(crate) fn migrate_index_step(
     Ok(())
 }
 
+/// The stored definition of index `name`, or `None` when
+/// the archive does not carry it. The heal pass compares
+/// the definition instead of blindly rebuilding: dropping
+/// and recreating a healthy index on every open would tax
+/// every launch with a full index build.
+fn index_sql(tx: &rusqlite::Transaction<'_>, name: &str) -> Result<Option<String>, StoreError> {
+    use rusqlite::OptionalExtension;
+    Ok(tx
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?1",
+            params![name],
+            |row| row.get::<_, Option<String>>(0),
+        )
+        .optional()?
+        .flatten())
+}
+
 /// Whether `table` has `column`. The probe reads zero rows
 /// for a missing table, so it covers that case too: a
 /// migration step whose table or column never arrived can
-/// skip its DDL instead of failing the open.
+/// skip its DDL instead of failing the open. table_xinfo,
+/// not table_info: the latter hides generated columns, so
+/// the sender_jid probe would read a present column as
+/// missing and skip its index forever.
 pub(crate) fn column_exists(
     tx: &rusqlite::Transaction<'_>,
     table: &str,
     column: &str,
 ) -> Result<bool, StoreError> {
     Ok(tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)",
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_xinfo(?1) WHERE name = ?2)",
         params![table, column],
         |row| row.get(0),
     )?)
@@ -110,6 +130,27 @@ pub(crate) fn migrate_search_index(tx: &rusqlite::Transaction<'_>) -> Result<(),
     Ok(())
 }
 
+/// The v15 and v17 indexes, recreated by the heal pass
+/// when missing: sender renames seek `sender_jid`, the
+/// expiry pass seeks `expires_at` among timed rows.
+pub(crate) fn migrate_sender_expiry_indexes(
+    tx: &rusqlite::Transaction<'_>,
+) -> Result<(), StoreError> {
+    if column_exists(tx, "messages", "sender_jid")? {
+        tx.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_messages_sender_jid
+                ON messages (sender_jid);",
+        )?;
+    }
+    if column_exists(tx, "messages", "expires_at")? {
+        tx.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_messages_expires_at
+                ON messages (expires_at) WHERE expires_at != 0;",
+        )?;
+    }
+    Ok(())
+}
+
 /// The v20 step: indexes for the archive-wide reads that
 /// previously scanned every message row. The starred panel
 /// filters on one flag bit and the sticker index matches a
@@ -127,11 +168,17 @@ pub(crate) fn migrate_search_index(tx: &rusqlite::Transaction<'_>) -> Result<(),
 pub(crate) fn migrate_read_indexes(tx: &rusqlite::Transaction<'_>) -> Result<(), StoreError> {
     if column_exists(tx, "messages", "id")? && column_exists(tx, "messages", "timestamp")? {
         if column_exists(tx, "messages", "chat_jid")? {
-            tx.execute_batch(
-                "DROP INDEX IF EXISTS idx_messages_chat_time;
-                 CREATE INDEX idx_messages_chat_time
-                    ON messages (chat_jid, timestamp, id);",
-            )?;
+            // Recreate only when missing or still in the
+            // pre-v20 shape without the id tiebreak; the
+            // heal pass runs this on every open.
+            let current = index_sql(tx, "idx_messages_chat_time")?;
+            if !current.as_deref().is_some_and(|sql| sql.contains("timestamp, id")) {
+                tx.execute_batch(
+                    "DROP INDEX IF EXISTS idx_messages_chat_time;
+                     CREATE INDEX idx_messages_chat_time
+                        ON messages (chat_jid, timestamp, id);",
+                )?;
+            }
         }
         if column_exists(tx, "messages", "flags")? {
             // The predicate spells the starred bit out as a
@@ -204,10 +251,13 @@ pub(crate) fn migrate_prune_indexes(tx: &rusqlite::Transaction<'_>) -> Result<()
         )?;
     }
     if column_exists(tx, "calls", "started_at")? && column_exists(tx, "calls", "id")? {
-        tx.execute_batch(
-            "DROP INDEX IF EXISTS idx_calls_started;
-             CREATE INDEX idx_calls_started ON calls (started_at DESC, id DESC);",
-        )?;
+        let current = index_sql(tx, "idx_calls_started")?;
+        if !current.as_deref().is_some_and(|sql| sql.contains("started_at DESC, id DESC")) {
+            tx.execute_batch(
+                "DROP INDEX IF EXISTS idx_calls_started;
+                 CREATE INDEX idx_calls_started ON calls (started_at DESC, id DESC);",
+            )?;
+        }
     }
     Ok(())
 }

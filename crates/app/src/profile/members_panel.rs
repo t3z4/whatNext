@@ -160,12 +160,16 @@ pub(super) fn members_section(
                 );
             }
             let query = app.panels.groups.member_search.trim().to_lowercase();
+            let own_jids = app.own_jids();
+            let you = crate::i18n::t("profile.you").to_lowercase();
             let filtered: Vec<&crate::state::MemberRow> = live_list
                 .iter()
                 .filter(|row| {
-                    query.is_empty()
-                        || row.label.to_lowercase().contains(&query)
-                        || row.detail.as_deref().is_some_and(|d| d.to_lowercase().contains(&query))
+                    let is_self = own_jids.iter().any(|j| {
+                        j == &row.address
+                            || j.split(['@', ':']).next() == row.address.split(['@', ':']).next()
+                    });
+                    member_search_matches(row, &query, is_self, &you)
                 })
                 .collect();
             let shown = if app.panels.groups.members_expanded {
@@ -178,7 +182,6 @@ pub(super) fn members_section(
                 .take(shown)
                 .map(|row| app.member_avatar_state(ctx, &row.address, &row.label))
                 .collect();
-            let own_jids = app.own_jids();
             let mut member_action: Option<MemberAction> = None;
             {
                 for (row, photo) in filtered.iter().take(shown).zip(member_photos.iter()) {
@@ -483,4 +486,52 @@ pub(super) fn members_section(
     }
 
     close_requested
+}
+
+/// Whether one live member row matches the member search
+/// query (already trimmed and lowercased): the display name,
+/// the number under it, the member label the row paints
+/// beside the name, and, for the self row, the "You" the row
+/// actually reads as instead of the account's own name.
+fn member_search_matches(
+    row: &crate::state::MemberRow,
+    query: &str,
+    is_self: bool,
+    you: &str,
+) -> bool {
+    query.is_empty()
+        || row.label.to_lowercase().contains(query)
+        || row.detail.as_deref().is_some_and(|d| d.to_lowercase().contains(query))
+        || row.member_label.as_deref().is_some_and(|l| l.to_lowercase().contains(query))
+        || (is_self && you.contains(query))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::member_search_matches;
+
+    fn row() -> crate::state::MemberRow {
+        crate::state::MemberRow {
+            address: "628122222222@s.whatsapp.net".to_owned(),
+            label: "Bima".to_owned(),
+            detail: Some("+62 812-2222-2222".to_owned()),
+            admin: false,
+            member_label: Some("Ketua kelas".to_owned()),
+        }
+    }
+
+    #[test]
+    fn member_search_matches_name_number_and_member_label() {
+        assert!(member_search_matches(&row(), "", false, "you"));
+        assert!(member_search_matches(&row(), "bim", false, "you"));
+        assert!(member_search_matches(&row(), "812-2222", false, "you"));
+        assert!(member_search_matches(&row(), "ketua", false, "you"));
+        assert!(!member_search_matches(&row(), "citra", false, "you"));
+    }
+
+    #[test]
+    fn member_search_finds_the_self_row_as_you() {
+        assert!(member_search_matches(&row(), "you", true, "you"));
+        assert!(!member_search_matches(&row(), "you", false, "you"));
+    }
 }

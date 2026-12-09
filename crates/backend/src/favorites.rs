@@ -106,4 +106,18 @@ mod tests {
         let next = next_favorites(Some(&[]), "111@s.whatsapp.net", true).unwrap();
         assert_eq!(next, list(&["111@s.whatsapp.net"]));
     }
+
+    #[test]
+    fn toggle_off_removes_every_duplicate_of_the_target() {
+        // A list synced from another device can carry the
+        // same chat twice; removing it removes both, so the
+        // chat does not stay favorite through its duplicate.
+        let current = list(&["111@s.whatsapp.net", "222@g.us", "111@s.whatsapp.net"]);
+        let next = next_favorites(Some(&current), "111@s.whatsapp.net", false).unwrap();
+        assert_eq!(next, list(&["222@g.us"]));
+        // Toggling on a chat already present, duplicates and
+        // all, adds nothing and keeps the synced order.
+        let next = next_favorites(Some(&current), "111@s.whatsapp.net", true).unwrap();
+        assert_eq!(next, current);
+    }
 }

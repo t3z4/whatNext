@@ -18,6 +18,7 @@ mod location_map;
 pub(crate) use location_map::osm_map_url;
 mod menus;
 mod picker_cells;
+mod picker_panel;
 mod pickers;
 mod poll;
 mod popup;
@@ -1125,12 +1126,16 @@ impl App {
         // guard is keyed to the confirm itself, so this one
         // observation per frame keeps the first-frame rule
         // correct under every motion setting and every swap.
+        let focused = ctx.memory(|m| m.focused());
         let focus_frame = ctx.data_mut(|d| {
             d.get_temp_mut_or_default::<ConfirmFocusGuard>(egui::Id::unique(
                 "ui_confirm_focus_guard",
             ))
-            .observe(self.shell.ui_confirm.as_ref())
+            .observe(self.shell.ui_confirm.as_ref(), focused)
         });
+        if let Some(id) = focus_frame.restore_focus {
+            ctx.memory_mut(|m| m.request_focus(id));
+        }
         let Some(p) = crate::anim::modal_phase(ctx, "ui_confirm", self.shell.ui_confirm.is_some())
         else {
             return;
@@ -1273,10 +1278,21 @@ impl App {
                             // OFF, the native dialog's unmade
                             // choice; no open site re-arms it.
                             ui.add_space(SP_1_5);
-                            ui.checkbox(
-                                &mut self.shell.clear_keep_starred,
-                                crate::i18n::t("chat.keep_starred"),
-                            );
+                            // The themed checkbox row, not the
+                            // stock egui checkbox: the stock
+                            // box paints in the inactive widget
+                            // fill with no stroke, which is the
+                            // dialog fill itself, so the unmade
+                            // choice read as a bare label with
+                            // no box beside it.
+                            if crate::widgets::checkbox_row(
+                                ui,
+                                t,
+                                self.shell.clear_keep_starred,
+                                &crate::i18n::t("chat.keep_starred"),
+                            ) {
+                                self.shell.clear_keep_starred = !self.shell.clear_keep_starred;
+                            }
                         }
                         ui.add_space(SP_6);
                         // Dialog convention: the safe action
