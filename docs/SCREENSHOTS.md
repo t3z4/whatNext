@@ -93,11 +93,15 @@ Known limits, stated plainly:
 Args parser accepts (`crates/app/src/state/args.rs`), grouped as mode
 flags, surface flags, and treatment-sweep modifiers, and one
 `[[scenario]]` entry per named capture, grouped by surface. The
-parser accepts 118 flags and the catalog carries 213 scenarios.
+parser accepts 118 flags and the catalog carries 229 scenarios.
 Dialog, menu, toast, status and calls surfaces carry light-theme
 twins (`confirm-clear-chat-light`, `chats-list-menu-light`,
 `error-notice-light`, `status-feed-light`, `calls-light`) so the
 light scheme is captured on those surfaces, not only read in code.
+Conversation, media gallery and viewer, calls, channels,
+communities and the profile dock likewise carry light twins and
+phone-width (400 point) captures, so those surfaces are measured
+in both schemes at both widths.
 
 The catalog cannot drift silently:
 

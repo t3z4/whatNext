@@ -2,15 +2,17 @@
 //! WhatsApp anatomy: the four category rows (Messages,
 //! Groups, Status, Calls) with their icons, state sublines
 //! and chevrons drilling into per-category pages, then the
-//! preview, notification-sound, outgoing-sound and
-//! background-sync switches,
+//! preview, notification-sound and outgoing-sound
+//! switches,
 //! the test-notification row and the permission footnote.
 //! Every control is wired: the category toggles gate the
 //! OS popups in `crate::notify`, preview controls the popup
-//! body text, the outgoing sound plays on MessageSent,
-//! background sync is the tray residence that keeps the
-//! session syncing with the window closed, and the test
-//! button fires a real desktop notification.
+//! body text, the outgoing sound plays on MessageSent, and
+//! the test button fires a real desktop notification. Tray
+//! residence is this app's own desktop behaviour, not a
+//! WhatsApp notification setting, so its one switch lives
+//! with the other app-level switches on the About page and
+//! is not duplicated here under a second name.
 
 use super::*;
 use crate::icons::Icon;
@@ -47,7 +49,7 @@ impl App {
         );
         if self.settings.notify_snapshot != Some(snapshot) {
             self.settings.notify_snapshot = Some(snapshot);
-            let _ = self.persist_settings();
+            self.persist_settings_or_notice();
         }
     }
 
@@ -60,7 +62,7 @@ impl App {
     }
 
     /// The Notifications row list: category rows, divider,
-    /// the three switches, the test row, the footnote.
+    /// the two switches, the test row, the footnote.
     fn notifications_home(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         self.notifications_header(ui, t);
         let open = self.notifications_categories(ui, t);
@@ -172,41 +174,41 @@ impl App {
         );
         self.settings.notify_outgoing_sound = v;
         divider(ui, t);
-        let mut v = self.services.tray_residence;
-        switch_row_with(
-            ui,
-            t,
-            &crate::i18n::t("notifications.background_sync"),
-            &crate::i18n::t("notifications.background_sync_caption"),
-            &mut v,
-        );
-        if v != self.services.tray_residence {
-            self.apply_tray_residence(v);
-        }
-        divider(ui, t);
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(crate::i18n::t("notifications.test"))
-                    .size(tokens::TEXT_BODY)
-                    .color(rgb(t.text_primary)),
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if crate::widgets::button(
-                    ui,
-                    t,
-                    &crate::i18n::t("notifications.test_send"),
-                    crate::widgets::Btn::Quiet,
-                )
-                .clicked()
-                {
-                    crate::notify::fire_os_notification(
-                        "whatNext".to_owned(),
-                        crate::i18n::t("notifications.test_body"),
-                        self.settings.notify_sound,
-                    );
-                }
-            });
+        // The test row stacks its button under the label
+        // when the two would meet, the About page's rule
+        // for a wide control beside a long title.
+        let mut send_test = false;
+        let title = crate::i18n::t("notifications.test");
+        let title_w = ui.fonts_mut(|f| {
+            f.layout_no_wrap(title.clone(), FontId::proportional(16.0), egui::Color32::WHITE)
+                .size()
+                .x
         });
+        let button_w = crate::widgets::button_width(ui, &crate::i18n::t("notifications.test_send"));
+        let control = |ui: &mut egui::Ui| {
+            if crate::widgets::button(
+                ui,
+                t,
+                &crate::i18n::t("notifications.test_send"),
+                crate::widgets::Btn::Quiet,
+            )
+            .clicked()
+            {
+                send_test = true;
+            }
+        };
+        if super::single_control_row_stacks(ui.available_width(), title_w, button_w) {
+            super::row_stacked(ui, t, &title, "", control);
+        } else {
+            row_with(ui, t, &title, "", control);
+        }
+        if send_test {
+            crate::notify::fire_os_notification(
+                "whatNext".to_owned(),
+                crate::i18n::t("notifications.test_body"),
+                self.settings.notify_sound,
+            );
+        }
         ui.add_space(SP_4);
         ui.label(
             RichText::new(crate::i18n::t("notifications.permission_note"))
@@ -640,5 +642,22 @@ mod tests {
         }
         assert!(held, "the blocked save returned its error within ten tries");
         let _ = std::fs::remove_dir_all(&settings_path);
+    }
+
+    #[test]
+    fn notifications_page_carries_no_tray_switch() {
+        // Tray residence is app-level desktop behaviour:
+        // its one switch lives on the About page. This
+        // WhatsApp surface must not grow a second switch
+        // for the same value under another name.
+        let src = include_str!("notifications.rs");
+        assert!(
+            !src.contains(concat!("background", "_sync")),
+            "no background-sync row on the notifications page"
+        );
+        assert!(
+            !src.contains(concat!("apply_tray", "_residence")),
+            "the tray flip is not wired from this page"
+        );
     }
 }

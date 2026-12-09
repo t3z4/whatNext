@@ -35,9 +35,18 @@ pub(crate) fn do_join_group(app: &mut crate::state::App) -> bool {
         return false;
     }
     if !join_preview_showing(app) {
-        if !app.send_backend_outcome(backend::BackendCommand::FetchGroupInviteInfo { link }) {
+        if app.panels.groups.join_preview_pending.as_deref() == Some(link.as_str()) {
+            // This link's preview is already in flight: a
+            // second press waits for its outcome instead of
+            // dispatching a duplicate fetch.
             return false;
         }
+        if !app.send_backend_outcome(backend::BackendCommand::FetchGroupInviteInfo {
+            link: link.clone(),
+        }) {
+            return false;
+        }
+        app.panels.groups.join_preview_pending = Some(link);
         app.panels.groups.join_link_error = None;
         return false;
     }
@@ -47,7 +56,70 @@ pub(crate) fn do_join_group(app: &mut crate::state::App) -> bool {
     app.panels.groups.join_link_error = None;
     app.panels.groups.join_link_input.clear();
     app.panels.groups.join_preview = None;
+    app.panels.groups.join_preview_pending = None;
     true
+}
+
+/// Fetches a group's invite link, or resets it when
+/// `reset` holds. A dispatched reset drops the link on
+/// screen at once: the old link is being revoked, so it
+/// must not stay copyable while the fresh one is in
+/// flight (or after a failure, when Show link refetches
+/// whatever the server still honors). A reset that never
+/// left the app changes nothing.
+pub(crate) fn fetch_invite_link(app: &mut crate::state::App, chat_id: u64, reset: bool) -> bool {
+    let Some(jid) = app.live_jid(chat_id) else {
+        return false;
+    };
+    if !app.send_backend_outcome(backend::BackendCommand::FetchGroupInviteLink {
+        chat_jid: jid,
+        reset,
+    }) {
+        return false;
+    }
+    if reset && app.panels.groups.invite_link.as_ref().is_some_and(|(id, _)| *id == chat_id) {
+        app.panels.groups.invite_link = None;
+    }
+    true
+}
+
+/// Whether the typed link's preview fetch is in flight.
+pub(crate) fn join_preview_pending(app: &crate::state::App) -> bool {
+    app.panels.groups.join_preview_pending.as_deref()
+        == Some(app.panels.groups.join_link_input.trim())
+}
+
+/// The join dialog's checking line while the typed link's
+/// preview fetch is in flight.
+pub(crate) fn draw_join_pending(
+    app: &crate::state::App,
+    t: core::theme::Tokens,
+    ui: &mut egui::Ui,
+) {
+    if join_preview_pending(app) {
+        ui.add_space(SP_1);
+        crate::widgets::loading_row(
+            ui,
+            &crate::i18n::t("groups.join_preview_checking"),
+            14.0,
+            t.text_secondary,
+        );
+    }
+}
+
+/// The join dialog's status block: the checking line, the
+/// preview card, and the inline error, in that order.
+pub(crate) fn draw_join_status(
+    app: &mut crate::state::App,
+    t: core::theme::Tokens,
+    ui: &mut egui::Ui,
+) {
+    draw_join_pending(app, t, ui);
+    draw_join_preview(app, t, ui);
+    if let Some(error) = &app.panels.groups.join_link_error {
+        ui.add_space(SP_1);
+        ui.label(RichText::new(error.clone()).size(tokens::TEXT_CAPTION).color(rgb(t.danger)));
+    }
 }
 
 /// Paints the invite preview card for the link currently

@@ -4,23 +4,20 @@
 
 use crate::theme::rgb;
 use core::theme::Tokens;
-use egui::{self, Color32, CornerRadius, Pos2, Sense, Stroke, Vec2};
+use egui::{self, Color32, Pos2, Sense, Stroke, Vec2};
 
-/// The center of a rail button's count badge. The pill is
-/// anchored 7 px in from the button's top-right corner, then
-/// pulled left by however much its width overflows the rail,
-/// so its right edge stops 2 px short of the rail's right edge
-/// instead of painting past it. A one-digit pill (20 px wide)
-/// never moves; a "2K+" pill is about 33 px wide and ends
-/// about half a px inside the limit in the 64 px rail; a
-/// wider pill still crosses it and is pulled in. Before the
-/// pull existed the overflow painted past the edge, where
-/// the list panel painted over it and the count read as
-/// cropped.
+/// The center of a rail button's count badge: its top and
+/// right edges hang 6 px past the button's corner, clamped
+/// 2 px inside a rail too narrow for the offset.
 pub fn rail_badge_center(button: egui::Rect, size: Vec2, rail_right: f32) -> Pos2 {
-    let anchored = button.right_top() + Vec2::new(-7.0, 7.0);
-    let max_x = rail_right - 2.0 - size.x / 2.0;
-    Pos2::new(anchored.x.min(max_x), anchored.y)
+    let right = (button.right() + 6.0).min(rail_right - 2.0);
+    Pos2::new(right - size.x / 2.0, button.top() - 6.0 + size.y / 2.0)
+}
+
+/// The center of a rail button's presence dot, flush with
+/// the button's top-right corner.
+pub fn rail_dot_center(button: egui::Rect, size: Vec2) -> Pos2 {
+    Pos2::new(button.right() - size.x / 2.0, button.top() + size.y / 2.0)
 }
 
 /// A navigation rail button: icon in a 40 px square with the
@@ -74,17 +71,13 @@ pub fn rail_button(
             press,
         );
         glyph_bg = rgb(fill);
-        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
+        ui.painter().circle_filled(rect.center(), 20.0, rgb(fill));
     }
     if seat > 0.001 {
-        // The selected circle rests on the ladder's top rung
-        // (the `bg_search` token) stepped a touch toward the
-        // ink: on the dark scheme that lands at #343535, within
-        // a step of the native circle sampled from the owner's
-        // screenshots (#343636). Hover and press step the disc
-        // itself, so the selected destination answers the
-        // pointer instead of sitting inert under it.
-        let rest = core::theme::mix(t.bg_search, t.text_primary, 0.03);
+        // The selected disc is the active surface wash over
+        // the rail rung, stepped by hover and press so the
+        // selected destination answers the pointer.
+        let rest = core::theme::active_surface_step(t.bg_app, t.text_primary);
         let fill = if selected {
             super::wash_fill(
                 rest,
@@ -111,9 +104,9 @@ pub fn rail_button(
     let color = rgb(core::theme::mix(t.text_secondary, t.text_primary, seat.clamp(0.0, 1.0)));
     // The two-style language: the resting glyph is the outline
     // construction, the selected glyph is filled. Hover alone
-    // never fills the glyph (the native rule, REPORT section
-    // 2.1): an unselected item under the pointer keeps the
-    // outline construction, with only the hover wash behind it.
+    // never fills the glyph: an unselected item under the
+    // pointer keeps the outline construction, with only the
+    // hover wash behind it.
     if seat > 0.5 {
         crate::icons::draw_filled(
             ui.painter(),
@@ -143,10 +136,10 @@ pub fn rail_button(
         super::paint_badge(ui.painter(), center, &label, size, t, false, 1.0);
     } else if dot {
         // The plain presence dot (Status with an unviewed
-        // update): the accent disc at the same top-right
-        // anchor the count pill uses.
+        // update): the accent disc flush with the button's
+        // top-right corner.
         let size = Vec2::splat(10.0);
-        let center = rail_badge_center(rect, size, ui.max_rect().right());
+        let center = rail_dot_center(rect, size);
         ui.painter().circle_filled(center, 5.0, accent);
     }
     if response.has_focus() {

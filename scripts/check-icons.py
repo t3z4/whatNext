@@ -42,14 +42,24 @@ Single sources, and what is checked against them:
     never subsets them. Any other variant missing from WANTED
     fails.
 
-The committed fonts are read through their cmap (format 4)
-tables only; glyph outlines are the generators' own verify
-step, which runs when a font is actually rebuilt.
+The committed fonts are read through their cmap (format 4),
+head, hhea, hmtx, loca and glyf tables: codepoint coverage
+plus each glyph's ink bounds against the shared icon grid
+(unitsPerEm 960, ascent 1056, descent -96, advance 960).
+Ink offsets from the em-box center are bounded, so a
+regenerated font whose glyphs drift or rescale fails here
+instead of reading off-center in discs and rows. Layout
+glyphs keep their designed asymmetry (a play triangle, a
+share arrow); the bound is a drift fence, not a demand
+that every mark's ink center on the box. Avatar glyphs,
+which the renderer centers on their ink, carry the
+tighter bound.
 
 Usage:
   check-icons.py              run all icon checks
   check-icons.py --only wds       WDS checks only
   check-icons.py --only material  Material checks only
+  check-icons.py --only ink       glyph ink bounds only
 
 Exit code 0 means every check holds. Counts are printed on
 every run.
@@ -121,8 +131,8 @@ def parse_generated():
     return out
 
 
-def cmap_codepoints(path):
-    """The set of codepoints in a TTF's cmap (format 4 only)."""
+def cmap_glyphs(path):
+    """Codepoint to glyph id from a TTF's cmap (format 4 only)."""
     data = path.read_bytes()
     (num_tables,) = struct.unpack_from(">H", data, 4)
     cmap_off = None
@@ -133,7 +143,7 @@ def cmap_codepoints(path):
     if cmap_off is None:
         raise RuntimeError(f"no cmap table in {path}")
     (n_sub,) = struct.unpack_from(">H", data, cmap_off + 2)
-    codepoints = set()
+    codepoints = {}
     for i in range(n_sub):
         rec = cmap_off + 4 + i * 8
         _, _, sub_off = struct.unpack_from(">HHI", data, rec)
@@ -161,8 +171,137 @@ def cmap_codepoints(path):
                     if gid:
                         gid = (gid + delta) % 65536
                 if gid:
-                    codepoints.add(cp)
+                    codepoints[cp] = gid
     return codepoints
+
+
+def cmap_codepoints(path):
+    return set(cmap_glyphs(path))
+
+
+def font_tables(data):
+    (num_tables,) = struct.unpack_from(">H", data, 4)
+    tables = {}
+    for i in range(num_tables):
+        rec = 12 + i * 16
+        tag = data[rec:rec + 4].decode("latin1")
+        offset, length = struct.unpack_from(">II", data, rec + 8)
+        tables[tag] = (offset, length)
+    return tables
+
+
+def glyph_ink(path):
+    """(metrics, {codepoint: (advance, x_min, y_min, x_max, y_max)})
+    read from the font's own tables, stdlib only."""
+    data = path.read_bytes()
+    tables = font_tables(data)
+    head = tables["head"][0]
+    (upem,) = struct.unpack_from(">H", data, head + 18)
+    (loc_format,) = struct.unpack_from(">h", data, head + 50)
+    hhea = tables["hhea"][0]
+    ascent, descent = struct.unpack_from(">hh", data, hhea + 4)
+    (h_metrics,) = struct.unpack_from(">H", data, hhea + 34)
+    maxp = tables["maxp"][0]
+    (num_glyphs,) = struct.unpack_from(">H", data, maxp + 4)
+    loca = tables["loca"][0]
+    offsets = []
+    for gid in range(num_glyphs + 1):
+        if loc_format == 0:
+            (off,) = struct.unpack_from(">H", data, loca + gid * 2)
+            offsets.append(off * 2)
+        else:
+            (off,) = struct.unpack_from(">I", data, loca + gid * 4)
+            offsets.append(off)
+    glyf = tables["glyf"][0]
+    hmtx = tables["hmtx"][0]
+    ink = {}
+    for cp, gid in cmap_glyphs(path).items():
+        metric = min(gid, h_metrics - 1)
+        (advance,) = struct.unpack_from(">H", data, hmtx + metric * 4)
+        if offsets[gid] == offsets[gid + 1]:
+            ink[cp] = (advance, None, None, None, None)
+            continue
+        x_min, y_min, x_max, y_max = struct.unpack_from(
+            ">hhhh", data, glyf + offsets[gid] + 2
+        )
+        ink[cp] = (advance, x_min, y_min, x_max, y_max)
+    return (upem, ascent, descent), ink
+
+
+# The glyphs avatar discs and the verified badge center on
+# their ink (draw_centered_ink), by font and codepoint:
+# Person, Group and Check from Material; Channel,
+# Communities and MetaAi from WDS.
+AVATAR_INK = {
+    "material-symbols.ttf": {0xF0D3, 0xF233, 0xE668},
+    "material-symbols-filled.ttf": {0xF0D3, 0xF233, 0xE668},
+    "wds.ttf": {0xE002, 0xE003, 0xE006},
+    "wds-filled.ttf": {0xE002, 0xE003, 0xE006},
+}
+
+
+def check_ink(problems):
+    checked = 0
+    worst_layout = (0.0, "")
+    worst_avatar = (0.0, "")
+    for font_name in (
+        "material-symbols.ttf",
+        "material-symbols-filled.ttf",
+        "wds.ttf",
+        "wds-filled.ttf",
+    ):
+        (upem, ascent, descent), ink = glyph_ink(FONTS / font_name)
+        if (upem, ascent, descent) != (960, 1056, -96):
+            problems.append(
+                f"ICON INK {font_name}: grid upem/ascent/descent "
+                f"{upem}/{ascent}/{descent}, expected 960/1056/-96; "
+                "both icon families share one grid so egui centers "
+                "them identically"
+            )
+            continue
+        box_center_y = (ascent + descent) / 2
+        for cp, (advance, x_min, y_min, x_max, y_max) in sorted(ink.items()):
+            checked += 1
+            if x_min is None:
+                problems.append(
+                    f"ICON INK {font_name} U+{cp:04X}: glyph has no ink"
+                )
+                continue
+            if advance != upem:
+                problems.append(
+                    f"ICON INK {font_name} U+{cp:04X}: advance "
+                    f"{advance}, expected the full em {upem}"
+                )
+            width = (x_max - x_min) / upem
+            height = (y_max - y_min) / upem
+            if width > 1.05 or height > 1.05:
+                problems.append(
+                    f"ICON INK {font_name} U+{cp:04X}: ink scale "
+                    f"{width:.3f} x {height:.3f} em exceeds the grid"
+                )
+            off_x = abs((x_min + x_max) / 2 - advance / 2) / upem
+            off_y = abs((y_min + y_max) / 2 - box_center_y) / upem
+            offset = max(off_x, off_y)
+            if cp in AVATAR_INK[font_name]:
+                if offset > worst_avatar[0]:
+                    worst_avatar = (offset, f"{font_name} U+{cp:04X}")
+                if offset > 0.03:
+                    problems.append(
+                        f"ICON INK {font_name} U+{cp:04X}: avatar ink "
+                        f"offset {offset:.3f} em from the box center; "
+                        "the disc centring correction would have to "
+                        "move the mark visibly"
+                    )
+            else:
+                if offset > worst_layout[0]:
+                    worst_layout = (offset, f"{font_name} U+{cp:04X}")
+                if offset > 0.07:
+                    problems.append(
+                        f"ICON INK {font_name} U+{cp:04X}: ink offset "
+                        f"{offset:.3f} em from the box center exceeds "
+                        "the designed-asymmetry bound"
+                    )
+    return checked, worst_layout, worst_avatar
 
 
 def check_wds(problems):
@@ -280,6 +419,11 @@ def main(argv):
         n = check_wds(problems)
         print(f"wds icons: {n} slots checked against SLOTS, the SVG "
               "sources and both WDS fonts")
+    if only in (None, "ink"):
+        n, layout, avatar = check_ink(problems)
+        print(f"icon ink: {n} glyphs measured against the shared grid; "
+              f"largest layout offset {layout[0]:.3f} em ({layout[1]}), "
+              f"largest avatar offset {avatar[0]:.3f} em ({avatar[1]})")
     if only in (None, "material"):
         n, cps = check_material(problems)
         print(f"material icons: {n} variants, {cps} renderer codepoints "
