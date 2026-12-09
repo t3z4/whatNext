@@ -51,10 +51,13 @@ pub(super) fn filter_empty_name(filter: ChatFilter, label_name: Option<&str>) ->
 /// groups), the archived entry row (archived), and the locked
 /// folder's entry row (locked). These were five separate
 /// full-roster passes per frame, each re-walking the roster
-/// with its own filter closure. The counted chip filters
-/// exclude archived and locked chats, like the lists they
-/// label do; the archived and locked counts cover every chat
-/// in their state, matching the entry rows that carry them.
+/// with its own filter closure. Each count is the size of
+/// the list it labels, decided by that list's own filter:
+/// a channel with unread posts or a favorite flag belongs
+/// to the Channels list, so it never inflates the Unread or
+/// Favourites chip, and a chat that is both archived and
+/// locked belongs to the locked folder, so the Archived
+/// entry row does not count it either.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct RosterCounts {
     pub(super) unread: usize,
@@ -92,22 +95,20 @@ pub(super) struct VerifiedBadgeMemo {
 pub(crate) fn roster_counts(chats: &[Chat]) -> RosterCounts {
     let mut counts = RosterCounts::default();
     for c in chats {
-        if c.archived {
+        if ChatFilter::Archived.matches(c) {
             counts.archived += 1;
         }
-        if c.locked {
+        if ChatFilter::Locked.matches(c) {
             counts.locked += 1;
         }
-        if !c.archived && !c.locked {
-            if c.unread > 0 {
-                counts.unread += 1;
-            }
-            if c.favorite {
-                counts.favorites += 1;
-            }
-            if c.kind == ChatKind::Group {
-                counts.groups += 1;
-            }
+        if ChatFilter::Unread.matches(c) {
+            counts.unread += 1;
+        }
+        if ChatFilter::Favorites.matches(c) {
+            counts.favorites += 1;
+        }
+        if ChatFilter::Groups.matches(c) {
+            counts.groups += 1;
         }
     }
     counts
@@ -211,7 +212,13 @@ pub(super) fn filter_labels_button(
     force_open: bool,
 ) -> FilterLabelPick {
     let (rect, resp) = ui.allocate_exact_size(egui::Vec2::splat(28.0), egui::Sense::click());
+    let label = crate::i18n::t("lists.filter_by_list");
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label);
     ui.painter().circle_filled(rect.center(), 14.0, rgb(t.bg_panel_alt));
+    if resp.has_focus() {
+        ui.painter().circle_stroke(rect.center(), 13.25, egui::Stroke::new(1.5_f32, rgb(t.accent)));
+    }
     crate::icons::draw(
         ui.painter(),
         crate::icons::Icon::ChevronDown,

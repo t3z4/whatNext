@@ -318,7 +318,7 @@ modules). No field or access path changed.
 
 ## Fields added after the partition (9 Dec 2026)
 
-The v0.1.0 staging wave added twenty-three domain state fields,
+The v0.1.0 release work added twenty-three domain state fields,
 each recorded in `scripts/module-fences-manifest.txt` (the
 reviewed-addition path; see MODULES.md, Fences):
 

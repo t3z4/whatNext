@@ -1,8 +1,8 @@
 # Feature development: the vertical slice playbook
 
-How a feature or fix lands in whatNext, end to end: the lane a
-change travels (branch, tests, preflight, gate, evidence, review,
-merge), and, inside that lane, the vertical slice a
+How a feature or fix lands in whatNext, end to end: the path a
+change travels (branch, tests, preflight, checks, review,
+merge), and, along that path, the vertical slice a
 protocol-visible feature is built as (contract, real backend,
 fake backend, app adoption, UI, locales, persistence, tests,
 feature matrix, demo reachability).
@@ -13,9 +13,9 @@ document owns the details, this one links to it instead of
 restating it. If a step here ever conflicts with `MODULES.md`,
 `MODULES.md` wins.
 
-## The lane, in one view
+## The workflow, in one view
 
-1. Branch one short-lived branch off `main`, one job per
+1. Branch one short-lived branch off `staging`, one job per
    branch. Nothing else shares the branch.
 2. Build the slice (next section), tests included, in the same
    commits as the code they cover. A behavioral fix lands
@@ -23,19 +23,21 @@ restating it. If a step here ever conflicts with `MODULES.md`,
    the unmodified code, then the fix that turns it green.
 3. Run the fast loop while iterating (`docs/DEVELOPMENT.md`),
    then the change preflight (`scripts/check-change.sh`), then
-   the full test suite on a build machine.
+   the full checks in CONTRIBUTING.md section 4.
 4. Record the test results (totals and HEAD). A
    result without recorded test output is not a result.
-5. Open the pull request to `main` using
+5. Open the pull request to `staging` using
    `.github/pull_request_template.md`: what, why, how it was
    tested, and before/after screenshots for any UI change.
-   The required CI matrix runs on the pull request: fences,
-   locales, docs, format, check, clippy, tests, the feature
-   matrix, and the platform test jobs.
-6. The coordinator merges the branch into `main` after review
-   and a green CI matrix. That is the whole flow: no promotion
-   train, no other long-lived branch, and no direct pushes to
-   `main`, ever (CONTRIBUTING.md section 8).
+   CI runs the fast checks on the pull request: fences,
+   locales, docs, format, check, clippy, and tests for the
+   affected packages. The full matrix (workspace-wide legs,
+   the feature matrix, and the platform test jobs) runs on
+   pushes to `main` and on version tags.
+6. The branch merges into `staging` after review and green
+   CI, and `staging` reaches `main` through a promotion
+   pull request. No direct pushes to `staging` or `main`
+   (CONTRIBUTING.md section 8).
 7. Docs move in the same commit as the code they describe
    (the docs-truth rule, last section). A change that alters a
    version, a behavior, a surface, or a limit updates its docs
@@ -407,24 +409,29 @@ Setup and the fast loop come first (`scripts/setup.sh`,
 `scripts/dev.sh`; `docs/DEVELOPMENT.md`). Then, in order:
 
 ```bash
-scripts/check-change.sh
+scripts/check-change.sh --base "$(git merge-base HEAD origin/staging)"
 scripts/check-modules.sh --headroom
 scripts/test-app.sh
 scripts/check-docs.py
 ```
 
 Commit subjects are checked before pushing with
-`scripts/check-commits.sh origin/main..HEAD`, the same command
-CONTRIBUTING.md section 8 names.
+`scripts/check-commits.sh origin/staging..HEAD`, the same
+command CONTRIBUTING.md section 8 names. CI runs the same
+check over the pull request range.
 
-- `scripts/check-change.sh` is the preflight: the local
-  mirror of the CI fences and feature-matrix jobs, run against
-  the change's merge-base with `main` (or `--base <ref>`).
-  It runs the module fences plain and with `--ratchet <base>`,
-  clippy with the workspace lint table, and the standalone
-  feature-matrix checks, and it separates violations the change
-  introduces from inherited drift. `--fences-only` is the fast
-  leg; `--full` gates the whole tree. See CONTRIBUTING.md
+- `scripts/check-change.sh` is the preflight, run against
+  the change's merge-base with `origin/staging` as above
+  (pass another `--base <ref>` only for a change based
+  elsewhere). Its fences leg mirrors the change-scoped
+  fences in CI's `static` job: the module fences plain and
+  with `--ratchet <base>`, separating violations the change
+  introduces from inherited drift. It also runs clippy with
+  the workspace lint table and the standalone feature checks
+  locally; CI's separate `feature-matrix` job is not a pull
+  request leg and runs on pushes to `main`, on version tags,
+  and on manual dispatch. `--fences-only` is the fast leg;
+  `--full` gates the whole tree. See CONTRIBUTING.md
   section 4.
 - `scripts/check-modules.sh` runs the full fence set: module
   fences, the locale checker, the icon checker, and the docs
@@ -435,38 +442,28 @@ CONTRIBUTING.md section 8 names.
 - `scripts/test-app.sh` is the runner: non-app suites
   directly, the app suite in fresh-process chunks, failures
   re-run in isolation and classified against the recorded
-  baseline and the known flake in `docs/TESTING.md`. The full
-  gate also runs the plain workspace test command on a box;
-  the runner is how its failures are read.
+  baseline and the known flake in `docs/TESTING.md`.
 - The full gate is the one in CONTRIBUTING.md section 4 (fmt,
   workspace check, clippy with warnings denied, workspace
-  tests, the standalone `backend` and `store` checks, the
-  fences plain and with `--ratchet`), run on a build machine
-  through `scripts/box-gate.sh`:
-
-```bash
-scripts/box-gate.sh --box <box-id> --branch <branch>
-```
-
-  Heavy work never runs on the maintainer machine, and pushes
-  are SSH-only from the maintainer side; boxes carry no SSH
-  key and never push.
-- Evidence: the box bundle (`meta.txt`, `gate.log`,
-  `summary.txt`, `inventory.txt`, `inventory.sha256`) plus the
-  pull request's tested
-  section. Report totals in the gate's own terms (passed,
-  failed, ignored, by name for failures), the inventory hash,
-  and the exact HEAD the gate ran at.
+  tests, the standalone `backend` and `store` checks, and
+  the change-scoped fences), run locally before opening the
+  pull request; CI then runs its legs on the pull request as
+  described in CONTRIBUTING.md section 4.
+- Evidence: the pull request's tested section. Report totals
+  in the gate's own terms (passed, failed, ignored, by name
+  for failures) and the exact HEAD the checks ran at.
 - Review: one pull request, one intention. Reviewers check the
   gate, the tests per layer, the screenshots, and the docs
   updates. A red check is not reviewed until it is green.
 
 ## Merge and release
 
-- Merge to `main` is by pull request with a merge commit, only
-  when the required CI matrix is green and the review is done
-  (CONTRIBUTING.md section 8). Rebase the branch onto `main`
-  to resolve conflicts before merging; never cherry-pick.
+- Merge to `staging` is by pull request with a merge commit,
+  only when the required CI checks are green and the review
+  is done (CONTRIBUTING.md section 8); `staging` then reaches
+  `main` through a promotion pull request. Rebase the branch
+  onto `staging` to resolve conflicts before merging; never
+  cherry-pick.
 - Releases are version tags on `main`, and only a version tag
   builds the release app. The release notes format
   and the changelog rules are in CONTRIBUTING.md section 8 and
