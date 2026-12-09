@@ -700,21 +700,43 @@ fn save_persisted(
         let _ = std::fs::create_dir_all(parent);
     }
     let tmp = path.with_extension("json.tmp");
-    if std::fs::write(&tmp, text).is_ok() {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
-        }
+    if write_owner_only(&tmp, text.as_bytes()).is_ok() {
         let _ = std::fs::rename(&tmp, path);
     }
 }
 
+/// Writes `bytes` to `path`, owner-only from creation on Unix
+/// (0600 open mode, asserted again after the write for a file
+/// that already existed at the path): bug bundles and issue
+/// state must never sit at default permissions, not even for
+/// the window between a plain write and a later chmod.
+fn write_owner_only(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts.open(path)?;
+    file.write_all(bytes)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
+}
+
 /// GitHub-ready markdown for one issue: summary table plus
 /// the full auditable report in a code fence. The report
-/// text arrives already scrubbed by `core::error_report`;
-/// this only formats it.
+/// text arrives already scrubbed by `core::error_report`, but
+/// the heading and table fields come from the raw notice, so
+/// every field is scrubbed again here: the exported bundle
+/// must not carry an identifier the report body removed.
 pub(crate) fn issue_markdown(entry: &BugEntry, report_text: &str) -> String {
+    let scrub = core::crash::scrub_for_display;
     let origin = entry
         .origin
         .as_ref()
@@ -731,15 +753,19 @@ pub(crate) fn issue_markdown(entry: &BugEntry, report_text: &str) -> String {
          | State | {}{} |\n\
          | Occurrences | {} |\n\n\
          ```text\n{}\n```\n",
-        entry.message,
+        scrub(&entry.message),
         entry.fingerprint(),
-        entry.group_key(),
-        origin,
+        scrub(&entry.group_key()),
+        scrub(&origin),
         entry.severity.as_str(),
         entry.state.as_str(),
-        entry.fixed_in.as_ref().map(|v| format!(" in {v}")).unwrap_or_default(),
+        entry
+            .fixed_in
+            .as_ref()
+            .map(|v| format!(" in {}", scrub(v)))
+            .unwrap_or_default(),
         entry.count,
-        report_text.trim_end(),
+        scrub(report_text.trim_end()),
     )
 }
 
@@ -769,12 +795,7 @@ pub(crate) fn export_bundle(markdown: &str) -> std::io::Result<std::path::PathBu
     std::fs::create_dir_all(&dir)?;
     let stamp = crate::state::now_unix();
     let path = dir.join(format!("whatnext-bug-bundle-{stamp}.md"));
-    std::fs::write(&path, markdown)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
-    }
+    write_owner_only(&path, markdown.as_bytes())?;
     Ok(path)
 }
 

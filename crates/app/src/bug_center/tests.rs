@@ -384,6 +384,16 @@ fn bundle_markdown_is_github_ready_and_carries_no_identifiers() {
         core::error_report::SessionSummary::demo(),
     );
     let bundle = bundle_markdown(&[(entry, report.to_text())]);
+    // The heading comes from the raw notice text, not the
+    // scrubbed report: it gets the same treatment.
+    let mut log = BugLog::default();
+    log.log_error(&notice(
+        "Send to 6281234567890@s.whatsapp.net failed token=zzz999888",
+    ));
+    let heading_bundle = bundle_markdown(&[(log.entries[0].clone(), "report".to_owned())]);
+    assert!(!heading_bundle.contains("6281234567890"), "{heading_bundle}");
+    assert!(!heading_bundle.contains("whatsapp"), "{heading_bundle}");
+    assert!(!heading_bundle.contains("zzz999888"), "{heading_bundle}");
     assert!(bundle.contains("# whatNext bug report bundle"), "{bundle}");
     assert!(bundle.contains("| Fingerprint |"), "{bundle}");
     assert!(bundle.contains("| Severity |"), "{bundle}");
