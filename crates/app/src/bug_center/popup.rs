@@ -469,6 +469,34 @@ fn popup_header(ui: &mut egui::Ui, t: core::theme::Tokens, view: &PopupView<'_>)
     (close, clear)
 }
 
+/// Paints a pill's label centred, truncating inside the
+/// pill's padding so a long localized label never paints
+/// past the pill it names.
+fn pill_label(ui: &egui::Ui, rect: egui::Rect, label: &str, font: egui::FontId, ink: egui::Color32, pad: f32) {
+    let mut job = egui::text::LayoutJob::single_section(
+        label.to_owned(),
+        egui::TextFormat { font_id: font, color: ink, ..Default::default() },
+    );
+    job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
+        egui::TextWrapMode::Truncate,
+        (rect.width() - pad).max(0.0),
+    );
+    let galley = ui.painter().layout_job(job);
+    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, ink);
+}
+
+/// The shared keyboard focus ring for the popup's pills.
+fn pill_focus(ui: &egui::Ui, t: core::theme::Tokens, rect: egui::Rect, resp: &egui::Response) {
+    if resp.has_focus() {
+        ui.painter().rect_stroke(
+            rect.shrink(0.75),
+            egui::CornerRadius::same((rect.height() / 2.0).round() as u8),
+            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
+}
+
 /// One state filter as a pill chip, the chat-list filter
 /// anatomy: the selected chip rests on `chip_active` in
 /// accent ink, the rest on the search rung, and the hover
@@ -478,19 +506,25 @@ fn filter_chip(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str, selected:
     let text_w = ui
         .ctx()
         .fonts_mut(|f| f.layout_no_wrap(label.to_owned(), font, rgb(t.text_primary)).size().x);
-    let (rect, resp) =
-        ui.allocate_exact_size(egui::Vec2::new(text_w + 24.0, 28.0), egui::Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(
+        egui::Vec2::new((text_w + 24.0).min(ui.available_width()).max(0.0), 28.0),
+        egui::Sense::click(),
+    );
     let hov = crate::anim::hover_factor(ui, ("bug_filter_chip", label), resp.hovered());
     let base = if selected { t.chip_active } else { t.bg_search };
     let fill = rgb(core::theme::mix(base, t.text_primary, 0.07 * hov));
     ui.painter().rect_filled(rect, egui::CornerRadius::same(14), fill);
-    ui.painter().text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        label,
-        egui::FontId::proportional(TEXT_CAPTION),
-        rgb(if selected { t.accent } else { t.text_secondary }),
-    );
+    pill_focus(ui, t, rect, &resp);
+    // The selected ink matches the shared filter chip
+    // (accent stepped toward the primary ink): the raw
+    // accent on the light selected tint is under 3:1 at
+    // caption size.
+    let ink = if selected {
+        core::theme::mix(t.accent, t.text_primary, 0.3)
+    } else {
+        t.text_secondary
+    };
+    pill_label(ui, rect, label, egui::FontId::proportional(TEXT_CAPTION), rgb(ink), 24.0);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -503,20 +537,24 @@ fn pill_action(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str, primary: 
     let text_w = ui
         .ctx()
         .fonts_mut(|f| f.layout_no_wrap(label.to_owned(), font, rgb(t.text_primary)).size().x);
-    let (rect, resp) =
-        ui.allocate_exact_size(egui::Vec2::new(text_w + 28.0, 32.0), egui::Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(
+        egui::Vec2::new((text_w + 28.0).min(ui.available_width()).max(0.0), 32.0),
+        egui::Sense::click(),
+    );
     let hov = crate::anim::hover_factor(ui, ("bug_pill_action", label), resp.hovered());
     let press =
         crate::anim::press_factor(ui, ("bug_pill_action", label), resp.is_pointer_button_down_on());
     let base = if primary { t.accent } else { t.bg_search };
     let fill = rgb(core::theme::mix(base, t.text_primary, 0.08 * hov + 0.06 * press));
     ui.painter().rect_filled(rect, egui::CornerRadius::same(16), fill);
-    ui.painter().text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
+    pill_focus(ui, t, rect, &resp);
+    pill_label(
+        ui,
+        rect,
         label,
         crate::theme::semibold(TEXT_CAPTION),
         rgb(if primary { t.on_accent() } else { t.text_primary }),
+        28.0,
     );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
