@@ -19,7 +19,18 @@ impl App {
                 }
                 None => crate::i18n::t("about_page.status_available_generic"),
             },
-            UpdatePhase::Downloading => crate::i18n::t("about_page.status_downloading"),
+            UpdatePhase::Downloading => {
+                // The status line carries the same live
+                // percent as the background toast.
+                let (received, total) = self
+                    .services
+                    .update
+                    .progress
+                    .as_ref()
+                    .map(|progress| progress.snapshot())
+                    .unwrap_or((0, 0));
+                crate::update::download_toast_text(received, total)
+            }
             UpdatePhase::Ready => crate::i18n::t(ready_status_key(
                 crate::update::target_is_installer(self.services.update.target.as_deref()),
             )),
