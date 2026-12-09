@@ -203,12 +203,14 @@ pub fn radio_row(
     let hov = crate::anim::hover_factor(ui, ("radio_row", label), response.hovered());
     let press =
         crate::anim::press_factor(ui, ("radio_row", label), response.is_pointer_button_down_on());
-    if press > 0.001 {
-        let pressed = core::theme::pressed_step(t.bg_panel_alt);
-        let fill = core::theme::mix(t.bg_panel_alt, pressed, press);
-        ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
-    } else if hov > 0.001 {
-        let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
+    if hov > 0.001 || press > 0.001 {
+        let fill = super::wash_fill(
+            t.bg_panel,
+            t.bg_panel_alt,
+            core::theme::pressed_step(t.bg_panel_alt),
+            hov,
+            press,
+        );
         ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
     }
     let cy = rect.center().y;
@@ -415,12 +417,14 @@ pub fn checkbox_row(ui: &mut egui::Ui, t: Tokens, checked: bool, label: &str) ->
         ("checkbox_row", label),
         response.is_pointer_button_down_on(),
     );
-    if press > 0.001 {
-        let fill =
-            core::theme::mix(t.bg_panel_alt, core::theme::pressed_step(t.bg_panel_alt), press);
-        ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
-    } else if hov > 0.001 {
-        let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
+    if hov > 0.001 || press > 0.001 {
+        let fill = super::wash_fill(
+            t.bg_panel,
+            t.bg_panel_alt,
+            core::theme::pressed_step(t.bg_panel_alt),
+            hov,
+            press,
+        );
         ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
     }
     let cy = rect.center().y;

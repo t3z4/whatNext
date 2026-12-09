@@ -158,12 +158,14 @@ fn menu_wash(ui: &mut egui::Ui, t: Tokens, rect: egui::Rect, resp: &egui::Respon
     });
     let hov = crate::anim::hover_factor(ui, ("menu_row", key), resp.hovered());
     let press = crate::anim::press_factor(ui, ("menu_row", key), resp.is_pointer_button_down_on());
-    if press > 0.001 {
-        let pressed = core::theme::pressed_step(t.bg_panel_alt);
-        let fill = core::theme::mix(t.bg_panel_alt, pressed, press);
-        ui.painter().rect_filled(rect, egui::CornerRadius::same(t.radius.micro), rgb(fill));
-    } else if hov > 0.001 {
-        let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
+    if hov > 0.001 || press > 0.001 {
+        let fill = super::wash_fill(
+            t.bg_panel,
+            t.bg_panel_alt,
+            core::theme::pressed_step(t.bg_panel_alt),
+            hov,
+            press,
+        );
         ui.painter().rect_filled(rect, egui::CornerRadius::same(t.radius.micro), rgb(fill));
     }
 }
@@ -382,13 +384,15 @@ fn context_wash(ui: &mut egui::Ui, t: Tokens, rect: egui::Rect, resp: &egui::Res
         egui::pos2(rect.left() + 6.0, rect.top()),
         egui::pos2(rect.right() - 6.0, rect.bottom()),
     );
-    if press > 0.001 {
+    if hov > 0.001 || press > 0.001 {
         let target = if t.is_light() { t.bg_panel_alt } else { Rgb(0xFF, 0xFF, 0xFF) };
-        let fill_now = core::theme::mix(fill, target, 0.14 * press);
-        ui.painter().rect_filled(wash, egui::CornerRadius::same(t.radius.micro), rgb(fill_now));
-    } else if hov > 0.001 {
-        let target = if t.is_light() { t.bg_panel_alt } else { Rgb(0xFF, 0xFF, 0xFF) };
-        let fill_now = core::theme::mix(fill, target, 0.08 * hov);
+        let fill_now = super::wash_fill(
+            fill,
+            core::theme::mix(fill, target, 0.08),
+            core::theme::mix(fill, target, 0.14),
+            hov,
+            press,
+        );
         ui.painter().rect_filled(wash, egui::CornerRadius::same(t.radius.micro), rgb(fill_now));
     }
 }
