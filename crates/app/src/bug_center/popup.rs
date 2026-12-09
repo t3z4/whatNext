@@ -330,9 +330,17 @@ fn apply_actions(
                             &file,
                         )));
                     }
-                    Err(_) => {
-                        app.shell.notice =
-                            Some(Notice::error(crate::i18n::t("bug_center.export_failed")));
+                    Err(error) => {
+                        app.shell.notice = Some(Notice::error_detailed(
+                            crate::i18n::t("bug_center.export_failed"),
+                            core::error_report::ErrorOrigin::new(
+                                "bug_center",
+                                "export_bundle",
+                                "write failed",
+                                vec![error.to_string()],
+                            ),
+                            error.to_string(),
+                        ));
                     }
                 }
             }
