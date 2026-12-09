@@ -844,7 +844,7 @@ pub fn pressed_step(fill: Rgb) -> Rgb {
 /// caller's own surface lands on the measured native values
 /// (the dark rail disc at #343535 over the #1D1F1F rail, one
 /// step under the sampled native disc, and the dark selected
-/// row at #2C2D2D over the #161717 panel) and
+/// row at #2D2E2E over the #161717 panel) and
 /// follows custom themes from their own colors. The scheme
 /// side is read from the text token, the same anchor
 /// [`raised_edge`] uses.

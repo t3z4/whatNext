@@ -74,7 +74,7 @@ pub fn paint_list_row_wash_with_press(
     if selected {
         // The selected row rests on the active surface wash
         // over the panel: white at 10 percent on the dark
-        // scheme, the lightest panel-side step (#2C2D2D),
+        // scheme, the lightest panel-side step (#2D2E2E),
         // not a pressed step down.
         let fill = rgb(core::theme::active_surface_step(t.bg_panel, t.text_primary));
         ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), fill);
