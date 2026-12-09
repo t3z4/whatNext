@@ -516,7 +516,7 @@ pub(crate) fn account_menu_height(
         + other_slots as f32 * 50.0
         + if demo_active { 50.0 } else { 0.0 }
         + if app_lock_enabled { 50.0 } else { 0.0 })
-    .min((area_h - 16.0).max(160.0))
+    .min((area_h - 16.0).max(0.0))
 }
 
 #[cfg(test)]
@@ -591,6 +591,10 @@ mod tests {
         assert!(screen.contains_rect(rect), "popup {rect:?} inside {screen:?}");
         // A roomy window keeps the natural height.
         assert_eq!(account_menu_height(false, 1, false, false, 900.0), 384.0);
+        // A point height under the old 160 pt floor (a
+        // raised render scale) keeps yielding instead of
+        // running off the bottom edge.
+        assert_eq!(account_menu_height(true, 12, true, true, 150.0), 134.0);
     }
 
     #[test]

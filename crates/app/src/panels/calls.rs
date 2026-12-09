@@ -113,22 +113,21 @@ fn format_duration_label(secs: u32) -> String {
     }
 }
 
-/// The row's right-aligned day: "Today" or "Yesterday" while
-/// the timestamp falls on those days, the weekday name after
-/// that, all in the active locale. The relative days are
-/// decided on the local day grid itself, never by matching
-/// the day formatter's words (those follow the locale, so an
-/// English-literal match sent today's calls to the weekday
-/// branch in every other language).
+/// The row's day: "Today"/"Yesterday", the weekday inside
+/// the past week, and the calendar date beyond it (a
+/// weekday alone cannot name a call from weeks ago), all
+/// in the active locale. Relative days are decided on the
+/// local day grid, never by matching the formatter's
+/// locale-following words.
 fn relative_day(timestamp: i64) -> String {
     let day = crate::live::local_day(timestamp);
     let today = crate::live::local_day(crate::state::now_unix() as i64);
     match day - today {
         0 => crate::i18n::t("time.today"),
         -1 => crate::i18n::t("time.yesterday"),
-        // Day 0 of the unix epoch was a Thursday; the weekday
-        // names are indexed from Sunday.
-        _ => crate::i18n::weekday_name(((day + 4).rem_euclid(7)) as u32),
+        // Epoch day 0 was a Thursday; names index from Sunday.
+        -6..=-2 => crate::i18n::weekday_name(((day + 4).rem_euclid(7)) as u32),
+        _ => missed_date_label(timestamp),
     }
 }
 
@@ -210,10 +209,12 @@ pub(super) fn draw_call_row(
     count: usize,
     chat: Option<&Chat>,
     photo: crate::widgets::AvatarPhoto,
+    nav_index: usize,
 ) -> bool {
     // A call row is a shared list row: same slots and the
     // one opaque step wash as every other panel row.
     let row = crate::widgets::list_row_std(ui, t, ("call_row", entry.id), false, Sense::click());
+    crate::widgets::list_nav_register_at(ui, &row.response, Some(nav_index));
     let rect = row.rect;
     let painter = ui.painter();
     let avatar_center = row.avatar_center();
@@ -239,7 +240,8 @@ pub(super) fn draw_call_row(
         }
     }
     let text_left = rect.left() + crate::chat_list::TEXT_X;
-    let name = chat.map_or("", |c| c.title.as_str());
+    let unknown = crate::i18n::t("call.unknown_caller");
+    let name = chat.map_or(unknown.as_str(), |c| c.title.as_str());
     // The native row keeps the name in the primary color
     // even for a missed call: the red lives in the Missed
     // label under it, not in the name.
@@ -312,18 +314,32 @@ pub(super) fn draw_call_row(
         let label_w = ui.ctx().fonts_mut(|f| {
             f.layout_no_wrap(missed_label, missed_font.clone(), rgb(t.danger)).size().x
         });
+        let date_budget = (rect.right() - 52.0 - label_pos.x - label_w).max(0.0);
+        let date_text = crate::widgets::ellipsize(
+            ui,
+            &format!(" · {}", missed_date_label(entry.timestamp)),
+            missed_font.clone(),
+            date_budget,
+        );
         painter.text(
             Pos2::new(label_pos.x + label_w, status_y),
             egui::Align2::LEFT_CENTER,
-            format!(" · {}", missed_date_label(entry.timestamp)),
+            date_text,
             missed_font,
             rgb(t.text_secondary),
         );
     } else {
+        let subtitle_budget = (rect.right() - 52.0 - text_left - 18.0).max(0.0);
+        let subtitle = crate::widgets::ellipsize(
+            ui,
+            &day_time_line(entry),
+            FontId::proportional(12.0),
+            subtitle_budget,
+        );
         painter.text(
             Pos2::new(text_left + 18.0, status_y),
             egui::Align2::LEFT_CENTER,
-            day_time_line(entry),
+            subtitle,
             FontId::proportional(12.0),
             rgb(t.text_secondary),
         );
@@ -338,8 +354,14 @@ pub(super) fn draw_call_row(
     let back_resp =
         ui.interact(back_rect, egui::Id::unique(("call_back", entry.id)), Sense::click());
     if back_resp.hovered() {
-        painter.circle_filled(back_rect.center(), 17.0, rgb(t.bg_panel_alt));
+        painter.circle_filled(back_rect.center(), 17.0, crate::theme::panel_step_fill(t));
     }
+    if back_resp.has_focus() {
+        painter.circle_stroke(back_rect.center(), 19.0, egui::Stroke::new(1.5, rgb(t.accent)));
+    }
+    back_resp.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::t("calls.call_back"))
+    });
     crate::icons::draw(
         painter,
         call_back_icon(entry),
@@ -356,7 +378,10 @@ pub(super) fn draw_call_row(
 }
 
 /// Folds a newest-first entry list into display rows, merging
-/// consecutive entries that share chat, direction and outcome.
+/// consecutive entries that share chat, kind, direction and
+/// outcome: a voice call and a video call are different calls
+/// with different call-back actions, so they never fold into
+/// one counted row.
 /// Entries for the same chat separated by another chat's entry
 /// stay separate rows, exactly like the reference log.
 fn group_calls(entries: &[&CallEntry]) -> Vec<CallRow> {
@@ -365,6 +390,7 @@ fn group_calls(entries: &[&CallEntry]) -> Vec<CallRow> {
         match rows.last_mut() {
             Some(last)
                 if last.entry.chat_id == entry.chat_id
+                    && last.entry.kind == entry.kind
                     && last.entry.direction == entry.direction
                     && last.entry.missed == entry.missed =>
             {
@@ -395,6 +421,34 @@ fn call_log_source<'a>(
     }
 }
 
+/// Whether a chat matches the Calls search: the name,
+/// case-insensitively (a leading @ is the username form
+/// the hint names, and matches the same name), or the
+/// phone number by its digits, so a number typed with
+/// spaces, dashes or a leading + still finds the chat
+/// whose title or address carries it. The address is
+/// the live JID when the caller has one; a saved
+/// contact's title is a name, so without the address
+/// its number could never match the hint's promise.
+pub(super) fn call_search_matches(chat: &Chat, address: Option<&str>, query: &str) -> bool {
+    let query = query.trim().to_lowercase();
+    let query = query.strip_prefix('@').unwrap_or(&query);
+    if query.is_empty() {
+        return true;
+    }
+    if chat.title.to_lowercase().contains(query) {
+        return true;
+    }
+    let digits: String = query.chars().filter(char::is_ascii_digit).collect();
+    if digits.len() < 3 {
+        return false;
+    }
+    let carries = |text: &str| {
+        text.chars().filter(char::is_ascii_digit).collect::<String>().contains(&digits)
+    };
+    carries(&chat.title) || address.is_some_and(carries)
+}
+
 impl App {
     /// The call log's display rows under the panel's current
     /// filters (Missed, search),
@@ -414,7 +468,7 @@ impl App {
                 self.chatlist
                     .chats
                     .iter()
-                    .filter(|c| calls_favorites::title_matches_query(&c.title, &query))
+                    .filter(|c| call_search_matches(c, self.live_jid(c.id).as_deref(), &query))
                     .map(|c| c.id)
                     .collect(),
             )
@@ -683,6 +737,12 @@ impl App {
                 // new call button explains itself).
                 let width = ui.available_width();
                 let content_h = ui.available_height();
+                let fav_shown = calls_favorites::calls_panel_nav_begin(
+                    ui,
+                    favorites.len(),
+                    rows.len(),
+                    content_h,
+                );
                 ui.allocate_ui_with_layout(
                     Vec2::new(width, content_h),
                     egui::Layout::top_down(egui::Align::Min),
@@ -716,6 +776,7 @@ impl App {
                                 &self.chatlist.chats,
                                 &photos,
                                 nav_inset,
+                                fav_shown,
                             );
                             if clicked.is_some() {
                                 open = clicked;
@@ -724,6 +785,7 @@ impl App {
                         }
                     },
                 );
+                crate::widgets::list_nav_end(ui.ctx(), "calls_panel");
                 if !self.shell.single_pane {
                     footer_under_content =
                         crate::empty_states::paint_panel_e2ee_footer_under_content(
@@ -810,12 +872,11 @@ impl App {
                     crate::widgets::panel_title(ui, t, &crate::i18n::t("calls.favorites"));
                 });
                 ui.add_space(SP_2);
+                let fav_area = calls_favorites::favorites_page_area(ui, favorites.len(), nav_inset);
                 crate::widgets::show_scroll_rows_at_panel_edge(
                     ui,
                     "calls_favorites_page",
-                    egui::ScrollArea::vertical().auto_shrink([false, false]).content_margin(
-                        egui::Margin { bottom: nav_inset as i8, ..Default::default() },
-                    ),
+                    fav_area,
                     64.0,
                     favorites.len(),
                     |ui, range| {
@@ -824,16 +885,20 @@ impl App {
                             "calls_favorites_page",
                             &range,
                         );
-                        for chat in &favorites[range] {
+                        for (idx, chat) in
+                            favorites.iter().enumerate().skip(range.start).take(range.len())
+                        {
                             actions.absorb(calls_favorites::draw_favorite_row(
                                 ui,
                                 t,
                                 chat,
                                 photos.get(&chat.id).copied().unwrap_or_default(),
+                                Some(idx),
                             ));
                         }
                     },
                 );
+                crate::widgets::list_nav_end(ui.ctx(), "calls_favorites_page");
             });
         crate::widgets::soft_right_edge(root, panel.response.rect, t);
         if !self.shell.single_pane {
@@ -963,6 +1028,12 @@ impl App {
                 // phone reference's own strip.
                 calls_filter_chips(ui, t, &mut self.calls.missed_only);
                 ui.add_space(SP_3_5);
+                let fav_shown = calls_favorites::calls_panel_nav_begin(
+                    ui,
+                    favorites.len(),
+                    rows.len(),
+                    ui.available_height(),
+                );
                 // The Favorites section above Recent, the
                 // same shared section the wide panel draws:
                 // the portrait reference carries the
@@ -1000,11 +1071,13 @@ impl App {
                         &self.chatlist.chats,
                         &photos,
                         nav_inset,
+                        fav_shown,
                     );
                     if clicked.is_some() {
                         open = clicked;
                     }
                 }
+                crate::widgets::list_nav_end(ui.ctx(), "calls_panel");
             });
         crate::widgets::soft_right_edge(root, panel.response.rect, t);
         if new_call {
@@ -1230,7 +1303,7 @@ impl App {
                                     painter.rect_filled(
                                         rect,
                                         CornerRadius::same(t.radius.micro),
-                                        rgb(t.bg_panel_alt),
+                                        crate::theme::panel_step_fill(t),
                                     );
                                 }
                                 let avatar_center = Pos2::new(rect.left() + 20.0, rect.center().y);
@@ -1539,7 +1612,8 @@ impl App {
     }
 }
 /// The picker targets: the DM and group chats, narrowed
-/// by the search query (name, case-insensitive). The
+/// by the search query (name or number digits, the
+/// panel search's own rule). The
 /// new-call picker and the Send link picker share this
 /// list, so they agree on who can be called or sent to.
 fn picker_targets(chats: &[Chat], query: &str) -> Vec<Chat> {
@@ -1547,7 +1621,7 @@ fn picker_targets(chats: &[Chat], query: &str) -> Vec<Chat> {
     chats
         .iter()
         .filter(|c| c.kind == ChatKind::Dm || c.kind == ChatKind::Group)
-        .filter(|c| query.is_empty() || c.title.to_lowercase().contains(&query))
+        .filter(|c| call_search_matches(c, None, &query))
         .map(Chat::identity_clone)
         .collect()
 }

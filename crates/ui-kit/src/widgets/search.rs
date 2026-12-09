@@ -3,7 +3,8 @@
 //! the general inputs so each file stays inside the module
 //! fence.
 
-use crate::theme::{rgb, SP_HALF};
+use crate::theme::rgb;
+use crate::tokens::widgets;
 use core::theme::Tokens;
 use egui::{self, Color32, CornerRadius, FontId, Sense, Stroke, Vec2};
 
@@ -13,7 +14,7 @@ use egui::{self, Color32, CornerRadius, FontId, Sense, Stroke, Vec2};
 /// it never grows the field.
 pub const SEARCH_FIELD_H: f32 = 40.0;
 /// The search field's corner radius, half its height.
-pub const SEARCH_FIELD_RADIUS: u8 = 20;
+pub const SEARCH_FIELD_RADIUS: u8 = widgets::SEARCH_PILL_RADIUS;
 
 /// The editor's share of the search pill at a row width:
 /// the pill's fixed parts (frame margins, glyph, gaps, the
@@ -23,17 +24,18 @@ pub const SEARCH_FIELD_RADIUS: u8 = 20;
 /// only pushed the pill past the panel edge.
 fn search_editor_width(available_width: f32, has_query: bool) -> f32 {
     // Exact slot arithmetic, in points from the frame's left
-    // edge: margin 12, hairline gap 2, item spacing 8, glyph
-    // slot 20, item spacing 8, the editor, then while a query
-    // stands item spacing 8 and the 24 pt clear slot, and the
-    // closing margin 12.
-    let clear_w = if has_query { 32.0 } else { 0.0 };
-    (available_width - 62.0 - clear_w).max(0.0)
+    // edge: margin 16, glyph slot 20, item spacing 12, the
+    // editor, then while a query stands item spacing 12 and
+    // the 24 pt clear slot, and the closing margin 16.
+    let clear_w = if has_query { 36.0 } else { 0.0 };
+    (available_width - 64.0 - clear_w).max(0.0)
 }
 
 /// The one search pill for list panels (chat list, starred,
-/// calls) and the pickers: a glass pill with the search glyph,
-/// a frameless 15 pt editor, a clear disc while the query is
+/// calls) and the pickers: a 40 pt pill on the active surface
+/// wash, the search glyph 16 px in with a 12 px gap to the
+/// frameless 15 pt editor (the reference search bar's pointer
+/// density), a clear disc while the query is
 /// non-empty (the native field's own way out, so a query never
 /// has to be selected and deleted by hand), and the shared
 /// accent focus ring, which fades in on the switch spring
@@ -59,8 +61,8 @@ pub fn search_pill(
 /// strip keeps its count pill, step arrows and close button
 /// beside the field). The geometry is exact: the frame is
 /// `width` wide and [`SEARCH_FIELD_H`] tall in both the empty
-/// and the query state, the glyph centres 32 pt from the
-/// field's left edge and the editor's text starts at 50 pt,
+/// and the query state, the glyph centres 26 pt from the
+/// field's left edge and the editor's text starts at 48 pt,
 /// the shipped list-panel axis.
 pub fn search_pill_sized(
     ui: &mut egui::Ui,
@@ -75,14 +77,15 @@ pub fn search_pill_sized(
     let search_width = search_editor_width(width, has_query);
     let focused = ui.ctx().memory(|m| m.has_focus(id));
     let focus_p = crate::anim::switch_factor(ui, ("search_pill_focus", id), focused);
+    let fill = core::theme::active_surface_step(t.bg_panel, t.text_primary);
     let search_frame = egui::Frame::new()
-        .fill(crate::theme::glass_tint(t, t.bg_search))
+        .fill(rgb(fill))
         .corner_radius(CornerRadius::same(SEARCH_FIELD_RADIUS))
-        .inner_margin(egui::Margin::symmetric(crate::theme::SP_3 as i8, crate::theme::SP_2 as i8))
+        .inner_margin(egui::Margin::symmetric(16, crate::theme::SP_2 as i8))
         .show(ui, |ui| {
-            ui.set_width((width - 24.0).max(0.0));
+            ui.set_width((width - 32.0).max(0.0));
+            ui.spacing_mut().item_spacing.x = 12.0;
             ui.horizontal(|ui| {
-                ui.add_space(SP_HALF);
                 {
                     let (irect, _) = ui.allocate_exact_size(Vec2::new(20.0, 24.0), Sense::hover());
                     crate::icons::draw(
@@ -91,13 +94,13 @@ pub fn search_pill_sized(
                         irect.center(),
                         crate::icons::SIZE_MENU,
                         rgb(core::theme::mix(t.text_faint, t.accent, focus_p)),
-                        crate::theme::glass_tint(t, t.bg_search),
+                        rgb(fill),
                     );
                 }
                 let search = egui::TextEdit::singleline(value)
                     .id(id)
                     .hint_text(hint)
-                    .font(FontId::proportional(15.0))
+                    .font(FontId::proportional(widgets::BODY_SIZE))
                     .desired_width(search_width)
                     .frame(egui::Frame::NONE);
                 let resp = ui.add_sized([search_width, 24.0], search);
@@ -140,7 +143,7 @@ pub fn search_pill_sized(
                         x_rect.center(),
                         15.0 * (1.0 - 0.08 * press),
                         rgb(core::theme::mix(t.text_secondary, t.text_primary, hov)),
-                        crate::theme::glass_tint(t, t.bg_search),
+                        rgb(fill),
                     );
                     if x_resp.has_focus() {
                         ui.painter().circle_stroke(
@@ -168,7 +171,7 @@ pub fn search_pill_sized(
         ui,
         t,
         search_frame.response.rect,
-        CornerRadius::same(20),
+        CornerRadius::same(SEARCH_FIELD_RADIUS),
         id,
         ui.is_enabled() && ui.rect_contains_pointer(search_frame.response.rect),
         focused,
@@ -199,8 +202,8 @@ mod tests {
 
     #[test]
     fn search_editor_width_never_overflows_a_narrow_row() {
-        assert_eq!(search_editor_width(440.0, false), 378.0);
-        assert_eq!(search_editor_width(440.0, true), 346.0);
+        assert_eq!(search_editor_width(440.0, false), 376.0);
+        assert_eq!(search_editor_width(440.0, true), 340.0);
         assert_eq!(search_editor_width(80.0, true), 0.0);
         assert_eq!(search_editor_width(40.0, false), 0.0);
     }
@@ -249,12 +252,19 @@ mod tests {
             );
             out.textures_delta.clear();
             // The field's own painted frame: the widest rect
-            // shape in the pass, filled with the search tone.
+            // shape in the pass, filled with the active
+            // surface wash.
             let frame_rect = out
                 .shapes
                 .iter()
                 .filter_map(|clipped| match &clipped.shape {
-                    egui::Shape::Rect(rect) if rect.fill == crate::theme::rgb(t.bg_search) => {
+                    egui::Shape::Rect(rect)
+                        if rect.fill
+                            == crate::theme::rgb(core::theme::active_surface_step(
+                                t.bg_panel,
+                                t.text_primary,
+                            )) =>
+                    {
                         Some(rect.rect)
                     }
                     _ => None,

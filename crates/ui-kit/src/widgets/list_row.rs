@@ -17,6 +17,7 @@
 //! any row this component paints.
 
 use crate::theme::rgb;
+use crate::tokens::{TEXT_BODY, TEXT_CAPTION};
 use core::theme::Tokens;
 use egui::{self, CornerRadius, FontId, Pos2, Sense, Stroke, Vec2};
 
@@ -79,13 +80,16 @@ pub fn paint_list_row_wash_with_press(
     // hover or press answer at all.
     let hov = crate::anim::hover_factor(ui, ("list_row", key.clone()), hovered);
     let press = crate::anim::press_factor(ui, ("list_row", key), pressed);
-    // The selected row rests on the ladder's top rung, the
-    // pinned `bg_search` token: measured on the native app,
-    // the open conversation's row is the LIGHTEST panel-side
-    // step (#2E2F2F on dark), not a pressed step down. Hover
-    // and press step from that resting fill like every other
-    // control, so the open row still answers the pointer.
-    let rest = if selected { t.bg_search } else { t.bg_panel };
+    // The selected row rests on the active surface wash over
+    // the panel, the lightest panel-side step, not a pressed
+    // step down. Hover and press step from that resting fill
+    // like every other control, so the open row still
+    // answers the pointer.
+    let rest = if selected {
+        core::theme::active_surface_step(t.bg_panel, t.text_primary)
+    } else {
+        t.bg_panel
+    };
     if !selected && hov <= 0.001 && press <= 0.001 {
         return rgb(rest);
     }
@@ -269,24 +273,28 @@ pub fn entry_row(
     let count_w = ui
         .ctx()
         .fonts_mut(|f| {
-            f.layout_no_wrap(count.to_owned(), FontId::proportional(12.0), rgb(t.text_faint))
+            f.layout_no_wrap(
+                count.to_owned(),
+                FontId::proportional(TEXT_CAPTION),
+                rgb(t.text_faint),
+            )
         })
         .size()
         .x;
     let budget = (row.rect.right() - 6.0 - count_w - 8.0 - row.text_left()).max(0.0);
-    let shown = crate::widgets::ellipsize(ui, label, crate::theme::medium(16.0), budget);
+    let shown = crate::widgets::ellipsize(ui, label, crate::theme::medium(TEXT_BODY), budget);
     ui.painter().text(
         Pos2::new(row.text_left(), row.rect.center().y),
         egui::Align2::LEFT_CENTER,
         shown,
-        crate::theme::medium(crate::theme::TEXT_BODY),
+        crate::theme::medium(TEXT_BODY),
         rgb(t.text_primary),
     );
     ui.painter().text(
         Pos2::new(row.rect.right() - 6.0, row.rect.center().y),
         egui::Align2::RIGHT_CENTER,
         count,
-        FontId::proportional(crate::theme::TEXT_CAPTION),
+        FontId::proportional(TEXT_CAPTION),
         rgb(t.text_faint),
     );
     row.response

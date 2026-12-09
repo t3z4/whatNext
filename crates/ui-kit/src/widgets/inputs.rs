@@ -2,6 +2,7 @@
 //! form rows, radio rows, switches and the search pill.
 
 use crate::theme::rgb;
+use crate::tokens::{widgets, TEXT_CAPTION};
 use core::theme::Tokens;
 use egui::{self, Color32, CornerRadius, FontId, Pos2, Sense, Stroke, Vec2};
 
@@ -352,7 +353,11 @@ pub fn radio_row(
     } else {
         ui.ctx()
             .fonts_mut(|f| {
-                f.layout_no_wrap(hint.to_owned(), FontId::proportional(12.0), rgb(t.text_faint))
+                f.layout_no_wrap(
+                    hint.to_owned(),
+                    FontId::proportional(TEXT_CAPTION),
+                    rgb(t.text_faint),
+                )
             })
             .size()
             .x
@@ -361,7 +366,7 @@ pub fn radio_row(
     let mut job = egui::text::LayoutJob::single_section(
         label.to_owned(),
         egui::TextFormat {
-            font_id: FontId::proportional(15.0),
+            font_id: FontId::proportional(widgets::BODY_SIZE),
             color: rgb(t.text_primary),
             ..Default::default()
         },
@@ -379,7 +384,7 @@ pub fn radio_row(
             Pos2::new(x + label_w + 10.0, cy),
             egui::Align2::LEFT_CENTER,
             hint,
-            FontId::proportional(12.0),
+            FontId::proportional(TEXT_CAPTION),
             rgb(t.text_faint),
         );
     }
@@ -448,8 +453,8 @@ pub fn switch_paint(
     // the light off-state thumb stays readable on its grey track
     // in the light scheme, where tone alone cannot separate a
     // white thumb from a light track.
-    painter.circle_filled(Pos2::new(cx, cy + 1.5), r + 0.5, Color32::from_black_alpha(26));
-    painter.circle_filled(Pos2::new(cx, cy + 1.0), r, Color32::from_black_alpha(36));
+    painter.circle_filled(Pos2::new(cx, cy + 1.5), r + 0.5, widgets::SWITCH_SHADOW_OUTER);
+    painter.circle_filled(Pos2::new(cx, cy + 1.0), r, widgets::SWITCH_SHADOW_INNER);
     // The off thumb is the scheme's light pole: near-white on a
     // dark scheme, the white shell surface on a light one. On,
     // it takes the accent's own on-colour.
@@ -577,7 +582,7 @@ pub fn checkbox_row(ui: &mut egui::Ui, t: Tokens, checked: bool, label: &str) ->
     let mut job = egui::text::LayoutJob::single_section(
         label.to_owned(),
         egui::TextFormat {
-            font_id: FontId::proportional(15.0),
+            font_id: FontId::proportional(widgets::BODY_SIZE),
             color: rgb(t.text_primary),
             ..Default::default()
         },

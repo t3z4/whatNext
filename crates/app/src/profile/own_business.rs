@@ -35,6 +35,7 @@ use crate::state::{
     BusinessState, OwnBusinessCategoryForm, OwnBusinessField, OwnBusinessForm, OwnBusinessQa,
 };
 use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_4};
+use crate::tokens::{profile, TEXT_BODY, TEXT_BODY2, TEXT_CAPTION};
 use crate::widgets::loading_row;
 use core::theme::Tokens;
 use eframe::egui::{self, RichText};
@@ -171,7 +172,7 @@ fn set_pending_website_box(ui: &mut egui::Ui, pending: bool) {
 
 /// A field's small label, the native panel's label voice.
 fn small_label(ui: &mut egui::Ui, t: Tokens, label: &str) {
-    ui.label(RichText::new(label).size(12.0).color(rgb(t.text_secondary)));
+    ui.label(RichText::new(label).size(TEXT_CAPTION).color(rgb(t.text_secondary)));
 }
 
 /// One field block: leading icon, then the content column.
@@ -209,7 +210,7 @@ fn edit_pill(ui: &mut egui::Ui, t: Tokens) -> bool {
         rect.center(),
         egui::Align2::CENTER_CENTER,
         label,
-        egui::FontId::proportional(14.0),
+        egui::FontId::proportional(TEXT_BODY2),
         rgb(t.text_primary),
     );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
@@ -232,14 +233,14 @@ fn closed_input(ui: &mut egui::Ui, t: Tokens, value: &str, placeholder: &str) ->
     let shown = crate::widgets::ellipsize(
         ui,
         shown,
-        egui::FontId::proportional(14.0),
+        egui::FontId::proportional(TEXT_BODY2),
         (width - 24.0).max(40.0),
     );
     ui.painter().text(
         egui::pos2(rect.left() + 12.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
         shown,
-        egui::FontId::proportional(14.0),
+        egui::FontId::proportional(TEXT_BODY2),
         rgb(if empty { t.text_secondary } else { t.text_primary }),
     );
     resp.on_hover_cursor(egui::CursorIcon::Text).clicked()
@@ -267,7 +268,7 @@ fn open_input(
         ui.add(
             edit.frame(egui::Frame::NONE)
                 .hint_text(placeholder)
-                .font(egui::FontId::proportional(14.0))
+                .font(egui::FontId::proportional(TEXT_BODY2))
                 .desired_width((width - 26.0).max(40.0)),
         )
     });
@@ -289,9 +290,7 @@ fn section_header(ui: &mut egui::Ui, t: Tokens, label: &str) {
     crate::widgets::hairline(ui, t, 0.0);
     ui.add_space(SP_4);
     ui.label(
-        RichText::new(label)
-            .font(crate::theme::semibold(crate::theme::TEXT_BODY))
-            .color(rgb(t.text_primary)),
+        RichText::new(label).font(crate::theme::semibold(TEXT_BODY)).color(rgb(t.text_primary)),
     );
     ui.add_space(SP_2_5);
 }
@@ -340,10 +339,12 @@ pub fn draw_own_business_section(
     ui.add_space(SP_4);
     if let Some(message) = &business.own_profile_failed {
         ui.label(
-            RichText::new(crate::i18n::t("business.own_failed")).size(14.0).color(rgb(t.danger)),
+            RichText::new(crate::i18n::t("business.own_failed"))
+                .size(TEXT_BODY2)
+                .color(rgb(t.danger)),
         );
         ui.add_space(SP_1);
-        ui.label(RichText::new(message.clone()).size(12.0).color(rgb(t.text_secondary)));
+        ui.label(RichText::new(message.clone()).size(TEXT_CAPTION).color(rgb(t.text_secondary)));
         ui.add_space(SP_2_5);
         if crate::widgets::button(
             ui,
@@ -367,7 +368,7 @@ pub fn draw_own_business_section(
     let Some(profile) = profile else {
         ui.label(
             RichText::new(crate::i18n::t("business.own_not_business"))
-                .size(14.0)
+                .size(TEXT_BODY2)
                 .color(rgb(t.text_secondary)),
         );
         return intents;
@@ -380,7 +381,9 @@ pub fn draw_own_business_section(
         // Business name: small label over the value.
         field_block(ui, t, Icon::Storefront, |ui| {
             small_label(ui, t, &crate::i18n::t("business.business_name"));
-            ui.label(RichText::new(account_name).size(15.0).color(rgb(t.text_primary)));
+            ui.label(
+                RichText::new(account_name).size(profile::ROW_SIZE).color(rgb(t.text_primary)),
+            );
         });
         ui.add_space(SP_4);
         text_field_block(
@@ -430,7 +433,7 @@ pub fn draw_own_business_section(
             ui.add_space(SP_4);
             field_block(ui, t, Icon::Phone, |ui| {
                 small_label(ui, t, &crate::i18n::t("profile.my_phone"));
-                ui.label(RichText::new(phone).size(15.0).color(rgb(t.text_primary)));
+                ui.label(RichText::new(phone).size(profile::ROW_SIZE).color(rgb(t.text_primary)));
             });
         }
         // QA hook: hold the staged surface in view inside
@@ -466,7 +469,7 @@ pub fn draw_own_business_section(
     }
     if let Some(message) = &business.own_save_failed {
         ui.add_space(SP_2_5);
-        ui.label(RichText::new(message.clone()).size(12.0).color(rgb(t.danger)));
+        ui.label(RichText::new(message.clone()).size(TEXT_CAPTION).color(rgb(t.danger)));
     }
     if ui.input(|i| i.key_pressed(egui::Key::Escape)) && editing_field(ui).is_some() {
         set_editing_field(ui, None);
@@ -532,7 +535,7 @@ fn hours_block(
                 let muted = profile.hours.is_empty();
                 ui.label(
                     RichText::new(summary)
-                        .font(crate::theme::semibold(15.0))
+                        .font(crate::theme::semibold(profile::ROW_SIZE))
                         .color(rgb(if muted { t.text_secondary } else { t.text_primary })),
                 );
             });
@@ -559,12 +562,12 @@ fn hours_block(
                             egui::pos2(rect.left(), rect.center().y),
                             egui::Align2::LEFT_CENTER,
                             day_label(&day.day),
-                            egui::FontId::proportional(14.0),
+                            egui::FontId::proportional(TEXT_BODY2),
                             rgb(t.text_primary),
                         );
                         ui.label(
                             RichText::new(day_hours_text(day))
-                                .size(14.0)
+                                .size(TEXT_BODY2)
                                 .color(rgb(t.text_primary)),
                         );
                     });
@@ -652,9 +655,13 @@ fn categories_block(
 /// selectable chip answers its tap.
 fn chip(ui: &mut egui::Ui, t: Tokens, label: &str, chosen: bool, selectable: bool) -> bool {
     let text_w = ui.ctx().fonts_mut(|f| {
-        f.layout_no_wrap(label.to_owned(), egui::FontId::proportional(14.0), egui::Color32::WHITE)
-            .size()
-            .x
+        f.layout_no_wrap(
+            label.to_owned(),
+            egui::FontId::proportional(TEXT_BODY2),
+            egui::Color32::WHITE,
+        )
+        .size()
+        .x
     });
     let sense = if selectable { egui::Sense::click() } else { egui::Sense::hover() };
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(text_w + 24.0, 32.0), sense);
@@ -676,7 +683,7 @@ fn chip(ui: &mut egui::Ui, t: Tokens, label: &str, chosen: bool, selectable: boo
         rect.center(),
         egui::Align2::CENTER_CENTER,
         label,
-        egui::FontId::proportional(14.0),
+        egui::FontId::proportional(TEXT_BODY2),
         rgb(t.text_primary),
     );
     selectable && resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
@@ -717,7 +724,7 @@ fn categories_editor(
             // No directory to pick from: say why and offer
             // the retry in place, never a blank editor.
             if let Some(message) = &failed {
-                ui.label(RichText::new(message.clone()).size(12.0).color(rgb(t.danger)));
+                ui.label(RichText::new(message.clone()).size(TEXT_CAPTION).color(rgb(t.danger)));
                 ui.add_space(SP_1_5);
             }
             if crate::widgets::button(
@@ -849,7 +856,7 @@ fn websites_block(
 fn add_another_line(ui: &mut egui::Ui, t: Tokens) -> bool {
     let label = crate::i18n::t("business.add_website");
     let resp = ui.add(
-        egui::Label::new(RichText::new(label).size(14.0).color(rgb(t.accent)))
+        egui::Label::new(RichText::new(label).size(TEXT_BODY2).color(rgb(t.accent)))
             .sense(egui::Sense::click()),
     );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
@@ -890,7 +897,7 @@ fn hours_editor(ui: &mut egui::Ui, t: Tokens, form: &mut OwnBusinessForm) -> boo
                 egui::pos2(rect.left(), rect.center().y),
                 egui::Align2::LEFT_CENTER,
                 day_label(&day.day),
-                egui::FontId::proportional(14.0),
+                egui::FontId::proportional(TEXT_BODY2),
                 rgb(t.text_primary),
             );
             let picked = egui::ComboBox::from_id_salt(("own_business_day_mode", day.day.clone()))
@@ -919,7 +926,7 @@ fn hours_editor(ui: &mut egui::Ui, t: Tokens, form: &mut OwnBusinessForm) -> boo
                     [time_w, INPUT_H],
                     egui::TextEdit::singleline(&mut day.open).hint_text("09:00"),
                 );
-                ui.label(RichText::new("-").size(14.0).color(rgb(t.text_secondary)));
+                ui.label(RichText::new("-").size(TEXT_BODY2).color(rgb(t.text_secondary)));
                 let close = ui.add_sized(
                     [time_w, INPUT_H],
                     egui::TextEdit::singleline(&mut day.close).hint_text("17:00"),

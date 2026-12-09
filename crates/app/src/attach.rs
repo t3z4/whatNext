@@ -876,6 +876,16 @@ impl App {
         }
     }
 
+    /// Pauses or resumes the live recording. The peer's
+    /// recording state follows the take: paused reads as
+    /// no longer recording, resuming states it again.
+    pub(crate) fn toggle_recording_pause(&mut self) {
+        if let Some(rec) = &self.media.recorder {
+            let paused = rec.toggle_pause();
+            self.set_recording(!paused);
+        }
+    }
+
     /// Cancels the recording: the recorder's Drop stops the thread
     /// and discards the audio.
     pub(crate) fn cancel_recording(&mut self) {

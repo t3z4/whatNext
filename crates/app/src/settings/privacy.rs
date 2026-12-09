@@ -284,7 +284,7 @@ impl App {
             let _ = open::that("https://faq.whatsapp.com");
         } else if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             self.settings.link_previews = !self.settings.link_previews;
-            let _ = self.persist_settings();
+            self.persist_settings_or_notice();
         }
     }
 
@@ -554,7 +554,7 @@ impl App {
                         );
                     if sent {
                         self.settings.default_ephemeral_secs = secs;
-                        let _ = self.persist_settings();
+                        self.persist_settings_or_notice();
                     }
                 }
             }

@@ -13,6 +13,17 @@ use super::*;
 use crate::tokens;
 use core::theme::{mix, AccentChoice, CustomTheme, Rgb};
 
+/// One theme card's width in the three-card row: the row
+/// width minus the two gaps between cards, shared three
+/// ways and capped at the reference card size. There is
+/// no floor: a floor wider than the row (the old 96 px
+/// minimum in a 216 px single-pane column) pushed the
+/// third card past the page edge instead of shrinking
+/// the previews to the room there is.
+fn theme_card_width(row_w: f32, gap: f32) -> f32 {
+    ((row_w - gap * 2.0) / 3.0).clamp(0.0, 240.0)
+}
+
 pub(super) fn page_custom_theme(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
     let before = app.settings.custom_theme.clone();
     let doodle_before = app.settings.chat_doodle;
@@ -39,7 +50,7 @@ pub(super) fn page_custom_theme(app: &mut App, ui: &mut egui::Ui, t: core::theme
         // Live apply, then persist: the whole app
         // repaints in the candidate colors this frame.
         app.apply_theme_choice(ui.ctx());
-        let _ = app.persist_settings();
+        app.persist_settings_or_notice();
     }
 }
 
@@ -90,13 +101,15 @@ fn theme_cards_section(
         AccentChoice::ALL.iter().map(|c| Some(*c)).chain([None]).collect();
     let shown = if expanded { choices.len() } else { 3 };
     let gap = SP_3;
-    let card_w = ((ui.available_width() - gap * 2.0) / 3.0).clamp(96.0, 240.0);
+    let card_w = theme_card_width(ui.available_width(), gap);
     let card_h = card_w * 0.72;
     for row in choices[..shown].chunks(3) {
         ui.horizontal(|ui| {
-            for choice in row {
+            for (i, choice) in row.iter().enumerate() {
+                if i > 0 {
+                    ui.add_space(gap);
+                }
                 theme_card(app, ui, t, native, *choice, Vec2::new(card_w, card_h));
-                ui.add_space(gap);
             }
         });
         ui.add_space(gap);
@@ -282,10 +295,16 @@ fn doodle_card(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
         rgb(t.text_secondary),
         rgb(t.bg_search),
     );
+    let doodle_label = crate::widgets::ellipsize(
+        ui,
+        &crate::i18n::t("custom_theme.doodle"),
+        FontId::proportional(16.0),
+        (width - 56.0 - crate::widgets::SWITCH_W - 24.0).max(0.0),
+    );
     painter.text(
         Pos2::new(rect.left() + 56.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
-        crate::i18n::t("custom_theme.doodle"),
+        doodle_label,
         FontId::proportional(tokens::TEXT_BODY),
         rgb(t.text_primary),
     );
@@ -399,10 +418,16 @@ fn customize_row(
         rgb(t.text_secondary),
         rgb(t.bg_panel),
     );
+    let shown = crate::widgets::ellipsize(
+        ui,
+        label,
+        FontId::proportional(16.0),
+        (width - 48.0 - 64.0).max(0.0),
+    );
     painter.text(
         Pos2::new(rect.left() + 48.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
-        label,
+        shown,
         FontId::proportional(tokens::TEXT_BODY),
         rgb(t.text_primary),
     );
@@ -429,7 +454,7 @@ fn custom_theme_radius(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens)
     group_label(ui, t, &crate::i18n::t("custom_theme.radius"));
     settings_card(ui, t, |ui| {
         let mut scale = app.settings.custom_theme.radius_scale();
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             for (label_key, preset) in [
                 ("custom_theme.radius_sharp", 0.5_f32),
                 ("custom_theme.radius_native", 1.0),
@@ -715,4 +740,22 @@ fn paint_preview_composer(
         rgb(c.on_accent()),
         rgb(c.accent),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::theme_card_width;
+
+    #[test]
+    fn theme_cards_fit_the_row_at_every_width() {
+        // Single-pane minimum column, panel column, and
+        // the cap: three cards plus two gaps never exceed
+        // the row they sit in.
+        for row_w in [216.0, 392.0, 680.0] {
+            let card_w = theme_card_width(row_w, 12.0);
+            assert!(card_w * 3.0 + 24.0 <= row_w + 0.01, "{row_w}: {card_w}");
+        }
+        assert!((theme_card_width(680.0, 12.0) - 218.67).abs() < 0.01);
+        assert_eq!(theme_card_width(900.0, 12.0), 240.0);
+    }
 }

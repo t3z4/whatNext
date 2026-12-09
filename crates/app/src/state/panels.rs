@@ -15,6 +15,12 @@ use super::{BusinessState, GroupsState, NewChatState};
 /// carries no picture).
 #[derive(Debug, Clone, Default)]
 pub(crate) struct PendingCommunityCreate {
+    /// The name the create was dispatched with: the payload
+    /// is consumed only by the CommunityCreated naming this
+    /// community, so a second create dispatched while the
+    /// first is still in flight cannot have its picture
+    /// and description claimed by the first one's event.
+    pub(crate) name: String,
     pub(crate) description: Option<String>,
     pub(crate) picture: Option<Vec<u8>>,
 }
@@ -562,11 +568,17 @@ pub(crate) fn insert_decode_negative<K: std::hash::Hash + Eq>(
     set.insert(key);
 }
 
-/// Inserts or replaces a status in one list, by protocol ID:
-/// a re-delivered status replaces the held one, keeping the
-/// local bytes of an own post when the replacement has none.
+/// Inserts or replaces a status in one list, by author and
+/// protocol ID: the ID is stable within one author's
+/// broadcast, not across authors, so two authors can carry
+/// the same ID without replacing each other. A re-delivered
+/// status replaces the held one, keeping the local bytes of
+/// an own post when the replacement has none.
 pub(crate) fn upsert_status(list: &mut Vec<StatusEntry>, entry: StatusEntry) {
-    if let Some(existing) = list.iter_mut().find(|e| e.status.id == entry.status.id) {
+    if let Some(existing) = list
+        .iter_mut()
+        .find(|e| e.status.id == entry.status.id && e.status.author_jid == entry.status.author_jid)
+    {
         let local = existing.local_bytes.take();
         *existing = entry;
         if existing.local_bytes.is_none() {
