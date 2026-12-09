@@ -442,3 +442,47 @@ pub(crate) fn paint_status_caption(
         );
     }
 }
+
+/// The viewer's progress segments: one per status in the
+/// run. Played segments read full, the shown segment fills
+/// with the timer's elapsed share, later segments stay on
+/// the track.
+pub(crate) fn paint_status_segments(
+    painter: &egui::Painter,
+    stage_x: f32,
+    stage_w: f32,
+    top: f32,
+    run_len: usize,
+    index: usize,
+    shown_frac: f32,
+) {
+    let seg_gap = 4.0;
+    let seg_w = (stage_w - seg_gap * (run_len as f32 - 1.0).max(0.0)) / run_len.max(1) as f32;
+    for i in 0..run_len {
+        let seg = egui::Rect::from_min_size(
+            Pos2::new(stage_x + i as f32 * (seg_w + seg_gap), top),
+            Vec2::new(seg_w, 3.0),
+        );
+        painter.rect_filled(
+            seg,
+            CornerRadius::same(tokens::RADIUS_HAIRLINE),
+            tokens::status::SEGMENT_TRACK,
+        );
+        let frac = if i < index {
+            1.0
+        } else if i == index {
+            shown_frac
+        } else {
+            0.0
+        };
+        if frac > 0.0 {
+            let filled =
+                egui::Rect::from_min_size(seg.min, Vec2::new(seg.width() * frac, seg.height()));
+            painter.rect_filled(
+                filled,
+                CornerRadius::same(tokens::RADIUS_HAIRLINE),
+                crate::shell::VIEWER_TEXT,
+            );
+        }
+    }
+}

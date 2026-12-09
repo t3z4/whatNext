@@ -3883,39 +3883,15 @@ impl App {
                 }
                 let painter = ui.painter().clone();
                 painter.rect_filled(screen, 0.0, tokens::status::stage_scrim(p));
-                // Progress segments: one per status in the
-                // run. Played segments read full, the shown
-                // segment fills with the timer's elapsed
-                // share, later segments stay on the track.
-                let seg_gap = 4.0;
-                let seg_w = (stage_w - seg_gap * (run.len() as f32 - 1.0).max(0.0))
-                    / run.len().max(1) as f32;
-                let track = tokens::status::SEGMENT_TRACK;
-                for i in 0..run.len() {
-                    let seg = egui::Rect::from_min_size(
-                        Pos2::new(stage_x + i as f32 * (seg_w + seg_gap), screen.top() + 10.0),
-                        Vec2::new(seg_w, 3.0),
-                    );
-                    painter.rect_filled(seg, CornerRadius::same(tokens::RADIUS_HAIRLINE), track);
-                    let frac = if i < index {
-                        1.0
-                    } else if i == index {
-                        status_progress(elapsed, seconds)
-                    } else {
-                        0.0
-                    };
-                    if frac > 0.0 {
-                        let filled = egui::Rect::from_min_size(
-                            seg.min,
-                            Vec2::new(seg.width() * frac, seg.height()),
-                        );
-                        painter.rect_filled(
-                            filled,
-                            CornerRadius::same(tokens::RADIUS_HAIRLINE),
-                            crate::shell::VIEWER_TEXT,
-                        );
-                    }
-                }
+                crate::status_composer_sheets::paint_status_segments(
+                    &painter,
+                    stage_x,
+                    stage_w,
+                    screen.top() + 10.0,
+                    run.len(),
+                    index,
+                    status_progress(elapsed, seconds),
+                );
                 // Header: the author's avatar and name, the
                 // post's age, and the close control.
                 let avatar_center =
