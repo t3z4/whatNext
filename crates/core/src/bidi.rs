@@ -536,4 +536,74 @@ mod tests {
     fn reshape_leaves_hebrew_and_latin_alone() {
         assert_eq!(reshape_arabic("שלום abc"), "שלום abc");
     }
+
+    #[test]
+    fn paragraphs_reorder_independently_and_keep_their_shape() {
+        let out = display("abc\nשלום\n\nxyz 123");
+        let lines: Vec<&str> = out.split('\n').collect();
+        assert_eq!(lines, ["abc", "םולש", "", "xyz 123"]);
+        // Leading and trailing newlines survive untouched.
+        assert_eq!(display("\nשלום\n"), "\nםולש\n");
+        assert_eq!(display("\n\n"), "\n\n");
+    }
+
+    #[test]
+    fn display_preserves_every_character_it_does_not_shape() {
+        // Hebrew, Latin, digits, punctuation, and emoji are
+        // only reordered: the character multiset is invariant,
+        // so nothing is dropped or invented at paint time.
+        for text in [
+            "שלום abc 123!",
+            "abc (שלום) 45.6%",
+            "😀 שלום 😀 abc",
+            "  שלום  ",
+            "אבג דהו, זחט; יכל.",
+        ] {
+            let mut before: Vec<char> = text.chars().collect();
+            let mut after: Vec<char> = display(text).chars().collect();
+            before.sort_unstable();
+            after.sort_unstable();
+            assert_eq!(before, after, "{text:?}");
+        }
+        // Pure Hebrew display is an involution: applying it
+        // twice returns the logical order.
+        assert_eq!(display(&display("שלום עולם")), "שלום עולם");
+    }
+
+    #[test]
+    fn joiners_and_marks_shape_arabic_as_unicode_says() {
+        // ZWNJ breaks the join: both behs stay isolated.
+        assert_eq!(display("ب\u{200C}ب"), "\u{FE8F}\u{200C}\u{FE8F}");
+        // ZWJ causes the join: initial beh, final beh,
+        // reversed for display with the joiner between them.
+        assert_eq!(display("ب\u{200D}ب"), "\u{FE90}\u{200D}\u{FE91}");
+        // A combining mark is transparent to joining: the
+        // behs still take initial and final forms, and the
+        // mark itself is preserved.
+        let out = display("ب\u{064E}ب");
+        assert!(out.contains('\u{FE91}'), "initial beh in {out:?}");
+        assert!(out.contains('\u{FE90}'), "final beh in {out:?}");
+        assert!(out.contains('\u{064E}'), "fatha preserved in {out:?}");
+        assert_eq!(out.chars().count(), 3);
+    }
+
+    #[test]
+    fn contains_rtl_covers_its_ranges_and_nothing_else() {
+        for c in ['\u{0590}', '\u{05FF}', '\u{0600}', '\u{08FF}', '\u{FB50}', '\u{FEFF}'] {
+            assert!(contains_rtl(&c.to_string()), "U+{:04X}", c as u32);
+        }
+        for c in ['\u{058F}', '\u{0900}', '\u{4E2D}', '😀', 'a', '5'] {
+            assert!(!contains_rtl(&c.to_string()), "U+{:04X}", c as u32);
+        }
+        assert!(!contains_rtl(""));
+        assert!(contains_rtl("abc مرحبا"));
+    }
+
+    #[test]
+    fn a_long_mixed_message_displays_without_losing_paragraphs() {
+        let text = "مرحبا بالعالم 123\n".repeat(200);
+        let out = display(&text);
+        assert_eq!(out.matches('\n').count(), 200);
+        assert!(out.lines().all(|line| line.contains("123")));
+    }
 }
