@@ -212,7 +212,13 @@ pub(super) fn filter_labels_button(
     force_open: bool,
 ) -> FilterLabelPick {
     let (rect, resp) = ui.allocate_exact_size(egui::Vec2::splat(28.0), egui::Sense::click());
+    let label = crate::i18n::t("lists.filter_by_list");
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label);
     ui.painter().circle_filled(rect.center(), 14.0, rgb(t.bg_panel_alt));
+    if resp.has_focus() {
+        ui.painter().circle_stroke(rect.center(), 13.25, egui::Stroke::new(1.5_f32, rgb(t.accent)));
+    }
     crate::icons::draw(
         ui.painter(),
         crate::icons::Icon::ChevronDown,
@@ -765,17 +771,9 @@ impl App {
         let t = self.tokens();
         let mut close = false;
         let mut proceed = false;
-        egui::Area::new(egui::Id::unique("lists_intro_dim"))
-            .order(egui::Order::Middle)
-            .fixed_pos(egui::Pos2::ZERO)
-            .show(ctx, |ui| {
-                let screen = ui.ctx().content_rect();
-                let resp = ui.allocate_rect(screen, egui::Sense::click());
-                ui.painter().rect_filled(screen, 0.0, crate::theme::modal_dim(1.0));
-                if resp.clicked() {
-                    close = true;
-                }
-            });
+        if crate::widgets::dialog_backdrop_below_phase(ctx, "lists_intro", t, 1.0) {
+            close = true;
+        }
         egui::Area::new(egui::Id::unique("lists_intro"))
             .pivot(egui::Align2::CENTER_CENTER)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)

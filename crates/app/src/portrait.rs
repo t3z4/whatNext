@@ -427,8 +427,18 @@ impl App {
                 if resp.clicked() {
                     clicked = true;
                 }
-                resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text(crate::i18n::t("chats.new_chat"));
+                if resp.has_focus() {
+                    ui.painter().circle_stroke(
+                        r.center(),
+                        size / 2.0 - 0.75,
+                        egui::Stroke::new(1.5_f32, rgb(t.text_primary)),
+                    );
+                }
+                let label = crate::i18n::t("chats.new_chat");
+                resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone())
+                });
+                resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label);
             });
         if clicked {
             self.panels.new_chat.open = true;
@@ -469,8 +479,18 @@ impl App {
                 if resp.clicked() {
                     clicked = true;
                 }
-                resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text(crate::i18n::t("calls.new_call"));
+                if resp.has_focus() {
+                    ui.painter().circle_stroke(
+                        r.center(),
+                        size / 2.0 - 0.75,
+                        egui::Stroke::new(1.5_f32, rgb(t.text_primary)),
+                    );
+                }
+                let label = crate::i18n::t("calls.new_call");
+                resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone())
+                });
+                resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label);
             });
         if clicked {
             self.calls.picker_search.clear();
@@ -507,9 +527,19 @@ impl App {
                     rgb(t.on_accent()),
                     fill,
                 );
-                let resp = resp
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text(crate::i18n::t("updates.composer_title"));
+                if resp.has_focus() {
+                    ui.painter().circle_stroke(
+                        r.center(),
+                        size / 2.0 - 0.75,
+                        egui::Stroke::new(1.5_f32, rgb(t.text_primary)),
+                    );
+                }
+                let label = crate::i18n::t("updates.composer_title");
+                resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone())
+                });
+                let resp =
+                    resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label);
                 crate::updates::status_create_menu(t, &resp, &mut media, &mut composer);
             });
         self.open_status_create(media, composer);
@@ -734,6 +764,17 @@ fn bottom_tab(ui: &mut egui::Ui, t: core::theme::Tokens, slot: Rect, tab: Bottom
         label_font,
         label_color,
     );
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            pill,
+            egui::CornerRadius::same(16),
+            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Tab, true, selected, label.to_owned())
+    });
     response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label);
     clicked
 }

@@ -45,6 +45,18 @@ pub fn dialog_backdrop_below(ctx: &egui::Context, id: &str, t: Tokens) -> bool {
     dialog_backdrop_at(ctx, id, t, 1.0, egui::Order::Middle)
 }
 
+/// [`dialog_backdrop_below`] at phase progress `p`, for the
+/// centered dialogs whose card rides in the foreground layer
+/// while the scrim fades with the dialog's entrance: the
+/// confirmation modal, message info, the bug center and the
+/// lists intro. These surfaces hand-rolled a flat black dim
+/// in the middle layer before; the scrim is the one tinted
+/// family now, and a click on the card itself never reaches
+/// it because the card's frame sits a layer above.
+pub fn dialog_backdrop_below_phase(ctx: &egui::Context, id: &str, t: Tokens, p: f32) -> bool {
+    dialog_backdrop_at(ctx, id, t, p, egui::Order::Middle)
+}
+
 /// The window-hosted dialog's dismiss check: Escape pressed
 /// or the (below-layer) backdrop clicked. Paints the backdrop
 /// as a side effect, like `dialog_backdrop`.
@@ -155,7 +167,7 @@ pub fn dialog_actions(
 
 #[cfg(test)]
 mod tests {
-    use super::{dialog_content_width_for, dialog_height_for};
+    use super::*;
 
     #[test]
     fn dialog_content_keeps_its_preference_on_desktop() {
@@ -189,5 +201,90 @@ mod tests {
         // whole dialog on screen with both edge margins.
         assert_eq!(dialog_height_for(340.0, 428.0), 308.0);
         assert_eq!(dialog_height_for(20.0, 428.0), 0.0);
+    }
+
+    /// One frame of a backdrop under a centered card, the
+    /// construction every centered dialog uses. Returns
+    /// whether the backdrop reported the click.
+    fn frame(ctx: &egui::Context, below: bool, events: Vec<egui::Event>) -> bool {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(800.0, 600.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let mut hit = false;
+        let mut out = ctx.run_ui(input, |ctx| {
+            hit = if below {
+                dialog_backdrop_below_phase(ctx, "probe", Tokens::dark(), 1.0)
+            } else {
+                dialog_backdrop(ctx, "probe", Tokens::dark(), 1.0)
+            };
+            egui::Area::new(egui::Id::unique("probe_card"))
+                .pivot(egui::Align2::CENTER_CENTER)
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                .order(egui::Order::Foreground)
+                .show(ctx, |ui| {
+                    dialog_frame(Tokens::dark()).show(ui, |ui| {
+                        ui.set_width(352.0);
+                        ui.label("Title text here");
+                        ui.add_space(80.0);
+                        let _ = button(ui, Tokens::dark(), "Cancel", Btn::Quiet);
+                    });
+                });
+        });
+        out.textures_delta.clear();
+        hit
+    }
+
+    fn press(pos: egui::Pos2) -> Vec<egui::Event> {
+        vec![
+            egui::Event::PointerMoved(pos),
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::default(),
+            },
+        ]
+    }
+
+    fn release(pos: egui::Pos2) -> Vec<egui::Event> {
+        vec![egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::default(),
+        }]
+    }
+
+    fn click(ctx: &egui::Context, below: bool, pos: egui::Pos2) -> bool {
+        frame(ctx, below, press(pos));
+        frame(ctx, below, release(pos))
+    }
+
+    /// The scrim dismisses, the card does not: a click on
+    /// the card's empty space (its padding and title, where
+    /// no control sits) must never read as a backdrop click,
+    /// in either layer arrangement the dialogs use. Before
+    /// the hand-rolled dims joined this shell, each surface
+    /// re-derived the layering on its own.
+    #[test]
+    fn card_clicks_never_reach_the_scrim() {
+        for below in [false, true] {
+            let ctx = egui::Context::default();
+            frame(&ctx, below, vec![]);
+            frame(&ctx, below, vec![]);
+            assert!(
+                !click(&ctx, below, egui::pos2(400.0, 300.0)),
+                "below={below}: a click on the card dismissed the dialog"
+            );
+            assert!(
+                click(&ctx, below, egui::pos2(40.0, 40.0)),
+                "below={below}: a click on the scrim did not dismiss"
+            );
+        }
     }
 }

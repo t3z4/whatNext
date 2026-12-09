@@ -94,31 +94,20 @@ fn open_or_copy_with(
 /// row, collect the two flags, and apply them afterwards with
 /// the same copy/open calls [`App::draw_error_actions`] uses.
 /// Returns `(copy_clicked, report_clicked)`.
-pub(crate) fn error_action_row(ui: &mut egui::Ui, accent: egui::Color32) -> (bool, bool) {
+pub(crate) fn error_action_row(ui: &mut egui::Ui, t: core::theme::Tokens) -> (bool, bool) {
     let mut copy = false;
     let mut report = false;
     ui.horizontal(|ui| {
-        if error_text_action(ui, &crate::i18n::t("error.copy_details"), accent) {
+        if crate::widgets::text_action(ui, t, &crate::i18n::t("error.copy_details"), t.accent, 12.0)
+        {
             copy = true;
         }
         ui.add_space(SP_2_5);
-        if error_text_action(ui, &crate::i18n::t("error.report"), accent) {
+        if crate::widgets::text_action(ui, t, &crate::i18n::t("error.report"), t.accent, 12.0) {
             report = true;
         }
     });
     (copy, report)
-}
-
-/// One small text action in an error surface's action row: a
-/// plain accent label with a click sense and the pointing
-/// hand, no fill and no new chrome (house design: quiet,
-/// native-feeling). Returns true when clicked.
-fn error_text_action(ui: &mut egui::Ui, label: &str, color: egui::Color32) -> bool {
-    ui.add(
-        egui::Label::new(RichText::new(label).size(12.0).color(color)).sense(egui::Sense::click()),
-    )
-    .on_hover_cursor(egui::CursorIcon::PointingHand)
-    .clicked()
 }
 
 impl App {
@@ -145,7 +134,7 @@ impl App {
     ) {
         let report = self.error_report_for(message, source, context);
         let t = self.tokens();
-        let (copy, report_it) = error_action_row(ui, rgb(t.accent));
+        let (copy, report_it) = error_action_row(ui, t);
         if self.error_copied_fresh() {
             ui.label(
                 RichText::new(crate::i18n::t("error.copied"))
@@ -281,7 +270,7 @@ impl App {
             chrome += 20.0 + SP_3;
         }
         if notice.action.is_some() {
-            chrome += SP_3 + measure(&crate::i18n::t("notice.retry"));
+            chrome += SP_3 + measure(&crate::i18n::t("notice.retry")) + 16.0;
         }
         if notice.kind != NoticeKind::Info {
             chrome += SP_2 + 28.0;
@@ -386,15 +375,16 @@ impl App {
             // the action and close stay beside it, never
             // stranded at a far edge.
             let retry_w = if notice.action.is_some() {
-                SP_3 + ui.ctx().fonts_mut(|f| {
-                    f.layout_no_wrap(
-                        crate::i18n::t("notice.retry"),
-                        egui::FontId::proportional(NOTICE_TEXT),
-                        rgb(t.accent),
-                    )
-                    .size()
-                    .x
-                })
+                SP_3 + 16.0
+                    + ui.ctx().fonts_mut(|f| {
+                        f.layout_no_wrap(
+                            crate::i18n::t("notice.retry"),
+                            crate::theme::medium(NOTICE_TEXT),
+                            rgb(t.accent),
+                        )
+                        .size()
+                        .x
+                    })
             } else {
                 0.0
             };
@@ -412,14 +402,16 @@ impl App {
             });
             if notice.action.is_some() {
                 ui.add_space(SP_3);
-                let label = crate::i18n::t("notice.retry");
-                let resp = ui.add(
-                    egui::Label::new(
-                        RichText::new(label).size(NOTICE_TEXT).strong().color(rgb(t.accent)),
-                    )
-                    .sense(egui::Sense::click()),
-                );
-                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                // The shared text action: a real hit area,
+                // hover wash and focus ring, where a bare
+                // clickable label gave none of the three.
+                if crate::widgets::text_action(
+                    ui,
+                    t,
+                    &crate::i18n::t("notice.retry"),
+                    t.accent,
+                    NOTICE_TEXT,
+                ) {
                     retry = true;
                 }
             }

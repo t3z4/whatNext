@@ -242,8 +242,16 @@ pub fn visible_text(message: &crate::model::Message) -> &str {
 /// disagree about what a match is.
 #[must_use]
 pub fn message_text_matches(message: &crate::model::Message, query: &str) -> bool {
-    let needle = query.trim().to_lowercase();
-    !needle.is_empty() && !message.deleted && contains_folded(visible_text(message), &needle)
+    message_text_matches_folded(message, &query.trim().to_lowercase())
+}
+
+/// [`message_text_matches`] against a needle the caller has
+/// already trimmed and lowercased: a search over a whole
+/// conversation folds the query once instead of paying a
+/// fresh lowercase allocation for every message it tests.
+#[must_use]
+pub fn message_text_matches_folded(message: &crate::model::Message, needle: &str) -> bool {
+    !needle.is_empty() && !message.deleted && contains_folded(visible_text(message), needle)
 }
 
 /// Call history for the Calls panel: newest first, optionally

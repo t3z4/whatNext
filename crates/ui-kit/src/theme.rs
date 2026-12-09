@@ -172,6 +172,17 @@ pub fn popup_fill(t: Tokens) -> Color32 {
     }
 }
 
+/// The readable hairline for floating surfaces: the border
+/// token stepped toward the ink, since the raw rung vanishes
+/// on the dark popup fill and the white light card.
+pub fn hairline_rgb(t: Tokens) -> Rgb {
+    core::theme::mix(t.border, t.text_primary, 0.16)
+}
+
+pub fn hairline(t: Tokens) -> Color32 {
+    rgb(hairline_rgb(t))
+}
+
 /// The chat-row context menu's fill, measured from the owner's
 /// native frame S7: in the dark scheme the menu surface is
 /// #303B41, a rung above every panel tone (it floats over the
@@ -266,17 +277,6 @@ pub fn modal_shadow(t: Tokens) -> egui::Shadow {
     } else {
         egui::Shadow { offset: [0, 8], blur: 28, spread: 0, color: Color32::from_black_alpha(110) }
     }
-}
-
-/// The one backdrop dim for modal surfaces (account modal,
-/// profile panels): every modal darkens
-/// the app behind it by the same amount, scaled by the surface's
-/// popup phase progress `p` so the dim fades in and out with the
-/// modal it belongs to. The photo viewer is the deliberate
-/// exception: it is a viewer, not a modal, and keeps its own
-/// near-opaque backdrop.
-pub fn modal_dim(p: f32) -> Color32 {
-    Color32::from_black_alpha((140.0 * p.clamp(0.0, 1.0)) as u8)
 }
 
 /// The confirmation dialog's backdrop: the tinted WDS
@@ -406,7 +406,7 @@ pub fn glass_panel_frame(t: Tokens, radius: u8) -> egui::Frame {
     egui::Frame::new()
         .fill(glass_panel_fill(t))
         .corner_radius(egui::CornerRadius::same(radius))
-        .stroke(Stroke::new(1.0, rgb(t.border)))
+        .stroke(Stroke::new(1.0, hairline(t)))
         .shadow(glass_shadow(t))
 }
 
@@ -462,7 +462,7 @@ pub fn glass_frame(t: Tokens, radius: u8) -> egui::Frame {
     egui::Frame::new()
         .fill(glass_fill(t))
         .corner_radius(egui::CornerRadius::same(radius))
-        .stroke(Stroke::new(1.0, rgb(t.border)))
+        .stroke(Stroke::new(1.0, hairline(t)))
         .shadow(modal_shadow(t))
 }
 
@@ -555,7 +555,7 @@ pub fn apply_visuals(ctx: &egui::Context, t: Tokens) {
     // Stock popups and tooltips wear the same native hairline
     // edge as the hand-framed popup family (glass_panel_frame),
     // so a tooltip does not read borderless beside a menu.
-    visuals.window_stroke = Stroke::new(1.0, rgb(t.border));
+    visuals.window_stroke = Stroke::new(1.0, hairline(t));
     // Full widget state table. Before this pass only two fills were set
     // and hovered equalled inactive, so no stock widget ever reacted to
     // the pointer, radii stayed at the 2 px egui default and framed
