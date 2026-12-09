@@ -5,7 +5,7 @@
 
 use super::ProfileIntents;
 use crate::icons::Icon;
-use crate::theme::{rgb, SP_1, SP_2, SP_3, SP_SECTION, BODY};
+use crate::theme::{rgb, SP_1, SP_2, SP_3, SP_SECTION, TEXT_BODY};
 use crate::tokens::{profile::*, TEXT_CAPTION as CAPTION};
 use crate::widgets::{chip, paint_chat_avatar_state, verified_badge};
 use core::model::Chat;

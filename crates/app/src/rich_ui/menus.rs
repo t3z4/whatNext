@@ -185,10 +185,7 @@ fn message_info_receipt_sections(
         }
         any_section = true;
         ui.label(
-            RichText::new(crate::i18n::t(key))
-                .size(CAPTION)
-                .strong()
-                .color(rgb(t.text_secondary)),
+            RichText::new(crate::i18n::t(key)).size(CAPTION).strong().color(rgb(t.text_secondary)),
         );
         ui.add_space(SP_1);
         for row in rows {
@@ -1674,9 +1671,7 @@ impl App {
                         if let Some(error) = &self.panels.groups.join_link_error {
                             ui.add_space(SP_1);
                             ui.label(
-                                RichText::new(error.clone())
-                                    .size(CAPTION)
-                                    .color(rgb(t.danger)),
+                                RichText::new(error.clone()).size(CAPTION).color(rgb(t.danger)),
                             );
                         }
                         ui.add_space(SP_6);

@@ -25,7 +25,10 @@
 //! session), that pack, with the matched file highlighted.
 
 use super::*;
-use crate::tokens::{rich::{ROW_SIZE, STICKER_RADIUS}, TEXT_CAPTION as CAPTION, TEXT_MICRO as MICRO};
+use crate::tokens::{
+    rich::{ROW_SIZE, STICKER_RADIUS},
+    TEXT_CAPTION as CAPTION, TEXT_MICRO as MICRO,
+};
 
 /// Finds the local pack file whose decoded texture is
 /// `target`: the one honest link between a sticker bubble and

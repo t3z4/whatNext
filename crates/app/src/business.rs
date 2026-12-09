@@ -71,18 +71,14 @@ impl App {
                         summary.push_str(" · ");
                         summary.push_str(word);
                     }
-                    ui.label(
-                        RichText::new(summary).size(CAPTION).color(rgb(t.text_secondary)),
-                    );
+                    ui.label(RichText::new(summary).size(CAPTION).color(rgb(t.text_secondary)));
                     ui.add_space(SP_3);
                     match &state {
                         OrderDialogState::Loading => {
                             crate::widgets::loading_fields(ui, t, 3);
                         }
                         OrderDialogState::Failed(message) => {
-                            ui.label(
-                                RichText::new(message).size(CAPTION).color(rgb(t.danger)),
-                            );
+                            ui.label(RichText::new(message).size(CAPTION).color(rgb(t.danger)));
                             let (c, r) = crate::crash_ui::error_action_row(ui, rgb(t.accent));
                             copy_report |= c;
                             send_report |= r;
