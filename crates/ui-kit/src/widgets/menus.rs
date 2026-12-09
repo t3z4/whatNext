@@ -23,11 +23,11 @@ use core::theme::{Rgb, Tokens};
 use egui::{self, FontId};
 
 /// The narrowest a popup menu's inner width (inside the frame)
-/// may be: the floor family the menu call sites already used
-/// (their `set_min_width` minimums ran 150 to 200), settled at
-/// the top of that family so short menus keep the native
-/// minimum presence instead of hugging two short labels.
-pub const MENU_MIN_W: f32 = 200.0;
+/// may be. The native kebab is compact and vertical: it hugs
+/// its longest label (owner, 9 Dec 2026, the 200 pt floor read
+/// as an ugly wide slab beside it), so the floor only keeps a
+/// two-row menu from collapsing to a sliver.
+pub const MENU_MIN_W: f32 = 168.0;
 
 /// The widest a standard popup menu's inner width may be. With
 /// the frame margins (16 pt stock popup frame, 24 pt for the
@@ -36,19 +36,28 @@ pub const MENU_MIN_W: f32 = 200.0;
 /// with an ellipsis instead of widening the menu past it.
 pub const MENU_MAX_W: f32 = 256.0;
 
-/// The attach menu's icon disc: a 24 pt coloured disc in the
-/// 32 pt menu row (4 pt clear on each side), carrying a 14 pt
-/// white glyph (the native glyph reads a little over half the
-/// disc). The exact native diameter is UNVERIFIED (RIF-195);
-/// the fit to the row is what this pins.
-pub const MENU_DISC_D: f32 = 24.0;
+/// The attach menu's icon disc: a 32 pt coloured disc in the
+/// 41 pt disc row, carrying an 18 pt white glyph (the native
+/// glyph reads a little over half the disc). The row stands
+/// on the chat-row context menu's measured native metrics
+/// (owner frame S7: 41 pt pitch, icon centre 30 pt from the
+/// menu edge, label at 52 pt in regular 14 pt), so the two
+/// menus a right-click and the attach button open share one
+/// density instead of the attach menu reading cramped beside
+/// it. The exact native disc diameter is UNVERIFIED
+/// (RIF-195); the fit to the row is what this pins.
+pub const MENU_DISC_D: f32 = 32.0;
 /// The glyph size on an attach menu disc.
-pub const MENU_DISC_GLYPH: f32 = 14.0;
+pub const MENU_DISC_GLYPH: f32 = 18.0;
+/// The attach disc row's height: the context menu's 41 pt
+/// pitch (S7), not the standard row's 32 pt.
+pub const MENU_DISC_ROW_H: f32 = 41.0;
 
-/// The one menu row height (32 pt): standard rows, stacked
-/// rows' single line, and the attach disc rows all share it,
-/// so a menu's height is its row count times this plus the
-/// frame margins.
+/// The standard menu row height (32 pt): text and icon rows
+/// and the stacked rows' single line share it, so a menu's
+/// height is its row count times this plus the frame
+/// margins. The attach disc rows stand taller
+/// ([`MENU_DISC_ROW_H`]).
 pub const MENU_ROW_H: f32 = 32.0;
 
 /// The cap for the stacked rows (a list message's pickable
@@ -101,13 +110,24 @@ fn text_w(ui: &egui::Ui, text: &str, font: FontId) -> f32 {
 /// `max_w` (the native behaviour past a menu's maximum width)
 /// instead of painting past the menu's edge.
 fn paint_row_label(ui: &egui::Ui, rect: egui::Rect, x: f32, max_w: f32, label: &str, color: Rgb) {
+    paint_row_label_font(ui, rect, x, max_w, label, color, crate::theme::medium(12.0));
+}
+
+/// [`paint_row_label`] in a caller font: the attach disc rows
+/// label in the context menu's regular 14 pt, the standard
+/// rows in medium 12 pt.
+fn paint_row_label_font(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    x: f32,
+    max_w: f32,
+    label: &str,
+    color: Rgb,
+    font: FontId,
+) {
     let mut job = egui::text::LayoutJob::single_section(
         label.to_owned(),
-        egui::TextFormat {
-            font_id: crate::theme::medium(12.0),
-            color: rgb(color),
-            ..Default::default()
-        },
+        egui::TextFormat { font_id: font, color: rgb(color), ..Default::default() },
     );
     job.wrap =
         egui::text::TextWrapping::from_wrap_mode_and_width(egui::TextWrapMode::Truncate, max_w);
@@ -143,6 +163,39 @@ fn menu_wash(ui: &mut egui::Ui, t: Tokens, rect: egui::Rect, resp: &egui::Respon
         let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
         ui.painter().rect_filled(rect, egui::CornerRadius::same(t.radius.micro), rgb(fill));
     }
+}
+
+/// The keyboard focus ring on a menu row: the text fields'
+/// 1.5 px accent ring inside the wash rect, so tabbing through
+/// a menu shows where the keyboard stands (the hover wash
+/// alone left keyboard focus invisible).
+fn menu_focus_ring(ui: &egui::Ui, t: Tokens, rect: egui::Rect, resp: &egui::Response) {
+    if resp.has_focus() {
+        ui.painter().rect_stroke(
+            rect.shrink(0.75),
+            egui::CornerRadius::same(t.radius.micro),
+            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
+}
+
+/// The divider between menu groups: a soft hairline inset to
+/// the label line, claiming only the menu floor on a sizing
+/// pass so it never widens a content-sized menu, filling the
+/// settled width on a normal pass. One form everywhere, so
+/// kebab, member and filter menus break identically.
+pub fn menu_separator(ui: &mut egui::Ui, t: Tokens) {
+    ui.add_space(crate::theme::SP_1);
+    let width = menu_row_width(ui, MENU_MIN_W, MENU_MAX_W);
+    let (line, _) = ui.allocate_exact_size(egui::vec2(width, 1.0), egui::Sense::hover());
+    let c = rgb(t.border);
+    ui.painter().hline(
+        (line.left() + 16.0)..=(line.right() - 16.0),
+        line.center().y,
+        egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 100)),
+    );
+    ui.add_space(crate::theme::SP_1);
 }
 
 /// A popup menu row with the standard icon gutter: an 18 px icon
@@ -208,6 +261,7 @@ fn menu_item_text_row(ui: &mut egui::Ui, t: Tokens, label: &str, danger: bool) -
     let width = menu_row_width(ui, content_w, MENU_MAX_W);
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, MENU_ROW_H), menu_sense(ui));
     menu_wash(ui, t, rect, &resp, label);
+    menu_focus_ring(ui, t, rect, &resp);
     paint_row_label(
         ui,
         rect,
@@ -234,15 +288,56 @@ pub fn menu_item_context(
     label: &str,
     danger: bool,
 ) -> egui::Response {
+    menu_item_context_row(ui, t, icon, label, danger, false)
+}
+
+/// Like [`menu_item_context`], with the trailing chevron a
+/// submenu row wears (Mute, Add to list): the flyout opens
+/// beside the menu, and the chevron says so before the hover.
+pub fn menu_item_context_submenu(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    icon: crate::icons::Icon,
+    label: &str,
+) -> egui::Response {
+    menu_item_context_row(ui, t, icon, label, false, true)
+}
+
+fn menu_item_context_row(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    icon: crate::icons::Icon,
+    label: &str,
+    danger: bool,
+    submenu: bool,
+) -> egui::Response {
     let width = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 41.0), menu_sense(ui));
     context_wash(ui, t, rect, &resp, label);
+    menu_focus_ring(
+        ui,
+        t,
+        egui::Rect::from_min_max(
+            egui::pos2(rect.left() + 6.0, rect.top()),
+            egui::pos2(rect.right() - 6.0, rect.bottom()),
+        ),
+        &resp,
+    );
     let ink = if danger { crate::theme::context_menu_danger(t) } else { rgb(t.text_primary) };
+    // The icon answers the pointer on the shared springs: a
+    // small grow on hover, a press dip, so the row feels held
+    // rather than merely washed.
+    let hov = crate::anim::hover_factor(ui, ("context_menu_row", label), resp.hovered());
+    let press = crate::anim::press_scale_factor(
+        ui,
+        ("context_menu_row", label),
+        resp.is_pointer_button_down_on(),
+    );
     crate::icons::draw(
         ui.painter(),
         icon,
         egui::pos2(rect.left() + 30.0, rect.center().y),
-        crate::icons::SIZE_MENU,
+        crate::icons::SIZE_MENU * (1.0 + 0.08 * hov - 0.08 * press),
         ink,
         crate::theme::context_menu_fill(t),
     );
@@ -253,6 +348,16 @@ pub fn menu_item_context(
         FontId::proportional(14.0),
         ink,
     );
+    if submenu {
+        crate::icons::draw(
+            ui.painter(),
+            crate::icons::Icon::ChevronRight,
+            egui::pos2(rect.right() - 18.0, rect.center().y),
+            16.0,
+            rgb(t.text_faint),
+            crate::theme::context_menu_fill(t),
+        );
+    }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -387,6 +492,7 @@ fn menu_item_row(
     let width = menu_row_width(ui, content_w, MENU_MAX_W);
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, MENU_ROW_H), menu_sense(ui));
     menu_wash(ui, t, rect, &resp, label);
+    menu_focus_ring(ui, t, rect, &resp);
     if let Some((icon, color)) = icon {
         crate::icons::draw(
             ui.painter(),
@@ -423,10 +529,13 @@ fn menu_item_row(
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// The attach menu's disc row: the same 32 pt row, wash and
-/// label inset as [`menu_item_row`], but the icon is a white
-/// glyph on a coloured disc (the native attach set) instead
-/// of a monochrome glyph in the gutter.
+/// The attach menu's disc row: the context menu's 41 pt
+/// anatomy (disc centre 30 pt from the edge, label at 52 pt
+/// in regular 14 pt) with the icon a white glyph on a
+/// coloured disc (the native attach set) instead of a
+/// monochrome glyph. The disc answers the pointer on the
+/// shared springs, growing a touch on hover and dipping on
+/// press, the same held feel the context rows carry.
 fn menu_item_disc_row(
     ui: &mut egui::Ui,
     t: Tokens,
@@ -434,28 +543,34 @@ fn menu_item_disc_row(
     disc: Rgb,
     label: &str,
 ) -> egui::Response {
-    let label_w = text_w(ui, label, crate::theme::medium(12.0));
-    let content_w = 38.0 + label_w + 16.0;
+    let label_w = text_w(ui, label, FontId::proportional(14.0));
+    let content_w = 52.0 + label_w + 16.0;
     let width = menu_row_width(ui, content_w, MENU_MAX_W);
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, MENU_ROW_H), menu_sense(ui));
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, MENU_DISC_ROW_H), menu_sense(ui));
     menu_wash(ui, t, rect, &resp, label);
-    let center = egui::pos2(rect.left() + 19.0, rect.center().y);
-    ui.painter().circle_filled(center, MENU_DISC_D / 2.0, rgb(disc));
+    menu_focus_ring(ui, t, rect, &resp);
+    let hov = crate::anim::hover_factor(ui, ("menu_row", label), resp.hovered());
+    let press =
+        crate::anim::press_scale_factor(ui, ("menu_row", label), resp.is_pointer_button_down_on());
+    let scale = 1.0 + 0.07 * hov - 0.08 * press;
+    let center = egui::pos2(rect.left() + 30.0, rect.center().y);
+    ui.painter().circle_filled(center, MENU_DISC_D / 2.0 * scale, rgb(disc));
     crate::icons::draw(
         ui.painter(),
         icon,
         center,
-        MENU_DISC_GLYPH,
+        MENU_DISC_GLYPH * scale,
         egui::Color32::WHITE,
-        rgb(t.bg_panel),
+        rgb(disc),
     );
-    paint_row_label(
+    paint_row_label_font(
         ui,
         rect,
-        rect.left() + 38.0,
-        (width - 38.0 - 16.0).max(0.0),
+        rect.left() + 52.0,
+        (width - 52.0 - 16.0).max(0.0),
         label,
         t.text_primary,
+        FontId::proportional(14.0),
     );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
@@ -646,7 +761,12 @@ fn stock_menu_popup_open<R>(
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> Option<R> {
     let mut popup = egui::Popup::menu(anchor).frame(stock_menu_frame(t, frame));
-    if let Some(width) = width {
+    // A row menu sizes to its longest row (the compact native
+    // kebab); the caller's width is only a legacy ceiling the
+    // rows already cap under, never a fixed slab. Padded
+    // content (grids, filters) is not rows, so it keeps the
+    // caller's explicit width.
+    if let (Some(width), StockMenuFrame::Padded) = (width, frame) {
         popup = popup.width(width);
     }
     if force_open {
@@ -664,9 +784,20 @@ fn stock_menu_popup_open<R>(
 #[cfg(test)]
 mod tests {
     use super::{
-        resolve_menu_width, stock_menu_frame, StockMenuFrame, MENU_MAX_W, MENU_MIN_W,
-        MENU_WIDE_MAX_W,
+        resolve_menu_width, stock_menu_frame, StockMenuFrame, MENU_DISC_D, MENU_DISC_ROW_H,
+        MENU_MAX_W, MENU_MIN_W, MENU_ROW_H, MENU_WIDE_MAX_W,
     };
+
+    #[test]
+    fn attach_disc_rows_stand_on_the_context_menu_pitch() {
+        // The attach menu and the chat-row context menu share
+        // the measured native 41 pt pitch, and the disc fits
+        // its row with clear space on both sides.
+        let disc_row = std::hint::black_box(MENU_DISC_ROW_H);
+        assert_eq!(disc_row, 41.0);
+        assert!(disc_row > std::hint::black_box(MENU_ROW_H));
+        assert!(std::hint::black_box(MENU_DISC_D) < disc_row);
+    }
 
     #[test]
     fn sizing_pass_claims_the_measured_content_width() {

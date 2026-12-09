@@ -43,6 +43,31 @@ versioning.
   Theme, app lock, demo session, multiple accounts,
   loading states, interface languages) are described
   there instead of in Features
++ Menus and pickers share one density and one motion
+  language: the attach menu stands on the context menu's
+  measured 41 pt pitch with larger coloured discs, the
+  chat-row menu morphs in like the message menu, menu
+  rows show keyboard focus, the emoji and sticker picker
+  tabs wear a spring seat, glyph cells and reaction
+  strip answer hover and press, sticker pack headers
+  show their count and chevron, empty picker searches
+  say so, label rows and the label picker carry tinted
+  dot seats with a springing check, the mention chooser
+  springs its selection and scrolls past six rows, and
+  every search pill gains a clear disc while the in-chat
+  search strip fades in with its count on a seat pill
+  and clamped arrows disabled
++ Kebab and context menus hug their longest label instead
+  of a fixed wide slab, with one shared divider; the
+  chat-row menu carries the full native set (Archive,
+  Mute submenu, Pin, Mark unread/read, Favorite, Add to
+  list submenu, Block, Clear, Delete), each wired to its
+  real path
++ Stickers stand bare and transparent with no bubble
+  fill, the timestamp in its own pill below the artwork,
+  the reaction pill floating over its bottom edge, and
+  loading as a rounded soft gray tile with a spinner
+
 + Location picker is a wide landscape dialog: the
   OpenStreetMap map fills it (tiles darkened on the
   client in the dark scheme, attribution unchanged),

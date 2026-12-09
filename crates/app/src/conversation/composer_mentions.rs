@@ -66,28 +66,46 @@ pub(crate) fn draft_prefix_at_caret(draft: &str, caret_chars: Option<usize>) -> 
 
 /// One mention chooser row: the participant's avatar disc,
 /// their display name and, under it, the number the roster
-/// shows for them. The keyboard selection wears the panel-alt
-/// step, the same resting highlight the quick-reply rows use.
-/// Returns whether the row was clicked.
+/// shows for them. The keyboard selection wears the spring
+/// seat in the panel-alt step, the same resting highlight the
+/// quick-reply rows use. Returns the row's response, so the
+/// caller can scroll the keyboard selection into view.
 fn mention_row(
     ui: &mut egui::Ui,
     t: Tokens,
     row: &crate::state::MemberRow,
     photo: crate::widgets::AvatarPhoto,
     selected: bool,
-) -> bool {
+) -> egui::Response {
     let (rect, resp) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), 52.0), egui::Sense::click());
-    if selected {
+    // The seat springs between rows as the keyboard selection
+    // moves (and the hover wash rides the same springs), so
+    // arrowing through the roster reads as one highlight
+    // travelling, not a flat fill teleporting. The row used
+    // to paint the selected fill statically and ignore hover
+    // entirely, so the mouse and the keyboard disagreed about
+    // which row was live.
+    let seat = crate::anim::selection_factor(ui, ("mention_seat", &row.address), selected);
+    let hov = crate::anim::hover_factor(ui, ("mention_hover", &row.address), resp.hovered());
+    let wash = seat.clamp(0.0, 1.0).max(hov * 0.55);
+    if wash > 0.001 {
         ui.painter().rect_filled(
             rect,
             egui::CornerRadius::same(t.radius.micro),
-            rgb(t.bg_panel_alt),
+            rgb(core::theme::mix(t.bg_panel, t.bg_panel_alt, wash)),
         );
     }
     let center = egui::pos2(rect.left() + 27.0, rect.center().y);
     let seed = (row.label.bytes().map(u32::from).sum::<u32>() % 8) as u8;
-    crate::widgets::paint_person_avatar_state(ui.painter(), center, 18.0, &row.label, seed, photo);
+    crate::widgets::paint_person_avatar_state(
+        ui.painter(),
+        center,
+        18.0 + seat.clamp(0.0, 1.0),
+        &row.label,
+        seed,
+        photo,
+    );
     let name = crate::widgets::ellipsize_fit(&row.label, |p| p.chars().count() <= 42);
     let name_y = if row.detail.is_some() {
         rect.top() + 8.0
@@ -111,7 +129,7 @@ fn mention_row(
             rgb(t.text_secondary),
         );
     }
-    resp.clicked()
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// The mention chooser's open state for the current draft
@@ -189,6 +207,10 @@ pub(crate) fn draw_mention_chooser(
         return;
     }
     let Some((prefix, at, matches)) = mention_chooser_state(app, ui.ctx()) else {
+        // Reset the entrance phase while closed, so the next
+        // fragment morphs the chooser in instead of inheriting
+        // the settled run of the last one.
+        let _ = crate::anim::popup_phase(ui.ctx(), "mention_popup", false);
         return;
     };
     let photos: Vec<crate::widgets::AvatarPhoto> = matches
@@ -218,6 +240,7 @@ pub(crate) fn draw_mention_chooser(
         ui.ctx().data_mut(|d| d.insert_temp(mention_dismissed_id(), draft));
         return;
     }
+    let arrowed = up || down;
     if down {
         selected = (selected + 1) % matches.len();
     }
@@ -238,23 +261,50 @@ pub(crate) fn draw_mention_chooser(
         egui::Order::Foreground,
         (full_rect.width() - fmargin * 2.0 - 90.0).max(200.0) + 24.0,
     );
+    // The shared menu entrance (fade, rise, scale from the
+    // composer's edge): the chooser used to pop in at full
+    // opacity the frame the fragment matched.
+    let Some(phase) = crate::anim::popup_phase(ui.ctx(), "mention_popup", true) else {
+        return;
+    };
+    let anchor = egui::Pos2::new(
+        full_rect.left() + fmargin,
+        full_rect.bottom() - COMPOSER_LIFT - app.conversation.composer.stack_h - 8.0,
+    );
     egui::Area::new(egui::Id::unique("mention_popup"))
-        .fixed_pos(egui::Pos2::new(
-            full_rect.left() + fmargin,
-            full_rect.bottom() - COMPOSER_LIFT - app.conversation.composer.stack_h - 8.0,
-        ))
+        .fixed_pos(anchor)
         .pivot(egui::Align2::LEFT_BOTTOM)
         .order(egui::Order::Foreground)
         .show(ui.ctx(), |ui| {
+            if phase < 0.999 {
+                ui.set_opacity(phase);
+            }
             crate::theme::popup_frame(t).show(ui, |ui| {
                 ui.set_width((full_rect.width() - fmargin * 2.0 - 90.0).max(200.0));
-                for (idx, row) in matches.iter().enumerate() {
-                    if mention_row(ui, t, row, photos[idx], idx == selected) {
-                        picked = Some(row.clone());
-                    }
-                }
+                // Six rows stand, the rest scroll: a bare `@`
+                // in a large group matched eight rows and the
+                // popup grew past the conversation's top on a
+                // short window, taking the first rows (and
+                // the keyboard selection) off screen.
+                let _ = crate::widgets::show_scroll_area(
+                    ui,
+                    "mention_rows",
+                    egui::ScrollArea::vertical().max_height(52.0 * 6.0),
+                    |ui| {
+                        for (idx, row) in matches.iter().enumerate() {
+                            let resp = mention_row(ui, t, row, photos[idx], idx == selected);
+                            if arrowed && idx == selected {
+                                resp.scroll_to_me(Some(egui::Align::Center));
+                            }
+                            if resp.clicked() {
+                                picked = Some(row.clone());
+                            }
+                        }
+                    },
+                );
             });
         });
+    crate::anim::menu_transform(ui.ctx(), egui::Id::unique("mention_popup"), anchor, phase);
     if let Some(row) = picked {
         // Replace only the fragment: the text before the
         // `@` and after the caret stays, the participant's

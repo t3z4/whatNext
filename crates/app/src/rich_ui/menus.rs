@@ -2042,6 +2042,7 @@ impl App {
             t,
             egui::Id::unique("new_chat_search"),
             &crate::i18n::t("chats.search_name_number_username"),
+            &crate::i18n::t("search.clear"),
             &mut self.panels.new_chat.search,
         );
         ui.add_space(SP_1_5);

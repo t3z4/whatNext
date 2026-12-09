@@ -145,17 +145,7 @@ fn label_chat_counts(
 /// the panel inset at soft alpha, the members panel's
 /// split form (design standard, hairline discipline).
 fn menu_hairline(ui: &mut egui::Ui, t: Tokens) {
-    ui.add_space(crate::theme::SP_1);
-    let (line, _) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
-    let inset = crate::theme::LIST_PANEL_INSET_X as f32;
-    let c = rgb(t.border);
-    ui.painter().hline(
-        (line.left() + inset)..=(line.right() - inset),
-        line.center().y,
-        egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 100)),
-    );
-    ui.add_space(crate::theme::SP_1);
+    crate::widgets::menu_separator(ui, t);
 }
 
 /// The dropdown row's icon for one label, chosen by the
@@ -464,6 +454,7 @@ impl App {
                             t,
                             egui::Id::unique("lists_picker_search"),
                             &crate::i18n::t("chats.search_hint"),
+                            &crate::i18n::t("search.clear"),
                             &mut draft.picker_search,
                         );
                     }

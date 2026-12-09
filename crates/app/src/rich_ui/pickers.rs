@@ -1,5 +1,6 @@
 //! Pickers and media sending: the emoji/sticker picker, the forward picker, and the media send paths behind them.
 
+use super::picker_cells::{emoji_button, section_label};
 use super::*;
 
 impl App {
@@ -106,7 +107,7 @@ impl App {
                     // on top of the pane, not as text chips
                     // along the bottom (RIF-199).
                     let active = self.conversation.picker.tab.clone();
-                    self.picker_tab_row(ui, t, &active);
+                    super::picker_cells::picker_tab_row(self, ui, t, &active);
                     crate::widgets::soft_separator(ui, t);
                     match self.conversation.picker.tab.as_str() {
                         "stickers" => self.picker_stickers_tab(ui),
@@ -145,208 +146,98 @@ impl App {
         }
     }
 
-    /// The icon for one picker tab, by tab id (RIF-195): the
-    /// picker strip owns the tab icons, so the feature tabs
-    /// only contribute an id and a label (the icon lives here
-    /// rather than on `PickerTab`, whose file sits exactly at
-    /// its legacy ceiling). Unknown ids fall back to the emoji
-    /// tab's smile.
-    fn picker_tab_icon(tab_id: &str) -> crate::icons::Icon {
-        match tab_id {
-            "stickers" => crate::icons::Icon::Sticker,
-            _ => crate::icons::Icon::Smile,
-        }
-    }
-
-    /// The one tab row for the whole picker, along the bottom
-    /// for every tab: icon tabs, no close button (RIF-195).
-    /// Emoji (always present) plus the feature-owned tabs
-    /// declare their own tab icon; the active tab reads in
-    /// the accent, the rest in the secondary text colour.
-    /// Dismissal is the composer emoji button toggle, a
-    /// primary click outside the panel, or Escape (see
-    /// draw_picker).
-    fn picker_tab_row(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens, active: &str) {
-        ui.horizontal(|ui| {
-            let tab_size = crate::tokens::pickers::TAB_BUTTON_SIZE;
-            let fg = |tab: &str| {
-                if active == tab {
-                    Some(t.accent)
-                } else {
-                    Some(t.text_secondary)
-                }
-            };
-            if crate::widgets::icon_button(
-                ui,
-                t,
-                crate::icons::Icon::Smile,
-                tab_size,
-                &crate::i18n::t("emoji.tab"),
-                fg("emoji"),
-            )
-            .clicked()
-            {
-                self.conversation.picker.tab = "emoji".to_owned();
-            }
-            for tab in Self::picker_tabs() {
-                if crate::widgets::icon_button(
-                    ui,
-                    t,
-                    Self::picker_tab_icon(&tab.tab_id),
-                    tab_size,
-                    &tab.label,
-                    fg(&tab.tab_id),
-                )
-                .clicked()
-                {
-                    self.conversation.picker.tab = tab.tab_id.clone();
-                }
-            }
-        });
-    }
-
-    /// Skin-tone selector: the raised hand in the default
-    /// presentation and each Fitzpatrick tone; the pick
-    /// applies to hands and people as they insert.
-    fn picker_skin_tone_row(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            for tone in 0..=5u8 {
-                let hand = crate::rich_ui::emoji::apply_skin_tone("✋", tone);
-                let selected = self.conversation.picker.emoji_skin_tone == tone;
-                let resp = ui
-                    .add(
-                        egui::Button::new(RichText::new(hand).size(16.0))
-                            .frame(selected)
-                            .min_size(Vec2::splat(28.0)),
-                    )
-                    .on_hover_text(crate::i18n::t("emoji.skin_tone"));
-                if resp.clicked() {
-                    self.conversation.picker.emoji_skin_tone = tone;
-                }
-            }
-        });
-    }
-
-    /// The category rail: one representative emoji per
-    /// group, native's left rail; a click scrolls the
-    /// grid to that group.
-    fn picker_category_rail(&mut self, ui: &mut egui::Ui) {
-        ui.vertical(|ui| {
-            ui.set_width(36.0);
-            for (idx, group) in crate::rich_ui::emoji::GROUPS.iter().enumerate() {
-                if let Some((rep, _)) = group.emoji.first() {
-                    let resp = ui
-                        .add(
-                            egui::Button::new(RichText::new(*rep).size(17.0))
-                                .frame(false)
-                                .min_size(Vec2::splat(32.0)),
-                        )
-                        .on_hover_text(crate::i18n::t(group.label_key));
-                    if resp.clicked() {
-                        self.conversation.picker.emoji_category_jump = Some(idx);
-                    }
-                }
-            }
-        });
-    }
-
-    /// The emoji tab: the shared search pill, the skin-tone
-    /// selector, then the category rail beside the Recent
-    /// strip and the categorized grid. The tab row lives
+    /// The emoji tab, WA Web anatomy: the shared search pill,
+    /// the skin-tone selector, the horizontal category tabs,
+    /// then the Recent strip and the categorized grid. The
+    /// tab row lives
     /// outside the panes (draw_picker paints it on top for
     /// both tabs).
     fn picker_emoji_tab(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
-        // The picker is the color-emoji font's first-need
-        // surface: opening it drives the lazy install, so the
-        // device face is registered here first if the frame
-        // loop has not landed it yet.
+        // First need of the color-emoji font: drive its lazy install.
         crate::emoji_font::poll_lazy_install(ui.ctx());
-        // Search field: the shared search pill, the same field
-        // the list panels use. Filtering lowercases the
-        // query on change.
+        // The shared search pill; filtering lowercases the query.
         let search = crate::widgets::search_pill(
             ui,
             t,
             egui::Id::unique("emoji_search"),
             &crate::i18n::t("emoji.search_hint"),
+            &crate::i18n::t("search.clear"),
             &mut self.conversation.picker.emoji_search,
         );
         if search.changed() {
             self.conversation.picker.emoji_search =
                 self.conversation.picker.emoji_search.to_lowercase();
         }
-        self.picker_skin_tone_row(ui);
+        super::picker_cells::picker_skin_tone_row(self, ui);
         ui.add_space(SP_1);
         let query = self.conversation.picker.emoji_search.trim().to_owned();
         let recents = self.conversation.picker.emoji_recents.clone();
         let tone = self.conversation.picker.emoji_skin_tone;
         let jump = self.conversation.picker.emoji_category_jump;
         let mut jumped = false;
-        ui.horizontal_top(|ui| {
-            if query.is_empty() {
-                self.picker_category_rail(ui);
-            }
-            // The grid flows top-down beside the rail: without
-            // this vertical scope it inherits the horizontal
-            // row layout and the categories lay out as side by
-            // side columns past the panel edge. The height cap
-            // keeps the panel the stickers tab's height.
-            ui.vertical(|ui| {
-                crate::widgets::show_scroll_area(
-                    ui,
-                    "emoji_grid",
-                    egui::ScrollArea::vertical().max_height(204.0),
-                    |ui| {
-                        ui.set_width(if query.is_empty() { 292.0 } else { 340.0 });
-                        let mut used: Option<String> = None;
-                        if query.is_empty() && !recents.is_empty() {
-                            section_label(ui, t, &crate::i18n::t("emoji.recent"));
-                            ui.horizontal_wrapped(|ui| {
-                                for emoji in recents.iter().take(crate::rich_ui::emoji::RECENT_CAP)
-                                {
-                                    if emoji_button(ui, emoji) {
-                                        used = Some(emoji.clone());
-                                    }
-                                }
-                            });
-                            ui.add_space(SP_1_5);
-                        }
-                        for (idx, group) in crate::rich_ui::emoji::GROUPS.iter().enumerate() {
-                            let hits: Vec<&(&str, &str)> =
-                                group.emoji.iter().filter(|e| emoji::matches(e, &query)).collect();
-                            if hits.is_empty() {
-                                continue;
-                            }
-                            if query.is_empty() {
-                                let label = ui.label(
-                                    RichText::new(crate::i18n::t(group.label_key))
-                                        .font(egui::FontId::proportional(crate::tokens::TEXT_BODY2))
-                                        .color(rgb(t.text_secondary)),
-                                );
-                                ui.add_space(SP_1);
-                                if jump == Some(idx) {
-                                    label.scroll_to_me(Some(egui::Align::TOP));
-                                    jumped = true;
+        if query.is_empty() {
+            super::picker_cells::picker_category_tabs(self, ui);
+            ui.add_space(SP_1);
+        }
+        ui.vertical(|ui| {
+            crate::widgets::show_scroll_area(
+                ui,
+                "emoji_grid",
+                egui::ScrollArea::vertical().max_height(176.0),
+                |ui| {
+                    ui.set_width(340.0);
+                    let mut used: Option<String> = None;
+                    let any_hit = crate::rich_ui::emoji::GROUPS
+                        .iter()
+                        .any(|g| g.emoji.iter().any(|e| emoji::matches(e, &query)));
+                    if query.is_empty() && !recents.is_empty() {
+                        section_label(ui, t, &crate::i18n::t("emoji.recent"));
+                        ui.horizontal_wrapped(|ui| {
+                            for emoji in recents.iter().take(crate::rich_ui::emoji::RECENT_CAP) {
+                                if emoji_button(ui, t, emoji) {
+                                    used = Some(emoji.clone());
                                 }
                             }
-                            ui.horizontal_wrapped(|ui| {
-                                for emoji in hits {
-                                    let shown =
-                                        crate::rich_ui::emoji::apply_skin_tone(emoji.0, tone);
-                                    if emoji_button(ui, &shown) {
-                                        used = Some(shown);
-                                    }
+                        });
+                        ui.add_space(SP_1_5);
+                    }
+                    for (idx, group) in crate::rich_ui::emoji::GROUPS.iter().enumerate() {
+                        let hits: Vec<&(&str, &str)> =
+                            group.emoji.iter().filter(|e| emoji::matches(e, &query)).collect();
+                        if hits.is_empty() {
+                            continue;
+                        }
+                        if query.is_empty() {
+                            let label = ui.label(
+                                RichText::new(crate::i18n::t(group.label_key))
+                                    .font(egui::FontId::proportional(crate::tokens::TEXT_BODY2))
+                                    .color(rgb(t.text_secondary)),
+                            );
+                            ui.add_space(SP_1);
+                            if jump == Some(idx) {
+                                label.scroll_to_me(Some(egui::Align::TOP));
+                                jumped = true;
+                            }
+                        }
+                        ui.horizontal_wrapped(|ui| {
+                            for emoji in hits {
+                                let shown = crate::rich_ui::emoji::apply_skin_tone(emoji.0, tone);
+                                if emoji_button(ui, t, &shown) {
+                                    used = Some(shown);
                                 }
-                            });
-                            ui.add_space(SP_1_5);
-                        }
-                        if let Some(emoji) = used {
-                            emoji::note_used(&mut self.conversation.picker.emoji_recents, &emoji);
-                            self.conversation.composer.draft.push_str(&emoji);
-                        }
-                    },
-                );
-            });
+                            }
+                        });
+                        ui.add_space(SP_1_5);
+                    }
+                    if !query.is_empty() && !any_hit {
+                        super::picker_cells::picker_empty_search(ui, t);
+                    }
+                    if let Some(emoji) = used {
+                        emoji::note_used(&mut self.conversation.picker.emoji_recents, &emoji);
+                        self.conversation.composer.draft.push_str(&emoji);
+                    }
+                },
+            );
         });
         if jumped {
             self.conversation.picker.emoji_category_jump = None;
@@ -399,12 +290,13 @@ impl App {
             .map(|(hash, _, _)| hash.clone())
             .take(SYNCED_RECENTS_CAP)
             .collect();
+        let t = self.shell.tokens;
         if !favorites.is_empty() {
-            ui.label(RichText::new(crate::i18n::t("pickers.favorites")).size(12.0).strong());
+            section_label(ui, t, &crate::i18n::t("pickers.favorites"));
             self.synced_sticker_row(ui, &favorites, &scan);
         }
         if !recents.is_empty() {
-            ui.label(RichText::new(crate::i18n::t("pickers.recents")).size(12.0).strong());
+            section_label(ui, t, &crate::i18n::t("pickers.recents"));
             self.synced_sticker_row(ui, &recents, &scan);
         }
         if !favorites.is_empty() || !recents.is_empty() {
@@ -460,8 +352,8 @@ impl App {
                     None => tile_add(ui, t, |ui| {
                         // Two no-texture states share this
                         // tile. While the by-reference fetch
-                        // is still in flight the tile rests
-                        // (the pack tiles' loading language,
+                        // is still in flight the tile spins
+                        // (the pack tiles' wait-tile language,
                         // staggered by the tile's hash, frozen
                         // under Motion Off) and senses hover
                         // only: a click has nothing to send
@@ -487,26 +379,25 @@ impl App {
                         let sense =
                             if landed { egui::Sense::click() } else { egui::Sense::hover() };
                         let (rect, resp) = ui.allocate_exact_size(Vec2::new(52.0, 52.0), sense);
-                        // No skeleton, no glimmer (owner
-                        // correction, 9 Dec 2026): a tile
-                        // still fetching rests on the plain
-                        // tile tone at reduced strength.
-                        let pulse = if landed { 1.0 } else { 0.45 };
-                        let base = rgb(t.bg_tile);
+                        // Loading is the native wait tile: soft
+                        // gray rounded square, circular spinner.
+                        // No skeleton glimmer anywhere (owner,
+                        // 9 Dec 2026).
                         ui.painter().rect_filled(
                             rect,
-                            CornerRadius::same(t.radius.micro),
-                            egui::Color32::from_rgba_unmultiplied(
-                                base.r(),
-                                base.g(),
-                                base.b(),
-                                (255.0 * pulse) as u8,
-                            ),
+                            CornerRadius::same(12),
+                            rgb(core::theme::mix(t.bg_panel_alt, t.border, 0.35)),
                         );
+                        if !landed {
+                            let spin =
+                                egui::Rect::from_center_size(rect.center(), Vec2::splat(20.0));
+                            let mut slot = ui.new_child(egui::UiBuilder::new().max_rect(spin));
+                            slot.add(egui::Spinner::new().size(16.0).color(rgb(t.text_faint)));
+                        }
                         if landed {
                             ui.painter().rect_stroke(
                                 rect,
-                                CornerRadius::same(t.radius.micro),
+                                CornerRadius::same(12),
                                 egui::Stroke::new(1.0_f32, rgb(t.border)),
                                 egui::StrokeKind::Inside,
                             );
@@ -551,6 +442,7 @@ impl App {
             t,
             egui::Id::unique("sticker_search"),
             &crate::i18n::t("pickers.search_hint"),
+            &crate::i18n::t("search.clear"),
             &mut self.conversation.picker.sticker_search,
         );
         ui.add_space(SP_1);
@@ -608,14 +500,59 @@ impl App {
                 for pack in &packs {
                     // The pack header opens the pack view, the
                     // same surface a sticker bubble click opens:
-                    // the pack's name, icon and full grid.
-                    if ui
-                        .add(
-                            egui::Button::new(RichText::new(&pack.name).size(12.0).strong())
-                                .frame(false),
-                        )
-                        .clicked()
-                    {
+                    // the pack's name, icon and full grid. It
+                    // reads as the door it is: a full-width row
+                    // with the hover wash, the sticker count
+                    // the pack actually holds, and the chevron
+                    // the other drill-in rows wear. A bare text
+                    // button gave no sign it opened anything.
+                    let (head_rect, head_resp) = ui.allocate_exact_size(
+                        Vec2::new(ui.available_width(), 32.0),
+                        egui::Sense::click(),
+                    );
+                    let head_hov = crate::anim::hover_factor(
+                        ui,
+                        ("sticker_pack_head", &pack.name),
+                        head_resp.hovered(),
+                    );
+                    if head_hov > 0.001 {
+                        ui.painter().rect_filled(
+                            head_rect,
+                            CornerRadius::same(t.radius.micro),
+                            rgb(core::theme::mix(t.bg_panel, t.bg_panel_alt, head_hov)),
+                        );
+                    }
+                    if head_resp.has_focus() {
+                        ui.painter().rect_stroke(
+                            head_rect.shrink(0.75),
+                            CornerRadius::same(t.radius.micro),
+                            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
+                    ui.painter().text(
+                        egui::pos2(head_rect.left() + 4.0, head_rect.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        &pack.name,
+                        crate::theme::medium(crate::tokens::TEXT_LABEL),
+                        rgb(t.text_primary),
+                    );
+                    ui.painter().text(
+                        egui::pos2(head_rect.right() - 24.0, head_rect.center().y),
+                        egui::Align2::RIGHT_CENTER,
+                        pack.stickers.len().to_string(),
+                        egui::FontId::proportional(crate::tokens::TEXT_LABEL),
+                        rgb(t.text_faint),
+                    );
+                    crate::icons::draw(
+                        ui.painter(),
+                        crate::icons::Icon::ChevronRight,
+                        egui::pos2(head_rect.right() - 10.0, head_rect.center().y),
+                        16.0,
+                        rgb(core::theme::mix(t.text_faint, t.text_secondary, head_hov)),
+                        rgb(t.bg_panel),
+                    );
+                    if head_resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                         self.open_sticker_pack(pack);
                     }
                     ui.horizontal_wrapped(|ui| {
@@ -647,7 +584,7 @@ impl App {
                                 }),
                                 None => tile_add(ui, t, |ui| {
                                     // No art yet: the tile speaks the
-                                    // picker's loading language instead of
+                                    // picker's wait-tile language instead of
                                     // wearing a stock button (a pending
                                     // preview pulses, a failed one rests
                                     // static), and it still sends on
@@ -661,26 +598,27 @@ impl App {
                                         Vec2::new(52.0, 52.0),
                                         egui::Sense::click(),
                                     );
-                                    // The loading pulse: WA Web's pulse
-                                    // (1s ease-in-out, alternate) over the
-                                    // tile tone's alpha range, staggered
-                                    // per tile like WA's -.1s steps (the
-                                    // step here derives from the sticker
-                                    // name so it is stable per tile). A
-                                    // failed preview rests at full strength
-                                    // instead.
-                                    let pulse = if failed { 1.0 } else { 0.45 };
-                                    let base = rgb(t.bg_tile);
+                                    // Soft gray rounded tile plus
+                                    // spinner while fetching; a failed
+                                    // preview rests static.
                                     ui.painter().rect_filled(
                                         rect,
-                                        CornerRadius::same(t.radius.micro),
-                                        egui::Color32::from_rgba_unmultiplied(
-                                            base.r(),
-                                            base.g(),
-                                            base.b(),
-                                            (255.0 * pulse) as u8,
-                                        ),
+                                        CornerRadius::same(12),
+                                        rgb(core::theme::mix(t.bg_panel_alt, t.border, 0.35)),
                                     );
+                                    if !failed {
+                                        let spin = egui::Rect::from_center_size(
+                                            rect.center(),
+                                            Vec2::splat(20.0),
+                                        );
+                                        let mut slot =
+                                            ui.new_child(egui::UiBuilder::new().max_rect(spin));
+                                        slot.add(
+                                            egui::Spinner::new()
+                                                .size(16.0)
+                                                .color(rgb(t.text_faint)),
+                                        );
+                                    }
                                     ui.painter().rect_stroke(
                                         rect,
                                         CornerRadius::same(t.radius.micro),
@@ -725,6 +663,31 @@ impl App {
         photos
     }
 
+    /// The forward picker's target rows: every chat but the
+    /// open one, carrying its display title (the self chat's
+    /// "(You)" form), seed, kind and resolved photo.
+    fn forward_targets(
+        &mut self,
+        ctx: &egui::Context,
+    ) -> Vec<(u64, String, u8, bool, crate::widgets::AvatarPhoto)> {
+        let current = self.chatlist.selected_chat;
+        let photos = self.forward_photos(ctx);
+        self.chatlist
+            .chats
+            .iter()
+            .filter(|c| c.id != current)
+            .map(|c| {
+                (
+                    c.id,
+                    self.display_chat_title(c),
+                    c.avatar_seed,
+                    c.kind == core::model::ChatKind::Group,
+                    photos.get(&c.id).copied().unwrap_or_default(),
+                )
+            })
+            .collect()
+    }
+
     /// Opens the forward picker over one message, from a
     /// fresh draft: the picks and the search from any
     /// earlier forward are dropped, so a reopened picker
@@ -758,25 +721,7 @@ impl App {
         let Some(msg_id) = ctx.data(|d| d.get_temp::<u64>(egui::Id::unique("forward_snap"))) else {
             return;
         };
-        let current = self.chatlist.selected_chat;
-        let photos = self.forward_photos(ctx);
-        // Each target carries its display title (the self
-        // chat's "(You)" form) and its resolved photo.
-        let targets: Vec<(u64, String, u8, bool, crate::widgets::AvatarPhoto)> = self
-            .chatlist
-            .chats
-            .iter()
-            .filter(|c| c.id != current)
-            .map(|c| {
-                (
-                    c.id,
-                    self.display_chat_title(c),
-                    c.avatar_seed,
-                    c.kind == core::model::ChatKind::Group,
-                    photos.get(&c.id).copied().unwrap_or_default(),
-                )
-            })
-            .collect();
+        let targets = self.forward_targets(ctx);
         // The search text is drafted locally and written
         // back after the draw, so the field below borrows
         // no app state while the popup closure runs.
@@ -840,6 +785,7 @@ impl App {
                                     t,
                                     egui::Id::unique("forward_search"),
                                     &crate::i18n::t("forward.search"),
+                                    &crate::i18n::t("search.clear"),
                                     &mut query,
                                 );
                                 if !picked_rows.is_empty() {
@@ -1178,25 +1124,6 @@ pub(crate) fn sticker_webp(bytes: &[u8]) -> Result<Vec<u8>, String> {
         .write_to(&mut out, image::ImageFormat::WebP)
         .map_err(|e| format!("WebP encode failed: {e}"))?;
     Ok(out.into_inner())
-}
-
-/// A small caps section label inside the emoji grid (Recent,
-/// Smileys & People, ...).
-fn section_label(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str) {
-    ui.label(RichText::new(label).size(10.0).strong().color(rgb(t.text_secondary)));
-}
-
-/// One emoji cell of the grid: a frameless button that inserts into
-/// the draft on click (the caller records the recent use). The cell
-/// is a fixed square so the wrapped rows lay out as an even grid
-/// regardless of each glyph's own advance width (color glyphs from
-/// the device emoji font are a full em wide, the monochrome
-/// fallback's are not).
-fn emoji_button(ui: &mut egui::Ui, emoji: &str) -> bool {
-    ui.add(
-        egui::Button::new(RichText::new(emoji).size(19.0)).frame(false).min_size(Vec2::splat(33.0)),
-    )
-    .clicked()
 }
 
 /// WhatsApp's per-forward cap: one forwarded message goes
@@ -1581,7 +1508,7 @@ mod tests {
 
     /// The painted bounds of one output shape, for the
     /// shapes the picker paints: frame rects, tile
-    /// loadings and their labels, texture meshes, discs.
+    /// wait tiles and their labels, texture meshes, discs.
     fn shape_bounds(shape: &egui::Shape) -> Option<egui::Rect> {
         match shape {
             egui::Shape::Rect(r) => Some(r.rect),
@@ -1613,6 +1540,26 @@ mod tests {
             egui::Shape::Text(t) => t.galley.job.text == text,
             _ => false,
         })
+    }
+
+    /// An emoji search with no match paints the composed
+    /// empty state, not a blank grid.
+    #[test]
+    fn emoji_search_with_no_match_says_so() {
+        let ctx = egui::Context::default();
+        let mut app = picker_app(&ctx);
+        app.conversation.picker.open = true;
+        app.conversation.picker.tab = "emoji".to_owned();
+        app.conversation.picker.emoji_search = "zzqqx".to_owned();
+        // Settle frames: the first only sizes the popup area.
+        let mut out = run_sticker_picker(&mut app, &ctx, 0.0);
+        for i in 1..10 {
+            out = run_sticker_picker(&mut app, &ctx, f64::from(i) * 0.05);
+        }
+        assert!(
+            paints_text(&out, &crate::i18n::t("search.no_results")),
+            "the empty search names itself"
+        );
     }
 
     /// A staged live session (the literal mirrors the one in
@@ -1793,7 +1740,7 @@ mod tests {
         let mut min_x = f32::MAX;
         let mut tile_rows: std::collections::BTreeSet<i32> = std::collections::BTreeSet::new();
         let mut tiles = 0usize;
-        assert!(!paints_text(&out, "Sticker"), "no placeholder label on loading tiles");
+        assert!(!paints_text(&out, "Sticker"), "no placeholder label on wait tiles");
         for clipped in &out.shapes {
             if let egui::Shape::Rect(r) = &clipped.shape {
                 let size = r.rect.size();
@@ -1810,7 +1757,7 @@ mod tests {
                 min_x = min_x.min(rect.min.x);
             }
         }
-        assert!(tiles >= 15, "control: the probe pack's tiles painted as loadings ({tiles})");
+        assert!(tiles >= 15, "control: the probe pack's tiles painted as wait tiles ({tiles})");
         assert!(
             tile_rows.len() >= 3,
             "the tiles wrap into rows inside the panel ({} row bands)",
@@ -1834,9 +1781,9 @@ mod tests {
     /// A synced tile whose bytes landed but produced no
     /// texture (the landing decode failed, and it is never
     /// retried) rests at full strength with a border, the
-    /// pack tiles' failed look, instead of resting
+    /// pack tiles' failed look, instead of spinning
     /// forever like a sticker still being fetched. The
-    /// still-fetching tile next to it keeps resting.
+    /// still-fetching tile next to it keeps its spinner.
     #[test]
     fn synced_tile_with_undecodable_bytes_comes_to_rest() {
         let ctx = egui::Context::default();
@@ -1895,15 +1842,11 @@ mod tests {
         let (landed_rect, landed_alpha) = fills[0];
         let (_, fetching_alpha) = fills[1];
         assert_eq!(bordered.first(), Some(&landed_rect), "the landed tile wears a border");
-        // The panel is still fading in over these frames,
-        // so the tiles are compared against each other,
-        // not against absolute alpha values: the rested
-        // tile paints at full strength (the fade's opacity
-        // alone), the resting one strictly below it.
-        assert!(
-            landed_alpha > fetching_alpha,
-            "the landed tile rests at full strength ({landed_alpha}) while the fetching tile rests ({fetching_alpha})"
-        );
+        // Both tiles wear the same soft gray wait fill at
+        // the same strength: no skeleton pulse separates
+        // them (owner, 9 Dec 2026). The landed tile's border
+        // and the fetching tile's spinner are the states.
+        assert_eq!(landed_alpha, fetching_alpha, "both wait tiles paint at full strength");
     }
 
     #[test]

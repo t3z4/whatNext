@@ -171,6 +171,7 @@ pub(crate) fn draw_participants_page(
                 t,
                 egui::Id::unique("new_group_search"),
                 &crate::i18n::t("chats.search_name_number_username"),
+                &crate::i18n::t("search.clear"),
                 &mut app.panels.groups.create_search,
             );
             if !app.panels.groups.create_participants.is_empty() {

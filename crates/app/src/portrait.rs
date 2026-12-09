@@ -227,6 +227,7 @@ impl App {
                     t,
                     egui::Id::unique("updates_portrait_search"),
                     &crate::i18n::t("updates.search_hint"),
+                    &crate::i18n::t("search.clear"),
                     &mut self.panels.updates.portrait_search,
                 );
             });

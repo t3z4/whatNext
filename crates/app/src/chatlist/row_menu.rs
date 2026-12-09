@@ -14,11 +14,57 @@ use crate::state::RowMenuState;
 use core::theme::Tokens;
 use egui::{Pos2, Rect, Vec2};
 
-/// The menu's total width (S7: 305 px at the owner's 125%
-/// display scale = 244 pt). Fixed, like the native menu: the
-/// longest label (Export as ZIP with media) ends well inside
-/// it, and shorter state variants keep the same box.
+/// The menu's widest box (S7: 305 px at the owner's 125%
+/// display scale = 244 pt, measured with the Export rows the
+/// owner has since deleted). The live width hugs the longest
+/// label actually shown (owner, 9 Dec 2026: compact vertical,
+/// width by content), capped at the measured native box.
 pub(super) const ROW_MENU_W: f32 = 244.0;
+/// The narrowest the row menu may hug to, so a short-label
+/// locale still reads as a menu, not a sliver.
+const ROW_MENU_MIN_W: f32 = 184.0;
+
+/// The menu width for this chat's labels: label inset (52 pt)
+/// plus the longest label plus a 20 pt trailing inset, clamped
+/// to the compact floor and the measured native cap.
+fn row_menu_width(ctx: &egui::Context, chat: &core::model::Chat, blocked: bool) -> f32 {
+    let labels = [
+        crate::i18n::t(if chat.archived { "chats.unarchive_chat" } else { "chats.archive_chat" }),
+        crate::i18n::t(if chat.muted { "chats.unmute_chat" } else { "chats.mute_chat" }),
+        crate::i18n::t(if chat.pinned { "conversation.unpin" } else { "conversation.pin" }),
+        crate::i18n::t(if chat.unread == 0 {
+            "conversation.mark_unread"
+        } else {
+            "chats.mark_read"
+        }),
+        crate::i18n::t(if chat.favorite {
+            "profile.remove_favorite"
+        } else {
+            "profile.add_favorite"
+        }),
+        crate::i18n::t("lists.change_list"),
+        crate::i18n::t(if blocked { "common.unblock" } else { "conversation.safety_block" }),
+        crate::i18n::t("chat.clear_menu"),
+        crate::i18n::t("chat.delete_menu"),
+    ];
+    let longest = labels
+        .iter()
+        .map(|label| {
+            ctx.fonts_mut(|fonts| {
+                fonts
+                    .layout_no_wrap(
+                        label.clone(),
+                        egui::FontId::proportional(14.0),
+                        egui::Color32::WHITE,
+                    )
+                    .size()
+                    .x
+            })
+        })
+        .fold(0.0_f32, f32::max);
+    // Submenu chevrons reserve their slot past the label.
+    (52.0 + longest + 36.0).clamp(ROW_MENU_MIN_W, ROW_MENU_W)
+}
 
 /// The menu's corner radius. S7 (WhatsApp Windows native)
 /// measures 25 px at the owner's 125% display scale = 20 pt,
@@ -34,17 +80,15 @@ const ROW_MENU_ROW_H: f32 = 41.0;
 /// row's centre sits ~28.5 pt from the top = 9 + 41 / 2).
 const ROW_MENU_PAD_Y: i8 = 9;
 
-/// How many rows the menu shows for this chat: the nine
-/// standing rows plus Mark as unread while the chat is read
-/// (the native menu offers no Mark-as-read inverse). The
-/// two Export rows S7 shows are gone: the owner deleted the
-/// Export Chat feature (RIF-87, nightly merge 7c3489e), so
-/// the rows have no backend to call.
+/// How many rows the menu shows for this chat, in the native
+/// order the owner named (9 Dec 2026): Archive, Mute, Pin,
+/// Mark unread/read, Favorite, List, Block (DM only), Clear,
+/// Delete. Groups and channels carry no Block row.
 fn row_menu_rows(chat: &core::model::Chat) -> usize {
-    if chat.unread == 0 {
-        10
-    } else {
+    if chat.kind == core::model::ChatKind::Dm {
         9
+    } else {
+        8
     }
 }
 
@@ -75,12 +119,21 @@ pub(super) fn row_menu_pos(anchor: Pos2, size: Vec2, screen: Rect) -> Pos2 {
 /// is exempt, because the click that opened it is still in
 /// that frame's input. A right-click on another row re-anchors
 /// instead: the list loop rewrites the state (and its frame)
-/// before this runs.
+/// before this runs. The entrance is the shared menu motion
+/// (fade, rise, scale from the anchor, `popup_phase` plus
+/// `menu_transform`), the same one the message menu wears;
+/// this menu used to pop in at full opacity while its sibling
+/// morphed. Dismissal still clears the state at once, so
+/// there is no exit run: the caller stops calling once the
+/// state is gone, and `draw_chat_list_qa_menus` resets the
+/// phase while no menu stands so the next open replays it.
 pub(super) fn draw_row_menu_popup(
     ctx: &egui::Context,
     t: Tokens,
     menu: &mut Option<RowMenuState>,
     chat: &core::model::Chat,
+    blocked: bool,
+    has_list: bool,
     row_action: &std::cell::Cell<Option<(u64, RowPick)>>,
 ) {
     let Some(open) = *menu else { return };
@@ -88,9 +141,23 @@ pub(super) fn draw_row_menu_popup(
         *menu = None;
         return;
     }
-    let size = Vec2::new(ROW_MENU_W, row_menu_height(chat));
+    let size = Vec2::new(row_menu_width(ctx, chat, blocked), row_menu_height(chat));
     let pos = row_menu_pos(open.anchor, size, ctx.content_rect());
     let rect = Rect::from_min_size(pos, size);
+    // The Mute submenu flyout stands beside the menu (right
+    // when it fits, left otherwise), aligned to the Mute row.
+    let fly_w = 216.0;
+    let fly_h = 3.0 * ROW_MENU_ROW_H + 2.0 * f32::from(ROW_MENU_PAD_Y);
+    let screen = ctx.content_rect();
+    let fly_x = if rect.right() + 4.0 + fly_w <= screen.right() - 4.0 {
+        rect.right() + 4.0
+    } else {
+        (rect.left() - 4.0 - fly_w).max(screen.left() + 4.0)
+    };
+    let fly_y = (rect.top() + f32::from(ROW_MENU_PAD_Y) + ROW_MENU_ROW_H)
+        .min(screen.bottom() - 4.0 - fly_h)
+        .max(screen.top() + 4.0);
+    let fly_rect = Rect::from_min_size(Pos2::new(fly_x, fly_y), Vec2::new(fly_w, fly_h));
     let frame_nr = ctx.cumulative_frame_nr();
     if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         *menu = None;
@@ -98,106 +165,143 @@ pub(super) fn draw_row_menu_popup(
     }
     if open.opened_frame != frame_nr
         && ctx.input(|i| i.pointer.any_click())
-        && ctx.input(|i| i.pointer.interact_pos()).is_some_and(|p| !rect.contains(p))
+        && ctx
+            .input(|i| i.pointer.interact_pos())
+            .is_some_and(|p| !rect.contains(p) && !(open.mute_submenu && fly_rect.contains(p)))
     {
         *menu = None;
         return;
     }
+    let Some(phase) = crate::anim::popup_phase(ctx, "chat_row_menu", true) else {
+        return;
+    };
+    let mute_open = std::cell::Cell::new(open.mute_submenu);
     egui::Area::new(egui::Id::unique("chat_row_menu"))
         .order(egui::Order::Foreground)
         .fixed_pos(pos)
         .show(ctx, |ui| {
+            if phase < 0.999 {
+                ui.set_opacity(phase);
+            }
             egui::Frame::new()
                 .fill(crate::theme::context_menu_fill(t))
                 .corner_radius(egui::CornerRadius::same(ROW_MENU_RADIUS))
                 .shadow(crate::theme::overlay_shadow(t))
                 .inner_margin(egui::Margin::symmetric(0, ROW_MENU_PAD_Y))
                 .show(ui, |ui| {
-                    ui.set_width(ROW_MENU_W);
+                    ui.set_width(size.x);
                     ui.spacing_mut().item_spacing.y = 0.0;
-                    row_context_menu(ui, chat, row_action, t);
+                    row_context_menu(ui, chat, blocked, has_list, rect, &mute_open, row_action, t);
                 });
         });
+    crate::anim::menu_transform(ctx, egui::Id::unique("chat_row_menu"), open.anchor, phase);
+    if mute_open.get() && !chat.muted {
+        egui::Area::new(egui::Id::unique("chat_row_mute_submenu"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(fly_rect.min)
+            .show(ctx, |ui| {
+                egui::Frame::new()
+                    .fill(crate::theme::context_menu_fill(t))
+                    .corner_radius(egui::CornerRadius::same(ROW_MENU_RADIUS))
+                    .shadow(crate::theme::overlay_shadow(t))
+                    .inner_margin(egui::Margin::symmetric(0, ROW_MENU_PAD_Y))
+                    .show(ui, |ui| {
+                        ui.set_width(fly_w);
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        for (label, choice) in [
+                            (
+                                crate::i18n::t("conversation.mute_8_hours"),
+                                crate::live::MuteChoice::Hours8,
+                            ),
+                            (
+                                crate::i18n::t("conversation.mute_1_week"),
+                                crate::live::MuteChoice::Week,
+                            ),
+                            (
+                                crate::i18n::t("conversation.mute_always"),
+                                crate::live::MuteChoice::Always,
+                            ),
+                        ] {
+                            if crate::widgets::menu_item_context(
+                                ui,
+                                t,
+                                crate::icons::Icon::BellOff,
+                                &label,
+                                false,
+                            )
+                            .clicked()
+                            {
+                                row_action.set(Some((chat.id, RowPick::Mute(choice))));
+                            }
+                        }
+                    });
+            });
+    }
+    if let Some(state) = menu {
+        state.mute_submenu = mute_open.get();
+    }
     if row_action.get().is_some() {
         *menu = None;
     }
 }
 
-/// The menu body, in the native order (S7): View profile,
-/// Pin, Lock, Labels, the three Mute durations, Mark as
-/// unread (read chats only), and the red Clear/Delete tail.
-/// The two Export rows S7 shows are not here: the owner
-/// deleted the Export Chat feature (RIF-87), so there is no
-/// export to offer. Archive is not a row-menu item in native (the only
-/// remaining door is the ToggleArchive keyboard shortcut, and
-/// the filtered Archived view's own rows use this same menu,
-/// so it offers no archive door either). The body only records
-/// the pick in `row_action`; the list applies it after
-/// rendering.
+/// The menu body, in the native order the owner named
+/// (9 Dec 2026): Archive/Unarchive, Mute (submenu flyout) or
+/// Unmute, Pin/Unpin, Mark unread/read, Add/Remove favorite,
+/// Add to list / Change list (the list checklist submenu),
+/// Block/Unblock (DM only), Clear chat, Delete chat. Every
+/// row is wired to its real path in `apply_chat_row_action`;
+/// the body only records the pick in `row_action`.
+#[allow(clippy::too_many_arguments)]
 fn row_context_menu(
     ui: &mut egui::Ui,
     chat: &core::model::Chat,
+    blocked: bool,
+    has_list: bool,
+    menu_rect: Rect,
+    mute_open: &std::cell::Cell<bool>,
     row_action: &std::cell::Cell<Option<(u64, RowPick)>>,
     t: Tokens,
 ) {
     use crate::icons::Icon;
-    if crate::widgets::menu_item_context(
-        ui,
-        t,
-        Icon::Person,
-        &crate::i18n::t("conversation.view_profile"),
-        false,
-    )
-    .clicked()
-    {
-        row_action.set(Some((chat.id, RowPick::ViewProfile)));
-    }
-    let pin_label = if chat.pinned {
-        crate::i18n::t("conversation.unpin")
-    } else {
-        crate::i18n::t("conversation.pin")
+    let pick = |row_action: &std::cell::Cell<Option<(u64, RowPick)>>, p: RowPick| {
+        row_action.set(Some((chat.id, p)));
     };
-    if crate::widgets::menu_item_context(ui, t, Icon::Pin, &pin_label, false).clicked() {
-        row_action.set(Some((chat.id, RowPick::SetPinned(!chat.pinned))));
-    }
-    let lock_label = if chat.locked {
-        crate::i18n::t("conversation.unlock_chat")
-    } else {
-        crate::i18n::t("conversation.lock_chat")
-    };
-    if crate::widgets::menu_item_context(ui, t, Icon::Lock, &lock_label, false).clicked() {
-        row_action.set(Some((chat.id, RowPick::SetLocked(!chat.locked))));
-    }
-    if crate::widgets::menu_item_context(ui, t, Icon::Label, &crate::i18n::t("labels.menu"), false)
-        .clicked()
-    {
-        row_action.set(Some((chat.id, RowPick::LabelPicker)));
+    let archive_label =
+        crate::i18n::t(if chat.archived { "chats.unarchive_chat" } else { "chats.archive_chat" });
+    if crate::widgets::menu_item_context(ui, t, Icon::Archive, &archive_label, false).clicked() {
+        pick(row_action, RowPick::SetArchived(!chat.archived));
     }
     if chat.muted {
         if crate::widgets::menu_item_context(
             ui,
             t,
             Icon::Bell,
-            &crate::i18n::t("conversation.unmute_notifications"),
+            &crate::i18n::t("chats.unmute_chat"),
             false,
         )
         .clicked()
         {
-            row_action.set(Some((chat.id, RowPick::Unmute)));
+            pick(row_action, RowPick::Unmute);
         }
     } else {
-        for (label, choice) in [
-            (crate::i18n::t("conversation.mute_8_hours"), crate::live::MuteChoice::Hours8),
-            (crate::i18n::t("conversation.mute_1_week"), crate::live::MuteChoice::Week),
-            (crate::i18n::t("conversation.mute_always"), crate::live::MuteChoice::Always),
-        ] {
-            if crate::widgets::menu_item_context(ui, t, Icon::BellOff, &label, false).clicked() {
-                row_action.set(Some((chat.id, RowPick::Mute(choice))));
-            }
+        let resp = crate::widgets::menu_item_context_submenu(
+            ui,
+            t,
+            Icon::BellOff,
+            &crate::i18n::t("chats.mute_chat"),
+        );
+        if resp.hovered() || resp.clicked() {
+            mute_open.set(true);
         }
     }
-    if chat.unread == 0
-        && crate::widgets::menu_item_context(
+    let pin_label =
+        crate::i18n::t(if chat.pinned { "conversation.unpin" } else { "conversation.pin" });
+    if crate::widgets::menu_item_context(ui, t, Icon::Pin, &pin_label, false).clicked() {
+        pick(row_action, RowPick::SetPinned(!chat.pinned));
+    }
+    if chat.unread == 0 {
+        if crate::widgets::menu_item_context(
             ui,
             t,
             Icon::Chat,
@@ -205,8 +309,44 @@ fn row_context_menu(
             false,
         )
         .clicked()
+        {
+            pick(row_action, RowPick::MarkUnread);
+        }
+    } else if crate::widgets::menu_item_context(
+        ui,
+        t,
+        Icon::Chat,
+        &crate::i18n::t("chats.mark_read"),
+        false,
+    )
+    .clicked()
     {
-        row_action.set(Some((chat.id, RowPick::MarkUnread)));
+        pick(row_action, RowPick::MarkRead);
+    }
+    let favorite_label = crate::i18n::t(if chat.favorite {
+        "profile.remove_favorite"
+    } else {
+        "profile.add_favorite"
+    });
+    if crate::widgets::menu_item_context(ui, t, Icon::Heart, &favorite_label, false).clicked() {
+        pick(row_action, RowPick::SetFavorite(!chat.favorite));
+    }
+    let list_label =
+        crate::i18n::t(if has_list { "lists.change_list" } else { "lists.add_to_list" });
+    let list_resp =
+        crate::widgets::menu_item_context_submenu(ui, t, Icon::ListBulleted, &list_label);
+    if list_resp.clicked() {
+        pick(
+            row_action,
+            RowPick::LabelPicker(Pos2::new(menu_rect.right() + 4.0, list_resp.rect.top())),
+        );
+    }
+    if chat.kind == core::model::ChatKind::Dm {
+        let block_label =
+            crate::i18n::t(if blocked { "common.unblock" } else { "conversation.safety_block" });
+        if crate::widgets::menu_item_context(ui, t, Icon::Block, &block_label, true).clicked() {
+            pick(row_action, RowPick::ToggleBlock);
+        }
     }
     if crate::widgets::menu_item_context(
         ui,
@@ -217,7 +357,7 @@ fn row_context_menu(
     )
     .clicked()
     {
-        row_action.set(Some((chat.id, RowPick::ClearChat)));
+        pick(row_action, RowPick::ClearChat);
     }
     if crate::widgets::menu_item_context(
         ui,
@@ -228,7 +368,7 @@ fn row_context_menu(
     )
     .clicked()
     {
-        row_action.set(Some((chat.id, RowPick::DeleteChat)));
+        pick(row_action, RowPick::DeleteChat);
     }
 }
 
@@ -244,10 +384,14 @@ mod tests {
 
     #[test]
     fn menu_height_counts_the_rows_each_state_shows() {
-        // Read chat: all ten rows (Mark as unread stands).
-        assert_eq!(row_menu_height(&chat(0)), 10.0 * 41.0 + 18.0);
-        // Unread chat: nine rows, no Mark-as-read inverse.
+        // Demo chat 0 is a DM: nine native rows, Block included,
+        // read or unread (the mark row flips its label).
+        assert_eq!(row_menu_height(&chat(0)), 9.0 * 41.0 + 18.0);
         assert_eq!(row_menu_height(&chat(3)), 9.0 * 41.0 + 18.0);
+        // A group carries no Block row.
+        let mut group = chat(0);
+        group.kind = core::model::ChatKind::Group;
+        assert_eq!(row_menu_height(&group), 8.0 * 41.0 + 18.0);
     }
 
     #[test]
