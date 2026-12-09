@@ -1279,7 +1279,7 @@ pub(super) fn a_default_timer_pick_on_a_dead_channel_does_not_flip_or_persist() 
         out
     }
     let (mut app, _tx, ctx, cmd_rx, _data_dir_guard) = live_app();
-    app.settings.settings_tab = "Privacy & Security";
+    app.settings.settings_tab.tab = "Privacy & Security";
     // The state the row clicks leave behind: the picked
     // page open in the panel and the Privacy page drilled
     // into its default-timer sub-page, where the duration

@@ -74,35 +74,35 @@ fn settings_back_returns_to_the_parent_page() {
     let ctx = egui::Context::default();
     let mut app = App::new(Args::for_test(), &ctx);
     // Panel pick: Advanced from home, no parent.
-    app.shell.settings_back_stack.clear();
-    app.settings.settings_tab = "Advanced";
+    app.settings.settings_tab.parents.clear();
+    app.settings.settings_tab.tab = "Advanced";
     app.shell.settings_dest_open = true;
     app.shell.settings_page_open = true;
     app.open_settings_page("Custom Theme");
-    assert_eq!(app.settings.settings_tab, "Custom Theme");
+    assert_eq!(app.settings.settings_tab.tab, "Custom Theme");
     app.settings_back();
-    assert_eq!(app.settings.settings_tab, "Advanced", "back lands on the parent");
+    assert_eq!(app.settings.settings_tab.tab, "Advanced", "back lands on the parent");
     assert!(app.shell.settings_dest_open, "the parent page stays open");
     app.settings_back();
     assert!(!app.shell.settings_dest_open, "the last back closes to home");
     assert!(!app.shell.settings_page_open);
     // A chain pops in reverse drill order:
     // Privacy -> Advanced -> Custom Theme.
-    app.settings.settings_tab = "Privacy & Security";
+    app.settings.settings_tab.tab = "Privacy & Security";
     app.shell.settings_dest_open = true;
     app.shell.settings_page_open = true;
     app.open_settings_page("Advanced");
     app.open_settings_page("Custom Theme");
     app.settings_back();
-    assert_eq!(app.settings.settings_tab, "Advanced");
+    assert_eq!(app.settings.settings_tab.tab, "Advanced");
     app.settings_back();
-    assert_eq!(app.settings.settings_tab, "Privacy & Security");
+    assert_eq!(app.settings.settings_tab.tab, "Privacy & Security");
     app.settings_back();
     assert!(!app.shell.settings_dest_open);
     // Drilling to the page already showing pushes
     // no parent, so back still closes to home.
-    app.settings.settings_tab = "Advanced";
+    app.settings.settings_tab.tab = "Advanced";
     app.shell.settings_dest_open = true;
     app.open_settings_page("Advanced");
-    assert!(app.shell.settings_back_stack.is_empty());
+    assert!(app.settings.settings_tab.parents.is_empty());
 }

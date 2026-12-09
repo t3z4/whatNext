@@ -883,7 +883,7 @@ mod tests {
         app.session.live_mode = false;
         app.settings.settings_search = "gelap".to_owned();
         app.open_setting("Chats", "chats.theme");
-        assert_eq!(app.settings.settings_tab, "Chats");
+        assert_eq!(app.settings.settings_tab.tab, "Chats");
         assert!(app.shell.settings_page_open);
         assert!(app.settings.settings_search.is_empty(), "the search field clears after a jump");
     }

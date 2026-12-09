@@ -372,7 +372,7 @@ mod tests {
         // sub-page, so the jump has to open it, or the
         // highlight fires on a surface not on screen.
         app.open_setting("Help", "help.help_center");
-        assert_eq!(app.settings.settings_tab, "Help");
+        assert_eq!(app.settings.settings_tab.tab, "Help");
         assert_eq!(app.panels.help_subpage, Some("whatsapp"));
         app.open_setting("Help", "help.privacy_policy");
         assert_eq!(app.panels.help_subpage, Some("whatsapp"));

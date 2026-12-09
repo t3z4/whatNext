@@ -33,7 +33,7 @@ mod settings;
 mod shell;
 pub(crate) use calls::{CallDialState, CallState};
 pub(crate) use media::MediaState;
-pub(crate) use settings::SettingsState;
+pub(crate) use settings::{SettingsState, SettingsTabState};
 pub(crate) use shell::ShellState;
 
 pub(crate) use construct::demo_seed_chats;

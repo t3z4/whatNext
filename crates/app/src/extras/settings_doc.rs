@@ -114,7 +114,7 @@ fn apply_theme_settings(app: &mut App, v: &serde_json::Value) {
     // the key is never written back (settings_json does
     // not emit it), so the next save drops it.
     if v["settings_tab"].as_str() == Some("Appearance") {
-        app.settings.settings_tab = "Chats";
+        app.settings.settings_tab.tab = "Chats";
     }
 }
 

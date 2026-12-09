@@ -700,7 +700,7 @@ fn apply_settings_qa_args(app: &mut App, args: &Args) {
         app.open_theme_dialog();
     }
     if args.help_page {
-        app.settings.settings_tab = "Help";
+        app.settings.settings_tab.tab = "Help";
         app.shell.settings_dest_open = true;
         app.shell.settings_page_open = true;
     }

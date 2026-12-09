@@ -181,7 +181,7 @@ impl App {
         });
         if back {
             self.panels.settings_blocked_open = false;
-            self.settings.settings_tab = "Privacy & Security";
+            self.settings.settings_tab.tab = "Privacy & Security";
             return;
         }
         ui.add_space(SP_4);

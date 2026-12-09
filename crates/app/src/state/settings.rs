@@ -6,6 +6,20 @@
 
 use super::TreatmentOverride;
 
+/// The settings tab navigation state: the page showing and
+/// the parents it was drilled into from, innermost last.
+/// A page drilled into from another page (Custom Theme from
+/// Advanced, Advanced from the Privacy app-lock pointer)
+/// pushes its parent, and the back step pops to it. Empty
+/// parents mean the parent is the settings home list.
+/// Sub-pages inside a page (Privacy, Notifications, Help,
+/// blocked) keep their own parent state and never enter
+/// this stack.
+pub(crate) struct SettingsTabState {
+    pub(crate) tab: &'static str,
+    pub(crate) parents: Vec<&'static str>,
+}
+
 /// Settings state, partitioned out of the root `App` struct
 /// at modularization step 3c.
 pub(crate) struct SettingsState {
@@ -45,7 +59,7 @@ pub(crate) struct SettingsState {
     /// GIF wears the video transport and waits for a play
     /// press like any video. Persisted in settings.json.
     pub(crate) animated_autoplay: bool,
-    pub(crate) settings_tab: &'static str,
+    pub(crate) settings_tab: SettingsTabState,
     pub(crate) notify_messages: bool,
     pub(crate) notify_groups: bool,
     /// Status-post notifications (Settings > Notifications >

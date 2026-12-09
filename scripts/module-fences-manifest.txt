@@ -612,7 +612,6 @@ statefield ShellState notice
 statefield ShellState portrait
 statefield ShellState profile_anchor
 statefield ShellState screen
-statefield ShellState settings_back_stack
 statefield ShellState settings_dest_open
 statefield ShellState settings_page_open
 statefield ShellState settings_painted_frame

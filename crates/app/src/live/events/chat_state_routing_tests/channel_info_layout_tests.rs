@@ -210,7 +210,7 @@ pub(super) fn the_block_picker_row_fits_the_minimum_window() {
     );
     app.shell.single_pane = true;
     app.shell.settings_page_open = true;
-    app.settings.settings_tab = "Privacy & Security";
+    app.settings.settings_tab.tab = "Privacy & Security";
     app.panels.settings_blocked_open = true;
     app.panels.block_picker_open = true;
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
@@ -273,7 +273,7 @@ pub(super) fn the_blocked_row_offers_unblock_directly() {
     app.session.blocked_chats.insert(chat_id);
     app.shell.single_pane = true;
     app.shell.settings_page_open = true;
-    app.settings.settings_tab = "Privacy & Security";
+    app.settings.settings_tab.tab = "Privacy & Security";
     app.panels.settings_blocked_open = true;
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     let mut out = None;
@@ -354,7 +354,7 @@ pub(super) fn the_block_picker_row_blocks_its_contact_on_click() {
     );
     app.shell.single_pane = true;
     app.shell.settings_page_open = true;
-    app.settings.settings_tab = "Privacy & Security";
+    app.settings.settings_tab.tab = "Privacy & Security";
     app.panels.settings_blocked_open = true;
     app.panels.block_picker_open = true;
     let mut out = None;

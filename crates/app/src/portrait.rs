@@ -289,7 +289,7 @@ impl App {
             // page: land there, not on the Settings root
             // (the desktop header kebab's own route).
             self.shell.screen = Screen::Settings;
-            self.settings.settings_tab = "Privacy & Security";
+            self.settings.settings_tab.tab = "Privacy & Security";
             self.shell.settings_page_open = true;
             self.shell.settings_dest_open = true;
             self.shell.conversation_open = false;

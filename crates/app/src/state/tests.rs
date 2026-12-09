@@ -437,7 +437,7 @@ fn appearance_tab_documents_migrate_to_the_chats_page() {
         "enter_sends": false,
         "settings_tab": "Appearance",
     }));
-    assert_eq!(fresh.settings.settings_tab, "Chats", "the removed page migrates to Chats");
+    assert_eq!(fresh.settings.settings_tab.tab, "Chats", "the removed page migrates to Chats");
     assert!(!fresh.settings.enter_sends, "the rest of the document still applies");
     let doc = fresh.settings_json();
     assert!(doc.get("settings_tab").is_none(), "the saved document drops the tab key");

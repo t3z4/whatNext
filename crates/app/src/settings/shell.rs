@@ -111,7 +111,7 @@ impl App {
         // keeps the settings menu (its Help row shows
         // selected) and the page presents in the content area.
         let help_open =
-            !profile_open && self.shell.settings_dest_open && self.settings.settings_tab == "Help";
+            !profile_open && self.shell.settings_dest_open && self.settings.settings_tab.tab == "Help";
         let page_open = !profile_open
             && (self.shell.settings_dest_open || self.panels.settings_blocked_open)
             && !help_open;
@@ -128,8 +128,8 @@ impl App {
             (crate::shell::panel_key_str("blocked"), 2)
         } else if page_open {
             (
-                crate::shell::panel_key_str(self.settings.settings_tab),
-                1 + self.shell.settings_back_stack.len() as u8,
+                crate::shell::panel_key_str(self.settings.settings_tab.tab),
+                1 + self.settings.settings_tab.parents.len() as u8,
             )
         } else {
             (0, 0)
@@ -185,8 +185,8 @@ impl App {
     /// single-pane layout uses.
     fn settings_panel_page(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         if !self.panels.settings_blocked_open
-            && self.settings.settings_tab != "Chats"
-            && self.settings.settings_tab != "Notifications"
+            && self.settings.settings_tab.tab != "Chats"
+            && self.settings.settings_tab.tab != "Notifications"
         {
             ui.horizontal(|ui| {
                 if crate::widgets::icon_button(
@@ -203,7 +203,7 @@ impl App {
                 }
                 ui.add_space(SP_1);
                 ui.label(
-                    RichText::new(tab_label(self.settings.settings_tab))
+                    RichText::new(tab_label(self.settings.settings_tab.tab))
                         .font(crate::theme::semibold(19.0)),
                 );
             });
@@ -264,8 +264,8 @@ impl App {
                     (crate::shell::panel_key_str("blocked"), 2)
                 } else {
                     (
-                        crate::shell::panel_key_str(self.settings.settings_tab),
-                        1 + self.shell.settings_back_stack.len() as u8,
+                        crate::shell::panel_key_str(self.settings.settings_tab.tab),
+                        1 + self.settings.settings_tab.parents.len() as u8,
                     )
                 };
                 self.with_panel_slide(ui, page_key, page_depth, |this, ui| {
@@ -273,8 +273,8 @@ impl App {
                     // their own native headers, so the shared
                     // single-pane header would double them;
                     // every other page keeps the shared header.
-                    if this.settings.settings_tab != "Chats"
-                        && this.settings.settings_tab != "Notifications"
+                    if this.settings.settings_tab.tab != "Chats"
+                        && this.settings.settings_tab.tab != "Notifications"
                     {
                         ui.horizontal(|ui| {
                             if crate::widgets::icon_button(
@@ -291,7 +291,7 @@ impl App {
                             }
                             ui.add_space(SP_1);
                             ui.label(
-                                RichText::new(tab_label(this.settings.settings_tab))
+                                RichText::new(tab_label(this.settings.settings_tab.tab))
                                     .font(crate::theme::semibold(19.0)),
                             );
                         });
@@ -440,7 +440,7 @@ impl App {
         }
         if intents.open_about_visibility {
             self.panels.my_profile_open = false;
-            self.settings.settings_tab = "Privacy & Security";
+            self.settings.settings_tab.tab = "Privacy & Security";
             self.panels.privacy_subpage = Some("about");
             self.shell.settings_dest_open = true;
         }
@@ -522,13 +522,13 @@ impl App {
                 for row in rows {
                     let selected = self.shell.settings_dest_open
                         && row.tab.is_some()
-                        && row.tab == Some(self.settings.settings_tab);
+                        && row.tab == Some(self.settings.settings_tab.tab);
                     let dot = row.id == "help" && self.update_available();
                     if settings_panel_row(ui, t, row, selected, dot) {
                         match row.tab {
                             Some(tab) => {
-                                self.shell.settings_back_stack.clear();
-                                self.settings.settings_tab = tab;
+                                self.settings.settings_tab.parents.clear();
+                                self.settings.settings_tab.tab = tab;
                                 // Row navigation leaves the blocked
                                 // page: it belongs to Privacy &
                                 // Security's flow, not to the panel.
@@ -669,7 +669,7 @@ impl App {
         // The key is compared before the page draws, and the nav
         // is drawn earlier in the same frame, so a click's first
         // frame of the new page already starts at zero.
-        let key = (self.settings.settings_tab, self.panels.settings_blocked_open);
+        let key = (self.settings.settings_tab.tab, self.panels.settings_blocked_open);
         match self.shell.anim.settings_key {
             None => self.shell.anim.settings_key = Some(key),
             Some(prev) if prev != key => {
@@ -717,7 +717,7 @@ impl App {
                     // right edge. The blocked page above is a
                     // list panel and keeps the list geometry.
                     egui::Frame::new().inner_margin(Margin::symmetric(24, 0)).show(ui, |ui| {
-                        match self.settings.settings_tab {
+                        match self.settings.settings_tab.tab {
                             "Chats" => self.page_chats(ui, t),
                             "Notifications" => self.page_notifications(ui, t),
                             "Privacy & Security" => self.page_privacy(ui, t),
@@ -768,10 +768,10 @@ impl App {
     /// caught). A drill to the page already showing is
     /// a no-op and pushes nothing.
     pub(crate) fn open_settings_page(&mut self, tab: &'static str) {
-        if self.shell.settings_dest_open && self.settings.settings_tab != tab {
-            self.shell.settings_back_stack.push(self.settings.settings_tab);
+        if self.shell.settings_dest_open && self.settings.settings_tab.tab != tab {
+            self.settings.settings_tab.parents.push(self.settings.settings_tab.tab);
         }
-        self.settings.settings_tab = tab;
+        self.settings.settings_tab.tab = tab;
         self.shell.settings_dest_open = true;
         self.shell.settings_page_open = true;
     }
@@ -783,9 +783,9 @@ impl App {
     /// (single-pane swaps the page back for the panel
     /// list through `settings_page_open`).
     pub(crate) fn settings_back(&mut self) {
-        match self.shell.settings_back_stack.pop() {
+        match self.settings.settings_tab.parents.pop() {
             Some(parent) => {
-                self.settings.settings_tab = parent;
+                self.settings.settings_tab.tab = parent;
                 self.shell.settings_dest_open = true;
                 self.shell.settings_page_open = true;
             }
@@ -811,8 +811,8 @@ impl App {
             self.settings.settings_search.clear();
             return;
         }
-        self.shell.settings_back_stack.clear();
-        self.settings.settings_tab = tab;
+        self.settings.settings_tab.parents.clear();
+        self.settings.settings_tab.tab = tab;
         self.panels.settings_blocked_open = false;
         // The jump lands on the surface that paints the row:
         // the lock code lives inside the app lock subpage.

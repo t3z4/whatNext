@@ -70,7 +70,9 @@ pub(crate) fn initial_settings(args: &Args, tab_arg: &Option<String>) -> Setting
         spell_names_chat: None,
         replace_emoticons: true,
         animated_autoplay: true,
-        settings_tab: match tab_arg.as_deref() {
+        settings_tab: SettingsTabState {
+            parents: Vec::new(),
+            tab: match tab_arg.as_deref() {
             Some("chats") => "Chats",
             Some("notifications") => "Notifications",
             Some("privacy") => "Privacy & Security",
@@ -82,7 +84,8 @@ pub(crate) fn initial_settings(args: &Args, tab_arg: &Option<String>) -> Setting
             // name (and the no-flag default, which
             // used to land there) now lands on the
             // Chats page, where the theme row lives.
-            _ => "Chats",
+                _ => "Chats",
+            },
         },
         notify_messages: true,
         notify_groups: true,
@@ -125,7 +128,6 @@ pub(crate) fn initial_shell(args: &Args, tab_opens_shortcuts: bool) -> ShellStat
         settings_page_open: false,
         settings_dest_open: (std::env::args().any(|a| a == "--tab") && !tab_opens_shortcuts)
             || args.settings_search.is_some(),
-        settings_back_stack: Vec::new(),
         settings_painted_frame: None,
         shortcuts_open: tab_opens_shortcuts,
         theme_dialog_open: false,
