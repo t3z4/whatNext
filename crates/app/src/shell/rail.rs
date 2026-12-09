@@ -74,8 +74,17 @@ impl App {
                             _ => 0,
                         };
                         let dot = screen == Screen::Updates && status_unviewed;
-                        if rail_button(ui, *icon, label, self.shell.screen == screen, count, dot, t)
-                        {
+                        let a11y = rail_a11y_label(label, count, dot);
+                        if rail_button(
+                            ui,
+                            *icon,
+                            label,
+                            &a11y,
+                            Some(self.shell.screen == screen),
+                            count,
+                            dot,
+                            t,
+                        ) {
                             self.shell.screen = screen;
                             // Rail navigation lands on the new
                             // screen's list; only in single-pane
@@ -106,8 +115,24 @@ impl App {
                         {
                             let dot = self.update_available();
                             let label = crate::i18n::t("nav.update");
-                            if rail_button(ui, crate::icons::Icon::Update, &label, false, 0, dot, t)
-                            {
+                            // The tooltip stays the plain entry
+                            // name; the accessible name says
+                            // when an update is standing.
+                            let a11y = if dot {
+                                crate::i18n::t("about_page.dialog_title_available")
+                            } else {
+                                label.clone()
+                            };
+                            if rail_button(
+                                ui,
+                                crate::icons::Icon::Update,
+                                &label,
+                                &a11y,
+                                None,
+                                0,
+                                dot,
+                                t,
+                            ) {
                                 let ctx = ui.ctx().clone();
                                 self.open_update_dialog(&ctx);
                             }
@@ -130,7 +155,7 @@ impl App {
             self.shell.screen == Screen::Chats && self.chatlist.selected_chat == meta_id
         });
         let label = crate::i18n::t("nav.meta_ai");
-        if rail_button(ui, crate::icons::Icon::MetaAi, &label, selected, 0, false, t) {
+        if rail_button(ui, crate::icons::Icon::MetaAi, &label, &label, Some(selected), 0, false, t) {
             self.open_meta_ai_chat();
         }
     }
@@ -144,7 +169,17 @@ impl App {
         let dot = self.shell.bug_log.unseen_count() > 0;
         let label = crate::i18n::t("nav.bug_center");
         let selected = self.shell.bug_log.open;
-        if rail_button(ui, crate::icons::Icon::BugReport, &label, selected, 0, dot, t) {
+        let a11y = rail_a11y_label(&label, 0, dot);
+        if rail_button(
+            ui,
+            crate::icons::Icon::BugReport,
+            &label,
+            &a11y,
+            Some(selected),
+            0,
+            dot,
+            t,
+        ) {
             self.shell.bug_log.open = !self.shell.bug_log.open;
         }
     }
@@ -289,5 +324,24 @@ impl App {
         self.panels.community_home_from_overview = false;
         self.panels.community_origin = None;
         self.select_chat_now(id);
+    }
+}
+
+/// The rail entry's accessible name: the plain label, plus
+/// what its badge or dot says visually, so a screen reader
+/// hears the unread count or the new-content marker the
+/// sighted user sees. The tooltip keeps the plain label.
+fn rail_a11y_label(label: &str, count: u32, dot: bool) -> String {
+    if count == 1 {
+        format!("{label}, {}", crate::i18n::t("nav.badge_unread_one"))
+    } else if count > 1 {
+        format!(
+            "{label}, {}",
+            crate::i18n::tf("nav.badge_unread", "count", &count.to_string())
+        )
+    } else if dot {
+        format!("{label}, {}", crate::i18n::t("nav.badge_new"))
+    } else {
+        label.to_owned()
     }
 }

@@ -483,11 +483,13 @@ pub fn rail_badge_center(button: egui::Rect, size: Vec2, rail_right: f32) -> Pos
 /// at the top-right anchor when `badge_count > 0`, a plain
 /// accent dot at the same anchor when `dot` is set, and no
 /// marker at all otherwise.
+#[allow(clippy::too_many_arguments)]
 pub fn rail_button(
     ui: &mut egui::Ui,
     icon: crate::icons::Icon,
     label: &str,
-    selected: bool,
+    a11y_label: &str,
+    selected: Option<bool>,
     badge_count: u32,
     dot: bool,
     t: Tokens,
@@ -506,6 +508,8 @@ pub fn rail_button(
     // travelling between icons instead of teleporting. Hover
     // and press washes paint under it and crossfade on their
     // own springs.
+    let selected_state = selected;
+    let selected = selected.unwrap_or(false);
     let seat = crate::anim::selection_factor(ui, ("rail_button", label), selected);
     let hov = crate::anim::hover_factor(ui, ("rail_button", label), response.hovered());
     let press =
@@ -583,7 +587,16 @@ pub fn rail_button(
     if response.has_focus() {
         ui.painter().circle_stroke(rect.center(), 19.25, Stroke::new(1.5_f32, rgb(t.accent)));
     }
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
+    // The accessible name carries what the badge and dot
+    // say visually (the caller composes it), and the
+    // selected state rides along for the entries that have
+    // one; a plain action entry passes None and announces
+    // as a button only.
+    response.widget_info(|| {
+        let mut info = egui::WidgetInfo::labeled(egui::Role::Button, true, a11y_label.to_owned());
+        info.selected = selected_state;
+        info
+    });
     response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label).clicked()
 }
 
