@@ -28,7 +28,7 @@ use std::time::Duration;
 
 use core::update::{InstallKind, ReleaseInfo, UpdateError, Version};
 
-use crate::state::{now_unix, App, Notice};
+use crate::state::{now_unix, App, Notice, NoticeKind};
 
 mod dialog;
 
@@ -339,6 +339,23 @@ pub(crate) fn progress_fraction(received: u64, total: u64) -> Option<f32> {
     Some(((received as f64 / total as f64).min(1.0)) as f32)
 }
 
+/// The background download toast's text for a progress
+/// snapshot: a percent while the total is known, the plain
+/// line before the first chunk lands. The dialog closed
+/// when the download started, so this toast is the only
+/// progress surface; the poll refreshes it as the percent
+/// moves.
+pub(crate) fn download_toast_text(received: u64, total: u64) -> String {
+    match progress_fraction(received, total) {
+        Some(frac) => crate::i18n::tf(
+            "about_page.dialog_downloading",
+            "percent",
+            &((frac * 100.0).round() as u32).to_string(),
+        ),
+        None => crate::i18n::t("about_page.dialog_downloading_unknown"),
+    }
+}
+
 /// Messages from the update worker threads.
 pub(crate) enum UpdateMsg {
     /// A version check finished.
@@ -485,8 +502,9 @@ impl App {
         self.services.update.phase = UpdatePhase::Downloading;
         self.services.update.dialog_open = false;
         self.services.update.worker_started = Some(std::time::Instant::now());
-        self.shell.notice =
-            Some(Notice::busy(crate::i18n::t("about_page.dialog_downloading_unknown")));
+        let toast = download_toast_text(0, 0);
+        self.services.update.download_toast = Some(toast.clone());
+        self.shell.notice = Some(Notice::busy(toast));
         let progress = std::sync::Arc::new(UpdateProgress::new(asset.size));
         self.services.update.progress = Some(progress.clone());
         let (tx, rx) = std::sync::mpsc::channel::<UpdateMsg>();
@@ -521,6 +539,26 @@ impl App {
                 now_unix(),
             ) {
                 self.start_update_check(ctx, false);
+            }
+        }
+        // The download runs behind a toast, so its percent
+        // rides the toast: refresh the text as it moves,
+        // but only while the toast this download raised
+        // still stands. A notice another action raised in
+        // the meantime is never clobbered.
+        if self.services.update.phase == UpdatePhase::Downloading {
+            if let Some(progress) = &self.services.update.progress {
+                let (received, total) = progress.snapshot();
+                let toast = download_toast_text(received, total);
+                let standing = self.shell.notice.as_ref().is_some_and(|notice| {
+                    notice.kind == NoticeKind::Busy
+                        && self.services.update.download_toast.as_deref()
+                            == Some(notice.text.as_str())
+                });
+                if standing && self.services.update.download_toast.as_deref() != Some(&toast) {
+                    self.services.update.download_toast = Some(toast.clone());
+                    self.shell.notice = Some(Notice::busy(toast));
+                }
             }
         }
         // Watchdog: a check worker that outlives its
@@ -577,6 +615,7 @@ impl App {
                     }
                     UpdatePhase::Downloading => {
                         self.services.update.progress = None;
+                        self.services.update.download_toast = None;
                         self.services.update.phase = UpdatePhase::Failed(UpdateFailure::new(
                             UpdateErrorKind::WorkerStopped,
                             crate::i18n::t("about_page.failure_download_stopped"),
@@ -630,12 +669,14 @@ impl App {
             }
             UpdateMsg::Downloaded(Ok(path)) => {
                 self.services.update.progress = None;
+                self.services.update.download_toast = None;
                 self.services.update.target = Some(path);
                 self.services.update.phase = UpdatePhase::Ready;
                 self.services.update.dialog_open = true;
             }
             UpdateMsg::Downloaded(Err(e)) => {
                 self.services.update.progress = None;
+                self.services.update.download_toast = None;
                 self.shell.notice = Some(Notice::error(e.user_message()));
                 self.services.update.phase = UpdatePhase::Failed(e);
             }
@@ -669,12 +710,21 @@ impl App {
             UpdateClick::ShowDialog => self.services.update.dialog_open = true,
             UpdateClick::CheckInBackground => self.start_update_check(ctx, true),
             UpdateClick::ReportBusy => {
-                let key = if self.services.update.phase == UpdatePhase::Downloading {
-                    "about_page.dialog_downloading_unknown"
+                if self.services.update.phase == UpdatePhase::Downloading {
+                    let (received, total) = self
+                        .services
+                        .update
+                        .progress
+                        .as_ref()
+                        .map(|progress| progress.snapshot())
+                        .unwrap_or((0, 0));
+                    let toast = download_toast_text(received, total);
+                    self.services.update.download_toast = Some(toast.clone());
+                    self.shell.notice = Some(Notice::busy(toast));
                 } else {
-                    "about_page.status_checking"
-                };
-                self.shell.notice = Some(Notice::busy(crate::i18n::t(key)));
+                    self.shell.notice =
+                        Some(Notice::busy(crate::i18n::t("about_page.status_checking")));
+                }
             }
         }
     }

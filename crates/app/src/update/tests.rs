@@ -117,6 +117,21 @@ fn progress_counter_round_trips_and_snapshots() {
 }
 
 #[test]
+fn download_toast_carries_the_percent() {
+    // No total yet: the plain line, no invented percent.
+    assert_eq!(download_toast_text(0, 0), "Downloading the new version...");
+    assert_eq!(
+        download_toast_text(45, 100),
+        "Downloading the new version... 45%"
+    );
+    // An overrun clamps at full instead of passing it.
+    assert_eq!(
+        download_toast_text(140, 100),
+        "Downloading the new version... 100%"
+    );
+}
+
+#[test]
 fn staged_installer_target_is_recognized() {
     let installer = PathBuf::from("updates").join("whatNext-Setup.exe");
     assert!(target_is_installer(Some(&installer)));
