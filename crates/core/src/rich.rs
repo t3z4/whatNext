@@ -6,6 +6,19 @@
 //! these reducers to local state immediately (optimistic UI) and
 //! the backend echoes authoritative state back as upserts.
 
+/// A selection as a set: in-range indices, sorted, each once.
+/// Stored selections can carry duplicates or stale indices
+/// after an archive or wire hiccup; counting must treat a
+/// selection as the set it is, never decrement twice for one
+/// vote.
+fn normalize_selection(selection: &[usize], option_count: usize) -> Vec<usize> {
+    let mut out: Vec<usize> =
+        selection.iter().copied().filter(|i| *i < option_count).collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
 /// Applies my vote for option `idx` to a poll.
 ///
 /// Returns the new `(options, my_votes)`. Rules:
@@ -25,7 +38,7 @@ pub fn apply_vote(
     idx: usize,
 ) -> (Vec<(String, u32)>, Vec<usize>) {
     let mut options = options.to_vec();
-    let mut mine: Vec<usize> = my_votes.to_vec();
+    let mut mine: Vec<usize> = normalize_selection(my_votes, options.len());
     if idx >= options.len() {
         return (options, mine);
     }
@@ -76,18 +89,26 @@ pub struct PollTally {
 pub fn apply_poll_ballot(
     options: &[(String, u32)],
     my_votes: &[usize],
-    ballots: &[(String, Vec<usize>)],
+    ballots_in: &[(String, Vec<usize>)],
     voter: &str,
     from_me: bool,
     selected: &[usize],
 ) -> PollTally {
     let mut options = options.to_vec();
-    let mut mine: Vec<usize> = my_votes.to_vec();
-    let mut ballots: Vec<(String, Vec<usize>)> = ballots.to_vec();
-    let mut selected: Vec<usize> =
-        selected.iter().copied().filter(|i| *i < options.len()).collect();
-    selected.sort_unstable();
-    selected.dedup();
+    let mut mine: Vec<usize> = normalize_selection(my_votes, options.len());
+    // One ballot per voter, last one wins: a duplicated voter
+    // entry must not leave a stale ballot behind to count or
+    // retract a second time.
+    let mut ballots: Vec<(String, Vec<usize>)> = Vec::new();
+    for (voter_name, selection) in ballots_in {
+        let selection = normalize_selection(selection, options.len());
+        if let Some(entry) = ballots.iter_mut().find(|(v, _)| v == voter_name) {
+            entry.1 = selection;
+        } else {
+            ballots.push((voter_name.clone(), selection));
+        }
+    }
+    let selected: Vec<usize> = normalize_selection(selected, options.len());
     let old: Vec<usize> = if from_me {
         mine.clone()
     } else {
@@ -131,6 +152,22 @@ pub struct EventTally {
     pub ballots: Vec<(String, crate::model::EventRsvp)>,
 }
 
+/// One ballot per responder, last answer wins, in first-seen
+/// responder order.
+fn normalize_event_ballots(
+    ballots: &[(String, crate::model::EventRsvp)],
+) -> Vec<(String, crate::model::EventRsvp)> {
+    let mut out: Vec<(String, crate::model::EventRsvp)> = Vec::new();
+    for (responder, response) in ballots {
+        if let Some(entry) = out.iter_mut().find(|(v, _)| v == responder) {
+            entry.1 = *response;
+        } else {
+            out.push((responder.clone(), *response));
+        }
+    }
+    out
+}
+
 /// Applies one responder's answer to an event's tallies,
 /// replacing that responder's previous answer (last-response-
 /// wins, the protocol's rule: a response message carries the
@@ -149,7 +186,7 @@ pub fn apply_event_response(
     response: crate::model::EventRsvp,
 ) -> EventTally {
     let mut mine = my_rsvp;
-    let mut ballots: Vec<(String, crate::model::EventRsvp)> = ballots.to_vec();
+    let mut ballots = normalize_event_ballots(ballots);
     if from_me {
         mine = Some(response);
     } else if let Some(entry) = ballots.iter_mut().find(|(v, _)| v == responder) {
@@ -176,16 +213,17 @@ pub fn apply_event_response(
 /// [`apply_event_response`]): my answer is cleared and the
 /// tallies are recomputed from the remaining ballots.
 #[must_use]
-pub fn retract_event_response(ballots: &[(String, crate::model::EventRsvp)]) -> EventTally {
+pub fn retract_event_response(ballots_in: &[(String, crate::model::EventRsvp)]) -> EventTally {
+    let ballots = normalize_event_ballots(ballots_in);
     let (mut going, mut maybe, mut not_going) = (0_u32, 0_u32, 0_u32);
-    for (_, r) in ballots {
+    for (_, r) in &ballots {
         match r {
             crate::model::EventRsvp::Going => going += 1,
             crate::model::EventRsvp::Maybe => maybe += 1,
             crate::model::EventRsvp::NotGoing => not_going += 1,
         }
     }
-    EventTally { going, maybe, not_going, my_rsvp: None, ballots: ballots.to_vec() }
+    EventTally { going, maybe, not_going, my_rsvp: None, ballots }
 }
 
 /// Days since the unix epoch for a civil date (Howard
@@ -601,6 +639,43 @@ mod tests {
             apply_poll_ballot(&opts, &mine, &ballots, "x", true, &[9]);
         assert!(mine.is_empty());
         assert_eq!(opts.iter().map(|(_, v)| v).sum::<u32>(), 7);
+    }
+
+    #[test]
+    fn duplicated_selections_and_ballots_count_once() {
+        // A stored selection with a duplicate index retracts
+        // one vote, not two.
+        let (opts, mine) = apply_vote(&options(), &[1, 1], false, 2);
+        assert_eq!(opts[1].1, 4);
+        assert_eq!(opts[2].1, 1);
+        assert_eq!(mine, vec![2]);
+        // A duplicated voter ballot: the last one is the
+        // voter's selection, and replacing it moves one vote.
+        let ballots = vec![
+            ("voter".to_owned(), vec![0]),
+            ("voter".to_owned(), vec![1, 1]),
+        ];
+        let PollTally { options: opts, ballots, .. } =
+            apply_poll_ballot(&options(), &[], &ballots, "voter", false, &[2]);
+        assert_eq!(opts[0].1, 3, "the stale first ballot never counted");
+        assert_eq!(opts[1].1, 4);
+        assert_eq!(opts[2].1, 1);
+        assert_eq!(ballots, vec![("voter".to_owned(), vec![2])]);
+        // Event ballots dedupe the same way.
+        let tally = apply_event_response(
+            None,
+            &[
+                ("a".to_owned(), crate::model::EventRsvp::Going),
+                ("a".to_owned(), crate::model::EventRsvp::Maybe),
+            ],
+            "b",
+            false,
+            crate::model::EventRsvp::Going,
+        );
+        assert_eq!((tally.going, tally.maybe, tally.not_going), (1, 1, 0));
+        assert_eq!(tally.ballots.len(), 2);
+        let retracted = retract_event_response(&tally.ballots);
+        assert_eq!((retracted.going, retracted.maybe), (1, 1));
     }
 
     #[test]
