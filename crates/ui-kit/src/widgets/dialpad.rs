@@ -112,12 +112,13 @@ pub fn dialpad_body(
 /// painting past its edge or under the keys. Estimated
 /// from the caption size so the slot is reserved before
 /// the state paints, keeping the keys still.
-fn dialpad_slot_height(available_width: f32, labels: &DialpadLabels<'_>) -> f32 {
-    let text = labels.not_found.or(labels.error).unwrap_or("");
-    // Caption text averages a little over half its size
-    // per character in the UI face.
-    let est_w = text.chars().count() as f32 * 6.5;
-    if est_w > available_width.max(0.0) && available_width > 0.0 {
+fn dialpad_slot_height(available_width: f32, _labels: &DialpadLabels<'_>) -> f32 {
+    // The height follows the surface width alone, never
+    // the lookup result: a not-found line carrying a long
+    // number wraps inside the narrow dialog, and reserving
+    // the second line only once it arrives would move the
+    // keys under the user's finger.
+    if available_width > 0.0 && available_width < 320.0 {
         36.0
     } else {
         20.0
@@ -227,13 +228,17 @@ mod tests {
     }
 
     #[test]
-    fn lookup_slot_grows_only_when_the_line_must_wrap() {
+    fn lookup_slot_height_follows_the_surface_not_the_result() {
         assert_eq!(dialpad_slot_height(400.0, &labels(None, None)), 20.0);
         assert_eq!(dialpad_slot_height(400.0, &labels(Some("Not on WhatsApp"), None)), 20.0);
+        // The narrow dialog reserves the wrapped height
+        // before any result arrives, so checking and
+        // not-found hold the keys in the same place.
+        assert_eq!(dialpad_slot_height(272.0, &labels(None, None)), 36.0);
         assert_eq!(
             dialpad_slot_height(
-                160.0,
-                &labels(None, Some("The lookup failed, check the connection"))
+                272.0,
+                &labels(Some("The number +628123456789012 is not on WhatsApp"), None)
             ),
             36.0
         );
