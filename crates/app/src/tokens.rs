@@ -188,23 +188,6 @@ pub mod connect {
 
 /// Channel dock (`panels/channels.rs`).
 pub mod channels {
-    /// Followers count (12.5 pt, shipped; off-ladder).
-    pub const FOLLOWERS_SIZE: f32 = 12.5;
-    /// Follow pill radius (21 pt; the pill is 42 pt tall).
-    pub const FOLLOW_PILL_RADIUS: u8 = 21;
-    /// Skeleton section bar radius (7 pt; the bar is 14 pt tall).
-    pub const SKELETON_SECTION_RADIUS: u8 = 7;
-    /// Skeleton row bar radius (6 pt; the bars are 12 pt tall).
-    /// Follow pill label (13.5 pt, shipped; off-ladder).
-    pub const FOLLOW_LABEL_SIZE: f32 = 13.5;
-    /// Channel name (15.5 pt, shipped; off-ladder).
-    pub const NAME_SIZE: f32 = 15.5;
-    /// Channel search pill label (14.5 pt, shipped; off-ladder).
-    pub const SEARCH_PILL_LABEL_SIZE: f32 = 14.5;
-    /// Found-channel card name (15 pt, shipped; off-ladder).
-    pub const FOUND_NAME_SIZE: f32 = 15.0;
-    /// Discover subtitle (13.5 pt, shipped; off-ladder).
-    pub const DISCOVER_SUB_SIZE: f32 = 13.5;
     /// Outline button radius (21 pt; the button is 42 pt tall).
     pub const OUTLINE_BUTTON_RADIUS: u8 = 21;
     /// Outline button label (14.5 pt, shipped; off-ladder).
