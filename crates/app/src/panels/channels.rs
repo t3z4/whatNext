@@ -244,7 +244,10 @@ impl App {
                     .iter()
                     .filter(|c| c.kind == ChatKind::Channel && !c.archived)
                     .filter(|c| query.is_empty() || c.title.to_lowercase().contains(&query))
-                    .cloned()
+                    // Identity clones like the portrait
+                    // section: a full clone copies every
+                    // channel's message history per frame.
+                    .map(Chat::identity_clone)
                     .collect();
                 if rows.is_empty() && query.is_empty() {
                     crate::empty_states::composed(
