@@ -346,6 +346,18 @@ fn dialpad_submit_needs_seven_digits() {
     assert!(!dialpad_can_submit("+12345"));
     assert!(dialpad_can_submit("1234567"));
     assert!(dialpad_can_submit("+62 812-3456"), "formatting does not count, digits do");
+    assert!(dialpad_can_submit("+123456789012345"), "fifteen digits is the E.164 maximum");
+    assert!(!dialpad_can_submit("+1234567890123456"), "sixteen digits names nobody");
+    // The keypad itself stops at fifteen digits and ignores
+    // anything that is not a single digit key.
+    let mut phone = String::new();
+    for _ in 0..20 {
+        dialpad_press(&mut phone, "1");
+    }
+    assert_eq!(phone.len(), 15);
+    dialpad_press(&mut phone, "12");
+    dialpad_press(&mut phone, "x");
+    assert_eq!(phone.len(), 15);
 }
 
 /// The form's split: the longest dial code that prefixes
@@ -388,4 +400,63 @@ fn new_contact_can_save_needs_a_name_and_a_plausible_number() {
     assert!(!new_contact_can_save("  ", "62", "812345678"), "a blank name is no name");
     assert!(!new_contact_can_save("Nadia", "62", "8123"), "five digits total is too few");
     assert!(!new_contact_can_save("Nadia", "62", ""), "no number, no save");
+}
+
+/// A saved person's known @username reaches their picker
+/// row from the contact-info cache, and the picker search
+/// matches the handle (with or without the `@`), so
+/// searching someone already in the list finds their row
+/// instead of only offering a fresh lookup.
+#[test]
+fn picker_search_matches_a_known_username() {
+    let (mut app, _evt_tx, _ctx, _cmd_rx) = super::channel_tests::live_app();
+    let jid = "15550101@s.whatsapp.net";
+    app.chatlist.chats.clear();
+    app.session
+        .live
+        .as_mut()
+        .unwrap()
+        .saved_contacts
+        .insert(jid.to_owned(), "Emma Wilson".to_owned());
+    app.session.contact_info.insert(
+        jid.to_owned(),
+        backend::ContactUserInfo {
+            jid: jid.to_owned(),
+            pn_jid: Some(jid.to_owned()),
+            lid: None,
+            about: None,
+            picture_id: None,
+            is_business: false,
+            verified_name: None,
+            username: Some("emma.wilson".to_owned()),
+        },
+    );
+    let contacts = app.new_chat_contacts();
+    let emma = contacts.iter().find(|c| c.name == "Emma Wilson").expect("the saved contact lists");
+    assert_eq!(emma.username, "emma.wilson", "the known handle reaches the row");
+    for query in ["@emma.wilson", "emma.wilson", "@EMMA"] {
+        let found = filter_new_chat_contacts(&contacts, query);
+        assert_eq!(found.len(), 1, "the handle search finds the row: {query}");
+        assert_eq!(found[0].name, "Emma Wilson");
+    }
+}
+
+/// The E.164 ceiling: the dialpad stops taking digits at
+/// fifteen, and a pasted number past the ceiling cannot
+/// submit or save, instead of sending a lookup the server
+/// can only refuse.
+#[test]
+fn phone_numbers_stop_at_the_e164_ceiling() {
+    let mut phone = String::from("+");
+    for _ in 0..20 {
+        dialpad_press(&mut phone, "6");
+    }
+    assert_eq!(phone, "+666666666666666", "the keypad stops at fifteen digits");
+    assert!(dialpad_can_submit(&phone));
+    assert!(!dialpad_can_submit("+6666666666666666"), "sixteen digits cannot submit");
+    assert!(new_contact_can_save("Nadia", "62", "8123456789012"));
+    assert!(
+        !new_contact_can_save("Nadia", "62", "81234567890123"),
+        "a composed number past fifteen digits cannot save"
+    );
 }

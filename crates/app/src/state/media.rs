@@ -134,13 +134,11 @@ pub(crate) struct MediaState {
     /// most once per message.
     pub(crate) poster_fetch: std::collections::HashMap<u64, PhotoFetchState>,
     /// Fetched cache files for regular videos, per app message
-    /// ID, ready to hand to the player.
-    pub(crate) video_files: std::collections::HashMap<u64, String>,
-    /// Statted byte counts for `video_files`, keyed by message
-    /// ID with the path they were statted for: the viewer
-    /// paints the size every frame and must not stat the file
-    /// every frame. A replaced path misses and re-stats.
-    pub(crate) video_file_sizes: std::collections::HashMap<u64, (String, u64)>,
+    /// ID, ready to hand to the player, with the statted byte
+    /// count once the viewer has painted the size (it paints
+    /// every frame and must not stat the file every frame; a
+    /// replaced path lands with no count and re-stats).
+    pub(crate) video_files: std::collections::HashMap<u64, (String, Option<u64>)>,
     /// Fetched bytes for view-once videos, per app message ID.
     /// Memory only: view-once bytes are never written to disk.
     pub(crate) video_bytes: std::collections::HashMap<u64, Vec<u8>>,

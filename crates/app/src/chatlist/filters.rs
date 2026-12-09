@@ -73,9 +73,12 @@ pub(crate) struct RosterCounts {
 /// on every frame before: a cloned JID list for every DM, a
 /// rebuilt hash set, and a full roster scan, all producing the
 /// same answer until the roster actually changes. The memo is
-/// kept in egui's temp data, the way the filter chip row keeps
-/// its drag state, and is rebuilt only when its key moves.
-#[derive(Clone, Default)]
+/// kept in egui's temp data behind an `Arc`, the way the
+/// filter chip row keeps its drag state, and is rebuilt only
+/// when its key moves: temp data clones what it hands out,
+/// so a plain struct deep-cloned the whole JID list on every
+/// frame the memo hit.
+#[derive(Default)]
 pub(super) struct VerifiedBadgeMemo {
     /// The session's roster generation, verified-name count,
     /// and asserted-tier fold when the memo was built. The
@@ -92,14 +95,27 @@ pub(super) struct VerifiedBadgeMemo {
     pub(super) applied: std::collections::HashSet<u64>,
 }
 
+#[cfg(test)]
 pub(crate) fn roster_counts(chats: &[Chat]) -> RosterCounts {
+    roster_counts_and_unread(chats).0
+}
+
+/// The roster counts and the badge unread total from one
+/// pass: the rail, the bottom bar, the tray and the chat
+/// list header each asked for one of the two every frame,
+/// and each ask walked the whole roster.
+fn roster_counts_and_unread(chats: &[Chat]) -> (RosterCounts, u32) {
     let mut counts = RosterCounts::default();
+    let mut total_unread = 0u32;
     for c in chats {
         if ChatFilter::Archived.matches(c) {
             counts.archived += 1;
         }
         if ChatFilter::Locked.matches(c) {
             counts.locked += 1;
+        }
+        if !c.locked && c.kind != ChatKind::Channel {
+            total_unread = total_unread.saturating_add(c.unread);
         }
         if ChatFilter::Unread.matches(c) {
             counts.unread += 1;
@@ -111,7 +127,52 @@ pub(crate) fn roster_counts(chats: &[Chat]) -> RosterCounts {
             counts.groups += 1;
         }
     }
-    counts
+    (counts, total_unread)
+}
+
+/// The memoized roster counts and unread total, keyed on
+/// the live session's roster generation and the roster
+/// length. Every field either answer reads (unread,
+/// archived, locked, favorite, kind) is a filter input, so
+/// a standing generation proves both answers still stand,
+/// the same witness the filter memo keys on. Demo mode has
+/// no generation and its rosters are small: it computes
+/// directly and stores nothing.
+#[derive(Clone, Copy)]
+pub(crate) struct CountsMemo {
+    key: (u64, usize),
+    counts: RosterCounts,
+    total_unread: u32,
+}
+
+impl App {
+    fn counts_memo(&self) -> (RosterCounts, u32) {
+        let Some(session) = &self.session.live else {
+            return roster_counts_and_unread(&self.chatlist.chats);
+        };
+        let key = (session.roster_generation, self.chatlist.chats.len());
+        if let Some(memo) = self.chatlist.filter_memo.borrow().counts {
+            if memo.key == key {
+                return (memo.counts, memo.total_unread);
+            }
+        }
+        let (counts, total_unread) = roster_counts_and_unread(&self.chatlist.chats);
+        self.chatlist.filter_memo.borrow_mut().counts =
+            Some(CountsMemo { key, counts, total_unread });
+        (counts, total_unread)
+    }
+
+    /// The header and chip counts, memoized (see
+    /// [`CountsMemo`]).
+    pub(crate) fn roster_counts_cached(&self) -> RosterCounts {
+        self.counts_memo().0
+    }
+
+    /// The badge unread total, memoized (see
+    /// [`CountsMemo`]).
+    pub(crate) fn total_unread_cached(&self) -> u32 {
+        self.counts_memo().1
+    }
 }
 
 /// What the filter row's labels button produced this
@@ -1029,33 +1090,136 @@ pub(crate) struct VisibleChatsKey {
 
 /// The chat list's filter memo: the key the visible ordering
 /// was computed under, and the ordering itself as indices
-/// into `App::chats`. Indices, not references, so the memo
-/// can live inside the app it indexes.
+/// into `App::chats`, with the per-row heights beside it.
+/// Indices, not references, so the memo can live inside the
+/// app it indexes; both vectors ride in `Arc`s so the row
+/// strip can hold them across its mutable borrow of the app
+/// without cloning two roster-sized vectors every frame.
+/// `parent_fold` is the fold of the visible rows'
+/// parent-line flags the heights were built from: the
+/// community tag behind that flag is not a filter input, so
+/// it can move without the key moving, and the fold is what
+/// catches it.
+/// The chat list's memo cell: the filter ordering memo and
+/// the roster counts memo share the one state field, each
+/// keyed on the roster generation it answers for.
+#[derive(Default)]
+pub(crate) struct ChatListMemos {
+    pub(crate) filter: Option<FilterMemo>,
+    pub(crate) counts: Option<CountsMemo>,
+}
+
 #[derive(Clone)]
 pub(crate) struct FilterMemo {
     key: VisibleChatsKey,
-    pub(crate) indices: Vec<usize>,
+    pub(crate) indices: std::sync::Arc<Vec<usize>>,
+    heights: std::sync::Arc<Vec<f32>>,
+    parent_fold: u64,
 }
 
 impl App {
     /// The visible chats for the current filter and query, as
     /// indices into `chats`, memoized on [`VisibleChatsKey`]:
     /// on a
-    /// key hit the cached ordering is returned by reference,
-    /// with no fold over the roster's text and no fresh Vec;
+    /// key hit the cached ordering is returned shared, with
+    /// no fold over the roster's text and no fresh Vec;
     /// the full filter (with its per-chat lowercase
     /// allocations) runs only when the key moves. The label
     /// selection rides in the key as the filtered label's ID
     /// plus a fold of its member set: any membership change
     /// re-runs the filter, definition-only changes do not need
     /// to.
-    pub(crate) fn visible_chats(&self) -> std::cell::Ref<'_, Vec<usize>> {
-        let key = self.visible_chats_key();
-        if self.chatlist.filter_memo.borrow().as_ref().is_some_and(|memo| memo.key == key) {
-            return std::cell::Ref::map(self.chatlist.filter_memo.borrow(), |memo| {
-                &memo.as_ref().expect("the memo was just checked").indices
-            });
+    pub(crate) fn visible_chats(&self) -> std::sync::Arc<Vec<usize>> {
+        self.visible_memo().0
+    }
+
+    /// The visible ordering with its per-row heights, for
+    /// the row strip: both shared from the memo, so a frame
+    /// whose key and parent-line fold stand allocates
+    /// neither vector.
+    pub(crate) fn visible_rows(&self) -> (std::sync::Arc<Vec<usize>>, std::sync::Arc<Vec<f32>>) {
+        let (indices, heights) = self.visible_memo();
+        let fold = self.parent_line_fold(&indices);
+        let memo = self.chatlist.filter_memo.borrow();
+        if memo
+            .filter
+            .as_ref()
+            .is_some_and(|memo| memo.parent_fold == fold && memo.heights.len() == indices.len())
+        {
+            return (indices, heights);
         }
+        drop(memo);
+        let heights: Vec<f32> = indices
+            .iter()
+            .map(|&i| {
+                if self.chatlist.chats.get(i).is_some_and(super::rows::chat_has_parent_line) {
+                    super::PARENT_ROW_H
+                } else {
+                    super::ROW_H
+                }
+            })
+            .collect();
+        let heights = std::sync::Arc::new(heights);
+        if let Some(memo) = self.chatlist.filter_memo.borrow_mut().filter.as_mut() {
+            memo.heights = heights.clone();
+            memo.parent_fold = fold;
+        }
+        (indices, heights)
+    }
+
+    /// The fold of the visible rows' parent-line flags, in
+    /// row order. Allocation-free; the community tag trim
+    /// inside `chat_has_parent_line` is the same check the
+    /// height table itself makes.
+    fn parent_line_fold(&self, indices: &[usize]) -> u64 {
+        let mut fp: u64 = 0xcbf2_9ce4_8422_2325;
+        for &i in indices {
+            let parent = self.chatlist.chats.get(i).is_some_and(super::rows::chat_has_parent_line);
+            fp ^= u64::from(parent);
+            fp = fp.wrapping_mul(0x0100_0000_01b3);
+        }
+        fp
+    }
+
+    /// The memo's shared ordering and heights, rebuilding
+    /// the ordering when the key moved. The hit check
+    /// compares the key's fields in place: building the key
+    /// first cloned the search query and the label ID on
+    /// every call, hit or miss.
+    fn visible_memo(&self) -> (std::sync::Arc<Vec<usize>>, std::sync::Arc<Vec<f32>>) {
+        let label_members =
+            self.panels.business.label_filter.as_ref().map_or(0, |label_id| {
+                label_members_fold(&self.panels.business.chat_labels, label_id)
+            });
+        let (roster_generation, demo_fingerprint) = match &self.session.live {
+            Some(session) => (Some(session.roster_generation), 0),
+            None => (None, self.roster_fingerprint()),
+        };
+        {
+            let memo = self.chatlist.filter_memo.borrow();
+            if let Some(memo) = memo.filter.as_ref() {
+                let key = &memo.key;
+                if key.roster_generation == roster_generation
+                    && key.demo_fingerprint == demo_fingerprint
+                    && key.filter == self.chatlist.filter as u8
+                    && key.search == self.chatlist.search
+                    && key.label.as_deref() == self.panels.business.label_filter.as_deref()
+                    && key.label_members == label_members
+                    && key.chats_len == self.chatlist.chats.len()
+                {
+                    return (memo.indices.clone(), memo.heights.clone());
+                }
+            }
+        }
+        let key = VisibleChatsKey {
+            roster_generation,
+            demo_fingerprint,
+            filter: self.chatlist.filter as u8,
+            search: self.chatlist.search.clone(),
+            label: self.panels.business.label_filter.clone(),
+            label_members,
+            chats_len: self.chatlist.chats.len(),
+        };
         let mut filtered =
             filter_chats(&self.chatlist.chats, self.chatlist.filter, &self.chatlist.search);
         if let Some(label_id) = &self.panels.business.label_filter {
@@ -1083,35 +1247,19 @@ impl App {
             .iter()
             .map(|c| ((*c as *const Chat) as usize - base) / std::mem::size_of::<Chat>())
             .collect();
-        *self.chatlist.filter_memo.borrow_mut() = Some(FilterMemo { key, indices });
-        std::cell::Ref::map(self.chatlist.filter_memo.borrow(), |memo| {
-            &memo.as_ref().expect("the memo was just stored").indices
-        })
-    }
-}
-
-impl App {
-    /// The current [`VisibleChatsKey`]: the roster generation
-    /// in live mode, the fingerprint fold in demo mode (see
-    /// the key's doc comment for why the two modes differ).
-    fn visible_chats_key(&self) -> VisibleChatsKey {
-        let label_members =
-            self.panels.business.label_filter.as_ref().map_or(0, |label_id| {
-                label_members_fold(&self.panels.business.chat_labels, label_id)
-            });
-        let (roster_generation, demo_fingerprint) = match &self.session.live {
-            Some(session) => (Some(session.roster_generation), 0),
-            None => (None, self.roster_fingerprint()),
-        };
-        VisibleChatsKey {
-            roster_generation,
-            demo_fingerprint,
-            filter: self.chatlist.filter as u8,
-            search: self.chatlist.search.clone(),
-            label: self.panels.business.label_filter.clone(),
-            label_members,
-            chats_len: self.chatlist.chats.len(),
-        }
+        let indices = std::sync::Arc::new(indices);
+        // Heights start empty; `visible_rows` fills them on
+        // its first call (the length check there refuses the
+        // empty table) and the fold check keeps them honest
+        // from there.
+        let heights = std::sync::Arc::new(Vec::new());
+        self.chatlist.filter_memo.borrow_mut().filter = Some(FilterMemo {
+            key,
+            indices: indices.clone(),
+            heights: heights.clone(),
+            parent_fold: u64::MAX,
+        });
+        (indices, heights)
     }
 }
 

@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::theme::rgb;
+use crate::tokens::{bubble, TEXT_CAPTION, TEXT_MICRO};
 use core::model::{Message, MessageKind};
 use core::theme::Tokens;
 use eframe::egui::{self, Align, Color32, CornerRadius, FontId, Layout, Pos2, Rect, Vec2};
@@ -16,8 +17,17 @@ pub(super) const CAROUSEL_MAX_CARDS: usize = 10;
 pub(super) const CAROUSEL_MAX_BUTTONS_PER_CARD: usize = 10;
 pub(super) const CAROUSEL_CARDS_PER_ROW: usize = 2;
 
+/// One carousel card's width inside a bubble inner width:
+/// the native 150 pt card while two of them plus their gap
+/// fit, yielding together when a raised render scale leaves
+/// a narrower pane, so the second card never paints past
+/// the bubble's edge.
+pub(super) fn carousel_card_w(inner_w: f32) -> f32 {
+    ((inner_w - 8.0) / 2.0).clamp(0.0, 150.0)
+}
+
 /// The carousel cards' uniform height: the tallest card's
-/// content at the cards' fixed text width (title, body and
+/// content at the cards' text width (title, body and
 /// the button block), floored at the 118 px the cards have
 /// always taken so short content keeps its exact geometry.
 /// The heights come from real galleys: the fixed height let
@@ -28,6 +38,7 @@ pub(super) fn carousel_card_h(
     cards: &[core::model::CarouselCard],
     text_color: Color32,
     secondary: Color32,
+    text_w: f32,
 ) -> f32 {
     let mut block_max = 0.0_f32;
     for card in cards.iter().take(CAROUSEL_MAX_CARDS) {
@@ -39,12 +50,16 @@ pub(super) fn carousel_card_h(
         let title_h = if card.title.is_empty() {
             0.0
         } else {
-            layout_text(ui, &card.title, FontId::proportional(12.0), text_color, 134.0).size().y
+            layout_text(ui, &card.title, FontId::proportional(TEXT_CAPTION), text_color, text_w)
+                .size()
+                .y
         };
         let body_h = if card.body.is_empty() {
             0.0
         } else {
-            layout_text(ui, &card.body, FontId::proportional(12.0), secondary, 134.0).size().y
+            layout_text(ui, &card.body, FontId::proportional(TEXT_CAPTION), secondary, text_w)
+                .size()
+                .y
         };
         // The body starts at the fixed +27 offset, pushed
         // down by however far the title wrapped past its
@@ -160,6 +175,23 @@ pub(crate) fn sticker_dims(aspect: Option<f32>) -> (f32, f32) {
             }
         }
         _ => (140.0, 140.0),
+    }
+}
+
+/// [`sticker_dims`] capped to the bubble's inner width: a
+/// raised render scale can leave a pane narrower than the
+/// sticker's 160 pt longest side, and the artwork scales
+/// down with its aspect kept instead of painting past the
+/// stream edge. Measure and paint share this so the
+/// reserved height is the painted height.
+pub(crate) fn sticker_dims_capped(aspect: Option<f32>, max_w: f32) -> (f32, f32) {
+    let (w, h) = sticker_dims(aspect);
+    if w <= max_w {
+        (w, h)
+    } else if max_w <= 0.0 {
+        (0.0, 0.0)
+    } else {
+        (max_w, h * max_w / w)
     }
 }
 
@@ -451,7 +483,7 @@ pub(super) fn paint_tile_badge(
     label: &str,
     t: Tokens,
 ) {
-    let g = layout_text(ui, label, FontId::proportional(10.0), rgb(t.text_primary), 80.0);
+    let g = layout_text(ui, label, FontId::proportional(TEXT_MICRO), rgb(t.text_primary), 80.0);
     // Clamp the chip inside the tile it rides: on an
     // ultra-wide video's short strip the fixed 20 px anchor
     // put the badge's bottom past the tile .
@@ -505,7 +537,12 @@ pub(super) fn paint_view_once_row(
     label: &str,
     opened: bool,
 ) {
-    let thumb = Rect::from_min_size(Pos2::new(x, y), Vec2::splat(VIEW_ONCE_THUMB));
+    // The thumbnail yields to a bubble narrower than
+    // itself (a raised render scale on the minimum
+    // window); the label column only stands while it has
+    // room beside the thumbnail.
+    let thumb_side = VIEW_ONCE_THUMB.min(inner_w.max(0.0));
+    let thumb = Rect::from_min_size(Pos2::new(x, y), Vec2::splat(thumb_side));
     painter.rect_filled(thumb, CornerRadius::same(t.radius.micro), inner_card_fill(t, mine));
     if let Some(tex) = tex {
         let uv = tex_aspect.map_or(Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), |a| {
@@ -526,8 +563,11 @@ pub(super) fn paint_view_once_row(
             Color32::from_rgba_unmultiplied(bubble.0, bubble.1, bubble.2, 150),
         );
     }
+    if inner_w <= thumb_side + 30.0 {
+        return;
+    }
     let icon_color = if opened { rgb(t.text_faint) } else { rgb(t.accent) };
-    let center = Pos2::new(x + VIEW_ONCE_THUMB + 18.0, y + VIEW_ONCE_THUMB / 2.0);
+    let center = Pos2::new(x + thumb_side + 18.0, y + VIEW_ONCE_THUMB / 2.0);
     crate::icons::draw(
         painter,
         crate::icons::Icon::LooksOne,
@@ -537,14 +577,20 @@ pub(super) fn paint_view_once_row(
         icon_color,
     );
     let label_color = if opened { rgb(t.text_faint) } else { rgb(t.text_primary) };
-    let text_x = x + VIEW_ONCE_THUMB + 30.0;
-    let g = layout_text(ui, label, FontId::proportional(15.0), label_color, inner_w - (text_x - x));
+    let text_x = x + thumb_side + 30.0;
+    let g = layout_text(
+        ui,
+        label,
+        FontId::proportional(bubble::BODY_SIZE),
+        label_color,
+        (inner_w - (text_x - x)).max(0.0),
+    );
     painter.galley(Pos2::new(text_x, y + 8.0), g, label_color);
     if !opened {
         let g = layout_text(
             ui,
             &crate::i18n::t("view_once.label"),
-            FontId::proportional(10.0),
+            FontId::proportional(TEXT_MICRO),
             rgb(t.text_faint),
             inner_w - (text_x - x),
         );
@@ -563,7 +609,7 @@ pub(super) fn view_once_special_size(ui: &egui::Ui, sentence: &str, wrap: f32) -
     let g = layout_text(
         ui,
         sentence,
-        FontId::proportional(15.0),
+        FontId::proportional(bubble::BODY_SIZE),
         Color32::WHITE,
         (wrap - 34.0).max(40.0),
     );
@@ -593,8 +639,13 @@ pub(super) fn paint_view_once_special_row(
         accent,
     );
     let color = rgb(t.text_primary);
-    let g =
-        layout_text(ui, sentence, FontId::proportional(15.0), color, (inner_w - 34.0).max(40.0));
+    let g = layout_text(
+        ui,
+        sentence,
+        FontId::proportional(bubble::BODY_SIZE),
+        color,
+        (inner_w - 34.0).max(40.0),
+    );
     painter.galley(Pos2::new(x + 32.0, y + 3.0), g, color);
 }
 
@@ -622,7 +673,7 @@ pub(super) fn paint_opened_receipt(
     let g = layout_text(
         ui,
         &crate::i18n::t("message.opened"),
-        FontId::proportional(15.0),
+        FontId::proportional(bubble::BODY_SIZE),
         faint,
         inner_w - 34.0,
     );
@@ -684,14 +735,16 @@ pub(super) fn doc_dl_rect(x: f32, y: f32, inner_w: f32) -> Rect {
 /// ("1.2 MB").
 /// A byte count the way file cards state it: bytes under
 /// 1 KiB (a small file is never "0 KB"), KiB below 1 MiB,
-/// then MiB with one decimal.
+/// then MiB and GiB with one decimal.
 pub(super) fn human_size(size_bytes: u64) -> String {
     if size_bytes < 1024 {
         format!("{size_bytes} B")
     } else if size_bytes < 1024 * 1024 {
         format!("{} KB", size_bytes / 1024)
-    } else {
+    } else if size_bytes < 1024 * 1024 * 1024 {
         format!("{:.1} MB", size_bytes as f64 / (1024.0 * 1024.0))
+    } else {
+        format!("{:.1} GB", size_bytes as f64 / (1024.0 * 1024.0 * 1024.0))
     }
 }
 
@@ -771,7 +824,7 @@ pub(crate) fn message_album(
         layout_text(
             ui,
             c,
-            eframe::egui::FontId::proportional(15.0),
+            eframe::egui::FontId::proportional(bubble::BODY_SIZE),
             rgb(t.text_primary),
             grid_w - ALBUM_CAPTION_INSET * 2.0,
         )
@@ -885,7 +938,7 @@ pub(crate) fn message_album(
                 rect.center(),
                 egui::Align2::CENTER_CENTER,
                 format!("+{}", items.len() - shown),
-                eframe::egui::FontId::proportional(19.0),
+                eframe::egui::FontId::proportional(bubble::ALBUM_OVERFLOW_SIZE),
                 Color32::WHITE,
             );
         }
