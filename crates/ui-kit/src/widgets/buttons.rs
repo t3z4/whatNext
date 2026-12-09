@@ -575,10 +575,9 @@ pub fn chip(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) -> egui::
     // white at 10 percent over the panel on dark schemes,
     // black at 20 percent on light ones, composited through
     // the text token as the scheme pole.
-    let dark_scheme = u32::from(t.text_primary.0)
-        + u32::from(t.text_primary.1)
-        + u32::from(t.text_primary.2)
-        > u32::from(t.bg_panel.0) + u32::from(t.bg_panel.1) + u32::from(t.bg_panel.2);
+    let dark_scheme =
+        u32::from(t.text_primary.0) + u32::from(t.text_primary.1) + u32::from(t.text_primary.2)
+            > u32::from(t.bg_panel.0) + u32::from(t.bg_panel.1) + u32::from(t.bg_panel.2);
     let ring = core::theme::mix(t.bg_panel, t.text_primary, if dark_scheme { 0.10 } else { 0.20 });
     ui.painter().rect_stroke(rect, radius, Stroke::new(1.0, rgb(ring)), egui::StrokeKind::Inside);
     if response.has_focus() {
