@@ -934,3 +934,12 @@ fn status_viewer_wakes_on_the_progress_cadence() {
     assert_eq!(status_wake_secs(5.0, 5.0), 0.0);
     assert_eq!(status_wake_secs(6.0, 5.0), 0.0);
 }
+
+#[test]
+fn viewer_step_back_from_the_first_item_restarts_it() {
+    assert_eq!(viewer_step_target(0, 3, -1), (0, true));
+    assert_eq!(viewer_step_target(2, 3, -1), (1, false));
+    assert_eq!(viewer_step_target(0, 3, 1), (1, false));
+    assert_eq!(viewer_step_target(2, 3, 1), (2, false));
+    assert_eq!(viewer_step_target(0, 1, -1), (0, true));
+}

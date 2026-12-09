@@ -1899,6 +1899,18 @@ fn status_progress(elapsed: f64, seconds: f64) -> f32 {
 /// with the timer instead of freezing until the advance, and
 /// never past the item's end, so the advance itself lands on
 /// time. An item already at its end wakes at once.
+/// Where a viewer step lands: the clamped next index, and
+/// whether stepping back from the first item restarts it
+/// instead (the native viewer's tap-back on the first
+/// status replays it from the top of its segment).
+fn viewer_step_target(index: usize, len: usize, step: i32) -> (usize, bool) {
+    if step < 0 && index == 0 {
+        return (0, true);
+    }
+    let next = (index as i32 + step).clamp(0, len.saturating_sub(1) as i32) as usize;
+    (next, false)
+}
+
 fn status_wake_secs(elapsed: f64, seconds: f64) -> f64 {
     let cadence = crate::motion::STATUS_PROGRESS_REPAINT_MS as f64 / 1000.0;
     (seconds - elapsed).clamp(0.0, cadence)
@@ -4071,14 +4083,28 @@ impl App {
         let mut close = false;
         let mut step: i32 = 0;
         let mut retry_photo = false;
+        // Escape peels one layer: the viewers sheet first,
+        // then the reply field's focus (the field itself
+        // surrenders it), then the viewer. The arrow keys
+        // step the run only while nothing else owns them:
+        // typing a reply moves its caret, and the viewers
+        // sheet reads over a paused run.
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            close = true;
+            if viewer.show_viewers {
+                if let Some(live_viewer) = &mut self.panels.updates.viewer {
+                    live_viewer.show_viewers = false;
+                }
+            } else if !reply_focused {
+                close = true;
+            }
         }
-        if !exiting && ctx.input(|i| i.key_pressed(egui::Key::ArrowLeft)) {
-            step = -1;
-        }
-        if !exiting && ctx.input(|i| i.key_pressed(egui::Key::ArrowRight)) {
-            step = 1;
+        if !exiting && !reply_focused && !viewer.show_viewers {
+            if ctx.input(|i| i.key_pressed(egui::Key::ArrowLeft)) {
+                step = -1;
+            }
+            if ctx.input(|i| i.key_pressed(egui::Key::ArrowRight)) {
+                step = 1;
+            }
         }
         egui::Area::new(egui::Id::unique("status_viewer"))
             .order(egui::Order::Foreground)
@@ -4190,7 +4216,7 @@ impl App {
                 ctx.data_mut(|d| {
                     d.insert_temp(egui::Id::unique("status_viewer_stage_held"), held);
                 });
-                if stage_resp.clicked() && !exiting && !photo_failed {
+                if stage_resp.clicked() && !exiting && !photo_failed && !viewer.show_viewers {
                     if let Some(pos) = stage_resp.interact_pointer_pos() {
                         step = if pos.x < stage_rect.left() + stage_rect.width() / 3.0 {
                             -1
@@ -4652,8 +4678,12 @@ impl App {
         }
         if step != 0 {
             if let Some(live_viewer) = &mut self.panels.updates.viewer {
-                let next = (index as i32 + step).clamp(0, run.len() as i32 - 1) as usize;
-                if next != live_viewer.index {
+                let (next, restart) = viewer_step_target(index, run.len(), step);
+                if restart {
+                    live_viewer.error = None;
+                    live_viewer.started_at = None;
+                    live_viewer.held_since = None;
+                } else if next != live_viewer.index {
                     live_viewer.index = next;
                     live_viewer.dispatched = None;
                     live_viewer.error = None;
