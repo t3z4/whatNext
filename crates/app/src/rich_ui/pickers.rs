@@ -247,9 +247,11 @@ impl App {
                 |ui| {
                     ui.set_width(340.0);
                     let mut used: Option<String> = None;
-                    let any_hit = crate::rich_ui::emoji::GROUPS
-                        .iter()
-                        .any(|g| g.emoji.iter().any(|e| emoji::matches(e, &query)));
+                    // Folded into the paint loop below: a
+                    // separate any-hit scan plus a collected
+                    // hit list per group walked the whole
+                    // table twice more per frame.
+                    let mut any_hit = false;
                     if query.is_empty() && !recents.is_empty() {
                         section_label(ui, t, &crate::i18n::t("emoji.recent"));
                         ui.horizontal_wrapped(|ui| {
@@ -262,11 +264,6 @@ impl App {
                         ui.add_space(SP_1_5);
                     }
                     for (idx, group) in crate::rich_ui::emoji::GROUPS.iter().enumerate() {
-                        let hits: Vec<&(&str, &str)> =
-                            group.emoji.iter().filter(|e| emoji::matches(e, &query)).collect();
-                        if hits.is_empty() {
-                            continue;
-                        }
                         if query.is_empty() {
                             let label = ui.label(
                                 RichText::new(crate::i18n::t(group.label_key))
@@ -279,15 +276,20 @@ impl App {
                                 jumped = true;
                             }
                         }
+                        let mut painted = false;
                         ui.horizontal_wrapped(|ui| {
-                            for emoji in hits {
+                            for emoji in group.emoji.iter().filter(|e| emoji::matches(e, &query)) {
+                                painted = true;
+                                any_hit = true;
                                 let shown = crate::rich_ui::emoji::apply_skin_tone(emoji.0, tone);
                                 if emoji_button(ui, t, &shown) {
-                                    used = Some(shown);
+                                    used = Some(shown.into_owned());
                                 }
                             }
                         });
-                        ui.add_space(SP_1_5);
+                        if painted {
+                            ui.add_space(SP_1_5);
+                        }
                     }
                     if !query.is_empty() && !any_hit {
                         super::picker_cells::picker_empty_search(ui, t);
@@ -1250,8 +1252,27 @@ fn forward_target_chip(
                     seed,
                     photo,
                 );
-                ui.label(RichText::new(title).size(13.0).color(rgb(t.text_primary)));
-                let (rect, resp) = ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::click());
+                // Long names truncate in the chip; the full
+                // name stays on hover and in the label below.
+                ui.scope(|ui| {
+                    ui.set_max_width(180.0);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(title).size(13.0).color(rgb(t.text_primary)),
+                        )
+                        .truncate(),
+                    )
+                    .on_hover_text(title);
+                });
+                // 24 pt hit target, the WCAG 2.5.8 AA floor.
+                let (rect, resp) = ui.allocate_exact_size(Vec2::splat(24.0), egui::Sense::click());
+                if resp.has_focus() {
+                    ui.painter().circle_stroke(
+                        rect.center(),
+                        11.25,
+                        egui::Stroke::new(1.5_f32, rgb(t.accent)),
+                    );
+                }
                 crate::icons::draw(
                     ui.painter(),
                     crate::icons::Icon::X,
@@ -1260,7 +1281,15 @@ fn forward_target_chip(
                     rgb(t.text_secondary),
                     rgb(t.bg_panel_alt),
                 );
-                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                let remove_label = crate::i18n::tf("common.remove_named", "name", title);
+                resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, remove_label.clone())
+                });
+                if resp
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(remove_label)
+                    .clicked()
+                {
                     remove = true;
                 }
             });
