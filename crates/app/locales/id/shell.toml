@@ -24,7 +24,7 @@
 "connect.step_point_phone" = "Arahkan telepon Anda ke layar ini untuk menangkap kode"
 
 # ---- account session (log out) ----
-"account.log_out" = "Logout"
+"account.log_out" = "Keluar dari akun"
 "connect.try_demo" = "Coba demo"
 "account.stored_account" = "Akun tersimpan"
 "account.demo_session" = "Sesi demo"
@@ -34,8 +34,8 @@
 "account.add_account" = "Tambah akun"
 "account.quit" = "Keluar"
 "account.manage_profiles" = "Kelola profil"
-"account.log_out_title" = "Logout?"
-"account.log_out_body" = "Anda ingin logout?"
+"account.log_out_title" = "Keluar dari akun?"
+"account.log_out_body" = "Anda ingin keluar?"
 "shortcuts.title" = "Pintasan keyboard"
 "shortcuts.ok" = "OKE"
 "shortcuts.calls" = "Panggilan"
@@ -109,7 +109,7 @@
 "connect.status_code_ready" = "Kode siap, masukkan di telepon Anda."
 "connect.status_linked" = "Tertaut, komputer ini terhubung."
 "connect.status_logging_out" = "Logout…"
-"connect.status_logged_out" = "Sudah logout, tautkan lagi untuk melanjutkan."
+"connect.status_logged_out" = "Sudah keluar, tautkan lagi untuk melanjutkan."
 "connect.status_banned" = "Akun ini diblokir sementara (alasan {code})."
 "connect.status_crashed" = "Koneksi berhenti: {summary}"
 "connect.status_passkey_required" = "Verifikasi passkey diperlukan."

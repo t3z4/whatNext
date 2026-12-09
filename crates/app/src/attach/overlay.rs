@@ -368,6 +368,56 @@ pub(crate) fn paint_crop_overlay(ui: &egui::Ui, t: Tokens, rect: egui::Rect, cro
     }
 }
 
+/// The cursor the editor stage wears for the active tool at
+/// a normalized pointer point: crop corners resize on their
+/// diagonal, the crop body moves, empty image starts a new
+/// crop rectangle on the crosshair, the pen draws on the
+/// crosshair, and a placed element grabs. The stage rested
+/// on the plain arrow for every tool before, so nothing said
+/// which drag a press would start. `None` keeps the default
+/// arrow (the text and sticker tools over empty image).
+pub(crate) fn editor_cursor(
+    tool: state::EditorTool,
+    point: Option<[f32; 2]>,
+    crop: [f32; 4],
+    over_element: bool,
+    dragging: bool,
+) -> Option<egui::CursorIcon> {
+    use state::EditorTool;
+    match tool {
+        EditorTool::Pen => Some(egui::CursorIcon::Crosshair),
+        EditorTool::Text | EditorTool::Sticker => {
+            if dragging && over_element {
+                Some(egui::CursorIcon::Grabbing)
+            } else if over_element {
+                Some(egui::CursorIcon::Grab)
+            } else {
+                None
+            }
+        }
+        EditorTool::Crop => {
+            let [x, y] = point?;
+            // The same corner reach the crop drag itself
+            // uses, so the cursor changes exactly where the
+            // press would resize instead of move.
+            let near = 0.07_f32;
+            let near_x0 = (x - crop[0]).abs() < near;
+            let near_x1 = (x - crop[2]).abs() < near;
+            let near_y0 = (y - crop[1]).abs() < near;
+            let near_y1 = (y - crop[3]).abs() < near;
+            if (near_x0 && near_y0) || (near_x1 && near_y1) {
+                Some(egui::CursorIcon::ResizeNwSe)
+            } else if (near_x1 && near_y0) || (near_x0 && near_y1) {
+                Some(egui::CursorIcon::ResizeNeSw)
+            } else if x >= crop[0] && x <= crop[2] && y >= crop[1] && y <= crop[3] {
+                Some(if dragging { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab })
+            } else {
+                Some(egui::CursorIcon::Crosshair)
+            }
+        }
+    }
+}
+
 /// The pointer's normalized position over the image rect.
 fn normalized_point(resp: &egui::Response, rect: egui::Rect) -> Option<[f32; 2]> {
     resp.interact_pointer_pos().map(|pos| {
@@ -587,9 +637,11 @@ fn crop_drag_rect(
 
 #[cfg(test)]
 mod tests {
-    use super::{composite, crop_drag_rect, element_hit, move_element, rotate_elements};
+    use super::{
+        composite, crop_drag_rect, editor_cursor, element_hit, move_element, rotate_elements,
+    };
     use crate::state::OverlayElement;
-    use eframe::egui::Vec2;
+    use eframe::egui::{self, Vec2};
 
     fn red_at(image: &image::DynamicImage, x: u32, y: u32) -> [u8; 4] {
         image.to_rgba8().get_pixel(x, y).0
@@ -647,6 +699,50 @@ mod tests {
         move_element(&mut elements[0], Vec2::new(2.0, -2.0));
         let OverlayElement::Text { center, .. } = &elements[0] else { panic!("text") };
         assert_eq!(*center, [1.0, 0.0], "moving clamps inside the frame");
+    }
+
+    /// The stage cursor names the drag a press would start,
+    /// per tool and zone, on the same corner reach the crop
+    /// drag uses.
+    #[test]
+    fn editor_cursor_names_the_drag_per_tool_and_zone() {
+        use crate::state::EditorTool;
+        let crop = [0.2, 0.2, 0.8, 0.8];
+        let at = |tool, point, over, dragging| editor_cursor(tool, point, crop, over, dragging);
+        assert_eq!(
+            at(EditorTool::Crop, Some([0.2, 0.2]), false, false),
+            Some(egui::CursorIcon::ResizeNwSe)
+        );
+        assert_eq!(
+            at(EditorTool::Crop, Some([0.8, 0.2]), false, false),
+            Some(egui::CursorIcon::ResizeNeSw)
+        );
+        assert_eq!(
+            at(EditorTool::Crop, Some([0.5, 0.5]), false, false),
+            Some(egui::CursorIcon::Grab)
+        );
+        assert_eq!(
+            at(EditorTool::Crop, Some([0.5, 0.5]), false, true),
+            Some(egui::CursorIcon::Grabbing)
+        );
+        assert_eq!(
+            at(EditorTool::Crop, Some([0.05, 0.5]), false, false),
+            Some(egui::CursorIcon::Crosshair)
+        );
+        assert_eq!(at(EditorTool::Crop, None, false, false), None);
+        assert_eq!(
+            at(EditorTool::Pen, Some([0.5, 0.5]), false, false),
+            Some(egui::CursorIcon::Crosshair)
+        );
+        assert_eq!(
+            at(EditorTool::Text, Some([0.5, 0.5]), true, false),
+            Some(egui::CursorIcon::Grab)
+        );
+        assert_eq!(
+            at(EditorTool::Sticker, Some([0.5, 0.5]), true, true),
+            Some(egui::CursorIcon::Grabbing)
+        );
+        assert_eq!(at(EditorTool::Text, Some([0.5, 0.5]), false, false), None);
     }
 
     /// A corner drag travels the accumulated pointer
