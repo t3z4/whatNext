@@ -20,6 +20,7 @@ pub(crate) use crate::widgets::{
     SNIPPET_DY, TEXT_X, TITLE_DY,
 };
 
+mod badge_stack;
 mod filters;
 mod header;
 mod kebab;
@@ -42,6 +43,7 @@ pub(crate) use rows::{
 };
 
 pub(crate) use row_hover::chat_row;
+use badge_stack::{badge_line_dy, badge_stack, BADGE_GAP, BADGE_RIGHT_INSET};
 use row_hover::{hover_menu_rect, ChatRowOutcome};
 use rows::{chat_row_impl, RowPick};
 use search_highlight::paint_highlighted;
