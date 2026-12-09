@@ -102,6 +102,7 @@ pub fn text_field_password_reveal(
     revealed: &mut bool,
     toggle_hint: &str,
 ) -> egui::Response {
+    let width = width.min(ui.available_width()).max(0.0);
     // The hairline keeps the field's edge deliberate on
     // a same-tone dialog surface, where the recessed fill
     // alone all but vanishes in the light scheme.
@@ -209,6 +210,10 @@ fn text_field_impl(
     password: bool,
     rows: usize,
 ) -> egui::Response {
+    // A caller-chosen width wider than the row (the form
+    // kit width inside a narrow panel) clamps to the row
+    // instead of painting past its right edge.
+    let width = width.min(ui.available_width()).max(0.0);
     // The hairline keeps the field's edge deliberate on
     // a same-tone dialog surface, where the recessed fill
     // alone all but vanishes in the light scheme.
@@ -291,9 +296,12 @@ pub fn radio_row(
     // The row wash runs through the shared hover and press
     // factors, crossfading on HOVER and PRESS (instant under
     // Motion Off) instead of snapping between hard fills.
-    let hov = crate::anim::hover_factor(ui, ("radio_row", label), response.hovered());
-    let press =
-        crate::anim::press_factor(ui, ("radio_row", label), response.is_pointer_button_down_on());
+    let hov = crate::anim::hover_factor(ui, ("radio_row", response.id), response.hovered());
+    let press = crate::anim::press_factor(
+        ui,
+        ("radio_row", response.id),
+        response.is_pointer_button_down_on(),
+    );
     if hov > 0.001 || press > 0.001 {
         let fill = super::wash_fill(
             t.bg_panel,
@@ -305,16 +313,19 @@ pub fn radio_row(
         ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
     }
     let cy = rect.center().y;
-    let ring_c = Pos2::new(rect.left() + 14.0, cy);
+    // The native radio: a 20 pt ring with a 10 pt filled
+    // centre. The old 16 pt ring and 9 pt centre read as a
+    // shrunken copy beside every other 20 pt control glyph.
+    let ring_c = Pos2::new(rect.left() + 16.0, cy);
     ui.painter().circle_stroke(
         ring_c,
-        8.0,
-        Stroke::new(1.6_f32, if selected { rgb(t.accent) } else { rgb(t.text_faint) }),
+        9.0,
+        Stroke::new(2.0_f32, if selected { rgb(t.accent) } else { rgb(t.text_faint) }),
     );
     if selected {
-        ui.painter().circle_filled(ring_c, 4.5, rgb(t.accent));
+        ui.painter().circle_filled(ring_c, 5.0, rgb(t.accent));
     }
-    let mut x = rect.left() + 34.0;
+    let mut x = rect.left() + 38.0;
     if let Some((surface, panel)) = swatch {
         let sw = egui::Rect::from_min_size(Pos2::new(x, cy - 8.0), Vec2::new(24.0, 16.0));
         ui.painter().rect_filled(sw, CornerRadius::same(crate::theme::RADIUS_TINY), surface);
@@ -331,23 +342,41 @@ pub fn radio_row(
         );
         x += 32.0;
     }
-    ui.painter().text(
-        Pos2::new(x, cy),
-        egui::Align2::LEFT_CENTER,
-        label,
-        FontId::proportional(15.0),
-        rgb(t.text_primary),
-    );
-    if !hint.is_empty() {
-        let w = ui
-            .ctx()
+    // The label truncates inside the row (the checkbox row's
+    // pattern): the old unbounded painter text painted past
+    // the row's right edge for ordinary-length names, and
+    // the hint after it further still. The hint paints only
+    // when the whole label fits with room to spare.
+    let hint_w = if hint.is_empty() {
+        0.0
+    } else {
+        ui.ctx()
             .fonts_mut(|f| {
-                f.layout_no_wrap(label.to_owned(), FontId::proportional(15.0), rgb(t.text_primary))
+                f.layout_no_wrap(hint.to_owned(), FontId::proportional(12.0), rgb(t.text_faint))
             })
             .size()
-            .x;
+            .x
+            + 10.0
+    };
+    let mut job = egui::text::LayoutJob::single_section(
+        label.to_owned(),
+        egui::TextFormat {
+            font_id: FontId::proportional(15.0),
+            color: rgb(t.text_primary),
+            ..Default::default()
+        },
+    );
+    job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
+        egui::TextWrapMode::Truncate,
+        (rect.right() - x - hint_w).max(0.0),
+    );
+    let galley = ui.painter().layout_job(job);
+    let label_w = galley.size().x;
+    let origin = Pos2::new(x, cy - galley.size().y / 2.0);
+    ui.painter().galley(origin, galley, rgb(t.text_primary));
+    if !hint.is_empty() && x + label_w + hint_w <= rect.right() {
         ui.painter().text(
-            Pos2::new(x + w + 10.0, cy),
+            Pos2::new(x + label_w + 10.0, cy),
             egui::Align2::LEFT_CENTER,
             hint,
             FontId::proportional(12.0),
@@ -362,8 +391,9 @@ pub fn radio_row(
             egui::StrokeKind::Inside,
         );
     }
-    response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::RadioButton, true, label.to_owned()));
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, label.to_owned())
+    });
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -488,13 +518,14 @@ pub fn switch(ui: &mut egui::Ui, on: &mut bool, t: Tokens) {
         response.is_pointer_button_down_on(),
         response.has_focus(),
     );
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, true, *on, ""));
     if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
         *on = !*on;
     }
 }
 
-/// A selectable checkbox row in the radio row's language: an
-/// 18 px square at radius 4, accent-filled with a check when
+/// A selectable checkbox row in the radio row's language: a
+/// 20 px square at radius 4, accent-filled with a check when
 /// on, an outline in the faint token when off, the label at
 /// body size beside it, and the whole row as the click target.
 /// Replaces the stock egui checkbox, the last stock widget in
@@ -502,10 +533,10 @@ pub fn switch(ui: &mut egui::Ui, on: &mut bool, t: Tokens) {
 pub fn checkbox_row(ui: &mut egui::Ui, t: Tokens, checked: bool, label: &str) -> bool {
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 40.0), Sense::click());
-    let hov = crate::anim::hover_factor(ui, ("checkbox_row", label), response.hovered());
+    let hov = crate::anim::hover_factor(ui, ("checkbox_row", response.id), response.hovered());
     let press = crate::anim::press_factor(
         ui,
-        ("checkbox_row", label),
+        ("checkbox_row", response.id),
         response.is_pointer_button_down_on(),
     );
     if hov > 0.001 || press > 0.001 {
@@ -519,14 +550,14 @@ pub fn checkbox_row(ui: &mut egui::Ui, t: Tokens, checked: bool, label: &str) ->
         ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
     }
     let cy = rect.center().y;
-    let bx = egui::Rect::from_min_size(Pos2::new(rect.left() + 11.0, cy - 9.0), Vec2::splat(18.0));
+    let bx = egui::Rect::from_min_size(Pos2::new(rect.left() + 10.0, cy - 10.0), Vec2::splat(20.0));
     if checked {
         ui.painter().rect_filled(bx, CornerRadius::same(crate::theme::RADIUS_TINY), rgb(t.accent));
         crate::icons::draw(
             ui.painter(),
             crate::icons::Icon::Check,
             bx.center(),
-            12.0,
+            14.0,
             rgb(t.on_accent()),
             rgb(t.accent),
         );
@@ -566,8 +597,9 @@ pub fn checkbox_row(ui: &mut egui::Ui, t: Tokens, checked: bool, label: &str) ->
             egui::StrokeKind::Inside,
         );
     }
-    response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::CheckBox, true, label.to_owned()));
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::CheckBox, true, checked, label.to_owned())
+    });
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -582,6 +614,17 @@ pub fn checkbox_row(ui: &mut egui::Ui, t: Tokens, checked: bool, label: &str) ->
 /// editor state, and the localized clear label for the disc's
 /// tooltip. Returns the editor's response; a clear marks it
 /// changed, like typing does.
+/// The editor's share of the search pill at a row width:
+/// the pill's fixed parts (frame margins, glyph, gaps, the
+/// clear disc while a query stands) come off the row, and
+/// the editor takes what remains, down to nothing in a
+/// row too narrow for the fixed parts alone. A floor here
+/// only pushed the pill past the panel edge.
+fn search_editor_width(available_width: f32, has_query: bool) -> f32 {
+    let clear_w = if has_query { 28.0 } else { 0.0 };
+    (available_width - 46.0 - clear_w).max(0.0)
+}
+
 pub fn search_pill(
     ui: &mut egui::Ui,
     t: Tokens,
@@ -591,8 +634,7 @@ pub fn search_pill(
     value: &mut String,
 ) -> egui::Response {
     let has_query = !value.is_empty();
-    let clear_w = if has_query { 28.0 } else { 0.0 };
-    let search_width = (ui.available_width() - 46.0 - clear_w).max(60.0);
+    let search_width = search_editor_width(ui.available_width(), has_query);
     let focused = ui.ctx().memory(|m| m.has_focus(id));
     let focus_p = crate::anim::switch_factor(ui, ("search_pill_focus", id), focused);
     let search_frame = egui::Frame::new()
@@ -714,7 +756,59 @@ pub fn search_pill(
 
 #[cfg(test)]
 mod tests {
-    use super::{checkbox_row, form_control_w_for, FORM_CONTROL_W};
+    use super::{checkbox_row, form_control_w_for, radio_row, search_editor_width, FORM_CONTROL_W};
+
+    #[test]
+    fn search_editor_width_never_overflows_a_narrow_row() {
+        assert_eq!(search_editor_width(440.0, false), 394.0);
+        assert_eq!(search_editor_width(440.0, true), 366.0);
+        assert_eq!(search_editor_width(80.0, true), 6.0);
+        assert_eq!(search_editor_width(40.0, false), 0.0);
+    }
+
+    /// A long radio label and hint stay inside a narrow
+    /// row instead of painting past its right edge.
+    #[test]
+    fn radio_row_label_and_hint_stay_inside_a_narrow_row() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let t = core::theme::Tokens::dark();
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::Vec2::new(800.0, 600.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = ctx.run_pass(input, |ctx| {
+            let rect = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(220.0, 52.0));
+            let mut row_ui = egui::Ui::new(
+                ctx.clone(),
+                egui::Id::unique("radio-row-narrow"),
+                egui::UiBuilder::new()
+                    .max_rect(rect)
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+            );
+            radio_row(
+                &mut row_ui,
+                t,
+                true,
+                None,
+                "A very long option label that cannot fit",
+                "a long hint beside it",
+            );
+        });
+        out.textures_delta.clear();
+        for clipped in &out.shapes {
+            if let egui::Shape::Text(_) = &clipped.shape {
+                assert!(
+                    clipped.shape.visual_bounding_rect().right() <= 220.5,
+                    "radio text ends at {:.1}, past the row edge (220)",
+                    clipped.shape.visual_bounding_rect().right()
+                );
+            }
+        }
+    }
 
     #[test]
     fn form_control_width_clamps_to_what_the_row_offers() {
@@ -769,5 +863,46 @@ mod tests {
             "the label ends at {:.1}, past the row's right edge (276)",
             label.right()
         );
+    }
+
+    /// The radio row's label truncates inside its row, the
+    /// checkbox row's guarantee: the unbounded painter text
+    /// painted past the right edge for ordinary-length
+    /// names at the minimum window.
+    #[test]
+    fn radio_row_label_stays_inside_its_row_at_the_minimum_width() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let t = core::theme::Tokens::dark();
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::Vec2::new(800.0, 600.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = ctx.run_pass(input, |ctx| {
+            let rect = egui::Rect::from_min_max(egui::pos2(44.0, 0.0), egui::pos2(276.0, 52.0));
+            let mut row_ui = egui::Ui::new(
+                ctx.clone(),
+                egui::Id::unique("a2-radio-row"),
+                egui::UiBuilder::new()
+                    .max_rect(rect)
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+            );
+            radio_row(&mut row_ui, t, true, None, "Alexander Maximilian Christopher", "hint");
+        });
+        out.textures_delta.clear();
+        for clipped in &out.shapes {
+            if let egui::Shape::Text(text) = &clipped.shape {
+                let bounds = clipped.shape.visual_bounding_rect();
+                assert!(
+                    bounds.right() <= 276.5,
+                    "text {:?} ends at {:.1}, past the row's right edge (276)",
+                    text.galley.job.text,
+                    bounds.right()
+                );
+            }
+        }
     }
 }

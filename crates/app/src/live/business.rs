@@ -920,6 +920,15 @@ impl crate::state::App {
         }
     }
 
+    /// Re-asks for the own business profile after a
+    /// failure: the failure latch clears first, so the
+    /// ensure below actually dispatches instead of
+    /// reading the latch as its answer.
+    pub(crate) fn retry_own_business_profile(&mut self) {
+        self.panels.business.own_profile_failed = None;
+        self.ensure_own_business_profile();
+    }
+
     /// Adopts the own business profile answer.
     pub(super) fn apply_own_business_fetched(
         &mut self,
@@ -1080,9 +1089,12 @@ impl crate::state::App {
                 self.cancel_own_business_field();
                 return;
             }
-            Err(()) => {
-                self.panels.business.own_save_failed =
-                    Some(crate::i18n::t("business.own_hours_invalid"));
+            Err(invalid) => {
+                self.panels.business.own_save_failed = Some(crate::i18n::t(match invalid {
+                    crate::state::OwnBusinessInvalid::Hours => "business.own_hours_invalid",
+                    crate::state::OwnBusinessInvalid::Email => "business.own_email_invalid",
+                    crate::state::OwnBusinessInvalid::Websites => "business.own_website_invalid",
+                }));
                 return;
             }
         };
@@ -2042,7 +2054,7 @@ mod tests {
         // A specific-hours day with a non HH:MM time is
         // refused before anything is sent.
         form.days[0].close = "soon".to_owned();
-        assert_eq!(form.build_update(&profile), Err(()));
+        assert_eq!(form.build_update(&profile), Err(crate::state::OwnBusinessInvalid::Hours));
     }
 
     /// A per-field commit sends only that field: editing
@@ -2103,7 +2115,7 @@ mod tests {
         form.days[0].close = "soon".to_owned();
         assert_eq!(
             form.build_field_update(crate::state::OwnBusinessField::Hours, &profile),
-            Err(())
+            Err(crate::state::OwnBusinessInvalid::Hours)
         );
     }
 

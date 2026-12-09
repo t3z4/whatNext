@@ -45,11 +45,11 @@ impl App {
             .show(ctx, |ui| {
                 ui.set_opacity(p);
                 let screen = ui.ctx().content_rect();
-                let width = (screen.width() - 32.0).clamp(240.0, 880.0);
-                let height = (screen.height() - 48.0).clamp(280.0, 640.0);
+                let width = (screen.width() - 32.0).clamp(0.0, 880.0);
+                let height = (screen.height() - 48.0).clamp(0.0, 640.0);
                 crate::widgets::dialog_frame(t).show(ui, |ui| {
-                    ui.set_width(width - 48.0);
-                    ui.set_height(height - 48.0);
+                    ui.set_width((width - 48.0).max(0.0));
+                    ui.set_height((height - 48.0).max(0.0));
                     crate::widgets::dialog_title(ui, &crate::i18n::t("shortcuts.title"));
                     ui.add_space(SP_3);
                     let body_h = (height - 48.0 - 120.0).max(120.0);

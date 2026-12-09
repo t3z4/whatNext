@@ -282,7 +282,7 @@ fn drain_fetches(ctx: &egui::Context, draft: &mut LocationDraft) {
 /// clamped so the whole dialog still fits a narrow window
 /// with a margin on both sides.
 pub(crate) fn location_dialog_content_width(screen_width: f32) -> f32 {
-    (screen_width - 96.0).clamp(280.0, 832.0)
+    (screen_width - 96.0).clamp(0.0, 832.0)
 }
 
 /// The map's height for a content width: roughly 16:9 at
@@ -375,7 +375,7 @@ pub(crate) fn draw_location_map(ui: &mut egui::Ui, t: Tokens, draft: &mut Locati
     // out of their way.
     let search_rect = Rect::from_min_size(
         rect.min + Vec2::splat(14.0),
-        Vec2::new((rect.width() - 92.0).clamp(200.0, 392.0), 46.0),
+        Vec2::new((rect.width() - 92.0).clamp(0.0, 392.0), 46.0),
     );
     let panel_rect = search_panel_rect(search_rect, draft);
     let zoom_rect = Rect::from_min_size(
@@ -659,6 +659,9 @@ fn draw_search_layer(
             .frame(egui::Frame::NONE)
             .desired_width(field_w),
     );
+    if field.has_focus() {
+        super::picker_cells::focus_ring(&painter, search_rect, 23, t);
+    }
     if field.lost_focus() && layer.input(|i| i.key_pressed(egui::Key::Enter)) && has_query {
         start_search = true;
     }
@@ -680,13 +683,11 @@ fn draw_search_layer(
             rgb(t.text_secondary),
             rgb(t.bg_panel),
         );
+        let clear_label = crate::i18n::t("attach.location_search_clear");
+        super::picker_cells::tile_label(&clear_resp, clear_label.clone());
         if clear_resp.has_focus() {
             painter.circle_stroke(clear_rect.center(), 14.25, Stroke::new(1.5_f32, rgb(t.accent)));
         }
-        let clear_label = crate::i18n::t("attach.location_search_clear");
-        clear_resp.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Button, true, clear_label.clone())
-        });
         if clear_resp
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .on_hover_text(clear_label)
@@ -700,8 +701,9 @@ fn draw_search_layer(
     if has_query {
         let searching = draft.search_state == LocationSearchState::Searching;
         let label = crate::i18n::t("attach.location_search");
+        let action_sense = if searching { Sense::hover() } else { Sense::click() };
         let (action_rect, action_resp) =
-            layer.allocate_exact_size(Vec2::new(action_w, 34.0), Sense::click());
+            layer.allocate_exact_size(Vec2::new(action_w, 34.0), action_sense);
         let hov = crate::anim::hover_factor(&layer, "location_search_go", action_resp.hovered());
         if hov > 0.001 && !searching {
             painter.rect_filled(
@@ -724,10 +726,14 @@ fn draw_search_layer(
         painter.text(
             action_rect.center(),
             Align2::CENTER_CENTER,
-            label,
+            &label,
             crate::theme::semibold(13.5),
             rgb(if searching { t.text_faint } else { t.accent }),
         );
+        super::picker_cells::tile_label_enabled(&action_resp, !searching, label.clone());
+        if !searching && action_resp.has_focus() {
+            super::picker_cells::focus_ring(&painter, action_rect, 17, t);
+        }
         if !searching && action_resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             start_search = true;
         }
@@ -812,14 +818,21 @@ fn draw_search_layer(
             rgb(t.accent),
             rgb(t.chip_active),
         );
-        let name_painter = painter.with_clip_rect(Rect::from_min_max(
-            Pos2::new(row.min.x + 50.0, row.min.y),
-            Pos2::new(row.max.x - 12.0, row.max.y),
-        ));
-        name_painter.text(
+        if resp.has_focus() {
+            super::picker_cells::focus_ring(&painter, row, t.radius.small, t);
+        }
+        super::picker_cells::tile_label(&resp, hit.name.clone());
+        // Ellipsized to the row, not clipped mid-glyph.
+        let shown = crate::widgets::ellipsize(
+            ui,
+            &hit.name,
+            FontId::proportional(13.5),
+            (row.width() - 62.0).max(0.0),
+        );
+        painter.text(
             Pos2::new(row.min.x + 50.0, row.center().y),
             Align2::LEFT_CENTER,
-            &hit.name,
+            shown,
             FontId::proportional(13.5),
             rgb(t.text_primary),
         );
@@ -874,7 +887,8 @@ fn draw_zoom_capsule(ui: &mut egui::Ui, t: Tokens, draft: &mut LocationDraft, re
             Pos2::new(rect.min.x, rect.min.y + index as f32 * half),
             Vec2::new(rect.width(), half),
         );
-        let resp = ui.interact(cell, egui::Id::unique(("location_zoom", index)), Sense::click());
+        let sense = if enabled { Sense::click() } else { Sense::hover() };
+        let resp = ui.interact(cell, egui::Id::unique(("location_zoom", index)), sense);
         let hov = crate::anim::hover_factor(ui, ("location_zoom", index), resp.hovered());
         if hov > 0.001 && enabled {
             painter.rect_filled(
@@ -900,6 +914,15 @@ fn draw_zoom_capsule(ui: &mut egui::Ui, t: Tokens, draft: &mut LocationDraft, re
             FontId::proportional(20.0),
             rgb(if enabled { t.text_primary } else { t.text_faint }),
         );
+        super::picker_cells::tile_label_enabled(&resp, enabled, crate::i18n::t(hint_key));
+        if enabled && resp.has_focus() {
+            painter.rect_stroke(
+                cell.shrink(3.75),
+                egui::CornerRadius::same(t.radius.panel),
+                Stroke::new(1.5_f32, rgb(t.accent)),
+                egui::StrokeKind::Inside,
+            );
+        }
         if enabled
             && resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(hint).clicked()
         {
@@ -1029,11 +1052,10 @@ mod tests {
 
     #[test]
     fn dialog_is_wide_landscape_and_clamps_narrow() {
-        // Full window: the 880 pt landscape class.
         assert_eq!(location_dialog_content_width(1440.0), 832.0);
-        // Narrow window: fits with margins, never the form class.
         assert_eq!(location_dialog_content_width(480.0), 384.0);
-        assert_eq!(location_dialog_content_width(320.0), 280.0);
+        assert_eq!(location_dialog_content_width(320.0), 224.0);
+        assert!(location_dialog_content_width(320.0) + 48.0 < 320.0);
         // The map is wider than tall at full width.
         let h = location_map_height(832.0, 900.0);
         assert!(832.0 / h > 1.7, "map aspect {}", 832.0 / h);
