@@ -221,8 +221,13 @@ pub(crate) fn decode_photo(ctx: &egui::Context, bytes: &[u8]) -> Option<egui::Te
     // as an undecodable image, never a dead app. The bytes
     // are network payload, so this path must not trust the
     // decoder to only ever return Err.
-    let img =
-        core::crash::guard_subsystem("media", || image::load_from_memory(bytes)).ok()?.ok()?;
+    // The limited decoder bounds dimensions and allocation:
+    // a small sender-supplied file must not expand into an
+    // unbounded bitmap before the display cap below applies.
+    let img = core::crash::guard_subsystem("media", || {
+        crate::extras::decode_image_limited(bytes)
+    })
+    .ok()??;
     let cap = display_photo_cap();
     let img = if img.width() > cap || img.height() > cap {
         img.resize(cap, cap, image::imageops::FilterType::Triangle)
@@ -244,8 +249,9 @@ pub(crate) fn decode_photo(ctx: &egui::Context, bytes: &[u8]) -> Option<egui::Te
 pub(crate) fn jpeg_thumbnail(bytes: &[u8]) -> Vec<u8> {
     // Same media decode boundary as decode_photo: a decoder
     // panic yields no thumbnail, like an undecodable image.
-    let Ok(Ok(img)) = core::crash::guard_subsystem("media", || image::load_from_memory(bytes))
-    else {
+    let Ok(Some(img)) = core::crash::guard_subsystem("media", || {
+        crate::extras::decode_image_limited(bytes)
+    }) else {
         return Vec::new();
     };
     let img = if img.width() > 320 || img.height() > 320 {
