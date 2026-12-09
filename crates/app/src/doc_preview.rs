@@ -62,6 +62,22 @@ fn fit_text(painter: &egui::Painter, text: &str, font: egui::FontId, max_w: f32)
     format!("{out}…")
 }
 
+/// Where the thumbnail strip starts: centred while it
+/// fits the panel, and once it outgrows the panel (many
+/// files, or a narrow window) shifted like a carousel so
+/// the selected tile stays in view with its neighbours,
+/// clamped so neither end overshoots the panel edge.
+/// Without the shift the outer tiles painted off-panel
+/// and could never be selected or removed.
+fn strip_start_x(panel: egui::Rect, total: f32, selected_center: f32) -> f32 {
+    let margin = 12.0;
+    if total + margin * 2.0 <= panel.width() {
+        return panel.center().x - total / 2.0;
+    }
+    let centred = panel.center().x - selected_center;
+    centred.clamp(panel.right() - margin - total, panel.left() + margin)
+}
+
 /// The texture the stage paints for the selected file: a
 /// photo decodes at stage size (the 160 px strip thumbnail
 /// would smear across the screen), cached by path in the
@@ -367,8 +383,8 @@ impl App {
         );
         let stage_tex = stage_texture(ui, kind, &path, thumb);
         if let (true, Some((tex_id, tex_size))) = (kind != StagedKind::Document, stage_tex) {
-            let avail = Vec2::new(stage.width() - 96.0, stage.height());
-            let scale = (avail.x / tex_size.x).min(avail.y / tex_size.y);
+            let avail = Vec2::new((stage.width() - 96.0).max(0.0), stage.height().max(0.0));
+            let scale = (avail.x / tex_size.x).min(avail.y / tex_size.y).max(0.0);
             let rect = egui::Rect::from_center_size(stage.center(), tex_size * scale);
             // The photo floats on the stage ground: the modal
             // shadow under its frame grounds it instead of
@@ -386,7 +402,15 @@ impl App {
             );
             return;
         }
-        let card = egui::Rect::from_center_size(stage.center(), Vec2::new(232.0, 248.0));
+        // The card shrinks inside a narrow or short stage
+        // instead of clipping at both edges; its inner
+        // offsets scale with it below.
+        let card_size = Vec2::new(
+            232.0_f32.min((stage.width() - 32.0).max(0.0)),
+            248.0_f32.min((stage.height() - 72.0).max(0.0)),
+        );
+        let card = egui::Rect::from_center_size(stage.center(), card_size);
+        let card_scale = if card_size.y > 0.0 { card_size.y / 248.0 } else { 0.0 };
         // The document card is the stage's one floating
         // surface: the panel radius and the modal shadow, so
         // it reads as a sheet held over the backdrop in both
@@ -402,29 +426,33 @@ impl App {
         crate::icons::draw(
             ui.painter(),
             crate::icons::Icon::Document,
-            egui::pos2(card.center().x, card.top() + 92.0),
-            84.0,
+            egui::pos2(card.center().x, card.top() + 92.0 * card_scale),
+            84.0 * card_scale,
             rgb(t.text_secondary),
             rgb(t.bg_panel_alt),
         );
-        if let Some(ext) = ext {
+        if let Some(ext) = ext.filter(|_| card_scale >= 0.35) {
             // The extension as a small accent pill under the
             // glyph: the file type is the card's one fact, so
             // it carries the accent instead of sitting as
             // plain grey text.
             let galley = ui.painter().layout_no_wrap(
                 ext,
-                crate::theme::semibold(tokens::TEXT_CAPTION),
+                crate::theme::semibold(tokens::TEXT_CAPTION * card_scale),
                 rgb(t.on_accent()),
             );
             let pill = egui::Rect::from_center_size(
-                egui::pos2(card.center().x, card.top() + 168.0),
-                galley.size() + Vec2::new(20.0, 10.0),
+                egui::pos2(card.center().x, card.top() + 168.0 * card_scale),
+                galley.size() + Vec2::new(20.0, 10.0) * card_scale,
             );
             ui.painter().rect_filled(pill, CornerRadius::same(t.radius.panel), rgb(t.accent));
-            ui.painter().galley(pill.min + Vec2::new(10.0, 5.0), galley, rgb(t.on_accent()));
+            ui.painter().galley(
+                pill.min + Vec2::new(10.0, 5.0) * card_scale,
+                galley,
+                rgb(t.on_accent()),
+            );
         }
-        let name_w = (stage.width() - 96.0).min(460.0);
+        let name_w = (stage.width() - 96.0).clamp(0.0, 460.0);
         let name =
             fit_text(ui.painter(), &name, crate::theme::medium(tokens::rich::ROW_SIZE), name_w);
         ui.painter().text(
@@ -461,8 +489,18 @@ impl App {
         let tile = 54.0;
         let gap = 8.0;
         let total = (len as f32 + 1.0) * tile + (len as f32) * gap;
-        let mut x = panel.center().x - total / 2.0;
+        let selected_center = selected as f32 * (tile + gap) + tile / 2.0;
+        let mut x = strip_start_x(panel, total, selected_center);
         let y = panel.bottom() - 148.0;
+        // Tiles shifted off either edge clip at the panel
+        // instead of painting over the conversation beside
+        // the stage.
+        let clip = egui::Rect::from_min_max(
+            egui::pos2(panel.left(), y - 6.0),
+            egui::pos2(panel.right(), y + tile + 6.0),
+        );
+        let saved_clip = ui.clip_rect();
+        ui.set_clip_rect(saved_clip.intersect(clip));
         let mut select: Option<usize> = None;
         let mut remove: Option<usize> = None;
         let mut add_more: Option<StagedKind> = None;
@@ -603,6 +641,7 @@ impl App {
                     Some(self.conversation.composer.staged.len() - 1);
             }
         }
+        ui.set_clip_rect(saved_clip);
         add_more
     }
 
@@ -616,14 +655,14 @@ impl App {
     fn draw_doc_caption_row(&mut self, ui: &mut egui::Ui, panel: egui::Rect, t: Tokens) -> bool {
         let ctx = ui.ctx().clone();
         let len = self.conversation.composer.staged.len();
-        let row_w = (panel.width() - 48.0).min(680.0);
+        let row_w = (panel.width() - 48.0).clamp(0.0, 680.0);
         let row_x = panel.center().x - row_w / 2.0;
         // View once rides the caption row for a single photo
         // or video, the native seat; an album or a document
         // has no view-once form and shows no toggle.
         let view_once =
             len == 1 && self.conversation.composer.staged[0].kind != StagedKind::Document;
-        let pill_w = if view_once { row_w - 112.0 } else { row_w - 60.0 };
+        let pill_w = (if view_once { row_w - 112.0 } else { row_w - 60.0 }).max(0.0);
         let pill = egui::Rect::from_min_size(
             egui::pos2(row_x, panel.bottom() - 76.0),
             Vec2::new(pill_w, 48.0),
@@ -770,7 +809,7 @@ fn draw_doc_send_disc(
 
 #[cfg(test)]
 mod tests {
-    use super::{doc_size_label, first_staged_item};
+    use super::{doc_size_label, first_staged_item, strip_start_x};
     use crate::state::{StagedKind, StagedMedia};
 
     fn staged_item(kind: StagedKind, name: &str) -> StagedMedia {
@@ -812,5 +851,22 @@ mod tests {
         assert_eq!(doc_size_label(512), "512 B");
         assert_eq!(doc_size_label(24 * 1024), "24 KB");
         assert_eq!(doc_size_label(3 * 1024 * 1024 / 2), "1.5 MB");
+    }
+    /// The strip centres while it fits and carousels once
+    /// it outgrows the panel, keeping the selected tile in
+    /// view without overshooting either edge.
+    #[test]
+    fn strip_carousels_when_it_outgrows_the_panel() {
+        let panel = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(400.0, 800.0));
+        // Three tiles plus add fit: centred.
+        assert_eq!(strip_start_x(panel, 240.0, 27.0), 80.0);
+        // Twelve tiles (736 wide) on a 400 panel: the first
+        // tile selected pins the strip to the left margin,
+        // the last pins it to the right, and a middle
+        // selection centres its tile.
+        assert_eq!(strip_start_x(panel, 736.0, 27.0), 12.0);
+        assert_eq!(strip_start_x(panel, 736.0, 709.0), 400.0 - 12.0 - 736.0);
+        let start = strip_start_x(panel, 736.0, 368.0);
+        assert_eq!(start + 368.0, 200.0, "selected tile centred");
     }
 }

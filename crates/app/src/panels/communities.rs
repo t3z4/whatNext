@@ -123,6 +123,10 @@ pub struct CommunityAdmin<'a> {
     /// management control; the member list itself is visible to
     /// members, with no menus, when this is false.
     pub own_admin: bool,
+    /// The account's own addresses, so the self row reads
+    /// "You" and carries no admin menu against itself, the
+    /// same anatomy as the group dock's member list.
+    pub own_addresses: Vec<String>,
     /// The community invite link, once fetched.
     pub invite_link: Option<&'a str>,
     /// Groups that could be linked into this community: my
@@ -135,6 +139,36 @@ pub struct CommunityAdmin<'a> {
     pub add_group_open: bool,
     /// The create-subgroup form's name draft.
     pub subgroup_name: &'a mut String,
+}
+
+impl<'a> CommunityAdmin<'a> {
+    /// Assembles the live sections' data from the resolved
+    /// stores; split out of the home draw so that function
+    /// stays inside its module fence.
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        members: &'a [crate::state::MemberRow],
+        member_photos: Vec<crate::widgets::AvatarPhoto>,
+        own_admin: bool,
+        own_addresses: Vec<String>,
+        invite_link: Option<&'a str>,
+        link_candidates: Vec<&'a Chat>,
+        link_picker_open: bool,
+        add_group_open: bool,
+        subgroup_name: &'a mut String,
+    ) -> Self {
+        Self {
+            members,
+            member_photos,
+            own_admin,
+            own_addresses,
+            invite_link,
+            link_candidates,
+            link_picker_open,
+            add_group_open,
+            subgroup_name,
+        }
+    }
 }
 
 /// Characters of description shown while collapsed (about two
@@ -508,13 +542,19 @@ fn draw_community_admin_sections(
         const MEMBER_LIST_CAP: usize = 200;
         let shown = admin.members.len().min(MEMBER_LIST_CAP);
         for (row, photo) in admin.members.iter().take(shown).zip(admin.member_photos.iter()) {
+            let is_self = admin.own_addresses.iter().any(|j| {
+                j == &row.address
+                    || j.split(['@', ':']).next() == row.address.split(['@', ':']).next()
+            });
+            let display_name =
+                if is_self { crate::i18n::t("profile.you") } else { row.label.clone() };
             let (kebab, _) = crate::profile::dock::dock_member_row_labeled(
                 ui,
                 t,
-                &row.label,
+                &display_name,
                 row.detail.as_deref(),
                 row.admin,
-                admin.own_admin,
+                admin.own_admin && !is_self,
                 *photo,
                 row.member_label.as_deref(),
                 false,
@@ -1461,17 +1501,17 @@ impl App {
                     community_photo,
                     &group_photos,
                     if self.session.live_mode {
-                        Some(CommunityAdmin {
-                            members: &members_owned,
-                            member_photos: member_photos.clone(),
+                        Some(CommunityAdmin::new(
+                            &members_owned,
+                            member_photos.clone(),
                             own_admin,
-                            invite_link: invite_owned.as_deref(),
-                            link_candidates: candidates_owned.iter().collect(),
-                            link_picker_open: self.panels.community_link_picker_open,
-                            add_group_open: self.panels.community_add_group_open
-                                == Some(community.id),
-                            subgroup_name: &mut self.panels.community_subgroup_name,
-                        })
+                            self.own_jids(),
+                            invite_owned.as_deref(),
+                            candidates_owned.iter().collect(),
+                            self.panels.community_link_picker_open,
+                            self.panels.community_add_group_open == Some(community.id),
+                            &mut self.panels.community_subgroup_name,
+                        ))
                     } else {
                         None
                     },

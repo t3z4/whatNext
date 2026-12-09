@@ -573,27 +573,9 @@ pub(crate) fn draw_chat_list_qa_menus(
         // settled run of the last one.
         let _ = crate::anim::popup_phase(ui.ctx(), "chat_row_menu", false);
     }
-    if app.chatlist.qa_list_menu {
-        // QA hook (--list-menu): stage the chat-list
-        // kebab menu open in an area, so the screenshot
-        // rig can capture the surface the kebab opens
-        // (the rig cannot click it). The body is the
-        // kebab menu's own, drawn through the same
-        // helper the popup uses; a pick here goes
-        // nowhere, the staging is for capture only.
-        egui::Area::new(egui::Id::unique("qa_list_menu"))
-            .order(egui::Order::Foreground)
-            .fixed_pos(Pos2::new(272.0, 92.0))
-            .show(ui.ctx(), |ui| {
-                crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL).show(ui, |ui| {
-                    let _ = kebab::list_kebab_menu(
-                        ui,
-                        t,
-                        matches!(app.panels.business.own_profile, Some(Some(_))),
-                    );
-                });
-            });
-    }
+    // The --list-menu QA hook stages the kebab menu at
+    // the kebab itself (list_kebab's forced popup), so
+    // nothing is drawn here.
 }
 
 pub(crate) fn apply_chat_row_action(app: &mut App, row_action: Option<(u64, RowPick)>) {

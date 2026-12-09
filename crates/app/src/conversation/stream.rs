@@ -2869,10 +2869,16 @@ pub(crate) fn notice_card(ui: &mut egui::Ui, t: Tokens, kind: core::model::Notic
     // The encryption card's geometry: the text wraps at 92%
     // of the available width and the card hugs it with the
     // family's padding, at the card radius.
-    let wrap = (ui.available_width() * 0.92 - 40.0).max(48.0);
+    // No wrap floor: in a column narrower than the padding
+    // plus the old 48 pt floor, the card itself ran past
+    // both edges of the stream.
+    let wrap = (ui.available_width() * 0.92 - 40.0).max(0.0);
     let job = notice_job(&body, ink, icon, wrap);
     let galley = ui.ctx().fonts_mut(|f| f.layout_job(job));
-    let size = Vec2::new(galley.size().x + 40.0, (galley.size().y + 21.0).max(23.0));
+    let size = Vec2::new(
+        (galley.size().x + 40.0).min(ui.available_width()),
+        (galley.size().y + 21.0).max(23.0),
+    );
     // The learn-more span is a real link: the whole card is
     // its tap target (the span's exact glyphs are not
     // hit-tested by the centered job), and clicking opens the

@@ -8,7 +8,7 @@ use super::ProfileKind;
 use crate::state::App;
 use crate::theme::{rgb, SP_1};
 use core::theme::Tokens;
-use eframe::egui::{self, RichText};
+use eframe::egui;
 
 /// Queues the fetch-once asks for a user chat's About and
 /// public identity (each marked before it is queued, so
@@ -77,9 +77,28 @@ pub(super) fn dispatch_contact_fetch(
 /// no `@`).
 pub(super) fn username_line(ui: &mut egui::Ui, t: Tokens, username: &str) {
     ui.add_space(SP_1);
-    ui.vertical_centered(|ui| {
-        ui.label(RichText::new(format!("@{username}")).size(12.0).color(rgb(t.text_faint)));
-    });
+    // One truncating centred line inside the title margin,
+    // like the header subtitle: a long username stays inside
+    // the dock instead of painting past its edges.
+    let mut job = egui::text::LayoutJob::single_section(
+        format!("@{username}"),
+        egui::TextFormat {
+            font_id: egui::FontId::proportional(12.0),
+            color: rgb(t.text_faint),
+            ..Default::default()
+        },
+    );
+    job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
+        egui::TextWrapMode::Truncate,
+        (ui.available_width() - 32.0).max(0.0),
+    );
+    let galley = ui.painter().layout_job(job);
+    let (row, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), galley.size().y),
+        egui::Sense::hover(),
+    );
+    let origin = egui::pos2(row.center().x - galley.size().x / 2.0, row.top());
+    ui.painter().galley(origin, galley, rgb(t.text_faint));
 }
 
 /// The number line the contact info header prints under
