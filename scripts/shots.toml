@@ -1,4 +1,4 @@
-# Screenshot scenario catalog for scripts/shots.py (DX-04).
+# Screenshot scenario catalog for scripts/shots.py.
 #
 # Every flag the app's Args parser accepts (crates/app/src/state/args.rs)
 # is declared exactly once in the [flags] tables below, grouped by role.
@@ -292,7 +292,7 @@ name = "new-chat-scrolled"
 group = "chatlist"
 mode = "demo"
 args = ["--screen", "chats", "--new-chat", "--new-chat-scroll", "300"]
-notes = "The new-chat picker with its list scrolled 300 px: the action rows and the self-chat entry are the list's first rows and scroll away with the contacts (RIF-141)."
+notes = "The new-chat picker with its list scrolled 300 px: the action rows and the self-chat entry are the list's first rows and scroll away with the contacts."
 
 [[scenario]]
 name = "new-chat-unsaved"
@@ -302,7 +302,7 @@ env = { WHATNEXT_FAKE_UNSAVED = "1" }
 args = ["--screen", "chats", "--new-chat"]
 settle_seconds = 3.0
 dismiss_call = true
-notes = "The new-chat picker on the fake backend with the unsaved-numbers fixture (RIF-257): three 1:1 chats titled by raw numbers (+5521998833643, +62 858-2242-1144, +6281348217768) with no saved entry. Candidate-only check: the fixed picker lists saved contacts only. A base/candidate pair of this scenario is identical by construction, because the fixture exists only on the fixed side; the before/after proof is the new-chat-business pair plus the picker_lists_saved_people_only_in_a_live_session unit test."
+notes = "The new-chat picker on the fake backend with the unsaved-numbers fixture: three 1:1 chats titled by raw numbers (+5521998833643, +62 858-2242-1144, +6281348217768) with no saved entry. Candidate-only check: the fixed picker lists saved contacts only. A base/candidate pair of this scenario is identical by construction, because the fixture exists only on the fixed side; the before/after proof is the new-chat-business pair plus the picker_lists_saved_people_only_in_a_live_session unit test."
 
 [[scenario]]
 name = "new-chat-business"
@@ -312,7 +312,7 @@ env = { WHATNEXT_FAKE_BUSINESS = "1" }
 args = ["--screen", "chats", "--new-chat"]
 settle_seconds = 3.0
 dismiss_call = true
-notes = "The new-chat picker on the fake backend with the business fixture (RIF-257): the Bumi Roast Coffee DM is a chat with someone the address book does not know, so the base picker lists it and the fixed picker hides it. This is the before/after pair for the saved-only picker rule, using a fixture that exists on both sides."
+notes = "The new-chat picker on the fake backend with the business fixture: the Bumi Roast Coffee DM is a chat with someone the address book does not know, so the base picker lists it and the fixed picker hides it. This is the before/after pair for the saved-only picker rule, using a fixture that exists on both sides."
 
 [[scenario]]
 name = "new-contact"
@@ -440,7 +440,7 @@ group = "chatlist"
 mode = "fake"
 args = ["--screen", "chats", "--filter", "favorites"]
 dismiss_call = true
-notes = "The Favorites chip filter with no favorite chats: the filter empty state (RIF-251). Fake mode because the demo set carries one favorite (a pinned group maps to favorite), while the fake backend syncs an empty favorites set, so the filter is empty here. The fake script rings an incoming call over the window; dismiss it like the labels-menu scenario does."
+notes = "The Favorites chip filter with no favorite chats: the filter empty state. Fake mode because the demo set carries one favorite (a pinned group maps to favorite), while the fake backend syncs an empty favorites set, so the filter is empty here. The fake script rings an incoming call over the window; dismiss it like the labels-menu scenario does."
 
 [[scenario]]
 name = "labels"
@@ -601,7 +601,7 @@ name = "community-info"
 group = "profile"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "14", "--profile"]
-notes = "The community info dock for the demo community, opened on its announcement chat (id 14, detached slot): the community name, description, announcement group and member groups, mute and media rows, Exit community (RIF-153)."
+notes = "The community info dock for the demo community, opened on its announcement chat (id 14, detached slot): the community name, description, announcement group and member groups, mute and media rows, Exit community."
 
 [[scenario]]
 name = "profile-verify"
@@ -643,14 +643,14 @@ name = "group-settings"
 group = "profile"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--group-page", "settings"]
-notes = "The profile dock drilled into the group settings page of the demo group (chat 1): photo, name and description, add participant, share history, invite link row, approval and permission rows (RIF-148)."
+notes = "The profile dock drilled into the group settings page of the demo group (chat 1): photo, name and description, add participant, share history, invite link row, approval and permission rows."
 
 [[scenario]]
 name = "group-invite"
 group = "profile"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--group-page", "invite"]
-notes = "The profile dock drilled into the group invite link page of the demo group (chat 1). Demo mode has no fetched link, so the page shows its loading state and the show-link action (RIF-150)."
+notes = "The profile dock drilled into the group invite link page of the demo group (chat 1). Demo mode has no fetched link, so the page shows its loading state and the show-link action."
 
 [[scenario]]
 name = "gallery-media"
@@ -664,7 +664,7 @@ name = "gallery-item-menu"
 group = "profile"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--gallery-item-menu"]
-notes = "The profile dock gallery on Media with the first item context menu staged open by the --gallery-item-menu QA hook (RIF-202; the rig cannot right-click): Forward, Star, Download, Show in chat and Delete, gated like the bubble menu. Demo/fake only."
+notes = "The profile dock gallery on Media with the first item context menu staged open by the --gallery-item-menu QA hook: Forward, Star, Download, Show in chat and Delete, gated like the bubble menu. Demo/fake only."
 
 [[scenario]]
 name = "gallery-links"
@@ -699,7 +699,7 @@ name = "attach-menu"
 group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--attach-menu"]
-notes = "The composer's attach menu open: the eight native rows in native order, each a white glyph on its coloured disc (RIF-195)."
+notes = "The composer's attach menu open: the eight native rows in native order, each a white glyph on its coloured disc."
 
 [[scenario]]
 name = "conversation-sticker"
@@ -727,7 +727,7 @@ name = "stage-photo"
 group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--stage", "{stage_png}"]
-notes = "The full-screen photo stage a photo pick opens (RIF-196): the photo at stage size, the HD toggle and edit entry top right, the thumbnail strip, the caption pill with the view-once toggle and the send disc. The rig generates the PNG (a flat two-tone card) into the shot's temp dir."
+notes = "The full-screen photo stage a photo pick opens: the photo at stage size, the HD toggle and edit entry top right, the thumbnail strip, the caption pill with the view-once toggle and the send disc. The rig generates the PNG (a flat two-tone card) into the shot's temp dir."
 
 [[scenario]]
 name = "sent-photo-portrait"
@@ -735,7 +735,7 @@ group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--stage", "{stage_png}", "--send-staged"]
 stage_png_size = [360, 640]
-notes = "A portrait photo sent in the stream (RIF-253): the rig generates a 360x640 two-tone PNG, stages it and sends it, so the bubble paints a real portrait attachment. Measure the tile: 300x340 squashed before the fix, 191x340 aspect-kept after."
+notes = "A portrait photo sent in the stream: the rig generates a 360x640 two-tone PNG, stages it and sends it, so the bubble paints a real portrait attachment. Measure the tile: 300x340 squashed before the fix, 191x340 aspect-kept after."
 
 [[scenario]]
 name = "sent-photo-landscape"
@@ -743,7 +743,7 @@ group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--stage", "{stage_png}", "--send-staged"]
 stage_png_size = [640, 360]
-notes = "A landscape photo sent in the stream (RIF-253): the rig generates a 640x360 two-tone PNG, stages it and sends it. The tile keeps 300x169 on both sides of the fix (no change expected)."
+notes = "A landscape photo sent in the stream: the rig generates a 640x360 two-tone PNG, stages it and sends it. The tile keeps 300x169 on both sides of the fix (no change expected)."
 
 [[scenario]]
 name = "sent-photo-square"
@@ -751,7 +751,7 @@ group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--stage", "{stage_png}", "--send-staged"]
 stage_png_size = [480, 480]
-notes = "A square photo sent in the stream (RIF-253): the rig generates a 480x480 two-tone PNG, stages it and sends it. The tile keeps 300x300 on both sides of the fix (no change expected)."
+notes = "A square photo sent in the stream: the rig generates a 480x480 two-tone PNG, stages it and sends it. The tile keeps 300x300 on both sides of the fix (no change expected)."
 
 [[scenario]]
 name = "photo-editor"
@@ -765,7 +765,7 @@ name = "photo-editor-tools"
 group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--stage", "{stage_png}", "--editor", "--editor-tools"]
-notes = "The photo editor with the RIF-196 tools seeded by --editor-tools: HD on, a pen stroke, placed text and a placed sticker over the photo, the pen row with its colour palette and widths."
+notes = "The photo editor with the tools seeded by --editor-tools: HD on, a pen stroke, placed text and a placed sticker over the photo, the pen row with its colour palette and widths."
 
 [[scenario]]
 name = "settings"
@@ -779,7 +779,7 @@ name = "settings-chats"
 group = "settings"
 mode = "demo"
 args = ["--screen", "settings", "--tab", "chats"]
-notes = "The Chats settings page: Display and Chat settings cards. The native media rows and Default chat theme row stay omitted until their verified anatomy and backing land (RIF-198)."
+notes = "The Chats settings page: Display and Chat settings cards. The native media rows and Default chat theme row stay omitted until their verified anatomy and backing land."
 
 [[scenario]]
 name = "settings-advanced"
@@ -909,7 +909,7 @@ name = "privacy"
 group = "settings"
 mode = "demo"
 args = ["--screen", "settings", "--tab", "privacy"]
-notes = "Settings > Privacy main page. The app-lock row and form are gone (RIF-102); the lock code gates only the locked-chats folder."
+notes = "Settings > Privacy main page. The app-lock row and form are gone; the lock code gates only the locked-chats folder."
 
 [[scenario]]
 name = "privacy-last-seen"
@@ -1248,91 +1248,91 @@ name = "modal-poll-builder"
 group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--poll-builder"]
-notes = "The one poll builder in the native anatomy: auto-growing option rows with drag grips, the filled/12 counter, the allow-multiple switch and the round send disc, no quiz mode, no add button (RIF-205)."
+notes = "The one poll builder in the native anatomy: auto-growing option rows with drag grips, the filled/12 counter, the allow-multiple switch and the round send disc, no quiz mode, no add button."
 
 [[scenario]]
 name = "modal-event-builder"
 group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--event-builder"]
-notes = "The event builder dialog on the shared dialog shell (RIF-76), seeded with a next-day end date and the video-call row on (RIF-210)."
+notes = "The event builder dialog on the shared dialog shell, seeded with a next-day end date and the video-call row on."
 
 [[scenario]]
 name = "event-calendar"
 group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--event-calendar"]
-notes = "The event builder with its date calendar grid staged open by the --event-calendar QA hook (RIF-210): Monday-first month grid for the seeded draft date, selected day accented. Demo/fake only."
+notes = "The event builder with its date calendar grid staged open by the --event-calendar QA hook: Monday-first month grid for the seeded draft date, selected day accented. Demo/fake only."
 
 [[scenario]]
 name = "modal-location"
 group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--location-dialog"]
-notes = "The location dialog on the shared dialog shell (RIF-76)."
+notes = "The location dialog on the shared dialog shell."
 
 [[scenario]]
 name = "modal-forward-picker"
 group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--forward-picker"]
-notes = "The forward picker as the native Forward message to modal (RIF-193): search, Recent chats section, multi-select with check discs, picked-chips strip, round green send button."
+notes = "The forward picker as the native Forward message to modal: search, Recent chats section, multi-select with check discs, picked-chips strip, round green send button."
 
 [[scenario]]
 name = "modal-menu-choice"
 group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--menu-choice"]
-notes = "The delete-forms choice sheet on the shared dialog shell (RIF-76)."
+notes = "The delete-forms choice sheet on the shared dialog shell."
 
 [[scenario]]
 name = "modal-contact-picker"
 group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--contact-picker"]
-notes = "The contact-share picker on the shared dialog shell (RIF-76)."
+notes = "The contact-share picker on the shared dialog shell."
 
 [[scenario]]
 name = "modal-join-group"
 group = "panels"
 mode = "demo"
 args = ["--screen", "groups", "--join-group"]
-notes = "The join-group-via-link dialog on the shared dialog shell (RIF-76)."
+notes = "The join-group-via-link dialog on the shared dialog shell."
 
 [[scenario]]
 name = "modal-lists-intro"
 group = "panels"
 mode = "demo"
 args = ["--screen", "chats", "--lists-intro"]
-notes = "The Lists intro popup (WAWebListsIntroPopup): contact-filters illustration, title, three icon rows, Continue (RIF-229)."
+notes = "The Lists intro popup (WAWebListsIntroPopup): contact-filters illustration, title, three icon rows, Continue."
 
 [[scenario]]
 name = "dock-channel-info"
 group = "panels"
 mode = "demo"
 args = ["--screen", "channels", "--channel-info"]
-notes = "The channel info surface in the right dock (RIF-211)."
+notes = "The channel info surface in the right dock."
 
 [[scenario]]
 name = "modal-channel-poll"
 group = "panels"
 mode = "demo"
 args = ["--screen", "channels", "--channel-poll"]
-notes = "The channel poll in the same one builder as chat polls, posting through the channel send contract (RIF-205)."
+notes = "The channel poll in the same one builder as chat polls, posting through the channel send contract."
 
 [[scenario]]
 name = "modal-call-link-create"
 group = "calls"
 mode = "demo"
 args = ["--screen", "calls", "--call-link-create"]
-notes = "The Create call link dialog on the shared dialog shell (RIF-76)."
+notes = "The Create call link dialog on the shared dialog shell."
 
 [[scenario]]
 name = "debug-overlay"
 group = "debug"
 mode = "demo"
 args = ["--screen", "chats", "--debug-overlay"]
-notes = "Live performance overlay over the chat list (RIF-268)."
+notes = "Live performance overlay over the chat list."
 
 [[scenario]]
 name = "settings-notifications"

@@ -417,7 +417,7 @@ Commit subjects are checked before pushing with
 `scripts/check-commits.sh origin/main..HEAD`, the same command
 CONTRIBUTING.md section 8 names.
 
-- `scripts/check-change.sh` is the DX-05 preflight: the local
+- `scripts/check-change.sh` is the preflight: the local
   mirror of the CI fences and feature-matrix jobs, run against
   the change's merge-base with `main` (or `--base <ref>`).
   It runs the module fences plain and with `--ratchet <base>`,
@@ -432,7 +432,7 @@ CONTRIBUTING.md section 8 names.
   The docs checker verifies that paths named in the dev docs
   exist, that version literals match the workspace version,
   and that this document's claims stay true of the tree.
-- `scripts/test-app.sh` is the DX-01 runner: non-app suites
+- `scripts/test-app.sh` is the runner: non-app suites
   directly, the app suite in fresh-process chunks, failures
   re-run in isolation and classified against the recorded
   baseline and the known flake in `docs/TESTING.md`. The full

@@ -19,7 +19,7 @@
 
 ## Contents
 
-- [What's new in 0.8.0](#whats-new-in-080)
+- [What's new in 0.9.0](#whats-new-in-090)
 - [Screenshots](#screenshots)
 - [Features](#features)
 - [Install](#install)
@@ -28,12 +28,14 @@
 - [Credits](#credits)
 - [Disclaimer](#disclaimer)
 
-## What's new in 0.8.0
+## What's new in 0.9.0
 
-0.8.0 adds chat multi-select with bulk actions, drag and drop
-files into the open chat, a complete photo editor, the native
-poll builder, and message search on a trigram full-text index.
-See the full list of changes in [CHANGELOG.md](CHANGELOG.md).
+0.9.0 adds multiple accounts and a demo session, complete
+Indonesian localization, advanced whatNext settings with an
+opt-in Custom Theme, a bug center with issue management, and
+business information editing that saves in place. Channels
+now list only the channels you follow and own. See the full
+list of changes in [CHANGELOG.md](CHANGELOG.md).
 
 ## Screenshots
 
@@ -49,14 +51,17 @@ See the full list of changes in [CHANGELOG.md](CHANGELOG.md).
 
 ## Features
 
-- Chats, groups, communities, and channels
+- Chats, groups, communities, and channels (the channels
+  you follow and own, no directory)
+- Lazy-load skeleton states while content syncs
+- Share a thought with emoji, visibility, and duration
 - Multiple accounts on one device, switched from the profile menu
 - A demo session from the link screen, no pairing needed
 - Voice notes
 - Voice and video calls
 - Polls, reactions, replies, and forwards
 - Dark and light themes, plus an opt-in Custom Theme (accent colors, gradient, corner radius) in whatNext settings
-- Desktop notifications
+- Desktop notifications with per-category settings
 - Business information editing: description, address,
   opening hours, categories, and website links
 - A bug center that names where an error came from, with
