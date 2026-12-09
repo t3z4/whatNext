@@ -1582,12 +1582,11 @@ impl App {
         // Management intents. Destructive ones park
         // a confirmation; the rest send their command at once.
         if intents.fetch_invite || intents.reset_invite {
-            if let Some(jid) = self.live_jid(announcement_id) {
-                self.send_backend(backend::BackendCommand::FetchGroupInviteLink {
-                    chat_jid: jid,
-                    reset: intents.reset_invite,
-                });
-            }
+            crate::rich_ui::group_join::fetch_invite_link(
+                self,
+                announcement_id,
+                intents.reset_invite,
+            );
         }
         if intents.copy_invite {
             if let Some(link) = &invite_owned {

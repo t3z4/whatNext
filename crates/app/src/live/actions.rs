@@ -4,7 +4,11 @@
 
 use super::*;
 
+pub(crate) mod dialpad;
 pub(crate) mod username_lookup;
+
+pub(crate) use dialpad::{dialpad_can_submit, dialpad_press};
+use username_lookup::picker_username;
 
 /// A picker row's second line, from a cached About: its
 /// line breaks become spaces, the rest of the text
@@ -1179,6 +1183,12 @@ impl crate::state::App {
         if phone.is_empty() || self.panels.new_chat.checking.is_some() {
             return;
         }
+        // The latest lookup is the standing intent: a
+        // username check still in flight loses its claim,
+        // so its late success cannot open that chat over
+        // this number (its session slot still frees when
+        // the outcome lands).
+        self.panels.new_chat.clear_username_lookup();
         self.panels.new_chat.not_found = None;
         self.panels.new_chat.error = None;
         if self.send_backend_outcome(BackendCommand::LookupContact { phone: phone.clone() }) {
@@ -1348,7 +1358,7 @@ impl crate::state::App {
             out.push(crate::state::NewChatContact {
                 name,
                 phone,
-                username: String::new(),
+                username: picker_username(self, session, jid, &phone_forms),
                 chat_id: Some(chat.id),
                 jid: jid.map(str::to_owned).unwrap_or_default(),
                 about,
@@ -1369,7 +1379,7 @@ impl crate::state::App {
                 out.push(crate::state::NewChatContact {
                     name: name.clone(),
                     phone,
-                    username: String::new(),
+                    username: picker_username(self, session, Some(jid), &phone_forms),
                     chat_id: None,
                     jid: jid.clone(),
                     about: self
@@ -1542,42 +1552,17 @@ impl crate::state::App {
     }
 }
 
-/// One dialpad key press: a digit appends, `+` only at the
-/// head starts the international form, `<` backspaces.
-pub(crate) fn dialpad_press(phone: &mut String, key: &str) {
-    match key {
-        "<" => {
-            phone.pop();
-        }
-        "+" => {
-            if phone.is_empty() {
-                phone.push('+');
-            }
-        }
-        // Only single digit keys enter, never past the
-        // E.164 maximum of fifteen digits.
-        digit
-            if digit.len() == 1
-                && digit.bytes().all(|b| b.is_ascii_digit())
-                && phone.bytes().filter(|b| b.is_ascii_digit()).count() < 15 =>
-        {
-            phone.push_str(digit);
-        }
-        _ => {}
-    }
-}
-
-/// Whether the dialpad's typed number may start a chat:
-/// seven to fifteen digits (fifteen is the E.164 maximum),
-/// the threshold the panel and picker handoff both use.
-pub(crate) fn dialpad_can_submit(phone: &str) -> bool {
-    (7..=15).contains(&phone.chars().filter(char::is_ascii_digit).count())
-}
-
-/// Splits an international number into its country and the
-/// national remainder: the longest matching dial code wins,
-/// shared codes prefer the locale's country, and no match
-/// splits as the locale's country with every digit national.
+/// Splits an international number into the country its dial
+/// code names and the national remainder, for the new-contact
+/// form's Country row and national field. The match is the
+/// longest dial code in the country table that prefixes the
+/// number's digits; when several countries share that code
+/// (the +1 zone above all), the locale's own country wins if
+/// it is among them, then the zone's main country, then the
+/// table's first. A number no dial
+/// code prefixes (or no digits at all) splits as the locale's
+/// country with every digit national. Pure over the country
+/// table so the split is testable without a frame.
 pub(crate) fn split_international(number: &str) -> (&'static crate::countries::Country, String) {
     let digits: String = number.chars().filter(char::is_ascii_digit).collect();
     let mut best: Option<&'static crate::countries::Country> = None;

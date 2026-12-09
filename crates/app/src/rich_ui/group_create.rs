@@ -132,10 +132,8 @@ pub(crate) fn apply_panel_actions(
             }
             _ => {
                 app.panels.new_chat.step = crate::state::NewChatStep::Picker;
-                app.panels.new_chat.checking = None;
+                app.panels.new_chat.clear_lookup_state();
                 app.panels.new_chat.saving = None;
-                app.panels.new_chat.not_found = None;
-                app.panels.new_chat.error = None;
                 app.panels.new_chat.save_error = None;
             }
         }

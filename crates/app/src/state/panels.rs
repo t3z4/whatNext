@@ -15,6 +15,12 @@ use super::{BusinessState, GroupsState, NewChatState};
 /// carries no picture).
 #[derive(Debug, Clone, Default)]
 pub(crate) struct PendingCommunityCreate {
+    /// The name the create was dispatched with: the payload
+    /// is consumed only by the CommunityCreated naming this
+    /// community, so a second create dispatched while the
+    /// first is still in flight cannot have its picture
+    /// and description claimed by the first one's event.
+    pub(crate) name: String,
     pub(crate) description: Option<String>,
     pub(crate) picture: Option<Vec<u8>>,
 }

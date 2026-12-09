@@ -520,11 +520,8 @@ impl App {
         self.panels.new_chat.phone = number;
         self.panels.new_chat.form_dirty = false;
         self.panels.new_chat.save_error = None;
-        self.panels.new_chat.error = None;
-        self.panels.new_chat.not_found = None;
-        self.panels.new_chat.checking = None;
+        self.panels.new_chat.clear_lookup_state();
         self.panels.new_chat.saving = None;
-        self.panels.new_chat.username_checking = None;
         self.panels.new_chat.open = true;
         self.panels.new_chat.step = crate::state::NewChatStep::ContactForm;
     }
