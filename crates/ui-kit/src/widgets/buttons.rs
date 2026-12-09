@@ -227,8 +227,14 @@ fn button_impl(
     let text_w = ui
         .ctx()
         .fonts_mut(|f| f.layout_no_wrap(label.to_owned(), font.clone(), Color32::WHITE).size().x);
+    // The pill never allocates past the row it stands in:
+    // a long localized label (or a caller width from a
+    // wider form) clamps to the available width and the
+    // label truncates inside the padding instead of
+    // painting over the neighbouring control.
+    let desired_w = width.unwrap_or(text_w + 28.0 + if loading { 22.0 } else { 0.0 });
     let (rect, response) = ui.allocate_exact_size(
-        Vec2::new(width.unwrap_or(text_w + 28.0 + if loading { 22.0 } else { 0.0 }), 40.0),
+        Vec2::new(desired_w.min(ui.available_width()).max(0.0), 40.0),
         if enabled { Sense::click() } else { Sense::hover() },
     );
     let hov = if enabled {
@@ -283,11 +289,22 @@ fn button_impl(
     // Loading: spinner and label centre as one group, the
     // label shifted right by half the spinner slot.
     let label_center = if loading { prect.center() + Vec2::new(11.0, 0.0) } else { prect.center() };
-    painter.text(
-        label_center,
-        egui::Align2::CENTER_CENTER,
-        label,
-        crate::theme::medium(12.0 * scale),
+    let label_budget =
+        (prect.width() - 28.0 - if loading { 22.0 } else { 0.0 }).max(0.0) / scale;
+    let mut job = egui::text::LayoutJob::single_section(
+        label.to_owned(),
+        egui::TextFormat {
+            font_id: crate::theme::medium(12.0 * scale),
+            color: rgb(text),
+            ..Default::default()
+        },
+    );
+    job.wrap =
+        egui::text::TextWrapping::from_wrap_mode_and_width(egui::TextWrapMode::Truncate, label_budget);
+    let galley = painter.layout_job(job);
+    painter.galley(
+        label_center - galley.size() / 2.0,
+        galley,
         rgb(text),
     );
     if loading {
@@ -520,8 +537,15 @@ pub fn chip(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) -> egui::
     let text_size = ui
         .ctx()
         .fonts_mut(|f| f.layout_no_wrap(label.to_owned(), font.clone(), Color32::WHITE).size());
+    // One chip wider than its panel (a long localized
+    // filter name in a narrow list) clamps to the panel
+    // and truncates, like the shared button; the flow row
+    // still never squeezes a chip that fits.
     let (rect, response) = ui.allocate_exact_size(
-        Vec2::new(text_size.x + 2.0 * CHIP_PAD_X, CHIP_HEIGHT),
+        Vec2::new(
+            (text_size.x + 2.0 * CHIP_PAD_X).min(ui.available_width()).max(0.0),
+            CHIP_HEIGHT,
+        ),
         Sense::click(),
     );
     let hov = crate::anim::hover_factor(ui, ("chip", label, selected), response.hovered());
@@ -557,7 +581,16 @@ pub fn chip(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) -> egui::
     }
     let text =
         if selected { core::theme::mix(t.accent, t.text_primary, 0.3) } else { t.text_secondary };
-    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, label, font, rgb(text));
+    let mut job = egui::text::LayoutJob::single_section(
+        label.to_owned(),
+        egui::TextFormat { font_id: font, color: rgb(text), ..Default::default() },
+    );
+    job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
+        egui::TextWrapMode::Truncate,
+        (rect.width() - 2.0 * CHIP_PAD_X).max(0.0),
+    );
+    let galley = ui.painter().layout_job(job);
+    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, rgb(text));
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -682,6 +715,43 @@ mod tests {
     /// starts 12 px in from the rail's left edge.
     fn rail_button_rect() -> egui::Rect {
         egui::Rect::from_min_size(Pos2::new(12.0, 14.0), Vec2::splat(40.0))
+    }
+
+    /// A long button or chip label in a narrow row clamps
+    /// its pill to the row and truncates inside it.
+    #[test]
+    fn button_and_chip_labels_stay_inside_a_narrow_row() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let t = Tokens::dark();
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                Pos2::ZERO,
+                Vec2::new(800.0, 600.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = ctx.run_pass(input, |ctx| {
+            let rect = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(160.0, 120.0));
+            let mut row_ui = egui::Ui::new(
+                ctx.clone(),
+                egui::Id::unique("button-chip-narrow"),
+                egui::UiBuilder::new()
+                    .max_rect(rect)
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+            );
+            button(&mut row_ui, t, "A very long localized action label", Btn::Primary);
+            chip(&mut row_ui, "A very long localized filter name", true, t);
+        });
+        out.textures_delta.clear();
+        for clipped in &out.shapes {
+            let bounds = clipped.shape.visual_bounding_rect();
+            assert!(
+                bounds.right() <= 160.5,
+                "shape ends at {:.1}, past the row edge (160)",
+                bounds.right()
+            );
+        }
     }
 
     #[test]
