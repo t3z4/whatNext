@@ -91,7 +91,7 @@ while `--dev-protocol` is passed.
 ## Verify your change
 
 ```bash
-scripts/box-gate.sh   # full gate on a worker box, never the dev VM
+scripts/box-gate.sh   # full test suite on a build machine
 ```
 
 Gate legs, baseline failures, and how to read a red run:

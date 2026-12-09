@@ -484,14 +484,14 @@ fn product_row(
     let hov = crate::anim::hover_factor(ui, ("product_row", product.id.as_str()), resp.hovered());
     if hov > 0.001 {
         let fill = core::theme::mix(t.bg_panel, core::theme::hover_step(t.bg_panel), hov);
-        painter.rect_filled(rect, egui::CornerRadius::same(crate::theme::RADIUS_SMALL), rgb(fill));
+        painter.rect_filled(rect, egui::CornerRadius::same(t.radius.small), rgb(fill));
     }
     // The thumbnail slot.
     let tile = egui::Rect::from_min_size(
         egui::pos2(rect.left() + super::dock::DOCK_LABEL_X, rect.top() + 4.0),
         egui::vec2(48.0, 48.0),
     );
-    painter.rect_filled(tile, egui::CornerRadius::same(8), rgb(t.bg_panel_alt));
+    painter.rect_filled(tile, egui::CornerRadius::same(t.radius.micro), rgb(t.bg_panel_alt));
     let image_url: &str = product.image_url.as_deref().unwrap_or("");
     if !image_url.is_empty() {
         ensure_image(business, commands, image_url);
@@ -613,7 +613,11 @@ pub(super) fn product_detail_body(
     ui.vertical_centered(|ui| {
         let (rect, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
         let tile = egui::Rect::from_min_size(rect.min, egui::vec2(size, size));
-        ui.painter().rect_filled(tile, egui::CornerRadius::same(8), rgb(t.bg_panel_alt));
+        ui.painter().rect_filled(
+            tile,
+            egui::CornerRadius::same(t.radius.micro),
+            rgb(t.bg_panel_alt),
+        );
         match business.product_images.get(image_url) {
             Some(ProductImageState::Ready(handle)) => {
                 ui.painter().image(

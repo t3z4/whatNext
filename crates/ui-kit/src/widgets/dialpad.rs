@@ -128,7 +128,7 @@ fn dialpad_keypad(ui: &mut egui::Ui, t: Tokens, id_salt: &'static str) -> Option
                 if hov > 0.001 {
                     col.painter().rect_filled(
                         rect,
-                        CornerRadius::same(8),
+                        CornerRadius::same(t.radius.micro),
                         crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 115.0) as u8),
                     );
                 }

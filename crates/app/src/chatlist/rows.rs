@@ -793,11 +793,7 @@ pub(crate) fn chat_row_impl(
             egui::Id::unique(("chat_row_menu_chevron", chat.id)),
             Sense::click(),
         );
-        painter.rect_filled(
-            chevron_rect,
-            egui::CornerRadius::same(crate::theme::RADIUS_MICRO),
-            row.surface,
-        );
+        painter.rect_filled(chevron_rect, egui::CornerRadius::same(t.radius.micro), row.surface);
         crate::icons::draw(
             painter,
             crate::icons::Icon::ChevronDown,

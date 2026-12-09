@@ -203,10 +203,10 @@ impl App {
         if press > 0.001 {
             let fill =
                 core::theme::mix(t.bg_panel_alt, core::theme::pressed_step(t.bg_panel_alt), press);
-            ui.painter().rect_filled(rect, crate::theme::RADIUS_MICRO, rgb(fill));
+            ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
         } else if hov > 0.001 {
             let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
-            ui.painter().rect_filled(rect, crate::theme::RADIUS_MICRO, rgb(fill));
+            ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
         }
         let label_rect = switch_label_rect(rect, label_w);
         let mut learn_more = false;

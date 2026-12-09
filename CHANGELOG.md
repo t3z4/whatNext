@@ -8,11 +8,37 @@ versioning.
 
 ### Added
 
+- Complete Indonesian interface language at parity with
+  English (1,192 strings each), using WhatsApp's own
+  Indonesian wording, plus an App language choice in
+  Advanced settings (System default, English, Bahasa
+  Indonesia) that applies live
+- Arch Linux packaging: a `PKGBUILD` under
+  `packaging/arch` builds and installs whatNext with
+  makepkg and pacman; Arch is not a release asset yet
+- Bug center issue management: every collected error is an
+  issue with a stable fingerprint, state (new, seen,
+  reported, fixed in a version) and severity, persisted
+  across restarts; issues group by subsystem, search and
+  filter by state, expand into developer detail (origin,
+  cause chain, fingerprint, state controls), and report in
+  one tap, singly or as a whole visible set, as
+  GitHub-ready markdown or an exported diagnostic bundle
 - Advanced settings for whatNext itself, separate from
   the WhatsApp settings: renderer choice (OpenGL or
   Wgpu, applies on restart), render scale, frame rate
   cap, animations on or off, media quality, cache
   size, and debug logging
+- Custom Theme inside Advanced settings (whatNext's own
+  settings, separate from the WhatsApp settings rows): five accent
+  colors, a two-stop hex gradient, a corner radius scale,
+  and advanced surface overrides, with a live conversation
+  preview and contrast warnings. It is opt-in and off by
+  default, so the native colors and corners stay exact
+  until the user turns it on, and Reset returns to native
+- Design tokens are centralized: color and radius literals
+  moved into the token homes, and the radius ladder is a
+  runtime token the whole app reads
 
 ### Changed
 
@@ -23,6 +49,16 @@ versioning.
   pairing wait) instead of placeholder glyphs, labels or
   spinners; the default avatar and genuine empty states stay
   for content that is really absent
+- The Meta AI flower in the rail is colored like native
+  WhatsApp, a pink-purple to blue-purple gradient in both
+  the resting and selected states, instead of monochrome
+  gray
+- README gained a technical reference (architecture,
+  workspace layout, platform packages, settings split,
+  diagnostics) and credits ZapZap as its inspiration and
+  whatsapp-rust as the protocol library; the
+  whatsapp-rust integration choices are recorded in
+  docs/WHATSAPP-RUST.md
 - The bug center is a popup over the current screen instead
   of a list panel replacing the chat list, with the complete
   bug surface inside it
@@ -31,6 +67,14 @@ versioning.
   copied or reported error details, and repeated identical
   errors dedupe into one entry with a count and first/last
   seen instead of flooding the list
+
+### Removed
+
+- Find Channels and the recommended channel directory are
+  gone: the Channels tab lists only the channels the
+  account follows and the channels it owns or admins, and
+  the directory load (and its failure banner) no longer
+  runs at all
 
 ### Fixed
 
@@ -48,10 +92,6 @@ versioning.
   opening-hours editor fits the panel column, categories
   edit as selectable chips, and no timezone, hours-note,
   or commit/cancel controls are painted
-- Recommended channels load again: the directory request
-  now carries the account country the server requires,
-  and a refused refresh no longer banners over a cached
-  directory
 - Opening Calls no longer hangs on accounts with a long
   call log: caller photos resolve only for the painted
   row window instead of decoding every caller's picture
@@ -358,9 +398,9 @@ across the app.
 
 ### Fixed
 
-- Continued parity slicing across the shell, chat list,
+- Continued parity work across the shell, chat list,
   conversation, menus, panels, dock, media, and settings
-  surfaces, tracked in the slicing audit
+  surfaces
 - Settings: removed the pinned Log out row and the Remove
   photo button, matching native
 - The ended-call summary card is gone

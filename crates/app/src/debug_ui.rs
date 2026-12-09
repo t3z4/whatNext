@@ -293,13 +293,13 @@ impl App {
                     ui.painter().circle_filled(
                         dot.center(),
                         4.0,
-                        egui::Color32::from_rgb(0xE0, 0x6C, 0x50),
+                        crate::tokens::debug::ACCENT,
                     );
                     ui.label(
                         RichText::new("Debug mode")
                             .size(12.0)
                             .strong()
-                            .color(egui::Color32::from_rgb(0xE0, 0x6C, 0x50)),
+                            .color(crate::tokens::debug::ACCENT),
                     );
                     ui.label(
                         RichText::new(
@@ -393,7 +393,7 @@ impl App {
                 let budget_y = rect.bottom() - (16.7 / 50.0) * rect.height();
                 painter.line_segment(
                     [egui::pos2(rect.left(), budget_y), egui::pos2(rect.right(), budget_y)],
-                    egui::Stroke::new(1.0, egui::Color32::from_rgb(0xE0, 0x6C, 0x50)),
+                    egui::Stroke::new(1.0, crate::tokens::debug::ACCENT),
                 );
                 if frames.len() > 1 {
                     let step = rect.width() / (frames.len() - 1) as f32;
@@ -407,7 +407,7 @@ impl App {
                         .collect();
                     painter.add(egui::Shape::line(
                         points,
-                        egui::Stroke::new(1.5, egui::Color32::from_rgb(0x2E, 0xA6, 0x6E)),
+                        egui::Stroke::new(1.5, crate::tokens::debug::HEALTHY),
                     ));
                 }
                 ui.label(
@@ -587,7 +587,7 @@ impl App {
                              Only include them for your own debugging.",
                         )
                         .size(12.0)
-                        .color(egui::Color32::from_rgb(0xE0, 0x6C, 0x50)),
+                        .color(crate::tokens::debug::ACCENT),
                     );
                 }
                 ui.horizontal(|ui| {

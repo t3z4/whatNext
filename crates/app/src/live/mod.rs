@@ -86,9 +86,8 @@ pub(crate) use convert::{
     to_message_with_flags, to_rsvp,
 };
 pub(crate) use identity::{
-    directory_failure_notice, human_error, is_bot_chat, is_formatted_phone,
-    is_plausible_phone_user, is_server_masked_phone, is_unresolved_identifier, jid_id, message_id,
-    STATUS_BROADCAST_JID,
+    human_error, is_bot_chat, is_formatted_phone, is_plausible_phone_user, is_server_masked_phone,
+    is_unresolved_identifier, jid_id, message_id, STATUS_BROADCAST_JID,
 };
 pub(crate) use labels::{
     count_reactions, fallback_person_label, jid_user_part, masked_identifier, member_detail,

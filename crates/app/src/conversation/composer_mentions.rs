@@ -81,7 +81,7 @@ fn mention_row(
     if selected {
         ui.painter().rect_filled(
             rect,
-            egui::CornerRadius::same(crate::theme::RADIUS_MICRO),
+            egui::CornerRadius::same(t.radius.micro),
             rgb(t.bg_panel_alt),
         );
     }

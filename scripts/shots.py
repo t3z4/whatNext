@@ -221,8 +221,8 @@ class Rig:
         self.binary = binary
 
     def capture_one(self, scenario, out_path):
-        width = int(self.rig["width"])
-        height = int(self.rig["height"])
+        width = int(scenario.get("width", self.rig["width"]))
+        height = int(scenario.get("height", self.rig["height"]))
         settle = float(scenario.get("settle_seconds",
                                      self.rig["settle_seconds"]))
         tmp = tempfile.mkdtemp(prefix=f"shots-{scenario['name']}-")
@@ -237,10 +237,9 @@ class Rig:
                 for a in scenario.get("args", [])]
         if scenario["mode"] == "demo":
             app_args = ["--demo"] + args
-            extra_env = {}
         else:
             app_args = ["--fake-backend", "--fake-linked"] + args
-            extra_env = {k: str(v) for k, v in scenario.get("env", {}).items()}
+        extra_env = {k: str(v) for k, v in scenario.get("env", {}).items()}
         display_number = free_display()
         display = f":{display_number}"
         env = dict(
@@ -250,8 +249,8 @@ class Rig:
             TZ="UTC",
             LANG="C.UTF-8",
             LC_ALL="C.UTF-8",
-            **extra_env,
         )
+        env.update(extra_env)
         xvfb = subprocess.Popen(
             ["Xvfb", display, "-screen", "0", f"{width}x{height}x24"],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

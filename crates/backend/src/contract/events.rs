@@ -349,37 +349,6 @@ pub enum BackendEvent {
         /// Why the list failed, in user words.
         message: String,
     },
-    /// The channel directory landed (answering [`BackendCommand::FetchChannelDirectory`]): the recommended
-    /// channels the discovery surfaces offer, each with its server-reported metadata and the Guest role.
-    /// Replaces the app's directory cache wholesale.
-    ChannelDirectoryListed {
-        /// The recommended channels, in the server's order.
-        channels: Vec<LiveChannel>,
-    },
-    /// A [`BackendCommand::FetchChannelDirectory`] failed; the app keeps the directory it already had. `message` is why, in user words; `detail` is the technical cause for the log, never displayed directly.
-    ChannelDirectoryFailed {
-        /// Why the directory fetch failed, in user words.
-        message: String,
-        /// The technical cause, for the log only.
-        detail: String,
-    },
-    /// A channel lookup by invite code landed (answering [`BackendCommand::LookupChannel`]).
-    ChannelFound {
-        /// The channel behind the invite code.
-        channel: LiveChannel,
-        /// The submitted invite text this answer is for,
-        /// echoed so the app can tell a late answer for a
-        /// superseded query from the answer it waits for.
-        code: String,
-    },
-    /// A [`BackendCommand::LookupChannel`] found nothing or failed; `message` says which, in user words.
-    ChannelLookupFailed {
-        /// Why the lookup failed, in user words.
-        message: String,
-        /// The submitted invite text this failure is for,
-        /// echoed like [`BackendEvent::ChannelFound`]'s.
-        code: String,
-    },
     /// A [`BackendCommand::FollowChannel`] landed: the account now follows the channel.
     ChannelFollowed {
         /// The channel, with its post-follow role.

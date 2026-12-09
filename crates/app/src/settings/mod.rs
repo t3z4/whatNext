@@ -35,6 +35,7 @@ mod advanced;
 mod appearance;
 mod blocked;
 mod chats;
+mod custom_theme;
 mod help;
 mod notifications;
 mod privacy;
@@ -74,10 +75,10 @@ pub(super) fn nav_row(
     if press > 0.001 {
         let fill =
             core::theme::mix(t.bg_panel_alt, core::theme::pressed_step(t.bg_panel_alt), press);
-        ui.painter().rect_filled(rect, crate::theme::RADIUS_MICRO, rgb(fill));
+        ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
     } else if hov > 0.001 {
         let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
-        ui.painter().rect_filled(rect, crate::theme::RADIUS_MICRO, rgb(fill));
+        ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
     }
     // No label scope runs here: the glyphs paint below, and
     // a scope would re-advance the page cursor to the label
@@ -226,17 +227,13 @@ fn settings_panel_row(
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 56.0), Sense::click());
     if selected {
-        ui.painter().rect_filled(
-            rect,
-            CornerRadius::same(crate::theme::RADIUS_SMALL),
-            rgb(t.bg_panel_alt),
-        );
+        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(t.bg_panel_alt));
     } else {
         let hov = crate::anim::hover_factor(ui, ("settings_panel_row", row.id), response.hovered());
         if hov > 0.001 {
             ui.painter().rect_filled(
                 rect,
-                CornerRadius::same(crate::theme::RADIUS_SMALL),
+                CornerRadius::same(t.radius.small),
                 crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 115.0) as u8),
             );
         }
@@ -248,7 +245,7 @@ fn settings_panel_row(
         if press > 0.001 {
             ui.painter().rect_filled(
                 rect,
-                CornerRadius::same(crate::theme::RADIUS_SMALL),
+                CornerRadius::same(t.radius.small),
                 crate::theme::glass_wash(t, t.bg_panel_alt, (press * 170.0) as u8),
             );
         }
@@ -318,6 +315,7 @@ fn tab_label(item: &str) -> String {
         "Help" => crate::i18n::t("settings.panel_help"),
         "About" => crate::i18n::t("settings.about"),
         "Advanced" => crate::i18n::t("settings.panel_advanced"),
+        "Custom Theme" => crate::i18n::t("custom_theme.title"),
         // Anything else is already a display string.
         other => other.to_owned(),
     }
@@ -709,10 +707,10 @@ pub(super) fn switch_row(
     if press > 0.001 {
         let fill =
             core::theme::mix(t.bg_panel_alt, core::theme::pressed_step(t.bg_panel_alt), press);
-        ui.painter().rect_filled(rect, crate::theme::RADIUS_MICRO, rgb(fill));
+        ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
     } else if hov > 0.001 {
         let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
-        ui.painter().rect_filled(rect, crate::theme::RADIUS_MICRO, rgb(fill));
+        ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
     }
     // No label scope runs here either: the glyphs paint
     // below, and a scope would drag the page cursor up to
@@ -761,7 +759,15 @@ pub(crate) fn panel_items(title: &str) -> Vec<&'static str> {
         // not a page: their tab names the dialog, so it is
         // not listed here.
         "Settings" => {
-            vec!["Chats", "Notifications", "Privacy & Security", "Advanced", "Help", "About"]
+            vec![
+                "Chats",
+                "Notifications",
+                "Privacy & Security",
+                "Advanced",
+                "Help",
+                "About",
+                "Custom Theme",
+            ]
         }
         _ => vec![],
     }

@@ -2016,14 +2016,14 @@ fn invite_picker_row(
     if hov > 0.001 {
         ui.painter().rect_filled(
             rect,
-            crate::theme::RADIUS_MICRO,
+            t.radius.micro,
             crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 115.0) as u8),
         );
     }
     if press > 0.001 {
         ui.painter().rect_filled(
             rect,
-            crate::theme::RADIUS_MICRO,
+            t.radius.micro,
             crate::theme::glass_wash(t, t.bg_panel_alt, (press * 170.0) as u8),
         );
     }

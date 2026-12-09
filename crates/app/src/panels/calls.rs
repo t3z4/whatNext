@@ -1234,13 +1234,13 @@ impl App {
                                 if selected {
                                     painter.rect_filled(
                                         rect,
-                                        CornerRadius::same(8),
+                                        CornerRadius::same(t.radius.micro),
                                         crate::theme::glass_wash(t, t.accent, 36),
                                     );
                                 } else if resp.hovered() {
                                     painter.rect_filled(
                                         rect,
-                                        CornerRadius::same(8),
+                                        CornerRadius::same(t.radius.micro),
                                         rgb(t.bg_panel_alt),
                                     );
                                 }

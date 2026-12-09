@@ -24,6 +24,8 @@
 - [Features](#features)
 - [Install](#install)
 - [Build from source](#build-from-source)
+- [Technical reference](#technical-reference)
+- [Credits](#credits)
 - [Disclaimer](#disclaimer)
 
 ## What's new in 0.8.0
@@ -43,7 +45,7 @@ See the full list of changes in [CHANGELOG.md](CHANGELOG.md).
 | Channels | Settings |
 | --- | --- |
 | ![Channels](docs/assets/showcase-channels.webp) | ![Settings](docs/assets/showcase-settings.webp) |
-| Channels, with search | Settings, with profile, privacy, and chats |
+| Channels you follow and own | Settings, with profile, privacy, and chats |
 
 ## Features
 
@@ -51,9 +53,17 @@ See the full list of changes in [CHANGELOG.md](CHANGELOG.md).
 - Voice notes
 - Voice and video calls
 - Polls, reactions, replies, and forwards
-- Dark and light themes
+- Dark and light themes, plus an opt-in Custom Theme (accent colors, gradient, corner radius) in whatNext settings
 - Desktop notifications
-- Advanced settings: renderer, render scale, frame rate cap, media quality, cache size
+- Business information editing: description, address,
+  opening hours, categories, and website links
+- A bug center that names where an error came from, with
+  repeated errors grouped into one entry
+- Advanced settings for whatNext itself, separate from the
+  WhatsApp settings: renderer, render scale, frame rate
+  cap, animations, media quality, and cache size
+- English and Indonesian interface languages
+- An offline demo mode (`-- --demo`) with sample data
 
 ## Install
 
@@ -87,11 +97,104 @@ Run whatNext, then link your phone with the QR code or a pairing code, the same 
 
 ## Build from source
 
-See the development setup in
-[CONTRIBUTING.md](CONTRIBUTING.md): clone the repo,
-install the per-OS system packages, then
-`cargo run -p app` (add `-- --demo` for the offline demo
-mode).
+Clone the repo, install the per-OS system packages listed
+in [CONTRIBUTING.md](CONTRIBUTING.md), then:
+
+```sh
+cargo run -p app              # live mode, link with QR or pairing code
+cargo run -p app -- --demo    # offline demo with sample data
+cargo test --workspace        # full test suite
+```
+
+## Technical reference
+
+A map for readers and contributors. Deeper documents are
+linked per topic; this section stays accurate to the code
+in this repository.
+
+### Architecture
+
+whatNext is a native Rust desktop client. The interface is
+drawn with egui; the WhatsApp protocol is handled by the
+[whatsapp-rust](https://github.com/oxidezap/whatsapp-rust)
+library, pinned to a reviewed revision. Data flows one way
+in each direction: protocol events become app events, app
+commands become protocol calls, and chats and messages are
+written through to a local encrypted archive that loads at
+start. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+### Workspace layout
+
+| Crate | Responsibility |
+| --- | --- |
+| `crates/app` | The desktop binary: screens, settings, live session wiring, demo data |
+| `crates/backend` | The backend trait and event/command protocol, the whatsapp-rust implementation, and a deterministic fake backend for tests and demos |
+| `crates/core` | Pure logic with no GUI: model, theme tokens, credentials, crash reports, update logic |
+| `crates/store` | The local chat archive: SQLite with versioned migrations |
+| `crates/ui-kit` | Pure drawing: widgets, icons, fonts, theme helpers |
+| `crates/camera` | Camera capture for video calls, one module per platform |
+| `crates/features` | Compiled-in feature crates (stickers) |
+| `crates/macos-url` | macOS delivery of clicked `whatNext://` links to the running app |
+
+[MODULES.md](MODULES.md) maps the modules inside each
+crate and the test command that covers each one.
+
+### Platforms
+
+| Platform | Package |
+| --- | --- |
+| Windows | `whatNext-Setup.exe` installer |
+| macOS (Apple silicon) | `.dmg` and bare binary |
+| Debian / Ubuntu | `.deb` (lowercase package name: `whatnext`) |
+| Fedora / RPM distributions | `.rpm`, or the one-line install script |
+| Any Linux (x86_64) | AppImage and bare binary |
+| Arch Linux | `PKGBUILD` in `packaging/arch/` (not a release asset yet) |
+
+Install steps per platform are in
+[docs/INSTALL.md](docs/INSTALL.md). Release assets are
+listed with checksums and a signature in `SHA256SUMS` and
+`SHA256SUMS.sig` on every release.
+
+### Settings, themes, and languages
+
+WhatsApp settings (profile, privacy, chats, notifications,
+business information) live in Settings and follow the
+WhatsApp layout. Settings for whatNext itself (renderer,
+render scale, frame rate cap, animations, media quality,
+cache size, debug logging) live in their own Advanced
+section, separate from the WhatsApp settings. Colors and
+corner radii come from central theme tokens in
+`crates/core/src/theme.rs`, with dark and light schemes.
+Interface text is localized through the locale files
+described in [docs/I18N.md](docs/I18N.md); English and
+Indonesian ship today.
+
+### Diagnostics
+
+Errors surface in the bug center popup with their exact
+origin (subsystem, operation, kind, and cause chain), and
+repeated identical errors group into one entry with a
+count. Copied or reported details are redacted: no phone
+numbers, chat identifiers, message contents, or contact
+names. Debug builds add a local inspector and structured
+logs; release builds keep those inert.
+
+### Protocol integration
+
+How the whatsapp-rust integration follows the library's
+documented guidance, and where it deliberately differs, is
+recorded in [docs/WHATSAPP-RUST.md](docs/WHATSAPP-RUST.md).
+Per-feature status is in
+[docs/FEATURE-MATRIX.md](docs/FEATURE-MATRIX.md).
+
+## Credits
+
+whatNext is inspired by
+[ZapZap](https://github.com/rafatosta/zapzap), the WhatsApp
+desktop client for Linux, and is powered by
+[whatsapp-rust](https://github.com/oxidezap/whatsapp-rust).
+Thank you to both projects and their maintainers. The full
+credit list is in [CREDITS.md](CREDITS.md).
 
 ## Disclaimer
 

@@ -121,7 +121,7 @@ pub(crate) fn paint_call_stage_caption(
         // entirely above the
         // stage.
         if rect.contains_rect(chip) {
-            ui.painter().rect_filled(chip, 8.0, egui::Color32::from_black_alpha(140));
+            ui.painter().rect_filled(chip, 8.0, crate::tokens::media::CALL_CHIP);
             ui.painter().galley(chip.min + Vec2::new(7.0, 3.0), galley, egui::Color32::WHITE);
         }
     }

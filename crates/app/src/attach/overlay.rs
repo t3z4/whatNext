@@ -180,7 +180,7 @@ pub(crate) fn paint_elements(ui: &egui::Ui, rect: Rect, editor: &mut PhotoEditor
                 let half = Vec2::new(rect.width() * 0.14, rect.height() * 0.09);
                 painter.rect_stroke(
                     Rect::from_center_size(display_point(rect, center), half * 2.0),
-                    CornerRadius::same(4),
+                    CornerRadius::same(crate::theme::RADIUS_TINY),
                     Stroke::new(1.5_f32, accent),
                     egui::StrokeKind::Outside,
                 );
@@ -338,7 +338,7 @@ pub(crate) fn paint_crop_overlay(ui: &egui::Ui, t: Tokens, rect: egui::Rect, cro
         Pos2::new(rect.left() + crop[0] * rect.width(), rect.top() + crop[1] * rect.height()),
         Pos2::new(rect.left() + crop[2] * rect.width(), rect.top() + crop[3] * rect.height()),
     );
-    let dim = egui::Color32::from_rgba_unmultiplied(0, 0, 0, 110);
+    let dim = crate::tokens::media::OVERLAY_DIM;
     for area in [
         egui::Rect::from_min_max(rect.min, Pos2::new(rect.right(), crect.top())),
         egui::Rect::from_min_max(Pos2::new(rect.left(), crect.bottom()), rect.max),
@@ -362,7 +362,7 @@ pub(crate) fn paint_crop_overlay(ui: &egui::Ui, t: Tokens, rect: egui::Rect, cro
     for corner in [crect.left_top(), crect.right_top(), crect.left_bottom(), crect.right_bottom()] {
         painter.rect_filled(
             egui::Rect::from_center_size(corner, Vec2::splat(11.0)),
-            CornerRadius::same(2),
+            CornerRadius::same(crate::theme::RADIUS_HAIRLINE),
             rgb(t.accent),
         );
     }

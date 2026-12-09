@@ -8,13 +8,19 @@
 //! from the native WhatsApp Windows app; the light table is
 //! the WDS light block of WhatsApp Web's served stylesheet,
 //! corroborated by the owner's native light screenshots.
-//! There are no other token
-//! sources: the named presets and the custom-theme JSON format
+//! The named presets and the old custom-theme JSON format
 //! were retired with the theme simplification, and a stored
 //! settings document naming one of them degrades to the built-in
-//! scheme (see [`ThemeId::parse`]).
+//! scheme (see [`ThemeId::parse`]). The one other token source
+//! is the opt-in Custom Theme in [`custom`]: off by default
+//! (the native tables paint exactly), directed choices only,
+//! layered over the native table of the active scheme.
 
 use std::fmt;
+
+pub mod custom;
+
+pub use custom::{AccentChoice, ContrastWarning, CustomTheme, Gradient, HexError, RadiusTokens};
 
 use serde::{Deserialize, Serialize};
 
@@ -406,6 +412,17 @@ pub struct Tokens {
     /// 18-token custom-theme format.
     #[serde(default = "default_treatment")]
     pub treatment: Treatment,
+    /// The runtime corner-radius ladder. Native tables carry
+    /// [`RadiusTokens::native`]; an enabled Custom Theme
+    /// stamps its scaled ladder here so every surface that
+    /// reads the tokens rounds together. Documents written
+    /// before the field existed fall back to native.
+    #[serde(default)]
+    pub radius: RadiusTokens,
+    /// The custom gradient for accent surfaces, when the
+    /// user enabled one. `None` on the native tables.
+    #[serde(default)]
+    pub gradient: Option<Gradient>,
 }
 
 /// The serde default for [`Tokens::glow`] in theme documents
@@ -509,6 +526,17 @@ impl Tokens {
             notice_system_text: m(self.notice_system_text, other.notice_system_text),
             glow: if p < 0.5 { self.glow } else { other.glow },
             treatment: if p < 0.5 { self.treatment } else { other.treatment },
+            radius: if p < 0.5 { self.radius } else { other.radius },
+            gradient: match (self.gradient, other.gradient) {
+                (Some(a), Some(b)) => Some(Gradient { from: m(a.from, b.from), to: m(a.to, b.to) }),
+                (a, b) => {
+                    if p < 0.5 {
+                        a
+                    } else {
+                        b
+                    }
+                }
+            },
         }
     }
 
@@ -597,6 +625,8 @@ impl Tokens {
             notice_system_text: Rgb(0xA5, 0xA5, 0xA5),
             glow: true,
             treatment: Treatment::for_scheme(true),
+            radius: RadiusTokens::native(),
+            gradient: None,
         }
     }
 
@@ -658,6 +688,8 @@ impl Tokens {
             notice_system_text: Rgb(0x11, 0x1B, 0x21),
             glow: true,
             treatment: Treatment::for_scheme(false),
+            radius: RadiusTokens::native(),
+            gradient: None,
         }
     }
 
@@ -722,6 +754,8 @@ impl Tokens {
             notice_system_text: map(self.notice_system_text),
             glow: self.glow,
             treatment: self.treatment,
+            radius: self.radius,
+            gradient: self.gradient.map(|g| Gradient { from: map(g.from), to: map(g.to) }),
         }
     }
 

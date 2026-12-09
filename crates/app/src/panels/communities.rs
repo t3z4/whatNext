@@ -1841,7 +1841,7 @@ impl App {
                             );
                             ui.painter().rect_filled(
                                 thumb,
-                                CornerRadius::same(tokens::RADIUS_SMALL),
+                                CornerRadius::same(t.radius.small),
                                 rgb(t.accent),
                             );
                             // The trio's ink spans 0.87 of its draw

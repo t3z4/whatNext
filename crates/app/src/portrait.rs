@@ -161,19 +161,15 @@ impl App {
     /// the one search field), then the Status card row and
     /// the Channels section in one scroll under it, both
     /// filtered by that one search. The desktop panels'
-    /// headers never appear here. The channel create and
-    /// find pages, while open, replace the surface whole,
-    /// the way they replace the channels panel. The scroll
+    /// headers never appear here. The channel create page,
+    /// while open, replaces the surface whole, the way it
+    /// replaces the channels panel. The scroll
     /// carries the bottom bar's inset at its foot, so the
     /// last channel row can scroll clear of the bar.
     pub(crate) fn draw_updates_portrait(&mut self, root: &mut egui::Ui) {
         self.channels_request_list();
         if self.panels.channel_create_open {
             self.draw_channel_create_page(root);
-            return;
-        }
-        if self.panels.channel_find_page_open {
-            self.draw_channel_find_page(root);
             return;
         }
         let t = self.tokens();
@@ -309,7 +305,6 @@ impl App {
             && !self.content_visible()
             && self.shell.screen == Screen::Updates
             && !self.panels.channel_create_open
-            && !self.panels.channel_find_page_open
             && !self.panels.updates.portrait_search_open
     }
 

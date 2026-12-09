@@ -331,10 +331,10 @@ pub(super) fn dock_row(
         crate::anim::press_factor(ui, ("dock_row", label), resp.is_pointer_button_down_on());
     if press > 0.001 {
         let fill = core::theme::mix(base, core::theme::pressed_step(base), press);
-        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_SMALL), rgb(fill));
+        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
     } else if hov > 0.001 {
         let fill = core::theme::mix(base, core::theme::hover_step(base), hov);
-        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_SMALL), rgb(fill));
+        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
     }
     if let Some((icon, color)) = icon {
         crate::icons::draw(
@@ -401,10 +401,10 @@ pub(super) fn dock_stat_row(
         crate::anim::press_factor(ui, ("dock_stat_row", label), resp.is_pointer_button_down_on());
     if press > 0.001 {
         let fill = core::theme::mix(base, core::theme::pressed_step(base), press);
-        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_SMALL), rgb(fill));
+        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
     } else if hov > 0.001 {
         let fill = core::theme::mix(base, core::theme::hover_step(base), hov);
-        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_SMALL), rgb(fill));
+        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
     }
     ui.painter().text(
         egui::pos2(rect.left() + DOCK_LABEL_X, rect.center().y),
@@ -483,10 +483,10 @@ pub(super) fn dock_info_row(
         crate::anim::press_factor(ui, ("dock_info_row", label), resp.is_pointer_button_down_on());
     if press > 0.001 {
         let fill = core::theme::mix(base, core::theme::pressed_step(base), press);
-        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_SMALL), rgb(fill));
+        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
     } else if hov > 0.001 {
         let fill = core::theme::mix(base, core::theme::hover_step(base), hov);
-        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_SMALL), rgb(fill));
+        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
     }
     if let Some((icon, color)) = icon {
         crate::icons::draw(

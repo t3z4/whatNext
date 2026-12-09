@@ -313,7 +313,7 @@ pub(crate) fn media_section(
                 .order(egui::Order::Foreground)
                 .fixed_pos(Pos2::new(x, 196.0))
                 .show(ui.ctx(), |ui| {
-                    crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL).show(ui, |ui| {
+                    crate::theme::glass_panel_frame(t, t.radius.panel).show(ui, |ui| {
                         ui.set_width(220.0);
                         item_context_menu(ui, msg, in_channel, actions);
                     });
@@ -347,7 +347,7 @@ pub(crate) fn media_cell(
     let painter = ui.painter();
     // Cell base: the panel-alt surface every placeholder and
     // not-yet-loaded tile stands on.
-    painter.rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_MICRO), rgb(t.bg_panel_alt));
+    painter.rect_filled(rect, CornerRadius::same(t.radius.micro), rgb(t.bg_panel_alt));
     let view_once = msg.is_view_once();
     resp.clone().context_menu(|ui| item_context_menu(ui, msg, in_channel, actions));
     match &msg.kind {
@@ -493,13 +493,13 @@ pub(crate) fn media_cell(
     if press > 0.001 {
         painter.rect_filled(
             rect,
-            CornerRadius::same(crate::theme::RADIUS_MICRO),
+            CornerRadius::same(t.radius.micro),
             crate::theme::glass_wash(t, t.bg_panel_alt, (press * 115.0) as u8),
         );
     } else if hov > 0.001 {
         painter.rect_filled(
             rect,
-            CornerRadius::same(crate::theme::RADIUS_MICRO),
+            CornerRadius::same(t.radius.micro),
             crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 70.0) as u8),
         );
     }
@@ -537,7 +537,7 @@ fn links_rows(ui: &mut egui::Ui, t: Tokens, rows: &[(&Message, String)]) {
         if hov > 0.001 {
             ui.painter().rect_filled(
                 rect,
-                CornerRadius::same(crate::theme::RADIUS_SMALL),
+                CornerRadius::same(t.radius.small),
                 crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 115.0) as u8),
             );
         }
@@ -549,7 +549,7 @@ fn links_rows(ui: &mut egui::Ui, t: Tokens, rows: &[(&Message, String)]) {
         if press > 0.001 {
             ui.painter().rect_filled(
                 rect,
-                CornerRadius::same(crate::theme::RADIUS_SMALL),
+                CornerRadius::same(t.radius.small),
                 crate::theme::glass_wash(t, t.bg_panel_alt, (press * 170.0) as u8),
             );
         }
@@ -628,7 +628,7 @@ fn docs_rows(
         if hov > 0.001 {
             ui.painter().rect_filled(
                 rect,
-                CornerRadius::same(crate::theme::RADIUS_SMALL),
+                CornerRadius::same(t.radius.small),
                 crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 115.0) as u8),
             );
         }
@@ -640,7 +640,7 @@ fn docs_rows(
         if press > 0.001 {
             ui.painter().rect_filled(
                 rect,
-                CornerRadius::same(crate::theme::RADIUS_SMALL),
+                CornerRadius::same(t.radius.small),
                 crate::theme::glass_wash(t, t.bg_panel_alt, (press * 170.0) as u8),
             );
         }

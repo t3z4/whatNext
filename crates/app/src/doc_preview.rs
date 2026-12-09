@@ -282,9 +282,9 @@ impl App {
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .on_hover_text(crate::i18n::t("editor.hd_hint"));
         if on {
-            ui.painter().rect_filled(rect, CornerRadius::same(16), rgb(t.accent));
+            ui.painter().rect_filled(rect, CornerRadius::same(t.radius.panel), rgb(t.accent));
         } else if resp.hovered() {
-            ui.painter().rect_filled(rect, CornerRadius::same(16), rgb(t.bg_panel_alt));
+            ui.painter().rect_filled(rect, CornerRadius::same(t.radius.panel), rgb(t.bg_panel_alt));
         }
         ui.painter().text(
             rect.center(),
@@ -336,7 +336,7 @@ impl App {
             return;
         }
         let card = egui::Rect::from_center_size(stage.center(), Vec2::new(232.0, 248.0));
-        ui.painter().rect_filled(card, CornerRadius::same(12), rgb(t.bg_panel_alt));
+        ui.painter().rect_filled(card, CornerRadius::same(t.radius.small), rgb(t.bg_panel_alt));
         let ext = name
             .rsplit_once('.')
             .map(|(_, e)| e)

@@ -47,7 +47,7 @@ impl App {
                 let height = (screen.height() - 48.0).clamp(280.0, 640.0);
                 egui::Frame::new()
                     .fill(rgb(t.bg_panel))
-                    .corner_radius(CornerRadius::same(crate::theme::RADIUS_PANEL))
+                    .corner_radius(CornerRadius::same(t.radius.panel))
                     .inner_margin(Margin::symmetric(28, 24))
                     .show(ui, |ui| {
                         ui.set_width(width - 56.0);

@@ -30,6 +30,11 @@ uses and drawn as text from the bundled font. See
 See `crates/ui-kit/assets/fonts/NOTICE.md` for the full font
 notices.
 
+## Inspiration
+
+- [ZapZap](https://github.com/rafatosta/zapzap), the WhatsApp
+  desktop client for Linux that inspired whatNext.
+
 ## Libraries (selection)
 
 - [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust),

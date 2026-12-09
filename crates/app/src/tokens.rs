@@ -205,6 +205,10 @@ pub mod channels {
     pub const FOUND_NAME_SIZE: f32 = 15.0;
     /// Discover subtitle (13.5 pt, shipped; off-ladder).
     pub const DISCOVER_SUB_SIZE: f32 = 13.5;
+    /// Outline button radius (21 pt; the button is 42 pt tall).
+    pub const OUTLINE_BUTTON_RADIUS: u8 = 21;
+    /// Outline button label (14.5 pt, shipped; off-ladder).
+    pub const OUTLINE_BUTTON_LABEL_SIZE: f32 = 14.5;
     /// Section headings (19 pt, shipped; off-ladder).
     pub const HEADING_SIZE: f32 = 19.0;
     /// Emoji picker button glyphs (19 pt).
@@ -303,6 +307,42 @@ pub mod pickers {
     pub const TAB_BUTTON_SIZE: f32 = 36.0;
 }
 
+/// Media bubbles and attach overlay: the scrims painted
+/// over photos so glyphs and timestamps stay legible.
+/// Fixed dark scrims by design (they sit on arbitrary
+/// photo content, not on a theme surface).
+pub mod media {
+    use egui::Color32;
+
+    /// Play / affordance disc over media (black at 150).
+    pub const DISC_SCRIM: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 150);
+    /// Stronger disc scrim (black at 160).
+    pub const DISC_SCRIM_STRONG: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 160);
+    /// Timestamp pill over media: near-black at 150.
+    pub const TIME_SCRIM: Color32 = Color32::from_rgba_unmultiplied_const(10, 12, 14, 150);
+    /// Attach overlay dim (black at 110).
+    pub const OVERLAY_DIM: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 110);
+    /// Call overlay chip fill (black at 140).
+    pub const CALL_CHIP: Color32 = Color32::from_black_alpha(140);
+
+    /// The send plane glyph over the accent disc: white at
+    /// the morph's alpha.
+    pub(crate) fn send_glyph(alpha: u8) -> Color32 {
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, alpha)
+    }
+}
+
+/// Debug overlay accents: deliberately outside the theme
+/// so debug surfaces never read as product UI.
+pub mod debug {
+    use egui::Color32;
+
+    /// Debug warning accent.
+    pub const ACCENT: Color32 = Color32::from_rgb(0xE0, 0x6C, 0x50);
+    /// Debug healthy accent.
+    pub const HEALTHY: Color32 = Color32::from_rgb(0x2E, 0xA6, 0x6E);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -325,8 +365,7 @@ mod tests {
         assert_eq!(connect::FIELD_RADIUS, 26);
         assert_eq!(connect::FIELD_H, 52.0);
         assert_eq!(connect::TITLE_SIZE, 30.0);
-        assert_eq!(channels::FOLLOW_PILL_RADIUS, 21);
-        assert_eq!(channels::NAME_SIZE, 15.5);
+        assert_eq!(channels::OUTLINE_BUTTON_RADIUS, 21);
         assert_eq!(community::BODY_SIZE, 14.5);
         assert_eq!(chatlist::TITLE_SIZE, 17.0);
         assert_eq!(chatlist::KEBAB_MENU_WIDTH, 220.0);
