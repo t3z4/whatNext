@@ -3,6 +3,7 @@
 //! Windows installer staging and wording rules.
 
 use super::*;
+use crate::state::NoticeKind;
 
 #[test]
 fn appimage_identity_needs_the_marker_or_the_running_file() {

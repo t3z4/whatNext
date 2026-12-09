@@ -514,6 +514,11 @@ impl App {
         self.services.update.rx = Some(rx);
     }
 
+    /// Per-frame updater housekeeping (see update/poll.rs).
+    pub(crate) fn poll_update(&mut self, ctx: &egui::Context) {
+        poll::poll_update(self, ctx);
+    }
+
     /// Launches the staged update and exits: the freshly swapped
     /// binary on most platforms, the verified installer on
     /// Windows (exiting first is what lets it replace this copy).
