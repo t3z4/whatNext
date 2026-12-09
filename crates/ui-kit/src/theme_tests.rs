@@ -177,6 +177,8 @@ fn type_scale_is_the_wds_ladder() {
     assert_eq!(TEXT_HEADING, 22.0);
     assert_eq!(TEXT_HEADLINE1, 24.0);
     assert_eq!(TEXT_TITLE, 28.0);
+    assert_eq!(TEXT_DIALOG_TITLE, 20.0);
+    assert_eq!(TEXT_DIALOG_BODY, 15.0);
     assert_eq!(TEXT_LARGE_TITLE, 32.0);
     assert_eq!(LEADING_BODY1, 24.0);
     assert_eq!(LEADING_BODY2, 20.0);
