@@ -735,14 +735,16 @@ pub(super) fn doc_dl_rect(x: f32, y: f32, inner_w: f32) -> Rect {
 /// ("1.2 MB").
 /// A byte count the way file cards state it: bytes under
 /// 1 KiB (a small file is never "0 KB"), KiB below 1 MiB,
-/// then MiB with one decimal.
+/// then MiB and GiB with one decimal.
 pub(super) fn human_size(size_bytes: u64) -> String {
     if size_bytes < 1024 {
         format!("{size_bytes} B")
     } else if size_bytes < 1024 * 1024 {
         format!("{} KB", size_bytes / 1024)
-    } else {
+    } else if size_bytes < 1024 * 1024 * 1024 {
         format!("{:.1} MB", size_bytes as f64 / (1024.0 * 1024.0))
+    } else {
+        format!("{:.1} GB", size_bytes as f64 / (1024.0 * 1024.0 * 1024.0))
     }
 }
 

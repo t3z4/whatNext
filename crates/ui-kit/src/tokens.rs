@@ -46,6 +46,27 @@ pub use core::theme::{
 /// UNVERIFIED. Do not use for new text; prefer [`TEXT_CAPTION`].
 pub const TEXT_MICRO: f32 = 10.0;
 
+/// Whether the visuals `apply_visuals` would write for
+/// these tokens already stand. The shell calls it every
+/// frame, but the visuals and global style are a pure
+/// function of the tokens: while they stand, rebuilding
+/// the widget table and re-inserting the text styles is
+/// the same answer paid for again. The last applied tokens
+/// ride in temp data beside the egui theme they were
+/// applied under (an operating-system dark/light flip
+/// swaps egui's style slot under unchanged tokens); a
+/// token or theme change records the new pair and reports
+/// stale, so the caller re-applies in full that frame.
+pub(crate) fn visuals_current(ctx: &egui::Context, t: core::theme::Tokens) -> bool {
+    let applied_id = egui::Id::unique("apply_visuals_tokens");
+    let applied = (t, ctx.theme());
+    if ctx.data(|d| d.get_temp::<(core::theme::Tokens, egui::Theme)>(applied_id)) == Some(applied) {
+        return true;
+    }
+    ctx.data_mut(|d| d.insert_temp(applied_id, applied));
+    false
+}
+
 /// Widget surfaces (`widgets/*`): the shipped off-ladder
 /// steps and fixed fills the component library paints with.
 /// Ladder steps stay on the shared `TEXT_*` tokens; these

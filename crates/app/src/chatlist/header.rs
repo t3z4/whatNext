@@ -25,7 +25,7 @@ impl App {
                     t,
                     crate::icons::Icon::ChevronLeft,
                     32.0,
-                    &crate::i18n::t("common.back"),
+                    crate::i18n::ts("common.back"),
                     None,
                 )
                 .clicked()
@@ -35,7 +35,7 @@ impl App {
                 ui.set_max_width((ui.available_width() - 8.0).max(60.0));
                 ui.add(
                     egui::Label::new(
-                        RichText::new(crate::i18n::t(self.shell.screen.filtered_title_key()))
+                        RichText::new(crate::i18n::ts(self.shell.screen.filtered_title_key()))
                             .font(crate::theme::medium(15.0))
                             .color(rgb(t.text_primary)),
                     )
@@ -56,7 +56,7 @@ impl App {
                     t,
                     crate::icons::Icon::MoreVert,
                     32.0,
-                    &crate::i18n::t("conversation.more_options"),
+                    crate::i18n::ts("conversation.more_options"),
                     None,
                 );
                 crate::widgets::stock_menu_popup(
@@ -108,7 +108,7 @@ fn portrait_kebab_menu(ui: &mut egui::Ui, t: Tokens) -> PortraitPick {
         (crate::icons::Icon::CheckCircle, "chats.select_chats", PortraitPick::SelectChats),
         (crate::icons::Icon::Settings, "nav.settings", PortraitPick::Settings),
     ] {
-        if crate::widgets::menu_item_icon(ui, t, Some(icon), &crate::i18n::t(key), None).clicked() {
+        if crate::widgets::menu_item_icon(ui, t, Some(icon), crate::i18n::ts(key), None).clicked() {
             pick = value;
             ui.close();
         }
