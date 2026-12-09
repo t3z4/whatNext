@@ -5,7 +5,7 @@ use super::*;
 use crate::theme::rgb;
 use core::model::{Message, MessageKind};
 use core::theme::Tokens;
-use eframe::egui::{self, Align, Color32, CornerRadius, FontId, Layout, Pos2, Rect, Vec2};
+use eframe::egui::{self, Color32, CornerRadius, FontId, Pos2, Rect, Vec2};
 
 /// The most carousel cards a bubble paints, and the most
 /// buttons one card paints: every card and button the payload

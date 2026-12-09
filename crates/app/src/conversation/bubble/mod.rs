@@ -67,6 +67,7 @@ pub(crate) use album::message_album;
 #[cfg(test)]
 use album::{album_caption, album_meta_message};
 pub(crate) use media::MediaCtx;
+#[cfg(test)]
 use media::{album_grid, human_size, ALBUM_GAP, ALBUM_TILE_H, ALBUM_TILE_W};
 #[cfg(test)]
 use text::{is_placeholder_time, META_GLYPH_SIZE};
