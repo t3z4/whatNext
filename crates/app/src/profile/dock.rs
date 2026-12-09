@@ -4,8 +4,7 @@
 //! `super::panel` composes.
 
 use super::ProfileIntents;
-use crate::tokens;
-use crate::icons::Icon;
+use crate::{icons::Icon, tokens};
 use crate::theme::{rgb, SP_1, SP_2, SP_3, SP_SECTION, TEXT_BODY};
 use crate::widgets::{chip, paint_chat_avatar_state, verified_badge};
 use core::model::Chat;

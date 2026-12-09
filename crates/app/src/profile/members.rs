@@ -8,8 +8,8 @@
 //! keeps its legacy size; `super::dock` re-exports the row
 //! functions so existing call paths are unchanged.
 
-use super::dock::{
 use crate::tokens;
+use super::dock::{
     dock_card_fill, DOCK_ICON_SIZE, DOCK_ICON_X, DOCK_LABEL_X, DOCK_MEMBER_NAME_MIN, DOCK_ROW_H,
 };
 use super::ProfileIntents;
