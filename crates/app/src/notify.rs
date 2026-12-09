@@ -287,7 +287,7 @@ pub(crate) fn play_outgoing_sound() {
             let total = (sample_rate * 0.14) as usize;
             let mut frame = 0_usize;
             let stream = device.build_output_stream(
-                &config.config(),
+                config.config(),
                 move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
                     for chunk in data.chunks_mut(channels) {
                         let t = frame as f32 / sample_rate;

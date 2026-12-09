@@ -346,7 +346,11 @@ fn profile_page_paints_the_native_anatomy_without_a_save_button() {
                     t,
                     &mut state,
                     MyProfileMode::Demo,
-                    MyProfileRows { username: Some("t3z4"), phone: Some("+10000000000"), about_visibility: None },
+                    MyProfileRows {
+                        username: Some("t3z4"),
+                        phone: Some("+10000000000"),
+                        about_visibility: None,
+                    },
                     None,
                 );
             });

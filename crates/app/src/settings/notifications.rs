@@ -113,13 +113,7 @@ impl App {
         self.settings.notify_preview = v;
         divider(ui, t);
         let mut v = self.settings.notify_outgoing_sound;
-        switch_row_with(
-            ui,
-            t,
-            &crate::i18n::t("notifications.outgoing_sound"),
-            "",
-            &mut v,
-        );
+        switch_row_with(ui, t, &crate::i18n::t("notifications.outgoing_sound"), "", &mut v);
         self.settings.notify_outgoing_sound = v;
         divider(ui, t);
         let mut v = self.services.tray_residence;
@@ -280,7 +274,6 @@ impl App {
         }
     }
 }
-
 
 /// One notification category row: leading icon, title over
 /// the state subline, chevron at the right edge. The whole

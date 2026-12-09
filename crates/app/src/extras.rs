@@ -252,8 +252,7 @@ impl App {
         self.settings.notify_status = v["notify_status"].as_bool().unwrap_or(false);
         self.settings.notify_calls = v["notify_calls"].as_bool().unwrap_or(true);
         self.settings.notify_sound = v["notify_sound"].as_bool().unwrap_or(true);
-        self.settings.notify_outgoing_sound =
-            v["notify_outgoing_sound"].as_bool().unwrap_or(false);
+        self.settings.notify_outgoing_sound = v["notify_outgoing_sound"].as_bool().unwrap_or(false);
         // The constructor default is false (message text
         // in OS notifications is the privacy-sensitive
         // behavior), so the loader fallback must agree: a

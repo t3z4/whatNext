@@ -2012,13 +2012,12 @@ impl App {
         // on. Re-delivery of a held status and history-sync
         // catch-up (stamped before this connection came up)
         // never pop up, the same discipline messages get.
-        let is_new = !status.from_me
-            && !self.panels.updates.feed.iter().any(|e| e.status.id == status.id);
+        let is_new =
+            !status.from_me && !self.panels.updates.feed.iter().any(|e| e.status.id == status.id);
         let history = self.session.live.as_ref().is_some_and(|s| {
             !s.fake && crate::notify::is_history(status.timestamp, s.connected_at)
         });
-        let blocked =
-            self.session.blocked_chats.contains(&crate::live::jid_id(&status.author_jid));
+        let blocked = self.session.blocked_chats.contains(&crate::live::jid_id(&status.author_jid));
         if is_new
             && !history
             && crate::notify::should_notify_status(self.notify_settings(), status.from_me, blocked)

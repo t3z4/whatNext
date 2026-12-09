@@ -158,6 +158,11 @@ pub struct MyProfileState {
 }
 
 impl MyProfileState {
+    /// Default state with the QA About-dialog seed set.
+    pub fn with_about_dialog_seed(seed: bool) -> Self {
+        Self { about_dialog_seed: seed, ..Default::default() }
+    }
+
     /// Adopts a fresh account read-back as the editor's truth:
     /// the buffers take its values and any pending photo pick or
     /// removal is dropped, because the read-back already reflects
@@ -1111,12 +1116,8 @@ fn about_duration_line(expiry_secs: Option<u64>) -> String {
             let until = crate::state::now_unix() as i64 + secs as i64;
             let day = crate::live::local_day(until);
             let weekday = crate::i18n::weekday_name(((day + 4).rem_euclid(7)) as u32);
-            crate::i18n::tf(
-                "profile.my_about_until",
-                "weekday",
-                &weekday,
-            )
-            .replace("{time}", &crate::live::fmt_time(until))
+            crate::i18n::tf("profile.my_about_until", "weekday", &weekday)
+                .replace("{time}", &crate::live::fmt_time(until))
         }
     }
 }
@@ -1213,10 +1214,7 @@ fn draw_about_dialog(
                             rgb(t.text_primary),
                         );
                     }
-                    if resp
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .clicked()
-                    {
+                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                         emoji_open = !emoji_open;
                         dur_open = false;
                     }
@@ -1254,10 +1252,8 @@ fn draw_about_dialog(
                                     for (glyph, _) in group.emoji {
                                         if ui
                                             .add(
-                                                egui::Button::new(
-                                                    RichText::new(*glyph).size(20.0),
-                                                )
-                                                .frame(false),
+                                                egui::Button::new(RichText::new(*glyph).size(20.0))
+                                                    .frame(false),
                                             )
                                             .clicked()
                                         {
@@ -1287,11 +1283,8 @@ fn draw_about_dialog(
                     rgb(t.text_secondary),
                     rgb(t.bg_panel),
                 );
-                let vis_text = crate::i18n::tf(
-                    "profile.my_about_visibility",
-                    "audience",
-                    &visibility,
-                );
+                let vis_text =
+                    crate::i18n::tf("profile.my_about_visibility", "audience", &visibility);
                 ui.painter().text(
                     egui::Pos2::new(rect.left() + 40.0, cy),
                     egui::Align2::LEFT_CENTER,
@@ -1329,10 +1322,8 @@ fn draw_about_dialog(
                     );
                     ui.add_space(40.0);
                     let field_w = (ui.available_width() - 4.0).max(120.0);
-                    let (rect, resp) = ui.allocate_exact_size(
-                        Vec2::new(field_w, 48.0),
-                        egui::Sense::click(),
-                    );
+                    let (rect, resp) =
+                        ui.allocate_exact_size(Vec2::new(field_w, 48.0), egui::Sense::click());
                     ui.painter().rect_stroke(
                         rect,
                         egui::CornerRadius::same(crate::theme::RADIUS_SMALL),
@@ -1371,10 +1362,8 @@ fn draw_about_dialog(
                         let selected = secs == expiry;
                         let label = crate::i18n::t(key);
                         let width = ui.available_width();
-                        let (rect, resp) = ui.allocate_exact_size(
-                            Vec2::new(width, 40.0),
-                            egui::Sense::click(),
-                        );
+                        let (rect, resp) =
+                            ui.allocate_exact_size(Vec2::new(width, 40.0), egui::Sense::click());
                         if selected {
                             ui.painter().rect_filled(
                                 rect,
@@ -1412,11 +1401,7 @@ fn draw_about_dialog(
                     let width = ui.available_width();
                     let (rect, resp) =
                         ui.allocate_exact_size(Vec2::new(width, 48.0), egui::Sense::click());
-                    let hov = crate::anim::hover_factor(
-                        ui,
-                        ("about_preset", key),
-                        resp.hovered(),
-                    );
+                    let hov = crate::anim::hover_factor(ui, ("about_preset", key), resp.hovered());
                     if hov > 0.001 {
                         ui.painter().rect_filled(
                             rect,
@@ -1434,7 +1419,7 @@ fn draw_about_dialog(
                     ui.painter().text(
                         egui::Pos2::new(rect.left() + 52.0, rect.center().y),
                         egui::Align2::LEFT_CENTER,
-                        label,
+                        label.clone(),
                         egui::FontId::proportional(15.0),
                         rgb(t.text_primary),
                     );

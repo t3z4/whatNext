@@ -336,15 +336,15 @@ pub(super) async fn update_own_profile(
         } else {
             profile
                 .set_text_status(
-                about,
-                about_emoji.as_deref().filter(|e| !e.trim().is_empty()),
-                match about_expiry_secs {
-                    Some(secs) if secs > 0 => {
-                        TextStatusExpiry::After(std::time::Duration::from_secs(secs))
-                    }
-                    _ => TextStatusExpiry::Never,
-                },
-            )
+                    about,
+                    about_emoji.as_deref().filter(|e| !e.trim().is_empty()),
+                    match about_expiry_secs {
+                        Some(secs) if secs > 0 => {
+                            TextStatusExpiry::After(std::time::Duration::from_secs(secs))
+                        }
+                        _ => TextStatusExpiry::Never,
+                    },
+                )
                 .await
                 .map_err(|e| format!("Profile change failed: {}", super::util::error_words(&e)))?;
         }
@@ -768,7 +768,16 @@ pub(super) async fn try_handle_profile(
             // back afterwards, so the editor reconciles
             // with the state the server actually kept; a
             // failure is reported first, in user words.
-            match super::profile::update_own_profile(&ctx.client, name, about, about_emoji, about_expiry_secs, photo).await {
+            match super::profile::update_own_profile(
+                &ctx.client,
+                name,
+                about,
+                about_emoji,
+                about_expiry_secs,
+                photo,
+            )
+            .await
+            {
                 Ok(()) => {}
                 Err(message) => {
                     ctx.events.emit(BackendEvent::OwnProfileSaveFailed { message });

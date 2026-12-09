@@ -444,10 +444,7 @@ pub(crate) fn initial_panels(args: &Args) -> PanelState {
         profile_starred: args.dock_starred,
         profile_notifications: args.notifications,
         profile_chat_lock: args.chat_lock,
-        my_profile: crate::profile::MyProfileState {
-            about_dialog_seed: args.about_dialog,
-            ..Default::default()
-        },
+        my_profile: crate::profile::MyProfileState::with_about_dialog_seed(args.about_dialog),
         my_profile_open: args.own_business_editor.is_some() || args.about_dialog,
         joined_community_groups: std::collections::HashSet::new(),
         community_desc_expanded: None,
