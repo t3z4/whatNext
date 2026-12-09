@@ -30,7 +30,6 @@ pub(super) fn picker_panel(screen: egui::Rect, anchor_left: f32) -> (egui::Rect,
     (outer, content)
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::picker_panel;
