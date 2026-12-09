@@ -143,16 +143,9 @@ impl App {
     fn rail_bug_center_entry(&mut self, ui: &mut egui::Ui, t: Tokens) {
         let dot = self.shell.bug_log.unseen_count() > 0;
         let label = crate::i18n::t("nav.bug_center");
-        let selected = self.shell.screen == Screen::BugCenter;
+        let selected = self.shell.bug_center_open;
         if rail_button(ui, crate::icons::Icon::BugReport, &label, selected, 0, dot, t) {
-            self.shell.screen = Screen::BugCenter;
-            if self.shell.single_pane {
-                self.shell.conversation_open = false;
-            }
-            self.chatlist.filter = Screen::BugCenter.filter();
-            self.panels.open_community = None;
-            self.panels.community_home_from_overview = false;
-            self.panels.community_origin = None;
+            self.shell.bug_center_open = !self.shell.bug_center_open;
         }
     }
 

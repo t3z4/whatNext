@@ -88,6 +88,9 @@ pub(crate) struct ShellState {
     /// a previous run once read off disk. The rail's bug entry
     /// opens it; the log outlives the banner's TTL.
     pub(crate) bug_log: BugLog,
+    /// Whether the bug center popup is open over the
+    /// current screen (owner ruling: a popup, not a panel).
+    pub(crate) bug_center_open: bool,
     /// When the user last chose "Copy error details" on an
     /// error surface. The surface shows a short copied
     /// confirmation next to its actions while this is fresh,

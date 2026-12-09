@@ -1,10 +1,10 @@
-//! Bug center: the sidebar's collected error log.
+//! Bug center: the collected error log, shown as a popup.
 //!
 //! Error notices today only flash by as a banner and then vanish
 //! (their TTL dismisses them after ten seconds). The center keeps
 //! them: the banner pass records every Error notice once, and the
-//! rail's bug entry opens this left-panel list of what failed,
-//! when, in which area, and the likely cause. Once a notice is
+//! rail's bug entry opens a popup over the current screen listing
+//! what failed, where exactly, and how often. Once a notice is
 //! logged, opening the center dismisses its toast: the entry is
 //! the notice's home now, and the floating banner would only hide
 //! the panel's own rows. Each entry offers
@@ -18,12 +18,13 @@
 //! entry records the dismissal on disk, so it does not return
 //! on the next start.
 //!
-//! Two honest limits, stated in the panel, not hidden: the area
-//! and the likely cause are DERIVED from the error message text
-//! (see [`error_area`] / [`likely_cause`]), because the 100+
-//! error sites raise a bare notice with no call-site context to
-//! read; and a cause the text cannot support reads Unknown,
-//! never a guessed one.
+//! Precision: a notice raised with an exact origin
+//! (`Notice::error_detailed`) carries subsystem, operation,
+//! kind and cause chain into the entry and its report.
+//! Repeated identical failures dedupe into one entry with a
+//! count and first/last seen, instead of flooding the list.
+//! Bare notices still derive a coarse area and likely cause
+//! from the message text, labelled as derived.
 
 use crate::empty_states::composed as empty;
 use crate::icons::Icon;
@@ -81,10 +82,19 @@ pub(crate) enum LikelyCause {
 #[derive(Debug, Clone)]
 pub(crate) struct BugEntry {
     pub message: String,
+    /// First sighting (unix seconds).
     pub at_unix: i64,
+    /// Most recent sighting; equals `at_unix` until a repeat.
+    pub last_unix: i64,
+    /// How many times this same failure fired.
+    pub count: u32,
     pub area: BugArea,
     pub cause: LikelyCause,
     pub kind: BugKind,
+    /// Exact origin when the raising site knew it.
+    pub origin: Option<core::error_report::ErrorOrigin>,
+    /// Underlying source detail for the report.
+    pub detail: Option<String>,
     /// The crash report behind a Crash entry, for its Copy and
     /// Report actions. None for Error entries.
     pub crash: Option<std::rc::Rc<core::crash::CrashReport>>,
@@ -121,14 +131,40 @@ impl BugLog {
             return;
         }
         self.last_logged = Some(notice.created_at);
-        self.push(BugEntry {
-            message: notice.text.clone(),
-            at_unix: crate::state::now_unix() as i64,
-            area: error_area(&notice.text),
-            cause: likely_cause(&notice.text),
-            kind: BugKind::Error,
-            crash: None,
-        });
+        let now = crate::state::now_unix() as i64;
+        // Dedupe: the same failure firing again (same message
+        // and same origin identity) folds into its entry with
+        // a count and a fresh last-seen, newest first.
+        let key = notice.origin.as_ref().map(|o| o.dedupe_key());
+        if let Some(pos) = self.entries.iter().position(|e| {
+            e.kind == BugKind::Error
+                && e.message == notice.text
+                && e.origin.as_ref().map(|o| o.dedupe_key()) == key
+        }) {
+            let mut entry = self.entries.remove(pos);
+            entry.count += 1;
+            entry.last_unix = now;
+            if entry.detail.is_none() {
+                entry.detail = notice.detail.clone();
+            }
+            self.entries.insert(0, entry);
+            return;
+        }
+        self.entries.insert(
+            0,
+            BugEntry {
+                message: notice.text.clone(),
+                at_unix: now,
+                last_unix: now,
+                count: 1,
+                area: error_area(&notice.text),
+                cause: likely_cause(&notice.text),
+                kind: BugKind::Error,
+                origin: notice.origin.clone(),
+                detail: notice.detail.clone(),
+            },
+        );
+        self.trim();
     }
 
     /// Records the pending crash report from a previous run, if
@@ -144,25 +180,39 @@ impl BugLog {
         if let Some(report) = core::crash::unseen_report(&dir) {
             let message = report.summary();
             let at_unix = report.timestamp_unix;
-            self.push(BugEntry {
-                message,
-                at_unix,
-                area: BugArea::App,
-                cause: LikelyCause::Unknown,
-                kind: BugKind::Crash,
-                crash: Some(std::rc::Rc::new(report)),
-            });
+            self.entries.insert(
+                0,
+                BugEntry {
+                    message,
+                    at_unix,
+                    last_unix: at_unix,
+                    count: 1,
+                    area: BugArea::App,
+                    cause: LikelyCause::Unknown,
+                    kind: BugKind::Crash,
+                    origin: None,
+                    detail: None,
+                    crash: Some(std::rc::Rc::new(report)),
+                },
+            );
+            self.trim();
         }
     }
 
-    /// Pushes an entry, dropping the oldest past the cap.
-    fn push(&mut self, entry: BugEntry) {
-        self.entries.push(entry);
+    /// Drops the oldest entries past the cap. Entries are
+    /// newest-first, so the tail is the oldest.
+    fn trim(&mut self) {
         if self.entries.len() > MAX_KEPT_ENTRIES {
-            let drop = self.entries.len() - MAX_KEPT_ENTRIES;
-            self.entries.drain(..drop);
-            self.seen_count = self.seen_count.saturating_sub(drop);
+            self.entries.truncate(MAX_KEPT_ENTRIES);
+            self.seen_count = self.seen_count.min(self.entries.len());
         }
+    }
+
+    /// Test-only direct insert, newest-first like the log.
+    #[cfg(test)]
+    fn push(&mut self, entry: BugEntry) {
+        self.entries.insert(0, entry);
+        self.trim();
     }
 
     /// Entries the user has not seen yet (the rail dot's count).
@@ -327,21 +377,22 @@ fn text_action(ui: &mut egui::Ui, label: &str, color: egui::Color32) -> bool {
     .clicked()
 }
 
-/// The bug center panel: the left-panel list of collected
-/// failures, in the Starred/Calls panel anatomy (back
-/// chevron, panel title, rows in the panel's own frame).
-/// Opening it marks the entries seen, which clears the
-/// rail dot. Per-entry actions are collected as flags and
-/// applied after the panel closes, since the rows are drawn
-/// inside a closure that cannot touch the log.
-pub(crate) fn draw_bug_center_panel(app: &mut App, root: &mut egui::Ui) {
+/// The bug center popup: a centered modal over the current
+/// screen (owner ruling: a popup, not a list panel replacing
+/// the chat list), dim backdrop, native dialog frame, the
+/// complete bug surface inside: entries with exact origin,
+/// dedupe count and first/last seen, Copy, Report, dismiss,
+/// clear all, and the empty state's Report a bug action.
+/// Backdrop click, Escape, or the close button dismisses it;
+/// the screen underneath never changes.
+pub(crate) fn draw_bug_center_popup(app: &mut App, ctx: &egui::Context) {
+    if !app.shell.bug_center_open {
+        return;
+    }
     let t = app.tokens();
-    // The standing Error notice is the toast this panel replaces:
-    // once the banner pass has logged it, the toast is redundant
-    // and only hides the panel's own rows under the floating
-    // banner. The log check comes first because the panel paints
-    // before the banner pass in the frame: clearing a notice the
-    // hook has not logged yet would lose the entry.
+    // The standing Error notice is the toast this popup
+    // replaces once logged: clear it so it cannot hide the
+    // popup's own rows.
     let standing = app.shell.notice.clone();
     if let Some(notice) = &standing {
         if notice.kind == NoticeKind::Error
@@ -352,53 +403,79 @@ pub(crate) fn draw_bug_center_panel(app: &mut App, root: &mut egui::Ui) {
     }
     app.shell.bug_log.mark_seen();
     let entries = app.shell.bug_log.entries.clone();
-    let mut back = false;
+    let mut close = false;
     let mut clear = false;
     let mut copy_idx: Option<usize> = None;
     let mut report_idx: Option<usize> = None;
     let mut dismiss_idx: Option<usize> = None;
     let mut report_bug = false;
-    app.list_panel(root)
-        .frame(
-            egui::Frame::new()
-                .fill(rgb(t.bg_panel))
-                .inner_margin(egui::Margin::symmetric(crate::theme::LIST_PANEL_INSET_X, 8)),
-        )
-        .show(root, |ui| {
-            ui.horizontal(|ui| {
-                if crate::widgets::icon_button(
-                    ui,
-                    t,
-                    crate::icons::Icon::ChevronLeft,
-                    28.0,
-                    &crate::i18n::t("common.back"),
-                    None,
-                )
-                .clicked()
-                {
-                    back = true;
-                }
-                crate::widgets::panel_title(ui, t, &crate::i18n::t("nav.bug_center"));
-                if !entries.is_empty() {
+    egui::Area::new(egui::Id::unique("bug_center_dim"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(egui::Pos2::ZERO)
+        .show(ctx, |ui| {
+            let screen = ui.ctx().content_rect();
+            let resp = ui.allocate_rect(screen, egui::Sense::click());
+            ui.painter().rect_filled(screen, 0.0, crate::theme::modal_dim(1.0));
+            if resp.clicked() {
+                close = true;
+            }
+        });
+    egui::Area::new(egui::Id::unique("bug_center_popup"))
+        .pivot(egui::Align2::CENTER_CENTER)
+        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+        .order(egui::Order::Foreground)
+        .show(ctx, |ui| {
+            crate::theme::dialog_frame(t).show(ui, |ui| {
+                let width = (ctx.content_rect().width() - 48.0).clamp(320.0, 560.0);
+                ui.set_width(width);
+                ui.horizontal(|ui| {
+                    crate::widgets::panel_title(ui, t, &crate::i18n::t("nav.bug_center"));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if text_action(ui, &crate::i18n::t("bug_center.clear_all"), rgb(t.accent)) {
+                        if crate::widgets::icon_button(
+                            ui,
+                            t,
+                            crate::icons::Icon::X,
+                            28.0,
+                            &crate::i18n::t("common.close"),
+                            None,
+                        )
+                        .clicked()
+                        {
+                            close = true;
+                        }
+                        if !entries.is_empty()
+                            && text_action(ui, &crate::i18n::t("bug_center.clear_all"), rgb(t.accent))
+                        {
                             clear = true;
+                        }
+                    });
+                });
+                ui.add_space(SP_2);
+                if entries.is_empty() {
+                    if bug_center_empty(ui, t) {
+                        report_bug = true;
+                    }
+                } else {
+                    let max_h = (ctx.content_rect().height() - 220.0).clamp(200.0, 560.0);
+                    egui::ScrollArea::vertical().max_height(max_h).show(ui, |ui| {
+                        for (i, entry) in entries.iter().enumerate() {
+                            bug_entry_row(
+                                app, ui, entry, i, &mut copy_idx, &mut report_idx,
+                                &mut dismiss_idx, t,
+                            );
+                            if i + 1 < entries.len() {
+                                ui.add_space(SP_3);
+                            }
                         }
                     });
                 }
             });
-            ui.add_space(SP_2);
-            if entries.is_empty() {
-                if bug_center_empty(ui, t) {
-                    report_bug = true;
-                }
-                return;
-            }
-            bug_entry_list(app, ui, &entries, &mut copy_idx, &mut report_idx, &mut dismiss_idx, t);
         });
-    if back {
-        app.shell.screen = crate::state::Screen::Chats;
-        app.chatlist.filter = crate::state::Screen::Chats.filter();
+    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        close = true;
+    }
+    if close {
+        app.shell.bug_center_open = false;
     }
     if clear {
         app.shell.bug_log.clear();
@@ -407,21 +484,17 @@ pub(crate) fn draw_bug_center_panel(app: &mut App, root: &mut egui::Ui) {
         app.shell.bug_log.dismiss(i);
     }
     if let Some(i) = copy_idx {
-        copy_bug_report(app, i, &entries, root);
+        copy_bug_report(app, i, &entries, ctx);
     }
     if let Some(i) = report_idx {
-        report_bug_on_github(app, i, &entries, root);
-        // Reporting a crash dismisses it: the center is the
-        // sole crash surface, and the dismissal is recorded
-        // on disk. An error entry stays listed after
-        // reporting, so it can still be copied or dismissed.
+        report_bug_on_github(app, i, &entries, ctx);
         if entries.get(i).map(|e| e.kind) == Some(BugKind::Crash) {
             app.shell.bug_log.dismiss(i);
         }
     }
     if report_bug {
         let url = core::crash::bug_issue_url();
-        crate::crash_ui::open_or_copy(app, root, &url);
+        crate::crash_ui::open_or_copy_ctx(app, ctx, &url);
     }
 }
 
@@ -460,31 +533,6 @@ fn bug_center_empty(ui: &mut egui::Ui, t: core::theme::Tokens) -> bool {
     clicked
 }
 
-/// The entry list itself, split out of the panel paint so the
-/// panel stays under the module fence's 100-line function limit:
-/// the scroll area plus one row per entry, with the action
-/// indices written back through the slots the panel reads after
-/// the paint.
-#[allow(clippy::too_many_arguments)]
-fn bug_entry_list(
-    app: &App,
-    ui: &mut egui::Ui,
-    entries: &[BugEntry],
-    copy_idx: &mut Option<usize>,
-    report_idx: &mut Option<usize>,
-    dismiss_idx: &mut Option<usize>,
-    t: core::theme::Tokens,
-) {
-    egui::ScrollArea::vertical().show(ui, |ui| {
-        for (i, entry) in entries.iter().enumerate() {
-            bug_entry_row(app, ui, entry, i, copy_idx, report_idx, dismiss_idx, t);
-            if i + 1 < entries.len() {
-                ui.add_space(SP_3);
-            }
-        }
-    });
-}
-
 /// One entry's rows: the message itself, the meta line
 /// (when, area, likely cause), and the Copy / Report /
 /// dismiss actions. A crash entry's meta line names the
@@ -504,16 +552,35 @@ fn bug_entry_row(
     ui.add_space(SP_1);
     let meta = if entry.kind == BugKind::Crash {
         format!("{} · {}", format_when(entry.at_unix), crate::i18n::t("bug_center.crash"))
+    } else if let Some(origin) = &entry.origin {
+        // Exact origin, not a guessed area.
+        format!(
+            "{}/{} · {}",
+            origin.subsystem, origin.operation, origin.kind
+        )
     } else {
         format!(
-            "{} · {} · {}: {}",
-            format_when(entry.at_unix),
+            "{} · {}: {}",
             crate::i18n::t(area_key(entry.area)),
             crate::i18n::t("bug_center.likely"),
             crate::i18n::t(cause_key(entry.cause)),
         )
     };
+    let seen = if entry.count > 1 {
+        format!(
+            "{} ×{} · {} {} · {} {}",
+            crate::i18n::t("bug_center.seen"),
+            entry.count,
+            crate::i18n::t("bug_center.first"),
+            format_when(entry.at_unix),
+            crate::i18n::t("bug_center.last"),
+            format_when(entry.last_unix),
+        )
+    } else {
+        format_when(entry.at_unix)
+    };
     ui.label(RichText::new(meta).size(TEXT_CAPTION).color(rgb(t.text_secondary)));
+    ui.label(RichText::new(seen).size(TEXT_CAPTION).color(rgb(t.text_secondary)));
     ui.add_space(SP_1);
     ui.horizontal(|ui| {
         if text_action(ui, &crate::i18n::t("error.copy_details"), rgb(t.accent)) {
@@ -552,17 +619,25 @@ fn bug_entry_row(
 /// the auditable error report for an Error entry, the
 /// crash report text for a Crash entry. Runs after the
 /// panel closes, where the outer Ui is free for the copy.
-fn copy_bug_report(app: &mut App, index: usize, entries: &[BugEntry], root: &mut egui::Ui) {
+fn copy_bug_report(app: &mut App, index: usize, entries: &[BugEntry], ctx: &egui::Context) {
     let Some(entry) = entries.get(index) else {
         return;
     };
     let text = match (&entry.kind, &entry.crash) {
         (BugKind::Crash, Some(report)) => report.full_text(),
         _ => app
-            .error_report_for(&entry.message, None, crate::i18n::t(area_key(entry.area)).as_str())
+            .error_report_detailed(
+                &entry.message,
+                entry.detail.as_deref(),
+                crate::i18n::t(area_key(entry.area)).as_str(),
+                entry.origin.clone(),
+                entry.count,
+                Some(entry.at_unix),
+                Some(entry.last_unix),
+            )
             .to_text(),
     };
-    root.ctx().copy_text(text);
+    ctx.copy_text(text);
     app.shell.error_copied_at = Some(std::time::Instant::now());
 }
 
@@ -572,17 +647,25 @@ fn copy_bug_report(app: &mut App, index: usize, entries: &[BugEntry], root: &mut
 /// sends nothing: the user reviews the prefilled issue
 /// and submits it themselves. Runs after the panel
 /// closes, where the outer Ui is free for the open.
-fn report_bug_on_github(app: &mut App, index: usize, entries: &[BugEntry], root: &mut egui::Ui) {
+fn report_bug_on_github(app: &mut App, index: usize, entries: &[BugEntry], ctx: &egui::Context) {
     let Some(entry) = entries.get(index) else {
         return;
     };
     let url = match (&entry.kind, &entry.crash) {
         (BugKind::Crash, Some(report)) => core::crash::crash_issue_url(report.as_ref()),
         _ => app
-            .error_report_for(&entry.message, None, crate::i18n::t(area_key(entry.area)).as_str())
+            .error_report_detailed(
+                &entry.message,
+                entry.detail.as_deref(),
+                crate::i18n::t(area_key(entry.area)).as_str(),
+                entry.origin.clone(),
+                entry.count,
+                Some(entry.at_unix),
+                Some(entry.last_unix),
+            )
             .issue_url(),
     };
-    crate::crash_ui::open_or_copy(app, root, &url);
+    crate::crash_ui::open_or_copy_ctx(app, ctx, &url);
 }
 
 #[cfg(test)]
@@ -628,7 +711,8 @@ mod tests {
                 egui::Id::unique("bug_center_panel_test_root"),
                 egui::UiBuilder::new().max_rect(screen),
             );
-            draw_bug_center_panel(app, &mut root);
+            app.shell.bug_center_open = true;
+            draw_bug_center_popup(app, &root.ctx().clone());
         });
         out.textures_delta.clear();
     }
@@ -697,7 +781,8 @@ mod tests {
                     egui::Id::unique("bug_center_empty_test_root"),
                     egui::UiBuilder::new().max_rect(screen),
                 );
-                draw_bug_center_panel(&mut app, &mut root);
+                app.shell.bug_center_open = true;
+                draw_bug_center_popup(&mut app, &root.ctx().clone());
             });
             out.textures_delta.clear();
             shapes = out.shapes;
@@ -774,18 +859,47 @@ mod tests {
     }
 
     #[test]
-    fn the_same_standing_notice_logs_once_but_a_fresh_one_logs_again() {
+    fn repeated_identical_errors_dedupe_into_one_entry_with_a_count() {
         let mut log = BugLog::default();
         let first = notice("Export failed: the export worker stopped.");
         log.log_error(&first);
         log.log_error(&first);
         assert_eq!(log.entries.len(), 1, "the banner pass sees one notice every frame");
-        let second = notice("Export failed: the export worker stopped.");
-        log.log_error(&second);
-        assert_eq!(log.entries.len(), 2, "a new occurrence is a new entry, same text or not");
-        assert_eq!(log.unseen_count(), 2);
+        assert_eq!(log.entries[0].count, 1, "same standing notice is not a repeat");
+        // The owner's screenshot case: the same channel
+        // directory error at 09:00, 09:24 and 11:29 is ONE
+        // entry seen three times, not three rows.
+        for _ in 0..2 {
+            log.log_error(&notice("Export failed: the export worker stopped."));
+        }
+        assert_eq!(log.entries.len(), 1, "identical repeats dedupe");
+        assert_eq!(log.entries[0].count, 3);
+        assert!(log.entries[0].last_unix >= log.entries[0].at_unix);
+        log.log_error(&notice("A different failure."));
+        assert_eq!(log.entries.len(), 2, "a different failure is its own entry");
+        assert_eq!(log.entries[0].message, "A different failure.", "newest first");
         log.mark_seen();
-        assert_eq!(log.unseen_count(), 0, "opening the panel clears the dot");
+        assert_eq!(log.unseen_count(), 0, "opening the popup clears the dot");
+    }
+
+    #[test]
+    fn detailed_notice_origin_reaches_the_entry() {
+        let mut log = BugLog::default();
+        log.log_error(&Notice::error_detailed(
+            "Could not load the recommended channels.",
+            core::error_report::ErrorOrigin::new(
+                "channels",
+                "fetch_channel_directory",
+                "directory request refused",
+                vec!["MEX GraphQL error: code=403".to_owned()],
+            ),
+            "MEX GraphQL error: code=403",
+        ));
+        let entry = &log.entries[0];
+        let origin = entry.origin.as_ref().expect("origin recorded");
+        assert_eq!(origin.subsystem, "channels");
+        assert_eq!(origin.operation, "fetch_channel_directory");
+        assert_eq!(entry.detail.as_deref(), Some("MEX GraphQL error: code=403"));
     }
 
     #[test]
@@ -803,8 +917,12 @@ mod tests {
             log.log_error(&notice(&format!("Failure {i}")));
         }
         assert_eq!(log.entries.len(), MAX_KEPT_ENTRIES);
-        assert_eq!(log.entries[0].message, "Failure 3", "the oldest three dropped");
-        assert_eq!(log.entries[MAX_KEPT_ENTRIES - 1].message, "Failure 52");
+        assert_eq!(log.entries[0].message, "Failure 52", "newest first");
+        assert_eq!(
+            log.entries[MAX_KEPT_ENTRIES - 1].message,
+            "Failure 3",
+            "the oldest three dropped"
+        );
     }
 
     fn crash_report() -> core::crash::CrashReport {
@@ -825,9 +943,13 @@ mod tests {
         BugEntry {
             message: report.summary(),
             at_unix: report.timestamp_unix,
+            last_unix: report.timestamp_unix,
+            count: 1,
             area: BugArea::App,
             cause: LikelyCause::Unknown,
             kind: BugKind::Crash,
+            origin: None,
+            detail: None,
             crash: Some(std::rc::Rc::new(report.clone())),
         }
     }
@@ -844,7 +966,7 @@ mod tests {
         log.push(crash_entry(&report));
         log.log_error(&notice("Export failed."));
         assert_eq!(log.unseen_count(), 2);
-        log.dismiss(0);
+        log.dismiss(1);
         assert_eq!(log.entries.len(), 1, "only the crash entry went");
         assert_eq!(log.entries[0].kind, BugKind::Error);
         assert_eq!(log.unseen_count(), 1, "the unseen count drops with it");
@@ -853,7 +975,7 @@ mod tests {
         log.push(crash_entry(&report));
         log.mark_seen();
         assert_eq!(log.unseen_count(), 0);
-        log.dismiss(1);
+        log.dismiss(0);
         assert_eq!(log.entries.len(), 1);
         assert_eq!(log.unseen_count(), 0);
     }
@@ -865,7 +987,7 @@ mod tests {
         log.log_error(&notice("Second failure"));
         log.dismiss(0);
         assert_eq!(log.entries.len(), 1);
-        assert_eq!(log.entries[0].message, "Second failure");
+        assert_eq!(log.entries[0].message, "First failure");
         log.dismiss(99);
         assert_eq!(log.entries.len(), 1, "an out-of-range dismiss is a no-op");
     }

@@ -6,6 +6,17 @@ versioning.
 
 ## [Unreleased]
 
+### Changed
+
+- The bug center is a popup over the current screen instead
+  of a list panel replacing the chat list, with the complete
+  bug surface inside it
+- Error diagnostics name the exact origin (subsystem,
+  operation, kind, cause chain) in the bug center and in
+  copied or reported error details, and repeated identical
+  errors dedupe into one entry with a count and first/last
+  seen instead of flooding the list
+
 ### Fixed
 
 - Opening Calls no longer hangs on accounts with a long

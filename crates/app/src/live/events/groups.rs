@@ -37,7 +37,29 @@ fn try_apply_directory(app: &mut App, event: BackendEvent) -> Option<BackendEven
                     crate::live::identity::directory_retry_at(session.channel_directory_failures),
                 );
             }
-            app.shell.notice = Some(Notice::error(directory_failure_notice(&message)));
+            // Exact origin, not a guessed area: the MEX
+            // persisted query that failed, the classified
+            // refusal, and the backend detail as the chain.
+            let kind = if detail.contains("429") {
+                "directory request rate limited"
+            } else if detail.contains("404") {
+                "directory not found for account"
+            } else {
+                "directory request refused"
+            };
+            app.shell.notice = Some(Notice::error_detailed(
+                directory_failure_notice(&message),
+                core::error_report::ErrorOrigin::new(
+                    "channels",
+                    "fetch_channel_directory",
+                    kind,
+                    vec![
+                        detail.clone(),
+                        "MEX persisted query fetch_recommended_newsletters".to_owned(),
+                    ],
+                ),
+                detail,
+            ));
             None
         }
         event => Some(event),
