@@ -48,7 +48,8 @@ versioning.
   GitHub-ready markdown or an exported diagnostic bundle
 - Advanced settings for whatNext itself, separate from
   the WhatsApp settings: renderer choice (OpenGL or
-  Wgpu, applies on restart), render scale, frame rate
+  Wgpu on Linux and macOS, OpenGL only on Windows,
+  applies on restart), render scale, frame rate
   cap, animations on or off, media quality, cache
   size, and debug logging
 - Custom Theme inside Advanced settings (whatNext's own
