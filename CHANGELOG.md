@@ -8,6 +8,11 @@ versioning.
 
 ### Added
 
+- Complete Indonesian interface language at parity with
+  English (1,192 strings each), using WhatsApp's own
+  Indonesian wording, plus an App language choice in
+  Advanced settings (System default, English, Bahasa
+  Indonesia) that applies live
 - Advanced settings for whatNext itself, separate from
   the WhatsApp settings: renderer choice (OpenGL or
   Wgpu, applies on restart), render scale, frame rate

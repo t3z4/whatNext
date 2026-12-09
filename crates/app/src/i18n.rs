@@ -2,12 +2,12 @@
 //! files (`locales/<domain>.toml`, one per module domain),
 //! never hardcoded in draw code.
 //!
-//! English (`en`) is the source locale and the fallback for
-//! every other locale. Indonesian (`id`) ships alongside it in
-//! `locales/id/<domain>.toml`, complete for the primary surfaces
-//! (chat list, rail, menus, settings, new chat, empty states);
-//! keys it lacks fall back to English, never to a raw key. See
-//! docs/I18N.md for the key conventions and coverage.
+//! English (`en`) is the source locale. Indonesian (`id`)
+//! ships alongside it in `locales/id/<domain>.toml`, complete:
+//! every English key has an Indonesian entry with WhatsApp's
+//! own Indonesian wording where native has the string, and
+//! the tests below plus scripts/check-locales.py fail on any
+//! missing key. See docs/I18N.md.
 //!
 //! Which locale is active: the system locale by default (the
 //! way the reference client follows the device language),
@@ -47,10 +47,8 @@ const EN_FILES: &[(&str, &str)] = &[
     ("settings", include_str!("../locales/settings.toml")),
 ];
 
-/// The Indonesian files, one per translated domain (the calls
-/// file is partial: the join-with-a-link dialog's strings;
-/// the rest of that domain falls back to English). Same
-/// domain split and key ownership as English.
+/// The Indonesian files, one per domain, complete against
+/// English. Same domain split and key ownership.
 const ID_FILES: &[(&str, &str)] = &[
     ("common", include_str!("../locales/id/common.toml")),
     ("shell", include_str!("../locales/id/shell.toml")),
@@ -159,6 +157,16 @@ pub(crate) fn activate() {
 
 fn resolve(override_locale: Option<Locale>, system: Option<Locale>) -> Locale {
     override_locale.or(system).unwrap_or(Locale::En)
+}
+
+/// Applies a manual language choice from Settings, live:
+/// records the override (persisted in the settings document)
+/// and re-resolves the active locale so every string flips
+/// in the same session, no restart. `None` follows the
+/// system locale again.
+pub(crate) fn apply_language_choice(choice: Option<Locale>) {
+    set_language_override(choice);
+    *write_lock(&ACTIVE) = Some(resolve(choice, Locale::system()));
 }
 
 /// The locale lookups resolve in: English until activation.
@@ -347,47 +355,20 @@ mod tests {
         parse(source.unwrap_or_else(|| panic!("no {domain} domain file")))
     }
 
-    /// The primary surfaces are fully translated: these domain
-    /// files must carry every English key, so nothing on the
-    /// chat list, in settings, or in shared chrome falls back
-    /// to English on an Indonesian system.
+    /// Indonesian is complete: every domain file carries
+    /// every English key, so no surface falls back to English
+    /// on an Indonesian system. A new English string without
+    /// its Indonesian translation fails here (and in
+    /// scripts/check-locales.py) instead of shipping mixed.
     #[test]
-    fn indonesian_primary_domains_are_complete() {
-        for domain in ["common", "chatlist", "settings"] {
+    fn indonesian_catalog_is_complete() {
+        for (domain, _) in EN_FILES {
             let en = domain_map(EN_FILES, domain);
             let id = domain_map(ID_FILES, domain);
             let missing: Vec<&String> = en.keys().filter(|k| !id.contains_key(*k)).collect();
             assert!(missing.is_empty(), "id/{domain}.toml misses {missing:?}");
         }
-    }
-
-    /// The primary key sets inside the mixed domains: rail and
-    /// account shell, conversation header and menus, and the
-    /// panels' empty states and group flows must all have
-    /// Indonesian entries.
-    #[test]
-    fn indonesian_primary_prefixes_are_complete() {
-        const PRIMARY: &[(&str, &[&str], &[&str])] = &[
-            ("shell", &["nav.", "sync.", "account.", "shortcuts."], &[]),
-            ("conversation", &["conversation.", "menu.", "chat."], &[]),
-            (
-                "panels",
-                &["empty.", "groups.", "group."],
-                &["starred.empty", "channels.empty", "communities.empty", "updates.empty"],
-            ),
-        ];
-        for entry in PRIMARY {
-            let (domain, prefixes, extra) = *entry;
-            let en = domain_map(EN_FILES, domain);
-            let id = domain_map(ID_FILES, domain);
-            for key in en.keys() {
-                let primary =
-                    prefixes.iter().any(|p| key.starts_with(p)) || extra.contains(&key.as_str());
-                if primary {
-                    assert!(id.contains_key(key), "id/{domain}.toml misses primary key {key}");
-                }
-            }
-        }
+        assert_eq!(en_map().len(), id_map().len(), "en/id key counts differ");
     }
 
     /// The About page and the Help page's shared app-info block
