@@ -168,7 +168,10 @@ fn same_label_chips_hover_independently() {
             .shapes
             .iter()
             .filter_map(|clipped| match &clipped.shape {
-                egui::Shape::Rect(rect) if (rect.rect.height() - CHIP_HEIGHT).abs() < 0.5 => {
+                egui::Shape::Rect(rect)
+                    if (rect.rect.height() - CHIP_HEIGHT).abs() < 0.5
+                        && rect.fill != egui::Color32::TRANSPARENT =>
+                {
                     Some(rect.fill)
                 }
                 _ => None,
@@ -177,7 +180,7 @@ fn same_label_chips_hover_independently() {
     }
     assert_eq!(fills.len(), 2, "both chips paint a pill: {fills:?}");
     assert_ne!(fills[0], fills[1], "hovering one same-label chip washed both");
-    assert_eq!(fills[1], rgb(t.bg_search), "the unhovered chip rests on its fill");
+    assert_eq!(fills[1], rgb(t.bg_panel), "the unhovered chip rests on its fill");
 }
 
 /// The button label sits at the native 14 pt with 16 pt
