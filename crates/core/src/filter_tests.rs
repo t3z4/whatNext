@@ -344,6 +344,44 @@ fn archived_unread_count_only_counts_archived_with_unread() {
 }
 
 #[test]
+fn archived_unread_count_hides_locked_chats() {
+    let mut chats = demo_chats();
+    for c in &mut chats {
+        c.archived = false;
+        c.locked = false;
+        c.unread = 0;
+    }
+    chats[0].archived = true;
+    chats[0].unread = 3;
+    chats[1].archived = true;
+    chats[1].locked = true;
+    chats[1].unread = 5;
+    assert_eq!(archived_unread_count(&chats), 1);
+}
+
+#[test]
+fn starred_sort_ignores_impossible_day_and_clock_labels() {
+    let mut chats = demo_chats();
+    chats.truncate(1);
+    let mut impossible = crate::model::Message::theirs(1, "Ana", "x", "99:99");
+    impossible.starred = true;
+    impossible.day = "31 February 2026".to_owned();
+    let mut leap = crate::model::Message::theirs(2, "Ana", "y", "00:01");
+    leap.starred = true;
+    leap.day = "29 February 2024".to_owned();
+    let mut not_leap = crate::model::Message::theirs(3, "Ana", "z", "23:59");
+    not_leap.starred = true;
+    not_leap.day = "29 February 2026".to_owned();
+    chats[0].messages = vec![impossible, not_leap, leap];
+    let starred = starred_messages(&chats);
+    // The one real date ranks first; impossible labels sort
+    // as the oldest day instead of a neighbouring real date.
+    assert_eq!(starred[0].2.id, 2);
+    assert_eq!(message_day_ordinal(&chats[0].messages[0], 20_000), None);
+    assert!(message_day_ordinal(&chats[0].messages[2], 20_000).is_some());
+}
+
+#[test]
 fn starred_messages_flat_newest_first_across_chats() {
     let mut chats = demo_chats();
     for c in &mut chats {
@@ -599,7 +637,9 @@ fn every_chat_state_lands_in_exactly_its_folders() {
     }
     // The badge counts agree with the same matrix.
     assert_eq!(locked_count(&chats), 48);
-    assert_eq!(archived_unread_count(&chats), 24);
+    // Archived and locked belongs to the locked folder, so
+    // its unread state stays out of the archived badge.
+    assert_eq!(archived_unread_count(&chats), 12);
     let expected_unread: u32 =
         chats.iter().filter(|c| !c.locked && c.kind != ChatKind::Channel).map(|c| c.unread).sum();
     assert_eq!(total_unread(&chats), expected_unread);

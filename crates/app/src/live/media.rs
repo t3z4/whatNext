@@ -910,7 +910,7 @@ impl crate::state::App {
         if self.media.video_player.as_ref().is_some_and(|p| p.key == msg_id) {
             return;
         }
-        let source = if let Some(path) = self.media.video_files.get(&msg_id) {
+        let source = if let Some((path, _)) = self.media.video_files.get(&msg_id) {
             crate::video::VideoSource::File(std::path::PathBuf::from(path))
         } else if let Some(bytes) = self.media.video_bytes.get(&msg_id) {
             crate::video::VideoSource::Bytes(bytes.clone())

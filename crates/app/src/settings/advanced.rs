@@ -100,7 +100,7 @@ fn segmented_track(
                 rect.left() + seat_offset(seat_pos, seg_w, labels.len()) + 4.0,
                 rect.top() + 4.0,
             ),
-            Vec2::new((seg_w - 8.0).max(24.0), height - 8.0),
+            Vec2::new((seg_w - 8.0).max(0.0), height - 8.0),
         );
         painter.rect_filled(seat, CornerRadius::same(t.radius.small), rgb(t.chip_active));
         for (idx, label) in labels.iter().enumerate() {
@@ -301,7 +301,7 @@ fn advanced_language(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
     if let Some(choice) = pick {
         if choice != current {
             crate::i18n::apply_language_choice(choice);
-            let _ = app.persist_settings();
+            app.persist_settings_or_notice();
         }
     }
 }
@@ -322,7 +322,7 @@ fn advanced_renderer(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
     if let Some(pick) = segmented_track(ui, t, "advanced_page.renderer", &labels, current_idx) {
         if options[pick].0 != app.settings.advanced_renderer {
             app.settings.advanced_renderer = options[pick].0.to_owned();
-            let _ = app.persist_settings();
+            app.persist_settings_or_notice();
         }
     }
     // The caption sits under the track, inside the same
@@ -347,7 +347,7 @@ fn advanced_scale_and_frame(app: &mut App, ui: &mut egui::Ui, t: core::theme::To
         &[75, 90, 100, 110, 125, 150].map(|v| (v, pct(v))),
     ) {
         app.settings.advanced_render_scale = v;
-        let _ = app.persist_settings();
+        app.persist_settings_or_notice();
     }
 
     let fps = |v: u32| {
@@ -366,7 +366,7 @@ fn advanced_scale_and_frame(app: &mut App, ui: &mut egui::Ui, t: core::theme::To
     ) {
         app.settings.advanced_frame_cap = v;
         app.settings.advanced_last_frame = None;
-        let _ = app.persist_settings();
+        app.persist_settings_or_notice();
     }
 }
 
@@ -383,7 +383,7 @@ fn advanced_behavior(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
         );
         if v != app.settings.advanced_animations {
             app.settings.advanced_animations = v;
-            let _ = app.persist_settings();
+            app.persist_settings_or_notice();
         }
         divider(ui, t);
         let mut d = app.settings.advanced_debug;
@@ -401,7 +401,7 @@ fn advanced_behavior(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
             // the restart, so the switch and the banner
             // disagreed for the rest of the session.
             app.settings.advanced_debug = d;
-            let _ = app.persist_settings();
+            app.persist_settings_or_notice();
         }
     });
 }
@@ -421,7 +421,7 @@ fn advanced_media_and_cache(app: &mut App, ui: &mut egui::Ui, t: core::theme::To
     ) {
         app.settings.advanced_media_cap = v;
         crate::media::set_display_photo_cap(v);
-        let _ = app.persist_settings();
+        app.persist_settings_or_notice();
     }
 
     if let Some(v) = advanced_choices(
@@ -433,7 +433,7 @@ fn advanced_media_and_cache(app: &mut App, ui: &mut egui::Ui, t: core::theme::To
     ) {
         app.settings.advanced_cache_scale = v;
         app.apply_cache_scale();
-        let _ = app.persist_settings();
+        app.persist_settings_or_notice();
     }
 }
 

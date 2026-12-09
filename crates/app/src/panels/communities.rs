@@ -1060,6 +1060,55 @@ struct PanelChildrenIntents {
 /// read as belonging to the header above them instead of
 /// sitting as peers of it (the owner's "biar gk pusing"
 /// complaint). The rows open their chats.
+/// The lead row: New community, in the same row language
+/// as the community rows below it (a squircle where their
+/// cover thumbs sit, the same label position). The native
+/// row's squircle is solid accent carrying the white
+/// community-trio glyph, and the row carries no trailing
+/// chevron (owner's native frame, image-0d96c6ac.png:
+/// 48 pt accent squircle, trio ink 0.57 of the squircle).
+/// It opens the create form; the backend exposes a real
+/// creation command, so the row is a working entry, not a
+/// placeholder. Returns whether it was picked.
+fn draw_new_community_row(ui: &mut egui::Ui, t: Tokens) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(
+        Vec2::new(ui.available_width(), crate::chat_list::ROW_H),
+        Sense::click(),
+    );
+    // The shared opaque step wash (this
+    // row's cover-thumb geometry is its own;
+    // its state wash is not).
+    crate::widgets::paint_list_row_wash(ui, t, rect, &resp, "community_new_row", false);
+    let thumb = egui::Rect::from_min_size(
+        Pos2::new(rect.left() + 8.0, rect.center().y - 24.0),
+        Vec2::splat(48.0),
+    );
+    ui.painter().rect_filled(thumb, CornerRadius::same(t.radius.small), rgb(t.accent));
+    // The trio's ink spans 0.87 of its draw
+    // size; 31 puts the ink at 0.56 of the
+    // squircle, the native frame's 0.57.
+    crate::icons::draw(
+        ui.painter(),
+        crate::icons::Icon::Communities,
+        thumb.center(),
+        31.0,
+        rgb(t.on_accent()),
+        rgb(t.accent),
+    );
+    ui.painter().text(
+        Pos2::new(thumb.right() + 12.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        crate::i18n::t("community.new"),
+        crate::theme::medium(tokens::community::TITLE_SIZE),
+        rgb(t.text_primary),
+    );
+    crate::widgets::list_nav_register(ui, &resp);
+    resp.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::t("community.new"))
+    });
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
 fn panel_children(
     ui: &mut egui::Ui,
     t: Tokens,
@@ -1088,6 +1137,7 @@ fn panel_children(
                     None,
                 );
                 child_rects.push(resp.rect);
+                crate::widgets::list_nav_register(ui, &resp);
                 if resp.clicked() {
                     intents.open_chat = Some(announcement.id);
                 }
@@ -1109,6 +1159,7 @@ fn panel_children(
                     None,
                 );
                 child_rects.push(resp.rect);
+                crate::widgets::list_nav_register(ui, &resp);
                 if resp.clicked() {
                     intents.open_chat = Some(group.id);
                 }
@@ -1122,6 +1173,7 @@ fn panel_children(
                 let (rect, resp) =
                     ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::click());
                 child_rects.push(rect);
+                crate::widgets::list_nav_register(ui, &resp);
                 ui.painter().text(
                     Pos2::new(rect.left() + crate::chat_list::TEXT_X, rect.center().y),
                     egui::Align2::LEFT_CENTER,
@@ -1276,6 +1328,38 @@ impl App {
     /// (the shell calls this instead of the screen's own panel
     /// while `open_community` is set; the content area keeps
     /// the conversation) and applies its intents.
+    /// Resolves a community's announcement chat: the chat store
+    /// first (live mode's stand-in is a real listed group), then
+    /// the detached slot (the demo announcement once it has been
+    /// opened), then the session store (a created community's
+    /// announcement), then the demo data itself. It never
+    /// resolves by joining the chat list.
+    fn resolve_announcement_chat(&self, announcement_chat_id: u64) -> Option<Chat> {
+        self.chatlist
+            .chats
+            .iter()
+            .find(|c| c.id == announcement_chat_id)
+            .cloned()
+            .or_else(|| {
+                self.conversation
+                    .detached_chat
+                    .as_ref()
+                    .filter(|c| c.id == announcement_chat_id)
+                    .cloned()
+            })
+            .or_else(|| {
+                self.session
+                    .session_announcements
+                    .iter()
+                    .find(|c| c.id == announcement_chat_id)
+                    .cloned()
+            })
+            .or_else(|| {
+                (!self.session.live_mode && announcement_chat_id == demo_announcement_chat().id)
+                    .then(demo_announcement_chat)
+            })
+    }
+
     pub(crate) fn draw_community_home(&mut self, root: &mut egui::Ui) {
         let Some(open_id) = self.panels.open_community else {
             return;
@@ -1298,49 +1382,14 @@ impl App {
                 .show(root, |_| {});
             return;
         };
-        // Resolve the announcement chat: the chat store first
-        // (live mode's stand-in is a real listed group), then the
-        // detached slot (the demo announcement once it has been
-        // opened), then the session store (a created community's
-        // announcement), then the demo data itself. It never
-        // resolves by joining the chat list.
-        let announcement: Chat = {
-            let resolved = self
-                .chatlist
-                .chats
-                .iter()
-                .find(|c| c.id == community.announcement_chat_id)
-                .cloned()
-                .or_else(|| {
-                    self.conversation
-                        .detached_chat
-                        .as_ref()
-                        .filter(|c| c.id == community.announcement_chat_id)
-                        .cloned()
-                })
-                .or_else(|| {
-                    self.session
-                        .session_announcements
-                        .iter()
-                        .find(|c| c.id == community.announcement_chat_id)
-                        .cloned()
-                })
-                .or_else(|| {
-                    (!self.session.live_mode
-                        && community.announcement_chat_id == demo_announcement_chat().id)
-                        .then(demo_announcement_chat)
-                });
-            match resolved {
-                Some(c) => c,
-                None => {
-                    self.panels.open_community = None;
-                    self.panels.community_home_from_overview = false;
-                    self.list_panel(root)
-                        .frame(egui::Frame::new().fill(rgb(t.bg_panel)))
-                        .show(root, |_| {});
-                    return;
-                }
-            }
+        let Some(announcement) = self.resolve_announcement_chat(community.announcement_chat_id)
+        else {
+            self.panels.open_community = None;
+            self.panels.community_home_from_overview = false;
+            self.list_panel(root)
+                .frame(egui::Frame::new().fill(rgb(t.bg_panel)))
+                .show(root, |_| {});
+            return;
         };
         // Groups you're in: the community's listed groups plus
         // any other groups joined this session, all resolved
@@ -1533,12 +1582,11 @@ impl App {
         // Management intents. Destructive ones park
         // a confirmation; the rest send their command at once.
         if intents.fetch_invite || intents.reset_invite {
-            if let Some(jid) = self.live_jid(announcement_id) {
-                self.send_backend(backend::BackendCommand::FetchGroupInviteLink {
-                    chat_jid: jid,
-                    reset: intents.reset_invite,
-                });
-            }
+            crate::rich_ui::group_join::fetch_invite_link(
+                self,
+                announcement_id,
+                intents.reset_invite,
+            );
         }
         if intents.copy_invite {
             if let Some(link) = &invite_owned {
@@ -1912,6 +1960,16 @@ impl App {
                     }
                 });
                 ui.add_space(SP_3);
+                // One arrow-key walk over the overview: the
+                // New community lead row, then each community
+                // header with its inline groups under it.
+                crate::widgets::list_nav_begin(
+                    ui.ctx(),
+                    "communities_panel",
+                    None,
+                    None,
+                    ui.available_height(),
+                );
                 crate::widgets::show_scroll_area_at_panel_edge(
                     ui,
                     "communities_list",
@@ -1922,77 +1980,14 @@ impl App {
                         },
                     ),
                     |ui| {
-                        // The lead row: New community, in the same row
-                        // language as the community rows below it (a
-                        // squircle where their cover thumbs sit, the
-                        // same label position). The native row's
-                        // squircle is solid accent carrying the white
-                        // community-trio glyph, and the row carries no
-                        // trailing chevron (owner's native frame,
-                        // image-0d96c6ac.png: 48 pt accent squircle,
-                        // trio ink 0.57 of the squircle). It opens the
-                        // create form; the backend exposes a real
-                        // creation command, so the row is a working
-                        // entry, not a placeholder.
                         if communities.is_empty()
                             && self.session.live.as_ref().is_some_and(|s| s.syncing)
                         {
                             crate::widgets::loading_rows(ui, t, 5, 72.0, 24.0);
                         } else if communities.is_empty() {
                             Self::draw_communities_empty(ui, t);
-                        } else {
-                            let (rect, resp) = ui.allocate_exact_size(
-                                Vec2::new(ui.available_width(), crate::chat_list::ROW_H),
-                                Sense::click(),
-                            );
-                            // The shared opaque step wash (this
-                            // row's cover-thumb geometry is its own;
-                            // its state wash is not).
-                            crate::widgets::paint_list_row_wash(
-                                ui,
-                                t,
-                                rect,
-                                &resp,
-                                "community_new_row",
-                                false,
-                            );
-                            let thumb = egui::Rect::from_min_size(
-                                Pos2::new(rect.left() + 8.0, rect.center().y - 24.0),
-                                Vec2::splat(48.0),
-                            );
-                            ui.painter().rect_filled(
-                                thumb,
-                                CornerRadius::same(t.radius.small),
-                                rgb(t.accent),
-                            );
-                            // The trio's ink spans 0.87 of its draw
-                            // size; 31 puts the ink at 0.56 of the
-                            // squircle, the native frame's 0.57.
-                            crate::icons::draw(
-                                ui.painter(),
-                                crate::icons::Icon::Communities,
-                                thumb.center(),
-                                31.0,
-                                rgb(t.on_accent()),
-                                rgb(t.accent),
-                            );
-                            ui.painter().text(
-                                Pos2::new(thumb.right() + 12.0, rect.center().y),
-                                egui::Align2::LEFT_CENTER,
-                                crate::i18n::t("community.new"),
-                                crate::theme::medium(tokens::community::TITLE_SIZE),
-                                rgb(t.text_primary),
-                            );
-                            resp.widget_info(|| {
-                                egui::WidgetInfo::labeled(
-                                    egui::Role::Button,
-                                    true,
-                                    crate::i18n::t("community.new"),
-                                )
-                            });
-                            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                                create_new = true;
-                            }
+                        } else if draw_new_community_row(ui, t) {
+                            create_new = true;
                         }
                         for (community, rows) in communities.iter().zip(inline.iter()) {
                             let (rect, resp) = ui.allocate_exact_size(
@@ -2055,6 +2050,7 @@ impl App {
                             // surface, not a plain group, and
                             // the home is where its groups,
                             // archive and management live.
+                            crate::widgets::list_nav_register(ui, &resp);
                             resp.widget_info(|| {
                                 egui::WidgetInfo::labeled(
                                     egui::Role::Button,
@@ -2076,6 +2072,7 @@ impl App {
                         }
                     },
                 );
+                crate::widgets::list_nav_end(ui.ctx(), "communities_panel");
             });
         crate::widgets::soft_right_edge(root, panel.response.rect, t);
         if create_new {
