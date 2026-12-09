@@ -82,6 +82,20 @@ pub(crate) fn tray_menu_labels() -> (String, String) {
     (crate::i18n::t("shell.tray_open"), crate::i18n::t("shell.tray_quit"))
 }
 
+/// Brings the window forward: unhide, un-minimize, then
+/// focus, in that order. Visible alone does not restore a
+/// minimized window (tray Open and a clicked deep link both
+/// land on one whenever the user minimized instead of
+/// closing), and focus before the window is back on screen
+/// is a request the platform may drop. One helper for every
+/// raise path, so the sequence cannot drift between the
+/// tray, the unhide rescue, and deep links.
+pub(crate) fn raise_window(ctx: &egui::Context) {
+    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+}
+
 /// The per-run tray decision state, shared by the frame
 /// step and the running backend. The facts are shared
 /// behind the same synchronization the pre-seam Linux
@@ -374,8 +388,7 @@ impl App {
             match action {
                 TrayAction::Open => {
                     runtime.session.record_show();
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                    raise_window(ctx);
                     ctx.request_repaint();
                 }
                 TrayAction::Quit => {
@@ -456,8 +469,7 @@ impl App {
                 // beats this frame to it; this is the net
                 // for a frame that runs anyway.
                 runtime.session.record_show();
-                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                raise_window(ctx);
                 None
             } else {
                 None

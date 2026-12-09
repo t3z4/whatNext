@@ -29,7 +29,7 @@ use std::sync::Arc;
 
 use eframe::egui;
 
-use super::{tray_menu_labels, tray_title, TrayAction, TrayBackend, TraySession};
+use super::{raise_window, tray_menu_labels, tray_title, TrayAction, TrayBackend, TraySession};
 
 /// The Linux tray backend: the ksni handle for title
 /// updates and shutdown, plus the two hosting flags the
@@ -138,8 +138,7 @@ impl TrayState {
     /// click on the tray icon itself).
     fn open(&self) {
         self.session.record_show();
-        self.ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-        self.ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        raise_window(&self.ctx);
         self.ctx.request_repaint();
     }
 
@@ -340,8 +339,7 @@ fn spawn_host_monitor(
                     // hide it may have been timing is over,
                     // so its record clears with the show.
                     session.record_show();
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                    raise_window(&ctx);
                 }
                 // Wake the frame step so a window hidden in
                 // this tray reacts to the change now, not

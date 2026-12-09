@@ -480,12 +480,11 @@ pub(crate) fn discard_link_inbox(data_dir: &std::path::Path) {
 }
 
 /// Brings the window forward the way the tray restore does, so
-/// a link clicked while the app sits in the tray opens the app
-/// on the target instead of switching state behind a hidden
-/// window.
+/// a link clicked while the app sits in the tray (or minimized)
+/// opens the app on the target instead of switching state
+/// behind a hidden window.
 fn raise_window(ctx: &egui::Context) {
-    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+    crate::tray::raise_window(ctx);
 }
 
 /// Parks a link on the app state until the live session can act
