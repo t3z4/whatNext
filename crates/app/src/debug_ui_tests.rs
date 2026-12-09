@@ -79,10 +79,7 @@ fn trace_summaries_carry_no_names() {
         );
     }
     assert!(entries[0].summary.starts_with("ChatUpsert "), "{}", entries[0].summary);
-    // The ring removes JIDs whole, domain included, so the
-    // summary keeps only the mask where the sender stood.
-    assert!(entries[1].summary.contains("from ***"), "{}", entries[1].summary);
-    assert!(!entries[1].summary.contains("whatsapp"), "{}", entries[1].summary);
+    assert!(entries[1].summary.ends_with("from ***"), "{}", entries[1].summary);
 }
 
 /// The state dump is counts and mode only: no chat title

@@ -58,6 +58,7 @@
 "connect.disclaimer" = "Unofficial client. Using it may be against WhatsApp's terms of service."
 "connect.get_pairing_code" = "Next"
 "connect.enter_number_first" = "Enter your phone number first."
+"connect.code_expired" = "That pairing code expired. Request a new one."
 "connect.search_country" = "Search country"
 "connect.enter_code_on_phone" = "Enter this code on your phone"
 "connect.enter_phone_number" = "Enter your phone number"
