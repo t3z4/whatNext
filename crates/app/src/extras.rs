@@ -179,14 +179,20 @@ impl App {
         let media = MAX_MEDIA_TEXTURES * scale / 100;
         let avatar = MAX_AVATAR_TEXTURES * scale / 100;
         let sticker = MAX_STICKER_TEXTURES * scale / 100;
-        self.media.textures.set_cap(media);
-        self.media.photo_thumb_textures.set_cap(media);
-        self.media.video_textures.set_cap(media);
-        self.media.embedded_textures.set_cap(media);
-        self.media.avatar_textures.set_cap(avatar);
-        self.media.live_avatar_textures.set_cap(avatar);
-        self.conversation.picker.sticker_textures.set_cap(sticker);
-        self.conversation.picker.synced_sticker_textures.set_cap(sticker);
+        self.media.textures.set_budgets(media, MAX_MEDIA_TEXTURE_BYTES * scale / 100);
+        self.media.photo_thumb_textures.set_budgets(media, MAX_THUMB_TEXTURE_BYTES * scale / 100);
+        self.media.video_textures.set_budgets(media, MAX_THUMB_TEXTURE_BYTES * scale / 100);
+        self.media.embedded_textures.set_budgets(media, MAX_THUMB_TEXTURE_BYTES * scale / 100);
+        self.media.avatar_textures.set_budgets(avatar, MAX_AVATAR_TEXTURE_BYTES * scale / 100);
+        self.media.live_avatar_textures.set_budgets(avatar, MAX_AVATAR_TEXTURE_BYTES * scale / 100);
+        self.conversation
+            .picker
+            .sticker_textures
+            .set_budgets(sticker, MAX_STICKER_TEXTURE_BYTES * scale / 100);
+        self.conversation
+            .picker
+            .synced_sticker_textures
+            .set_budgets(sticker, MAX_STICKER_TEXTURE_BYTES * scale / 100);
     }
 
     /// The media picker's feature tabs (Stickers). The host
@@ -884,6 +890,20 @@ pub(crate) const MAX_MEDIA_TEXTURES: usize = 128;
 pub(crate) const MAX_AVATAR_TEXTURES: usize = 256;
 pub(crate) const MAX_STICKER_TEXTURES: usize = 256;
 
+/// Byte budgets for the same caches, in decoded RGBA bytes.
+/// Entry caps alone do not bound memory: a display photo
+/// decodes at up to 1024 px on its longest side (4 MiB of
+/// RGBA), so 128 media textures could hold about 512 MiB, and
+/// profile pictures decode through the same path into a
+/// 256-entry avatar cache. The budgets below keep the whole
+/// set near 320 MiB at the default cache scale while holding
+/// far more than any one screen paints; the Advanced cache
+/// scale multiplies them with the entry caps.
+pub(crate) const MAX_MEDIA_TEXTURE_BYTES: usize = 96 * 1024 * 1024;
+pub(crate) const MAX_THUMB_TEXTURE_BYTES: usize = 32 * 1024 * 1024;
+pub(crate) const MAX_AVATAR_TEXTURE_BYTES: usize = 48 * 1024 * 1024;
+pub(crate) const MAX_STICKER_TEXTURE_BYTES: usize = 16 * 1024 * 1024;
+
 /// A bounded GPU texture cache with least-recently-used
 /// eviction: a read stamps its entry with the cache's logical
 /// clock, and once the cache grows past its cap the entry with
@@ -899,12 +919,29 @@ pub(crate) const MAX_STICKER_TEXTURES: usize = 256;
 pub(crate) struct TextureCache<K> {
     entries: Vec<(K, egui::TextureHandle, std::cell::Cell<u64>)>,
     cap: usize,
+    /// Decoded-byte budget; `usize::MAX` means unbounded.
+    byte_cap: usize,
+    /// Sum of the entries' decoded RGBA sizes.
+    bytes: usize,
     clock: std::cell::Cell<u64>,
 }
 
+/// The decoded RGBA size of one texture.
+fn texture_bytes(handle: &egui::TextureHandle) -> usize {
+    let [width, height] = handle.size();
+    width.saturating_mul(height).saturating_mul(4)
+}
+
 impl<K: PartialEq> TextureCache<K> {
+    /// Entry-capped only, for tests: production caches all
+    /// carry a byte budget through `with_budgets`.
+    #[cfg(test)]
     pub(crate) fn new(cap: usize) -> Self {
-        Self { entries: Vec::new(), cap, clock: std::cell::Cell::new(0) }
+        Self::with_budgets(cap, usize::MAX)
+    }
+
+    pub(crate) fn with_budgets(cap: usize, byte_cap: usize) -> Self {
+        Self { entries: Vec::new(), cap, byte_cap, bytes: 0, clock: std::cell::Cell::new(0) }
     }
 
     /// The next recency stamp. Stamps are unique per use, so
@@ -937,15 +974,30 @@ impl<K: PartialEq> TextureCache<K> {
 
     pub(crate) fn insert(&mut self, key: K, handle: egui::TextureHandle) {
         let stamp = self.tick();
+        let size = texture_bytes(&handle);
         if let Some(slot) = self.entries.iter_mut().find(|(k, _, _)| *k == key) {
+            self.bytes = self.bytes.saturating_sub(texture_bytes(&slot.1)).saturating_add(size);
             slot.1 = handle;
             // A reinsert is a use too: the refreshed entry is
             // the most recently used one.
             slot.2.set(stamp);
+            self.evict();
             return;
         }
+        self.bytes = self.bytes.saturating_add(size);
         self.entries.push((key, handle, std::cell::Cell::new(stamp)));
-        while self.entries.len() > self.cap {
+        self.evict();
+    }
+
+    /// Evicts least-recently-used entries until both budgets
+    /// hold. The last entry always stays, even when it alone
+    /// passes the byte budget: evicting the texture a surface
+    /// just decoded would only make it decode again next
+    /// frame.
+    fn evict(&mut self) {
+        while self.entries.len() > self.cap
+            || (self.entries.len() > 1 && self.bytes > self.byte_cap)
+        {
             // Dropping the evicted handle frees its texture.
             let lru = self
                 .entries
@@ -954,24 +1006,17 @@ impl<K: PartialEq> TextureCache<K> {
                 .min_by_key(|(_, (_, _, stamp))| stamp.get())
                 .map(|(idx, _)| idx)
                 .expect("a cache over its cap is not empty");
-            let _ = self.entries.remove(lru);
+            let (_, handle, _) = self.entries.remove(lru);
+            self.bytes = self.bytes.saturating_sub(texture_bytes(&handle));
         }
     }
 
-    /// Resizes the cap (Settings > Advanced cache size),
-    /// evicting least-recently-used entries past the new cap.
-    pub(crate) fn set_cap(&mut self, cap: usize) {
+    /// Resizes the budgets (Settings > Advanced cache size),
+    /// evicting least-recently-used entries past the new caps.
+    pub(crate) fn set_budgets(&mut self, cap: usize, byte_cap: usize) {
         self.cap = cap.max(1);
-        while self.entries.len() > self.cap {
-            let lru = self
-                .entries
-                .iter()
-                .enumerate()
-                .min_by_key(|(_, (_, _, stamp))| stamp.get())
-                .map(|(idx, _)| idx)
-                .expect("a cache over its cap is not empty");
-            let _ = self.entries.remove(lru);
-        }
+        self.byte_cap = byte_cap.max(1);
+        self.evict();
     }
 
     /// Removes one entry, freeing its texture. Returns whether an
@@ -982,7 +1027,16 @@ impl<K: PartialEq> TextureCache<K> {
         Q: PartialEq + ?Sized,
     {
         let before = self.entries.len();
-        self.entries.retain(|(k, _, _)| k.borrow() != key);
+        let mut removed_bytes = 0usize;
+        self.entries.retain(|(k, handle, _)| {
+            if k.borrow() == key {
+                removed_bytes = removed_bytes.saturating_add(texture_bytes(handle));
+                false
+            } else {
+                true
+            }
+        });
+        self.bytes = self.bytes.saturating_sub(removed_bytes);
         self.entries.len() != before
     }
 }
@@ -1086,11 +1140,53 @@ mod tests {
         for i in 1..=4u64 {
             cache.insert(i, test_texture(&ctx, "t"));
         }
-        cache.set_cap(2);
+        cache.set_budgets(2, usize::MAX);
         assert!(cache.get(&1).is_none());
         assert!(cache.get(&2).is_none());
         assert!(cache.get(&3).is_some());
         assert!(cache.get(&4).is_some());
+    }
+
+    fn sized_texture(ctx: &egui::Context, name: &str, side: usize) -> egui::TextureHandle {
+        ctx.load_texture(
+            name,
+            egui::ColorImage::new([side, side], vec![egui::Color32::RED; side * side]),
+            egui::TextureOptions::NEAREST,
+        )
+    }
+
+    #[test]
+    fn texture_cache_byte_budget_evicts_least_recently_used() {
+        // Entry caps alone do not bound decoded memory: with
+        // room for 128 entries but only two 64x64 textures of
+        // bytes, the third insert evicts the oldest.
+        let ctx = egui::Context::default();
+        let one = 64 * 64 * 4;
+        let mut cache = TextureCache::with_budgets(128, one * 2);
+        cache.insert(1u64, sized_texture(&ctx, "a", 64));
+        cache.insert(2u64, sized_texture(&ctx, "b", 64));
+        assert!(cache.get(&1).is_some(), "the read protects entry 1");
+        cache.insert(3u64, sized_texture(&ctx, "c", 64));
+        assert!(cache.get(&2).is_none(), "the untouched entry is evicted");
+        assert!(cache.get(&1).is_some());
+        assert!(cache.get(&3).is_some());
+        assert_eq!(cache.bytes, one * 2);
+    }
+
+    #[test]
+    fn texture_cache_keeps_a_single_texture_past_the_byte_budget() {
+        // One texture larger than the whole budget stays: the
+        // surface that decoded it would otherwise re-decode it
+        // every frame.
+        let ctx = egui::Context::default();
+        let mut cache = TextureCache::with_budgets(128, 16);
+        cache.insert(1u64, sized_texture(&ctx, "big", 64));
+        assert!(cache.get(&1).is_some());
+        // Replacing it with a small texture releases the bytes.
+        cache.insert(1u64, sized_texture(&ctx, "small", 2));
+        assert_eq!(cache.bytes, 2 * 2 * 4);
+        assert!(cache.remove(&1));
+        assert_eq!(cache.bytes, 0);
     }
 
     #[test]

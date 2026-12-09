@@ -295,7 +295,12 @@ impl App {
                     }
                     if let Some(emoji) = used {
                         emoji::note_used(&mut self.conversation.picker.emoji_recents, &emoji);
-                        self.conversation.composer.draft.push_str(&emoji);
+                        emoji::insert_emoji_at_caret(
+                            ui.ctx(),
+                            crate::conversation::composer_input_id(),
+                            &mut self.conversation.composer.draft,
+                            &emoji,
+                        );
                     }
                 },
             );
