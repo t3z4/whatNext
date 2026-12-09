@@ -26,35 +26,6 @@ fn call_popup_text(locked: bool, preview: bool, title: String, video: bool) -> (
     }
 }
 
-#[cfg(test)]
-mod call_popup_tests {
-    use super::call_popup_text;
-
-    #[test]
-    fn locked_and_preview_off_ring_generically() {
-        for (locked, preview) in [(true, true), (true, false), (false, false)] {
-            for video in [true, false] {
-                let (summary, body) = call_popup_text(locked, preview, "Ada".to_owned(), video);
-                assert_eq!(summary, "whatNext", "no title leak: locked={locked} preview={preview}");
-                assert_eq!(body, "Incoming call", "no call-kind leak: video={video}");
-            }
-        }
-    }
-
-    #[test]
-    fn unlocked_preview_names_title_and_kind() {
-        assert_eq!(
-            call_popup_text(false, true, " Ada ".to_owned(), true),
-            ("Ada".to_owned(), "Incoming video call".to_owned())
-        );
-        assert_eq!(
-            call_popup_text(false, true, "  ".to_owned(), false),
-            ("whatNext".to_owned(), "Incoming voice call".to_owned()),
-            "a blank title still gets a named popup"
-        );
-    }
-}
-
 pub(super) fn try_apply(
     app: &mut App,
     ctx: &egui::Context,
@@ -499,3 +470,33 @@ pub(super) fn record_call(app: &mut App, mut record: backend::CallRecord) {
         .unwrap_or(app.calls.live_entries.len());
     app.calls.live_entries.insert(pos, entry);
 }
+
+#[cfg(test)]
+mod call_popup_tests {
+    use super::call_popup_text;
+
+    #[test]
+    fn locked_and_preview_off_ring_generically() {
+        for (locked, preview) in [(true, true), (true, false), (false, false)] {
+            for video in [true, false] {
+                let (summary, body) = call_popup_text(locked, preview, "Ada".to_owned(), video);
+                assert_eq!(summary, "whatNext", "no title leak: locked={locked} preview={preview}");
+                assert_eq!(body, "Incoming call", "no call-kind leak: video={video}");
+            }
+        }
+    }
+
+    #[test]
+    fn unlocked_preview_names_title_and_kind() {
+        assert_eq!(
+            call_popup_text(false, true, " Ada ".to_owned(), true),
+            ("Ada".to_owned(), "Incoming video call".to_owned())
+        );
+        assert_eq!(
+            call_popup_text(false, true, "  ".to_owned(), false),
+            ("whatNext".to_owned(), "Incoming voice call".to_owned()),
+            "a blank title still gets a named popup"
+        );
+    }
+}
+

@@ -129,7 +129,18 @@ pub(crate) const PREVIEW_MAX_CHARS: usize = 140;
 /// when nothing printable remains, so callers fall back to
 /// their generic body instead of showing a blank popup.
 pub(crate) fn preview_text(body: &str) -> Option<String> {
-    let collapsed = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    // Bidi overrides and other format controls are dropped:
+    // a crafted body must not reorder the popup text around
+    // itself. Zero-width joiners stay, emoji sequences need
+    // them.
+    let cleaned: String = body
+        .chars()
+        .filter(|c| {
+            !matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{200e}' | '\u{200f}' | '\u{feff}')
+                && (!c.is_control() || c.is_whitespace())
+        })
+        .collect();
+    let collapsed = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
     if collapsed.is_empty() {
         return None;
     }
@@ -150,8 +161,11 @@ pub(crate) fn compose(settings: NotifySettings, req: &NotifyRequest) -> (String,
     let title = req.title.trim();
     let summary = match (&req.sender, req.kind) {
         (Some(sender), ChatKind::Group) if !sender.trim().is_empty() && !title.is_empty() => {
-            crate::i18n::tf("notifications.sender_in_chat", "sender", sender.trim())
+            // Chat first, sender last: a sender literally
+            // named "{chat}" must not be substituted.
+            crate::i18n::t("notifications.sender_in_chat")
                 .replace("{chat}", title)
+                .replace("{sender}", sender.trim())
         }
         _ if !title.is_empty() => title.to_owned(),
         // A chat whose title has not resolved yet still gets
@@ -584,6 +598,11 @@ mod tests {
     fn preview_text_collapses_whitespace_and_caps_length() {
         assert_eq!(preview_text("  hello\n\n  there \t "), Some("hello there".to_owned()));
         assert_eq!(preview_text(" \n\t "), None, "whitespace-only is no preview");
+        assert_eq!(
+            preview_text("pay \u{202e}txet\u{202c} now"),
+            Some("pay txet now".to_owned()),
+            "bidi overrides never reach the popup"
+        );
         let long = "word ".repeat(80);
         let cut = preview_text(&long).expect("long body previews");
         assert!(cut.chars().count() <= PREVIEW_MAX_CHARS, "capped: {cut}");
