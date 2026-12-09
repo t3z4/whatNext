@@ -23,6 +23,7 @@
 //! license and creator rows are the same rows.
 
 use super::*;
+use crate::tokens;
 
 /// The WhatsApp Help Center the WhatsApp group's row opens.
 const HELP_CENTER_URL: &str = "https://faq.whatsapp.com";
@@ -86,11 +87,14 @@ impl App {
                     self.panels.help_subpage = None;
                 }
                 ui.add_space(SP_1);
-                ui.label(RichText::new(help_sub_title(sub)).font(crate::theme::semibold(19.0)));
+                ui.label(
+                    RichText::new(help_sub_title(sub))
+                        .font(crate::theme::semibold(tokens::settings::HEADING_SIZE)),
+                );
             } else {
                 ui.label(
                     RichText::new(crate::i18n::t("settings.panel_help"))
-                        .font(crate::theme::semibold(19.0)),
+                        .font(crate::theme::semibold(tokens::settings::HEADING_SIZE)),
                 );
             }
         });
@@ -166,10 +170,13 @@ impl App {
             }
             ui.add_space(SP_2);
             ui.vertical(|ui| {
-                ui.label(RichText::new("whatNext").font(crate::theme::semibold(20.0)));
+                ui.label(
+                    RichText::new("whatNext")
+                        .font(crate::theme::semibold(tokens::settings::WORDMARK_SIZE)),
+                );
                 ui.label(
                     RichText::new(crate::i18n::t("help_page.tagline"))
-                        .font(FontId::proportional(14.0))
+                        .font(FontId::proportional(tokens::TEXT_BODY2))
                         .color(rgb(t.text_secondary)),
                 );
             });
@@ -276,7 +283,7 @@ impl App {
     fn help_whatsapp_body(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         ui.label(
             RichText::new(crate::i18n::t("help_page.whatsapp_note"))
-                .font(FontId::proportional(14.0))
+                .font(FontId::proportional(tokens::TEXT_BODY2))
                 .color(rgb(t.text_secondary)),
         );
         ui.add_space(SP_2);

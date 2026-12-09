@@ -219,7 +219,15 @@ pub(crate) struct Resampler {
 impl Resampler {
     pub(crate) fn new(from: u32, to: u32) -> Self {
         Self {
-            step: f64::from(from) / f64::from(to.max(1)),
+            // Both rates are floored at one: a zero output
+            // rate would divide by zero, and a zero input
+            // rate would make the step zero, so the read
+            // position in `push` would never advance and its
+            // loop would emit samples forever on the audio
+            // thread. A device reporting a zero rate is
+            // broken either way; degrading to a degenerate
+            // resample keeps the call thread alive.
+            step: f64::from(from.max(1)) / f64::from(to.max(1)),
             backlog: std::collections::VecDeque::new(),
             pos: 0.0,
             last: 0,
@@ -573,6 +581,19 @@ mod tests {
         r.push(&input, &mut out);
         assert!((1590..=1600).contains(&out.len()), "got {}", out.len());
         assert!(out.iter().all(|v| *v == 1000), "constant signal stays constant");
+    }
+
+    #[test]
+    fn resampler_zero_rates_terminate() {
+        // A zero input rate must not make the step zero:
+        // the read position would never advance and `push`
+        // would loop forever. Both zero spellings return.
+        for (from, to) in [(0, 16_000), (16_000, 0), (0, 0)] {
+            let mut r = Resampler::new(from, to);
+            let mut out = Vec::new();
+            r.push(&[1000i16; 64], &mut out);
+            assert!(out.len() <= 64 * 16_000, "from {from} to {to}: {}", out.len());
+        }
     }
 
     #[test]

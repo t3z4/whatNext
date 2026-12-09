@@ -6,7 +6,7 @@
 "chat.you_suffix" = "(You)"
 
 # ---- conversation ----
-"conversation.typing" = "typing..."
+"conversation.typing" = "typing…"
 "conversation.blocked_note" = "You blocked this contact"
 "conversation.unread_one" = "1 unread message"
 "conversation.unread_messages" = "{count} unread messages"

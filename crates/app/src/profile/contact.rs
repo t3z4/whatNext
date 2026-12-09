@@ -8,6 +8,7 @@ use super::dock::{dock_separator, DOCK_LABEL_X};
 use super::ProfileIntents;
 use crate::icons::Icon;
 use crate::theme::{rgb, SP_2, SP_SECTION, TEXT_BODY};
+use crate::tokens;
 use crate::widgets::paint_chat_avatar_state;
 use core::model::{Chat, ChatKind};
 use core::theme::Tokens;
@@ -55,7 +56,7 @@ pub(super) fn search_action_row(ui: &mut egui::Ui, t: Tokens, intents: &mut Prof
             egui::pos2(rect.center().x, rect.bottom() - 6.0),
             egui::Align2::CENTER_CENTER,
             crate::i18n::t("profile.search"),
-            egui::FontId::proportional(12.0),
+            egui::FontId::proportional(tokens::TEXT_CAPTION),
             rgb(t.text_primary),
         );
         if resp.clicked() {
@@ -87,7 +88,7 @@ pub(super) fn common_groups_section(
                 "count",
                 &groups.len().to_string(),
             ))
-            .size(13.0)
+            .size(tokens::profile::BODY_SIZE)
             .color(rgb(t.text_secondary)),
         );
     });
@@ -136,7 +137,7 @@ fn common_group_row(ui: &mut egui::Ui, t: Tokens, group: &CommonGroup) -> bool {
             ui,
             egui::pos2(text_x, y),
             caption,
-            egui::FontId::proportional(11.0),
+            egui::FontId::proportional(tokens::profile::META_SIZE),
             t.text_faint,
             text_max,
         );
@@ -155,7 +156,7 @@ fn common_group_row(ui: &mut egui::Ui, t: Tokens, group: &CommonGroup) -> bool {
         ui,
         egui::pos2(text_x, y),
         &group.members_line,
-        egui::FontId::proportional(12.0),
+        egui::FontId::proportional(tokens::TEXT_CAPTION),
         t.text_secondary,
         text_max,
     );
