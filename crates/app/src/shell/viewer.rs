@@ -548,14 +548,14 @@ impl App {
     /// for a file that does not change under the viewer is
     /// pure overhead. A replaced path re-stats.
     fn video_file_size(&mut self, id: u64) -> Option<u64> {
-        let path = self.media.video_files.get(&id)?.clone();
-        if let Some((cached_path, size)) = self.media.video_file_sizes.get(&id) {
-            if *cached_path == path {
-                return Some(*size);
-            }
+        let (path, cached) = self.media.video_files.get(&id)?;
+        if let Some(size) = cached {
+            return Some(*size);
         }
-        let size = std::fs::metadata(&path).ok()?.len();
-        self.media.video_file_sizes.insert(id, (path, size));
+        let size = std::fs::metadata(path).ok()?.len();
+        if let Some(entry) = self.media.video_files.get_mut(&id) {
+            entry.1 = Some(size);
+        }
         Some(size)
     }
 

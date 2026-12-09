@@ -58,6 +58,7 @@ pub(super) fn apply_username_not_found(app: &mut App, username: String) {
         app.panels.new_chat.username_checking = None;
         app.panels.new_chat.username_not_found = Some(username);
         app.panels.new_chat.username_error = None;
+        app.panels.new_chat.username_error_for = None;
     }
 }
 
@@ -78,6 +79,7 @@ pub(super) fn apply_username_key_required(
         app.panels.new_chat.username_checking = None;
         app.panels.new_chat.username_key_required = Some(server_username.unwrap_or(username));
         app.panels.new_chat.username_error = None;
+        app.panels.new_chat.username_error_for = None;
     }
 }
 
@@ -92,6 +94,7 @@ pub(super) fn apply_username_lookup_failed(app: &mut App, username: String, mess
     if app.panels.new_chat.username_checking.as_deref() == Some(username.as_str()) {
         app.panels.new_chat.username_checking = None;
         app.panels.new_chat.username_error = Some(message);
+        app.panels.new_chat.username_error_for = Some(username);
     }
 }
 

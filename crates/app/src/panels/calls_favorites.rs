@@ -220,10 +220,12 @@ pub(super) fn draw_favorite_row(
     t: core::theme::Tokens,
     chat: &Chat,
     photo: crate::widgets::AvatarPhoto,
+    nav_index: Option<usize>,
 ) -> FavoriteActions {
     let mut actions = FavoriteActions::default();
     let row =
         crate::widgets::list_row_std(ui, t, ("call_favorite_row", chat.id), false, Sense::click());
+    crate::widgets::list_nav_register_at(ui, &row.response, nav_index);
     let rect = row.rect;
     let painter = ui.painter();
     crate::widgets::paint_chat_avatar_state(
@@ -311,7 +313,7 @@ pub(super) fn draw_favorites_section(
     ui.add_space(crate::theme::SP_1);
     for chat in favorites.iter().take(FAVORITES_COLLAPSED) {
         let row_actions =
-            draw_favorite_row(ui, t, chat, photos.get(&chat.id).copied().unwrap_or_default());
+            draw_favorite_row(ui, t, chat, photos.get(&chat.id).copied().unwrap_or_default(), None);
         if row_actions.open.is_some() {
             actions.open = row_actions.open;
         }
@@ -335,25 +337,41 @@ pub(super) fn draw_recent_rows(
     chats: &[Chat],
     photos: &std::collections::HashMap<u64, crate::widgets::AvatarPhoto>,
     nav_inset: f32,
+    nav_offset: usize,
 ) -> (Option<(u64, super::CallKind)>, f32) {
     let mut open = None;
     let mut painted = 0..0;
+    // A navigation target outside the painted range
+    // scrolls into the viewport first, then takes focus
+    // on the frame its row paints.
+    let mut area = egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .content_margin(egui::Margin { bottom: nav_inset as i8, ..Default::default() });
+    if let Some(offset) = crate::widgets::list_nav_pending_offset(
+        ui.ctx(),
+        "calls_panel",
+        64.0,
+        ui.spacing().item_spacing.y,
+        ui.available_height(),
+        nav_offset,
+    ) {
+        area = area.vertical_scroll_offset(offset);
+    }
     let out = crate::widgets::show_scroll_rows_at_panel_edge(
         ui,
         salt,
-        egui::ScrollArea::vertical()
-            .auto_shrink([false, false])
-            .content_margin(egui::Margin { bottom: nav_inset as i8, ..Default::default() }),
+        area,
         64.0,
         rows.len(),
         |ui, range| {
             painted = range.clone();
-            for row in &rows[range] {
+            for (idx, row) in rows.iter().enumerate().skip(range.start).take(range.len()) {
                 let chat = chats.iter().find(|c| c.id == row.entry.chat_id);
                 let photo = chat.map_or(crate::widgets::AvatarPhoto::Absent, |c| {
                     photos.get(&c.id).copied().unwrap_or_default()
                 });
-                if super::draw_call_row(ui, t, &row.entry, row.count, chat, photo) {
+                if super::draw_call_row(ui, t, &row.entry, row.count, chat, photo, nav_offset + idx)
+                {
                     open = Some((row.entry.chat_id, row.entry.kind));
                 }
             }
@@ -361,4 +379,57 @@ pub(super) fn draw_recent_rows(
     );
     store_painted_range(ui.ctx(), salt, &painted);
     (open, out.inner_rect.top() + out.content_size.y)
+}
+
+/// Opens the Calls panel's arrow-key walk: the favorites
+/// section first, then Recent, with ArrowDown entering
+/// from the search field. Returns how many favorites the
+/// collapsed section shows, the Recent rows' index offset
+/// in the walk.
+pub(super) fn calls_panel_nav_begin(
+    ui: &egui::Ui,
+    favorites: usize,
+    recent: usize,
+    viewport_h: f32,
+) -> usize {
+    let fav_shown = favorites.min(FAVORITES_COLLAPSED);
+    crate::widgets::list_nav_begin(
+        ui.ctx(),
+        "calls_panel",
+        Some(egui::Id::unique("calls_search")),
+        Some(fav_shown + recent),
+        viewport_h,
+    );
+    fav_shown
+}
+
+/// Opens the full Favorites list's arrow-key walk and
+/// returns its scroll area, scrolled to a navigation
+/// target outside the painted range when one waits.
+pub(super) fn favorites_page_area(
+    ui: &egui::Ui,
+    favorites: usize,
+    nav_inset: f32,
+) -> egui::ScrollArea {
+    crate::widgets::list_nav_begin(
+        ui.ctx(),
+        "calls_favorites_page",
+        None,
+        Some(favorites),
+        ui.available_height(),
+    );
+    let mut area = egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .content_margin(egui::Margin { bottom: nav_inset as i8, ..Default::default() });
+    if let Some(offset) = crate::widgets::list_nav_pending_offset(
+        ui.ctx(),
+        "calls_favorites_page",
+        64.0,
+        ui.spacing().item_spacing.y,
+        ui.available_height(),
+        0,
+    ) {
+        area = area.vertical_scroll_offset(offset);
+    }
+    area
 }
