@@ -116,6 +116,13 @@ pub(super) fn paint_media(
                 // Cross-message selection: the
                 // highlight paints under the text, and the
                 // galley registers for the stream's hit tests.
+                crate::conversation::search_panel::paint_search_highlights(
+                    ui,
+                    painter,
+                    &g,
+                    Pos2::new(x, y),
+                    t,
+                );
                 let highlights = crate::conversation::selection::highlights_for(ui, msg.id);
                 if !highlights.is_empty() {
                     crate::conversation::selection::paint_highlight(

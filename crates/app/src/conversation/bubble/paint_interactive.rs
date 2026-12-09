@@ -132,6 +132,13 @@ pub(super) fn paint_interactive(
                 &frame.layout.mention_spans,
             );
             let body_h = g.size().y;
+            crate::conversation::search_panel::paint_search_highlights(
+                ui,
+                painter,
+                &g,
+                Pos2::new(x, y),
+                t,
+            );
             let highlights = crate::conversation::selection::highlights_for(ui, msg.id);
             if !highlights.is_empty() {
                 crate::conversation::selection::paint_highlight(
@@ -191,6 +198,13 @@ pub(super) fn paint_interactive(
                 &frame.layout.mention_spans,
             );
             let body_h = g.size().y;
+            crate::conversation::search_panel::paint_search_highlights(
+                ui,
+                painter,
+                &g,
+                Pos2::new(x, y),
+                t,
+            );
             let highlights = crate::conversation::selection::highlights_for(ui, msg.id);
             if !highlights.is_empty() {
                 crate::conversation::selection::paint_highlight(

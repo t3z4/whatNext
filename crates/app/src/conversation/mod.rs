@@ -9,7 +9,7 @@ mod composer_mentions;
 mod dock_overlay;
 mod message_select;
 mod quote_jump;
-mod search_panel;
+pub(crate) mod search_panel;
 pub(crate) mod selection;
 mod stream;
 

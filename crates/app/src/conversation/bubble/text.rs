@@ -35,6 +35,7 @@ pub(super) fn paint_caption_galley(
     text_color: Color32,
     t: &Tokens,
 ) {
+    crate::conversation::search_panel::paint_search_highlights(ui, painter, galley, origin, *t);
     let highlights = crate::conversation::selection::highlights_for(ui, message_id);
     if !highlights.is_empty() {
         crate::conversation::selection::paint_highlight(

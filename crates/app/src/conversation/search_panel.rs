@@ -6,6 +6,11 @@
 //! results dock and no calendar date jump: the strip is the
 //! whole surface.
 //!
+//! While the strip is open the matched term paints inside
+//! every visible bubble and caption, the native mark that
+//! shows why a message matched; the locate wash still
+//! singles out the match the strip stands on.
+//!
 //! The search runs over the open chat's stored messages
 //! only, live as the query changes, through the one matcher
 //! (`core::filter::message_text_matches`). Typing lands on
@@ -84,6 +89,8 @@ impl App {
     /// hairline under it.
     pub(crate) fn draw_chat_search_strip(&mut self, ui: &mut egui::Ui) {
         if !self.conversation.chat_search.open {
+            // No session, no term mark in the bubbles below.
+            set_search_query(ui.ctx(), "");
             // Reset the entrance phase while closed, so the
             // next open fades in instead of inheriting the
             // settled run of the last session.
@@ -100,6 +107,11 @@ impl App {
             ui.set_opacity(phase);
         }
         self.refresh_search_session();
+        // Publish the term for the bubble paint below in
+        // this same frame (the strip draws ahead of the
+        // stream in the conversation column).
+        let term = self.conversation.chat_search.query.trim().to_owned();
+        set_search_query(ui.ctx(), &term);
         let frame = egui::Frame::new()
             .fill(rgb(t.bg_panel))
             .inner_margin(egui::Margin::symmetric(12, 8))
@@ -353,6 +365,84 @@ impl App {
     }
 }
 
+/// The per-frame slot the strip publishes its term in for
+/// the bubble paint pass, which has no handle on the
+/// session state.
+fn search_query_id() -> egui::Id {
+    egui::Id::unique("in_chat_search_query")
+}
+
+fn set_search_query(ctx: &egui::Context, query: &str) {
+    ctx.data_mut(|data| data.insert_temp(search_query_id(), query.to_owned()));
+}
+
+/// Paints the in-chat search term inside one painted
+/// galley (a bubble body or a media caption), under the
+/// text and under any selection highlight the caller
+/// paints next. Ranges are computed on the galley's own
+/// laid-out text, so they land on the glyphs exactly even
+/// where markdown markers never painted. A closed strip
+/// or an empty term paints nothing.
+pub(crate) fn paint_search_highlights(
+    ui: &egui::Ui,
+    painter: &egui::Painter,
+    galley: &egui::Galley,
+    origin: egui::Pos2,
+    t: Tokens,
+) {
+    let query = ui
+        .ctx()
+        .data(|data| data.get_temp::<String>(search_query_id()))
+        .unwrap_or_default();
+    if query.is_empty() {
+        return;
+    }
+    let ranges = phrase_ranges(&galley.job.text, &query);
+    if !ranges.is_empty() {
+        crate::conversation::selection::paint_highlight(
+            painter,
+            galley,
+            origin,
+            &ranges,
+            rgb(t.warning).gamma_multiply(0.45),
+        );
+    }
+}
+
+/// The character ranges of `text` that match the whole
+/// `query` phrase, case-insensitively and non-overlapping:
+/// the same phrase the matcher tests, so the mark never
+/// claims a word the search did not match on. Comparison
+/// runs over lowercased chars, consuming whole text chars,
+/// so a char whose lowercase expands matches as one span.
+fn phrase_ranges(text: &str, query: &str) -> Vec<(usize, usize)> {
+    let query_chars: Vec<char> = query.chars().flat_map(char::to_lowercase).collect();
+    if query_chars.is_empty() || text.is_empty() {
+        return Vec::new();
+    }
+    let text_chars: Vec<char> = text.chars().collect();
+    let mut ranges = Vec::new();
+    let mut i = 0usize;
+    while i < text_chars.len() {
+        let mut folded: Vec<char> = Vec::new();
+        let mut consumed = 0usize;
+        while i + consumed < text_chars.len() && folded.len() < query_chars.len() {
+            folded.extend(text_chars[i + consumed].to_lowercase());
+            consumed += 1;
+        }
+        let matches = consumed > 0
+            && folded.len() >= query_chars.len()
+            && folded[..query_chars.len()] == query_chars[..];
+        if matches {
+            ranges.push((i, i + consumed));
+            i += consumed;
+        } else {
+            i += 1;
+        }
+    }
+    ranges
+}
+
 /// The match count on its seat pill, so the match position
 /// reads as state at a glance beside the arrows that move
 /// it, not as loose text in the strip.
@@ -497,7 +587,7 @@ fn match_label(current: Option<usize>, len: usize, query_empty: bool) -> Option<
 
 #[cfg(test)]
 mod tests {
-    use super::{enter_step, match_label, resolve_current, step_match};
+    use super::{enter_step, match_label, phrase_ranges, resolve_current, step_match};
 
     #[test]
     fn stepping_clamps_at_both_ends() {
@@ -531,6 +621,19 @@ mod tests {
         // the position the count label already described.
         assert_eq!(resolve_current(None, None, &[10, 20]), Some(1));
         assert_eq!(resolve_current(Some(10), Some(0), &[]), None);
+    }
+
+    #[test]
+    fn term_mark_matches_the_whole_phrase() {
+        assert_eq!(phrase_ranges("the Report card report", "report"), vec![(4, 10), (16, 22)]);
+        assert_eq!(
+            phrase_ranges("report card, report cards", "report card"),
+            vec![(0, 11), (13, 24)],
+            "the phrase marks whole, not word by word"
+        );
+        assert_eq!(phrase_ranges("aaaa", "aa"), vec![(0, 2), (2, 4)], "non-overlapping");
+        assert!(phrase_ranges("hello", "").is_empty(), "an empty term marks nothing");
+        assert!(phrase_ranges("hello", "bye").is_empty());
     }
 
     #[test]
