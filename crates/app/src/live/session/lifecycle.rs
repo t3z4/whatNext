@@ -777,12 +777,10 @@ impl crate::state::App {
         let (chats, conversation) = crate::state::demo_seed_chats();
         self.chatlist.chats = chats;
         self.conversation.conversation = conversation;
-        self.chatlist.selected_chat = 1;
         self.session.live_mode = false;
         self.session.demo_active = true;
         self.shell.screen = crate::state::Screen::Chats;
-        self.shell.conversation_open = false;
-        self.sync_conversation();
+        self.select_chat_now(1);
     }
 
     /// Leaves the demo session back to the connection
