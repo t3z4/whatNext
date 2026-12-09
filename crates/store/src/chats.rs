@@ -315,6 +315,11 @@ impl Store {
         self.note_revision();
         let tx = self.conn.unchecked_transaction()?;
         let messages = tx.execute("DELETE FROM messages WHERE chat_jid = ?1", params![chat_jid])?;
+        // Label associations name this chat and its messages;
+        // they go in the same transaction, or the archive
+        // keeps pointing at rows it no longer holds.
+        tx.execute("DELETE FROM chat_labels WHERE chat_jid = ?1", params![chat_jid])?;
+        tx.execute("DELETE FROM message_labels WHERE chat_jid = ?1", params![chat_jid])?;
         let changed = tx.execute("DELETE FROM chats WHERE jid = ?1", params![chat_jid])?;
         tx.commit()?;
         if messages + changed > 0 {

@@ -1,9 +1,9 @@
 # Development
 
 From clone to a running demo in one command per platform, and the
-fast loop to iterate in afterwards. CONTRIBUTING.md section 3 is the
-short version of this page; this page is the full one, including the
-measured numbers.
+fast loop to iterate in afterwards. Section 3 of
+[`CONTRIBUTING.md`](../CONTRIBUTING.md) is the short version of this
+page; this page is the full one.
 
 ## Quick start
 
@@ -49,13 +49,12 @@ compile" reports are one of its lines.
 
 ## Per-OS dependencies
 
-The lists below are what `scripts/setup.py` encodes. The Debian set
-is the CI/release workflow set, plus three packages the workflow
-runner images preinstall but a bare machine does not have:
-pkg-config, libudev-dev (the hidapi build script links libudev),
-and libssl-dev (SQLCipher's amalgamation includes
-`openssl/crypto.h`; without it `cargo check -p app` dies inside
-the libsqlite3-sys build script, measured on a bare Debian box).
+The lists below are what `scripts/setup.py` installs. The Debian set
+is the CI and release workflow set, plus three packages the workflow
+runner images preinstall but a bare machine may not have:
+pkg-config, libudev-dev (the hidapi build script links libudev), and
+libssl-dev (SQLCipher's amalgamation includes `openssl/crypto.h`;
+without it the libsqlite3-sys build script fails).
 
 ### Debian/Ubuntu
 
@@ -102,9 +101,10 @@ sudo pacman -S --needed base-devel cmake perl clang alsa-lib \
   `vcpkg install openssl:x64-windows` and the `OPENSSL_DIR`,
   `OPENSSL_LIB_DIR`, `OPENSSL_INCLUDE_DIR` variables pointed at
   the installed triplet. Packaging a release also needs Inno
-  Setup. Neither is needed to develop or to run the gate.
+  Setup. Neither is needed to develop or to run the checks.
 - A compile-only cross-check of the Windows target from a Linux
-  host uses the GNU target recipe in CONTRIBUTING.md section 3;
+  host uses the GNU target recipe in section 3 of
+  [`CONTRIBUTING.md`](../CONTRIBUTING.md);
   `crates/store` vendors the OpenSSL its SQLCipher build needs for
   that target only.
 
@@ -117,49 +117,48 @@ brew install cmake perl
 
 The Build workflow ships Linux, Windows, and macOS artifacts
 from a version tag on `main`, and only from a version tag.
-Signing and notarization for macOS builds are covered by
-`packaging/RELEASE-SIGNING.md`, not here.
+Release checksum signing is covered by
+[`packaging/RELEASE-SIGNING.md`](../packaging/RELEASE-SIGNING.md).
+That is separate from macOS code signing and notarization:
+without Apple signing credentials configured, the macOS app
+and DMG ship unsigned and Gatekeeper can block the first
+launch; see the macOS section of
+[`docs/INSTALL.md`](INSTALL.md).
 
 ### Runtime note (Linux)
 
 Running the app (not building it) also wants `libxkbcommon-x11-0`
 present (it arrives with libxkbcommon-x11-dev above) and, for the
-system tray, a D-Bus session; headless boxes have neither a display
-nor a session bus, which is what demo screenshots work around, not
-a build problem.
+system tray, a D-Bus session. A headless machine has neither a
+display nor a session bus; that affects running the app, not
+building it.
 
 ## Toolchain and MSRV
 
-- `rust-toolchain.toml` tracks floating `stable`, with the rustfmt
-  and clippy components. This is a deliberate resolution, not an
-  oversight: pinning the toolchain the lint ceilings were measured
-  on was tried in this package and measured broken. `clippy.toml`'s
-  thresholds were measured on clippy 1.93.1, but the locked egui
-  0.37 set in Cargo.lock declares `rust-version 1.95`, so a 1.93.1
-  pin makes `cargo check -p app` fail before any project code is
-  compiled. Until the ceilings are re-measured and the pin becomes
-  possible again, stable floats and CI floats with it.
-- Consequence, stated plainly: a new stable release can move
-  clippy results and fence maxima. When that happens, re-measure
-  before assuming the tree regressed: run the gate on the previous
-  stable (rustup toolchain install <version>) and on the new one,
-  and diff the failure sets. The measurement run is an
-  example: on stable 1.100.1 the base tree shows 127 pre-existing
-  rustfmt diffs and 2 pre-existing clippy errors in `core` that
-  1.93.1-era tooling did not produce.
-- MSRV floors, named per crate: the workspace floor is 1.85
-  (workspace `Cargo.toml`), and `crates/app` raises its floor to
-  1.89 (`File::try_lock`). The effective floor today is higher:
-  locked dependencies (egui 0.37) require 1.95, and cargo enforces
-  that itself. Floors are documented truthfully here; raising a
-  declared floor is a maintainer decision, not a docs fix.
+- `rust-toolchain.toml` tracks the floating `stable` channel, with
+  the rustfmt and clippy components, and CI installs stable the same
+  way. The toolchain is deliberately not pinned to an older version:
+  the locked dependency set in `Cargo.lock` requires a newer rustc
+  than the declared floors below, so an older pin would fail before
+  any project code compiles. A consequence is that a new stable
+  release can change clippy or rustfmt results; if checks start
+  failing after a toolchain update with no code change, compare the
+  results on the previous stable (`rustup toolchain install
+  <version>`) before assuming the tree regressed.
+- Declared MSRV floors: the workspace floor is 1.85 (workspace
+  `Cargo.toml`), and `crates/app` raises its floor to 1.89 (for
+  `File::try_lock`). In practice the locked dependencies require a
+  newer rustc than either floor, and cargo enforces that itself.
+  Use current stable for development, and do not rely on language
+  or standard library features newer than the floor of the crate
+  you are editing.
 
 ## The fast loop
 
 The fast loop is for iteration. It builds into `target-fast/` (a
-separate, gitignored target dir) with the dev profile, so it never
-touches the target dir the gate and release builds use, and its
-results are never gate or release evidence.
+separate, gitignored target directory) with the dev profile, so it
+never touches the target directory the full checks and release
+builds use.
 
 ```bash
 scripts/dev.sh check [crate]          # cargo check -p <crate> --all-targets (default: app)
@@ -174,67 +173,29 @@ Rules of thumb:
 
 - One test by name beats the suite while iterating: `test-one`
   runs exactly one test in a warm target-fast in seconds.
-- The full suite always goes through the repo runner
+- The full suite always goes through the repository runner
   (`scripts/dev.sh tests`, which delegates to
-  `scripts/test-app.sh` in the default target dir); see
-  docs/TESTING.md for why a bare `cargo test --workspace` is not
-  the suite interface.
-- Before opening a PR, run the real gate from CONTRIBUTING.md
-  section 4 in the default target dir. The fast loop being green
-  is not the gate being green.
+  `scripts/test-app.sh` in the default target directory); see
+  [`docs/TESTING.md`](TESTING.md) for why a bare
+  `cargo test --workspace` is not the suite interface.
+- Before opening a pull request, run the full checks from section 4
+  of [`CONTRIBUTING.md`](../CONTRIBUTING.md) in the default target
+  directory. A green fast loop is not a substitute for them.
 
-## Driving the app as an agent
+## Building and running
 
-`--surface <name>` opens any screen or dialog surface at
-startup, `--state-dump <path>` writes a machine-readable JSON
-state summary (counts and mode only), `--diagnostic-bundle`
-exports the one-click debug bundle, and `--dev-protocol`
-opens a local file channel (state, navigate, select_chat,
-surfaces, export_bundle, screenshot) for driving the running
-app. These dev-agent surfaces compile into debug and test
-builds only and are inert in release builds. The full
-contract is in `FOR_YOUR_AGENT.md` at the repo root; keep
-it in lockstep with the code.
+```bash
+cargo run -p app                    # the real client
+cargo run -p app -- --demo          # offline demo mode with sample data
+cargo build --release -p app        # release build of the app
+```
 
-### Why there is no [profile.dev] override
+Demo mode never touches the network, which makes it the safest way
+to explore the interface and to capture screenshots (see
+[`docs/SCREENSHOTS.md`](SCREENSHOTS.md)). Live mode links or
+reconnects a real account, so treat it accordingly.
 
-Measured on the reference box (below), a `[profile.dev]`
-`debug = 1` override bought nothing for the loop's main verb:
-cold `cargo check -p backend` took 70 s at the default `debug = 2`
-and 70 s at `debug = 1`, and a warm re-check after touching
-`crates/backend/src/lib.rs` took 1 s either way. Check builds are
-frontend-bound, not debuginfo-bound, so the workspace `Cargo.toml`
-keeps the default dev profile. If a future measurement on a
-different verb (a full `cargo build` of the app, say) shows a real
-win, add the override with the numbers in the commit, the same
-standard the release profile's comments follow.
-
-## Measured times (reference venue)
-
-Venue: an Upstash Box, large (8 vCPU, 16 GiB), aarch64, Debian 13,
-rustc 1.100.1 (floating stable at measurement time), pids.max 512,
-30 GB disk. Measured 2026-12-06. Your laptop will differ;
-the shape (what dominates what) is the point.
-
-| Command | Cold | Warm |
-|---|---|---|
-| `scripts/setup.sh` on the bare box (16 apt packages, components, doctor) | 52 s | n/a |
-| `scripts/dev.sh check core` (fresh target-fast) | 6 s | n/a |
-| `cargo check -p backend` (fresh target dir) | 70 s | 1 s after touching `crates/backend/src/lib.rs` |
-| `cargo check -p store` (standalone resolve) | 47 s | n/a |
-| `scripts/dev.sh test-one bidi::tests::latin_text_is_byte_identical core` | n/a | 9 s |
-| `cargo check -p app` | blocked | blocked |
-
-`cargo check -p app` is blocked on this tree by a backend defect
-that predates this package: with the `calls` feature unified in
-through the app, `cargo check -p backend --features calls` fails
-with 3 errors (E0364, E0603, E0308 around
-`decline_ringing_call`), and the app check reaches the same failure
-after 82 s of dependency builds. The backend without `calls`
-checks clean (70 s above). When that fix lands, this row gets a
-real number in the same commit that verifies it.
-
-No full-gate time is published here on purpose: while base legs
-are red (the calls defect above, plus the fences and fmt/clippy
-drift recorded with it), a single gate number would
-be fiction of the same kind this package exists to remove.
+Release artifacts for Linux, Windows, and macOS are built by the
+Build workflow (`.github/workflows/build.yml`) from a version tag
+on `main`; see section 8 of
+[`CONTRIBUTING.md`](../CONTRIBUTING.md) for the release flow.

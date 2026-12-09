@@ -15,6 +15,7 @@ pub(crate) mod group_join;
 mod interactive;
 mod location_footer;
 mod location_map;
+pub(crate) use location_map::osm_map_url;
 mod menus;
 mod picker_cells;
 mod pickers;
