@@ -509,7 +509,7 @@ impl App {
                                     rect.top() + crate::chat_list::TITLE_DY,
                                 ),
                                 egui::Align2::RIGHT_CENTER,
-                                date,
+                                &date,
                                 date_font,
                                 rgb(t.text_faint),
                             );
