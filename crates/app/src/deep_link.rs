@@ -480,12 +480,11 @@ pub(crate) fn discard_link_inbox(data_dir: &std::path::Path) {
 }
 
 /// Brings the window forward the way the tray restore does, so
-/// a link clicked while the app sits in the tray opens the app
-/// on the target instead of switching state behind a hidden
-/// window.
+/// a link clicked while the app sits in the tray (or minimized)
+/// opens the app on the target instead of switching state
+/// behind a hidden window.
 fn raise_window(ctx: &egui::Context) {
-    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+    crate::tray::raise_window(ctx);
 }
 
 /// Parks a link on the app state until the live session can act
@@ -526,8 +525,10 @@ fn apply_open_chat(app: &mut App, ctx: &egui::Context, raw: &str, jid: &str) {
         .as_ref()
         .and_then(|session| session.jids.iter().find(|(_, j)| *j == jid).map(|(id, _)| *id));
     let Some(chat_id) = found else {
-        app.shell.notice =
-            Some(Notice::error(crate::i18n::tf("shell.link_chat_missing", "jid", jid)));
+        // The notice names no JID: a chat link carries a
+        // phone number, and a notice is screenshot-visible
+        // chrome, not a place to echo it back.
+        app.shell.notice = Some(Notice::error(crate::i18n::t("shell.link_chat_missing")));
         return;
     };
     // A locked chat stays behind the locked folder's gate; a

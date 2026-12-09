@@ -93,6 +93,26 @@ pub(crate) fn should_notify(
     }
 }
 
+/// Whether the selected conversation is the surface the user
+/// is actually looking at: the window holds focus, the screen
+/// is one that draws the conversation beside its panel, a
+/// conversation is open (in two-pane mode the placeholder, not
+/// the selected chat, fills the column until one is opened),
+/// and no community home covers it (in single-pane mode the
+/// home takes the whole width; in two-pane mode the
+/// conversation stays beside it). Focus alone is not looking:
+/// a focused Settings page, Updates page, or chat list with no
+/// conversation open must not swallow the selected chat's
+/// popup.
+pub(crate) fn conversation_on_screen(
+    focused: bool,
+    list_screen: bool,
+    conversation_open: bool,
+    community_home_covers: bool,
+) -> bool {
+    focused && list_screen && conversation_open && !community_home_covers
+}
+
 /// Whether an incoming call earns an OS popup: the Calls
 /// toggle gates it (not the message/group toggles), with the
 /// same mute, block and focus suppression messages get.
@@ -327,6 +347,16 @@ fn spawn_notify_worker() -> std::sync::mpsc::SyncSender<(String, String, bool)> 
             while let Ok((summary, body, sound)) = rx.recv() {
                 let mut n = notify_rust::Notification::new();
                 n.appname("whatNext").summary(&summary).body(&body);
+                // The popup carries the app mark, not the
+                // daemon's generic placeholder: on Linux the
+                // themed icon name the desktop integration
+                // installs (the same name the tray item and
+                // the window app id resolve through). Windows
+                // and macOS take the icon from the app
+                // registration and bundle instead, so the
+                // freedesktop name is set on Linux only.
+                #[cfg(target_os = "linux")]
+                n.icon("whatNext");
                 if sound {
                     n.sound_name("message-new-instant");
                 }
@@ -408,7 +438,13 @@ impl App {
         }
         let settings = self.notify_settings();
         let focused = ctx.input(|i| i.viewport().focused.unwrap_or(false));
-        let looking_at = focused.then_some(self.chatlist.selected_chat);
+        let on_screen = conversation_on_screen(
+            focused,
+            self.shell.screen.is_list_screen(),
+            self.shell.conversation_open,
+            self.shell.single_pane && self.panels.open_community.is_some(),
+        );
+        let looking_at = on_screen.then_some(self.chatlist.selected_chat);
         let queued: Vec<NotifyRequest> = std::mem::take(&mut self.session.pending_notifications);
         let popups = plan_popups(settings, &queued, looking_at);
         for (summary, body) in popups {
@@ -457,6 +493,20 @@ mod tests {
         s.groups = false;
         assert!(!should_notify(s, &req(ChatKind::Group), false));
         assert!(!should_notify(s, &req(ChatKind::Channel), false));
+    }
+
+    /// Focus alone is not looking at the selected chat: only
+    /// a focused list screen with the conversation open and
+    /// uncovered suppresses its popup. A focused Settings or
+    /// Updates page, the two-pane placeholder, and a
+    /// single-pane community home all leave the popup live.
+    #[test]
+    fn only_the_open_conversation_on_a_focused_list_screen_suppresses() {
+        assert!(conversation_on_screen(true, true, true, false));
+        assert!(!conversation_on_screen(false, true, true, false), "blurred window");
+        assert!(!conversation_on_screen(true, false, true, false), "Settings or Updates page");
+        assert!(!conversation_on_screen(true, true, false, false), "placeholder column");
+        assert!(!conversation_on_screen(true, true, true, true), "community home covers it");
     }
 
     #[test]

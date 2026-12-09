@@ -77,6 +77,28 @@ pub(crate) fn tray_title(unread: u32) -> String {
     }
 }
 
+/// The tray menu's labels in the active interface
+/// language: one source for every backend, so the menu
+/// cannot drift between platforms or stay English while
+/// the rest of the window follows the chosen language.
+pub(crate) fn tray_menu_labels() -> (String, String) {
+    (crate::i18n::t("shell.tray_open"), crate::i18n::t("shell.tray_quit"))
+}
+
+/// Brings the window forward: unhide, un-minimize, then
+/// focus, in that order. Visible alone does not restore a
+/// minimized window (tray Open and a clicked deep link both
+/// land on one whenever the user minimized instead of
+/// closing), and focus before the window is back on screen
+/// is a request the platform may drop. One helper for every
+/// raise path, so the sequence cannot drift between the
+/// tray, the unhide rescue, and deep links.
+pub(crate) fn raise_window(ctx: &egui::Context) {
+    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+}
+
 /// The per-run tray decision state, shared by the frame
 /// step and the running backend. The facts are shared
 /// behind the same synchronization the pre-seam Linux
@@ -174,6 +196,16 @@ pub(crate) trait TrayBackend {
     /// tray_title. The frame step calls this only when
     /// the count changed.
     fn set_unread(&mut self, unread: u32);
+
+    /// Pushes the menu labels in the active language. The
+    /// frame step calls this every frame; a backend whose
+    /// menu is built once (Windows, macOS) relabels only
+    /// when the text changed, so a live language switch
+    /// reaches the tray without an OS call per frame. The
+    /// Linux menu is rebuilt by the host's own query, so
+    /// it reads the active language there and needs no
+    /// push: the default is a no-op.
+    fn refresh_labels(&mut self, _open: &str, _quit: &str) {}
 
     /// Drains the actions the user picked since the last
     /// frame. Backends deliver actions through a channel
@@ -359,8 +391,7 @@ impl App {
             match action {
                 TrayAction::Open => {
                     runtime.session.record_show();
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                    raise_window(ctx);
                     ctx.request_repaint();
                 }
                 TrayAction::Quit => {
@@ -417,6 +448,8 @@ impl App {
             let Some(runtime) = &mut self.services.tray else {
                 return;
             };
+            let (open_label, quit_label) = tray_menu_labels();
+            runtime.backend.refresh_labels(&open_label, &quit_label);
             if unread != self.services.tray_last_unread {
                 self.services.tray_last_unread = unread;
                 runtime.backend.set_unread(unread);
@@ -438,8 +471,7 @@ impl App {
                 // beats this frame to it; this is the net
                 // for a frame that runs anyway.
                 runtime.session.record_show();
-                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                raise_window(ctx);
                 None
             } else {
                 None
@@ -676,6 +708,23 @@ mod tests {
     /// The tray text: the bare name at zero, the count in
     /// parentheses above zero. One formatter feeds the
     /// Linux title and the Windows and macOS tooltips.
+    /// The menu labels come from the locale catalog in
+    /// both shipped languages, never hardcoded English:
+    /// the Indonesian menu reads differently from the
+    /// English one.
+    #[test]
+    fn tray_menu_labels_resolve_in_both_locales() {
+        assert_eq!(
+            tray_menu_labels(),
+            ("Open whatNext".to_owned(), "Quit".to_owned()),
+            "tests resolve English before activation"
+        );
+        let id_open = crate::i18n::t_in(crate::i18n::Locale::Id, "shell.tray_open");
+        let id_quit = crate::i18n::t_in(crate::i18n::Locale::Id, "shell.tray_quit");
+        assert_ne!(id_open, "Open whatNext", "the Indonesian label is translated");
+        assert_ne!(id_quit, "Quit", "the Indonesian label is translated");
+    }
+
     #[test]
     fn tray_title_carries_the_unread_count() {
         assert_eq!(tray_title(0), "whatNext");
