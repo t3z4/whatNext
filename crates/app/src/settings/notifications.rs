@@ -371,7 +371,7 @@ fn notify_category_row(
         rgb(t.bg_panel),
     );
     let label = format!("{title}, {state}");
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
