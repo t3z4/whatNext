@@ -2,7 +2,7 @@
 //! the public API only: the shapes a hand-copied pack folder
 //! can actually arrive in.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use stickers::{ensure_default_pack, list_packs};
@@ -18,7 +18,7 @@ fn temp_root(tag: &str) -> PathBuf {
     dir
 }
 
-fn pack_dir(root: &PathBuf, dir_name: &str, declared: Option<&str>) -> PathBuf {
+fn pack_dir(root: &Path, dir_name: &str, declared: Option<&str>) -> PathBuf {
     let dir = root.join(dir_name);
     std::fs::create_dir_all(&dir).expect("mkdir pack");
     if let Some(name) = declared {
