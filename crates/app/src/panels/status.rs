@@ -202,6 +202,15 @@ pub(crate) fn status_audience_row(
 ) -> AudienceRowAction {
     let (rect, resp) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 64.0), Sense::click());
+    // The shared row wash carries hover, press and the
+    // keyboard focus ring; the row painted none of them,
+    // so tabbing through the audience list was invisible.
+    crate::widgets::paint_list_row_wash(ui, t, rect, &resp, ("status_audience_row", label), false);
+    resp.widget_info(|| {
+        let mut info = egui::WidgetInfo::labeled(egui::Role::RadioButton, true, label.to_owned());
+        info.selected = Some(selected);
+        info
+    });
     let painter = ui.painter();
     let disc_center = Pos2::new(rect.left() + 24.0, rect.center().y);
     painter.circle_filled(disc_center, 20.0, rgb(t.bg_search));
@@ -234,7 +243,12 @@ pub(crate) fn status_audience_row(
     painter.text(
         Pos2::new(text_left, label_dy),
         Align2::LEFT_CENTER,
-        label,
+        crate::widgets::ellipsize(
+            ui,
+            label,
+            FontId::proportional(tokens::TEXT_BODY),
+            (rect.right() - 32.0 - text_left).max(0.0),
+        ),
         FontId::proportional(tokens::TEXT_BODY),
         rgb(t.text_primary),
     );
@@ -274,6 +288,21 @@ pub(crate) fn status_audience_row(
             egui::Id::unique(("status_audience_edit", label)),
             Sense::click(),
         );
+        sub_resp.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Button,
+                true,
+                format!("{}: {}", crate::i18n::t("common.edit"), label),
+            )
+        });
+        if sub_resp.has_focus() {
+            painter.rect_stroke(
+                sub_rect.expand(2.0),
+                egui::CornerRadius::same(t.radius.micro),
+                egui::Stroke::new(1.5, rgb(t.accent)),
+                egui::StrokeKind::Outside,
+            );
+        }
         if sub_resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             action = AudienceRowAction::OpenPicker;
         }
@@ -362,10 +391,21 @@ pub(crate) fn status_cross_post_rows(
     ] {
         let (rect, resp) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), 52.0), Sense::click());
+        crate::widgets::paint_list_row_wash(ui, t, rect, &resp, ("status_cross_post", key), false);
+        resp.widget_info(|| {
+            let mut info = egui::WidgetInfo::labeled(egui::Role::Switch, true, crate::i18n::t(key));
+            info.selected = Some(on);
+            info
+        });
         ui.painter().text(
             Pos2::new(rect.left() + 56.0, rect.center().y),
             Align2::LEFT_CENTER,
-            crate::i18n::t(key),
+            crate::widgets::ellipsize(
+                ui,
+                &crate::i18n::t(key),
+                FontId::proportional(tokens::TEXT_BODY),
+                (rect.right() - 72.0 - (rect.left() + 56.0)).max(0.0),
+            ),
             FontId::proportional(tokens::TEXT_BODY),
             rgb(t.text_primary),
         );
@@ -603,97 +643,7 @@ impl App {
         // the composer; the rest of the row opens my statuses
         // in the viewer when I have any, and the composer when
         // I have none (the reference client's split).
-        let mut open_composer = false;
-        let mut open_mine = false;
-        {
-            // The My Status row is a shared list row, on the
-            // shared grid like every other panel row. Native
-            // S11 carries no trailing control here: avatar,
-            // title and time only, so the subtitle takes the
-            // full row width. Status privacy lives in the
-            // header kebab instead.
-            let row = crate::widgets::list_row_std(ui, t, "my_status_row", false, Sense::click());
-            let rect = row.rect;
-            let resp = &row.response;
-            let painter = ui.painter();
-            let avatar_center = row.avatar_center();
-            crate::profile::paint_my_avatar_disc(
-                painter,
-                avatar_center,
-                crate::widgets::AVATAR_R,
-                &self.panels.my_profile,
-                t,
-            );
-            // The ring: one arc per own status, all accent —
-            // the reference client's ring is segmented by the
-            // run, and my own statuses read unviewed.
-            if !self.panels.updates.mine.is_empty() {
-                let segments = vec![false; self.panels.updates.mine.len()];
-                paint_status_ring(
-                    painter,
-                    t,
-                    avatar_center,
-                    crate::widgets::AVATAR_R + 2.5,
-                    2.0,
-                    &segments,
-                    false,
-                );
-            }
-            // The add badge: a near-white disc on the avatar's
-            // lower right with a dark plus, the native badge's
-            // measured colors (#FAFAFA disc, near-black glyph),
-            // ringed in the panel color so it reads as sitting
-            // on the avatar, not beside it.
-            let badge_center = avatar_center + Vec2::new(17.0, 17.0);
-            painter.circle_filled(badge_center, 10.0, rgb(t.bg_panel));
-            painter.circle_filled(badge_center, 8.5, tokens::status::ADD_BADGE_DISC);
-            crate::icons::draw(
-                painter,
-                crate::icons::Icon::Plus,
-                badge_center,
-                crate::icons::SIZE_BADGE,
-                tokens::status::ADD_BADGE_GLYPH,
-                tokens::status::ADD_BADGE_DISC,
-            );
-            let text_left = row.text_left();
-            painter.text(
-                Pos2::new(text_left, rect.top() + crate::widgets::TITLE_DY),
-                Align2::LEFT_CENTER,
-                crate::i18n::t("updates.my_status"),
-                crate::theme::medium(tokens::status::TITLE_SIZE),
-                rgb(t.text_primary),
-            );
-            let subtitle = crate::widgets::ellipsize(
-                ui,
-                &self.my_status_subtitle(now),
-                FontId::proportional(tokens::TEXT_BODY2),
-                (rect.right() - 16.0 - text_left).max(0.0),
-            );
-            painter.text(
-                Pos2::new(text_left, rect.top() + crate::widgets::SNIPPET_DY),
-                Align2::LEFT_CENTER,
-                subtitle,
-                FontId::proportional(tokens::TEXT_BODY2),
-                rgb(t.text_secondary),
-            );
-            let pointer_pos = resp.interact_pointer_pos();
-            if row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                if let Some(pos) = pointer_pos {
-                    // The badge zone always opens the composer;
-                    // the rest of the row opens the viewer, or
-                    // the composer when there is nothing of mine
-                    // to view yet. Status privacy lives in the
-                    // header kebab now: the native row is avatar
-                    // + title + time only, no trailing control
-                    // (S11), so the old Privacy pill is gone.
-                    if pos.x < rect.left() + 64.0 || self.panels.updates.mine.is_empty() {
-                        open_composer = true;
-                    } else {
-                        open_mine = true;
-                    }
-                }
-            }
-        }
+        let (open_composer, open_mine) = crate::status_row::my_status_row(self, ui, t, now);
         if open_composer {
             self.panels.updates.composer_open = true;
             self.panels.updates.error = None;
@@ -895,7 +845,20 @@ impl App {
                     }
                 });
             });
-        if rows.is_empty() && self.session.live.as_ref().is_some_and(|s| s.syncing) {
+        if !rows.is_empty()
+            && !query.is_empty()
+            && rows.iter().all(|r| !r.name.to_lowercase().contains(&query))
+        {
+            // The section search matched no author: say
+            // so under the cards instead of leaving the
+            // Add card standing over silence.
+            crate::empty_states::inline(
+                ui,
+                t,
+                crate::empty_states::Pictogram::Search,
+                &crate::i18n::t("search.no_results"),
+            );
+        } else if rows.is_empty() && self.session.live.as_ref().is_some_and(|s| s.syncing) {
             crate::widgets::loading_rows(ui, t, 4, 64.0, 24.0);
         } else if rows.is_empty() {
             crate::empty_states::inline(
@@ -979,6 +942,15 @@ impl App {
             galley,
             name_color,
         );
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row.name.clone()));
+        if resp.has_focus() {
+            ui.painter().rect_stroke(
+                rect.shrink(0.75),
+                CornerRadius::same(STATUS_CARD_RADIUS as u8),
+                egui::Stroke::new(1.5, rgb(t.accent)),
+                egui::StrokeKind::Inside,
+            );
+        }
         let mut action = FeedRowAction::None;
         resp.context_menu(|ui| {
             let label = crate::i18n::t(if row.muted { "updates.unmute" } else { "updates.mute" });
@@ -1069,6 +1041,17 @@ impl App {
             galley,
             label_color,
         );
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::t("updates.my_status"))
+        });
+        if resp.has_focus() {
+            ui.painter().rect_stroke(
+                rect.shrink(0.75),
+                CornerRadius::same(STATUS_CARD_RADIUS as u8),
+                egui::Stroke::new(1.5, rgb(t.accent)),
+                egui::StrokeKind::Inside,
+            );
+        }
         resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
     }
 
@@ -1117,6 +1100,21 @@ impl App {
             galley,
             rgb(t.text_primary),
         );
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Button,
+                true,
+                crate::i18n::t("updates.add_status"),
+            )
+        });
+        if resp.has_focus() {
+            ui.painter().rect_stroke(
+                rect.shrink(0.75),
+                CornerRadius::same(STATUS_CARD_RADIUS as u8),
+                egui::Stroke::new(1.5, rgb(t.accent)),
+                egui::StrokeKind::Inside,
+            );
+        }
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
         status_create_menu(t, &resp, media, composer);
     }
@@ -1323,6 +1321,8 @@ impl App {
             FontId::proportional(tokens::TEXT_BODY2),
             rgb(t.text_secondary),
         );
+        lrow.response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row.name.clone()));
         let mut action = FeedRowAction::None;
         lrow.response.context_menu(|ui| {
             let label = crate::i18n::t(if row.muted { "updates.unmute" } else { "updates.mute" });
@@ -1792,6 +1792,14 @@ fn share_oval(
         FontId::proportional(tokens::status::SHARE_OVAL_LABEL_SIZE),
         rgb(t.text_primary),
     );
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
+    if resp.has_focus() {
+        ui.painter().circle_stroke(
+            rect.center(),
+            rect.width() / 2.0 - 0.75,
+            egui::Stroke::new(1.5, rgb(t.accent)),
+        );
+    }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -1832,7 +1840,7 @@ fn status_ring_segments(n: usize) -> Vec<(f32, f32)> {
 /// a muted author reads all faint, like the reference client's
 /// muted ring. The arcs are sampled polylines: egui paints
 /// circles, not arcs, so the ring is built from points.
-fn paint_status_ring(
+pub(crate) fn paint_status_ring(
     painter: &egui::Painter,
     t: core::theme::Tokens,
     center: Pos2,
