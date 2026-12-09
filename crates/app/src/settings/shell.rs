@@ -804,10 +804,11 @@ impl App {
     /// dialog and leaves the current page alone.
     pub(crate) fn open_setting(&mut self, tab: &'static str, id: &'static str) {
         if tab == "Shortcuts" {
-            self.panels.settings_blocked_open = false;
-            self.panels.privacy_subpage = None;
-            self.shell.settings_dest_open = true;
-            self.shell.settings_page_open = true;
+            // The dialog is the whole destination: the
+            // page behind it stays exactly as it was. In
+            // particular a jump from the panel list must
+            // not open whatever stale tab was last shown
+            // behind the dialog.
             self.shell.shortcuts_open = true;
             self.settings.settings_search.clear();
             return;
