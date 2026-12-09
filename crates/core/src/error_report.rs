@@ -324,7 +324,17 @@ fn scrub_jids(text: &str) -> String {
     while i < bytes.len() {
         if bytes[i] == b'@' {
             let rest = &text[i + 1..];
-            if let Some(domain) = DOMAINS.iter().find(|d| rest.starts_with(**d)) {
+            // The domain must end at a boundary: an ordinary
+            // address like alice@bot.com shares a prefix with
+            // the bot JID domain and is not a JID.
+            let matched = DOMAINS.iter().find(|d| {
+                rest.strip_prefix(**d).is_some_and(|tail| {
+                    !tail.chars().next().is_some_and(|c| {
+                        c.is_ascii_alphanumeric() || matches!(c, '.' | '-')
+                    })
+                })
+            });
+            if let Some(domain) = matched {
                 // Drop the local part already emitted: JID
                 // local parts are digits and separators, or a
                 // short word for the broadcast address.
@@ -434,8 +444,12 @@ mod tests {
             assert!(!out.contains('@'), "{jid} survived scrubbing: {out}");
             assert!(out.contains("***"), "{jid} was not masked: {out}");
         }
-        // Ordinary text with an at sign is left alone.
+        // Ordinary text with an at sign is left alone, and
+        // so is an ordinary address whose domain merely
+        // starts with a JID domain.
         assert_eq!(scrub_jids("meet @ noon"), "meet @ noon");
+        assert_eq!(scrub_jids("mail alice@bot.com"), "mail alice@bot.com");
+        assert_eq!(scrub_jids("mail alice@lid.example"), "mail alice@lid.example");
     }
 
     #[test]
