@@ -434,7 +434,7 @@ pub fn badge_size(ui: &egui::Ui, label: &str, scale: f32) -> Vec2 {
     let font = FontId::proportional(BADGE_FONT * scale);
     let text_w =
         ui.ctx().fonts_mut(|f| f.layout_no_wrap(label.to_owned(), font, Color32::WHITE).size().x);
-    Vec2::new((text_w + 2.0 * BADGE_PAD_X).max(BADGE_HEIGHT) * scale, BADGE_HEIGHT * scale)
+    Vec2::new((text_w + 2.0 * BADGE_PAD_X * scale).max(BADGE_HEIGHT * scale), BADGE_HEIGHT * scale)
 }
 
 /// Paints one count badge centred at `center`, in the badge

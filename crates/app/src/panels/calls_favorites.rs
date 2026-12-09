@@ -151,6 +151,15 @@ fn green_outline_pill(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str) ->
     painter.rect_filled(rect, radius, rgb(fill));
     painter.rect_stroke(rect, radius, Stroke::new(1.0, rgb(t.accent)), egui::StrokeKind::Inside);
     painter.text(rect.center(), egui::Align2::CENTER_CENTER, label, font, rgb(t.accent));
+    if response.has_focus() {
+        painter.rect_stroke(
+            rect.expand(2.0),
+            CornerRadius::same(((rect.height() + 4.0) / 2.0).round() as u8),
+            Stroke::new(1.5, rgb(t.accent)),
+            egui::StrokeKind::Outside,
+        );
+    }
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -239,6 +248,12 @@ pub(super) fn draw_favorite_row(
         if resp.hovered() {
             painter.circle_filled(zone.center(), 17.0, rgb(t.bg_panel_alt));
         }
+        if resp.has_focus() {
+            painter.circle_stroke(zone.center(), 19.0, Stroke::new(1.5, rgb(t.accent)));
+        }
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::t(label_key))
+        });
         crate::icons::draw(
             painter,
             icon,

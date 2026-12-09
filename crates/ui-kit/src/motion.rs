@@ -903,4 +903,30 @@ mod tests {
         bench("wa signature bezier", Box::new(|t| ease_wa_signature(t / 0.3)));
         bench("ease_out_cubic", Box::new(|t| ease_out_cubic(t / 0.3)));
     }
+
+    #[test]
+    fn locate_highlight_alpha_span_edges() {
+        assert_eq!(locate_highlight_alpha(0.0, true), Some(70));
+        assert_eq!(locate_highlight_alpha(0.0, false), Some(40));
+        assert_eq!(locate_highlight_alpha(LOCATE_HIGHLIGHT_SECS / 2.0, true), Some(35));
+        assert_eq!(locate_highlight_alpha(LOCATE_HIGHLIGHT_SECS, true), None);
+        assert_eq!(locate_highlight_alpha(-0.1, true), None);
+        assert_eq!(locate_highlight_alpha(f64::NAN, true), None);
+        assert_eq!(locate_highlight_alpha(f64::INFINITY, false), None);
+    }
+
+    #[test]
+    fn spring_duration_token_clamps() {
+        // Degenerate tokens land on the preset range ends
+        // instead of inventing a new feel or NaN geometry.
+        let fast = Spring::for_duration_ms(0.0);
+        assert_eq!(fast, Spring::for_duration_ms(-50.0));
+        assert_eq!(fast, Spring::for_duration_ms(f64::NAN));
+        assert!((fast.stiffness - 38.0 * 38.0).abs() < 1e-9);
+        let slow = Spring::for_duration_ms(f64::INFINITY);
+        assert!((slow.stiffness - 14.0 * 14.0).abs() < 1e-9);
+        let mid = Spring::for_duration_ms(300.0);
+        assert!(mid.stiffness > slow.stiffness && mid.stiffness < fast.stiffness);
+        assert_eq!(mid.zeta, 0.96);
+    }
 }
