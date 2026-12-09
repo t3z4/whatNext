@@ -266,10 +266,15 @@ impl App {
     /// nothing is submitted from inside the app.
     fn help_github_body(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         let mut report_bug = false;
+        let mut open: Option<String> = None;
         settings_card(ui, t, |ui| {
-            self.github_row(ui, t);
+            if let Some(url) = self.github_row(ui, t) {
+                open = Some(url);
+            }
             divider(ui, t);
-            self.releases_row(ui, t);
+            if let Some(url) = self.releases_row(ui, t) {
+                open = Some(url);
+            }
             divider(ui, t);
             row_with(ui, t, &crate::i18n::t("help_page.contact_us"), "", |ui| {
                 let label = crate::i18n::t("about_page.report_bug");
@@ -278,6 +283,9 @@ impl App {
                 }
             });
         });
+        if let Some(url) = open {
+            crate::crash_ui::open_or_copy(self, ui, &url);
+        }
         if report_bug {
             let url = core::crash::bug_issue_url();
             crate::crash_ui::open_or_copy(self, ui, &url);
@@ -295,15 +303,28 @@ impl App {
                 .color(rgb(t.text_secondary)),
         );
         ui.add_space(SP_2);
+        // Every external link on this page opens through the
+        // shared open-or-copy helper, like the bug report: a
+        // machine with no browser opener gets the address on
+        // the clipboard and a notice, never a silent dead
+        // click from a raw hyperlink.
+        let mut open: Option<&'static str> = None;
         settings_card(ui, t, |ui| {
             row_with(ui, t, &crate::i18n::t("help_page.help_center"), "", |ui| {
-                ui.hyperlink_to("faq.whatsapp.com", HELP_CENTER_URL);
+                if ui.link("faq.whatsapp.com").clicked() {
+                    open = Some(HELP_CENTER_URL);
+                }
             });
             divider(ui, t);
             row_with(ui, t, &crate::i18n::t("help_page.privacy_policy"), "", |ui| {
-                ui.hyperlink_to("whatsapp.com/legal/privacy-policy", PRIVACY_POLICY_URL);
+                if ui.link("whatsapp.com/legal/privacy-policy").clicked() {
+                    open = Some(PRIVACY_POLICY_URL);
+                }
             });
         });
+        if let Some(url) = open {
+            crate::crash_ui::open_or_copy(self, ui, url);
+        }
     }
 
     /// The GitHub row: the GitHub mark beside the repository
@@ -311,7 +332,7 @@ impl App {
     /// the title at narrow widths, so there the control
     /// stacks under the label, the About page's rule for its
     /// wide rows.
-    fn github_row(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
+    fn github_row(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) -> Option<String> {
         let repo = core::crash::GITHUB_REPO;
         let repo_url = format!("https://github.com/{repo}");
         let link_text = format!("github.com/{repo}");
@@ -319,36 +340,44 @@ impl App {
         let control_w =
             crate::icons::SIZE_ROW + ui.spacing().item_spacing.x + text_w(ui, &link_text, 15.0);
         let mark = crate::widgets::github_texture(ui.ctx(), t);
+        let mut clicked = false;
         let control = |ui: &mut egui::Ui| {
             if let Some(tex) = mark {
                 ui.image((tex, egui::Vec2::splat(crate::icons::SIZE_ROW)));
             }
-            ui.hyperlink_to(link_text.clone(), &repo_url);
+            if ui.link(link_text.clone()).clicked() {
+                clicked = true;
+            }
         };
         if super::single_control_row_stacks(ui.available_width(), title_w, control_w) {
             super::row_stacked(ui, t, "GitHub", "", control);
         } else {
             row_with(ui, t, "GitHub", "", control);
         }
+        clicked.then_some(repo_url)
     }
 
     /// The Releases row: the repository's release page,
     /// where the builds this page's version names live.
-    fn releases_row(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
+    fn releases_row(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) -> Option<String> {
         let repo = core::crash::GITHUB_REPO;
         let releases_url = format!("https://github.com/{repo}/releases");
         let link_text = format!("github.com/{repo}/releases");
         let title = crate::i18n::t("help_page.releases");
         let title_w = text_w(ui, &title, 15.0);
         let link_w = text_w(ui, &link_text, 15.0);
+        let mut clicked = false;
         let control = |ui: &mut egui::Ui| {
-            ui.hyperlink_to(link_text.clone(), &releases_url);
+            if ui.link(link_text.clone()).clicked() {
+                clicked = true;
+            }
         };
         if super::single_control_row_stacks(ui.available_width(), title_w, link_w) {
             super::row_stacked(ui, t, &title, "", control);
         } else {
             row_with(ui, t, &title, "", control);
         }
+        clicked.then_some(releases_url)
     }
 }
 
