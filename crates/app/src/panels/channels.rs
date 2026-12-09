@@ -26,7 +26,6 @@
 use crate::state::{App, Notice, UiConfirm};
 use crate::theme::{rgb, SP_1, SP_2, SP_3, SP_4, SP_6};
 use crate::tokens;
-use crate::widgets::{stock_menu_popup, StockMenuFrame};
 use backend::BackendCommand;
 use core::model::{Chat, ChatKind};
 use core::theme::Tokens;

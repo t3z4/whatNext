@@ -313,7 +313,6 @@ mod tests {
         assert_eq!(connect::FIELD_H, 52.0);
         assert_eq!(connect::TITLE_SIZE, 30.0);
         assert_eq!(channels::OUTLINE_BUTTON_RADIUS, 21);
-        assert_eq!(channels::NAME_SIZE, 15.5);
         assert_eq!(community::BODY_SIZE, 14.5);
         assert_eq!(chatlist::TITLE_SIZE, 17.0);
         assert_eq!(chatlist::KEBAB_MENU_WIDTH, 220.0);
