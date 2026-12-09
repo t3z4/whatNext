@@ -228,6 +228,14 @@ pub(crate) fn channel_dock_actions(
 ) -> bool {
     if let Some(m) = meta {
         crate::channel_admin::draw_channel_admin_section(ui, t, panels, m, picks);
+        if exiting {
+            // The dock is sliding away: its other rows
+            // ignore clicks while exiting, and the admin
+            // picks (a picture dialog, a demote or
+            // transfer confirmation) must not fire from
+            // a surface the user already dismissed.
+            *picks = crate::channel_admin::ChannelAdminPicks::default();
+        }
     }
     dock_separator(ui, t);
     let fav_label = crate::i18n::t(if chat.favorite {
@@ -273,6 +281,7 @@ pub(crate) fn channel_dock_actions(
         crate::i18n::t(if blocked { "channels.unblock_channel" } else { "channels.block_channel" });
     if dock_info_row(ui, t, Some((Icon::Cancel, t.danger)), &block_label, None, None, t.danger)
         .clicked()
+        && !exiting
     {
         intents.toggle_block = true;
     }
