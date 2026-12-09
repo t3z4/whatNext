@@ -646,14 +646,14 @@ pub(crate) fn verify_body(
             ui.vertical_centered(|ui| {
                 let (rect, _) =
                     ui.allocate_exact_size(egui::vec2(96.0, 96.0), egui::Sense::hover());
-                ui.painter().circle_filled(rect.center(), 48.0, rgb(t.bg_panel_alt));
+                ui.painter().circle_filled(rect.center(), 48.0, crate::theme::panel_step_fill(t));
                 crate::icons::draw(
                     ui.painter(),
                     Icon::Lock,
                     rect.center(),
                     32.0,
                     rgb(t.text_secondary),
-                    rgb(t.bg_panel_alt),
+                    crate::theme::panel_step_fill(t),
                 );
             });
         }

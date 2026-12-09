@@ -483,7 +483,8 @@ pub(super) fn paint_tile_badge(
     label: &str,
     t: Tokens,
 ) {
-    let g = layout_text(ui, label, FontId::proportional(TEXT_MICRO), rgb(t.text_primary), 80.0);
+    let _ = t;
+    let g = layout_text(ui, label, FontId::proportional(TEXT_MICRO), Color32::WHITE, 80.0);
     // Clamp the chip inside the tile it rides: on an
     // ultra-wide video's short strip the fixed 20 px anchor
     // put the badge's bottom past the tile .
@@ -494,11 +495,15 @@ pub(super) fn paint_tile_badge(
         Pos2::new(tile.left() + 6.0, tile.top() + offset),
         Vec2::new(g.size().x + 10.0, chip_h),
     );
-    painter.rect_filled(chip, CornerRadius::same(crate::theme::RADIUS_TINY), rgb(t.bg_panel_alt));
+    painter.rect_filled(
+        chip,
+        CornerRadius::same(crate::theme::RADIUS_TINY),
+        crate::tokens::media::DISC_SCRIM_STRONG,
+    );
     painter.galley(
         Pos2::new(chip.left() + 5.0, chip.top() + (chip_h - g.size().y) / 2.0),
         g,
-        rgb(t.text_primary),
+        Color32::WHITE,
     );
 }
 
