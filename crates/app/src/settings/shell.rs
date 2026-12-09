@@ -443,6 +443,9 @@ impl App {
         if intents.own_business_fetch_categories {
             self.ensure_business_categories();
         }
+        if intents.own_business_retry_profile {
+            self.retry_own_business_profile();
+        }
         if intents.open_about_visibility {
             self.panels.my_profile_open = false;
             self.settings.settings_tab.parents.clear();

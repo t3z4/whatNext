@@ -1361,9 +1361,8 @@ impl App {
     /// notice, the same rule the join path follows.
     pub(crate) fn start_call_link_create(&mut self) {
         if !self.session.live_mode {
-            self.shell.notice = Some(crate::state::Notice::info(
-                "Calls work in live mode and test mode, not in the offline demo.".to_owned(),
-            ));
+            self.shell.notice =
+                Some(crate::state::Notice::info(crate::i18n::t("call.live_mode_only")));
             return;
         }
         let video = self.calls.link_create_video;
@@ -1380,9 +1379,8 @@ impl App {
     /// dialog, as the preview state or as the inline error.
     pub(crate) fn start_call_link_preview(&mut self) {
         if !self.session.live_mode {
-            self.shell.notice = Some(crate::state::Notice::info(
-                "Calls work in live mode and test mode, not in the offline demo.".to_owned(),
-            ));
+            self.shell.notice =
+                Some(crate::state::Notice::info(crate::i18n::t("call.live_mode_only")));
             return;
         }
         let link = self.calls.link_input.trim().to_owned();
