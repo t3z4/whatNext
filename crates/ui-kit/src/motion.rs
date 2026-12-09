@@ -75,6 +75,10 @@ pub mod dur {
     pub const PRESS: f64 = 120.0;
     /// The scroll-to-bottom button fading in or out.
     pub const REVEAL: f64 = 180.0;
+    /// The segmented control's seat glide between detents.
+    /// No WA source yet; the value the control already used,
+    /// named here so the call site invents no span.
+    pub const SEAT: f64 = 280.0;
 }
 
 /// Scale and distance tokens. Durations live in `dur` above;

@@ -85,7 +85,12 @@ fn segmented_track(
         let seg_w = width / labels.len() as f32;
         // The seat glides as one object between detents.
         let seat_pos =
-            crate::anim::scalar(ui, ("advanced_seat", label_key), current_idx as f32, 0.28);
+            crate::anim::scalar(
+                ui,
+                ("advanced_seat", label_key),
+                current_idx as f32,
+                (crate::motion::dur::SEAT / 1000.0) as f32,
+            );
         let seat = egui::Rect::from_min_size(
             Pos2::new(
                 rect.left() + seat_offset(seat_pos, seg_w, labels.len()) + 4.0,
