@@ -4,7 +4,7 @@ All notable changes to whatNext are recorded here. The format
 follows Keep a Changelog, and the project uses semantic
 versioning.
 
-## [Unreleased]
+## [0.9.0] - 2026-12-09
 
 ### Added
 
@@ -16,6 +16,12 @@ versioning.
   attempt count, and code-verified disabling. It is a
   casual-access gate on this device, not encryption,
   and the settings copy says so
+- Location picker map: the attach menu's Location row now
+  opens an OpenStreetMap map with a draggable pin and place
+  search instead of latitude/longitude text fields. Map tiles
+  and search requests happen only while the picker is open,
+  with OpenStreetMap attribution on the map; no Google
+  dependency
 - Multiple accounts: Add account pairs a fresh session
   without touching the account already linked, and the
   profile menu lists every stored account to switch
@@ -25,7 +31,7 @@ versioning.
   as demo, with an exit back to the connection screen
 
 - Complete Indonesian interface language at parity with
-  English (1,192 strings each), using WhatsApp's own
+  English (1,280 strings each), using WhatsApp's own
   Indonesian wording, plus an App language choice in
   Advanced settings (System default, English, Bahasa
   Indonesia) that applies live
@@ -86,6 +92,8 @@ versioning.
   whatsapp-rust as the protocol library; the
   whatsapp-rust integration choices are recorded in
   docs/WHATSAPP-RUST.md
+- Error notices are a compact toast that names the failure
+  and wraps to its full height instead of clipping
 - The bug center is a popup over the current screen instead
   of a list panel replacing the chat list, with the complete
   bug surface inside it
@@ -134,6 +142,10 @@ versioning.
   row window instead of decoding every caller's picture
   up front, which thrashed the avatar texture cache into
   a per-frame decode storm
+- Phantom history conversations no longer pollute the chat
+  list
+- Opening Recent in Calls no longer hangs on accounts with
+  a long call log (see the call photo fix above)
 - Meta AI sends no longer vanish silently when the bot
   directory fetch fails or is still in flight: the send
   refreshes the directory first and fails honestly if the

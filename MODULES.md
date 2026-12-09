@@ -365,7 +365,7 @@ The two landed seams:
 | `crates/app/src/tray/` | the `TrayBackend` trait in `tray/mod.rs`; `mod.rs` also owns every platform-neutral decision (hide verification, the close decision, the frame step) exactly once | `linux.rs` (ksni over D-Bus), `windows.rs` and `macos.rs` (tray-icon), and the no-op frame step, which lives at the bottom of `mod.rs` as a cfg-gated `impl App`: it cannot move to a `noop.rs` sibling without a new `implapp` manifest entry, and the ratchet forbids new entries, so the no-op stays in the root by recorded exception |
 | `crates/camera/src/` | the public API in `lib.rs` (`Camera`, `Frame`, `FrameOutcome`, unchanged by the split) | `v4l2.rs` (Linux), `windows.rs` (Media Foundation), `macos.rs` (AVFoundation), `noop.rs` (every other platform: `open_first` answers the no-camera sentence) |
 
-DX-09 landed the camera split. The moved code is verbatim:
+The camera split landed. The moved code is verbatim:
 the only edits inside moved bodies are the module gates
 replacing the per-item cfg attributes, and two visibility
 widenings the module boundary forces (`queue` is
@@ -389,8 +389,7 @@ definition: `crates/macos-url` (a macOS-only crate),
 `crates/app/src/autostart.rs`, `crates/app/src/deep_link.rs`,
 `crates/app/src/passkey/` (its own seam in miniature:
 `engine.rs` is the Linux engine and the unsupported
-engine in `mod.rs` is its no-op sibling; DX-10 codifies
-that pattern),
+engine in `mod.rs` is its no-op sibling),
 `crates/ui-kit/src/emoji_font.rs` (per-OS font lookup),
 and the per-OS branches in `crates/app/src/main.rs`,
 `crates/app/src/settings/notifications.rs`, and

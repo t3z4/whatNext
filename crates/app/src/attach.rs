@@ -1,7 +1,7 @@
 //! The attach flow: picking files from disk through the portal file
 //! dialog, staging them above the composer, and sending them as
 //! media messages (photos and videos for the album-style flow,
-//! documents as files). Also the location form and the voice
+//! documents as files). Also the location picker and the voice
 //! recorder wiring live here, since both are composer attachments.
 
 use super::*;
@@ -737,18 +737,17 @@ impl App {
         }
     }
 
-    /// Sends the location form's values as a location message.
+    /// Sends the location picker's pin as a location message.
     /// Demo echoes the canned card; live sends through the backend.
     pub(crate) fn send_location_draft(&mut self) {
         let Some(draft) = self.conversation.composer.location_draft.take() else { return };
-        let lat = draft.latitude.trim().parse::<f64>().ok();
-        let lon = draft.longitude.trim().parse::<f64>().ok();
-        let (Some(lat), Some(lon)) = (lat, lon) else {
-            self.conversation.composer.location_draft = Some(draft);
-            self.shell.notice = Some(Notice::info(crate::i18n::t("attach.location_needs_numbers")));
-            return;
-        };
-        if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
+        let lat = draft.pin_latitude;
+        let lon = draft.pin_longitude;
+        if !lat.is_finite()
+            || !lon.is_finite()
+            || !(-90.0..=90.0).contains(&lat)
+            || !(-180.0..=180.0).contains(&lon)
+        {
             self.conversation.composer.location_draft = Some(draft);
             self.shell.notice = Some(Notice::info(crate::i18n::t("attach.location_needs_numbers")));
             return;
@@ -1413,30 +1412,36 @@ mod tests {
     /// Section 25: aspect reframes are the largest centred
     /// rectangle of the target aspect, and crop clamping keeps
     /// a rectangle inside the frame with a minimum size.
-    /// The location draft the attach menu opens is empty, and
-    /// an empty draft is refused by the send: the draft comes
-    /// back for correction and the refusal is explained, so no
-    /// coordinate pair the user never typed can leave. The
-    /// regression test for the dialog that used to open
-    /// prefilled with a hardcoded city.
+    /// The location picker sends its pin: a draft whose pin
+    /// sits on a chosen place dispatches that place in demo
+    /// mode and closes the picker (RIF-218).
     #[test]
-    fn an_empty_location_draft_is_refused_not_sent() {
+    fn location_picker_sends_its_pin() {
         let ctx = eframe::egui::Context::default();
         crate::theme::install_fonts(&ctx);
         let mut app = crate::state::App::new(crate::state::Args::from_env(), &ctx);
         app.session.live = None;
         app.session.live_mode = false;
-        app.conversation.composer.location_draft = Some(crate::state::LocationDraft {
-            name: String::new(),
-            latitude: String::new(),
-            longitude: String::new(),
-        });
+        let mut draft = crate::state::LocationDraft::new();
+        draft.name = "Monas".to_owned();
+        draft.pin_latitude = -6.1754;
+        draft.pin_longitude = 106.8272;
+        app.conversation.composer.location_draft = Some(draft);
         app.send_location_draft();
         assert!(
-            app.conversation.composer.location_draft.is_some(),
-            "the draft is restored for correction"
+            app.conversation.composer.location_draft.is_none(),
+            "the picker closes after sending"
         );
-        assert!(app.shell.notice.is_some(), "the refusal is explained");
+        let sent = app.conversation.conversation.iter().any(|message| {
+            matches!(
+                &message.kind,
+                MessageKind::Location { name, latitude, longitude }
+                    if name == "Monas"
+                        && (*latitude + 6.1754).abs() < 1e-9
+                        && (*longitude - 106.8272).abs() < 1e-9
+            )
+        });
+        assert!(sent, "the pin place is in the conversation");
     }
 
     /// RIF-196: standard quality caps the long side at

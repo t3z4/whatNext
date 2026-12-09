@@ -102,13 +102,82 @@ pub(crate) struct StagedSendState {
     pub(crate) failed: Vec<(String, String)>,
 }
 
-/// The attach-menu location form: a place name plus coordinates,
-/// prefilled with a sample point the user can edit.
+/// One place the location picker's search returned.
 #[derive(Debug, Clone)]
+pub(crate) struct LocationSearchHit {
+    pub(crate) name: String,
+    pub(crate) latitude: f64,
+    pub(crate) longitude: f64,
+}
+
+/// Where the location picker's place search stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LocationSearchState {
+    Idle,
+    Searching,
+    Failed,
+    Empty,
+}
+
+/// One map tile the picker holds: still fetching, ready to
+/// paint, or failed (the skeleton cell stays, honestly).
+pub(crate) enum LocationTile {
+    Loading,
+    Ready(egui::TextureHandle),
+    Failed,
+}
+
+/// A finished background fetch for the location picker: a map
+/// tile's pixels (None when the fetch or decode failed) or a
+/// place search's outcome.
+pub(crate) enum LocationFetch {
+    Tile { key: (u8, u32, u32), pixels: Option<(Vec<u8>, u32, u32)> },
+    Search(Result<Vec<LocationSearchHit>, ()>),
+}
+
+/// The attach-menu location picker (RIF-218): an OpenStreetMap
+/// map with a draggable pin, place search, and an optional
+/// place name. Tiles and search results are fetched only while
+/// this draft exists (the dialog is open); dropping the draft
+/// drops the tile cache and the fetch channel with it, so no
+/// map request outlives the picker.
 pub(crate) struct LocationDraft {
     pub(crate) name: String,
-    pub(crate) latitude: String,
-    pub(crate) longitude: String,
+    pub(crate) center_latitude: f64,
+    pub(crate) center_longitude: f64,
+    pub(crate) pin_latitude: f64,
+    pub(crate) pin_longitude: f64,
+    pub(crate) zoom: u8,
+    pub(crate) search: String,
+    pub(crate) results: Vec<LocationSearchHit>,
+    pub(crate) search_state: LocationSearchState,
+    pub(crate) tiles: std::collections::HashMap<(u8, u32, u32), LocationTile>,
+    pub(crate) fetch_tx: std::sync::mpsc::Sender<LocationFetch>,
+    pub(crate) fetch_rx: std::sync::mpsc::Receiver<LocationFetch>,
+}
+
+impl LocationDraft {
+    /// A fresh picker centred on Jakarta at city zoom, pin on
+    /// the centre. The user moves the pin before sending; the
+    /// centre is only where the map opens, never a claim about
+    /// where the user is.
+    pub(crate) fn new() -> Self {
+        let (fetch_tx, fetch_rx) = std::sync::mpsc::channel();
+        Self {
+            name: String::new(),
+            center_latitude: -6.2088,
+            center_longitude: 106.8456,
+            pin_latitude: -6.2088,
+            pin_longitude: 106.8456,
+            zoom: 13,
+            search: String::new(),
+            results: Vec::new(),
+            search_state: LocationSearchState::Idle,
+            tiles: std::collections::HashMap::new(),
+            fetch_tx,
+            fetch_rx,
+        }
+    }
 }
 
 /// A live camera capture session behind the attach Camera row
