@@ -265,6 +265,7 @@
 "profile.my_about_prompt" = "Share a thought"
 "profile.my_about_duration" = "Until I change it"
 "profile.my_about_visibility" = "Visible in chats for: {audience}"
+"profile.my_about_visibility_unknown" = "Visible in chats for: …"
 "profile.my_about_duration_label" = "Duration"
 "profile.my_about_until" = "Until {weekday} at {time}"
 "profile.my_about_dur_1h" = "1 hour"

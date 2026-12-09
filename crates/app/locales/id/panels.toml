@@ -74,6 +74,7 @@
 "profile.my_about_prompt" = "Bagikan pemikiran"
 "profile.my_about_duration" = "Sampai saya ubah"
 "profile.my_about_visibility" = "Terlihat di chat untuk: {audience}"
+"profile.my_about_visibility_unknown" = "Terlihat di chat untuk: …"
 "profile.my_about_duration_label" = "Durasi"
 "profile.my_about_until" = "Sampai {weekday} pukul {time}"
 "profile.my_about_dur_1h" = "1 jam"
