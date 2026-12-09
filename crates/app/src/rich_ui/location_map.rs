@@ -41,6 +41,24 @@ const MAX_SEARCH_BYTES: u64 = 1024 * 1024;
 /// source serves 256 px tiles; anything larger is not a tile
 /// and decoding it only spends memory.
 const MAX_TILE_EDGE: u32 = 512;
+/// Tile cache bound for one picker session. A 256 px tile is
+/// 256 KiB decoded, and panning or zooming across a city
+/// otherwise keeps every tile it ever showed alive until the
+/// dialog closes. 96 tiles (about 24 MiB) holds several
+/// viewports around the pin; tiles past the bound that are
+/// off screen are dropped and refetched if panned back to.
+const MAX_MAP_TILES: usize = 96;
+
+/// Drops off-screen tiles once the cache passes its bound.
+/// Visible tiles always stay, whatever the count.
+fn prune_tile_cache(
+    tiles: &mut std::collections::HashMap<(u8, u32, u32), LocationTile>,
+    visible: &[(u8, u32, u32)],
+) {
+    if tiles.len() > MAX_MAP_TILES {
+        tiles.retain(|key, _| visible.contains(key));
+    }
+}
 
 /// World-pixel coordinates of a point at a zoom level (Web
 /// Mercator, origin at the north-west corner).
@@ -234,7 +252,13 @@ fn drain_fetches(ctx: &egui::Context, draft: &mut LocationDraft) {
                     }
                     None => LocationTile::Failed,
                 };
-                draft.tiles.insert(key, slot);
+                // A landing for a tile the cache already
+                // pruned does not regrow it past the bound;
+                // panning back refetches through the paint
+                // path's missing-tile spawn.
+                if draft.tiles.len() < MAX_MAP_TILES || draft.tiles.contains_key(&key) {
+                    draft.tiles.insert(key, slot);
+                }
             }
             LocationFetch::Search(Ok(hits)) => {
                 draft.search_state = if hits.is_empty() {
@@ -427,14 +451,17 @@ fn paint_map_tiles(
     }
     draft.tiles_dark = Some(dark);
     let mut missing: Vec<(u8, u32, u32)> = Vec::new();
+    let mut visible: Vec<(u8, u32, u32)> = Vec::new();
     let mut any_ready = false;
     let mut any_failed = false;
+    let mut any_loading = false;
     for ty in first_tile_y..first_tile_y + tiles_down {
         for tx in first_tile_x..first_tile_x + tiles_across {
             if tx < 0 || ty < 0 || tx > max_tile || ty > max_tile {
                 continue;
             }
             let key = (zoom, tx as u32, ty as u32);
+            visible.push(key);
             let tile_rect = Rect::from_min_size(
                 Pos2::new(
                     rect.min.x + (tx as f64 * TILE_PX - origin_x) as f32,
@@ -453,18 +480,23 @@ fn paint_map_tiles(
                     );
                 }
                 Some(LocationTile::Failed) => any_failed = true,
-                Some(LocationTile::Loading) => {}
+                Some(LocationTile::Loading) => any_loading = true,
                 None => missing.push(key),
             }
         }
+    }
+    if !missing.is_empty() {
+        any_loading = true;
     }
     for key in missing {
         draft.tiles.insert(key, LocationTile::Loading);
         spawn_tile_fetch(draft, key, dark);
     }
-    if draft.tiles.values().any(|tile| matches!(tile, LocationTile::Loading))
-        || draft.search_state == LocationSearchState::Searching
-    {
+    prune_tile_cache(&mut draft.tiles, &visible);
+    // Only a visible tile still loading (or a search in
+    // flight) needs the repaint tick; an off-screen fetch
+    // landing changes nothing on screen.
+    if any_loading || draft.search_state == LocationSearchState::Searching {
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(120));
     }
     // Round the map's corners against the dialog fill: the
@@ -648,9 +680,16 @@ fn draw_search_layer(
             rgb(t.text_secondary),
             rgb(t.bg_panel),
         );
+        if clear_resp.has_focus() {
+            painter.circle_stroke(clear_rect.center(), 14.25, Stroke::new(1.5_f32, rgb(t.accent)));
+        }
+        let clear_label = crate::i18n::t("attach.location_search_clear");
+        clear_resp.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, clear_label.clone())
+        });
         if clear_resp
             .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text(crate::i18n::t("attach.location_search_clear"))
+            .on_hover_text(clear_label)
             .clicked()
         {
             draft.search.clear();
@@ -671,6 +710,17 @@ fn draw_search_layer(
                 crate::theme::glass_wash(t, t.chip_active, (hov * 200.0) as u8),
             );
         }
+        if action_resp.has_focus() && !searching {
+            painter.rect_stroke(
+                action_rect,
+                egui::CornerRadius::same(17),
+                Stroke::new(1.5_f32, rgb(t.accent)),
+                egui::StrokeKind::Inside,
+            );
+        }
+        action_resp.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, !searching, label.clone())
+        });
         painter.text(
             action_rect.center(),
             Align2::CENTER_CENTER,
@@ -833,6 +883,16 @@ fn draw_zoom_capsule(ui: &mut egui::Ui, t: Tokens, draft: &mut LocationDraft, re
                 crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 150.0) as u8),
             );
         }
+        if resp.has_focus() && enabled {
+            painter.rect_stroke(
+                cell.shrink(3.0),
+                egui::CornerRadius::same(t.radius.panel),
+                Stroke::new(1.5_f32, rgb(t.accent)),
+                egui::StrokeKind::Inside,
+            );
+        }
+        let hint = crate::i18n::t(hint_key);
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, hint.clone()));
         painter.text(
             cell.center(),
             Align2::CENTER_CENTER,
@@ -841,10 +901,7 @@ fn draw_zoom_capsule(ui: &mut egui::Ui, t: Tokens, draft: &mut LocationDraft, re
             rgb(if enabled { t.text_primary } else { t.text_faint }),
         );
         if enabled
-            && resp
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text(crate::i18n::t(hint_key))
-                .clicked()
+            && resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(hint).clicked()
         {
             if index == 0 {
                 draft.zoom += 1;
@@ -952,6 +1009,22 @@ mod tests {
         assert!(osm_map_url(0.0, -180.1).is_none());
         assert!(osm_map_url(f64::NAN, 0.0).is_none());
         assert!(osm_map_url(0.0, f64::INFINITY).is_none());
+    }
+
+    #[test]
+    fn tile_cache_prunes_offscreen_tiles_past_the_bound() {
+        let mut tiles: std::collections::HashMap<(u8, u32, u32), LocationTile> =
+            (0..MAX_MAP_TILES as u32 + 20).map(|x| ((13, x, 0), LocationTile::Failed)).collect();
+        let visible = vec![(13, 0, 0), (13, 1, 0)];
+        prune_tile_cache(&mut tiles, &visible);
+        assert_eq!(tiles.len(), 2, "only the visible tiles stay");
+        assert!(tiles.contains_key(&(13, 0, 0)));
+        // Under the bound nothing is pruned, so panning back
+        // a little still hits the cache.
+        let mut small: std::collections::HashMap<(u8, u32, u32), LocationTile> =
+            (0..10).map(|x| ((13, x, 0), LocationTile::Failed)).collect();
+        prune_tile_cache(&mut small, &visible);
+        assert_eq!(small.len(), 10);
     }
 
     #[test]

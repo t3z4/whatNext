@@ -535,6 +535,7 @@ pub(crate) fn crop_drag(
                 d.insert_temp(drag_id, mode);
                 d.insert_temp(drag_id.with("anchor"), n);
                 d.insert_temp(drag_id.with("start"), crop);
+                d.insert_temp(drag_id.with("total"), Vec2::ZERO);
             });
         }
     }
@@ -542,9 +543,26 @@ pub(crate) fn crop_drag(
         let mode: &str = ui.data(|d| d.get_temp(drag_id)).unwrap_or("move");
         let start: [f32; 4] = ui.data(|d| d.get_temp(drag_id.with("start"))).unwrap_or(crop);
         let anchor: Pos2 = ui.data(|d| d.get_temp(drag_id.with("anchor"))).unwrap_or_default();
-        let delta = resp.drag_delta();
-        let dn = Vec2::new(delta.x / rect.width(), delta.y / rect.height());
-        let next = crop_drag_rect(editor, mode, start, anchor, dn);
+        // drag_delta is only this frame's movement, while the
+        // rectangle is rebuilt from the drag-start crop every
+        // frame, so the movement must accumulate across the
+        // drag or the crop never travels further than one
+        // frame's pointer step.
+        let total: Vec2 =
+            ui.data(|d| d.get_temp::<Vec2>(drag_id.with("total"))).unwrap_or_default()
+                + resp.drag_delta();
+        ui.data_mut(|d| d.insert_temp(drag_id.with("total"), total));
+        let dn = Vec2::new(total.x / rect.width(), total.y / rect.height());
+        let ratio =
+            editor.aspect.ratio(editor.image.width() as f32 / editor.image.height().max(1) as f32);
+        let next = crop_drag_rect(
+            mode,
+            start,
+            anchor,
+            dn,
+            ratio,
+            (editor.image.width(), editor.image.height()),
+        );
         editor.crop = clamped_crop(next);
     }
 }
@@ -553,11 +571,12 @@ pub(crate) fn crop_drag(
 /// clamping: corner modes name the fixed corner, and the
 /// aspect preset reshapes around it.
 fn crop_drag_rect(
-    editor: &state::PhotoEditor,
     mode: &str,
     start: [f32; 4],
     anchor: Pos2,
     dn: Vec2,
+    ratio: Option<f32>,
+    image_size: (u32, u32),
 ) -> [f32; 4] {
     let mut next = start;
     match mode {
@@ -600,13 +619,14 @@ fn crop_drag_rect(
     // centre for a move, which keeps its size and is
     // therefore already locked).
     if mode != "move" {
-        if let Some(ratio) =
-            editor.aspect.ratio(editor.image.width() as f32 / editor.image.height().max(1) as f32)
-        {
-            let (iw, ih) = (editor.image.width() as f32, editor.image.height() as f32);
+        if let Some(ratio) = ratio {
+            let (iw, ih) = (image_size.0 as f32, image_size.1.max(1) as f32);
             let hn = (next[2] - next[0]) * iw / ratio / ih;
+            // The fixed corner never moves: when it is a
+            // bottom corner the top edge follows the height,
+            // when it is a top corner the bottom edge does.
             match mode {
-                "tl" | "bl" => next[1] = next[3] - hn,
+                "bl" | "br" => next[1] = next[3] - hn,
                 "new" if dn.y < 0.0 => next[1] = next[3] - hn,
                 _ => next[3] = next[1] + hn,
             }
@@ -617,7 +637,9 @@ fn crop_drag_rect(
 
 #[cfg(test)]
 mod tests {
-    use super::{composite, editor_cursor, element_hit, move_element, rotate_elements};
+    use super::{
+        composite, crop_drag_rect, editor_cursor, element_hit, move_element, rotate_elements,
+    };
     use crate::state::OverlayElement;
     use eframe::egui::{self, Vec2};
 
@@ -721,5 +743,35 @@ mod tests {
             Some(egui::CursorIcon::Grabbing)
         );
         assert_eq!(at(EditorTool::Text, Some([0.5, 0.5]), false, false), None);
+    }
+
+    /// A corner drag travels the accumulated pointer
+    /// distance from the drag-start rectangle, and an
+    /// aspect lock reshapes around the fixed corner only:
+    /// dragging the bottom-right corner of a square crop
+    /// on a square image keeps the top-left corner put,
+    /// and dragging the top-left keeps the bottom-right.
+    #[test]
+    fn crop_corner_drag_keeps_the_fixed_corner() {
+        use eframe::egui::Pos2;
+        let start = [0.25, 0.25, 0.75, 0.75];
+        // Fixed top-left, moving bottom-right by (0.1, 0.3):
+        // the square lock takes the height from the width.
+        let next =
+            crop_drag_rect("tl", start, Pos2::ZERO, Vec2::new(0.1, 0.3), Some(1.0), (1000, 1000));
+        assert_eq!(next[0], 0.25, "fixed left edge stays: {next:?}");
+        assert_eq!(next[1], 0.25, "fixed top edge stays: {next:?}");
+        assert!((next[2] - 0.85).abs() < 1e-6, "{next:?}");
+        assert!((next[3] - 0.85).abs() < 1e-6, "square lock: {next:?}");
+        // Fixed bottom-right, moving top-left by (-0.1, -0.3).
+        let next =
+            crop_drag_rect("br", start, Pos2::ZERO, Vec2::new(-0.1, -0.3), Some(1.0), (1000, 1000));
+        assert_eq!(next[2], 0.75, "fixed right edge stays: {next:?}");
+        assert_eq!(next[3], 0.75, "fixed bottom edge stays: {next:?}");
+        assert!((next[0] - 0.15).abs() < 1e-6, "{next:?}");
+        assert!((next[1] - 0.15).abs() < 1e-6, "square lock: {next:?}");
+        // Free aspect: both moving edges follow the pointer.
+        let next = crop_drag_rect("tl", start, Pos2::ZERO, Vec2::new(0.1, 0.05), None, (1000, 500));
+        assert_eq!(next, [0.25, 0.25, 0.85, 0.8]);
     }
 }

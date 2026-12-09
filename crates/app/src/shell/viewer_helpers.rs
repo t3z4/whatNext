@@ -339,3 +339,224 @@ pub(crate) fn paint_overflow_menu(
     }
     chosen
 }
+
+/// Photo zoom in the media viewer, the native gestures: the
+/// wheel (or pinch) zooms toward the pointer, a double
+/// click toggles between fit and twice fit, dragging pans
+/// while zoomed, and plus, minus and zero step or reset
+/// from the keyboard. The state rides the frame temp data
+/// keyed by the viewed item, so stepping to another photo
+/// or reopening the viewer starts at fit again.
+#[derive(Clone, Copy)]
+pub(crate) struct ViewerZoom {
+    scale: f32,
+    pan: egui::Vec2,
+}
+
+impl Default for ViewerZoom {
+    fn default() -> Self {
+        Self { scale: 1.0, pan: egui::Vec2::ZERO }
+    }
+}
+
+const VIEWER_ZOOM_MAX: f32 = 4.0;
+
+impl ViewerZoom {
+    fn rect(self, fit: egui::Rect) -> egui::Rect {
+        egui::Rect::from_center_size(fit.center() + self.pan, fit.size() * self.scale)
+    }
+
+    /// Keeps the zoomed photo covering the stage on any
+    /// axis where it is larger than the stage, and centred
+    /// on the fit rect where it is not, so panning never
+    /// strands the photo off stage with blank beside it.
+    fn clamp_pan(&mut self, fit: egui::Rect, stage: egui::Rect) {
+        if self.scale <= 1.0 {
+            self.pan = egui::Vec2::ZERO;
+            return;
+        }
+        let size = fit.size() * self.scale;
+        let clamp_axis =
+            |center: f32, fit_center: f32, len: f32, stage_min: f32, stage_max: f32| {
+                if len <= stage_max - stage_min {
+                    fit_center
+                } else {
+                    center.clamp(stage_max - len / 2.0, stage_min + len / 2.0)
+                }
+            };
+        let center = fit.center() + self.pan;
+        let clamped = egui::Pos2::new(
+            clamp_axis(center.x, fit.center().x, size.x, stage.left(), stage.right()),
+            clamp_axis(center.y, fit.center().y, size.y, stage.top(), stage.bottom()),
+        );
+        self.pan = clamped - fit.center();
+    }
+
+    fn zoom_at(&mut self, factor: f32, pointer: egui::Pos2, fit: egui::Rect, stage: egui::Rect) {
+        let next = (self.scale * factor).clamp(1.0, VIEWER_ZOOM_MAX);
+        if (next - self.scale).abs() < f32::EPSILON {
+            return;
+        }
+        // The photo point under the pointer stays under it.
+        let center = fit.center() + self.pan;
+        let anchored = pointer - (pointer - center) * (next / self.scale);
+        self.scale = next;
+        self.pan = anchored - fit.center();
+        self.clamp_pan(fit, stage);
+    }
+
+    fn toggle(&mut self, pointer: egui::Pos2, fit: egui::Rect, stage: egui::Rect) {
+        if self.scale > 1.01 {
+            *self = Self::default();
+        } else {
+            self.zoom_at(2.0, pointer, fit, stage);
+        }
+    }
+
+    fn pan_by(&mut self, delta: egui::Vec2, fit: egui::Rect, stage: egui::Rect) {
+        if self.scale <= 1.0 {
+            return;
+        }
+        self.pan += delta;
+        self.clamp_pan(fit, stage);
+    }
+}
+
+/// Paints the viewer's photo fitted into the stage, with
+/// the zoom gestures above. Returns the fit rect's bottom
+/// edge, where the caption sits regardless of zoom.
+pub(crate) fn paint_zoomable_photo(
+    ui: &mut egui::Ui,
+    stage: egui::Rect,
+    item_id: u64,
+    tex: &egui::TextureHandle,
+    radius: u8,
+    exiting: bool,
+    fresh_open: bool,
+) -> f32 {
+    let max_w = (stage.width() - 48.0).max(80.0);
+    // Fit the texture's real aspect inside the stage,
+    // letterboxed: a portrait or square photo must never
+    // be stretched into a fixed landscape frame.
+    let tex_size = tex.size_vec2();
+    let aspect = if tex_size.y > 0.0 { (tex_size.x / tex_size.y).clamp(0.05, 20.0) } else { 1.0 };
+    let max_h = (stage.height() - 150.0).max(80.0);
+    let mut size = egui::Vec2::new(max_w, max_w / aspect);
+    if size.y > max_h {
+        size = egui::Vec2::new(max_h * aspect, max_h);
+    }
+    let fit = egui::Rect::from_center_size(
+        egui::Pos2::new(stage.center().x, stage.center().y + 16.0),
+        size,
+    );
+    let zoom_id = egui::Id::unique("viewer_photo_zoom");
+    let mut zoom: ViewerZoom = ui
+        .ctx()
+        .data(|d| d.get_temp::<(u64, ViewerZoom)>(zoom_id))
+        .filter(|(id, _)| *id == item_id && !fresh_open)
+        .map(|(_, zoom)| zoom)
+        .unwrap_or_default();
+    if !exiting {
+        // The stage below the top bar takes the gestures;
+        // the bar and the side arrows interact after this
+        // and stay on top of it.
+        let gesture_rect =
+            egui::Rect::from_min_max(egui::Pos2::new(stage.left(), stage.top() + 64.0), stage.max);
+        let resp =
+            ui.interact(gesture_rect, zoom_id.with("gesture"), egui::Sense::click_and_drag());
+        let pointer = resp.interact_pointer_pos().unwrap_or_else(|| fit.center());
+        if resp.double_clicked() {
+            zoom.toggle(pointer, fit, stage);
+        } else if resp.dragged() {
+            zoom.pan_by(resp.drag_delta(), fit, stage);
+        }
+        if resp.hovered() {
+            let (scroll, pinch) = ui.ctx().input(|i| (i.smooth_scroll_delta.y, i.zoom_delta()));
+            if pinch != 1.0 {
+                zoom.zoom_at(pinch, pointer, fit, stage);
+            } else if scroll != 0.0 {
+                zoom.zoom_at((scroll * 0.0015).exp(), pointer, fit, stage);
+            }
+        }
+        let (zoom_in, zoom_out, reset) = ui.ctx().input(|i| {
+            (
+                i.key_pressed(egui::Key::Plus) || i.key_pressed(egui::Key::Equals),
+                i.key_pressed(egui::Key::Minus),
+                i.key_pressed(egui::Key::Num0),
+            )
+        });
+        if zoom_in {
+            zoom.zoom_at(1.25, fit.center(), fit, stage);
+        } else if zoom_out {
+            zoom.zoom_at(0.8, fit.center(), fit, stage);
+        } else if reset {
+            zoom = ViewerZoom::default();
+        }
+        if zoom.scale > 1.0 {
+            ui.ctx().set_cursor_icon(if resp.dragged() {
+                egui::CursorIcon::Grabbing
+            } else {
+                egui::CursorIcon::Grab
+            });
+        }
+    }
+    ui.ctx().data_mut(|d| d.insert_temp(zoom_id, (item_id, zoom)));
+    let painter = ui.painter().with_clip_rect(stage);
+    crate::widgets::paint_rounded_image(
+        &painter,
+        tex.id(),
+        zoom.rect(fit),
+        egui::Rect::from_min_max(egui::Pos2::new(0.0, 0.0), egui::Pos2::new(1.0, 1.0)),
+        egui::CornerRadius::same(radius),
+        egui::Color32::WHITE,
+    );
+    fit.bottom()
+}
+
+#[cfg(test)]
+mod viewer_zoom_tests {
+    use super::ViewerZoom;
+    use eframe::egui::{pos2, vec2, Rect};
+
+    fn stage() -> Rect {
+        Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, 800.0))
+    }
+
+    fn fit() -> Rect {
+        Rect::from_center_size(pos2(500.0, 416.0), vec2(800.0, 600.0))
+    }
+
+    #[test]
+    fn zoom_anchors_on_the_pointer_and_caps() {
+        let mut zoom = ViewerZoom::default();
+        zoom.zoom_at(2.0, pos2(700.0, 416.0), fit(), stage());
+        // The point 200 right of centre stays under the
+        // pointer: the centre moves 200 left of it.
+        let rect = zoom.rect(fit());
+        assert!((rect.center().x - 300.0).abs() < 0.01, "{rect:?}");
+        assert_eq!(rect.size(), vec2(1600.0, 1200.0));
+        zoom.zoom_at(10.0, pos2(500.0, 400.0), fit(), stage());
+        assert_eq!(zoom.scale, 4.0, "zoom caps at four times fit");
+        zoom.zoom_at(0.01, pos2(500.0, 400.0), fit(), stage());
+        assert_eq!(zoom.scale, 1.0);
+        assert_eq!(zoom.pan, vec2(0.0, 0.0), "back at fit the pan resets");
+    }
+
+    #[test]
+    fn pan_never_strands_the_photo_off_stage() {
+        let mut zoom = ViewerZoom::default();
+        zoom.toggle(pos2(500.0, 416.0), fit(), stage());
+        assert_eq!(zoom.scale, 2.0);
+        zoom.pan_by(vec2(5000.0, 5000.0), fit(), stage());
+        let rect = zoom.rect(fit());
+        assert!(rect.left() <= 0.01, "still covers the left edge: {rect:?}");
+        assert!(rect.top() <= 0.01, "still covers the top edge: {rect:?}");
+        zoom.pan_by(vec2(-10000.0, -10000.0), fit(), stage());
+        let rect = zoom.rect(fit());
+        assert!(rect.right() >= 999.99, "still covers the right edge: {rect:?}");
+        assert!(rect.bottom() >= 799.99, "still covers the bottom edge: {rect:?}");
+        zoom.toggle(pos2(500.0, 416.0), fit(), stage());
+        assert_eq!(zoom.scale, 1.0, "double click again returns to fit");
+        assert_eq!(zoom.pan, vec2(0.0, 0.0));
+    }
+}

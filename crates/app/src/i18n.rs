@@ -617,4 +617,70 @@ mod tests {
         assert_eq!(t_in(Locale::Id, "call.decline"), id_map()["call.decline"]);
         assert_ne!(t_in(Locale::Id, "call.decline"), en_map()["call.decline"]);
     }
+
+    #[test]
+    fn locale_codes_accept_system_spellings() {
+        // The spellings operating systems and settings documents
+        // actually produce: case, region, encoding, and modifier
+        // suffixes all reduce to the language.
+        assert_eq!(Locale::from_code("ID"), Some(Locale::Id));
+        assert_eq!(Locale::from_code("Id_Id.Utf-8"), Some(Locale::Id));
+        assert_eq!(Locale::from_code("id_ID@euro"), Some(Locale::Id));
+        assert_eq!(Locale::from_code("in_ID"), Some(Locale::Id));
+        assert_eq!(Locale::from_code("EN-us"), Some(Locale::En));
+        assert_eq!(Locale::from_code("  en_GB.UTF-8  "), Some(Locale::En));
+        // The C/POSIX locales and unknown languages name no
+        // shipped catalog, so resolution falls through.
+        assert_eq!(Locale::from_code("C.UTF-8"), None);
+        assert_eq!(Locale::from_code("POSIX"), None);
+        assert_eq!(Locale::from_code("ms_MY"), None);
+        assert_eq!(Locale::from_code("-ID"), None);
+        // The stored code round-trips through the parser.
+        for locale in [Locale::En, Locale::Id] {
+            assert_eq!(Locale::from_code(locale.code()), Some(locale));
+        }
+    }
+
+    #[test]
+    fn locale_parse_keeps_only_string_entries() {
+        // A malformed bundled file degrades to an empty map
+        // (lookups fall back to keys) instead of panicking at
+        // startup, and non-string values never reach a lookup.
+        assert!(parse("this is = = not toml").is_empty());
+        let parsed = parse("a = \"one\"\nb = 2\nc = true\n[section]\nd = \"nested\"\n");
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed["a"], "one");
+        // Later files win on a duplicate key in the merge; the
+        // shipped catalogs are separately fenced against
+        // duplicates, so this only pins the merge order.
+        let merged = merge(&[("one", "k = \"first\"\n"), ("two", "k = \"second\"\n")]);
+        assert_eq!(merged["k"], "second");
+    }
+
+    #[test]
+    fn month_and_weekday_names_cover_their_ranges() {
+        // Every in-range month and weekday resolves to a real
+        // name in both catalogs, never the raw key, and
+        // out-of-range values render empty instead of a key.
+        for month in 1..=12 {
+            let key = format!("time.month_{month}");
+            for locale in [Locale::En, Locale::Id] {
+                let value = t_in(locale, &key);
+                assert_ne!(value, key, "{key} unresolved");
+                assert!(!value.is_empty(), "{key} empty");
+            }
+        }
+        for weekday in 0..=6 {
+            let key = format!("time.weekday_{weekday}");
+            for locale in [Locale::En, Locale::Id] {
+                let value = t_in(locale, &key);
+                assert_ne!(value, key, "{key} unresolved");
+                assert!(!value.is_empty(), "{key} empty");
+            }
+        }
+        assert_eq!(month_name(0), "");
+        assert_eq!(month_name(13), "");
+        assert_eq!(weekday_name(7), "");
+        assert_eq!(weekday_name(u32::MAX), "");
+    }
 }

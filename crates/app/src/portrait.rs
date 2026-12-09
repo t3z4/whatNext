@@ -424,12 +424,21 @@ impl App {
                     rgb(t.on_accent()),
                     fill,
                 );
-                paint_fab_focus(ui, t, body, &resp);
                 if resp.clicked() {
                     clicked = true;
                 }
-                resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text(crate::i18n::t("chats.new_chat"));
+                if resp.has_focus() {
+                    ui.painter().circle_stroke(
+                        r.center(),
+                        size / 2.0 - 0.75,
+                        egui::Stroke::new(1.5_f32, rgb(t.text_primary)),
+                    );
+                }
+                let label = crate::i18n::t("chats.new_chat");
+                resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone())
+                });
+                resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label);
             });
         if clicked {
             self.panels.new_chat.open = true;
@@ -467,12 +476,21 @@ impl App {
                     rgb(t.on_accent()),
                     fill,
                 );
-                paint_fab_focus(ui, t, body, &resp);
                 if resp.clicked() {
                     clicked = true;
                 }
-                resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text(crate::i18n::t("calls.new_call"));
+                if resp.has_focus() {
+                    ui.painter().circle_stroke(
+                        r.center(),
+                        size / 2.0 - 0.75,
+                        egui::Stroke::new(1.5_f32, rgb(t.text_primary)),
+                    );
+                }
+                let label = crate::i18n::t("calls.new_call");
+                resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone())
+                });
+                resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label);
             });
         if clicked {
             self.calls.picker_search.clear();
@@ -509,10 +527,19 @@ impl App {
                     rgb(t.on_accent()),
                     fill,
                 );
-                paint_fab_focus(ui, t, body, &resp);
-                let resp = resp
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text(crate::i18n::t("updates.composer_title"));
+                if resp.has_focus() {
+                    ui.painter().circle_stroke(
+                        r.center(),
+                        size / 2.0 - 0.75,
+                        egui::Stroke::new(1.5_f32, rgb(t.text_primary)),
+                    );
+                }
+                let label = crate::i18n::t("updates.composer_title");
+                resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone())
+                });
+                let resp =
+                    resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label);
                 crate::updates::status_create_menu(t, &resp, &mut media, &mut composer);
             });
         self.open_status_create(media, composer);
@@ -531,19 +558,6 @@ fn paint_fab(painter: &egui::Painter, t: core::theme::Tokens, r: Rect, fill: egu
     painter.circle_filled(r.center(), radius, fill);
 }
 
-/// The FABs' keyboard focus ring: the shared 1.5 px ring in
-/// the on-accent tone just inside the disc, the header
-/// circle button's idiom. The FABs rested with no focus
-/// answer at all, so tabbing onto one was invisible.
-fn paint_fab_focus(ui: &egui::Ui, t: core::theme::Tokens, body: Rect, resp: &egui::Response) {
-    if resp.has_focus() {
-        ui.painter().circle_stroke(
-            body.center(),
-            body.width() / 2.0 - 1.5,
-            egui::Stroke::new(1.5_f32, rgb(t.on_accent())),
-        );
-    }
-}
 
 /// The FABs' shared fill: accent at rest, crossfading toward
 /// its hover and pressed steps through the shared factors, so
@@ -751,17 +765,19 @@ fn bottom_tab(ui: &mut egui::Ui, t: core::theme::Tokens, slot: Rect, tab: Bottom
     );
     if response.has_focus() {
         // The keyboard focus ring around the pill, the
-        // shared 1.5 px accent idiom; tabbing the bar was
-        // invisible before. No tooltip: the label is already
-        // painted under the glyph, so a tooltip would only
-        // repeat it after a delay.
+        // shared 1.5 px accent idiom.
         ui.painter().rect_stroke(
             pill,
-            CornerRadius::same((pill.height() / 2.0).round() as u8),
+            egui::CornerRadius::same(16),
             egui::Stroke::new(1.5_f32, rgb(t.accent)),
             egui::StrokeKind::Inside,
         );
     }
+    // No tooltip: the label is already painted under the
+    // glyph, so a tooltip would only repeat it after a delay.
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Tab, true, selected, label.to_owned())
+    });
     clicked
 }
 
