@@ -67,7 +67,6 @@
 "channels.desc_hint" = "Describe your channel. Include information to help people get to know your channel."
 "channels.create_action" = "Create channel"
 "channels.name_required" = "Give the channel a name first."
-"channels.follow" = "Follow"
 "channels.unfollow" = "Unfollow"
 "channels.block_channel" = "Block channel"
 "channels.unblock_channel" = "Unblock channel"
