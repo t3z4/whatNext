@@ -126,7 +126,6 @@ pub(crate) fn initial_shell(args: &Args, tab_opens_shortcuts: bool) -> ShellStat
         settings_dest_open: (std::env::args().any(|a| a == "--tab") && !tab_opens_shortcuts)
             || args.settings_search.is_some(),
         settings_back_stack: Vec::new(),
-        language_menu_open: args.language_menu,
         settings_painted_frame: None,
         shortcuts_open: tab_opens_shortcuts,
         theme_dialog_open: false,
@@ -176,6 +175,8 @@ pub(crate) fn initial_shell(args: &Args, tab_opens_shortcuts: bool) -> ShellStat
             event_stamps: std::collections::VecDeque::new(),
             log_max_rank: None,
             log_filter: String::new(),
+            language_menu_open: args.language_menu,
+            app_lock_password_qa: args.app_lock_state == Some("password"),
         },
     }
 }
@@ -625,7 +626,6 @@ pub(crate) fn initial_session(args: &Args) -> SessionState {
         },
         app_lock_error: args.app_lock_state == Some("wrong"),
         app_lock_attempts: u32::from(args.app_lock_state == Some("wrong")),
-        app_lock_password_qa: args.app_lock_state == Some("password"),
         synced_sticker_favorites: std::collections::HashSet::new(),
         synced_recent_sticker_removals: std::collections::HashMap::new(),
         session_communities: Vec::new(),

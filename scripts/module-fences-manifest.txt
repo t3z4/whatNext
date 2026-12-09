@@ -608,7 +608,6 @@ statefield ShellState conversation_open
 statefield ShellState debug
 statefield ShellState disappearing_open
 statefield ShellState error_copied_at
-statefield ShellState language_menu_open
 statefield ShellState notice
 statefield ShellState portrait
 statefield ShellState profile_anchor
@@ -625,4 +624,3 @@ statefield ShellState theme_dialog_pick
 statefield ShellState tokens
 statefield ShellState ui_confirm
 statefield ShellState ui_panic_count
-statefield SessionState app_lock_password_qa

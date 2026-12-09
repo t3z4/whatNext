@@ -33,6 +33,12 @@ pub(crate) struct DebugState {
     pub(crate) log_max_rank: Option<u8>,
     /// Log viewer substring filter over target + message.
     pub(crate) log_filter: String,
+    /// QA hook (--language-menu): hold the Advanced
+    /// language dropdown open (screenshots).
+    pub(crate) language_menu_open: bool,
+    /// QA seed (--app-lock-state password): open the lock
+    /// screen in password mode for screenshots.
+    pub(crate) app_lock_password_qa: bool,
 }
 
 /// Runtime animation state: in-flight runs and their edge-detection flags.

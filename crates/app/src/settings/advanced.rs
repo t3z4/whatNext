@@ -259,7 +259,7 @@ fn advanced_language(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
             t,
             Some(width),
             crate::widgets::StockMenuFrame::Menu,
-            app.shell.language_menu_open,
+            app.shell.debug.language_menu_open,
             |ui| {
                 for (choice, key) in choices {
                     let label = crate::i18n::t(key);

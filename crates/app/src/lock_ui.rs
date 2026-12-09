@@ -539,7 +539,7 @@ impl App {
         let view_id = egui::Id::unique("app_lock_view");
         let mut view = ctx
             .data(|d| d.get_temp::<(bool, bool)>(view_id))
-            .unwrap_or((self.session.app_lock_password_qa, false));
+            .unwrap_or((self.shell.debug.app_lock_password_qa, false));
         let (mut password_mode, mut reveal) = view;
         let mut submit = false;
         egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_panel))).show(

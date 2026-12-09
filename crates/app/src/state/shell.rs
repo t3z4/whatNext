@@ -56,9 +56,6 @@ pub(crate) struct ShellState {
     /// keep their own parent state and never enter
     /// this stack.
     pub(crate) settings_back_stack: Vec<&'static str>,
-    /// QA hook (--language-menu): hold the Advanced
-    /// language dropdown open (screenshots).
-    pub(crate) language_menu_open: bool,
     /// The Keyboard shortcuts modal is standing (opened from
     /// the settings panel's Keyboard shortcuts row or a
     /// settings search jump, dismissed by its OK button or
