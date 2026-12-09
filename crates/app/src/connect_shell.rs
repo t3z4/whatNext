@@ -154,8 +154,13 @@ pub(crate) fn brand_row(ui: &mut egui::Ui, pal: Palette) {
 /// mode-switch links). Hand-painted so the underline can wear
 /// the green while the text stays ink. Returns the response;
 /// the caller decides what a click does.
-pub(crate) fn link(ui: &mut egui::Ui, text: &str, glyph: Option<Icon>) -> egui::Response {
-    link_impl(ui, text, 15.0, glyph, true)
+pub(crate) fn link(
+    ui: &mut egui::Ui,
+    pal: Palette,
+    text: &str,
+    glyph: Option<Icon>,
+) -> egui::Response {
+    link_impl(ui, pal, text, 15.0, glyph, true)
 }
 
 fn link_impl(
