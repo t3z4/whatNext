@@ -152,6 +152,7 @@ fn panel_row_lands_on_the_page_home() {
     assert!(!app.panels.block_picker_open);
     assert!(app.shell.settings_dest_open);
     assert!(app.shell.settings_page_open);
+}
 
 #[test]
 fn leaving_a_page_clears_its_subpage_for_the_next_visit() {
