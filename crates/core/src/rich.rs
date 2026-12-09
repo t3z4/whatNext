@@ -25,7 +25,13 @@ pub fn apply_vote(
     idx: usize,
 ) -> (Vec<(String, u32)>, Vec<usize>) {
     let mut options = options.to_vec();
-    let mut mine: Vec<usize> = my_votes.to_vec();
+    // A stored selection with duplicates or indices outside
+    // the poll is normalized first, so one vote can never
+    // decrement an option twice on its way out.
+    let mut mine: Vec<usize> =
+        my_votes.iter().copied().filter(|i| *i < options.len()).collect();
+    mine.sort_unstable();
+    mine.dedup();
     if idx >= options.len() {
         return (options, mine);
     }
@@ -82,8 +88,25 @@ pub fn apply_poll_ballot(
     selected: &[usize],
 ) -> PollTally {
     let mut options = options.to_vec();
-    let mut mine: Vec<usize> = my_votes.to_vec();
-    let mut ballots: Vec<(String, Vec<usize>)> = ballots.to_vec();
+    let mut mine: Vec<usize> =
+        my_votes.iter().copied().filter(|i| *i < options.len()).collect();
+    mine.sort_unstable();
+    mine.dedup();
+    // One ballot per voter, last one wins, each selection
+    // deduplicated and in range: a duplicated stored ballot
+    // must not decrement its options twice when replaced.
+    let mut ballots: Vec<(String, Vec<usize>)> = Vec::new();
+    for (voter, selection) in ballots {
+        let mut selection: Vec<usize> =
+            selection.iter().copied().filter(|i| *i < options.len()).collect();
+        selection.sort_unstable();
+        selection.dedup();
+        if let Some(entry) = ballots.iter_mut().find(|(v, _)| v == voter) {
+            entry.1 = selection;
+        } else {
+            ballots.push((voter.clone(), selection));
+        }
+    }
     let mut selected: Vec<usize> =
         selected.iter().copied().filter(|i| *i < options.len()).collect();
     selected.sort_unstable();
@@ -131,6 +154,22 @@ pub struct EventTally {
     pub ballots: Vec<(String, crate::model::EventRsvp)>,
 }
 
+/// One response per responder, last one wins: a duplicated
+/// stored ballot counts once, never twice.
+fn dedup_event_ballots(
+    ballots: &[(String, crate::model::EventRsvp)],
+) -> Vec<(String, crate::model::EventRsvp)> {
+    let mut out: Vec<(String, crate::model::EventRsvp)> = Vec::new();
+    for (responder, response) in ballots {
+        if let Some(entry) = out.iter_mut().find(|(v, _)| v == responder) {
+            entry.1 = *response;
+        } else {
+            out.push((responder.clone(), *response));
+        }
+    }
+    out
+}
+
 /// Applies one responder's answer to an event's tallies,
 /// replacing that responder's previous answer (last-response-
 /// wins, the protocol's rule: a response message carries the
@@ -149,7 +188,7 @@ pub fn apply_event_response(
     response: crate::model::EventRsvp,
 ) -> EventTally {
     let mut mine = my_rsvp;
-    let mut ballots: Vec<(String, crate::model::EventRsvp)> = ballots.to_vec();
+    let mut ballots = dedup_event_ballots(ballots);
     if from_me {
         mine = Some(response);
     } else if let Some(entry) = ballots.iter_mut().find(|(v, _)| v == responder) {
@@ -177,15 +216,16 @@ pub fn apply_event_response(
 /// tallies are recomputed from the remaining ballots.
 #[must_use]
 pub fn retract_event_response(ballots: &[(String, crate::model::EventRsvp)]) -> EventTally {
+    let ballots = dedup_event_ballots(ballots);
     let (mut going, mut maybe, mut not_going) = (0_u32, 0_u32, 0_u32);
-    for (_, r) in ballots {
+    for (_, r) in &ballots {
         match r {
             crate::model::EventRsvp::Going => going += 1,
             crate::model::EventRsvp::Maybe => maybe += 1,
             crate::model::EventRsvp::NotGoing => not_going += 1,
         }
     }
-    EventTally { going, maybe, not_going, my_rsvp: None, ballots: ballots.to_vec() }
+    EventTally { going, maybe, not_going, my_rsvp: None, ballots }
 }
 
 /// Days since the unix epoch for a civil date (Howard
@@ -764,4 +804,94 @@ mod tests {
         assert_eq!(parse_open_graph(html3).expect("og3").title, "Hanya Title");
         assert_eq!(parse_open_graph("<p>kosong</p>"), None);
     }
+    #[test]
+    fn poll_reducers_normalize_duplicated_stored_selections() {
+        let options = vec![
+            ("A".to_owned(), 2u32),
+            ("B".to_owned(), 1u32),
+            ("C".to_owned(), 0u32),
+        ];
+        // My stored selection repeats A and points outside
+        // the poll: moving my vote decrements A once only.
+        let (options, mine) = apply_vote(&options, &[0, 0, 99], false, 1);
+        assert_eq!(options[0].1, 1);
+        assert_eq!(options[1].1, 2);
+        assert_eq!(mine, [1]);
+        // Retracting a duplicated selection also moves once.
+        let (options, mine) = apply_vote(&options, &[1, 1], false, 1);
+        assert_eq!(options[1].1, 1);
+        assert!(mine.is_empty());
+        // An out-of-range vote changes no counts and still
+        // returns a normalized selection.
+        let (options, mine) = apply_vote(&options, &[2, 2, 7], true, 99);
+        assert_eq!(options[2].1, 0);
+        assert_eq!(mine, [2]);
+    }
+
+    #[test]
+    fn poll_ballots_are_idempotent_and_count_each_voter_once() {
+        let options = vec![("A".to_owned(), 0u32), ("B".to_owned(), 0u32)];
+        // Unsorted, duplicated, out-of-range selections
+        // normalize; re-applying the same ballot is a no-op.
+        let tally = apply_poll_ballot(&options, &[], &[], "ana", false, &[1, 0, 1, 42]);
+        assert_eq!(tally.options[0].1, 1);
+        assert_eq!(tally.options[1].1, 1);
+        let again = apply_poll_ballot(
+            &tally.options,
+            &tally.my_votes,
+            &tally.ballots,
+            "ana",
+            false,
+            &[0, 1],
+        );
+        assert_eq!(again.options, tally.options);
+        assert_eq!(again.ballots, tally.ballots);
+        // A duplicated stored ballot for one voter counts
+        // once when that voter clears their vote.
+        let duplicated = vec![
+            ("ana".to_owned(), vec![0usize]),
+            ("ana".to_owned(), vec![0usize, 1]),
+        ];
+        let cleared = apply_poll_ballot(&again.options, &[], &duplicated, "ana", false, &[]);
+        assert_eq!(cleared.options[0].1, 0);
+        assert_eq!(cleared.options[1].1, 0);
+        assert!(cleared.ballots.is_empty());
+        // Total votes always equal the sum of ballot sizes
+        // plus my own selection.
+        let tally = apply_poll_ballot(&cleared.options, &[0], &[], "me", true, &[1]);
+        let tally = apply_poll_ballot(
+            &tally.options,
+            &tally.my_votes,
+            &tally.ballots,
+            "bima",
+            false,
+            &[0, 1],
+        );
+        let total: u32 = tally.options.iter().map(|(_, n)| n).sum();
+        let ballots: usize = tally.ballots.iter().map(|(_, s)| s.len()).sum();
+        assert_eq!(total as usize, ballots + tally.my_votes.len());
+    }
+
+    #[test]
+    fn event_tallies_count_each_responder_once() {
+        use crate::model::EventRsvp::{Going, Maybe, NotGoing};
+        // A duplicated stored ballot: last answer wins and
+        // the responder counts once.
+        let duplicated = vec![
+            ("ana".to_owned(), Going),
+            ("bima".to_owned(), Maybe),
+            ("ana".to_owned(), NotGoing),
+        ];
+        let tally = apply_event_response(None, &duplicated, "citra", false, Going);
+        assert_eq!((tally.going, tally.maybe, tally.not_going), (1, 1, 1));
+        assert_eq!(tally.ballots.len(), 3);
+        // Re-applying the same answers is a no-op.
+        let again = apply_event_response(tally.my_rsvp, &tally.ballots, "ana", false, NotGoing);
+        assert_eq!(again, tally);
+        // Retraction also deduplicates what it keeps.
+        let retracted = retract_event_response(&duplicated);
+        assert_eq!((retracted.going, retracted.maybe, retracted.not_going), (0, 1, 1));
+        assert_eq!(retracted.ballots.len(), 2);
+    }
+
 }
