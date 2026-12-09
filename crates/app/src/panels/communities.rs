@@ -1267,7 +1267,7 @@ impl App {
         photos
     }
 
-/// Seeds the shared demo photo slot in demo mode, the
+    /// Seeds the shared demo photo slot in demo mode, the
     /// way the other screens that read it do.
     fn seed_demo_photo(&mut self, ctx: &egui::Context) {
         if !self.session.live_mode && self.media.photo_texture.is_none() {
