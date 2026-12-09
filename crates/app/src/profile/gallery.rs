@@ -498,17 +498,15 @@ pub(crate) fn media_cell(
     // crossfades on the shared factors.
     let hov = cell_hov;
     let press = cell_press;
-    if press > 0.001 {
+    // One wash at the stronger of the two alphas, so a
+    // release crossfades back to the hover wash instead of
+    // snapping it in after the press decays.
+    let wash_a = (hov * 70.0).max(press * 115.0);
+    if wash_a > 0.5 {
         painter.rect_filled(
             rect,
             CornerRadius::same(t.radius.micro),
-            crate::theme::glass_wash(t, t.bg_panel_alt, (press * 115.0) as u8),
-        );
-    } else if hov > 0.001 {
-        painter.rect_filled(
-            rect,
-            CornerRadius::same(t.radius.micro),
-            crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 70.0) as u8),
+            crate::theme::glass_wash(t, t.bg_panel_alt, wash_a as u8),
         );
     }
 }

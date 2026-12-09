@@ -40,7 +40,7 @@ pub use scroll::*;
 /// branched form rested the decaying press on the hover
 /// fill and then snapped a full step to rest when the
 /// factor ran out.
-pub(crate) fn wash_fill(
+pub fn wash_fill(
     rest: core::theme::Rgb,
     hover: core::theme::Rgb,
     pressed: core::theme::Rgb,

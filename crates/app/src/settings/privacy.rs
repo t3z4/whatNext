@@ -200,12 +200,14 @@ impl App {
         let hov = crate::anim::hover_factor(ui, ("switch_row", id), response.hovered());
         let press =
             crate::anim::press_factor(ui, ("switch_row", id), response.is_pointer_button_down_on());
-        if press > 0.001 {
-            let fill =
-                core::theme::mix(t.bg_panel_alt, core::theme::pressed_step(t.bg_panel_alt), press);
-            ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
-        } else if hov > 0.001 {
-            let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
+        if hov > 0.001 || press > 0.001 {
+            let fill = crate::widgets::wash_fill(
+                t.bg_panel,
+                t.bg_panel_alt,
+                core::theme::pressed_step(t.bg_panel_alt),
+                hov,
+                press,
+            );
             ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
         }
         let label_rect = switch_label_rect(rect, label_w);
