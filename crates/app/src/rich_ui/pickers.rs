@@ -15,7 +15,7 @@ use helpers::{
 
 use forward::{
     forward_picked_chips, forward_send_button, forward_target_list, forward_target_list_height,
-    forward_target_matches, forward_target_row, toggle_forward_target,
+    forward_target_matches, toggle_forward_target,
 };
 
 impl App {

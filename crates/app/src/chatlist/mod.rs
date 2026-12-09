@@ -36,7 +36,6 @@ mod select;
 #[cfg(test)]
 pub(crate) use filters::roster_counts;
 pub(crate) use filters::ChatListMemos;
-pub(crate) use filters::FilterMemo;
 use filters::{filter_label_key, VerifiedBadgeMemo};
 #[allow(unused_imports)] // chat_preview_display is called from test code only
 pub(crate) use rows::{

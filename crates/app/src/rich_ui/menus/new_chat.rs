@@ -273,53 +273,6 @@ pub(crate) fn new_chat_seed(name: &str, phone: &str) -> u8 {
     (hash % 251) as u8
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn state(search: &str) -> crate::state::NewChatState {
-        let mut state = crate::state::NewChatState::new(&crate::state::Args::for_test());
-        state.search = search.to_owned();
-        state
-    }
-
-    /// Outcomes answer their own handle only: the same
-    /// handle in another spelling keeps its answer, a
-    /// different handle drops every stale line so the next
-    /// lookup is offered again.
-    #[test]
-    fn stale_username_outcomes_drop_when_the_handle_changes() {
-        let mut kept = state("@Emma.Wilson");
-        kept.username_not_found = Some("@emma.wilson".to_owned());
-        kept.username_key_required = Some("emma.wilson".to_owned());
-        kept.username_error = Some("boom".to_owned());
-        kept.username_error_for = Some("@EMMA.WILSON".to_owned());
-        drop_stale_username_outcomes(&mut kept);
-        assert!(kept.username_not_found.is_some(), "the same handle keeps its answer");
-        assert!(kept.username_key_required.is_some());
-        assert!(kept.username_error.is_some());
-
-        let mut changed = state("@sarah.miller");
-        changed.username_not_found = Some("@emma.wilson".to_owned());
-        changed.username_key_required = Some("emma.wilson".to_owned());
-        changed.username_error = Some("boom".to_owned());
-        changed.username_error_for = Some("@emma.wilson".to_owned());
-        drop_stale_username_outcomes(&mut changed);
-        assert!(changed.username_not_found.is_none(), "another handle drops the stale answer");
-        assert!(
-            changed.username_key_required.is_none(),
-            "a key-required answer for one handle does not block the next"
-        );
-        assert!(changed.username_error.is_none());
-        assert!(changed.username_error_for.is_none());
-
-        let mut cleared = state("emma");
-        cleared.username_not_found = Some("@emma.wilson".to_owned());
-        drop_stale_username_outcomes(&mut cleared);
-        assert!(cleared.username_not_found.is_none(), "leaving the handle drops its answer");
-    }
-}
-
 /// One action row of the new-chat popup's picker step: an accent disc
 /// carrying the action's glyph in the avatar slot, its label in the text
 /// column, on the shared list row wash. Returns true when clicked.
@@ -420,4 +373,51 @@ pub(super) fn new_chat_contact_row(
     row.response
         .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
     row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state(search: &str) -> crate::state::NewChatState {
+        let mut state = crate::state::NewChatState::new(&crate::state::Args::for_test());
+        state.search = search.to_owned();
+        state
+    }
+
+    /// Outcomes answer their own handle only: the same
+    /// handle in another spelling keeps its answer, a
+    /// different handle drops every stale line so the next
+    /// lookup is offered again.
+    #[test]
+    fn stale_username_outcomes_drop_when_the_handle_changes() {
+        let mut kept = state("@Emma.Wilson");
+        kept.username_not_found = Some("@emma.wilson".to_owned());
+        kept.username_key_required = Some("emma.wilson".to_owned());
+        kept.username_error = Some("boom".to_owned());
+        kept.username_error_for = Some("@EMMA.WILSON".to_owned());
+        drop_stale_username_outcomes(&mut kept);
+        assert!(kept.username_not_found.is_some(), "the same handle keeps its answer");
+        assert!(kept.username_key_required.is_some());
+        assert!(kept.username_error.is_some());
+
+        let mut changed = state("@sarah.miller");
+        changed.username_not_found = Some("@emma.wilson".to_owned());
+        changed.username_key_required = Some("emma.wilson".to_owned());
+        changed.username_error = Some("boom".to_owned());
+        changed.username_error_for = Some("@emma.wilson".to_owned());
+        drop_stale_username_outcomes(&mut changed);
+        assert!(changed.username_not_found.is_none(), "another handle drops the stale answer");
+        assert!(
+            changed.username_key_required.is_none(),
+            "a key-required answer for one handle does not block the next"
+        );
+        assert!(changed.username_error.is_none());
+        assert!(changed.username_error_for.is_none());
+
+        let mut cleared = state("emma");
+        cleared.username_not_found = Some("@emma.wilson".to_owned());
+        drop_stale_username_outcomes(&mut cleared);
+        assert!(cleared.username_not_found.is_none(), "leaving the handle drops its answer");
+    }
 }
