@@ -678,7 +678,7 @@ pub struct ConversationCounts {
 }
 
 fn text_has_link(text: &str) -> bool {
-    text.contains("http://") || text.contains("https://")
+    crate::rich::first_url(text).is_some()
 }
 
 fn message_has_link(message: &Message) -> bool {
@@ -795,13 +795,10 @@ pub struct GalleryLink<'a> {
     pub url: String,
 }
 
-/// The first http(s) URL span in a text, or `None`. A URL runs
-/// to the next whitespace character.
+/// The first http(s) URL span in a text, or `None`: the one
+/// shared extraction rule in [`crate::rich::first_url`].
 fn first_url_in(text: &str) -> Option<String> {
-    let start = text.find("http://").or_else(|| text.find("https://"))?;
-    let rest = &text[start..];
-    let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
-    Some(rest[..end].to_owned())
+    crate::rich::first_url(text)
 }
 
 /// The links of one conversation, in conversation order, one
