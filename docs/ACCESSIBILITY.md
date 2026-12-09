@@ -25,8 +25,9 @@ cycle inside the open menu, Enter and Space activate the
 focused row, and Escape closes the menu and returns focus
 to the widget that held it when the menu opened. The chat
 row menu answers the same keys and opens from the
-focused chat row with the Menu key or Shift+F10; ArrowRight on its Mute
-row opens the submenu flyout and enters it, ArrowLeft or
+focused chat row with the Menu key or Shift+F10;
+ArrowRight on its Mute row opens the submenu flyout and
+enters it, ArrowLeft or
 Escape inside the flyout steps back to the Mute row, and
 ArrowRight on the list row opens the list picker. In the
 chat list, ArrowDown and ArrowUp walk the rows from a
@@ -42,8 +43,8 @@ Favorites list answers the same keys. The Status feed
 Communities overview (the New community row, each
 community header and its inline groups) and the Settings
 panel (the avatar block and the menu rows, entering from
-its search field) walk the same way. Escape closes one layer per
-press: a menu, picker or dialog standing over the
+its search field) walk the same way. Escape closes one
+layer per press: a menu, picker or dialog standing over the
 conversation takes the press, and only a bare conversation
 closes. The confirmation dialog opens with focus on its
 safe action and returns focus to the widget that opened it
