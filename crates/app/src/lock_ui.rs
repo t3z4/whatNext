@@ -753,7 +753,15 @@ mod tests {
     fn text_bounds(out: &egui::FullOutput, text: &str) -> Option<egui::Rect> {
         out.shapes.iter().find_map(|clipped| match &clipped.shape {
             egui::Shape::Text(t) if t.galley.job.text == text => {
-                Some(egui::Rect::from_min_size(t.pos, t.galley.size()))
+                // A centre-aligned galley paints centred on
+                // its pos, not rightward from it.
+                let size = t.galley.size();
+                let min = if t.galley.job.halign == egui::Align::Center {
+                    egui::Pos2::new(t.pos.x - size.x / 2.0, t.pos.y)
+                } else {
+                    t.pos
+                };
+                Some(egui::Rect::from_min_size(min, size))
             }
             _ => None,
         })

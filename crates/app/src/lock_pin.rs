@@ -276,11 +276,7 @@ pub(crate) fn centered_label(
         wrap: egui::text::TextWrapping { max_width: width, ..Default::default() },
         ..Default::default()
     };
-    job.append(
-        text,
-        0.0,
-        egui::text::TextFormat { font_id: font, color, ..Default::default() },
-    );
+    job.append(text, 0.0, egui::text::TextFormat { font_id: font, color, ..Default::default() });
     let galley = ui.ctx().fonts_mut(|f| f.layout_job(job));
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, galley.size().y), egui::Sense::hover());
     // In a centred layout the allocated rect lands half a
