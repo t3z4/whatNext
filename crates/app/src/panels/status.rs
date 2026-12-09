@@ -4365,7 +4365,12 @@ impl App {
                                 Pos2::new(stage_rect.left(), stage_rect.bottom() - band_h),
                                 stage_rect.max,
                             );
-                            painter.rect_filled(band, 0.0, tokens::status::CAPTION_FILL);
+                            let radius = self.tokens().radius.small;
+                            painter.rect_filled(
+                                band,
+                                CornerRadius { nw: 0, ne: 0, sw: radius, se: radius },
+                                tokens::status::CAPTION_FILL,
+                            );
                             painter.galley(
                                 Pos2::new(
                                     stage_rect.center().x - galley.size().x / 2.0,
