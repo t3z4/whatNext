@@ -426,11 +426,8 @@ fn main() -> eframe::Result {
     if let Some(icon) = window_icon() {
         viewport = viewport.with_icon(icon);
     }
-    let options = eframe::NativeOptions {
-        viewport,
-        renderer: advanced_renderer,
-        ..Default::default()
-    };
+    let options =
+        eframe::NativeOptions { viewport, renderer: advanced_renderer, ..Default::default() };
     eframe::run_native(
         "whatNext",
         options,
