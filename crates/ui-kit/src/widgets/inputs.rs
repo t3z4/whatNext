@@ -1,7 +1,8 @@
 //! Text inputs and form controls: text fields, selects, number fields,
 //! form rows, radio rows, switches and the search pill.
 
-use crate::theme::rgb;
+use crate::theme::{rgb, SP_HALF};
+use crate::tokens::{widgets, TEXT_CAPTION};
 use core::theme::Tokens;
 use egui::{self, Color32, CornerRadius, FontId, Pos2, Sense, Stroke, Vec2};
 
@@ -352,7 +353,11 @@ pub fn radio_row(
     } else {
         ui.ctx()
             .fonts_mut(|f| {
-                f.layout_no_wrap(hint.to_owned(), FontId::proportional(12.0), rgb(t.text_faint))
+                f.layout_no_wrap(
+                    hint.to_owned(),
+                    FontId::proportional(TEXT_CAPTION),
+                    rgb(t.text_faint),
+                )
             })
             .size()
             .x
@@ -361,7 +366,7 @@ pub fn radio_row(
     let mut job = egui::text::LayoutJob::single_section(
         label.to_owned(),
         egui::TextFormat {
-            font_id: FontId::proportional(15.0),
+            font_id: FontId::proportional(widgets::BODY_SIZE),
             color: rgb(t.text_primary),
             ..Default::default()
         },
@@ -379,7 +384,7 @@ pub fn radio_row(
             Pos2::new(x + label_w + 10.0, cy),
             egui::Align2::LEFT_CENTER,
             hint,
-            FontId::proportional(12.0),
+            FontId::proportional(TEXT_CAPTION),
             rgb(t.text_faint),
         );
     }
@@ -448,8 +453,8 @@ pub fn switch_paint(
     // the light off-state thumb stays readable on its grey track
     // in the light scheme, where tone alone cannot separate a
     // white thumb from a light track.
-    painter.circle_filled(Pos2::new(cx, cy + 1.5), r + 0.5, Color32::from_black_alpha(26));
-    painter.circle_filled(Pos2::new(cx, cy + 1.0), r, Color32::from_black_alpha(36));
+    painter.circle_filled(Pos2::new(cx, cy + 1.5), r + 0.5, widgets::SWITCH_SHADOW_OUTER);
+    painter.circle_filled(Pos2::new(cx, cy + 1.0), r, widgets::SWITCH_SHADOW_INNER);
     // The off thumb is the scheme's light pole: near-white on a
     // dark scheme, the white shell surface on a light one. On,
     // it takes the accent's own on-colour.
@@ -577,7 +582,7 @@ pub fn checkbox_row(ui: &mut egui::Ui, t: Tokens, checked: bool, label: &str) ->
     let mut job = egui::text::LayoutJob::single_section(
         label.to_owned(),
         egui::TextFormat {
-            font_id: FontId::proportional(15.0),
+            font_id: FontId::proportional(widgets::BODY_SIZE),
             color: rgb(t.text_primary),
             ..Default::default()
         },
@@ -642,7 +647,7 @@ pub fn search_pill(
     let fill = core::theme::active_surface_step(t.bg_panel, t.text_primary);
     let search_frame = egui::Frame::new()
         .fill(rgb(fill))
-        .corner_radius(CornerRadius::same(20))
+        .corner_radius(CornerRadius::same(widgets::SEARCH_PILL_RADIUS))
         .inner_margin(egui::Margin::symmetric(16, crate::theme::SP_2_5 as i8))
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
@@ -661,7 +666,7 @@ pub fn search_pill(
                 let search = egui::TextEdit::singleline(value)
                     .id(id)
                     .hint_text(hint)
-                    .font(FontId::proportional(15.0))
+                    .font(FontId::proportional(widgets::BODY_SIZE))
                     .desired_width(search_width)
                     .frame(egui::Frame::NONE);
                 let resp = ui.add(search);
@@ -732,7 +737,7 @@ pub fn search_pill(
         ui,
         t,
         search_frame.response.rect,
-        CornerRadius::same(20),
+        CornerRadius::same(widgets::SEARCH_PILL_RADIUS),
         id,
         ui.is_enabled() && ui.rect_contains_pointer(search_frame.response.rect),
         focused,
@@ -741,7 +746,7 @@ pub fn search_pill(
         let ring = t.accent;
         ui.painter().rect_stroke(
             search_frame.response.rect,
-            CornerRadius::same(20),
+            CornerRadius::same(widgets::SEARCH_PILL_RADIUS),
             Stroke::new(
                 1.5_f32,
                 Color32::from_rgba_unmultiplied(ring.0, ring.1, ring.2, (255.0 * focus_p) as u8),
