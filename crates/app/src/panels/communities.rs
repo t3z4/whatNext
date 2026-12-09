@@ -1471,8 +1471,7 @@ impl App {
                         Some(CommunityAdmin {
                             members: &members_owned,
                             member_photos: member_photos.clone(),
-                            own_admin,
-                            own_addresses: self.own_jids(),
+                            own_admin, own_addresses: self.own_jids(),
                             invite_link: invite_owned.as_deref(),
                             link_candidates: candidates_owned.iter().collect(),
                             link_picker_open: self.panels.community_link_picker_open,
