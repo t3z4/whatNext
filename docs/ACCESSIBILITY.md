@@ -29,7 +29,10 @@ focused row (ArrowDown also enters from the search field),
 Home and End jump to the first and last chat, PageDown and
 PageUp move a viewport at a time, and Enter or Space opens
 the focused chat; walking past the painted rows scrolls
-the target row into view.
+the target row into view. Escape closes one layer per
+press: a menu, picker or dialog standing over the
+conversation takes the press, and only a bare conversation
+closes.
 
 Hit targets follow the WCAG 2.5.8 AA floor of 24 pt. The
 picker chip remove buttons, the password reveal toggle and
