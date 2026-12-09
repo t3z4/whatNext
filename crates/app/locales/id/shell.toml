@@ -136,3 +136,9 @@
 "connect.passkey_verifying" = "Passkey diterima. Menyelesaikan penautan…"
 "connect.passkey_confirm_body" = "Periksa kode ini cocok dengan kode yang ditampilkan untuk penautan ini, lalu konfirmasikan."
 "connect.passkey_confirm_button" = "Konfirmasi"
+
+# ---- tray notices ----
+"tray.still_running_title" = "whatNext masih berjalan"
+"tray.still_running_body" = "whatNext berpindah ke baki sistem. Buka lagi dari ikon baki, atau keluar dari menu ikon baki."
+"tray.hide_failed_title" = "whatNext tidak dapat bersembunyi di baki pada desktop ini"
+"tray.hide_failed_body" = "Jendela tetap terlihat saat whatNext mencoba berpindah ke baki, jadi menutup jendela sekarang keluar dari whatNext."
