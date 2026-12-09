@@ -16,6 +16,7 @@ use eframe::egui::{
     self, Align, Color32, CornerRadius, FontFamily, FontId, Layout, Pos2, Rect, Sense, Stroke, Vec2,
 };
 
+mod album;
 mod avatar;
 #[cfg(test)]
 mod clamp_tests;
@@ -62,9 +63,12 @@ use voice::{
     voice_show_unplayed_dot, voice_wave_rect, VOICE_DL, VOICE_H, VOICE_PILL_W,
 };
 
+pub(crate) use album::message_album;
+#[cfg(test)]
+use album::{album_caption, album_meta_message};
+pub(crate) use media::MediaCtx;
 #[cfg(test)]
 use media::{album_grid, human_size, ALBUM_GAP, ALBUM_TILE_H, ALBUM_TILE_W};
-pub(crate) use media::{message_album, MediaCtx};
 #[cfg(test)]
 use text::{is_placeholder_time, META_GLYPH_SIZE};
 pub(crate) use text::{paint_clock, paint_ticks, tick_count, tick_span};
