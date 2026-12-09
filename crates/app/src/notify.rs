@@ -159,8 +159,7 @@ pub(crate) fn compose(settings: NotifySettings, req: &NotifyRequest) -> (String,
         _ => "whatNext".to_owned(),
     };
     let body = if settings.preview {
-        preview_text(&req.body)
-            .unwrap_or_else(|| crate::i18n::t("notifications.new_message"))
+        preview_text(&req.body).unwrap_or_else(|| crate::i18n::t("notifications.new_message"))
     } else {
         crate::i18n::t("notifications.new_message")
     };
@@ -231,12 +230,8 @@ pub(crate) fn plan_popups(
         let messages: usize = tail.iter().map(|(_, count)| count).sum();
         popups.push((
             "whatNext".to_owned(),
-            crate::i18n::tf(
-                "notifications.new_messages_in_chats",
-                "count",
-                &messages.to_string(),
-            )
-            .replace("{chats}", &tail.len().to_string()),
+            crate::i18n::tf("notifications.new_messages_in_chats", "count", &messages.to_string())
+                .replace("{chats}", &tail.len().to_string()),
         ));
     }
     popups
@@ -251,8 +246,7 @@ fn popup_for(settings: NotifySettings, rep: &NotifyRequest, count: usize) -> (St
     if count == 1 {
         compose(settings, rep)
     } else {
-        let body =
-            crate::i18n::tf("notifications.new_messages", "count", &count.to_string());
+        let body = crate::i18n::tf("notifications.new_messages", "count", &count.to_string());
         if rep.locked || rep.title.trim().is_empty() {
             ("whatNext".to_owned(), body)
         } else {
