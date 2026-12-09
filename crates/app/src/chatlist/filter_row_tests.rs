@@ -437,7 +437,11 @@ fn chip_row_paints_on_the_disc_axis() {
             continue;
         }
         match &clipped.shape {
-            egui::Shape::Rect(_) if (r.height() - 28.0).abs() < 0.51 && r.width() > 30.0 => {
+            // One chip paints two rects on the same bounds:
+            // its fill and its inset outline ring.
+            egui::Shape::Rect(_)
+                if (r.height() - 28.0).abs() < 0.51 && r.width() > 30.0 && !chips.contains(&r) =>
+            {
                 chips.push(r)
             }
             egui::Shape::Circle(_) => disc = Some(r),

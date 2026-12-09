@@ -1,7 +1,8 @@
 //! Text inputs and form controls: text fields, selects, number fields,
 //! form rows, radio rows, switches and the search pill.
 
-use crate::theme::{rgb, SP_HALF};
+use crate::theme::rgb;
+use crate::tokens::{widgets, TEXT_CAPTION};
 use core::theme::Tokens;
 use egui::{self, Color32, CornerRadius, FontId, Pos2, Sense, Stroke, Vec2};
 
@@ -352,7 +353,11 @@ pub fn radio_row(
     } else {
         ui.ctx()
             .fonts_mut(|f| {
-                f.layout_no_wrap(hint.to_owned(), FontId::proportional(12.0), rgb(t.text_faint))
+                f.layout_no_wrap(
+                    hint.to_owned(),
+                    FontId::proportional(TEXT_CAPTION),
+                    rgb(t.text_faint),
+                )
             })
             .size()
             .x
@@ -361,7 +366,7 @@ pub fn radio_row(
     let mut job = egui::text::LayoutJob::single_section(
         label.to_owned(),
         egui::TextFormat {
-            font_id: FontId::proportional(15.0),
+            font_id: FontId::proportional(widgets::BODY_SIZE),
             color: rgb(t.text_primary),
             ..Default::default()
         },
@@ -379,7 +384,7 @@ pub fn radio_row(
             Pos2::new(x + label_w + 10.0, cy),
             egui::Align2::LEFT_CENTER,
             hint,
-            FontId::proportional(12.0),
+            FontId::proportional(TEXT_CAPTION),
             rgb(t.text_faint),
         );
     }
@@ -448,8 +453,8 @@ pub fn switch_paint(
     // the light off-state thumb stays readable on its grey track
     // in the light scheme, where tone alone cannot separate a
     // white thumb from a light track.
-    painter.circle_filled(Pos2::new(cx, cy + 1.5), r + 0.5, Color32::from_black_alpha(26));
-    painter.circle_filled(Pos2::new(cx, cy + 1.0), r, Color32::from_black_alpha(36));
+    painter.circle_filled(Pos2::new(cx, cy + 1.5), r + 0.5, widgets::SWITCH_SHADOW_OUTER);
+    painter.circle_filled(Pos2::new(cx, cy + 1.0), r, widgets::SWITCH_SHADOW_INNER);
     // The off thumb is the scheme's light pole: near-white on a
     // dark scheme, the white shell surface on a light one. On,
     // it takes the accent's own on-colour.
@@ -577,7 +582,7 @@ pub fn checkbox_row(ui: &mut egui::Ui, t: Tokens, checked: bool, label: &str) ->
     let mut job = egui::text::LayoutJob::single_section(
         label.to_owned(),
         egui::TextFormat {
-            font_id: FontId::proportional(15.0),
+            font_id: FontId::proportional(widgets::BODY_SIZE),
             color: rgb(t.text_primary),
             ..Default::default()
         },
@@ -604,8 +609,10 @@ pub fn checkbox_row(ui: &mut egui::Ui, t: Tokens, checked: bool, label: &str) ->
 }
 
 /// The one search pill for list panels (chat list, starred,
-/// calls) and the pickers: a glass pill with the search glyph,
-/// a frameless 15 pt editor, a clear disc while the query is
+/// calls) and the pickers: a 40 pt pill on the active surface
+/// wash, the search glyph 16 px in with a 12 px gap to the
+/// frameless 15 pt editor (the reference search bar's pointer
+/// density), a clear disc while the query is
 /// non-empty (the native field's own way out, so a query never
 /// has to be selected and deleted by hand), and the shared
 /// accent focus ring, which fades in on the switch spring
@@ -621,8 +628,8 @@ pub fn checkbox_row(ui: &mut egui::Ui, t: Tokens, checked: bool, label: &str) ->
 /// row too narrow for the fixed parts alone. A floor here
 /// only pushed the pill past the panel edge.
 fn search_editor_width(available_width: f32, has_query: bool) -> f32 {
-    let clear_w = if has_query { 28.0 } else { 0.0 };
-    (available_width - 46.0 - clear_w).max(0.0)
+    let clear_w = if has_query { 36.0 } else { 0.0 };
+    (available_width - 64.0 - clear_w).max(0.0)
 }
 
 pub fn search_pill(
@@ -637,13 +644,14 @@ pub fn search_pill(
     let search_width = search_editor_width(ui.available_width(), has_query);
     let focused = ui.ctx().memory(|m| m.has_focus(id));
     let focus_p = crate::anim::switch_factor(ui, ("search_pill_focus", id), focused);
+    let fill = core::theme::active_surface_step(t.bg_panel, t.text_primary);
     let search_frame = egui::Frame::new()
-        .fill(crate::theme::glass_tint(t, t.bg_search))
-        .corner_radius(CornerRadius::same(20))
-        .inner_margin(egui::Margin::symmetric(crate::theme::SP_3 as i8, crate::theme::SP_2_5 as i8))
+        .fill(rgb(fill))
+        .corner_radius(CornerRadius::same(widgets::SEARCH_PILL_RADIUS))
+        .inner_margin(egui::Margin::symmetric(16, crate::theme::SP_2_5 as i8))
         .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
             ui.horizontal(|ui| {
-                ui.add_space(SP_HALF);
                 {
                     let (irect, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
                     crate::icons::draw(
@@ -652,13 +660,13 @@ pub fn search_pill(
                         irect.center(),
                         crate::icons::SIZE_MENU,
                         rgb(core::theme::mix(t.text_faint, t.accent, focus_p)),
-                        crate::theme::glass_tint(t, t.bg_search),
+                        rgb(fill),
                     );
                 }
                 let search = egui::TextEdit::singleline(value)
                     .id(id)
                     .hint_text(hint)
-                    .font(FontId::proportional(15.0))
+                    .font(FontId::proportional(widgets::BODY_SIZE))
                     .desired_width(search_width)
                     .frame(egui::Frame::NONE);
                 let resp = ui.add(search);
@@ -701,7 +709,7 @@ pub fn search_pill(
                         x_rect.center(),
                         15.0 * (1.0 - 0.08 * press),
                         rgb(core::theme::mix(t.text_secondary, t.text_primary, hov)),
-                        crate::theme::glass_tint(t, t.bg_search),
+                        rgb(fill),
                     );
                     if x_resp.has_focus() {
                         ui.painter().circle_stroke(
@@ -729,7 +737,7 @@ pub fn search_pill(
         ui,
         t,
         search_frame.response.rect,
-        CornerRadius::same(20),
+        CornerRadius::same(widgets::SEARCH_PILL_RADIUS),
         id,
         ui.is_enabled() && ui.rect_contains_pointer(search_frame.response.rect),
         focused,
@@ -738,7 +746,7 @@ pub fn search_pill(
         let ring = t.accent;
         ui.painter().rect_stroke(
             search_frame.response.rect,
-            CornerRadius::same(20),
+            CornerRadius::same(widgets::SEARCH_PILL_RADIUS),
             Stroke::new(
                 1.5_f32,
                 Color32::from_rgba_unmultiplied(ring.0, ring.1, ring.2, (255.0 * focus_p) as u8),
@@ -760,9 +768,9 @@ mod tests {
 
     #[test]
     fn search_editor_width_never_overflows_a_narrow_row() {
-        assert_eq!(search_editor_width(440.0, false), 394.0);
-        assert_eq!(search_editor_width(440.0, true), 366.0);
-        assert_eq!(search_editor_width(80.0, true), 6.0);
+        assert_eq!(search_editor_width(440.0, false), 376.0);
+        assert_eq!(search_editor_width(440.0, true), 340.0);
+        assert_eq!(search_editor_width(80.0, true), 0.0);
         assert_eq!(search_editor_width(40.0, false), 0.0);
     }
 

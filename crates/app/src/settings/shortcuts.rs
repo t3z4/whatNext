@@ -1,6 +1,7 @@
 //! The Keyboard shortcuts dialog. Like the reference
 //! client, the settings list entry opens the modal dialog
-//! directly: two columns of label and key-cap rows over a
+//! directly: label and key-cap rows in two columns (one at
+//! narrow widths) over a
 //! dim, scrollable, with one green OK button. There is no
 //! shortcuts settings page behind the entry (a page whose
 //! only row opened this dialog was a wrapper, not a
@@ -99,16 +100,32 @@ impl App {
     }
 }
 
-/// The dialog's two-column row block. The table is in the
-/// reference dialog's row-major order, so the rows deal out
-/// across the columns one row at a time: even rows down the
-/// left column, odd rows down the right, and each visual row
-/// pairs a left entry with the right entry native puts next
-/// to it.
+/// How many columns the row block lays out at a body
+/// width: two at the reference dialog's width, one when
+/// the window is narrow enough that a half column would
+/// squeeze the label into its key caps (the minimum
+/// window leaves each column about 110 px, narrower than
+/// most labels plus their chord).
+fn shortcut_column_count(body_w: f32) -> usize {
+    if body_w < 560.0 {
+        1
+    } else {
+        2
+    }
+}
+
+/// The dialog's row block. The table is in the reference
+/// dialog's row-major order, so at two columns the rows
+/// deal out across the columns one row at a time: even
+/// rows down the left column, odd rows down the right,
+/// and each visual row pairs a left entry with the right
+/// entry native puts next to it. At one column the rows
+/// keep table order top to bottom.
 fn shortcut_columns(ui: &mut egui::Ui, t: core::theme::Tokens, rows: &[&Shortcut]) {
-    ui.columns(2, |cols| {
+    let count = shortcut_column_count(ui.available_width());
+    ui.columns(count, |cols| {
         for (i, shortcut) in rows.iter().enumerate() {
-            shortcut_row(&mut cols[i % 2], t, shortcut);
+            shortcut_row(&mut cols[i % count], t, shortcut);
         }
     });
 }
@@ -123,17 +140,27 @@ fn shortcut_row(ui: &mut egui::Ui, t: core::theme::Tokens, shortcut: &Shortcut) 
         Vec2::new((ui.available_width() - 12.0).max(0.0), 45.0),
         Sense::hover(),
     );
+    // The key caps: one chip per chord part, laid out from
+    // the row's right edge backwards so the sequence reads
+    // left to right in chord order. Their total width is
+    // measured first so the label ellipsizes clear of them
+    // instead of painting underneath at narrow widths.
+    let parts: Vec<&str> = shortcut.chord.split('+').collect();
+    let chips_w: f32 =
+        parts.iter().map(|part| 14.0 + part.chars().count() as f32 * 7.0 + 4.0).sum();
+    let label = crate::widgets::ellipsize(
+        ui,
+        &crate::i18n::t(shortcut.label_key),
+        FontId::proportional(13.5),
+        (rect.width() - chips_w - 8.0).max(0.0),
+    );
     ui.painter().text(
         Pos2::new(rect.left(), rect.center().y),
         egui::Align2::LEFT_CENTER,
-        crate::i18n::t(shortcut.label_key),
+        label,
         FontId::proportional(13.5),
         rgb(t.text_primary),
     );
-    // The key caps: one chip per chord part, laid out from
-    // the row's right edge backwards so the sequence reads
-    // left to right in chord order.
-    let parts: Vec<&str> = shortcut.chord.split('+').collect();
     let mut x = rect.right();
     for part in parts.iter().rev() {
         let chip_w = 14.0 + part.chars().count() as f32 * 7.0;
@@ -157,5 +184,21 @@ fn shortcut_row(ui: &mut egui::Ui, t: core::theme::Tokens, shortcut: &Shortcut) 
             rgb(t.text_secondary),
         );
         x -= 4.0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shortcut_column_count;
+
+    #[test]
+    fn shortcut_columns_collapse_at_narrow_widths() {
+        // The minimum window leaves a body near 232 px:
+        // one column, so labels keep room beside their
+        // key caps. The reference width keeps two.
+        assert_eq!(shortcut_column_count(232.0), 1);
+        assert_eq!(shortcut_column_count(559.0), 1);
+        assert_eq!(shortcut_column_count(560.0), 2);
+        assert_eq!(shortcut_column_count(824.0), 2);
     }
 }

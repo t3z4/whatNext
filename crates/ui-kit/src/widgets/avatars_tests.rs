@@ -99,6 +99,9 @@ mod tests {
         assert_eq!(avatar_initial("Ismeya - AH"), Some('I'));
         assert_eq!(avatar_initial("juan - IF'26"), Some('J'));
         assert_eq!(avatar_initial("  B"), Some('B'));
+        // The push-name marker is not the initial.
+        assert_eq!(avatar_initial("~Dani Joest"), Some('D'));
+        assert_eq!(avatar_initial("~+62 812-5677-7678"), None);
         assert_eq!(avatar_initial("+62 812-5677-7678"), None);
         assert_eq!(avatar_initial("0812 3456"), None);
         assert_eq!(avatar_initial(""), None);
@@ -170,8 +173,34 @@ mod tests {
         assert!(!text_runs(&group).iter().any(|t| t == "L"));
     }
 
+    /// An initial letter paints its ink on the disc center
+    /// whatever the letter: cap-only letters, the descender
+    /// tail of Q and the off-advance ink of K and J all
+    /// center by their tight bounds, not the line box.
+    #[test]
+    fn initial_ink_paints_on_disc_center() {
+        for name in ["Ana", "Katarina", "Quinn", "Juan", "Wulan", "Ira"] {
+            let shapes = painted_placeholder(name, false, 3, true);
+            let ink = shapes
+                .iter()
+                .filter_map(|s| match s {
+                    Shape::Text(text) if text.galley.job.text.chars().count() == 1 => {
+                        Some(text.galley.mesh_bounds.translate(text.pos.to_vec2()))
+                    }
+                    _ => None,
+                })
+                .reduce(|a, b| a.union(b))
+                .expect("the initial paints");
+            assert!(
+                (ink.center().x - 60.0).abs() <= 0.01 && (ink.center().y - 60.0).abs() <= 0.01,
+                "{name} ink center {:?} vs disc center (60, 60)",
+                ink.center()
+            );
+        }
+    }
+
     /// The shapes a placeholder paints inside its avatar slot
-    /// (a 100 pt square around the harness centre): the panel
+    /// (a 100 pt square around the harness center): the panel
     /// background the harness itself paints spans the whole
     /// frame and is not the placeholder's doing, so shape
     /// assertions about an avatar must be scoped to its slot.
@@ -459,7 +488,7 @@ mod tests {
         assert_eq!(avatar_initial("\u{00df}eta"), Some('S'));
         assert_eq!(avatar_initial("\t\n  mira"), Some('M'));
         assert_eq!(avatar_initial("\u{1f600} Happy"), None);
-        assert_eq!(avatar_initial("~wave"), None);
+        assert_eq!(avatar_initial("~wave"), Some('W'));
         assert_eq!(avatar_initial("   "), None);
         assert_eq!(avatar_initial("-"), None);
     }

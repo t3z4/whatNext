@@ -169,10 +169,8 @@ pub(super) fn paint_tail(
             .reactions
             .iter()
             .map(|(emoji, count)| {
-                // Native suppresses the count for a single
-                // reaction: the pill is the emoji alone.
-                let label = if *count == 1 { emoji.clone() } else { format!("{emoji} {count}") };
-                let w = measure_text(ui, &label, small_font.clone()) + 13.0;
+                let label = reaction_pill_label(emoji, *count);
+                let w = reaction_pill_width(measure_text(ui, &label, small_font.clone()));
                 (label, w)
             })
             .collect();
@@ -203,8 +201,13 @@ pub(super) fn paint_tail(
                 CornerRadius::same((pill.height() / 2.0).round() as u8),
                 rgb(t.bg_panel),
             );
+            // The label centres on the pill by its own
+            // galley size: a fixed top offset left the emoji
+            // (whose line box outgrows the 10 px count font)
+            // riding high or low by whichever glyph led.
             let g = layout_text(ui, label, small_font.clone(), text_color, *w);
-            painter.galley(Pos2::new(pill.left() + 6.5, pill.top() + 3.0), g, text_color);
+            let origin = pill.center() - g.size() / 2.0;
+            painter.galley(origin, g, text_color);
         }
         reaction_rows = strip.last().map_or(1, |last| last.0 + 1);
     }

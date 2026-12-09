@@ -22,6 +22,7 @@
 "common.unmute" = "Unmute"
 "common.unblock" = "Unblock"
 "common.back" = "Back"
+"common.add" = "Add"
 "presence.online" = "online"
 "presence.last_seen_today" = "last seen today at {time}"
 "presence.last_seen_yesterday" = "last seen yesterday at {time}"

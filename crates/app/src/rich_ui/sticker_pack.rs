@@ -113,7 +113,14 @@ impl App {
     /// preview when the view came from a bubble, the favorite
     /// state when the sync data carries one, and the pack grid
     /// whose tiles send, scrolling inside the dialog.
-    pub(crate) fn draw_sticker_pack_view(&mut self, ctx: &egui::Context) {
+    /// The sticker pack view's modal snapshot for this frame:
+    /// consumes the QA open hook, stashes the live view so the
+    /// exit animation can keep painting it, and resolves the
+    /// modal phase. `None` when the view is fully closed.
+    fn sticker_pack_snapshot(
+        &mut self,
+        ctx: &egui::Context,
+    ) -> Option<(f32, bool, crate::state::StickerPackView)> {
         // The QA hook opens the view on the first local pack
         // once the packs are read; consuming it here keeps the
         // opening on the draw path that can refresh the list.
@@ -131,17 +138,20 @@ impl App {
                 d.insert_temp(egui::Id::unique("sticker_pack_snap"), view.clone());
             });
         }
-        let Some(p) = crate::anim::modal_phase(
+        let p = crate::anim::modal_phase(
             ctx,
             "sticker_pack_view",
             self.conversation.picker.sticker_pack_view.is_some(),
-        ) else {
-            return;
-        };
+        )?;
         let exiting = self.conversation.picker.sticker_pack_view.is_none();
-        let Some(view) = ctx.data(|d| {
+        let view = ctx.data(|d| {
             d.get_temp::<crate::state::StickerPackView>(egui::Id::unique("sticker_pack_snap"))
-        }) else {
+        })?;
+        Some((p, exiting, view))
+    }
+
+    pub(crate) fn draw_sticker_pack_view(&mut self, ctx: &egui::Context) {
+        let Some((p, exiting, view)) = self.sticker_pack_snapshot(ctx) else {
             return;
         };
         let t = self.shell.tokens;

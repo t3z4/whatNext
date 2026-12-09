@@ -1,9 +1,10 @@
 //! The update dialog: the popup the rail update button opens.
 //!
-//! One surface speaks for every phase of the updater in
-//! update.rs: checking, up to date, the offer (current version,
-//! new version, and the release's own notes), the live download
-//! progress, the staged restart, and a failure with a retry. It
+//! The decision surface of the updater in update.rs: the
+//! offer (current version, new version, and the release's
+//! own notes), the staged restart, and a failure with a
+//! retry. Checking and downloading are background work
+//! reported by toast and never open this dialog. It
 //! rides the house modal shell (the confirm dialog's anatomy:
 //! backdrop Area, centered dialog frame, safe action first,
 //! confirming action last) and the existing machinery end to
