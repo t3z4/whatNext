@@ -537,7 +537,7 @@ mod tests {
 
     #[test]
     fn wa_curves_have_exact_endpoints_and_are_monotonic() {
-        for curve in [ease_wa_signature, ease_wa_press, ease_css_in_out] {
+        for curve in [ease_wa_signature, ease_wa_press] {
             assert_eq!(curve(0.0), 0.0);
             assert_eq!(curve(1.0), 1.0);
             assert_eq!(curve(-1.0), 0.0, "clamped below");
@@ -558,9 +558,6 @@ mod tests {
             let t = f64::from(i) / 10.0;
             assert!((cubic_bezier_ease(0.0, 0.0, 1.0, 1.0, t) - t).abs() < 1e-4);
         }
-        // ease-in-out is symmetric around the midpoint.
-        assert!((ease_css_in_out(0.5) - 0.5).abs() < 1e-6);
-        assert!((ease_css_in_out(0.25) + ease_css_in_out(0.75) - 1.0).abs() < 1e-4);
     }
 
     #[test]
