@@ -1,4 +1,4 @@
-use super::calls_favorites::favorite_chats;
+use super::calls_favorites::{favorite_chats, title_matches_query};
 use super::{
     call_back_icon, call_log_source, day_time_line, format_duration_label, group_calls,
     missed_date_label, picker_call_actions, picker_targets, relative_day,
@@ -649,6 +649,18 @@ fn favorites_section_honors_search_lock_and_channel_rules() {
     assert_eq!(found[0].title, "Liam Walker");
     assert!(favorite_chats(&chats, "").iter().all(|c| c.id != locked_id));
     assert!(favorite_chats(&chats, "nobody").is_empty());
+}
+
+#[test]
+fn title_matches_query_keeps_case_insensitive_semantics() {
+    assert!(title_matches_query("Liam Walker", "liam"));
+    assert!(title_matches_query("Liam Walker", "WALK".to_lowercase().as_str()));
+    assert!(!title_matches_query("Liam Walker", "nobody"));
+    assert!(title_matches_query("Liam Walker", ""));
+    assert!(!title_matches_query("Li", "liam"));
+    // Non-ASCII titles keep Unicode lowercase matching.
+    assert!(title_matches_query("Søren Åse", "søren"));
+    assert!(title_matches_query("Søren Åse", "åse"));
 }
 
 #[test]

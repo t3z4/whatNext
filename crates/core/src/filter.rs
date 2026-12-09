@@ -123,7 +123,10 @@ fn contains_folded(haystack: &str, needle: &str) -> bool {
 /// preserving the input order (which the provider keeps recency-sorted).
 ///
 /// The search matches the chat title, the preview text, and the preview
-/// sender, case-insensitively.
+/// sender, case-insensitively. A multi-word query matches word by
+/// word in any order, each word against any of those fields, so
+/// "johnson mike" and a name plus a word from the preview both
+/// find the chat the way the native search does.
 ///
 /// A typed query on the plain (All) list also matches archived chats:
 /// the Archived panel carries no search control, matching native, so
@@ -135,22 +138,23 @@ fn contains_folded(haystack: &str, needle: &str) -> bool {
 /// channels live under their own preset.
 #[must_use]
 pub fn filter_chats<'a>(chats: &'a [Chat], filter: ChatFilter, query: &str) -> Vec<&'a Chat> {
-    let query = query.trim().to_lowercase();
+    let tokens: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
     let mut matched: Vec<&Chat> = chats
         .iter()
         .filter(|c| {
             filter.matches(c)
                 || (filter == ChatFilter::All
-                    && !query.is_empty()
+                    && !tokens.is_empty()
                     && c.archived
                     && !c.locked
                     && c.kind != ChatKind::Channel)
         })
         .filter(|c| {
-            query.is_empty()
-                || contains_folded(&c.title, &query)
-                || contains_folded(&c.preview, &query)
-                || c.preview_sender.as_deref().is_some_and(|s| contains_folded(s, &query))
+            tokens.iter().all(|token| {
+                contains_folded(&c.title, token)
+                    || contains_folded(&c.preview, token)
+                    || c.preview_sender.as_deref().is_some_and(|s| contains_folded(s, token))
+            })
         })
         .collect();
     // Stable partition: pinned first, original order kept inside each part.

@@ -42,7 +42,10 @@ pub(crate) fn mask_phones(text: &str) -> String {
         }
     };
     for ch in text.chars() {
-        if ch.is_ascii_digit() || matches!(ch, '+' | '-' | ' ') && !run.is_empty() {
+        if ch.is_ascii_digit()
+            || matches!(ch, '+' | '-' | ' ' | '(' | ')') && !run.is_empty()
+            || ch == '(' && run.is_empty()
+        {
             run.push(ch);
             if ch.is_ascii_digit() {
                 digits.push(ch);
@@ -62,14 +65,19 @@ pub(crate) fn mask_phones(text: &str) -> String {
     out
 }
 
-/// Byte offset of a case-insensitive "bearer " prefix in `text`.
-fn find_bearer(text: &str) -> Option<usize> {
+/// Byte offset of an ASCII case-insensitive `needle` in `text`,
+/// searching from `from`. Byte-wise on purpose: lowercasing the
+/// haystack first changes byte lengths for characters such as
+/// `\u{130}` (whose lowercase form is longer), which shifts every
+/// offset after it and can slice the original string at the
+/// wrong place.
+fn find_ascii_ci(text: &str, needle: &str, from: usize) -> Option<usize> {
     let b = text.as_bytes();
-    let needle = b"bearer ";
-    if b.len() < needle.len() {
+    let n = needle.as_bytes();
+    if from > b.len() || b.len() - from < n.len() {
         return None;
     }
-    (0..=b.len() - needle.len()).find(|&i| b[i..i + needle.len()].eq_ignore_ascii_case(needle))
+    (from..=b.len() - n.len()).find(|&i| b[i..i + n.len()].eq_ignore_ascii_case(n))
 }
 
 /// Redacts secrets from a log line or summary. Applied to every
@@ -94,11 +102,21 @@ pub fn redact(text: &str) -> String {
         }
     }
     out.push_str(rest);
-    // "Bearer <token>": mask the token itself, not just the prefix.
+    // "Bearer <token>": mask the token itself, not just the
+    // prefix. Any run of spaces or tabs may separate the scheme
+    // from the token in a pasted header.
     let mut masked_bearer = String::with_capacity(out.len());
     let mut rest = out.as_str();
-    while let Some(idx) = find_bearer(rest) {
-        let token_start = idx + "bearer ".len();
+    while let Some(idx) = find_ascii_ci(rest, "bearer", 0) {
+        let after = &rest[idx + "bearer".len()..];
+        let sep = after.len() - after.trim_start_matches([' ', '\t']).len();
+        if sep == 0 {
+            // "bearer" glued to other text is not a header.
+            masked_bearer.push_str(&rest[..idx + "bearer".len()]);
+            rest = after;
+            continue;
+        }
+        let token_start = idx + "bearer".len() + sep;
         let tail = &rest[token_start..];
         let token_end = tail
             .find(|c: char| {
@@ -128,24 +146,57 @@ pub fn redact(text: &str) -> String {
         rebuilt.push_str(rest);
         out = rebuilt;
     }
-    // pair_code=XXXX / api_key=... / token=... assignments,
-    // wherever they appear (log lines, JSON members, prose).
-    let mut masked = out.clone();
-    for key in ["pair_code=", "api_key=", "apikey=", "token=", "password="] {
+    mask_phones(&mask_labelled_secrets(&out))
+}
+
+/// Masks labelled secrets wherever they appear: `token=value`,
+/// `token: value`, and the quoted JSON form `"token": "value"`
+/// all carry the same secret, so the separator and quoting are
+/// parsed instead of requiring a literal `key=` spelling.
+fn mask_labelled_secrets(text: &str) -> String {
+    let mut masked = text.to_owned();
+    for key in ["pair_code", "api_key", "apikey", "token", "password"] {
         let mut search_from = 0;
-        while let Some(pos) = masked[search_from..].to_lowercase().find(key) {
-            let value_start = search_from + pos + key.len();
+        while let Some(pos) = find_ascii_ci(&masked, key, search_from) {
+            let after_key = pos + key.len();
+            let tail = &masked[after_key..];
+            // Optional closing quote, spaces, one separator,
+            // spaces, optional opening quote, then the value.
+            let mut offset = 0;
+            let bytes = tail.as_bytes();
+            if bytes.get(offset) == Some(&b'"') {
+                offset += 1;
+            }
+            while matches!(bytes.get(offset), Some(b' ' | b'\t')) {
+                offset += 1;
+            }
+            if !matches!(bytes.get(offset), Some(b'=' | b':')) {
+                search_from = after_key;
+                continue;
+            }
+            offset += 1;
+            while matches!(bytes.get(offset), Some(b' ' | b'\t')) {
+                offset += 1;
+            }
+            if bytes.get(offset) == Some(&b'"') {
+                offset += 1;
+            }
+            let value_start = after_key + offset;
             let value_end = masked[value_start..]
                 .find(|c: char| {
                     !(c.is_ascii_alphanumeric()
                         || matches!(c, '-' | '_' | '.' | '+' | '/' | '=' | '~'))
                 })
                 .map_or(masked.len(), |e| value_start + e);
+            if value_end == value_start {
+                search_from = value_start;
+                continue;
+            }
             masked.replace_range(value_start..value_end, "***");
             search_from = value_start + 3;
         }
     }
-    mask_phones(&masked)
+    masked
 }
 
 /// Longest byte run buffered while waiting for a line's newline
@@ -865,5 +916,71 @@ mod tests {
         ring.push("info", "app", "call 6281234567890 now");
         let entries = ring.filtered(None, "", 10);
         assert!(!entries[0].message.contains("6281234567890"), "{}", entries[0].message);
+    }
+
+    #[test]
+    fn redact_handles_labelled_secret_spellings() {
+        // The same secret in the spellings logs and JSON
+        // actually use, not only the literal `key=` form.
+        for line in [
+            "token=abc123secret end",
+            "token: abc123secret end",
+            "token = abc123secret end",
+            "{\"token\": \"abc123secret\"}",
+            "{\"api_key\":\"abc123secret\"}",
+            "PASSWORD: abc123secret end",
+            "pair_code: ABCD2345 end",
+        ] {
+            let out = redact(line);
+            assert!(!out.contains("abc123secret"), "{line} leaked: {out}");
+            assert!(!out.contains("ABCD2345"), "{line} leaked: {out}");
+            assert!(out.contains("***"), "{line} was not masked: {out}");
+        }
+        // A key name that is only a prefix of a longer word is
+        // not a labelled secret and stays readable.
+        assert_eq!(redact("tokens: 5 chats"), "tokens: 5 chats");
+        assert_eq!(redact("token_count=5"), "token_count=5");
+    }
+
+    #[test]
+    fn redact_survives_characters_whose_lowercase_is_longer() {
+        // The lowercase form of this character is longer in
+        // bytes than the character itself. Searching a
+        // lowercased copy used to shift the value offset, which
+        // leaked part of the secret and could slice mid
+        // character. The secret after it must still be masked
+        // whole, and the text before it kept intact.
+        let out = redact("user \u{130}rem token=abc123secret end");
+        assert!(out.contains("\u{130}rem"), "{out}");
+        assert!(!out.contains("abc123secret"), "secret leaked: {out}");
+        assert!(out.contains("token=***"), "{out}");
+    }
+
+    #[test]
+    fn redact_masks_bearer_tokens_after_any_header_spacing() {
+        for line in [
+            "Authorization: Bearer abc123secret end",
+            "Authorization: Bearer  abc123secret end",
+            "Authorization: Bearer\tabc123secret end",
+            "authorization: bearer abc123secret end",
+        ] {
+            let out = redact(line);
+            assert!(!out.contains("abc123secret"), "{line:?} leaked: {out}");
+        }
+        // The word alone, glued to other text, is not a header
+        // and must not swallow the following word.
+        assert_eq!(redact("bearers of news"), "bearers of news");
+    }
+
+    #[test]
+    fn mask_phones_covers_parenthesized_numbers() {
+        // The area code in parentheses is part of the number;
+        // masking only the tail would still publish it.
+        let out = mask_phones("call (555) 013-4472 today");
+        assert!(!out.contains("555"), "area code leaked: {out}");
+        assert!(!out.contains("013"), "exchange leaked: {out}");
+        assert!(out.contains("***72"), "mask keeps last 2 digits: {out}");
+        // A short parenthesized number is not a phone number.
+        assert_eq!(mask_phones("in (2026) we shipped"), "in (2026) we shipped");
     }
 }

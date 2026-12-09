@@ -104,3 +104,47 @@ mod hours_expansion_tests {
         assert_eq!(hours_chevron(true), Icon::ChevronUp, "expanded: expand_less");
     }
 }
+
+#[cfg(test)]
+mod contact_target_tests {
+    use super::super::business::{email_target, website_target};
+
+    #[test]
+    fn business_email_opens_only_as_a_plain_address() {
+        assert_eq!(email_target("shop@example.com").as_deref(), Some("mailto:shop@example.com"));
+        assert_eq!(
+            email_target("o'connor@example.com").as_deref(),
+            Some("mailto:o'connor@example.com")
+        );
+        for bad in [
+            "shop@example.com?subject=hi&body=there",
+            "shop@example.com,other@example.com",
+            "shop @example.com",
+            "shop@example",
+            "@example.com",
+            "shop@",
+            "shop@@example.com",
+            "shop@example.com\nBcc: other@example.com",
+        ] {
+            assert!(email_target(bad).is_none(), "{bad:?} must render as plain text");
+        }
+    }
+
+    #[test]
+    fn business_website_refuses_controls_and_foreign_schemes() {
+        assert_eq!(website_target("example.com").as_deref(), Some("https://example.com"));
+        assert_eq!(
+            website_target("https://example.com/x").as_deref(),
+            Some("https://example.com/x")
+        );
+        for bad in [
+            "file:///etc/passwd",
+            "custom://run",
+            "exa mple.com",
+            "https://example.com/\nfile:///etc/passwd",
+            "",
+        ] {
+            assert!(website_target(bad).is_none(), "{bad:?} must render as plain text");
+        }
+    }
+}
