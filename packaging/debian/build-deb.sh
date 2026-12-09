@@ -6,7 +6,7 @@
 # cargo build --release -p app.
 #
 # Usage: build-deb.sh <binary> <version> <output-deb>
-# Example: build-deb.sh target/release/whatNext 0.3.0 dist/whatnext_0.3.0_amd64.deb
+# Example: build-deb.sh target/release/whatNext 0.1.0 dist/whatnext_0.1.0_amd64.deb
 #
 # build-deb.sh --print-deb-version <version> prints the Debian
 # Version for a Cargo version and exits; it exists so the version

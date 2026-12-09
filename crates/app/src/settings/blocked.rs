@@ -19,6 +19,7 @@
 //! line) instead of a bare label.
 
 use super::*;
+use crate::tokens;
 
 impl App {
     /// The profile photos for the blocked page's rows, keyed
@@ -106,13 +107,13 @@ impl App {
                     ui.vertical(|ui| {
                         ui.label(
                             RichText::new(title.clone())
-                                .font(crate::theme::medium(15.0))
+                                .font(crate::theme::medium(tokens::settings::ROW_SIZE))
                                 .color(rgb(t.text_primary)),
                         );
                         if !subtitle.is_empty() {
                             ui.label(
                                 RichText::new(subtitle.clone())
-                                    .size(12.0)
+                                    .size(tokens::TEXT_CAPTION)
                                     .color(rgb(t.text_secondary)),
                             );
                         }
@@ -126,7 +127,7 @@ impl App {
                             .add(
                                 egui::Label::new(
                                     RichText::new(crate::i18n::t("profile.unblock"))
-                                        .font(crate::theme::medium(15.0))
+                                        .font(crate::theme::medium(tokens::settings::ROW_SIZE))
                                         .color(rgb(t.accent)),
                                 )
                                 .sense(Sense::click()),
@@ -148,8 +149,8 @@ impl App {
             if crate::widgets::icon_button(
                 ui,
                 t,
-                crate::icons::Icon::ChevronLeft,
-                28.0,
+                crate::icons::Icon::ArrowBack,
+                32.0,
                 &crate::i18n::t("common.back"),
                 None,
             )
@@ -229,13 +230,13 @@ impl App {
                 ui.add_space(SP_2);
                 ui.label(
                     RichText::new(crate::i18n::t("privacy.blocked_none"))
-                        .font(crate::theme::semibold(16.0))
+                        .font(crate::theme::semibold(tokens::TEXT_BODY))
                         .color(rgb(t.text_primary)),
                 );
                 ui.add_space(SP_1);
                 ui.label(
                     RichText::new(crate::i18n::t("privacy.blocked_none_caption"))
-                        .size(14.0)
+                        .size(tokens::TEXT_BODY2)
                         .color(rgb(t.text_secondary)),
                 );
             });
@@ -329,12 +330,12 @@ impl App {
                                 let shown = crate::widgets::ellipsize(
                                     ui,
                                     title,
-                                    crate::theme::medium(15.0),
+                                    crate::theme::medium(tokens::settings::ROW_SIZE),
                                     name_max,
                                 );
                                 ui.label(
                                     RichText::new(shown)
-                                        .font(crate::theme::medium(15.0))
+                                        .font(crate::theme::medium(tokens::settings::ROW_SIZE))
                                         .color(rgb(t.text_primary)),
                                 );
                             });

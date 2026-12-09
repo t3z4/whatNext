@@ -486,6 +486,14 @@ are the long-lived branches. There is no automatic promotion.
   branch; promote `staging` to `main` by pull request; tag
   `main` to release. No other long-lived branch and no other
   build trigger exists.
+- Dependency updates arrive through Dependabot
+  (`.github/dependabot.yml`): weekly, targeting `staging`,
+  Cargo minor and patch updates grouped into one pull
+  request, major updates, security fixes, and GitHub Actions
+  updates each on their own. A Dependabot pull request merges
+  by the same gate and review as any other change; the pinned
+  `whatsapp-rust` git revision moves only in a deliberate
+  change of its own.
 - SemVer: major for breaking change, minor for features,
   patch for fixes. The workspace version in `Cargo.toml` is
   the source of truth, and a bump moves every repeat of it
@@ -555,7 +563,7 @@ connection events as they arrive.
 ## Translations
 
 User-facing strings live in locale files. English is the source
-locale; Indonesian is complete at 1,315 keys, at parity with
+locale; Indonesian is complete at 1,335 keys, at parity with
 English in every domain (the coverage details are in
 `docs/I18N.md`). The UI language follows the system locale by
 default, and Settings, Advanced, App language can override it

@@ -1313,7 +1313,9 @@ impl App {
         }
         let groups_owned: Vec<Chat> = your_ids
             .iter()
-            .filter_map(|id| self.chatlist.chats.iter().find(|c| c.id == *id).cloned())
+            .filter_map(|id| {
+                self.chatlist.chats.iter().find(|c| c.id == *id).map(Chat::identity_clone)
+            })
             .collect();
         let groups: Vec<&Chat> = groups_owned.iter().filter(|c| !c.archived).collect();
         let archived_groups: Vec<&Chat> = groups_owned.iter().filter(|c| c.archived).collect();
@@ -1330,7 +1332,7 @@ impl App {
                 .other_group_ids
                 .iter()
                 .filter(|id| !self.panels.joined_community_groups.contains(id))
-                .filter_map(|id| all.iter().find(|c| c.id == *id).cloned())
+                .filter_map(|id| all.iter().find(|c| c.id == *id).map(Chat::identity_clone))
                 .collect()
         };
         let other_groups: Vec<&Chat> = other_owned.iter().collect();
@@ -1590,7 +1592,9 @@ impl App {
         }
         your_ids
             .iter()
-            .filter_map(|id| self.chatlist.chats.iter().find(|c| c.id == *id).cloned())
+            .filter_map(|id| {
+                self.chatlist.chats.iter().find(|c| c.id == *id).map(Chat::identity_clone)
+            })
             .collect()
     }
 
