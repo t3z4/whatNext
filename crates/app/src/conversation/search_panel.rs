@@ -116,6 +116,12 @@ impl App {
                         match_count_pill(ui, t, &label);
                         ui.add_space(SP_1);
                     }
+                    let (cur, len) = (
+                        self.conversation.chat_search.current,
+                        self.conversation.chat_search.matches.len(),
+                    );
+                    let can_prev = step_match(cur, len, -1).is_some_and(|n| Some(n) != cur);
+                    let can_next = step_match(cur, len, 1).is_some_and(|n| Some(n) != cur);
                     if let Some(delta) = search_step_buttons(ui, t, can_prev, can_next) {
                         self.step_search_match(delta);
                     }
@@ -138,6 +144,10 @@ impl App {
             frame.response.rect.bottom() - 0.5,
             Stroke::new(1.0_f32, rgb(t.border)),
         );
+        // Restore full opacity: the entrance fade is the
+        // strip's alone, not the stream's and composer's
+        // below it in the same column.
+        ui.set_opacity(1.0);
         if self.conversation.chat_search.open
             && ui.ctx().input(|i| i.key_pressed(egui::Key::Escape))
         {
