@@ -428,6 +428,15 @@ fn search_clear_button(ui: &mut egui::Ui, t: Tokens) -> bool {
         rgb(t.text_secondary),
         theme::glass_tint(t, t.bg_search),
     );
+    let clear_label = crate::i18n::t("search.clear");
+    x_resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, clear_label));
+    if x_resp.has_focus() {
+        ui.painter().circle_stroke(
+            x_rect.center(),
+            12.25,
+            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+        );
+    }
     x_resp
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(crate::i18n::t("search.clear"))

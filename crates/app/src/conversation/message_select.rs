@@ -279,6 +279,18 @@ pub(crate) fn message_selection_overlay(
         egui::Id::unique(("message_select", msg_id)),
         egui::Sense::click(),
     );
+    let select_label = crate::i18n::t("conversation.select_messages");
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::CheckBox, true, selected, select_label)
+    });
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            bubble_rect.expand(3.0),
+            egui::CornerRadius::same(crate::bubble::BUBBLE_RADIUS + 2),
+            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
     if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
         if selected {
             selection.selected.remove(&msg_id);

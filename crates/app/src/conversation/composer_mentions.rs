@@ -129,6 +129,21 @@ fn mention_row(
             rgb(t.text_secondary),
         );
     }
+    let row_label = match &row.detail {
+        Some(detail) if !detail.is_empty() => format!("{}, {}", row.label, detail),
+        _ => row.label.clone(),
+    };
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, true, selected, row_label)
+    });
+    if resp.has_focus() {
+        ui.painter().rect_stroke(
+            rect,
+            egui::CornerRadius::same(t.radius.micro),
+            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
