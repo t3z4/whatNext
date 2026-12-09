@@ -317,7 +317,12 @@ fn make_encoder() -> Result<openh264::encoder::Encoder, String> {
 
 fn yuyv_to_yuv420(raw: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {
     let (w, h) = (width as usize, height as usize);
-    if raw.len() < w * h * 2 || w % 2 != 0 || h % 2 != 0 {
+    // Checked size arithmetic: bogus dimensions whose
+    // product overflows would otherwise wrap past the
+    // length check and size the output from the wrapped
+    // value while the loops index by the true one.
+    let pixels = w.checked_mul(h)?;
+    if raw.len() < pixels.checked_mul(2)? || w % 2 != 0 || h % 2 != 0 {
         return None;
     }
     let mut yuv = vec![0u8; w * h * 3 / 2];
@@ -349,7 +354,13 @@ fn yuyv_to_yuv420(raw: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {
 /// wide. None for a degenerate frame.
 fn preview_rgba(yuv: &[u8], width: u32, height: u32) -> Option<(Vec<u8>, u32, u32)> {
     let (w, h) = (width as usize, height as usize);
-    if w == 0 || h == 0 || yuv.len() < w * h * 3 / 2 {
+    // YUV420 chroma is subsampled 2x2, so odd dimensions
+    // have no well-formed frame: the plane sizes below
+    // would round down while the chroma index arithmetic
+    // walks past them. Checked size arithmetic for the
+    // same reason as the YUYV conversion.
+    let pixels = w.checked_mul(h)?;
+    if w == 0 || h == 0 || w % 2 != 0 || h % 2 != 0 || yuv.len() < pixels / 2 * 3 {
         return None;
     }
     let step = (w / PREVIEW_MAX_W).max(1);
@@ -406,6 +417,18 @@ mod tests {
     #[test]
     fn yuyv_conversion_rejects_a_short_buffer() {
         assert!(yuyv_to_yuv420(&[0u8; 4], 640, 480).is_none());
+    }
+
+    /// Degenerate dimensions are refused, never indexed:
+    /// odd sizes have no well-formed YUV420 frame, and
+    /// dimensions whose size arithmetic overflows must not
+    /// wrap past the length checks.
+    #[test]
+    fn degenerate_frames_are_refused() {
+        assert!(preview_rgba(&[128u8; 64], 1, 1).is_none());
+        assert!(preview_rgba(&[128u8; 64], 3, 3).is_none());
+        assert!(preview_rgba(&[128u8; 64], u32::MAX, u32::MAX).is_none());
+        assert!(yuyv_to_yuv420(&[0u8; 64], u32::MAX - 1, u32::MAX - 1).is_none());
     }
 
     /// The preview of a solid mid-gray frame is mid-gray at the
