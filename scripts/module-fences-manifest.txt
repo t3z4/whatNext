@@ -608,10 +608,12 @@ statefield ShellState conversation_open
 statefield ShellState debug
 statefield ShellState disappearing_open
 statefield ShellState error_copied_at
+statefield ShellState language_menu_open
 statefield ShellState notice
 statefield ShellState portrait
 statefield ShellState profile_anchor
 statefield ShellState screen
+statefield ShellState settings_back_stack
 statefield ShellState settings_dest_open
 statefield ShellState settings_page_open
 statefield ShellState settings_painted_frame

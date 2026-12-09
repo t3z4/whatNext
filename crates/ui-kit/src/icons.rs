@@ -295,7 +295,7 @@ pub fn glyph(icon: Icon) -> char {
         Icon::AddPhoto => '\u{e439}',                             // add_a_photo
         // Verified never reaches this font either:
         // draw() routes them to the WDS fonts (see wds_glyph).
-        Icon::Verified | Icon::SwitchAccount | Icon::LockPerson => '\u{ef76}', // WDS in draw
+        Icon::Verified | Icon::SwitchAccount | Icon::LockPerson => '\u{ef76}', // verified (WDS in draw)
         Icon::Update => '\u{e923}',                                            // update
         Icon::Sticker => '\u{e707}',                                           // sticker
         Icon::Headphones => '\u{f01f}',                                        // headphones

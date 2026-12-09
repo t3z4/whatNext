@@ -38,6 +38,7 @@ pub(crate) use shell::ShellState;
 
 pub(crate) use construct::demo_seed_chats;
 mod args;
+mod args_helpers;
 mod business;
 mod catalog;
 mod composer;

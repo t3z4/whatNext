@@ -18,6 +18,8 @@
 use core::model::{Chat, ChatKind, Community};
 
 pub(crate) mod business;
+#[cfg(test)]
+mod business_tests;
 mod channel_dock;
 mod community;
 mod contact;

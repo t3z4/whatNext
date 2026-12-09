@@ -82,6 +82,12 @@ pub(super) fn draw_link_send_picker(app: &mut crate::state::App, ctx: &egui::Con
                 send_to = link_send_rows(ui, t, &targets, &photos);
             }
         });
+    finish_link_send(app, query, send_to, close);
+}
+
+/// Applies the Send link picker's outcome: send to the
+/// picked chat, or close back to the dialog it came from.
+fn finish_link_send(app: &mut crate::state::App, query: String, send_to: Option<u64>, close: bool) {
     app.calls.link_send_search = query;
     if let Some(id) = send_to {
         let url = app.calls.link_send_url.clone();

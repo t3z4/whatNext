@@ -40,6 +40,8 @@ mod help;
 mod notifications;
 mod privacy;
 mod shell;
+#[cfg(test)]
+mod shell_tests;
 mod shortcuts;
 
 use crate::state::{App, Notice};

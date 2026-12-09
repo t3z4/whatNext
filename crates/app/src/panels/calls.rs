@@ -222,6 +222,72 @@ fn picker_call_actions(_live_mode: bool) -> Vec<PickerAction> {
     actions
 }
 
+/// The new call picker row's trailing voice and video
+/// actions, right-aligned at the row's edge. Returns the
+/// picked call kind (true for video) when one is clicked.
+fn picker_row_actions(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    chat_id: u64,
+    rect: egui::Rect,
+    live_mode: bool,
+) -> Option<bool> {
+    // The trailing actions, in
+    // the list's own order (voice,
+    // then video). Their click
+    // zones sit over the row's and
+    // are checked first, like the
+    // row paradigm's call-back.
+    let mut action_chosen: Option<bool> = None;
+    // The actions right-align: the
+    // trailing button always sits
+    // 22 px from the row's edge,
+    // so a one-action row (voice
+    // only on Windows) leaves no
+    // hole where video would sit.
+    let painter = ui.painter();
+    let actions = picker_call_actions(live_mode);
+    for (i, action) in actions.iter().enumerate() {
+        let btn_rect = egui::Rect::from_center_size(
+            Pos2::new(
+                rect.right()
+                    - 22.0
+                    - 34.0 * (actions.len() - 1 - i) as f32,
+                rect.center().y,
+            ),
+            Vec2::splat(32.0),
+        );
+        let btn_resp = ui.interact(
+            btn_rect,
+            egui::Id::unique(("picker_call", chat_id, action.video)),
+            Sense::click(),
+        );
+        if btn_resp.hovered() {
+            painter.circle_filled(
+                btn_rect.center(),
+                16.0,
+                rgb(t.bg_panel),
+            );
+        }
+        crate::icons::draw(
+            painter,
+            action.icon,
+            btn_rect.center(),
+            crate::icons::SIZE_MENU,
+            rgb(t.text_secondary),
+            rgb(t.bg_panel_alt),
+        );
+        if btn_resp
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(crate::i18n::t(action.label_key))
+            .clicked()
+        {
+            action_chosen = Some(action.video);
+        }
+    }
+    action_chosen
+}
+
 /// The one call log row, shared by the desktop panel and the
 /// portrait screen so the two layouts can never drift into
 /// different paradigms: avatar, name (the grouped count
@@ -1274,58 +1340,8 @@ impl App {
                                     crate::theme::medium(12.0),
                                     rgb(t.text_primary),
                                 );
-                                // The trailing actions, in
-                                // the list's own order (voice,
-                                // then video). Their click
-                                // zones sit over the row's and
-                                // are checked first, like the
-                                // row paradigm's call-back.
-                                let mut action_chosen: Option<bool> = None;
-                                // The actions right-align: the
-                                // trailing button always sits
-                                // 22 px from the row's edge,
-                                // so a one-action row (voice
-                                // only on Windows) leaves no
-                                // hole where video would sit.
-                                let actions = picker_call_actions(self.session.live_mode);
-                                for (i, action) in actions.iter().enumerate() {
-                                    let btn_rect = egui::Rect::from_center_size(
-                                        Pos2::new(
-                                            rect.right()
-                                                - 22.0
-                                                - 34.0 * (actions.len() - 1 - i) as f32,
-                                            rect.center().y,
-                                        ),
-                                        Vec2::splat(32.0),
-                                    );
-                                    let btn_resp = ui.interact(
-                                        btn_rect,
-                                        egui::Id::unique(("picker_call", chat.id, action.video)),
-                                        Sense::click(),
-                                    );
-                                    if btn_resp.hovered() {
-                                        painter.circle_filled(
-                                            btn_rect.center(),
-                                            16.0,
-                                            rgb(t.bg_panel),
-                                        );
-                                    }
-                                    crate::icons::draw(
-                                        painter,
-                                        action.icon,
-                                        btn_rect.center(),
-                                        crate::icons::SIZE_MENU,
-                                        rgb(t.text_secondary),
-                                        rgb(t.bg_panel_alt),
-                                    );
-                                    if btn_resp
-                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                        .on_hover_text(crate::i18n::t(action.label_key))
-                                        .clicked()
-                                    {
-                                        action_chosen = Some(action.video);
-                                    }
-                                }
+                                let action_chosen =
+                                    picker_row_actions(ui, t, chat.id, rect, self.session.live_mode);
                                 if let Some(video) = action_chosen {
                                     chosen = Some((chat.id, video));
                                 } else if resp
