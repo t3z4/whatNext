@@ -546,10 +546,15 @@ pub fn apply_visuals(ctx: &egui::Context, t: Tokens) {
         egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 110);
     visuals.selection.stroke = Stroke::new(1.0_f32, accent);
     visuals.hyperlink_color = accent;
-    // No global pointing hand: the cursor stays the
-    // default arrow unless a surface has a native reason to
-    // change it; WA does not turn every clickable widget into
-    // a hand.
+    // No global pointing hand on hand-painted surfaces: the
+    // cursor stays the default arrow unless a surface has a
+    // native reason to change it; WA does not turn every
+    // clickable row into a hand. Stock egui widgets are the
+    // exception: they are buttons by construction (the emoji
+    // and sticker grids, date cells), so they wear the hand
+    // every shared button wears, through the one visuals
+    // slot egui reserves for it.
+    visuals.interact_cursor = Some(egui::CursorIcon::PointingHand);
     visuals.window_corner_radius = egui::CornerRadius::same(t.radius.panel);
     visuals.menu_corner_radius = egui::CornerRadius::same(t.radius.small);
     // Stock popups and tooltips wear the same native hairline
@@ -1027,5 +1032,9 @@ mod tests {
         assert!(interaction.show_tooltips_only_when_still);
         assert_eq!(interaction.tooltip_delay, 0.5);
         assert_eq!(interaction.tooltip_grace_time, 0.2);
+        assert_eq!(
+            ctx.global_style().visuals.interact_cursor,
+            Some(egui::CursorIcon::PointingHand)
+        );
     }
 }

@@ -71,7 +71,8 @@ labels keep the arrow and do not drag-select, tooltips wait
 for the pointer to rest half a second and then follow across
 neighbouring controls inside a short grace window, rows keep
 the arrow like native, buttons and links wear the pointing
-hand, and drag surfaces (the poll grip, the map, the photo
+hand (stock egui buttons included, through the visuals
+interact cursor), and drag surfaces (the poll grip, the map, the photo
 editor stage) wear the grab family for the whole drag.
 
 ## What deliberately does not move
