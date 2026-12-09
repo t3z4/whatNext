@@ -375,7 +375,7 @@ name = "error-notice"
 group = "chatlist"
 mode = "demo"
 args = ["--screen", "chats", "--error-notice"]
-notes = "A standing Error notice banner spanning the full window width, its own message shown in the banner."
+notes = "A standing Error notice as the compact bottom-centered snackbar, its own message shown in the card with no headline above it."
 
 [[scenario]]
 name = "frame-fallback"
@@ -404,7 +404,7 @@ group = "chatlist"
 mode = "demo"
 args = ["--screen", "chats", "--info-notice"]
 settle_seconds = 2.5
-notes = "A fresh Info toast in the same banner column as the error banner (the one toast host). Settles fast on purpose: the toast expires after six seconds."
+notes = "A fresh Info toast in the same bottom-centered snackbar as the error notice (the one toast host). Settles fast on purpose: the toast expires after five seconds."
 
 [[scenario]]
 name = "channels"

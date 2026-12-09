@@ -23,7 +23,6 @@
 "error.copy_details" = "Salin detail kesalahan"
 "error.report" = "Laporkan"
 "error.copied" = "Detail kesalahan disalin ke clipboard."
-"error.banner_title" = "Terjadi kesalahan"
 "bug_center.empty" = "Belum ada error"
 "bug_center.empty_caption" = "Kalau ada yang gagal, muncul di sini."
 "bug_center.report_bug" = "Laporkan bug"
