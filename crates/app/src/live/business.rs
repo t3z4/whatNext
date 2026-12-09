@@ -1163,17 +1163,28 @@ pub(crate) fn quick_reply_matches_for(
     fragment: &str,
 ) -> Vec<backend::LiveQuickReply> {
     let token = fragment.to_lowercase();
-    let mut hits: Vec<backend::LiveQuickReply> = replies
+    // Rank indices and clone only the six shown: the popup
+    // re-runs this per frame, and cloning every hit (with
+    // its message body) to truncate the list was waste.
+    // ASCII shortcuts and keywords match in place instead
+    // of allocating a lowercased copy per reply per frame.
+    let starts = |text: &str| {
+        if text.is_ascii() && token.is_ascii() {
+            text.len() >= token.len()
+                && text.as_bytes()[..token.len()].eq_ignore_ascii_case(token.as_bytes())
+        } else {
+            text.to_lowercase().starts_with(&token)
+        }
+    };
+    let mut hits: Vec<usize> = replies
         .iter()
-        .filter(|r| {
-            r.shortcut.to_lowercase().starts_with(&token)
-                || r.keywords.iter().any(|k| k.to_lowercase().starts_with(&token))
-        })
-        .cloned()
+        .enumerate()
+        .filter(|(_, r)| starts(&r.shortcut) || r.keywords.iter().any(|k| starts(k)))
+        .map(|(index, _)| index)
         .collect();
-    hits.sort_by_key(|r| std::cmp::Reverse(r.count));
+    hits.sort_by_key(|&index| std::cmp::Reverse(replies[index].count));
     hits.truncate(6);
-    hits
+    hits.into_iter().map(|index| replies[index].clone()).collect()
 }
 
 /// The composer's quick-reply matches for a draft: the

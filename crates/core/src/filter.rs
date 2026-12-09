@@ -113,7 +113,20 @@ fn contains_folded(haystack: &str, needle: &str) -> bool {
         return true;
     }
     if haystack.is_ascii() && needle.is_ascii() {
-        haystack.as_bytes().windows(needle.len()).any(|w| w.eq_ignore_ascii_case(needle.as_bytes()))
+        // Candidate scan: only positions whose first byte
+        // folds to the needle's first byte pay the full
+        // comparison, instead of a window comparison (with
+        // its length check) at every offset.
+        let hay = haystack.as_bytes();
+        let needle = needle.as_bytes();
+        if needle.len() > hay.len() {
+            return false;
+        }
+        let first = needle[0];
+        hay[..=hay.len() - needle.len()].iter().enumerate().any(|(i, b)| {
+            b.eq_ignore_ascii_case(&first)
+                && hay[i + 1..i + needle.len()].eq_ignore_ascii_case(&needle[1..])
+        })
     } else {
         haystack.to_lowercase().contains(needle)
     }
