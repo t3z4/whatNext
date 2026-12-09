@@ -92,8 +92,12 @@ Known limits, stated plainly:
 `scripts/shots.toml` is the inventory. It declares every flag the
 Args parser accepts (`crates/app/src/state/args.rs`), grouped as mode
 flags, surface flags, and treatment-sweep modifiers, and one
-`[[scenario]]` entry per named capture, grouped by surface: chatlist,
-parser accepts 117 flags and the catalog carries 193 scenarios.
+`[[scenario]]` entry per named capture, grouped by surface. The
+parser accepts 118 flags and the catalog carries 213 scenarios.
+Dialog, menu, toast, status and calls surfaces carry light-theme
+twins (`confirm-clear-chat-light`, `chats-list-menu-light`,
+`error-notice-light`, `status-feed-light`, `calls-light`) so the
+light scheme is captured on those surfaces, not only read in code.
 
 The catalog cannot drift silently:
 

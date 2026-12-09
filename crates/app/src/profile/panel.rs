@@ -437,7 +437,7 @@ impl App {
         let target = address.unwrap_or_else(|| self.panels.add_participant_input.trim().to_owned());
         if target.is_empty() {
             self.shell.notice =
-                Some(Notice::info("Type a phone number or address first.".to_owned()));
+                Some(Notice::info(crate::i18n::t("profile.participant_address_needed")));
             return;
         }
         let is_add = matches!(op, backend::ParticipantOp::Add);

@@ -445,6 +445,48 @@ fn dark_floor_is_a_soft_gray() {
     );
 }
 
+/// The shipped schemes' text pairs clear their floors in
+/// both schemes: primary and secondary text and the danger
+/// tone at the AA 4.5:1 floor on every resting surface,
+/// the on-fill inks at 4.5:1 on their fills, and the
+/// deemphasized family (faint text, the accent as a glyph
+/// tone, the read tick on the outgoing bubble) at the
+/// 3:1 floor native itself paints them at. A palette edit
+/// that drops any pair under its floor fails here instead
+/// of shipping an illegible scheme.
+#[test]
+fn shipped_text_pairs_clear_their_contrast_floors() {
+    for t in [Tokens::dark(), Tokens::light()] {
+        for surface in [t.bg_panel, t.bg_app, t.bg_chat, t.bg_panel_alt] {
+            for ink in [t.text_primary, t.text_secondary] {
+                assert!(
+                    contrast_ratio(ink, surface) >= 4.5,
+                    "ink {ink:?} on {surface:?}: {:.2}",
+                    contrast_ratio(ink, surface)
+                );
+            }
+        }
+        assert!(contrast_ratio(t.danger, t.bg_panel) >= 4.5);
+        assert!(contrast_ratio(t.on_accent(), t.accent) >= 4.5);
+        assert!(contrast_ratio(t.on_danger(), t.danger) >= 4.5);
+        assert!(contrast_ratio(t.badge_text, t.badge_bg) >= 4.5);
+        assert!(contrast_ratio(t.text_faint, t.bg_panel) >= 3.0);
+        assert!(contrast_ratio(t.accent, t.bg_panel) >= 3.0);
+        assert!(contrast_ratio(t.tick_read, t.bubble_out) >= 3.0);
+        // The tinted severity inks clear AA on their tints
+        // in both schemes once stepped.
+        for (tone, share) in [(t.warning, 0.28), (t.danger, 0.24)] {
+            let fill = mix(t.bg_panel_alt, tone, share);
+            let ink = contrast_stepped(tone, fill, t.text_primary);
+            assert!(
+                contrast_ratio(ink, fill) >= 4.5,
+                "stepped {tone:?} on {fill:?}: {:.2}",
+                contrast_ratio(ink, fill)
+            );
+        }
+    }
+}
+
 #[test]
 fn dark_on_accent_is_the_wds_content_on_accent_tone() {
     // --WDS-content-on-accent on the dark scheme is #0A1014,
