@@ -558,7 +558,6 @@ fn paint_fab(painter: &egui::Painter, t: core::theme::Tokens, r: Rect, fill: egu
     painter.circle_filled(r.center(), radius, fill);
 }
 
-
 /// The FABs' shared fill: accent at rest, crossfading toward
 /// its hover and pressed steps through the shared factors, so
 /// the wash eases on HOVER and PRESS (and snaps under Motion
