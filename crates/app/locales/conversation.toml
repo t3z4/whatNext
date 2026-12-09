@@ -119,6 +119,8 @@
 "voice.record_label" = "Voice message"
 "voice.speed_label" = "Playback speed"
 "composer.send" = "Send"
+"voice.pause_recording" = "Pause recording"
+"voice.resume_recording" = "Resume recording"
 "video.demo_unavailable" = "Videos cannot be played in test mode."
 "photo.view_once_not_loaded" = "That photo could not be loaded, so it has not been used up. You can try opening it again later."
 "video.view_once_not_loaded" = "That video could not be loaded, so it has not been used up. You can try opening it again later."

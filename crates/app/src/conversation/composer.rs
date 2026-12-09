@@ -1969,7 +1969,7 @@ fn recording_timer_label(secs: u64) -> String {
 }
 
 /// The live recording bar: pulsing dot, running timer, level
-/// waveform and cancel, in place of the composer input.
+/// waveform, pause and cancel, in place of the composer input.
 fn draw_recording_bar(app: &mut App, ui: &mut egui::Ui, t: Tokens, now: f64) {
     // Live state (timer, levels, pulse): wake on cadence while mounted.
     ui.ctx().request_repaint_after(std::time::Duration::from_millis(
@@ -1977,13 +1977,19 @@ fn draw_recording_bar(app: &mut App, ui: &mut egui::Ui, t: Tokens, now: f64) {
     ));
     let secs = app.media.recorder.as_ref().map_or(0, |r| r.elapsed_secs());
     let levels = app.media.recorder.as_ref().map_or(Vec::new(), |r| r.levels(24));
+    let paused = app.media.recorder.as_ref().is_some_and(|r| r.is_paused());
     let mut cancel = false;
+    let mut toggle_pause = false;
     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
         // The pulsing red dot, a soft breathing alpha.
         let (dot, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
         // Animations off: the dot rests at full alpha; the
         // running timer still carries the live state.
-        let pulse = if crate::motion::enabled(ui.ctx()) {
+        // A paused take rests: the dot holds a dim alpha
+        // and the timer and waveform freeze with it.
+        let pulse = if paused {
+            0.35
+        } else if crate::motion::enabled(ui.ctx()) {
             0.55 + 0.45 * f32::sin((now * crate::motion::RECORDING_PULSE_RATE) as f32)
         } else {
             1.0
@@ -1995,8 +2001,9 @@ fn draw_recording_bar(app: &mut App, ui: &mut egui::Ui, t: Tokens, now: f64) {
             RichText::new(label).font(crate::theme::semibold(12.0)).color(rgb(t.text_primary)),
         );
         // The level waveform grows across whatever width the row
-        // still has, leaving room for the cancel control.
-        let wave_w = (ui.available_width() - 42.0).max(60.0);
+        // still has, leaving room for the pause and cancel
+        // controls.
+        let wave_w = (ui.available_width() - 80.0).max(40.0);
         let (wave, _) = ui.allocate_exact_size(Vec2::new(wave_w, 22.0), Sense::hover());
         let bars = levels.len().max(1);
         let bw = wave.width() / bars as f32;
@@ -2033,10 +2040,24 @@ fn draw_recording_bar(app: &mut App, ui: &mut egui::Ui, t: Tokens, now: f64) {
             {
                 cancel = true;
             }
+            // Pause and resume share one control, its glyph
+            // and label following the take's state; sending
+            // from a paused take stays the send slot's job.
+            let (pause_icon, pause_label) = if paused {
+                (crate::icons::Icon::Play, crate::i18n::t("voice.resume_recording"))
+            } else {
+                (crate::icons::Icon::Pause, crate::i18n::t("voice.pause_recording"))
+            };
+            if crate::widgets::icon_button(ui, t, pause_icon, 30.0, &pause_label, None).clicked()
+            {
+                toggle_pause = true;
+            }
         });
     });
     if cancel {
         app.cancel_recording();
+    } else if toggle_pause {
+        app.toggle_recording_pause();
     }
 }
 

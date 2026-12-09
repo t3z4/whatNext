@@ -83,6 +83,18 @@ struct Capture {
     levels: Vec<f32>,
     chunk_acc: Vec<i16>,
     capped: bool,
+    /// Paused by the user: callbacks file nothing while it
+    /// stands, so the take holds only the parts they spoke.
+    paused: bool,
+}
+
+/// The recorder's pause accounting: time spent paused is
+/// not recording time, so the bar's timer freezes with the
+/// waveform instead of counting the silence between parts.
+#[derive(Default)]
+struct PauseClock {
+    accumulated: Duration,
+    paused_since: Option<Instant>,
 }
 
 /// A running voice recording. Dropping it stops the capture thread
@@ -92,6 +104,7 @@ pub(crate) struct Recorder {
     stop: Arc<AtomicBool>,
     thread: Option<std::thread::JoinHandle<()>>,
     started: Instant,
+    clock: Mutex<PauseClock>,
 }
 
 impl Recorder {
@@ -282,7 +295,13 @@ impl Recorder {
         // recording that captures nothing and only fails when
         // the user tries to send it.
         match ready_rx.recv_timeout(Duration::from_secs(3)) {
-            Ok(Ok(())) => Ok(Self { capture, stop, thread: Some(thread), started: Instant::now() }),
+            Ok(Ok(())) => Ok(Self {
+                capture,
+                stop,
+                thread: Some(thread),
+                started: Instant::now(),
+                clock: Mutex::new(PauseClock::default()),
+            }),
             Ok(Err(e)) => {
                 stop.store(true, Ordering::SeqCst);
                 Err(e)
@@ -307,12 +326,43 @@ impl Recorder {
             stop: Arc::new(AtomicBool::new(false)),
             thread: None,
             started: Instant::now(),
+            clock: Mutex::new(PauseClock::default()),
         }
     }
 
-    /// Seconds since the recording started.
+    /// Seconds of audio recorded so far: wall time since
+    /// the start minus every pause, capped at the limit.
     pub(crate) fn elapsed_secs(&self) -> u64 {
-        self.started.elapsed().as_secs().min(MAX_SECS)
+        let clock = self.clock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let paused_now = clock.paused_since.map_or(Duration::ZERO, |since| since.elapsed());
+        self.started
+            .elapsed()
+            .saturating_sub(clock.accumulated + paused_now)
+            .as_secs()
+            .min(MAX_SECS)
+    }
+
+    /// Whether the take is paused right now.
+    pub(crate) fn is_paused(&self) -> bool {
+        self.capture.lock().unwrap_or_else(std::sync::PoisonError::into_inner).paused
+    }
+
+    /// Pauses or resumes the take and returns the new
+    /// paused state. The capture stream keeps running;
+    /// paused callbacks file nothing, and the timer's
+    /// pause accounting starts or settles with the toggle.
+    pub(crate) fn toggle_pause(&self) -> bool {
+        let mut capture = self.capture.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        capture.paused = !capture.paused;
+        let paused = capture.paused;
+        drop(capture);
+        let mut clock = self.clock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if paused {
+            clock.paused_since = Some(Instant::now());
+        } else if let Some(since) = clock.paused_since.take() {
+            clock.accumulated += since.elapsed();
+        }
+        paused
     }
 
     /// The last `bars` level taps, resampled to exactly `bars`
@@ -371,7 +421,7 @@ impl Drop for Recorder {
 /// Files converted samples into the capture and folds each
 /// completed level chunk into the waveform levels.
 fn push_samples(samples: &[i16], cap: &mut Capture) {
-    if cap.capped {
+    if cap.capped || cap.paused {
         return;
     }
     // One callback can carry the take past the cap: only
@@ -832,6 +882,27 @@ mod tests {
         assert_eq!(recorded_secs(rate * 3 / 5), 1);
         assert_eq!(recorded_secs(rate * 8 / 5), 2);
         assert_eq!(recorded_secs(rate * MAX_SECS as usize), MAX_SECS as u32);
+    }
+
+    #[test]
+    fn a_paused_take_files_nothing_until_resumed() {
+        let mut cap = Capture { paused: true, ..Capture::default() };
+        push_samples(&vec![7; 4_800], &mut cap);
+        assert!(cap.samples.is_empty(), "paused callbacks are discarded");
+        assert!(cap.levels.is_empty(), "the waveform freezes with the take");
+        cap.paused = false;
+        push_samples(&vec![7; 4_800], &mut cap);
+        assert_eq!(cap.samples.len(), 4_800, "resuming files audio again");
+    }
+
+    #[test]
+    fn the_pause_toggle_reports_its_state() {
+        let rec = super::Recorder::for_test(&[0; 48_000]);
+        assert!(!rec.is_paused());
+        assert!(rec.toggle_pause(), "the first toggle pauses");
+        assert!(rec.is_paused());
+        assert!(!rec.toggle_pause(), "the second resumes");
+        assert!(!rec.is_paused());
     }
 
     #[test]
