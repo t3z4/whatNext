@@ -23,8 +23,7 @@ fn paint_locate_wash(
     match crate::motion::locate_highlight_alpha(now_t - start, animated) {
         Some(alpha) => {
             let wash = rgb(t.accent);
-            let wash =
-                egui::Color32::from_rgba_unmultiplied(wash.r(), wash.g(), wash.b(), alpha);
+            let wash = egui::Color32::from_rgba_unmultiplied(wash.r(), wash.g(), wash.b(), alpha);
             ui.painter().rect_filled(
                 rect.expand(3.0),
                 CornerRadius::same(crate::bubble::BUBBLE_RADIUS + 2),
@@ -911,13 +910,17 @@ impl App {
                                     Some(egui::Align::Center),
                                     anim,
                                 ),
-                                None => {
-                                    ui.scroll_to_rect(notice_rect, Some(egui::Align::Center))
-                                }
+                                None => ui.scroll_to_rect(notice_rect, Some(egui::Align::Center)),
                             }
                         }
                         if self.conversation.highlight_message == Some(msg.id) {
-                            paint_locate_wash(ui, notice_rect, t, &mut self.conversation.highlight_message, &mut self.conversation.highlight_started);
+                            paint_locate_wash(
+                                ui,
+                                notice_rect,
+                                t,
+                                &mut self.conversation.highlight_message,
+                                &mut self.conversation.highlight_started,
+                            );
                         }
                         idx += 1;
                         continue;
@@ -1454,14 +1457,18 @@ impl App {
                                 Some(egui::Align::Center),
                                 anim,
                             ),
-                            None => {
-                                ui.scroll_to_rect(bubble_rect, Some(egui::Align::Center))
-                            }
+                            None => ui.scroll_to_rect(bubble_rect, Some(egui::Align::Center)),
                         }
                     }
                     // Starred locate highlight: the shared locate wash.
                     if self.conversation.highlight_message == Some(msg.id) {
-                        paint_locate_wash(ui, bubble_rect, t, &mut self.conversation.highlight_message, &mut self.conversation.highlight_started);
+                        paint_locate_wash(
+                            ui,
+                            bubble_rect,
+                            t,
+                            &mut self.conversation.highlight_message,
+                            &mut self.conversation.highlight_started,
+                        );
                     }
                     self.draw_message_strip(ui, msg);
                     // Grouped spacing: tight inside a

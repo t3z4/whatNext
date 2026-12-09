@@ -368,7 +368,9 @@ pub fn spinner(ui: &mut egui::Ui, size: f32) -> egui::Response {
     let radius = (size / 2.0 - 1.5).max(1.0);
     let now = ui.ctx().input(|i| i.time);
     let start = if crate::motion::enabled(ui.ctx()) {
-        ui.ctx().request_repaint_after(std::time::Duration::from_millis(crate::motion::SPINNER_REPAINT_MS));
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(
+            crate::motion::SPINNER_REPAINT_MS,
+        ));
         (now * std::f64::consts::TAU / crate::motion::SPINNER_PERIOD_SECS) as f32
     } else {
         0.0

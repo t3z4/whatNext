@@ -46,8 +46,11 @@ pub fn green_circle_button(
     let dip = press_dip(ui, ("green_circle", key), resp.is_pointer_button_down_on());
     ui.painter().circle_filled(rect.center(), 20.0 * dip, fill);
     if resp.has_focus() {
-        ui.painter()
-            .circle_stroke(rect.center(), 19.25 * dip, Stroke::new(1.5_f32, rgb(t.on_accent())));
+        ui.painter().circle_stroke(
+            rect.center(),
+            19.25 * dip,
+            Stroke::new(1.5_f32, rgb(t.on_accent())),
+        );
     }
     crate::icons::draw(ui.painter(), icon, rect.center(), 22.0 * dip, rgb(t.on_accent()), fill);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tooltip.to_owned()));
@@ -81,8 +84,7 @@ pub fn outline_plus_circle_response(
     ui.painter().circle_filled(rect.center(), 20.0 * dip, rgb(base));
     ui.painter().circle_stroke(rect.center(), 20.0 * dip, Stroke::new(1.0, rgb(t.border)));
     if resp.has_focus() {
-        ui.painter()
-            .circle_stroke(rect.center(), 19.25 * dip, Stroke::new(1.5_f32, rgb(t.accent)));
+        ui.painter().circle_stroke(rect.center(), 19.25 * dip, Stroke::new(1.5_f32, rgb(t.accent)));
     }
     crate::icons::draw(
         ui.painter(),

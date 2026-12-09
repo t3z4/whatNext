@@ -167,9 +167,8 @@ pub fn locate_highlight_alpha(elapsed: f64, animated: bool) -> Option<u8> {
 /// have landed on.
 #[must_use]
 pub fn scroll_animation(ctx: &egui::Context) -> Option<egui::style::ScrollAnimation> {
-    enabled(ctx).then(|| {
-        egui::style::ScrollAnimation::new(2600.0, egui::emath::Rangef::new(0.18, 0.22))
-    })
+    enabled(ctx)
+        .then(|| egui::style::ScrollAnimation::new(2600.0, egui::emath::Rangef::new(0.18, 0.22)))
 }
 
 /// Ease-out cubic: fast start, gentle landing. `t` is clamped to

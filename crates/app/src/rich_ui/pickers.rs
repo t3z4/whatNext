@@ -59,13 +59,9 @@ impl App {
             self.shell.anim.started += 1;
             self.shell.anim.picker = Some(match self.shell.anim.picker {
                 Some(run) => run.retarget(now, 0.0, crate::motion::Spring::EXIT),
-                None => crate::motion::Anim::spring_to(
-                    now,
-                    1.0,
-                    0.0,
-                    0.0,
-                    crate::motion::Spring::EXIT,
-                ),
+                None => {
+                    crate::motion::Anim::spring_to(now, 1.0, 0.0, 0.0, crate::motion::Spring::EXIT)
+                }
             });
             self.shell.anim.picker_closing = true;
         }
