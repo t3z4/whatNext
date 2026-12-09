@@ -1286,8 +1286,7 @@ impl App {
                                 self.shell.clear_keep_starred,
                                 &crate::i18n::t("chat.keep_starred"),
                             ) {
-                                self.shell.clear_keep_starred =
-                                    !self.shell.clear_keep_starred;
+                                self.shell.clear_keep_starred = !self.shell.clear_keep_starred;
                             }
                         }
                         ui.add_space(SP_6);

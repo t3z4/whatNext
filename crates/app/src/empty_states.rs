@@ -153,7 +153,7 @@ fn empty_label(ui: &mut egui::Ui, text: &str, font: FontId, color: egui::Color32
     ui.painter().galley(pos, galley, color);
 }
 use crate::theme::rgb;
-use core::theme::{Rgb, Tokens};
+use core::theme::Tokens;
 use eframe::egui::{self, Align2, FontId, Pos2, Sense, Vec2};
 
 /// One shortcut on an empty state. Every variant performs the
