@@ -32,6 +32,9 @@ use crate::state::{App, Notice, NoticeKind};
 use crate::theme::{rgb, SP_1, SP_2, SP_3, TEXT_BODY2, TEXT_CAPTION};
 use eframe::egui::{self, RichText};
 
+mod popup;
+pub(crate) use popup::draw_bug_center_popup;
+
 /// Entries kept: the log is a session record, not an archive.
 /// Older entries drop off the front once the cap is hit, so a
 /// failure storm cannot grow the list without bound.
@@ -108,7 +111,7 @@ pub(crate) struct BugLog {
     /// The `created_at` of the last notice logged: the banner
     /// pass sees the same standing notice every frame, and this
     /// is what keeps it to one entry.
-    last_logged: Option<std::time::Instant>,
+    pub(super) last_logged: Option<std::time::Instant>,
     /// How many entries the user has seen (the rail dot shows
     /// while entries stand past this count).
     seen_count: usize,
@@ -340,7 +343,7 @@ pub(crate) fn format_when(at_unix: i64) -> String {
 }
 
 /// The locale key for an area label.
-fn area_key(area: BugArea) -> &'static str {
+pub(super) fn area_key(area: BugArea) -> &'static str {
     match area {
         BugArea::Export => "bug_center.area_export",
         BugArea::MessageSend => "bug_center.area_send",
@@ -353,7 +356,7 @@ fn area_key(area: BugArea) -> &'static str {
 }
 
 /// The locale key for a likely-cause label.
-fn cause_key(cause: LikelyCause) -> &'static str {
+pub(super) fn cause_key(cause: LikelyCause) -> &'static str {
     match cause {
         LikelyCause::Storage => "bug_center.cause_storage",
         LikelyCause::Network => "bug_center.cause_network",
@@ -369,7 +372,7 @@ fn cause_key(cause: LikelyCause) -> &'static str {
 /// One small text action in an entry's action row: a plain
 /// accent label with a click sense and the pointing hand, no
 /// fill and no new chrome, the notice strip's own action voice.
-fn text_action(ui: &mut egui::Ui, label: &str, color: egui::Color32) -> bool {
+pub(super) fn text_action(ui: &mut egui::Ui, label: &str, color: egui::Color32) -> bool {
     ui.add(
         egui::Label::new(RichText::new(label).size(TEXT_CAPTION).color(color))
             .sense(egui::Sense::click()),
@@ -378,143 +381,12 @@ fn text_action(ui: &mut egui::Ui, label: &str, color: egui::Color32) -> bool {
     .clicked()
 }
 
-/// The bug center popup: a centered modal over the current
-/// screen (owner ruling: a popup, not a list panel replacing
-/// the chat list), dim backdrop, native dialog frame, the
-/// complete bug surface inside: entries with exact origin,
-/// dedupe count and first/last seen, Copy, Report, dismiss,
-/// clear all, and the empty state's Report a bug action.
-/// Backdrop click, Escape, or the close button dismisses it;
-/// the screen underneath never changes.
-pub(crate) fn draw_bug_center_popup(app: &mut App, ctx: &egui::Context) {
-    if !app.shell.bug_center_open {
-        return;
-    }
-    let t = app.tokens();
-    // The standing Error notice is the toast this popup
-    // replaces once logged: clear it so it cannot hide the
-    // popup's own rows.
-    let standing = app.shell.notice.clone();
-    if let Some(notice) = &standing {
-        if notice.kind == NoticeKind::Error
-            && app.shell.bug_log.last_logged == Some(notice.created_at)
-        {
-            app.shell.notice = None;
-        }
-    }
-    app.shell.bug_log.mark_seen();
-    let entries = app.shell.bug_log.entries.clone();
-    let mut close = false;
-    let mut clear = false;
-    let mut copy_idx: Option<usize> = None;
-    let mut report_idx: Option<usize> = None;
-    let mut dismiss_idx: Option<usize> = None;
-    let mut report_bug = false;
-    egui::Area::new(egui::Id::unique("bug_center_dim"))
-        .order(egui::Order::Foreground)
-        .fixed_pos(egui::Pos2::ZERO)
-        .show(ctx, |ui| {
-            let screen = ui.ctx().content_rect();
-            let resp = ui.allocate_rect(screen, egui::Sense::click());
-            ui.painter().rect_filled(screen, 0.0, crate::theme::modal_dim(1.0));
-            if resp.clicked() {
-                close = true;
-            }
-        });
-    egui::Area::new(egui::Id::unique("bug_center_popup"))
-        .pivot(egui::Align2::CENTER_CENTER)
-        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
-        .order(egui::Order::Foreground)
-        .show(ctx, |ui| {
-            crate::theme::dialog_frame(t).show(ui, |ui| {
-                let width = (ctx.content_rect().width() - 48.0).clamp(320.0, 560.0);
-                ui.set_width(width);
-                ui.horizontal(|ui| {
-                    crate::widgets::panel_title(ui, t, &crate::i18n::t("nav.bug_center"));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if crate::widgets::icon_button(
-                            ui,
-                            t,
-                            crate::icons::Icon::X,
-                            28.0,
-                            &crate::i18n::t("common.close"),
-                            None,
-                        )
-                        .clicked()
-                        {
-                            close = true;
-                        }
-                        if !entries.is_empty()
-                            && text_action(
-                                ui,
-                                &crate::i18n::t("bug_center.clear_all"),
-                                rgb(t.accent),
-                            )
-                        {
-                            clear = true;
-                        }
-                    });
-                });
-                ui.add_space(SP_2);
-                if entries.is_empty() {
-                    if bug_center_empty(ui, t) {
-                        report_bug = true;
-                    }
-                } else {
-                    let max_h = (ctx.content_rect().height() - 220.0).clamp(200.0, 560.0);
-                    egui::ScrollArea::vertical().max_height(max_h).show(ui, |ui| {
-                        for (i, entry) in entries.iter().enumerate() {
-                            bug_entry_row(
-                                app,
-                                ui,
-                                entry,
-                                i,
-                                &mut copy_idx,
-                                &mut report_idx,
-                                &mut dismiss_idx,
-                                t,
-                            );
-                            if i + 1 < entries.len() {
-                                ui.add_space(SP_3);
-                            }
-                        }
-                    });
-                }
-            });
-        });
-    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-        close = true;
-    }
-    if close {
-        app.shell.bug_center_open = false;
-    }
-    if clear {
-        app.shell.bug_log.clear();
-    }
-    if let Some(i) = dismiss_idx {
-        app.shell.bug_log.dismiss(i);
-    }
-    if let Some(i) = copy_idx {
-        copy_bug_report(app, i, &entries, ctx);
-    }
-    if let Some(i) = report_idx {
-        report_bug_on_github(app, i, &entries, ctx);
-        if entries.get(i).map(|e| e.kind) == Some(BugKind::Crash) {
-            app.shell.bug_log.dismiss(i);
-        }
-    }
-    if report_bug {
-        let url = core::crash::bug_issue_url();
-        crate::crash_ui::open_or_copy_ctx(app, ctx, &url);
-    }
-}
-
 /// The empty center: the composed native anatomy every other
 /// list panel uses (glyph disc, title, caption, and the Report
 /// a bug action centered under it). The bare top-left label
 /// this replaces read as stray text, not an empty state.
 /// Returns whether the action was clicked.
-fn bug_center_empty(ui: &mut egui::Ui, t: core::theme::Tokens) -> bool {
+pub(super) fn bug_center_empty(ui: &mut egui::Ui, t: core::theme::Tokens) -> bool {
     ui.add_space((ui.available_height() * 0.22).max(0.0));
     empty(ui, t, Icon::BugReport, "bug_center.empty", "bug_center.empty_caption");
     ui.add_space(SP_2);
@@ -542,138 +414,6 @@ fn bug_center_empty(ui: &mut egui::Ui, t: core::theme::Tokens) -> bool {
         }
     });
     clicked
-}
-
-/// One entry's rows: the message itself, the meta line
-/// (when, area, likely cause), and the Copy / Report /
-/// dismiss actions. A crash entry's meta line names the
-/// crash instead of guessing a cause.
-#[allow(clippy::too_many_arguments)]
-fn bug_entry_row(
-    app: &App,
-    ui: &mut egui::Ui,
-    entry: &BugEntry,
-    index: usize,
-    copy_idx: &mut Option<usize>,
-    report_idx: &mut Option<usize>,
-    dismiss_idx: &mut Option<usize>,
-    t: core::theme::Tokens,
-) {
-    ui.label(RichText::new(&entry.message).size(TEXT_BODY2));
-    ui.add_space(SP_1);
-    let meta = if entry.kind == BugKind::Crash {
-        format!("{} · {}", format_when(entry.at_unix), crate::i18n::t("bug_center.crash"))
-    } else if let Some(origin) = &entry.origin {
-        // Exact origin, not a guessed area.
-        format!("{}/{} · {}", origin.subsystem, origin.operation, origin.kind)
-    } else {
-        format!(
-            "{} · {}: {}",
-            crate::i18n::t(area_key(entry.area)),
-            crate::i18n::t("bug_center.likely"),
-            crate::i18n::t(cause_key(entry.cause)),
-        )
-    };
-    let seen = if entry.count > 1 {
-        format!(
-            "{} ×{} · {} {} · {} {}",
-            crate::i18n::t("bug_center.seen"),
-            entry.count,
-            crate::i18n::t("bug_center.first"),
-            format_when(entry.at_unix),
-            crate::i18n::t("bug_center.last"),
-            format_when(entry.last_unix),
-        )
-    } else {
-        format_when(entry.at_unix)
-    };
-    ui.label(RichText::new(meta).size(TEXT_CAPTION).color(rgb(t.text_secondary)));
-    ui.label(RichText::new(seen).size(TEXT_CAPTION).color(rgb(t.text_secondary)));
-    ui.add_space(SP_1);
-    ui.horizontal(|ui| {
-        if text_action(ui, &crate::i18n::t("error.copy_details"), rgb(t.accent)) {
-            *copy_idx = Some(index);
-        }
-        ui.add_space(SP_2);
-        if text_action(ui, &crate::i18n::t("error.report"), rgb(t.accent)) {
-            *report_idx = Some(index);
-        }
-        if app.error_copied_fresh() {
-            ui.add_space(SP_2);
-            ui.label(
-                RichText::new(crate::i18n::t("error.copied"))
-                    .size(TEXT_CAPTION)
-                    .color(rgb(t.text_secondary)),
-            );
-        }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if crate::widgets::icon_button(
-                ui,
-                t,
-                crate::icons::Icon::X,
-                28.0,
-                &crate::i18n::t("common.close"),
-                None,
-            )
-            .clicked()
-            {
-                *dismiss_idx = Some(index);
-            }
-        });
-    });
-}
-
-/// Copies one entry's full report text to the clipboard:
-/// the auditable error report for an Error entry, the
-/// crash report text for a Crash entry. Runs after the
-/// panel closes, where the outer Ui is free for the copy.
-fn copy_bug_report(app: &mut App, index: usize, entries: &[BugEntry], ctx: &egui::Context) {
-    let Some(entry) = entries.get(index) else {
-        return;
-    };
-    let text = match (&entry.kind, &entry.crash) {
-        (BugKind::Crash, Some(report)) => report.full_text(),
-        _ => app
-            .error_report_detailed(
-                &entry.message,
-                entry.detail.as_deref(),
-                crate::i18n::t(area_key(entry.area)).as_str(),
-                entry.origin.clone(),
-                entry.count,
-                Some(entry.at_unix),
-                Some(entry.last_unix),
-            )
-            .to_text(),
-    };
-    ctx.copy_text(text);
-    app.shell.error_copied_at = Some(std::time::Instant::now());
-}
-
-/// Opens one entry's prefilled GitHub issue in the
-/// browser (through the shared open-or-copy helper, so a
-/// missing browser copies the link instead). Opening
-/// sends nothing: the user reviews the prefilled issue
-/// and submits it themselves. Runs after the panel
-/// closes, where the outer Ui is free for the open.
-fn report_bug_on_github(app: &mut App, index: usize, entries: &[BugEntry], ctx: &egui::Context) {
-    let Some(entry) = entries.get(index) else {
-        return;
-    };
-    let url = match (&entry.kind, &entry.crash) {
-        (BugKind::Crash, Some(report)) => core::crash::crash_issue_url(report.as_ref()),
-        _ => app
-            .error_report_detailed(
-                &entry.message,
-                entry.detail.as_deref(),
-                crate::i18n::t(area_key(entry.area)).as_str(),
-                entry.origin.clone(),
-                entry.count,
-                Some(entry.at_unix),
-                Some(entry.last_unix),
-            )
-            .issue_url(),
-    };
-    crate::crash_ui::open_or_copy_ctx(app, ctx, &url);
 }
 
 #[cfg(test)]

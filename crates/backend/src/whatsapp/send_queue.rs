@@ -247,7 +247,37 @@ pub(super) async fn execute_chat_send(
             // names a message in the addressed chat; it does
             // not resolve in the retargeted one, so a
             // retargeted send goes out without it.
-            let retarget = super::bots::bot_retarget(bot_personas, &chat_jid);
+            // A classic Meta AI send with no recorded offer
+            // refreshes the directory first: the connect-time
+            // fetch can fail transiently or still be in flight,
+            // and sending to the classic address anyway is
+            // server-acked and never delivered (single check,
+            // no reply, forever). If the directory still
+            // offers nothing, the send fails honestly instead
+            // of pretending it went out.
+            let retarget = match super::bots::bot_send_route(bot_personas, &chat_jid) {
+                super::bots::BotSendRoute::Direct => None,
+                super::bots::BotSendRoute::Retarget(target) => Some(target),
+                super::bots::BotSendRoute::NeedsOffer => {
+                    match super::bots::refresh_meta_ai_offer(client, bot_personas).await {
+                        Some(target) => Some(target),
+                        None => {
+                            tracing::warn!(
+                                "Meta AI send refused: bot directory offers no assistant"
+                            );
+                            events.emit(BackendEvent::MessageSendFailed {
+                                chat_jid: chat_jid.clone(),
+                                message_id: send_id.clone(),
+                                failure: crate::SendFailure {
+                                    kind: crate::SendFailureKind::Rejected,
+                                    stage: crate::SendFailureStage::Other,
+                                },
+                            });
+                            return;
+                        }
+                    }
+                }
+            };
             let target_jid = retarget.as_deref().unwrap_or(&chat_jid);
             match target_jid.parse::<Jid>() {
                 Ok(jid) => {
