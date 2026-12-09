@@ -34,9 +34,9 @@ pub use crate::icons::{
 pub use crate::motion::*;
 pub use crate::theme::*;
 pub use core::theme::{
-    elevated_step, hover_step, label_tag_color, mix, on_color, pressed_step, raised_edge,
-    AccentChoice, ContrastWarning, CustomTheme, EmbossStrength, Gradient, HexError, RadiusTokens,
-    Rgb, ThemeId, Tokens, Treatment, Warmth, LABEL_PALETTE,
+    contrast_stepped, elevated_step, hover_step, label_tag_color, mix, on_color, pressed_step,
+    raised_edge, AccentChoice, ContrastWarning, CustomTheme, EmbossStrength, Gradient, HexError,
+    RadiusTokens, Rgb, ThemeId, Tokens, Treatment, Warmth, LABEL_PALETTE,
 };
 
 /// The shipped micro-caption size (10 pt): demo notes, tiny
@@ -57,8 +57,6 @@ pub mod widgets {
     pub const BODY_SIZE: f32 = 15.0;
     /// Stacked menu row titles (13 pt, shipped; off-ladder).
     pub const MENU_TITLE_SIZE: f32 = 13.0;
-    /// Dialog title (20 pt, shipped; off-ladder).
-    pub const DIALOG_TITLE_SIZE: f32 = 20.0;
     /// Dialpad subtitle (13 pt, shipped; off-ladder).
     pub const DIALPAD_SUBTITLE_SIZE: f32 = 13.0;
     /// Dialpad key letter sub-labels (11 pt, shipped;
@@ -84,7 +82,6 @@ mod tests {
         assert_eq!(TEXT_MICRO, 10.0);
         assert_eq!(widgets::BODY_SIZE, 15.0);
         assert_eq!(widgets::MENU_TITLE_SIZE, 13.0);
-        assert_eq!(widgets::DIALOG_TITLE_SIZE, 20.0);
         assert_eq!(widgets::DIALPAD_SUBTITLE_SIZE, 13.0);
         assert_eq!(widgets::KEY_SUB_SIZE, 11.0);
         assert_eq!(widgets::SEARCH_PILL_RADIUS, 20);

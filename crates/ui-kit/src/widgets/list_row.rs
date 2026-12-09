@@ -181,6 +181,17 @@ pub fn list_row(
 ) -> ListRow {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), sense);
     let surface = paint_list_row_wash(ui, t, rect, &response, key, selected);
+    if response.has_focus() {
+        // Keyboard focus on a row: the shared 1.5 px accent
+        // ring inside the wash, the menu rows' idiom, so
+        // tabbing through a list is visible.
+        ui.painter().rect_stroke(
+            rect.shrink(0.75),
+            CornerRadius::same(t.radius.small),
+            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
     ListRow { rect, response, surface }
 }
 
@@ -253,10 +264,22 @@ pub fn entry_row(
         rgb(t.text_secondary),
         rgb(t.bg_panel),
     );
+    // The label ellipsizes before the count: unbounded, a
+    // long localized entry name painted under the count
+    // in a narrow panel.
+    let count_w = ui
+        .ctx()
+        .fonts_mut(|f| {
+            f.layout_no_wrap(count.to_owned(), FontId::proportional(TEXT_CAPTION), rgb(t.text_faint))
+        })
+        .size()
+        .x;
+    let budget = (row.rect.right() - 6.0 - count_w - 8.0 - row.text_left()).max(0.0);
+    let shown = crate::widgets::ellipsize(ui, label, crate::theme::medium(TEXT_BODY), budget);
     ui.painter().text(
         Pos2::new(row.text_left(), row.rect.center().y),
         egui::Align2::LEFT_CENTER,
-        label,
+        shown,
         crate::theme::medium(TEXT_BODY),
         rgb(t.text_primary),
     );

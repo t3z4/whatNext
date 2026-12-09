@@ -52,8 +52,8 @@ impl App {
     /// Summaries identify chats and senders by JID only, never by
     /// display name or chat title: the ring is mirrored to the
     /// debug log file and exported in bundles, and
-    /// `debug::redact` masks the phone digits inside JIDs but
-    /// cannot mask a name.
+    /// `debug::redact` removes JIDs whole but cannot mask a
+    /// name, a title, or a local file path.
     pub(crate) fn trace_event(&mut self, event: &BackendEvent) {
         if !self.shell.debug.mode {
             return;
@@ -211,9 +211,11 @@ impl App {
             BackendEvent::GroupPermissionsState { chat_jid, .. } => {
                 ("backend", format!("GroupPermissionsState {chat_jid}"), None)
             }
-            BackendEvent::GroupInviteInfo { title, member_count, .. } => {
-                ("backend", format!("GroupInviteInfo {title}: {member_count} members"), None)
-            }
+            BackendEvent::GroupInviteInfo { member_count, .. } => (
+                "backend",
+                format!("GroupInviteInfo (title redacted): {member_count} members"),
+                None,
+            ),
             BackendEvent::GroupInviteInfoFailed { message, .. } => {
                 ("backend", format!("GroupInviteInfoFailed: {message}"), None)
             }
@@ -386,9 +388,7 @@ impl App {
             .anchor(egui::Align2::RIGHT_TOP, egui::Vec2::new(-12.0, 42.0))
             .show(root.ctx(), |ui| {
                 ui.set_width(240.0);
-                ui.label(
-                    RichText::new("Performance (F9)").size(crate::tokens::TEXT_CAPTION).strong(),
-                );
+                ui.label(RichText::new("Performance (F9)").size(crate::tokens::TEXT_CAPTION).strong());
                 let (rect, _) =
                     ui.allocate_exact_size(egui::Vec2::new(240.0, 56.0), egui::Sense::hover());
                 let painter = ui.painter_at(rect);
@@ -413,8 +413,15 @@ impl App {
                     ));
                 }
                 ui.label(
-                    RichText::new(format!("frame p95 {p95:.1} ms · {fps:.0} fps · budget 16.7 ms"))
-                        .size(crate::tokens::debug::STAT_SIZE),
+                    RichText::new(if frames.is_empty() {
+                        "frame: no frames measured yet".to_owned()
+                    } else {
+                        format!(
+                            "frame p95 {p95:.1} ms · {fps:.0} fps over {} frames · budget 16.7 ms",
+                            frames.len()
+                        )
+                    })
+                    .size(crate::tokens::debug::STAT_SIZE),
                 );
                 ui.label(
                     RichText::new(format!(
@@ -450,10 +457,7 @@ impl App {
                     } else {
                         "demo mode".to_owned()
                     };
-                    ui.label(
-                        RichText::new(format!("Connection: {status}"))
-                            .size(crate::tokens::TEXT_CAPTION),
-                    );
+                    ui.label(RichText::new(format!("Connection: {status}")).size(crate::tokens::TEXT_CAPTION));
                     let animating = usize::from(self.shell.anim.picker.is_some());
                     ui.label(
                         RichText::new(format!(
@@ -464,10 +468,7 @@ impl App {
                         .size(crate::tokens::TEXT_CAPTION),
                     );
                     ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new("Reveal message bodies (local only)")
-                                .size(crate::tokens::TEXT_CAPTION),
-                        );
+                        ui.label(RichText::new("Reveal message bodies (local only)").size(crate::tokens::TEXT_CAPTION));
                         let mut v = self.shell.debug.reveal_bodies;
                         if ui.checkbox(&mut v, "").changed() {
                             self.shell.debug.reveal_bodies = v;
@@ -491,7 +492,22 @@ impl App {
     /// Newest first, capped, monospace; empty state says so.
     fn draw_log_viewer(&mut self, ui: &mut egui::Ui) {
         ui.add_space(SP_2_5);
-        ui.label(RichText::new("Live logs").size(crate::tokens::TEXT_CAPTION).strong());
+        // Every match in the ring, so the heading can say how
+        // much of it the capped list below actually shows.
+        let matching = core::debug::log_ring()
+            .lock()
+            .map(|ring| {
+                ring.filtered(
+                    self.shell.debug.log_max_rank,
+                    &self.shell.debug.log_filter,
+                    usize::MAX,
+                )
+            })
+            .unwrap_or_default();
+        let shown = matching.len().min(100);
+        ui.label(
+            RichText::new(count_heading("Live logs", shown, matching.len())).size(crate::tokens::TEXT_CAPTION).strong(),
+        );
         ui.horizontal(|ui| {
             for (label, rank) in [
                 ("All", None),
@@ -511,16 +527,10 @@ impl App {
                     .desired_width(180.0),
             );
         });
-        let entries = core::debug::log_ring()
-            .lock()
-            .map(|ring| {
-                ring.filtered(self.shell.debug.log_max_rank, &self.shell.debug.log_filter, 100)
-            })
-            .unwrap_or_default();
-        if entries.is_empty() {
+        if matching.is_empty() {
             ui.label(RichText::new("(no log entries match)").size(crate::tokens::TEXT_MICRO));
         }
-        for entry in entries.iter().rev() {
+        for entry in matching.iter().rev().take(shown) {
             ui.label(
                 RichText::new(format!(
                     "#{} {:<5} {} {}",
@@ -533,9 +543,11 @@ impl App {
     }
 
     fn trace_section(&self, ui: &mut egui::Ui, title: &str, stages: &[&str]) {
-        ui.label(RichText::new(title).size(crate::tokens::TEXT_CAPTION).strong());
+        let entries = self.shell.debug.trace.entries();
+        let total = entries.iter().filter(|e| stages.contains(&e.stage.as_str())).count();
+        ui.label(RichText::new(count_heading(title, total.min(30), total)).size(crate::tokens::TEXT_CAPTION).strong());
         let mut shown = 0;
-        for entry in self.shell.debug.trace.entries().iter().rev() {
+        for entry in entries.iter().rev() {
             if stages.contains(&entry.stage.as_str()) {
                 shown += 1;
                 if shown > 30 {
@@ -551,10 +563,7 @@ impl App {
                 ui.label(RichText::new(line).size(crate::tokens::TEXT_MICRO));
                 if self.shell.debug.reveal_bodies {
                     if let Some(body) = &entry.body {
-                        ui.label(
-                            RichText::new(format!("    body: {body}"))
-                                .size(crate::tokens::TEXT_MICRO),
-                        );
+                        ui.label(RichText::new(format!("    body: {body}")).size(crate::tokens::TEXT_MICRO));
                     }
                 }
             }
@@ -572,6 +581,9 @@ impl App {
         let t = self.shell.tokens;
         let mut close = false;
         let mut do_export = false;
+        let trace_entries = self.shell.debug.trace.entries();
+        let trace_total = trace_entries.len();
+        let trace_bodies = trace_entries.iter().filter(|e| e.body.is_some()).count();
         egui::Window::new("Export debug bundle")
             .collapsible(false)
             .resizable(false)
@@ -585,6 +597,14 @@ impl App {
                      report if one exists. It is written to the app data \
                      dir under debug/, nothing is uploaded anywhere; attach \
                      it to a GitHub issue yourself if you want to share it.",
+                );
+                ui.add_space(SP_1_5);
+                ui.label(
+                    RichText::new(format!(
+                        "Timeline right now: {trace_total} entries, {trace_bodies} carrying a \
+                         message body. Bodies are left out unless you opt in below."
+                    ))
+                    .size(crate::tokens::TEXT_CAPTION),
                 );
                 ui.add_space(SP_1_5);
                 let mut include = self.shell.debug.include_bodies;

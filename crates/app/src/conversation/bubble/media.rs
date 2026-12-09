@@ -40,16 +40,12 @@ pub(super) fn carousel_card_h(
         let title_h = if card.title.is_empty() {
             0.0
         } else {
-            layout_text(ui, &card.title, FontId::proportional(TEXT_CAPTION), text_color, 134.0)
-                .size()
-                .y
+            layout_text(ui, &card.title, FontId::proportional(TEXT_CAPTION), text_color, 134.0).size().y
         };
         let body_h = if card.body.is_empty() {
             0.0
         } else {
-            layout_text(ui, &card.body, FontId::proportional(TEXT_CAPTION), secondary, 134.0)
-                .size()
-                .y
+            layout_text(ui, &card.body, FontId::proportional(TEXT_CAPTION), secondary, 134.0).size().y
         };
         // The body starts at the fixed +27 offset, pushed
         // down by however far the title wrapped past its
@@ -425,12 +421,23 @@ pub(super) fn doc_sub_line(
     view_once: bool,
     opened: bool,
 ) -> String {
-    let mut line = if size_bytes > 0 { human_size(size_bytes) } else { "Document".to_owned() };
+    let mut line =
+        if size_bytes > 0 { human_size(size_bytes) } else { crate::i18n::t("attach.document") };
     if let Some(pages) = page_count {
-        line.push_str(&format!(" · {pages} pages"));
+        if pages == 1 {
+            line.push_str(&format!(" · {}", crate::i18n::t("message.page_one")));
+        } else {
+            line.push_str(&format!(
+                " · {}",
+                crate::i18n::tf("message.pages", "count", &pages.to_string())
+            ));
+        }
     }
     if view_once {
-        line.push_str(if opened { " · Opened" } else { " · View once" });
+        line.push_str(&format!(
+            " · {}",
+            crate::i18n::t(if opened { "message.opened" } else { "view_once.label" })
+        ));
     }
     line
 }
@@ -532,18 +539,12 @@ pub(super) fn paint_view_once_row(
     );
     let label_color = if opened { rgb(t.text_faint) } else { rgb(t.text_primary) };
     let text_x = x + VIEW_ONCE_THUMB + 30.0;
-    let g = layout_text(
-        ui,
-        label,
-        FontId::proportional(bubble::BODY_SIZE),
-        label_color,
-        inner_w - (text_x - x),
-    );
+    let g = layout_text(ui, label, FontId::proportional(bubble::BODY_SIZE), label_color, inner_w - (text_x - x));
     painter.galley(Pos2::new(text_x, y + 8.0), g, label_color);
     if !opened {
         let g = layout_text(
             ui,
-            "View once",
+            &crate::i18n::t("view_once.label"),
             FontId::proportional(TEXT_MICRO),
             rgb(t.text_faint),
             inner_w - (text_x - x),
@@ -593,13 +594,8 @@ pub(super) fn paint_view_once_special_row(
         accent,
     );
     let color = rgb(t.text_primary);
-    let g = layout_text(
-        ui,
-        sentence,
-        FontId::proportional(bubble::BODY_SIZE),
-        color,
-        (inner_w - 34.0).max(40.0),
-    );
+    let g =
+        layout_text(ui, sentence, FontId::proportional(bubble::BODY_SIZE), color, (inner_w - 34.0).max(40.0));
     painter.galley(Pos2::new(x + 32.0, y + 3.0), g, color);
 }
 
@@ -624,9 +620,27 @@ pub(super) fn paint_opened_receipt(
         faint,
         faint,
     );
-    let g =
-        layout_text(ui, "Opened", FontId::proportional(bubble::BODY_SIZE), faint, inner_w - 34.0);
+    let g = layout_text(
+        ui,
+        &crate::i18n::t("message.opened"),
+        FontId::proportional(bubble::BODY_SIZE),
+        faint,
+        inner_w - 34.0,
+    );
     painter.galley(Pos2::new(x + 32.0, y + 3.0), g, faint);
+}
+
+/// A document or audio card's display name: the file's own
+/// name when the payload carried one, else the localized
+/// kind label (`fallback_key`). The model keeps an unnamed
+/// file's name empty so the label follows the interface
+/// language instead of the language at conversion time.
+pub(super) fn card_display_name(name: &str, fallback_key: &str) -> String {
+    if name.is_empty() {
+        crate::i18n::t(fallback_key)
+    } else {
+        name.to_owned()
+    }
 }
 
 /// An audio file card's sub-line: its duration and honest
@@ -641,7 +655,7 @@ pub(super) fn audio_sub_line(secs: u32, size_bytes: u64) -> String {
         parts.push(human_size(size_bytes));
     }
     if parts.is_empty() {
-        "Audio file".to_owned()
+        crate::i18n::t("message.audio_file")
     } else {
         parts.join(" · ")
     }
