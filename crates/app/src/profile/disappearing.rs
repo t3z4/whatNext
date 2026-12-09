@@ -14,6 +14,7 @@
 //! that could never take effect (UNVERIFIED).
 
 use crate::icons::Icon;
+use crate::tokens;
 use crate::theme::{rgb, SP_2, SP_3, SP_4};
 use core::theme::Tokens;
 use eframe::egui::{self, Color32, Pos2, Rect, RichText, Sense, Vec2};
@@ -110,7 +111,7 @@ pub(super) fn disappearing_panel_body(
         }
         ui.label(
             RichText::new(crate::i18n::t("profile.disappearing"))
-                .font(crate::theme::semibold(15.0))
+                .font(crate::theme::semibold(tokens::profile::ROW_SIZE))
                 .color(rgb(t.text_primary)),
         );
     });
@@ -119,7 +120,7 @@ pub(super) fn disappearing_panel_body(
     ui.add_space(SP_3);
     ui.label(
         RichText::new(crate::i18n::t("profile.disappearing_heading"))
-            .font(crate::theme::semibold(15.0))
+            .font(crate::theme::semibold(tokens::profile::ROW_SIZE))
             .color(rgb(t.text_primary)),
     );
     ui.add_space(SP_2);
@@ -131,15 +132,15 @@ pub(super) fn disappearing_panel_body(
         ui.spacing_mut().item_spacing.x = 0.0;
         ui.label(
             RichText::new(crate::i18n::t("profile.disappearing_body"))
-                .size(13.0)
+                .size(tokens::profile::BODY_SIZE)
                 .color(rgb(t.text_secondary)),
         );
-        ui.label(RichText::new(" ").size(13.0));
+        ui.label(RichText::new(" ").size(tokens::profile::BODY_SIZE));
         let link = ui
             .add(
                 egui::Label::new(
                     RichText::new(crate::i18n::t("profile.disappearing_learn_more"))
-                        .size(13.0)
+                        .size(tokens::profile::BODY_SIZE)
                         .color(rgb(t.accent)),
                 )
                 .sense(Sense::click()),
@@ -163,14 +164,14 @@ pub(super) fn disappearing_panel_body(
         ui.spacing_mut().item_spacing.x = 0.0;
         ui.label(
             RichText::new(crate::i18n::t("profile.disappearing_footer_before"))
-                .size(13.0)
+                .size(tokens::profile::BODY_SIZE)
                 .color(rgb(t.text_secondary)),
         );
         let link = ui
             .add(
                 egui::Label::new(
                     RichText::new(crate::i18n::t("profile.disappearing_footer_link"))
-                        .size(13.0)
+                        .size(tokens::profile::BODY_SIZE)
                         .color(rgb(t.accent)),
                 )
                 .sense(Sense::click()),
@@ -181,7 +182,7 @@ pub(super) fn disappearing_panel_body(
         }
         ui.label(
             RichText::new(crate::i18n::t("profile.disappearing_footer_after"))
-                .size(13.0)
+                .size(tokens::profile::BODY_SIZE)
                 .color(rgb(t.text_secondary)),
         );
     });

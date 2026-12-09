@@ -400,6 +400,22 @@ pub mod rows {
     pub const TITLE_SIZE: f32 = 15.0;
 }
 
+/// Profile dock (`profile/*`): shipped off-ladder steps.
+pub mod profile {
+    /// Dock name heading (19 pt, shipped; off-ladder).
+    pub const NAME_SIZE: f32 = 19.0;
+    /// Gallery empty title (20 pt, shipped; off-ladder).
+    pub const TITLE_SIZE: f32 = 20.0;
+    /// Body and row text (13 pt, shipped; off-ladder).
+    pub const BODY_SIZE: f32 = 13.0;
+    /// Row titles (15 pt, shipped; off-ladder).
+    pub const ROW_SIZE: f32 = 15.0;
+    /// Contact meta text (11 pt, shipped; off-ladder).
+    pub const META_SIZE: f32 = 11.0;
+    /// Member chip radius (9 pt, shipped; off-ladder).
+    pub const CHIP_RADIUS: u8 = 9;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -452,6 +468,9 @@ mod tests {
         assert_eq!(empty::CAPTION_SIZE, 12.5);
         assert_eq!(empty::TILE_RADIUS, 14);
         assert_eq!(rows::TITLE_SIZE, 15.0);
+        assert_eq!(profile::NAME_SIZE, 19.0);
+        assert_eq!(profile::BODY_SIZE, 13.0);
+        assert_eq!(profile::CHIP_RADIUS, 9);
         assert_eq!(RADIUS_PANEL, 16);
         assert_eq!(TEXT_BODY2, 14.0);
         assert_eq!(TEXT_MICRO, 10.0);

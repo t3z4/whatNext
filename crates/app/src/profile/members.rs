@@ -9,6 +9,7 @@
 //! functions so existing call paths are unchanged.
 
 use super::dock::{
+use crate::tokens;
     dock_card_fill, DOCK_ICON_SIZE, DOCK_ICON_X, DOCK_LABEL_X, DOCK_MEMBER_NAME_MIN, DOCK_ROW_H,
 };
 use super::ProfileIntents;
@@ -147,7 +148,7 @@ pub(super) fn member_header(ui: &mut egui::Ui, t: Tokens, count: usize) -> bool 
                     "count",
                     &count.to_string(),
                 ))
-                .size(12.0)
+                .size(tokens::TEXT_CAPTION)
                 .strong()
                 .color(rgb(t.text_primary)),
             );
@@ -277,7 +278,7 @@ pub(crate) fn dock_member_row_labeled(
                 ui.ctx().fonts_mut(|f| {
                     f.layout_no_wrap(
                         crate::i18n::t("profile.group_admin"),
-                        medium(10.0),
+                        medium(tokens::TEXT_MICRO),
                         egui::Color32::WHITE,
                     )
                     .size()
@@ -393,7 +394,7 @@ pub(crate) fn dock_member_row_labeled(
                     let resp = ui.add(
                         egui::Label::new(
                             RichText::new(crate::i18n::t("profile.add_member_tag"))
-                                .size(12.0)
+                                .size(tokens::TEXT_CAPTION)
                                 .color(rgb(t.accent)),
                         )
                         .sense(egui::Sense::click()),
@@ -432,14 +433,14 @@ pub(crate) fn dock_member_row_labeled(
                                 );
                                 ui.painter().rect_filled(
                                     pill,
-                                    CornerRadius::same(9),
+                                    CornerRadius::same(tokens::profile::CHIP_RADIUS),
                                     rgb(t.accent),
                                 );
                                 ui.painter().text(
                                     pill.center(),
                                     egui::Align2::CENTER_CENTER,
                                     crate::i18n::t("profile.group_admin"),
-                                    medium(10.0),
+                                    medium(tokens::TEXT_MICRO),
                                     rgb(t.on_accent()),
                                 );
                                 ui.add_space(2.0);

@@ -4,6 +4,7 @@
 //! dispatcher below only calls them in the original order.
 
 use super::super::dock::{
+use crate::tokens;
     dock_card_section, dock_info_row, dock_prose, dock_row, dock_separator, info_bottom_rows,
     InfoDanger, DOCK_LABEL_X,
 };
@@ -73,7 +74,7 @@ pub(crate) fn draw_profile_group_description(
         egui::vec2(ui.available_width(), 28.0),
         egui::Layout::left_to_right(egui::Align::Min),
         |ui| {
-            ui.label(RichText::new(desc).size(13.0).color(rgb(dock.t.text_primary)));
+            ui.label(RichText::new(desc).size(tokens::profile::BODY_SIZE).color(rgb(dock.t.text_primary)));
             if app.session.live.is_some() {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
                     if crate::widgets::icon_button(
@@ -145,7 +146,7 @@ pub(crate) fn draw_profile_group_community(ui: &mut egui::Ui, dock: &mut Profile
             dock_prose(ui, |ui| {
                 ui.label(
                     RichText::new(format!("Community · {name}"))
-                        .size(12.0)
+                        .size(tokens::TEXT_CAPTION)
                         .color(rgb(dock.t.text_secondary)),
                 );
             });
@@ -185,7 +186,7 @@ pub(crate) fn draw_profile_group_management(
         ui.add_space(SP_3);
         ui.label(
             RichText::new(crate::i18n::t("profile.group_management_live_only"))
-                .size(12.0)
+                .size(tokens::TEXT_CAPTION)
                 .color(rgb(dock.t.text_faint)),
         );
         return;
@@ -301,7 +302,7 @@ pub(crate) fn draw_profile_group_invite_page(
                 ui.add_space(SP_3);
             }
             dock_prose(ui, |ui| {
-                ui.label(RichText::new(link.clone()).size(12.0).color(rgb(dock.t.text_primary)));
+                ui.label(RichText::new(link.clone()).size(tokens::TEXT_CAPTION).color(rgb(dock.t.text_primary)));
             });
             ui.add_space(SP_2);
             ui.horizontal(|ui| {
@@ -325,7 +326,7 @@ pub(crate) fn draw_profile_group_invite_page(
             dock_prose(ui, |ui| {
                 ui.label(
                     RichText::new(crate::i18n::t("profile.invite_link_caption"))
-                        .size(12.0)
+                        .size(tokens::TEXT_CAPTION)
                         .color(rgb(dock.t.text_secondary)),
                 );
             });
@@ -388,7 +389,7 @@ pub(crate) fn draw_profile_group_photo(
 ) {
     ui.label(
         RichText::new(crate::i18n::t("profile.group_photo"))
-            .size(12.0)
+            .size(tokens::TEXT_CAPTION)
             .color(rgb(dock.t.text_secondary)),
     );
     ui.horizontal(|ui| {
@@ -414,19 +415,19 @@ pub(crate) fn draw_profile_group_name_desc(
     ui.add_space(SP_2);
     ui.label(
         RichText::new(crate::i18n::t("profile.name_label"))
-            .size(12.0)
+            .size(tokens::TEXT_CAPTION)
             .color(rgb(dock.t.text_secondary)),
     );
     text_field(ui, dock.t, &mut app.panels.group_subject_edit, "", ui.available_width());
     ui.label(
         RichText::new(crate::i18n::t("profile.description_label"))
-            .size(12.0)
+            .size(tokens::TEXT_CAPTION)
             .color(rgb(dock.t.text_secondary)),
     );
     text_field(ui, dock.t, &mut app.panels.group_desc_edit, "", ui.available_width());
     ui.label(
         RichText::new(crate::i18n::t("profile.description_empty_hint"))
-            .size(10.0)
+            .size(tokens::TEXT_MICRO)
             .color(rgb(dock.t.text_faint)),
     );
     ui.add_space(SP_2);
@@ -446,7 +447,7 @@ pub(crate) fn draw_profile_group_add_member(
     ui.add_space(SP_3);
     ui.label(
         RichText::new(crate::i18n::t("profile.add_participant"))
-            .size(12.0)
+            .size(tokens::TEXT_CAPTION)
             .color(rgb(dock.t.text_secondary)),
     );
     // The button keeps its natural size on
@@ -492,14 +493,14 @@ pub(crate) fn draw_profile_group_share_history(
             }
             ui.label(
                 RichText::new(crate::i18n::t("profile.share_history"))
-                    .size(12.0)
+                    .size(tokens::TEXT_CAPTION)
                     .color(rgb(dock.t.text_primary)),
             );
         },
     );
     ui.label(
         RichText::new(crate::i18n::t("profile.share_history_caption"))
-            .size(10.0)
+            .size(tokens::TEXT_MICRO)
             .color(rgb(dock.t.text_faint)),
     );
     if app.panels.groups.history_retry_chat == Some(dock.chat.id) {
@@ -507,7 +508,7 @@ pub(crate) fn draw_profile_group_share_history(
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(crate::i18n::t("profile.history_failed"))
-                    .size(12.0)
+                    .size(tokens::TEXT_CAPTION)
                     .color(rgb(dock.t.text_secondary)),
             );
             if button(ui, dock.t, &crate::i18n::t("profile.history_retry"), Btn::Secondary)
@@ -549,7 +550,7 @@ pub(crate) fn draw_profile_group_approval(
             }
             ui.label(
                 RichText::new(crate::i18n::t("profile.approve_members"))
-                    .size(12.0)
+                    .size(tokens::TEXT_CAPTION)
                     .color(rgb(dock.t.text_primary)),
             );
         },
@@ -576,7 +577,7 @@ pub(crate) fn draw_profile_group_member_label(
     }
     ui.label(
         RichText::new(crate::i18n::t("profile.member_label"))
-            .size(12.0)
+            .size(tokens::TEXT_CAPTION)
             .color(rgb(dock.t.text_secondary)),
     );
     ui.allocate_ui_with_layout(
@@ -663,7 +664,7 @@ pub(crate) fn draw_profile_group_reported_card(
     reported_error: &Option<String>,
 ) {
     if let Some(message) = &reported_error {
-        ui.label(RichText::new(message.clone()).size(12.0).color(rgb(dock.t.text_secondary)));
+        ui.label(RichText::new(message.clone()).size(tokens::TEXT_CAPTION).color(rgb(dock.t.text_secondary)));
         if button(ui, dock.t, &crate::i18n::t("profile.reported_retry"), Btn::Secondary).clicked() {
             app.panels.groups.reported_error = None;
             app.panels.groups.reported_requested.remove(&dock.chat.id);
@@ -682,14 +683,14 @@ pub(crate) fn draw_profile_group_reported_card(
                 Some((sender, body)) => {
                     ui.label(
                         RichText::new(format!("{sender}: {body}"))
-                            .size(12.0)
+                            .size(tokens::TEXT_CAPTION)
                             .color(rgb(dock.t.text_primary)),
                     );
                 }
                 None => {
                     ui.label(
                         RichText::new(crate::i18n::t("profile.reported_not_on_device"))
-                            .size(12.0)
+                            .size(tokens::TEXT_CAPTION)
                             .color(rgb(dock.t.text_secondary)),
                     );
                 }
@@ -701,7 +702,7 @@ pub(crate) fn draw_profile_group_reported_card(
                         "names",
                         &row.reporters.join(", "),
                     ))
-                    .size(10.0)
+                    .size(tokens::TEXT_MICRO)
                     .color(rgb(dock.t.text_faint)),
                 );
             }
@@ -783,7 +784,7 @@ pub(crate) fn draw_profile_group_request_row(
     let mut job = egui::text::LayoutJob::single_section(
         name.to_string(),
         egui::TextFormat {
-            font_id: egui::FontId::proportional(12.0),
+            font_id: egui::FontId::proportional(tokens::TEXT_CAPTION),
             color: rgb(dock.t.text_primary),
             ..Default::default()
         },

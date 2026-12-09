@@ -4,6 +4,7 @@
 //! panel.rs only assembles the context and calls the draw steps.
 
 use super::super::dock::{dock_row, profile_header, profile_user_body};
+use crate::tokens;
 use super::super::{ProfileIntents, ProfileKind};
 use crate::icons::Icon;
 use crate::state::App;
@@ -545,12 +546,12 @@ pub(crate) fn draw_profile_dock_header_row(
                 ui.vertical(|ui| {
                     ui.label(
                         RichText::new(crate::i18n::t("profile.verify_title"))
-                            .font(crate::theme::semibold(15.0))
+                            .font(crate::theme::semibold(tokens::profile::ROW_SIZE))
                             .color(rgb(dock.t.text_primary)),
                     );
                     ui.label(
                         RichText::new(app.display_chat_title(&dock.chat))
-                            .size(12.0)
+                            .size(tokens::TEXT_CAPTION)
                             .color(rgb(dock.t.text_secondary)),
                     );
                 });
@@ -575,13 +576,13 @@ pub(crate) fn draw_profile_dock_header_row(
                 });
                 ui.label(
                     RichText::new(page_title)
-                        .font(crate::theme::semibold(15.0))
+                        .font(crate::theme::semibold(tokens::profile::ROW_SIZE))
                         .color(rgb(dock.t.text_primary)),
                 );
             } else {
                 ui.label(
                     RichText::new(dock.info_title.as_str())
-                        .font(crate::theme::semibold(15.0))
+                        .font(crate::theme::semibold(tokens::profile::ROW_SIZE))
                         .color(rgb(dock.t.text_primary)),
                 );
                 // The docked (overlay) placement's header

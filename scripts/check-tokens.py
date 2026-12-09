@@ -70,6 +70,14 @@ MIGRATED = [
     "crates/app/src/labels.rs",
     "crates/app/src/business.rs",
     "crates/app/src/panels/starred.rs",
+    "crates/app/src/profile/dock.rs",
+    "crates/app/src/profile/panel/dock_parts.rs",
+    "crates/app/src/profile/panel/dock_group.rs",
+    "crates/app/src/profile/gallery.rs",
+    "crates/app/src/profile/disappearing.rs",
+    "crates/app/src/profile/channel_dock.rs",
+    "crates/app/src/profile/contact.rs",
+    "crates/app/src/profile/members.rs",
 ]
 
 PATTERNS = [
