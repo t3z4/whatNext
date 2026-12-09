@@ -445,6 +445,48 @@ fn dark_floor_is_a_soft_gray() {
     );
 }
 
+/// The shipped schemes' text pairs clear their floors in
+/// both schemes: primary and secondary text and the danger
+/// tone at the AA 4.5:1 floor on every resting surface,
+/// the on-fill inks at 4.5:1 on their fills, and the
+/// deemphasized family (faint text, the accent as a glyph
+/// tone, the read tick on the outgoing bubble) at the
+/// 3:1 floor native itself paints them at. A palette edit
+/// that drops any pair under its floor fails here instead
+/// of shipping an illegible scheme.
+#[test]
+fn shipped_text_pairs_clear_their_contrast_floors() {
+    for t in [Tokens::dark(), Tokens::light()] {
+        for surface in [t.bg_panel, t.bg_app, t.bg_chat, t.bg_panel_alt] {
+            for ink in [t.text_primary, t.text_secondary] {
+                assert!(
+                    contrast_ratio(ink, surface) >= 4.5,
+                    "ink {ink:?} on {surface:?}: {:.2}",
+                    contrast_ratio(ink, surface)
+                );
+            }
+        }
+        assert!(contrast_ratio(t.danger, t.bg_panel) >= 4.5);
+        assert!(contrast_ratio(t.on_accent(), t.accent) >= 4.5);
+        assert!(contrast_ratio(t.on_danger(), t.danger) >= 4.5);
+        assert!(contrast_ratio(t.badge_text, t.badge_bg) >= 4.5);
+        assert!(contrast_ratio(t.text_faint, t.bg_panel) >= 3.0);
+        assert!(contrast_ratio(t.accent, t.bg_panel) >= 3.0);
+        assert!(contrast_ratio(t.tick_read, t.bubble_out) >= 3.0);
+        // The tinted severity inks clear AA on their tints
+        // in both schemes once stepped.
+        for (tone, share) in [(t.warning, 0.28), (t.danger, 0.24)] {
+            let fill = mix(t.bg_panel_alt, tone, share);
+            let ink = contrast_stepped(tone, fill, t.text_primary);
+            assert!(
+                contrast_ratio(ink, fill) >= 4.5,
+                "stepped {tone:?} on {fill:?}: {:.2}",
+                contrast_ratio(ink, fill)
+            );
+        }
+    }
+}
+
 #[test]
 fn dark_on_accent_is_the_wds_content_on_accent_tone() {
     // --WDS-content-on-accent on the dark scheme is #0A1014,
@@ -525,4 +567,34 @@ fn on_color_always_clears_aa_against_any_fill() {
             }
         }
     }
+}
+
+#[test]
+fn mix_clamps_and_tolerates_non_finite_proportions() {
+    let a = Rgb(10, 20, 30);
+    let b = Rgb(110, 120, 130);
+    assert_eq!(mix(a, b, 0.0), a);
+    assert_eq!(mix(a, b, 1.0), b);
+    assert_eq!(mix(a, b, 0.5), Rgb(60, 70, 80));
+    assert_eq!(mix(a, b, -1.0), a, "below range clamps to the start");
+    assert_eq!(mix(a, b, 2.0), b, "above range clamps to the end");
+    assert_eq!(mix(a, b, f32::NAN), a, "NaN is no movement, not black");
+    assert_eq!(mix(a, b, f32::INFINITY), b);
+    assert_eq!(mix(a, b, f32::NEG_INFINITY), a);
+}
+
+#[test]
+fn blend_endpoints_and_midpoint_switch() {
+    let dark = Tokens::dark();
+    let light = Tokens::light();
+    assert_eq!(dark.blend(&light, 0.0).bg_app, dark.bg_app);
+    assert_eq!(dark.blend(&light, 1.0).bg_app, light.bg_app);
+    assert_eq!(dark.blend(&light, f32::NAN).bg_app, dark.bg_app);
+    // The non-color fields switch at the midpoint.
+    let mut a = Tokens::dark();
+    a.glow = false;
+    let mut b = Tokens::dark();
+    b.glow = true;
+    assert!(!a.blend(&b, 0.49).glow);
+    assert!(a.blend(&b, 0.5).glow);
 }

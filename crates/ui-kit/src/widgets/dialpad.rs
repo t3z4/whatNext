@@ -66,7 +66,7 @@ pub fn dialpad_body(
                 .hint_text(labels.hint)
                 .font(FontId::proportional(15.0))
                 .frame(egui::Frame::NONE)
-                .desired_width(width - 24.0),
+                .desired_width((width - 24.0).max(0.0)),
         )
     });
     // Enter confirms, on its own: the dialpad has no other
@@ -76,25 +76,53 @@ pub fn dialpad_body(
     }
     ui.add_space(SP_2);
     ui.vertical_centered(|ui| {
-        ui.label(RichText::new(labels.subtitle).size(13.0).color(rgb(t.text_secondary)));
+        ui.add(
+            egui::Label::new(
+                RichText::new(labels.subtitle).size(13.0).color(rgb(t.text_secondary)),
+            )
+            .wrap(),
+        );
     });
     // The lookup state's reserved slot: one line tall whether
     // or not a state is showing, so the keypad below holds
     // its place when a state arrives or clears.
     ui.add_space(SP_1);
-    let (slot, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 20.0), Sense::hover());
+    let slot_h = dialpad_slot_height(ui.available_width(), labels);
+    let (slot, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), slot_h), Sense::hover());
     ui.scope_builder(egui::UiBuilder::new().max_rect(slot), |ui| {
         if checking {
             super::loading_row(ui, labels.checking, 14.0, t.text_secondary);
         } else if let Some(text) = labels.not_found {
-            ui.label(RichText::new(text).size(12.0).color(rgb(t.text_secondary)));
+            ui.add(
+                egui::Label::new(RichText::new(text).size(12.0).color(rgb(t.text_secondary)))
+                    .wrap(),
+            );
         } else if let Some(error) = labels.error {
-            ui.label(RichText::new(error).size(12.0).color(rgb(t.danger)));
+            ui.add(egui::Label::new(RichText::new(error).size(12.0).color(rgb(t.danger))).wrap());
         }
     });
     ui.add_space(SP_2);
     action.pressed = dialpad_keypad(ui, t, id_salt);
     action
+}
+
+/// The lookup slot's height: one line while the state
+/// line fits the surface, two when a long not-found or
+/// error line must wrap inside a narrow dialog instead of
+/// painting past its edge or under the keys. Estimated
+/// from the caption size so the slot is reserved before
+/// the state paints, keeping the keys still.
+fn dialpad_slot_height(available_width: f32, _labels: &DialpadLabels<'_>) -> f32 {
+    // The height follows the surface width alone, never
+    // the lookup result: a not-found line carrying a long
+    // number wraps inside the narrow dialog, and reserving
+    // the second line only once it arrives would move the
+    // keys under the user's finger.
+    if available_width > 0.0 && available_width < 320.0 {
+        36.0
+    } else {
+        20.0
+    }
 }
 
 /// The keypad: three columns, digits carrying their letter
@@ -115,9 +143,10 @@ fn dialpad_keypad(ui: &mut egui::Ui, t: Tokens, id_salt: &'static str) -> Option
         ("<", ""),
     ];
     // Rows take the native 64 pt when the surface offers it
-    // and shrink toward 44 pt on a short surface, so the
-    // whole keypad always fits without scrolling.
-    let row_h = (ui.available_height() / 4.0).clamp(44.0, 64.0);
+    // and shrink on a short surface, so the whole keypad
+    // always fits without scrolling: the old 44 pt floor
+    // pushed the last row under a short dialog instead.
+    let row_h = (ui.available_height() / 4.0).clamp(0.0, 64.0);
     let mut pressed: Option<&str> = None;
     for row in KEYS.chunks(3) {
         ui.columns(3, |cols| {
@@ -144,9 +173,9 @@ fn dialpad_keypad(ui: &mut egui::Ui, t: Tokens, id_salt: &'static str) -> Option
                 }
                 if resp.has_focus() {
                     col.painter().rect_stroke(
-                        rect,
+                        rect.shrink(0.75),
                         CornerRadius::same(t.radius.micro),
-                        egui::Stroke::new(1.5_f32, rgb(t.accent)),
+                        Stroke::new(1.5_f32, rgb(t.accent)),
                         egui::StrokeKind::Inside,
                     );
                 }
@@ -188,4 +217,30 @@ fn dialpad_keypad(ui: &mut egui::Ui, t: Tokens, id_salt: &'static str) -> Option
         });
     }
     pressed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{dialpad_slot_height, DialpadLabels};
+
+    fn labels<'a>(not_found: Option<&'a str>, error: Option<&'a str>) -> DialpadLabels<'a> {
+        DialpadLabels { hint: "", subtitle: "", checking: "", not_found, error }
+    }
+
+    #[test]
+    fn lookup_slot_height_follows_the_surface_not_the_result() {
+        assert_eq!(dialpad_slot_height(400.0, &labels(None, None)), 20.0);
+        assert_eq!(dialpad_slot_height(400.0, &labels(Some("Not on WhatsApp"), None)), 20.0);
+        // The narrow dialog reserves the wrapped height
+        // before any result arrives, so checking and
+        // not-found hold the keys in the same place.
+        assert_eq!(dialpad_slot_height(272.0, &labels(None, None)), 36.0);
+        assert_eq!(
+            dialpad_slot_height(
+                272.0,
+                &labels(Some("The number +628123456789012 is not on WhatsApp"), None)
+            ),
+            36.0
+        );
+    }
 }

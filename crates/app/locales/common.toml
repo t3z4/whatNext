@@ -78,7 +78,6 @@
 "bug_center.reopen" = "Reopen"
 "bug_center.fingerprint" = "Fingerprint"
 "bug_center.privacy_note" = "Reports are scrubbed first: no phone numbers, chat identifiers, message contents, or contact names."
-"bug_center.clear_search" = "Clear search"
 "bug_center.nothing_to_report" = "No visible issues to report."
 "bug_center.show_all" = "Show all issues"
 "bug_center.change_severity" = "Change severity"

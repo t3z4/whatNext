@@ -363,11 +363,22 @@ fn menu_item_context_row(
         ink,
         crate::theme::context_menu_fill(t),
     );
-    ui.painter().text(
-        egui::pos2(rect.left() + 52.0, rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        label,
-        FontId::proportional(14.0),
+    // Truncate inside the menu like every other row
+    // family: a long localized label otherwise paints
+    // past the menu edge (and under the submenu chevron).
+    let label_budget = (width - 52.0 - if submenu { 36.0 } else { 16.0 }).max(0.0);
+    let mut job = egui::text::LayoutJob::single_section(
+        label.to_owned(),
+        egui::TextFormat { font_id: FontId::proportional(14.0), color: ink, ..Default::default() },
+    );
+    job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
+        egui::TextWrapMode::Truncate,
+        label_budget,
+    );
+    let galley = ui.painter().layout_job(job);
+    ui.painter().galley(
+        egui::pos2(rect.left() + 52.0, rect.center().y - galley.size().y / 2.0),
+        galley,
         ink,
     );
     if submenu {
@@ -472,7 +483,7 @@ pub fn menu_item_stacked(
         Some(ui.painter().layout_job(wrap_job(
             description,
             FontId::proportional(12.0),
-            t.text_faint,
+            t.text_secondary,
         )))
     };
     let height = match &desc_galley {
@@ -496,7 +507,7 @@ pub fn menu_item_stacked(
                 title_galley,
                 rgb(t.text_primary),
             );
-            ui.painter().galley(egui::pos2(x, desc_y), galley.clone(), rgb(t.text_faint));
+            ui.painter().galley(egui::pos2(x, desc_y), galley.clone(), rgb(t.text_secondary));
         }
     }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -553,7 +564,7 @@ fn menu_item_row(
             egui::Align2::RIGHT_CENTER,
             hint,
             FontId::proportional(12.0),
-            rgb(t.text_faint),
+            rgb(t.text_secondary),
         );
     }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -802,6 +813,13 @@ fn stock_menu_frame(t: Tokens, frame: StockMenuFrame) -> egui::Frame {
     }
 }
 
+/// A padded menu's width at a window width: the caller's
+/// preference, yielded inside an 8 pt margin on each side
+/// of a narrow window. Pure, pinned by tests.
+fn padded_menu_width(window_width: f32, preferred: f32) -> f32 {
+    preferred.min((window_width - 16.0).max(0.0))
+}
+
 fn stock_menu_popup_open<R>(
     anchor: &egui::Response,
     t: Tokens,
@@ -817,7 +835,11 @@ fn stock_menu_popup_open<R>(
     // content (grids, filters) is not rows, so it keeps the
     // caller's explicit width.
     if let (Some(width), StockMenuFrame::Padded) = (width, frame) {
-        popup = popup.width(width);
+        // Padded content keeps the caller's width on desktop
+        // widths and yields inside an 8 pt window margin on
+        // a narrow window instead of running off the edge.
+        let window_w = anchor.ctx.content_rect().width();
+        popup = popup.width(padded_menu_width(window_w, width));
     }
     if force_open {
         popup = popup.open(true);
@@ -843,8 +865,8 @@ fn stock_menu_popup_open<R>(
 #[cfg(test)]
 mod tests {
     use super::{
-        resolve_menu_width, stock_menu_frame, StockMenuFrame, MENU_DISC_D, MENU_DISC_ROW_H,
-        MENU_MAX_W, MENU_MIN_W, MENU_ROW_H, MENU_WIDE_MAX_W,
+        padded_menu_width, resolve_menu_width, stock_menu_frame, StockMenuFrame, MENU_DISC_D,
+        MENU_DISC_ROW_H, MENU_MAX_W, MENU_MIN_W, MENU_ROW_H, MENU_WIDE_MAX_W,
     };
 
     #[test]
@@ -913,6 +935,14 @@ mod tests {
             assert_eq!(menu.inner_margin, egui::Margin::ZERO);
             assert_eq!(padded.inner_margin, egui::Margin::symmetric(12, 10));
         }
+    }
+
+    #[test]
+    fn padded_menu_width_yields_inside_a_narrow_window() {
+        assert_eq!(padded_menu_width(1440.0, 272.0), 272.0);
+        assert_eq!(padded_menu_width(320.0, 272.0), 272.0);
+        assert_eq!(padded_menu_width(240.0, 272.0), 224.0);
+        assert_eq!(padded_menu_width(10.0, 272.0), 0.0);
     }
 
     #[test]

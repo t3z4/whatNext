@@ -73,7 +73,6 @@
 "bug_center.reopen" = "Buka lagi"
 "bug_center.fingerprint" = "Fingerprint"
 "bug_center.privacy_note" = "Laporan dibersihkan dulu: tanpa nomor telepon, identitas chat, isi pesan, atau nama kontak."
-"bug_center.clear_search" = "Bersihkan pencarian"
 "bug_center.nothing_to_report" = "Tidak ada issue terlihat untuk dilaporkan."
 "bug_center.show_all" = "Tampilkan semua issue"
 "bug_center.change_severity" = "Ubah tingkat keparahan"
