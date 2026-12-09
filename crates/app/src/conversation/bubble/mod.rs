@@ -62,7 +62,10 @@ use voice::{
 };
 
 #[cfg(test)]
-use media::{album_grid, human_size, ALBUM_GAP, ALBUM_TILE_H, ALBUM_TILE_W};
+use media::{
+    album_caption, album_grid, album_meta_message, human_size, ALBUM_GAP, ALBUM_TILE_H,
+    ALBUM_TILE_W,
+};
 pub(crate) use media::{message_album, MediaCtx};
 #[cfg(test)]
 use text::{is_placeholder_time, META_GLYPH_SIZE};

@@ -708,9 +708,38 @@ pub(super) fn album_grid_capped(avail_w: f32, cap: f32) -> (Vec2, f32) {
     (Vec2::new(tile_w, tile_h), grid_w)
 }
 
+/// The album caption: the first non-empty caption among the
+/// items, photo or video alike, in display form. An album
+/// whose only caption rides a video still shows it under the
+/// grid, the way a single video bubble shows its own.
+pub(super) fn album_caption(items: &[Message]) -> Option<(u64, String)> {
+    items.iter().find_map(|m| match &m.kind {
+        MessageKind::Image { caption, .. } | MessageKind::Video { caption, .. }
+            if !caption.is_empty() =>
+        {
+            Some((m.id, core::bidi::display(caption)))
+        }
+        _ => None,
+    })
+}
+
+/// The message whose meta row the album card carries: the
+/// last item, so the time and ticks under the grid are the
+/// newest state of the run, as on a single media bubble.
+pub(super) fn album_meta_message(items: &[Message]) -> Option<&Message> {
+    items.last()
+}
+
+/// Height of the meta strip under an album grid (and its
+/// caption when one rides): the time and ticks row every
+/// media bubble carries, so an album never reads as timeless
+/// next to the single photos around it.
+const ALBUM_META_H: f32 = 18.0;
+
 /// Paints an album: consecutive photos/videos from one sender as a
 /// single grid card, WhatsApp-style. Every shown tile opens its own
-/// photo in the viewer; the first caption rides under the grid.
+/// photo in the viewer; the first caption rides under the grid and
+/// the last item's time and ticks close the card.
 /// Reactions stay per message: the stream still draws the strips
 /// for each item after the card.
 #[allow(clippy::too_many_arguments)]
@@ -739,20 +768,26 @@ pub(crate) fn message_album(
         album_grid(stream_w)
     };
     let grid_h = rows as f32 * tile.y + (rows.saturating_sub(1)) as f32 * ALBUM_GAP;
-    let caption = items.iter().find_map(|m| match &m.kind {
-        MessageKind::Image { caption, .. } if !caption.is_empty() => Some((m.id, caption.clone())),
-        _ => None,
-    });
-    let caption_galley = caption.as_ref().map(|(_, c)| {
-        layout_text(
+    let caption = album_caption(items);
+    // The caption is message text: the same formatted,
+    // leading-matched galley a single media caption paints,
+    // so emphasis, mentions and line height agree across
+    // the two surfaces.
+    let caption_galley = caption.as_ref().map(|(id, c)| {
+        crate::markdown::galley_leading_for(
             ui,
+            *id,
             c,
-            eframe::egui::FontId::proportional(15.0),
+            crate::theme::TEXT_BODY,
             rgb(t.text_primary),
+            rgb(t.bg_panel_alt),
+            rgb(t.tick_read),
             grid_w - ALBUM_CAPTION_INSET * 2.0,
+            Some(crate::theme::TEXT_BODY * BODY_LEADING),
         )
     });
-    let card_h = grid_h + caption_galley.as_ref().map_or(0.0, |g| g.size().y + 8.0);
+    let card_h =
+        grid_h + caption_galley.as_ref().map_or(0.0, |g| g.size().y + 8.0) + ALBUM_META_H;
     let align_layout = if channel_post {
         Layout::left_to_right(Align::Min)
     } else if mine {
@@ -796,20 +831,16 @@ pub(crate) fn message_album(
         );
         // The tile's outer corners follow the bubble radius
         // where the tile meets the card's own corner; inner
-        // corners take the micro step. A caption below the
-        // grid means the bottom tiles meet no card corner.
-        let last_row = (shown - 1) / 2;
+        // corners take the micro step. The caption and meta
+        // strip below the grid mean the bottom tiles meet no
+        // card corner.
         let outer = BUBBLE_RADIUS;
         let inner = t.radius.micro;
         let tile_radius = CornerRadius {
             nw: if i == 0 { outer } else { inner },
             ne: if col == 1.0 || shown == 1 { outer } else { inner },
-            se: if caption.is_none() && i / 2 == last_row && (col == 1.0 || shown == 1) {
-                outer
-            } else {
-                inner
-            },
-            sw: if caption.is_none() && i / 2 == last_row && col == 0.0 { outer } else { inner },
+            se: inner,
+            sw: inner,
         };
         // A video cell paints its own thumbnail or the neutral
         // placeholder: the demo photo and the photo texture cache
@@ -913,6 +944,52 @@ pub(crate) fn message_album(
             rgb(t.text_primary),
             &t,
         );
+    }
+    // The meta row: the last item's time (with its edited or
+    // not-sent prefix) and delivery ticks, right-aligned in
+    // the strip the card reserved, in the bubble meta row's
+    // own grammar and tones.
+    if let Some(meta_msg) = album_meta_message(items) {
+        let small = FontId::proportional(10.0);
+        let failed = meta_msg.delivery == Some(core::model::Delivery::Failed);
+        let meta_text = meta_display_text(failed, meta_msg.edited, &meta_msg.time);
+        let ticks = tick_count(meta_msg.delivery);
+        let sending = meta_msg.delivery == Some(core::model::Delivery::Sending);
+        let meta_w = measure_text(ui, &meta_text, small.clone())
+            + meta_glyph_reserve(sending, ticks)
+            + if meta_msg.starred { 15.0 } else { 0.0 };
+        let meta_y = card.bottom() - ALBUM_META_H + 3.0;
+        let meta_color = if failed { rgb(t.danger) } else { rgb(t.text_faint) };
+        let mut mx = card.right() - ALBUM_CAPTION_INSET - meta_w;
+        if meta_msg.starred {
+            crate::icons::draw(
+                painter,
+                crate::icons::Icon::Star,
+                Pos2::new(mx + 5.5, meta_y + 6.0),
+                crate::icons::SIZE_BADGE,
+                rgb(t.text_faint),
+                bubble_color,
+            );
+            mx += 15.0;
+        }
+        let g = layout_text(ui, &meta_text, small, meta_color, meta_w + 4.0);
+        let text_w = g.size().x;
+        painter.galley(Pos2::new(mx, meta_y), g, meta_color);
+        mx += text_w + 4.0;
+        if ticks > 0 {
+            let tick_color = if meta_msg.delivery == Some(core::model::Delivery::Read) {
+                rgb(t.tick_read)
+            } else {
+                rgb(t.text_faint)
+            };
+            paint_ticks(painter, mx, meta_y + 3.0, ticks, tick_color);
+        } else if sending {
+            paint_clock(
+                painter,
+                Pos2::new(mx + clock_span() / 2.0, meta_y + 6.0),
+                rgb(t.text_faint),
+            );
+        }
     }
     actions
 }

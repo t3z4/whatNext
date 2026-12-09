@@ -1,6 +1,6 @@
 //! Tests for message bubbles (split from bubble/mod.rs).
 use super::{
-    album_grid, carousel_block_h, chevron_fade_alpha, chevron_rect, clock_span, cover_uv,
+    album_caption, album_grid, album_meta_message, carousel_block_h, chevron_fade_alpha, chevron_rect, clock_span, cover_uv,
     doc_card_h, doc_dl_rect, failed_disc_rect, human_size, is_placeholder_time, meta_display_text,
     meta_glyph_reserve, photo_tile_size, poll_option_row_h, preview_site, reaction_strip_layout,
     tick_span, video_tile_controls, view_once_special_size, voice_dl_rect, voice_pill_rect,
@@ -362,4 +362,24 @@ fn reaction_strip_wide_pill_keeps_its_own_row() {
     // pill starts a fresh row under it.
     let layout = reaction_strip_layout(&[150.0, 40.0], 100.0);
     assert_eq!(layout, vec![(0, 0.0), (1, 0.0)]);
+}
+
+#[test]
+fn album_caption_and_meta_follow_the_items() {
+    // A caption riding only a video still shows under the
+    // grid, the first non-empty caption wins, and the meta
+    // row is the last item's.
+    let mut first = core::model::Message::mine(1, "", "10:00");
+    first.kind = core::model::MessageKind::Image { caption: String::new(), view_once: false };
+    let mut second = core::model::Message::mine(2, "", "10:01");
+    second.kind = core::model::MessageKind::Video {
+        caption: "from the trip".to_owned(),
+        view_once: false,
+        secs: 4,
+    };
+    let items = vec![first, second];
+    assert_eq!(album_caption(&items), Some((2, "from the trip".to_owned())));
+    assert_eq!(album_meta_message(&items).map(|m| m.id), Some(2));
+    assert_eq!(album_caption(&[]), None);
+    assert!(album_meta_message(&[]).is_none());
 }
