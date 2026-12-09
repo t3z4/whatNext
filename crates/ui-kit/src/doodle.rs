@@ -15,7 +15,17 @@ use egui::{Color32, Painter, Pos2, Rect, TextureId, Vec2};
 /// tile size until the rect's bottom-right is covered. A
 /// degenerate tile size covers nothing.
 pub fn tile_origins(rect: Rect, tile: Vec2) -> Vec<Pos2> {
-    if tile.x <= 0.0 || tile.y <= 0.0 || !rect.is_positive() {
+    if tile.x <= 0.0 || tile.y <= 0.0 || !tile.is_finite() || !rect.is_positive() {
+        return Vec::new();
+    }
+    // A tile far smaller than the rect (a texture whose size
+    // was read before it loaded) would otherwise allocate an
+    // origin per pixel and stall the frame painting them;
+    // past a generous tile count the background covers
+    // nothing rather than hanging the stream.
+    let columns = (rect.width() / tile.x).ceil();
+    let rows = (rect.height() / tile.y).ceil();
+    if !columns.is_finite() || !rows.is_finite() || columns * rows > 10_000.0 {
         return Vec::new();
     }
     let mut origins = Vec::new();
@@ -77,5 +87,19 @@ mod tests {
     fn a_degenerate_tile_covers_nothing() {
         assert!(tile_origins(rect(), Vec2::ZERO).is_empty());
         assert!(tile_origins(rect(), Vec2::new(-5.0, 100.0)).is_empty());
+    }
+
+    #[test]
+    fn a_non_finite_or_pixel_sized_tile_covers_nothing() {
+        assert!(tile_origins(rect(), Vec2::new(f32::NAN, 100.0)).is_empty());
+        assert!(tile_origins(rect(), Vec2::new(100.0, f32::INFINITY)).is_empty());
+        // One origin per pixel of a 1000x600 rect is a hang,
+        // not a background.
+        assert!(tile_origins(rect(), Vec2::new(1.0, 1.0)).is_empty());
+        // A small but sane tile still tiles.
+        assert_eq!(tile_origins(rect(), Vec2::new(100.0, 100.0)).len(), 60);
+        // An inverted or empty rect covers nothing either.
+        let inverted = Rect::from_min_max(Pos2::new(100.0, 100.0), Pos2::new(0.0, 0.0));
+        assert!(tile_origins(inverted, Vec2::new(50.0, 50.0)).is_empty());
     }
 }

@@ -171,11 +171,23 @@ pub fn scroll_animation(ctx: &egui::Context) -> Option<egui::style::ScrollAnimat
         .then(|| egui::style::ScrollAnimation::new(2600.0, egui::emath::Rangef::new(0.18, 0.22)))
 }
 
+/// The shared easing input rule: `t` clamps to [0, 1], and a
+/// non-finite `t` (a clock that has not produced a real frame
+/// time yet) reads as the start of the run, never as NaN
+/// geometry downstream.
+fn clamp_t(t: f64) -> f64 {
+    if t.is_nan() {
+        0.0
+    } else {
+        t.clamp(0.0, 1.0)
+    }
+}
+
 /// Ease-out cubic: fast start, gentle landing. `t` is clamped to
 /// [0, 1]; the endpoints are exact.
 #[must_use]
 pub fn ease_out_cubic(t: f64) -> f64 {
-    let t = t.clamp(0.0, 1.0);
+    let t = clamp_t(t);
     1.0 - (1.0 - t).powi(3)
 }
 
@@ -184,7 +196,7 @@ pub fn ease_out_cubic(t: f64) -> f64 {
 /// they spring from their trigger and settle, never drift.
 #[must_use]
 pub fn ease_out_circ(t: f64) -> f64 {
-    let t = t.clamp(0.0, 1.0);
+    let t = clamp_t(t);
     (1.0 - (t - 1.0).powi(2)).sqrt()
 }
 
@@ -195,7 +207,13 @@ pub fn ease_out_circ(t: f64) -> f64 {
 /// easing in this module.
 #[must_use]
 pub fn cubic_bezier_ease(x1: f64, y1: f64, x2: f64, y2: f64, t: f64) -> f64 {
-    let t = t.clamp(0.0, 1.0);
+    let t = clamp_t(t);
+    if ![x1, y1, x2, y2].iter().all(|v| v.is_finite()) {
+        // A curve with a non-finite control point has no
+        // shape to solve; linear progress is the honest
+        // fallback and keeps the endpoints exact.
+        return t;
+    }
     if t <= 0.0 {
         return 0.0;
     }
@@ -340,6 +358,7 @@ impl Morph {
     /// This morph travelled `p` of the way toward `to`.
     #[must_use]
     pub fn toward(self, to: Morph, p: f32) -> Morph {
+        let p = if p.is_nan() { 0.0 } else { p };
         let lerp = |a: f32, b: f32| a + (b - a) * p;
         Morph {
             rect: egui::Rect::from_min_max(
@@ -353,7 +372,14 @@ impl Morph {
                 ),
             ),
             radius: lerp(self.radius, to.radius).max(0.0),
-            opacity: lerp(self.opacity, to.opacity).clamp(0.0, 1.0),
+            opacity: {
+                let opacity = lerp(self.opacity, to.opacity);
+                if opacity.is_nan() {
+                    0.0
+                } else {
+                    opacity.clamp(0.0, 1.0)
+                }
+            },
         }
     }
 }
@@ -397,6 +423,33 @@ impl Anim {
     /// retarget and every scalar glide.
     #[must_use]
     pub fn spring_to(now: f64, from: f64, velocity: f64, target: f64, spring: Spring) -> Self {
+        // A run built from non-finite inputs (a geometry read
+        // before first layout, a clock that has not started)
+        // must still settle somewhere real instead of painting
+        // NaN forever: the target falls back to the start
+        // value, the start and velocity to rest at the target,
+        // and the spring to the snappy preset's shape.
+        let target = if target.is_finite() {
+            target
+        } else if from.is_finite() {
+            from
+        } else {
+            0.0
+        };
+        let from = if from.is_finite() { from } else { target };
+        let velocity = if velocity.is_finite() { velocity } else { 0.0 };
+        let spring = Spring {
+            stiffness: if spring.stiffness.is_finite() && spring.stiffness > 0.0 {
+                spring.stiffness
+            } else {
+                Spring::SNAPPY.stiffness
+            },
+            zeta: if spring.zeta.is_finite() {
+                spring.zeta.clamp(0.5, 2.0)
+            } else {
+                Spring::SNAPPY.zeta
+            },
+        };
         Self { start: now, from, velocity, target, spring, instant: false }
     }
 
@@ -421,6 +474,13 @@ impl Anim {
             return (self.target, 0.0);
         }
         let t = (now - self.start).max(0.0);
+        if t >= 30.0 {
+            // Long past any settle (and the only finite answer
+            // for an infinite clock): the closed form would
+            // multiply an underflowed exponential by an
+            // unbounded polynomial and return NaN.
+            return (self.target, 0.0);
+        }
         let omega = self.spring.stiffness.sqrt();
         let zeta = self.spring.zeta;
         let a = self.from - self.target;
@@ -749,6 +809,75 @@ mod tests {
         assert!(over.rect.min.x > 100.0);
         assert_eq!(over.opacity, 1.0);
         assert!(over.radius >= 0.0);
+    }
+
+    #[test]
+    fn non_finite_inputs_settle_instead_of_painting_nan() {
+        // Easing inputs: NaN reads as the start, infinities
+        // clamp to the endpoints, and a bezier with a
+        // non-finite control point falls back to linear.
+        assert_eq!(ease_out_cubic(f64::NAN), 0.0);
+        assert_eq!(ease_out_circ(f64::NAN), 0.0);
+        assert_eq!(ease_wa_signature(f64::NAN), 0.0);
+        assert_eq!(ease_out_cubic(f64::INFINITY), 1.0);
+        assert_eq!(ease_out_cubic(f64::NEG_INFINITY), 0.0);
+        assert_eq!(cubic_bezier_ease(f64::NAN, 0.0, 1.0, 1.0, 0.25), 0.25);
+        assert_eq!(cubic_bezier_ease(0.0, f64::INFINITY, 1.0, 1.0, 0.75), 0.75);
+
+        // A spring run built from non-finite values still
+        // settles on a real number and stops repainting.
+        let run = Anim::spring_to(0.0, f64::NAN, f64::INFINITY, 1.0, Spring::SNAPPY);
+        assert!(run.progress(0.1).is_finite());
+        assert!(run.done(1.0));
+        let targetless = Anim::spring_to(0.0, 5.0, 0.0, f64::NAN, Spring::SNAPPY);
+        assert_eq!(targetless.target(), 5.0);
+        assert!(targetless.done(0.0), "already home");
+        let shapeless =
+            Anim::spring_to(0.0, 0.0, 0.0, 1.0, Spring { stiffness: f64::NAN, zeta: -3.0 });
+        assert!(shapeless.progress(0.1).is_finite());
+        assert!(shapeless.done(1.0));
+
+        // An infinite or far-future clock reads as settled,
+        // not as NaN from an underflowed exponential.
+        let run = Anim::spring_to(0.0, 0.0, 0.0, 440.0, Spring::GENTLE);
+        assert_eq!(run.state_at(f64::INFINITY), (440.0, 0.0));
+        assert_eq!(run.state_at(1e9), (440.0, 0.0));
+        assert!(run.done(f64::INFINITY));
+        assert_eq!(run.remaining_ms(f64::INFINITY), 0);
+        // A clock before the start holds the start state.
+        assert_eq!(run.state_at(-5.0), (0.0, 0.0));
+
+        // Duration tokens at the extremes stay in the preset
+        // stiffness range.
+        for duration in [f64::NAN, f64::INFINITY, -50.0, 0.0, 1e9] {
+            let spring = Spring::for_duration_ms(duration);
+            assert!(spring.stiffness.is_finite(), "{duration}");
+            assert!((196.0..=1444.0).contains(&spring.stiffness), "{duration}");
+        }
+        assert!(Anim::start(0.0, f64::NAN).progress(0.1).is_finite());
+    }
+
+    #[test]
+    fn morph_with_a_nan_progress_rests_at_the_start_seat() {
+        let from = Morph::new(
+            egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(40.0, 40.0)),
+            20.0,
+            0.25,
+        );
+        let to = Morph::new(
+            egui::Rect::from_min_size(egui::pos2(100.0, 50.0), egui::vec2(320.0, 200.0)),
+            16.0,
+            1.0,
+        );
+        let rested = from.toward(to, f32::NAN);
+        assert_eq!(rested.rect, from.rect);
+        assert_eq!(rested.opacity, 0.25);
+        // Negative progress extrapolates geometry but opacity
+        // and radius stay in range.
+        let under = from.toward(to, -1.0);
+        assert!(under.rect.min.x < 0.0);
+        assert_eq!(under.opacity, 0.0);
+        assert!(under.radius >= 0.0);
     }
 
     /// Frame-cost probe, run on demand on a worker box:
