@@ -47,12 +47,6 @@ pub mod dur {
     pub const SWITCH: f32 = (crate::motion::dur::SWITCH / 1000.0) as f32;
 }
 
-/// Ease-out cubic shaped for egui's easing slot; the curve itself
-/// lives in `motion`, the single source of truth for easing.
-fn ease_out(t: f32) -> f32 {
-    crate::motion::ease_out_cubic(f64::from(t)) as f32
-}
-
 /// One spring-backed factor kept in egui temp data: the run
 /// plus the target it is travelling toward, so a target flip
 /// is detected and retargeted with velocity continuity.
@@ -492,22 +486,21 @@ pub fn typing_dots(ui: &mut egui::Ui, color: Color32) {
 
 #[cfg(test)]
 mod tests {
-    use super::ease_out;
+    use crate::motion::ease_out_cubic;
 
     #[test]
     fn ease_out_endpoints_are_exact() {
-        assert_eq!(ease_out(0.0), 0.0);
-        assert_eq!(ease_out(1.0), 1.0);
-        assert_eq!(ease_out(-1.0), 0.0, "clamped below");
-        assert_eq!(ease_out(2.0), 1.0, "clamped above");
+        assert_eq!(ease_out_cubic(0.0), 0.0);
+        assert_eq!(ease_out_cubic(1.0), 1.0);
+        assert_eq!(ease_out_cubic(-1.0), 0.0, "clamped below");
+        assert_eq!(ease_out_cubic(2.0), 1.0, "clamped above");
     }
 
     #[test]
     fn popup_phase_interrupts_and_honors_the_animations_switch() {
         let ctx = egui::Context::default();
         let frame = |ctx: &egui::Context, time: f64, open: bool| {
-            let mut input = egui::RawInput::default();
-            input.time = Some(time);
+            let input = egui::RawInput { time: Some(time), ..Default::default() };
             let mut seen = None;
             let out = ctx.run_pass(input, |ctx| {
                 seen = super::popup_phase(ctx, "probe_popup", open);
