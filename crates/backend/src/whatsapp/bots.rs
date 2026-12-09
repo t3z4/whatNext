@@ -173,6 +173,70 @@ pub(super) fn record_offer(
     }
 }
 
+/// Whether `chat_jid` is the classic Meta AI address, the
+/// one address a send must never go out to directly: the
+/// server acks it and never delivers, so the composer shows
+/// a single check and no reply ever comes.
+pub(super) fn is_classic_meta_ai(chat_jid: &str) -> bool {
+    chat_jid == META_AI_CLASSIC_JID
+}
+
+/// How a text send to `chat_jid` must be routed, decided
+/// before anything goes on the wire.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum BotSendRoute {
+    /// Send to the addressed chat as given.
+    Direct,
+    /// Send to the offered bot chat instead.
+    Retarget(String),
+    /// Classic Meta AI with no directory offer recorded:
+    /// sending would be acked and never delivered, so the
+    /// caller must refresh the directory first and fail
+    /// honestly if it still offers nothing.
+    NeedsOffer,
+}
+
+/// Classifies a text send's route from the offer book.
+pub(super) fn bot_send_route(personas: &BotPersonas, chat_jid: &str) -> BotSendRoute {
+    if !is_classic_meta_ai(chat_jid) {
+        return BotSendRoute::Direct;
+    }
+    match bot_retarget(personas, chat_jid) {
+        Some(target) => BotSendRoute::Retarget(target),
+        None => BotSendRoute::NeedsOffer,
+    }
+}
+
+/// Refreshes the directory offer on demand and returns the
+/// retarget for a classic Meta AI send, when the server
+/// offers the assistant. The connect-time fetch can fail
+/// transiently or still be in flight when the owner sends;
+/// without this, the empty book silently routed the send to
+/// the dead classic address for the whole session.
+pub(super) async fn refresh_meta_ai_offer(
+    client: &whatsapp_rust::Client,
+    personas: &BotPersonas,
+) -> Option<String> {
+    if let Some(target) = bot_retarget(personas, META_AI_CLASSIC_JID) {
+        return Some(target);
+    }
+    let generation = begin_offer_fetch(personas);
+    match client.bots().list().await {
+        Ok(list) => {
+            let offer = meta_ai_offer(&list);
+            if offer.is_none() {
+                tracing::warn!("bot directory offers no Meta AI bot for this account");
+            }
+            record_offer(personas, generation, offer);
+            bot_retarget(personas, META_AI_CLASSIC_JID)
+        }
+        Err(e) => {
+            tracing::warn!("bot directory refresh failed: {e}");
+            None
+        }
+    }
+}
+
 /// The persona a send to `chat_jid` must carry, when the
 /// directory offered that chat as a bot.
 pub(super) fn persona_for(personas: &BotPersonas, chat_jid: &str) -> Option<String> {
@@ -344,5 +408,28 @@ mod tests {
         assert_eq!(bot_retarget(&personas, META_AI_BOT_JID), None);
         record_offer(&personas, generation, None);
         assert_eq!(bot_retarget(&personas, META_AI_CLASSIC_JID), None);
+    }
+
+    /// Send-route classification: a classic Meta AI send with
+    /// no recorded offer must refresh the directory and fail
+    /// honestly, never go out to the dead classic address
+    /// (server-acked, never delivered, single check forever).
+    /// With an offer it retargets; every other chat is direct.
+    #[test]
+    fn a_classic_send_without_an_offer_needs_the_directory_first() {
+        let personas = new_bot_personas();
+        assert_eq!(bot_send_route(&personas, META_AI_CLASSIC_JID), BotSendRoute::NeedsOffer);
+        assert_eq!(bot_send_route(&personas, "10000000001@s.whatsapp.net"), BotSendRoute::Direct);
+        assert_eq!(bot_send_route(&personas, META_AI_BOT_JID), BotSendRoute::Direct);
+        let generation = begin_offer_fetch(&personas);
+        record_offer(
+            &personas,
+            generation,
+            Some((META_AI_BOT_JID.to_owned(), "persona-1".to_owned())),
+        );
+        assert_eq!(
+            bot_send_route(&personas, META_AI_CLASSIC_JID),
+            BotSendRoute::Retarget(META_AI_BOT_JID.to_owned())
+        );
     }
 }

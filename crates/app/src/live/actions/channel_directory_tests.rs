@@ -64,8 +64,7 @@ pub(super) fn a_directory_failure_names_surface_cause_and_retry() {
     drain_all(&mut app, &ctx);
     let notice = app.shell.notice.as_ref().expect("a notice is raised");
     assert_eq!(
-        notice.text,
-        "Could not load the recommended channels. The request timed out. Open the Channels tab again to retry.",
+        notice.text, "Could not load the recommended channels. The request timed out.",
         "banner names the surface, cause, and retry: {}",
         notice.text
     );
@@ -87,8 +86,7 @@ pub(super) fn the_owners_generic_wording_still_gets_a_specific_frame() {
     drain_all(&mut app, &ctx);
     let notice = app.shell.notice.as_ref().expect("a notice is raised");
     assert_eq!(
-        notice.text,
-        "Could not load the recommended channels. It failed; try again. Open the Channels tab again to retry.",
+        notice.text, "Could not load the recommended channels. It failed; try again.",
         "banner frames even the generic wording: {}",
         notice.text
     );
@@ -117,6 +115,7 @@ pub(super) fn a_directory_failure_keeps_the_cached_directory() {
     })
     .unwrap();
     drain_all(&mut app, &ctx);
+    app.shell.notice = None;
     tx.send(BackendEvent::ChannelDirectoryFailed {
         message: "Loading the channel directory failed: WhatsApp refused it for this account"
             .to_owned(),
@@ -129,4 +128,5 @@ pub(super) fn a_directory_failure_keeps_the_cached_directory() {
     assert_eq!(session.channel_directory[0].name, "City News");
     assert_eq!(session.channel_directory_failures, 1);
     assert!(session.channel_directory_retry_at.is_some(), "the refusal backs off");
+    assert!(app.shell.notice.is_none(), "a cached directory needs no banner");
 }

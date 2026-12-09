@@ -13,11 +13,20 @@ versioning.
   opening-hours editor fits the panel column, categories
   edit as selectable chips, and no timezone, hours-note,
   or commit/cancel controls are painted
+- Recommended channels load again: the directory request
+  now carries the account country the server requires,
+  and a refused refresh no longer banners over a cached
+  directory
 - Opening Calls no longer hangs on accounts with a long
   call log: caller photos resolve only for the painted
   row window instead of decoding every caller's picture
   up front, which thrashed the avatar texture cache into
   a per-frame decode storm
+- Meta AI sends no longer vanish silently when the bot
+  directory fetch fails or is still in flight: the send
+  refreshes the directory first and fails honestly if the
+  server offers no assistant, instead of going out to the
+  legacy address that is acked and never delivered
 
 ## [0.8.0] - 2026-12-09
 
