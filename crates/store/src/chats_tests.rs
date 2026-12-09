@@ -135,3 +135,22 @@ fn label_associations_follow_message_rekey() {
     assert!(labels.contains(&("7".to_owned(), jid.clone(), "assigned-2".to_owned())));
     assert!(labels.iter().all(|(_, _, id)| id != "m2"), "no association keeps the minted id");
 }
+
+/// An association may already name the assigned id before
+/// the confirmed message row lands (associations do not
+/// require a message row). Rekeying the pending row into
+/// that id merges the associations instead of violating
+/// their primary key and failing the rename.
+#[test]
+fn rekey_merges_an_association_already_on_the_assigned_id() {
+    let (store, jid) = labeled_store();
+    store.set_message_label("7", &jid, "assigned-1", true).unwrap();
+    assert!(store.rekey_message(&jid, "m1", "assigned-1").unwrap());
+    let labels = store.message_labels().unwrap();
+    assert_eq!(
+        labels.iter().filter(|(_, _, id)| id == "assigned-1").count(),
+        1,
+        "the duplicate association merges into one"
+    );
+    assert!(labels.iter().all(|(_, _, id)| id != "m1"));
+}

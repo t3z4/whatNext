@@ -1324,10 +1324,21 @@ impl Store {
                 params![chat_jid, old_id, new_id],
             )?;
             if changed > 0 {
+                // Insert-and-delete, not a plain UPDATE: an
+                // association may already name the assigned
+                // id (associations do not require a message
+                // row), and updating into it would violate
+                // the association primary key and fail a
+                // rekey that should simply merge.
                 tx.execute(
-                    "UPDATE message_labels SET message_id = ?3
+                    "INSERT OR IGNORE INTO message_labels (label_id, chat_jid, message_id)
+                     SELECT label_id, chat_jid, ?3 FROM message_labels
                      WHERE chat_jid = ?1 AND message_id = ?2",
                     params![chat_jid, old_id, new_id],
+                )?;
+                tx.execute(
+                    "DELETE FROM message_labels WHERE chat_jid = ?1 AND message_id = ?2",
+                    params![chat_jid, old_id],
                 )?;
             }
             changed

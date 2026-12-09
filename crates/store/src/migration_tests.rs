@@ -135,3 +135,50 @@ fn migration_to_v20_adds_read_indexes() {
     assert_eq!(starred.len(), 1);
     assert_eq!(starred[0].0.id, "m2");
 }
+
+/// The v21 step indexes the label associations by the row
+/// they name, so the deletion and rekey cleanup seeks
+/// instead of scanning every association in the archive.
+#[test]
+fn migration_to_v21_adds_label_cleanup_indexes() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE chat_labels (
+            label_id TEXT NOT NULL,
+            chat_jid TEXT NOT NULL,
+            PRIMARY KEY (label_id, chat_jid)
+        );
+        CREATE TABLE message_labels (
+            label_id TEXT NOT NULL,
+            chat_jid TEXT NOT NULL,
+            message_id TEXT NOT NULL,
+            PRIMARY KEY (label_id, chat_jid, message_id)
+        );
+        INSERT INTO chat_labels VALUES ('7', '111@s.whatsapp.net');
+        INSERT INTO message_labels VALUES ('7', '111@s.whatsapp.net', 'm1');
+        PRAGMA user_version = 20;",
+    )
+    .unwrap();
+    let store = Store {
+        conn,
+        write_commits: std::sync::atomic::AtomicU64::new(0),
+        revision: std::sync::atomic::AtomicU64::new(0),
+    };
+    store.migrate().unwrap();
+    assert_eq!(store.schema_version().unwrap(), SCHEMA_VERSION);
+    let plan = |sql: &str| -> String {
+        let mut stmt = store.conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        let rows = stmt.query_map([], |row| row.get::<_, String>(3)).unwrap();
+        rows.collect::<Result<Vec<_>, _>>().unwrap().join(" | ")
+    };
+    let message_plan = plan(
+        "DELETE FROM message_labels \
+         WHERE chat_jid = '111@s.whatsapp.net' AND message_id = 'm1'",
+    );
+    assert!(
+        message_plan.contains("idx_message_labels_chat_message"),
+        "message cleanup seeks its index: {message_plan}"
+    );
+    let chat_plan = plan("DELETE FROM chat_labels WHERE chat_jid = '111@s.whatsapp.net'");
+    assert!(chat_plan.contains("idx_chat_labels_chat"), "chat cleanup seeks its index: {chat_plan}");
+}
