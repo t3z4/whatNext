@@ -85,6 +85,11 @@ pub(crate) struct NewChatState {
     /// The username lookup failed, in user words, shown
     /// inline in the picker.
     pub(crate) username_error: Option<String>,
+    /// The username `username_error` answers, as typed: the
+    /// error line belongs to that handle only, so editing
+    /// the search to another handle drops it instead of
+    /// leaving the old failure under the new search.
+    pub(crate) username_error_for: Option<String>,
     /// The username exists but its identity is withheld
     /// behind the account's username key: the username as
     /// typed, shown inline in the picker. There is no key
@@ -129,6 +134,7 @@ impl NewChatState {
             username_checking: None,
             username_not_found: None,
             username_error: None,
+            username_error_for: None,
             username_key_required: None,
         }
     }
@@ -144,6 +150,7 @@ impl NewChatState {
         self.username_checking = None;
         self.username_not_found = None;
         self.username_error = None;
+        self.username_error_for = None;
         self.username_key_required = None;
     }
 }

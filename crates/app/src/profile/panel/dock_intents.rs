@@ -107,11 +107,8 @@ pub(crate) fn apply_profile_dock_confirm(app: &mut App, dock: &mut ProfileDockCt
         app.panels.new_chat.phone = number;
         app.panels.new_chat.form_dirty = false;
         app.panels.new_chat.save_error = None;
-        app.panels.new_chat.error = None;
-        app.panels.new_chat.not_found = None;
-        app.panels.new_chat.checking = None;
+        app.panels.new_chat.clear_lookup_state();
         app.panels.new_chat.saving = None;
-        app.panels.new_chat.username_checking = None;
         app.panels.new_chat.open = true;
         app.panels.new_chat.step = crate::state::NewChatStep::ContactForm;
         dock.close = true;

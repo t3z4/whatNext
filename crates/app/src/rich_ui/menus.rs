@@ -1948,6 +1948,10 @@ impl App {
             if digits.len() >= 7 {
                 self.panels.new_chat.phone = self.panels.new_chat.search.trim().to_owned();
             }
+            // Leaving the picker abandons its lookups, the
+            // group flow's rule: a late outcome must not
+            // open a chat over the form being filled in.
+            self.panels.new_chat.clear_lookup_state();
             // A fresh entry re-seeds the form's country and
             // national split from the number it was handed.
             self.panels.new_chat.form_dirty = false;
@@ -1970,6 +1974,10 @@ impl App {
             self.panels.community_create_open = true;
         }
         if open_dialpad {
+            // Leaving the picker abandons its lookups, the
+            // group flow's rule: a late outcome must not
+            // open a chat over the dialpad.
+            self.panels.new_chat.clear_lookup_state();
             self.panels.new_chat.step = crate::state::NewChatStep::Dialpad;
         }
         if open_self {

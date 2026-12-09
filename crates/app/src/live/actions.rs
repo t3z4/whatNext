@@ -1179,6 +1179,16 @@ impl crate::state::App {
         if phone.is_empty() || self.panels.new_chat.checking.is_some() {
             return;
         }
+        // The latest lookup is the standing intent: a
+        // username check still in flight loses its claim,
+        // so its late success cannot open that chat over
+        // this number (its session slot still frees when
+        // the outcome lands).
+        self.panels.new_chat.username_checking = None;
+        self.panels.new_chat.username_not_found = None;
+        self.panels.new_chat.username_error = None;
+        self.panels.new_chat.username_error_for = None;
+        self.panels.new_chat.username_key_required = None;
         self.panels.new_chat.not_found = None;
         self.panels.new_chat.error = None;
         if self.send_backend_outcome(BackendCommand::LookupContact { phone: phone.clone() }) {

@@ -26,8 +26,15 @@ pub(crate) fn start_username_lookup(app: &mut App, username: String) {
         // own outcome lands.
         return;
     }
+    // The latest lookup is the standing intent: a number
+    // check still in flight loses its claim, so its late
+    // success cannot open that chat over this handle.
+    app.panels.new_chat.checking = None;
+    app.panels.new_chat.not_found = None;
+    app.panels.new_chat.error = None;
     app.panels.new_chat.username_not_found = None;
     app.panels.new_chat.username_error = None;
+    app.panels.new_chat.username_error_for = None;
     app.panels.new_chat.username_key_required = None;
     if app.send_backend_outcome(BackendCommand::LookupUsername {
         username: username.clone(),
