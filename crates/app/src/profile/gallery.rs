@@ -137,6 +137,16 @@ pub(super) fn paint_cover(
     );
 }
 
+/// Whether a gallery cell is inside the painted window:
+/// the clip rect grown by one cell on each side, so the
+/// row about to scroll in is ready but a long gallery
+/// never decodes or fetches media far off screen. Opening
+/// a chat with hundreds of photos used to resolve every
+/// thumbnail and start every display fetch in one frame.
+pub(super) fn in_painted_window(rect: Rect, clip: Rect) -> bool {
+    rect.intersects(clip.expand(rect.height()))
+}
+
 /// The URL's host for a link row's title line: the scheme and
 /// path fall away, leaving the site the link leads to.
 fn link_host(url: &str) -> String {
@@ -232,6 +242,9 @@ pub(crate) fn profile_gallery_body(
         );
         let resp = ui.interact(cell, ui.scope_id().with(("gallery_tab", i)), Sense::click());
         let active = section == *sec;
+        resp.widget_info(|| {
+            egui::WidgetInfo::selected(egui::Role::Tab, true, active, label.clone())
+        });
         if resp.has_focus() {
             ui.painter().rect_stroke(
                 cell.shrink(0.75),
@@ -373,6 +386,21 @@ pub(crate) fn media_cell(
     actions: &mut GalleryActions,
 ) {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(cell), Sense::click());
+    if !in_painted_window(rect, ui.clip_rect()) {
+        // Off the painted window: keep the layout slot so
+        // the scroll height stays honest, but resolve no
+        // thumbnail and start no fetch for this cell.
+        return;
+    }
+    let cell_label = crate::i18n::t(match &msg.kind {
+        MessageKind::Video { .. } => "profile.gallery_video",
+        MessageKind::Sticker => "profile.gallery_sticker",
+        _ => "profile.gallery_photo",
+    });
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, cell_label.clone()));
+    // Captured before the match arms move the response into
+    // their cursor calls; the focus ring paints after them.
+    let cell_focused = resp.has_focus();
     // Pointer factors are read here, before the match arms move
     // the response into their cursor calls; the wash itself is
     // painted after the match so it lies over the cell content.
@@ -540,6 +568,14 @@ pub(crate) fn media_cell(
     }
     let hov = cell_hov;
     let press = cell_press;
+    if cell_focused {
+        painter.rect_stroke(
+            rect.expand(2.0),
+            CornerRadius::same(t.radius.micro),
+            Stroke::new(1.5, rgb(t.accent)),
+            egui::StrokeKind::Outside,
+        );
+    }
     // One wash at the stronger of the two alphas, so a
     // release crossfades back to the hover wash instead of
     // snapping it in after the press decays.
@@ -581,6 +617,10 @@ fn links_rows(ui: &mut egui::Ui, t: Tokens, rows: &[(&Message, String)]) {
         let url = url.as_str();
         let (rect, resp) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), 52.0), Sense::click());
+        if !in_painted_window(rect, ui.clip_rect()) {
+            ui.add_space(SP_HALF);
+            continue;
+        }
         let hov = crate::anim::hover_factor(ui, ("gallery_link_row", msg.id), resp.hovered());
         if hov > 0.001 {
             ui.painter().rect_filled(
@@ -692,6 +732,10 @@ fn docs_rows(
         };
         let (rect, resp) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), 52.0), Sense::click());
+        if !in_painted_window(rect, ui.clip_rect()) {
+            ui.add_space(SP_HALF);
+            continue;
+        }
         let hov = crate::anim::hover_factor(ui, ("gallery_doc_row", msg.id), resp.hovered());
         if hov > 0.001 {
             ui.painter().rect_filled(
@@ -777,7 +821,18 @@ fn docs_rows(
 
 #[cfg(test)]
 mod tests {
-    use super::gallery_menu_rows;
+    use super::{gallery_menu_rows, in_painted_window};
+    use eframe::egui::{Pos2, Rect, Vec2};
+
+    #[test]
+    fn painted_window_covers_one_cell_past_the_clip() {
+        let clip = Rect::from_min_size(Pos2::new(0.0, 100.0), Vec2::new(300.0, 400.0));
+        let cell = |y: f32| Rect::from_min_size(Pos2::new(0.0, y), Vec2::splat(90.0));
+        assert!(in_painted_window(cell(200.0), clip), "visible cell paints");
+        assert!(in_painted_window(cell(500.0), clip), "next row down is ready");
+        assert!(!in_painted_window(cell(700.0), clip), "far cells stay unresolved");
+        assert!(!in_painted_window(cell(-300.0), clip), "far cells above stay unresolved");
+    }
 
     #[test]
     fn gallery_menu_offers_message_actions_outside_channels() {

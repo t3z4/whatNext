@@ -29,6 +29,7 @@ pub(crate) fn viewer_icon_button(
         .interact(rect, egui::Id::unique(("viewer_bar", tooltip.to_owned())), egui::Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(tooltip);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tooltip.to_owned()));
     // The wash springs in and deepens under a press, like
     // every other control; the starred seat rests at full
     // wash. The focus ring keeps the bar keyboard-readable
@@ -126,6 +127,7 @@ pub(crate) enum TransportAction {
 pub(crate) fn video_transport(
     ui: &mut egui::Ui,
     control: egui::Rect,
+    frame_radius: u8,
     accent: egui::Color32,
     playing: bool,
     position: f64,
@@ -134,7 +136,15 @@ pub(crate) fn video_transport(
     fullscreen: bool,
 ) -> Option<TransportAction> {
     let painter = ui.painter().clone();
-    painter.rect_filled(control, egui::CornerRadius::ZERO, tokens::viewer::CONTROL_BAR);
+    // The bar sits inside the frame's bottom edge, so its
+    // bottom corners carry the frame radius and its top
+    // corners stay square: square bottom corners would poke
+    // past the rounded frame over the backdrop.
+    painter.rect_filled(
+        control,
+        egui::CornerRadius { nw: 0, ne: 0, se: frame_radius, sw: frame_radius },
+        tokens::viewer::CONTROL_BAR,
+    );
     let mut action = None;
     // The transport's buttons are the stage's own icon
     // button, not a second hand-rolled dialect: the same
@@ -196,7 +206,19 @@ pub(crate) fn video_transport(
     // part is the presented position over the real duration;
     // clicking or dragging seeks there.
     let clock = format!("{} / {}", video_clock(position), video_clock(duration));
-    let clock_w = 92.0;
+    // Measured, not assumed: an hour-plus clock is wider
+    // than the fixed slot the bar used to reserve, and the
+    // right-aligned text then painted back over the seek
+    // bar. The seek bar gives up exactly the clock's width.
+    let clock_w = painter
+        .layout_no_wrap(
+            clock.clone(),
+            egui::FontId::proportional(tokens::TEXT_LABEL),
+            egui::Color32::WHITE,
+        )
+        .size()
+        .x
+        + 20.0;
     let bar = egui::Rect::from_min_size(
         egui::Pos2::new(control.left() + 48.0, control.center().y - 2.0),
         egui::Vec2::new((bx - control.left() - 48.0 - clock_w).max(40.0), 4.0),
@@ -241,15 +263,28 @@ pub(crate) fn video_transport(
         video_clock(position),
         video_clock(duration)
     );
-    bar_resp
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, seek_label.clone()));
+    bar_resp.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Slider, duration > 0.0, seek_label.clone())
+    });
     if bar_resp.has_focus() {
         painter.rect_stroke(
-            bar.expand2(egui::Vec2::new(0.0, 6.0)),
+            bar.expand2(egui::Vec2::new(2.0, 8.0)),
             egui::CornerRadius::same(tokens::RADIUS_HAIRLINE),
-            egui::Stroke::new(1.5, VIEWER_TEXT),
-            egui::StrokeKind::Inside,
+            egui::Stroke::new(1.5, egui::Color32::WHITE),
+            egui::StrokeKind::Outside,
         );
+        // A focused seek bar owns the arrow keys (the
+        // viewer skips its media stepping while it holds
+        // focus): five seconds a press, clamped to the
+        // real duration.
+        if duration > 0.0 {
+            if ui.ctx().input(|i| i.key_pressed(egui::Key::ArrowLeft)) {
+                action = Some(TransportAction::Seek((position - 5.0).clamp(0.0, duration)));
+            }
+            if ui.ctx().input(|i| i.key_pressed(egui::Key::ArrowRight)) {
+                action = Some(TransportAction::Seek((position + 5.0).clamp(0.0, duration)));
+            }
+        }
     }
     if bar_resp.clicked() || bar_resp.dragged() {
         if let Some(pos) = bar_resp.interact_pointer_pos() {
@@ -327,11 +362,20 @@ pub(crate) fn paint_overflow_menu(
             egui::Pos2::new(menu_rect.left(), menu_rect.top() + f32::from(which) * 42.0),
             egui::Vec2::new(menu_w, 42.0),
         );
-        let resp = ui.interact(
-            row,
-            egui::Id::unique(("viewer_overflow_row", which)),
-            egui::Sense::click(),
-        );
+        let resp = ui
+            .interact(row, egui::Id::unique(("viewer_overflow_row", which)), egui::Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::MenuItem, true, label.to_owned())
+        });
+        if resp.has_focus() {
+            ui.painter().rect_stroke(
+                row.shrink2(egui::Vec2::new(6.0, 3.0)),
+                egui::CornerRadius::same(t.radius.micro),
+                egui::Stroke::new(1.5, VIEWER_TEXT),
+                egui::StrokeKind::Inside,
+            );
+        }
         let row_hov = crate::anim::hover_factor(ui, ("viewer_overflow_row", which), resp.hovered());
         if row_hov > 0.001 {
             let wash = tokens::viewer::OVERFLOW_ROW_HOVER;

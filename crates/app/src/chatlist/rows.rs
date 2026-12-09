@@ -494,10 +494,15 @@ pub(crate) fn chat_row_impl(
     let stack = badge_stack(unread_w, chat.mentions > 0);
     let stack_w = if stack.width > 0.0 { stack.width + BADGE_GAP } else { 0.0 };
     let title_font = crate::theme::medium(tokens::chatlist::TITLE_SIZE);
+    // A muted row's bell sits between the timestamp and the
+    // right edge, so the title budget gives up its slot
+    // too: without it the title ellipsized into the width
+    // the timestamp and bell already paint in.
+    let bell_w = if chat.muted { 16.0 } else { 0.0 };
     let title_budget = if parent.is_some() {
         (rect.right() - 6.0 - stack_w - badges_w - text_left).max(0.0)
     } else {
-        (rect.right() - 6.0 - time_w - 8.0 - badges_w - text_left).max(0.0)
+        (rect.right() - 6.0 - bell_w - time_w - 8.0 - badges_w - text_left).max(0.0)
     };
     // The line the timestamp (and the muted bell beside it)
     // sits on: the parent line on a parent-line row, the
@@ -667,8 +672,17 @@ pub(crate) fn chat_row_impl(
     if row_state.is_none() && chat.preview_mine {
         match chat.preview_delivery {
             Some(core::model::Delivery::Sending) => {
-                crate::bubble::paint_clock(painter, Pos2::new(x + 5.0, line_y), rgb(t.text_faint));
-                x += 15.0;
+                // The clock centres in its span and advances
+                // by it, the bubble meta row's own geometry:
+                // a narrower advance let the glyph spill left
+                // of the text column and made the snippet jump
+                // when the clock gave way to the sent tick.
+                crate::bubble::paint_clock(
+                    painter,
+                    Pos2::new(x + crate::bubble::clock_span() / 2.0, line_y),
+                    rgb(t.text_faint),
+                );
+                x += crate::bubble::clock_span() + 5.0;
             }
             Some(delivery) => {
                 let ticks = crate::bubble::tick_count(Some(delivery));

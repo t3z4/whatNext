@@ -127,7 +127,14 @@ fn painter_pair(painter: &egui::Painter, seed: u8) -> AvatarPair {
 /// carry; where a surface's name is that number, the
 /// silhouette is what the data honestly supports.
 pub fn avatar_initial(name: &str) -> Option<char> {
-    let first = name.trim_start().chars().next()?;
+    // A leading "~" is the push-name marker the backend
+    // composes onto a non-contact sender's label, not part
+    // of the name: the initial is the letter after it, the
+    // same letter the unmarked name would paint. A bare
+    // number keeps its silhouette either way.
+    let name = name.trim_start();
+    let name = name.strip_prefix('~').map_or(name, str::trim_start);
+    let first = name.chars().next()?;
     first.is_alphabetic().then(|| first.to_uppercase().next().unwrap_or(first))
 }
 
