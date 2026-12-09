@@ -82,12 +82,19 @@ whatNext runs on Windows, macOS, and Linux. Pick your platform:
 
 | Platform | Package | Notes |
 | --- | --- | --- |
-| Windows | `Setup.exe` installer | Per-user install, no administrator rights |
-| macOS | `.dmg` | Apple silicon |
-| Debian, Ubuntu | `.deb` | Install with your package manager |
-| Fedora, RHEL | `.rpm` | Or the one-line installer below |
-| Any Linux | `.AppImage` | No installation, no administrator rights |
+| Windows (x86_64) | `whatNext-Setup.exe` | Per-user install, no administrator rights |
+| macOS (Apple silicon) | `whatNext-macos-arm64.dmg` | Drag whatNext into Applications; no Intel build |
+| Debian, Ubuntu (x86_64) | `whatnext_<version>_amd64.deb` | Install with your package manager |
+| Fedora, RHEL (x86_64) | `whatNext-linux-x86_64.rpm` | Or the one-line installer below |
+| Any Linux (x86_64) | `whatNext-linux-x86_64.AppImage` | No installation, no administrator rights |
 | Arch Linux | `PKGBUILD` | In `packaging/arch`, build with `makepkg -si` |
+
+Linux and macOS releases also include a bare binary
+(`whatNext-linux-x86_64` and `whatNext-macos-arm64`) for
+people who prefer to manage the file themselves. Every
+release includes `SHA256SUMS` and its signature
+`SHA256SUMS.sig` so downloads can be verified before
+installing.
 
 Download the package for your platform from the
 [latest release](https://github.com/t3z4/whatNext/releases/latest).
@@ -120,9 +127,21 @@ makepkg -si
 
 ## Getting started
 
-Install whatNext, run it, then link your phone with the QR code or
-a pairing code, the same way as WhatsApp Web. Your chats, groups,
-status, and calls are there, native on your desktop.
+1. Install whatNext for your platform and open it.
+2. On your phone, open WhatsApp, then Settings, then Linked
+   devices, then Link a device.
+3. Scan the QR code whatNext shows, or choose the pairing
+   code option and enter the code on your phone.
+4. Wait for the first sync to finish. Chats, groups,
+   communities, channels, status, and calls then appear in
+   the left panel.
+
+whatNext links as a companion device, the same way WhatsApp
+Web does, so your phone stays the primary device. You can
+add another account later from the profile menu without
+unlinking the first one, and the link screen also offers a
+demo session with sample data if you want to look around
+before pairing.
 
 
 ## Usage
@@ -134,9 +153,11 @@ and wallpaper choices are there. Search finds chats and
 messages, and the attach menu sends photos, videos, documents,
 voice notes, stickers, polls, and locations.
 
-whatNext is an unofficial client. It links as a companion
-device, the same way WhatsApp Web does, and it is not affiliated
-with WhatsApp or Meta.
+whatNext is an unofficial client and is not affiliated
+with WhatsApp or Meta. Feature coverage and known limits
+are listed in [docs/FEATURE-MATRIX.md](docs/FEATURE-MATRIX.md),
+and technical details are in
+[docs/TECHNICAL.md](docs/TECHNICAL.md).
 
 ## License
 
@@ -145,5 +166,4 @@ whatNext is released under the [MIT License](LICENSE).
 Inspired by [ZapZap](https://github.com/rafatosta/zapzap),
 powered by
 [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust).
-Technical details are in
-[docs/TECHNICAL.md](docs/TECHNICAL.md).
+See [CREDITS.md](CREDITS.md) for the full credit list.

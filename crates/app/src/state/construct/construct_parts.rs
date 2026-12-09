@@ -276,15 +276,19 @@ pub(crate) fn initial_picker(args: &Args) -> PickerState {
         emoji_category_jump: None,
         emoji_recents: crate::rich_ui::emoji::load_recents(),
         sticker_packs: Vec::new(),
-        sticker_textures: crate::extras::TextureCache::new(crate::extras::MAX_STICKER_TEXTURES),
+        sticker_textures: crate::extras::TextureCache::with_budgets(
+            crate::extras::MAX_STICKER_TEXTURES,
+            crate::extras::MAX_STICKER_TEXTURE_BYTES,
+        ),
         sticker_failures: crate::extras::StickerFailureCache::default(),
         sticker_pending: std::collections::HashSet::new(),
         sticker_tx: None,
         sticker_rx: None,
         synced_sticker_refs: None,
         synced_sticker_bytes: std::collections::HashMap::new(),
-        synced_sticker_textures: crate::extras::TextureCache::new(
+        synced_sticker_textures: crate::extras::TextureCache::with_budgets(
             crate::extras::MAX_STICKER_TEXTURES,
+            crate::extras::MAX_STICKER_TEXTURE_BYTES,
         ),
         synced_sticker_fetching: std::collections::HashSet::new(),
         synced_sticker_failed: std::collections::HashSet::new(),
@@ -677,11 +681,23 @@ pub(crate) fn initial_services(args: &Args, egui_ctx: &egui::Context) -> Service
 pub(crate) fn initial_media(args: &Args) -> MediaState {
     MediaState {
         photo_texture: None,
-        textures: crate::extras::TextureCache::new(crate::extras::MAX_MEDIA_TEXTURES),
-        avatar_textures: crate::extras::TextureCache::new(crate::extras::MAX_AVATAR_TEXTURES),
-        live_avatar_textures: crate::extras::TextureCache::new(crate::extras::MAX_AVATAR_TEXTURES),
+        textures: crate::extras::TextureCache::with_budgets(
+            crate::extras::MAX_MEDIA_TEXTURES,
+            crate::extras::MAX_MEDIA_TEXTURE_BYTES,
+        ),
+        avatar_textures: crate::extras::TextureCache::with_budgets(
+            crate::extras::MAX_AVATAR_TEXTURES,
+            crate::extras::MAX_AVATAR_TEXTURE_BYTES,
+        ),
+        live_avatar_textures: crate::extras::TextureCache::with_budgets(
+            crate::extras::MAX_AVATAR_TEXTURES,
+            crate::extras::MAX_AVATAR_TEXTURE_BYTES,
+        ),
         sticker_fetch: std::collections::HashMap::new(),
-        photo_thumb_textures: crate::extras::TextureCache::new(crate::extras::MAX_MEDIA_TEXTURES),
+        photo_thumb_textures: crate::extras::TextureCache::with_budgets(
+            crate::extras::MAX_MEDIA_TEXTURES,
+            crate::extras::MAX_MEDIA_TEXTURE_BYTES,
+        ),
         opened_view_once: std::collections::HashSet::new(),
         played_voice: std::collections::HashSet::new(),
         viewing_photo: if args.open_viewonce { Some(112) } else { None },
@@ -695,13 +711,20 @@ pub(crate) fn initial_media(args: &Args) -> MediaState {
         voice_pending_seek: std::collections::HashMap::new(),
         voice_sink: crate::player::VoiceSink::Device,
         voice_rates: std::collections::HashMap::new(),
-        video_textures: crate::extras::TextureCache::new(crate::extras::MAX_MEDIA_TEXTURES),
-        embedded_textures: crate::extras::TextureCache::new(crate::extras::MAX_MEDIA_TEXTURES),
+        video_textures: crate::extras::TextureCache::with_budgets(
+            crate::extras::MAX_MEDIA_TEXTURES,
+            crate::extras::MAX_MEDIA_TEXTURE_BYTES,
+        ),
+        embedded_textures: crate::extras::TextureCache::with_budgets(
+            crate::extras::MAX_MEDIA_TEXTURES,
+            crate::extras::MAX_MEDIA_TEXTURE_BYTES,
+        ),
         thumb_decode_failed: std::collections::HashSet::new(),
         avatar_decode_failed: std::collections::HashSet::new(),
         video_fetch: std::collections::HashMap::new(),
         poster_fetch: std::collections::HashMap::new(),
         video_files: std::collections::HashMap::new(),
+        video_file_sizes: std::collections::HashMap::new(),
         video_bytes: std::collections::HashMap::new(),
         video_player: None,
         video_presented: None,

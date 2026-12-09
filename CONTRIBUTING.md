@@ -221,37 +221,40 @@ crate. Without them, a broken standalone combination (for example
 the backend without its `calls` feature) could pass unnoticed, and
 the `store` crate would never be resolved on its own.
 
-The full test suite can run on a separate build machine:
-`scripts/box-gate.sh` resumes a box, syncs the branch, runs this
-section's gate plus the module fences there, and collects the results.
-
 Changes land one pull request at a time into `staging`,
 gated by the CI matrix above, and collect there until a
-promotion pull request carries them to `main`. The full suite can shard
-the same suite across build machines with
-`scripts/gate_orchestrate.py` and share compilation through
-the sccache setup in `scripts/gate-cache.sh`; partitioning
-changes wall time only, never gate scope or verdict.
+promotion pull request carries them to `main`. Contributors
+run this section's checks locally; CI is the shared gate on
+the pull request. (The maintainer may run the same checks on
+separate build infrastructure, but that is maintainer
+infrastructure, not a contributor step, and it never changes
+gate scope or verdict.)
 
 ### Checking your change before pushing
 
 Before pushing, run the preflight:
 
 ```bash
-scripts/check-change.sh
+scripts/check-change.sh --base "$(git merge-base HEAD origin/staging)"
 ```
 
-This compares your change against its merge-base with `main` (or
-`--base <ref>`) and runs the module boundary checks, clippy, and
-the standalone feature combinations. Only problems your change
-introduces fail the run; pre-existing findings from the base are
-reported separately so they stay visible without blocking your
-work. With `--full`, or on a checkout with no change to isolate,
-every check applies to the tree itself. For a quick iteration loop,
+Its boundary-check leg mirrors the change-scoped checks in
+CI's `static` job, run against the change's merge-base with
+`origin/staging` as above (pass another `--base <ref>` only
+for a change based elsewhere). It also runs clippy and the
+standalone feature combinations (`backend` default, `calls`,
+and no-default-features, plus `store`) locally. CI's separate
+`feature-matrix` job is not a pull request leg; it runs on
+pushes to `main`, on version tags, and on manual dispatch.
+Only problems your change introduces fail the run;
+pre-existing findings from the base are reported separately
+so they stay visible without blocking your work. With
+`--full`, or on a checkout with no change to isolate, every
+check applies to the tree itself. For a quick iteration loop,
 run only the boundary checks:
 
 ```bash
-scripts/check-change.sh --fences-only
+scripts/check-change.sh --fences-only --base "$(git merge-base HEAD origin/staging)"
 ```
 
 For a change that touches a platform seam (see MODULES.md,
@@ -476,8 +479,8 @@ are the long-lived branches. There is no automatic promotion.
   the GitHub Release with the staged assets and signed
   checksums. The same workflow can be run manually from the
   Actions tab with an existing tag as input, for example to
-  rebuild a failed release. The next release is a big one; its
-  version is decided at release time by scope.
+  rebuild a failed release. The version of each release is
+  decided at release time by the scope of its changes.
 - That is the whole flow: branch off `staging`, pull request
   to `staging`, required CI green, review, merge, delete the
   branch; promote `staging` to `main` by pull request; tag
@@ -560,11 +563,11 @@ connection events as they arrive.
 ## Translations
 
 User-facing strings live in locale files. English is the source
-locale; Indonesian is complete at 1,314 keys, at parity with
-English in every domain (the coverage list is in
-`docs/I18N.md`). There is no add-a-language path in
-Settings: the UI language follows the system locale or a stored
-override. Adding a language means adding a
-`crates/app/locales/<code>/` directory and registering its files
-in the loader lists in `crates/app/src/i18n.rs`; see
+locale; Indonesian is complete at 1,315 keys, at parity with
+English in every domain (the coverage details are in
+`docs/I18N.md`). The UI language follows the system locale by
+default, and Settings, Advanced, App language can override it
+to English or Bahasa Indonesia. Adding a new language means
+adding a `crates/app/locales/<code>/` directory and registering
+its files in the loader lists in `crates/app/src/i18n.rs`; see
 `docs/I18N.md` for the layout and the key rules.
