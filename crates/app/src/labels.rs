@@ -80,21 +80,30 @@ fn draw_label_row(
         7.0,
         rgb(color),
     );
+    // The name ellipsizes before the kebab slot: a long
+    // label name otherwise paints under the kebab.
+    let name_budget = (rect.right() - 44.0 - (rect.left() + crate::widgets::TEXT_X)).max(0.0);
+    let shown_name =
+        crate::widgets::ellipsize(ui, &label.name, crate::theme::medium(15.0), name_budget);
     ui.painter().text(
         Pos2::new(rect.left() + crate::widgets::TEXT_X, rect.top() + crate::widgets::TITLE_DY),
         egui::Align2::LEFT_CENTER,
-        &label.name,
+        shown_name,
         crate::theme::medium(15.0),
         rgb(t.text_primary),
     );
 
-    let count_text = if count == 1 { "1 chat".to_owned() } else { format!("{count} chats") };
+    let count_text = if count == 1 {
+        crate::i18n::t("labels.chat_count_one")
+    } else {
+        crate::i18n::tf("labels.chat_count_many", "count", &count.to_string())
+    };
     ui.painter().text(
         Pos2::new(rect.left() + crate::widgets::TEXT_X, rect.top() + crate::widgets::SNIPPET_DY),
         egui::Align2::LEFT_CENTER,
         count_text,
         FontId::proportional(12.0),
-        rgb(t.text_faint),
+        rgb(t.text_secondary),
     );
     // The row's kebab is a real button
     // carrying Edit and Delete (Delete in

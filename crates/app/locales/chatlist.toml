@@ -92,6 +92,8 @@
 "labels.empty" = "No labels yet"
 "labels.empty_caption" = "Labels keep chats and messages organized, synced across your devices."
 "labels.delete_title" = "Delete label?"
+"labels.chat_count_one" = "1 chat"
+"labels.chat_count_many" = "{count} chats"
 "lists.new_entry" = "New list"
 "lists.intro_title" = "Organize your chats with Lists"
 "lists.intro_filters" = "Any list you create becomes a filter at the top of your Chats tab."
