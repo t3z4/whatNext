@@ -295,9 +295,7 @@ pub fn list_nav_register_at(ui: &egui::Ui, resp: &egui::Response, index: Option<
     }
     let nav_id = ui.ctx().data_mut(|d| {
         let stack = d.get_temp_mut_or_default::<ListNavStack>(list_nav_stack_id());
-        let Some((nav_id, rows)) = stack.scopes.last_mut() else {
-            return None;
-        };
+        let (nav_id, rows) = stack.scopes.last_mut()?;
         let index = index.unwrap_or(rows.len());
         if !rows.iter().any(|row| row.id == resp.id) {
             rows.push(ListNavRow { index, id: resp.id, rect: resp.rect });
