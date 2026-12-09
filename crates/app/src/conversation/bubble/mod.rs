@@ -45,8 +45,8 @@ use media::{
     DOC_THUMB_H, VIEW_ONCE_THUMB,
 };
 use poll::{
-    paint_poll_option_mark, poll_option_row_h, poll_votes_block_h, quiz_reveal, POLL_VOTER_ROW_H,
-    POLL_VOTES_ROW_H,
+    paint_poll_option_mark, poll_option_row_h, poll_select_hint, poll_votes_block_h, quiz_reveal,
+    POLL_HINT_GAP_BOTTOM, POLL_HINT_GAP_TOP, POLL_VOTER_ROW_H, POLL_VOTES_ROW_H,
 };
 use system::{
     buttons_block_h, event_card_h, event_desc_h, event_head_h, event_row_h, event_show_guests,
@@ -273,14 +273,14 @@ pub(crate) fn forwarded_font() -> FontId {
 /// for a forwarded message and the many-times label once
 /// the forwarding score reaches the backend threshold.
 /// `None` when the message was not forwarded.
-pub(crate) fn forwarded_label(msg: &Message) -> Option<(&'static str, bool)> {
+pub(crate) fn forwarded_label(msg: &Message) -> Option<(String, bool)> {
     if !msg.forwarded {
         return None;
     }
     if msg.forwarding_score >= backend::FORWARDED_MANY_TIMES_THRESHOLD {
-        Some(("Forwarded many times", true))
+        Some((crate::i18n::t("message.forwarded_many"), true))
     } else {
-        Some(("Forwarded", false))
+        Some((crate::i18n::t("message.forwarded"), false))
     }
 }
 
@@ -1000,7 +1000,7 @@ pub(crate) fn message_bubble(
 
     let sender_h = if show_sender { 20.0 } else { 0.0 };
     let fwd_h = forwarded_label(msg).map_or(0.0, |(label, _)| {
-        layout_text(ui, label, forwarded_font(), secondary, inner_max).size().y + FORWARDED_GAP
+        layout_text(ui, &label, forwarded_font(), secondary, inner_max).size().y + FORWARDED_GAP
     });
     let frame = BubbleFrame {
         msg,
