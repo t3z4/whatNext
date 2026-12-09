@@ -65,6 +65,21 @@ fn same_slot_id_on(a: &str, b: &str, case_insensitive: bool) -> bool {
     }
 }
 
+/// The spelling a registry id is stored under. The first
+/// slot's id is historical and exact (`default` decides
+/// the top-level archive path), so on a case-insensitive
+/// file system a `Default` line names that same slot and
+/// is canonicalized to it instead of opening the stored
+/// session beside a fresh, empty archive. On Linux the
+/// two spellings are two folders and both stand.
+fn canonical_slot_id(id: &str, case_insensitive: bool) -> &str {
+    if case_insensitive && same_slot_id_on(id, DEFAULT_ACCOUNT, true) {
+        DEFAULT_ACCOUNT
+    } else {
+        id
+    }
+}
+
 /// One entry per stored session, first occurrence wins, so
 /// a registry that picked up duplicate lines lists each
 /// slot once and rewriting it heals the file.
@@ -104,8 +119,9 @@ fn is_portable_slot_id(id: &str) -> bool {
         return false;
     }
     let reserved_numbered = ["COM", "LPT"].iter().any(|prefix| {
-        stem.strip_prefix(prefix)
-            .is_some_and(|rest| rest.len() == 1 && matches!(rest, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"))
+        stem.strip_prefix(prefix).is_some_and(|rest| {
+            rest.len() == 1 && matches!(rest, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9")
+        })
     });
     !reserved_numbered
 }
@@ -149,6 +165,7 @@ pub(crate) fn parse_registry(text: &str) -> Vec<AccountSlot> {
             if !is_portable_slot_id(id) {
                 return None;
             }
+            let id = canonical_slot_id(id, CASE_INSENSITIVE_SLOT_FS);
             Some(AccountSlot { id: id.to_owned(), label: label.trim().to_owned() })
         })
         .collect();
@@ -274,8 +291,21 @@ mod tests {
         // of these characters outright, so none of them can
         // name a session store there.
         for id in [
-            "CON", "con.txt", "PRN", "AUX", "NUL", "COM1", "lpt9", "account-2.", "account-2:old",
-            "a<b", "a>b", "a\"b", "a|b", "a?b", "a*b",
+            "CON",
+            "con.txt",
+            "PRN",
+            "AUX",
+            "NUL",
+            "COM1",
+            "lpt9",
+            "account-2.",
+            "account-2:old",
+            "a<b",
+            "a>b",
+            "a\"b",
+            "a|b",
+            "a?b",
+            "a*b",
         ] {
             assert!(parse_registry(&format!("{id}\tX\n")).is_empty(), "{id} is not portable");
         }
@@ -306,6 +336,9 @@ mod tests {
         assert_eq!(next_account_id_on(&["Account-2".to_owned()], false), "account-2");
         assert!(same_slot_id_on("Default", "default", true));
         assert!(!same_slot_id_on("Default", "default", false));
+        assert_eq!(canonical_slot_id("Default", true), "default");
+        assert_eq!(canonical_slot_id("Default", false), "Default");
+        assert_eq!(canonical_slot_id("account-2", true), "account-2");
     }
 
     #[test]
@@ -316,11 +349,8 @@ mod tests {
         let slot = dir.join("accounts").join("account-2");
         std::fs::create_dir_all(&slot).unwrap();
         std::fs::write(slot.join("session.db"), b"x").unwrap();
-        std::fs::write(
-            dir.join("accounts-registry.txt"),
-            "account-2\tSam\naccount-2\tSam again\n",
-        )
-        .unwrap();
+        std::fs::write(dir.join("accounts-registry.txt"), "account-2\tSam\naccount-2\tSam again\n")
+            .unwrap();
         let slots = discover_accounts(&dir);
         let ids: Vec<&str> = slots.iter().map(|s| s.id.as_str()).collect();
         assert_eq!(ids, ["account-2"]);
