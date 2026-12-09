@@ -61,7 +61,12 @@ pub fn green_circle_button(
 /// Communities, Labels): a 40 pt disc on the ladder's top rung with a
 /// hairline ring and the plus glyph in the primary tone.
 /// Returns true on click.
-pub fn outline_plus_circle(ui: &mut egui::Ui, t: Tokens, _key: &'static str, tooltip: &str) -> bool {
+pub fn outline_plus_circle(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    _key: &'static str,
+    tooltip: &str,
+) -> bool {
     outline_plus_circle_response(ui, t, _key, tooltip).clicked()
 }
 
@@ -322,11 +327,7 @@ fn button_impl(
         0.0
     };
     let press = if enabled {
-        crate::anim::press_factor(
-            ui,
-            ("button", response.id),
-            response.is_pointer_button_down_on(),
-        )
+        crate::anim::press_factor(ui, ("button", response.id), response.is_pointer_button_down_on())
     } else {
         0.0
     };
@@ -517,8 +518,11 @@ pub fn rail_button(
     // own springs.
     let seat = crate::anim::selection_factor(ui, ("rail_button", response.id), selected);
     let hov = crate::anim::hover_factor(ui, ("rail_button", response.id), response.hovered());
-    let press =
-        crate::anim::press_factor(ui, ("rail_button", response.id), response.is_pointer_button_down_on());
+    let press = crate::anim::press_factor(
+        ui,
+        ("rail_button", response.id),
+        response.is_pointer_button_down_on(),
+    );
     if !selected && (hov > 0.001 || press > 0.001) {
         let fill = super::wash_fill(
             t.bg_app,

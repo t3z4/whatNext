@@ -292,8 +292,11 @@ pub fn radio_row(
     // factors, crossfading on HOVER and PRESS (instant under
     // Motion Off) instead of snapping between hard fills.
     let hov = crate::anim::hover_factor(ui, ("radio_row", response.id), response.hovered());
-    let press =
-        crate::anim::press_factor(ui, ("radio_row", response.id), response.is_pointer_button_down_on());
+    let press = crate::anim::press_factor(
+        ui,
+        ("radio_row", response.id),
+        response.is_pointer_button_down_on(),
+    );
     if hov > 0.001 || press > 0.001 {
         let fill = super::wash_fill(
             t.bg_panel,
@@ -383,8 +386,9 @@ pub fn radio_row(
             egui::StrokeKind::Inside,
         );
     }
-    response
-        .widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, label.to_owned()));
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, label.to_owned())
+    });
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -588,8 +592,9 @@ pub fn checkbox_row(ui: &mut egui::Ui, t: Tokens, checked: bool, label: &str) ->
             egui::StrokeKind::Inside,
         );
     }
-    response
-        .widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, checked, label.to_owned()));
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::CheckBox, true, checked, label.to_owned())
+    });
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
