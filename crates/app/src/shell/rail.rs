@@ -98,9 +98,11 @@ impl App {
                         self.rail_bug_center_entry(ui, t);
                         ui.add_space(SP_1);
                         // The update entry, above the bug center
-                        // entry: a click opens the update
-                        // dialog (and starts a manual check when
-                        // nothing stands); the dot is the standing
+                        // entry: a click checks in the
+                        // background and answers by toast, and
+                        // only a standing offer or staged
+                        // restart opens the dialog; the dot is
+                        // the standing
                         // offer or staged restart, the same signal
                         // the Settings > About row carries.
                         {

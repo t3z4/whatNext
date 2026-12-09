@@ -531,11 +531,11 @@ impl App {
         }
     }
 
-    /// Opens the update dialog (the rail update button's click, and
-    /// the QA rig's staged states). The phase decides the rest via
-    /// [`update_click`]: a standing offer, download or restart is
-    /// simply shown; anything else starts a manual check so the
-    /// dialog always answers the click with fresh news.
+    /// The rail update button's click. The phase decides
+    /// via [`update_click`]: a standing offer or staged
+    /// restart opens the dialog, anything else checks in
+    /// the background and answers by toast, and running
+    /// work answers with a busy toast.
     pub(crate) fn open_update_dialog(&mut self, ctx: &egui::Context) {
         match update_click(&self.services.update.phase) {
             UpdateClick::ShowDialog => self.services.update.dialog_open = true,
