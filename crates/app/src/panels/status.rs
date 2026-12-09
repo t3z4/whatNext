@@ -3122,7 +3122,7 @@ impl App {
                     .font(crate::status_composer::composer_font_id(self.panels.updates.composer_font, 32.0))
                     .color(egui::Color32::from_rgba_unmultiplied(255, 255, 255, 200)),
             )
-            .horizontal_align(egui::Align::Center)
+            .align(egui::Align::Center)
             .desired_width(width)
             .desired_rows(4);
         ui.put(rect, edit);
@@ -3151,7 +3151,7 @@ impl App {
                 RichText::new(crate::i18n::t("updates.caption_hint"))
                     .color(egui::Color32::from_rgba_unmultiplied(255, 255, 255, 170)),
             )
-            .horizontal_align(egui::Align::Center)
+            .align(egui::Align::Center)
             .desired_width(inner.width());
         ui.put(inner, edit);
         // The staged file's chip: name and remove, under the

@@ -1754,6 +1754,8 @@ fn business_account_status_mutations_are_refused() {
             text: "Out for a walk".to_owned(),
             recipients: vec![FAKE_DM_JID.to_owned()],
             privacy: "contacts".to_owned(),
+            background_argb: 0xFF00_A884,
+            font: 0,
         })
         .unwrap();
     match next(&ch) {

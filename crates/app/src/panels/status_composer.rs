@@ -18,10 +18,7 @@
 //! panel page uses, and send posts through
 //! `App::post_my_status`.
 
-use crate::state::App;
-use crate::theme::rgb;
-use crate::tokens;
-use eframe::egui::{self, Align2, CornerRadius, FontId, Pos2, RichText, Sense, Vec2};
+use eframe::egui::{self, FontId, Pos2, Sense, Vec2};
 
 /// The text stage palette, in cycle order: the house green
 /// first (the colour a text status wore before the palette
