@@ -38,9 +38,9 @@ mod text;
 mod voice;
 
 use media::{
-    card_display_name, carousel_block_h, carousel_card_h, cover_uv, doc_card_h, doc_dl_rect,
-    doc_dl_w, paint_opened_receipt, paint_tile_badge, paint_view_once_row,
-    paint_view_once_special_row, photo_tile_size, sticker_dims, video_tile_controls,
+    card_display_name, carousel_block_h, carousel_card_h, carousel_card_w, cover_uv, doc_card_h,
+    doc_dl_rect, doc_dl_w, paint_opened_receipt, paint_tile_badge, paint_view_once_row,
+    paint_view_once_special_row, photo_tile_size, sticker_dims_capped, video_tile_controls,
     view_once_special_size, CAROUSEL_CARDS_PER_ROW, CAROUSEL_MAX_BUTTONS_PER_CARD,
     CAROUSEL_MAX_CARDS, DOC_CARD_PAD_X, DOC_CARD_PAD_Y, DOC_DISC, DOC_DL, DOC_GAP, DOC_ROW_H,
     DOC_THUMB_H, VIEW_ONCE_THUMB,
@@ -60,7 +60,7 @@ use text::{
 };
 use voice::{
     speed_label, voice_dl_rect, voice_paint_progress, voice_pill_rect, voice_seek_fraction,
-    voice_show_unplayed_dot, voice_wave_rect, VOICE_DL, VOICE_H, VOICE_PILL_W,
+    voice_show_unplayed_dot, voice_shown_secs, voice_wave_rect, VOICE_DL, VOICE_H, VOICE_PILL_W,
 };
 
 pub(crate) use album::message_album;
