@@ -92,4 +92,3 @@ mod tests {
         assert_eq!(Tokens::light().bg_panel, Rgb(0xFF, 0xFF, 0xFF));
     }
 }
-
