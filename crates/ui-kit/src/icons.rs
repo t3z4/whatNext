@@ -396,18 +396,18 @@ pub fn draw_centered_ink(
     };
     let font = FontId::new(font_size, FontFamily::Name(family.into()));
     let galley = painter.ctx().fonts_mut(|f| f.layout_no_wrap(ch.to_string(), font, color));
-    // galley.rect is the ink bounds relative to the layout
-    // origin; shifting the origin by its centre puts the
-    // ink centre on `center`.
-    let origin = center - galley.rect.center().to_vec2();
     if icon == Icon::MetaAi {
-        // The flower paints in gradient bands around its
-        // centre; hand it the ink-centred centre.
-        let ink_center = origin + galley.rect.center().to_vec2();
         let _ = bg;
-        return draw_meta_ai(painter, ink_center, size, "whatNext-wds");
+        return draw_meta_ai(painter, center, size, "whatNext-wds");
     }
-    painter.galley(origin, galley, color);
+    // painter.galley places the galley's rect top-left at the
+    // given position, and that rect is the ink bounds, whose
+    // min corner carries the glyph's side bearing. Placing
+    // the rect by its size centres the ink itself; placing
+    // by rect.center() double-counts the bearing and shifts
+    // every avatar glyph left by it (measured 3 px at a
+    // 24 pt disc radius on the channel mark).
+    painter.galley(center - galley.rect.size() / 2.0, galley, color);
 }
 
 /// The selected state of [`draw`]: Material glyphs
@@ -499,5 +499,52 @@ mod tests {
         // Out-of-range band positions clamp to the end stops.
         assert_eq!(meta_ai_ramp(-1.0), meta_ai_ramp(0.0));
         assert_eq!(meta_ai_ramp(2.0), meta_ai_ramp(1.0));
+    }
+    /// Every glyph an avatar disc can carry, plus every WDS
+    /// glyph, paints its ink centred on the requested centre
+    /// within half a point at disc scale. The channel mark
+    /// measured 3 px left of its disc centre before the
+    /// bearing double-count was removed.
+    #[test]
+    fn centered_ink_glyphs_paint_on_centre() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let center = Pos2::new(100.0, 100.0);
+        for icon in [
+            Icon::Person,
+            Icon::Group,
+            Icon::Channel,
+            Icon::Communities,
+            Icon::Check,
+            Icon::Status,
+            Icon::ChatPlus,
+            Icon::ChatLines,
+            Icon::Verified,
+            Icon::CalendarSearch,
+            Icon::SwitchAccount,
+            Icon::LockPerson,
+        ] {
+            let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+                let painter = ctx.layer_painter(egui::LayerId::background());
+                draw_centered_ink(&painter, icon, center, 32.0, Color32::WHITE, Color32::BLACK);
+            });
+            out.textures_delta.clear();
+            let ink = out
+                .shapes
+                .iter()
+                .map(|clipped| clipped.shape.visual_bounding_rect())
+                .reduce(|a, b| a.union(b))
+                .expect("the glyph paints");
+            assert!(
+                (ink.center().x - center.x).abs() <= 0.51,
+                "{icon:?} ink centre x {} vs {center:?}",
+                ink.center().x
+            );
+            assert!(
+                (ink.center().y - center.y).abs() <= 0.51,
+                "{icon:?} ink centre y {} vs {center:?}",
+                ink.center().y
+            );
+        }
     }
 }
