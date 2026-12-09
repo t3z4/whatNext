@@ -4,7 +4,11 @@
 
 use super::*;
 
+pub(crate) mod dialpad;
 pub(crate) mod username_lookup;
+
+pub(crate) use dialpad::{dialpad_can_submit, dialpad_press};
+use username_lookup::picker_username;
 
 /// A picker row's second line, from a cached About: its
 /// line breaks become spaces, the rest of the text
@@ -1179,6 +1183,12 @@ impl crate::state::App {
         if phone.is_empty() || self.panels.new_chat.checking.is_some() {
             return;
         }
+        // The latest lookup is the standing intent: a
+        // username check still in flight loses its claim,
+        // so its late success cannot open that chat over
+        // this number (its session slot still frees when
+        // the outcome lands).
+        self.panels.new_chat.clear_username_lookup();
         self.panels.new_chat.not_found = None;
         self.panels.new_chat.error = None;
         if self.send_backend_outcome(BackendCommand::LookupContact { phone: phone.clone() }) {
@@ -1348,7 +1358,7 @@ impl crate::state::App {
             out.push(crate::state::NewChatContact {
                 name,
                 phone,
-                username: String::new(),
+                username: picker_username(self, session, jid, &phone_forms),
                 chat_id: Some(chat.id),
                 jid: jid.map(str::to_owned).unwrap_or_default(),
                 about,
@@ -1369,7 +1379,7 @@ impl crate::state::App {
                 out.push(crate::state::NewChatContact {
                     name: name.clone(),
                     phone,
-                    username: String::new(),
+                    username: picker_username(self, session, Some(jid), &phone_forms),
                     chat_id: None,
                     jid: jid.clone(),
                     about: self
@@ -1540,35 +1550,6 @@ impl crate::state::App {
         self.panels.new_chat.save_error = None;
         self.start_new_chat_lookup();
     }
-}
-
-/// One dialpad key press applied to the number being typed:
-/// a digit appends, `+` starts the international form (it is
-/// only meaningful at the head, so a press anywhere else, or
-/// a second one, changes nothing), and `<` is the backspace
-/// key (it removes the last character, a no-op when empty).
-/// Pure over the string so the keypad's behavior is testable
-/// without a frame.
-pub(crate) fn dialpad_press(phone: &mut String, key: &str) {
-    match key {
-        "<" => {
-            phone.pop();
-        }
-        "+" => {
-            if phone.is_empty() {
-                phone.push('+');
-            }
-        }
-        digit => phone.push_str(digit),
-    }
-}
-
-/// Whether the dialpad's typed number may start a chat: at
-/// least seven digits (any `+` or formatting does not count),
-/// the same threshold the panel's Enter confirm and the
-/// picker's number-to-form handoff both use.
-pub(crate) fn dialpad_can_submit(phone: &str) -> bool {
-    phone.chars().filter(char::is_ascii_digit).count() >= 7
 }
 
 /// Splits an international number into the country its dial

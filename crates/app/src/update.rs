@@ -510,6 +510,48 @@ impl App {
         self.services.update.rx = Some(rx);
     }
 
+    /// Applies a finished version check: stamps the check
+    /// time on success, then offers a newer release, reports
+    /// up-to-date, or records the failure. A silent check
+    /// never surfaces a notice or a dialog.
+    fn apply_update_check_result(&mut self, result: Result<ReleaseInfo, UpdateFailure>) {
+        // Stamp on success only, so a
+        // failed check does not suppress retries for
+        // the next 24 hours.
+        if result.is_ok() {
+            self.note_update_check_completed();
+        }
+        match result {
+            Ok(release) => {
+                // An unparseable own version refuses
+                // the comparison: nothing is
+                // offered on a guess.
+                if current_version().is_some_and(|v| release.version.is_newer_than(&v)) {
+                    self.services.update.release = Some(release);
+                    self.services.update.phase = UpdatePhase::Available;
+                    if self.services.update.manual {
+                        self.services.update.dialog_open = true;
+                    }
+                } else {
+                    self.services.update.release = None;
+                    self.services.update.phase = UpdatePhase::UpToDate;
+                    if self.services.update.manual {
+                        self.shell.notice =
+                            Some(Notice::info(crate::i18n::t("about_page.status_up_to_date")));
+                    }
+                }
+            }
+            Err(e) => {
+                if self.services.update.manual {
+                    self.shell.notice = Some(Notice::error(e.user_message()));
+                    self.services.update.phase = UpdatePhase::Failed(e);
+                } else {
+                    self.services.update.phase = UpdatePhase::Idle;
+                }
+            }
+        }
+    }
+
     /// Per-frame updater housekeeping: the once-a-day silent check
     /// on startup, and draining worker results.
     pub(crate) fn poll_update(&mut self, ctx: &egui::Context) {
@@ -590,44 +632,7 @@ impl App {
         self.services.update.rx = None;
         self.services.update.worker_started = None;
         match msg {
-            UpdateMsg::Checked(result) => {
-                // Stamp on success only, so a
-                // failed check does not suppress retries for
-                // the next 24 hours.
-                if result.is_ok() {
-                    self.note_update_check_completed();
-                }
-                match result {
-                    Ok(release) => {
-                        // An unparseable own version refuses
-                        // the comparison: nothing is
-                        // offered on a guess.
-                        if current_version().is_some_and(|v| release.version.is_newer_than(&v)) {
-                            self.services.update.release = Some(release);
-                            self.services.update.phase = UpdatePhase::Available;
-                            if self.services.update.manual {
-                                self.services.update.dialog_open = true;
-                            }
-                        } else {
-                            self.services.update.release = None;
-                            self.services.update.phase = UpdatePhase::UpToDate;
-                            if self.services.update.manual {
-                                self.shell.notice = Some(Notice::info(crate::i18n::t(
-                                    "about_page.status_up_to_date",
-                                )));
-                            }
-                        }
-                    }
-                    Err(e) => {
-                        if self.services.update.manual {
-                            self.shell.notice = Some(Notice::error(e.user_message()));
-                            self.services.update.phase = UpdatePhase::Failed(e);
-                        } else {
-                            self.services.update.phase = UpdatePhase::Idle;
-                        }
-                    }
-                }
-            }
+            UpdateMsg::Checked(result) => self.apply_update_check_result(result),
             UpdateMsg::Downloaded(Ok(path)) => {
                 self.services.update.progress = None;
                 self.services.update.target = Some(path);
