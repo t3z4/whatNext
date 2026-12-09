@@ -169,15 +169,36 @@ fn popup_controls(
     });
     ui.add_space(SP_2);
     ui.horizontal_wrapped(|ui| {
-        if crate::widgets::button(ui, t, &crate::i18n::t("bug_center.report_all"), crate::widgets::Btn::Primary).clicked() {
+        if crate::widgets::button(
+            ui,
+            t,
+            &crate::i18n::t("bug_center.report_all"),
+            crate::widgets::Btn::Primary,
+        )
+        .clicked()
+        {
             actions.report_all = true;
         }
         ui.add_space(SP_2);
-        if crate::widgets::button(ui, t, &crate::i18n::t("bug_center.copy_bundle"), crate::widgets::Btn::Secondary).clicked() {
+        if crate::widgets::button(
+            ui,
+            t,
+            &crate::i18n::t("bug_center.copy_bundle"),
+            crate::widgets::Btn::Secondary,
+        )
+        .clicked()
+        {
             actions.copy_bundle = true;
         }
         ui.add_space(SP_2);
-        if crate::widgets::button(ui, t, &crate::i18n::t("bug_center.export_bundle"), crate::widgets::Btn::Secondary).clicked() {
+        if crate::widgets::button(
+            ui,
+            t,
+            &crate::i18n::t("bug_center.export_bundle"),
+            crate::widgets::Btn::Secondary,
+        )
+        .clicked()
+        {
             actions.export_bundle = true;
         }
         if view.copied_fresh {
@@ -595,12 +616,8 @@ fn bug_entry_row(
                     actions.copy_idx = Some(index);
                 }
                 ui.add_space(SP_3);
-                if text_action(
-                    ui,
-                    t,
-                    &crate::i18n::t("bug_center.copy_markdown"),
-                    t.text_secondary,
-                ) {
+                if text_action(ui, t, &crate::i18n::t("bug_center.copy_markdown"), t.text_secondary)
+                {
                     actions.copy_markdown_idx = Some(index);
                 }
                 ui.add_space(SP_3);
@@ -649,7 +666,7 @@ fn developer_detail_body(
     actions: &mut PopupActions,
     t: core::theme::Tokens,
 ) {
-    let dim = t.text_secondary;
+    let dim = rgb(t.text_secondary);
     ui.label(
         RichText::new(format!(
             "{}: {}",

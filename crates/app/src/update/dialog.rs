@@ -352,8 +352,8 @@ fn actions_row(
     primary: &Option<(String, Action)>,
 ) -> Outcome {
     let mut outcome = Outcome::None;
-    let suppressed = matches!(phase, UpdatePhase::Available)
-        && install_kind == InstallKind::SystemPackage;
+    let suppressed =
+        matches!(phase, UpdatePhase::Available) && install_kind == InstallKind::SystemPackage;
     let primary = if suppressed { None } else { primary.as_ref() };
     ui.horizontal(|ui| {
         // With a primary action the safe action sits left
