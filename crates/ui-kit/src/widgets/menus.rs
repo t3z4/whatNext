@@ -192,11 +192,13 @@ pub fn menu_separator(ui: &mut egui::Ui, t: Tokens) {
     ui.add_space(crate::theme::SP_1);
     let width = menu_row_width(ui, MENU_MIN_W, MENU_MAX_W);
     let (line, _) = ui.allocate_exact_size(egui::vec2(width, 1.0), egui::Sense::hover());
-    let c = rgb(t.border);
+    // The full readable hairline: the border token at
+    // partial alpha dissolved into the menu fill in both
+    // schemes, so grouped menus read as one unbroken list.
     ui.painter().hline(
         (line.left() + 16.0)..=(line.right() - 16.0),
         line.center().y,
-        egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 100)),
+        egui::Stroke::new(1.0_f32, crate::theme::hairline(t)),
     );
     ui.add_space(crate::theme::SP_1);
 }

@@ -412,7 +412,7 @@ pub fn glass_panel_frame(t: Tokens, radius: u8) -> egui::Frame {
     egui::Frame::new()
         .fill(glass_panel_fill(t))
         .corner_radius(egui::CornerRadius::same(radius))
-        .stroke(Stroke::new(1.0, rgb(t.border)))
+        .stroke(Stroke::new(1.0, hairline(t)))
         .shadow(glass_shadow(t))
 }
 
@@ -468,7 +468,7 @@ pub fn glass_frame(t: Tokens, radius: u8) -> egui::Frame {
     egui::Frame::new()
         .fill(glass_fill(t))
         .corner_radius(egui::CornerRadius::same(radius))
-        .stroke(Stroke::new(1.0, rgb(t.border)))
+        .stroke(Stroke::new(1.0, hairline(t)))
         .shadow(modal_shadow(t))
 }
 
@@ -561,7 +561,7 @@ pub fn apply_visuals(ctx: &egui::Context, t: Tokens) {
     // Stock popups and tooltips wear the same native hairline
     // edge as the hand-framed popup family (glass_panel_frame),
     // so a tooltip does not read borderless beside a menu.
-    visuals.window_stroke = Stroke::new(1.0, rgb(t.border));
+    visuals.window_stroke = Stroke::new(1.0, hairline(t));
     // Full widget state table. Before this pass only two fills were set
     // and hovered equalled inactive, so no stock widget ever reacted to
     // the pointer, radii stayed at the 2 px egui default and framed
@@ -1006,5 +1006,30 @@ mod tests {
         assert_eq!(LEADING_BODY2, 20.0);
         assert_eq!(LEADING_BODY3, 16.0);
         assert_eq!(LEADING_TITLE, 32.0);
+    }
+
+    /// The floating hairline separates from every surface
+    /// it outlines, and the popup frame wears it at the
+    /// WDS panel radius: the raw border rung sat within a
+    /// few steps of the dark popup fill and the white
+    /// light card, so menus and dialogs read as borderless
+    /// against a same-tone ground.
+    #[test]
+    fn floating_hairline_reads_in_both_schemes() {
+        fn distance(a: Rgb, b: Rgb) -> i32 {
+            (i32::from(a.0) - i32::from(b.0)).abs()
+                + (i32::from(a.1) - i32::from(b.1)).abs()
+                + (i32::from(a.2) - i32::from(b.2)).abs()
+        }
+        for t in [Tokens::dark(), Tokens::light()] {
+            let line = hairline_rgb(t);
+            let popup = if t.is_light() { t.bg_panel } else { t.bg_app };
+            assert!(distance(line, popup) >= 40, "hairline {line:?} on popup {popup:?}");
+            assert!(distance(line, context_menu_fill_rgb(t)) >= 40);
+            assert!(distance(line, t.bg_panel) >= 40);
+            let frame = popup_frame(t);
+            assert_eq!(frame.corner_radius, egui::CornerRadius::same(RADIUS_PANEL));
+            assert_eq!(frame.stroke, Stroke::new(1.0, hairline(t)));
+        }
     }
 }

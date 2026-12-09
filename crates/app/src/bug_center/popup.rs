@@ -563,13 +563,10 @@ fn bug_entry_row(
     };
     egui::Frame::new()
         .fill(rgb(t.bg_panel_alt))
-        // In the light scheme the card rung is white on the
-        // white dialog; the hairline is what separates it.
-        .stroke(if t.is_light() {
-            egui::Stroke::new(1.0_f32, rgb(t.border))
-        } else {
-            egui::Stroke::NONE
-        })
+        // The readable hairline in both schemes: white on
+        // the white light dialog, and one step above the
+        // dark card rung on the dark dialog ground.
+        .stroke(egui::Stroke::new(1.0_f32, crate::theme::hairline(t)))
         .corner_radius(egui::CornerRadius::same(t.radius.panel))
         .inner_margin(egui::Margin::symmetric(14, 12))
         .show(ui, |ui| {
@@ -687,6 +684,7 @@ fn developer_detail(
     // read as a layer under the issue, not more card text.
     egui::Frame::new()
         .fill(rgb(t.bg_panel))
+        .stroke(egui::Stroke::new(1.0_f32, crate::theme::hairline(t)))
         .corner_radius(egui::CornerRadius::same(t.radius.small))
         .inner_margin(egui::Margin::symmetric(12, 10))
         .show(ui, |ui| {
