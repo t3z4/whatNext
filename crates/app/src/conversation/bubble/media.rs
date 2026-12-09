@@ -17,8 +17,17 @@ pub(super) const CAROUSEL_MAX_CARDS: usize = 10;
 pub(super) const CAROUSEL_MAX_BUTTONS_PER_CARD: usize = 10;
 pub(super) const CAROUSEL_CARDS_PER_ROW: usize = 2;
 
+/// One carousel card's width inside a bubble inner width:
+/// the native 150 pt card while two of them plus their gap
+/// fit, yielding together when a raised render scale leaves
+/// a narrower pane, so the second card never paints past
+/// the bubble's edge.
+pub(super) fn carousel_card_w(inner_w: f32) -> f32 {
+    ((inner_w - 8.0) / 2.0).clamp(0.0, 150.0)
+}
+
 /// The carousel cards' uniform height: the tallest card's
-/// content at the cards' fixed text width (title, body and
+/// content at the cards' text width (title, body and
 /// the button block), floored at the 118 px the cards have
 /// always taken so short content keeps its exact geometry.
 /// The heights come from real galleys: the fixed height let
@@ -29,6 +38,7 @@ pub(super) fn carousel_card_h(
     cards: &[core::model::CarouselCard],
     text_color: Color32,
     secondary: Color32,
+    text_w: f32,
 ) -> f32 {
     let mut block_max = 0.0_f32;
     for card in cards.iter().take(CAROUSEL_MAX_CARDS) {
@@ -40,14 +50,14 @@ pub(super) fn carousel_card_h(
         let title_h = if card.title.is_empty() {
             0.0
         } else {
-            layout_text(ui, &card.title, FontId::proportional(TEXT_CAPTION), text_color, 134.0)
+            layout_text(ui, &card.title, FontId::proportional(TEXT_CAPTION), text_color, text_w)
                 .size()
                 .y
         };
         let body_h = if card.body.is_empty() {
             0.0
         } else {
-            layout_text(ui, &card.body, FontId::proportional(TEXT_CAPTION), secondary, 134.0)
+            layout_text(ui, &card.body, FontId::proportional(TEXT_CAPTION), secondary, text_w)
                 .size()
                 .y
         };
@@ -165,6 +175,23 @@ pub(crate) fn sticker_dims(aspect: Option<f32>) -> (f32, f32) {
             }
         }
         _ => (140.0, 140.0),
+    }
+}
+
+/// [`sticker_dims`] capped to the bubble's inner width: a
+/// raised render scale can leave a pane narrower than the
+/// sticker's 160 pt longest side, and the artwork scales
+/// down with its aspect kept instead of painting past the
+/// stream edge. Measure and paint share this so the
+/// reserved height is the painted height.
+pub(crate) fn sticker_dims_capped(aspect: Option<f32>, max_w: f32) -> (f32, f32) {
+    let (w, h) = sticker_dims(aspect);
+    if w <= max_w {
+        (w, h)
+    } else if max_w <= 0.0 {
+        (0.0, 0.0)
+    } else {
+        (max_w, h * max_w / w)
     }
 }
 
@@ -510,7 +537,12 @@ pub(super) fn paint_view_once_row(
     label: &str,
     opened: bool,
 ) {
-    let thumb = Rect::from_min_size(Pos2::new(x, y), Vec2::splat(VIEW_ONCE_THUMB));
+    // The thumbnail yields to a bubble narrower than
+    // itself (a raised render scale on the minimum
+    // window); the label column only stands while it has
+    // room beside the thumbnail.
+    let thumb_side = VIEW_ONCE_THUMB.min(inner_w.max(0.0));
+    let thumb = Rect::from_min_size(Pos2::new(x, y), Vec2::splat(thumb_side));
     painter.rect_filled(thumb, CornerRadius::same(t.radius.micro), inner_card_fill(t, mine));
     if let Some(tex) = tex {
         let uv = tex_aspect.map_or(Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), |a| {
@@ -531,8 +563,11 @@ pub(super) fn paint_view_once_row(
             Color32::from_rgba_unmultiplied(bubble.0, bubble.1, bubble.2, 150),
         );
     }
+    if inner_w <= thumb_side + 30.0 {
+        return;
+    }
     let icon_color = if opened { rgb(t.text_faint) } else { rgb(t.accent) };
-    let center = Pos2::new(x + VIEW_ONCE_THUMB + 18.0, y + VIEW_ONCE_THUMB / 2.0);
+    let center = Pos2::new(x + thumb_side + 18.0, y + VIEW_ONCE_THUMB / 2.0);
     crate::icons::draw(
         painter,
         crate::icons::Icon::LooksOne,
@@ -542,13 +577,13 @@ pub(super) fn paint_view_once_row(
         icon_color,
     );
     let label_color = if opened { rgb(t.text_faint) } else { rgb(t.text_primary) };
-    let text_x = x + VIEW_ONCE_THUMB + 30.0;
+    let text_x = x + thumb_side + 30.0;
     let g = layout_text(
         ui,
         label,
         FontId::proportional(bubble::BODY_SIZE),
         label_color,
-        inner_w - (text_x - x),
+        (inner_w - (text_x - x)).max(0.0),
     );
     painter.galley(Pos2::new(text_x, y + 8.0), g, label_color);
     if !opened {
