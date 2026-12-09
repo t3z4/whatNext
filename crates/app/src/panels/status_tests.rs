@@ -74,6 +74,24 @@ fn feed_groups_by_author_newest_first() {
 }
 
 #[test]
+fn same_status_id_from_two_authors_keeps_both() {
+    let ctx = egui::Context::default();
+    let mut app = updates_app(&ctx);
+    // Protocol IDs are per-author: a shared ID must not make
+    // one author's post replace the other's.
+    app.apply_status_received(status("same", SARAH, "Sarah", "morning", 1_000, false));
+    app.apply_status_received(status("same", EMMA, "Emma", "hi", 2_000, false));
+    let rows = app.feed_rows();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|r| r.count == 1));
+    // A re-delivery from the same author still replaces.
+    app.apply_status_received(status("same", SARAH, "Sarah", "edited", 1_500, false));
+    let rows = app.feed_rows();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|r| r.count == 1));
+}
+
+#[test]
 fn muted_authors_are_flagged_on_their_feed_rows() {
     let ctx = egui::Context::default();
     let mut app = updates_app(&ctx);
