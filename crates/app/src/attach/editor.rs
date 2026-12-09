@@ -264,6 +264,27 @@ fn editor_sticker_files() -> Vec<std::path::PathBuf> {
         .unwrap_or_default()
 }
 
+/// Places the text draft at the centre for dragging into
+/// place and clears the field, so a second Add (or Enter)
+/// never stamps the same words twice. A blank draft places
+/// nothing and records no undo snapshot. True when placed.
+fn add_text_element(editor: &mut state::PhotoEditor) -> bool {
+    let text = editor.text_draft.trim().to_owned();
+    if text.is_empty() {
+        return false;
+    }
+    push_editor_undo(editor);
+    editor.elements.push(state::OverlayElement::Text {
+        text,
+        center: [0.5, 0.5],
+        color: editor.color,
+        size: editor.text_size,
+    });
+    editor.selected = Some(editor.elements.len() - 1);
+    editor.text_draft.clear();
+    true
+}
+
 impl App {
     /// Opens the photo editor on the staged photo at `index`
     /// (section 25). The decoded image becomes the working
@@ -405,8 +426,13 @@ impl App {
                 i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace),
             )
         });
-        actions.undo |= undo_key;
-        actions.redo |= redo_key;
+        // While the text draft holds the keyboard, Ctrl+Z
+        // and friends belong to the field's own text undo,
+        // not the editor's snapshot stack: one press must
+        // not undo both a word and a placed element.
+        let text_focused = !self.editor_text_not_focused(ctx);
+        actions.undo |= undo_key && !text_focused;
+        actions.redo |= redo_key && !text_focused;
         actions.delete |= delete_key && self.editor_text_not_focused(ctx);
         let screen = ctx.content_rect();
         egui::Area::new(egui::Id::unique("photo_editor"))
@@ -623,12 +649,16 @@ impl App {
                     editor.text_size = size;
                 }
             }
-            ui.add(
+            let edit = ui.add(
                 egui::TextEdit::singleline(&mut editor.text_draft)
                     .id(egui::Id::unique("editor_text_draft"))
                     .hint_text(crate::i18n::t("editor.text_hint"))
                     .desired_width(220.0),
             );
+            // Enter in the field places the text, the same
+            // answer the caption pill gives Enter; the field
+            // keeps the keyboard for the next line.
+            let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             let add = crate::widgets::button(
                 ui,
                 t,
@@ -636,15 +666,8 @@ impl App {
                 crate::widgets::Btn::Secondary,
             )
             .clicked();
-            if add && !editor.text_draft.trim().is_empty() {
-                push_editor_undo(editor);
-                editor.elements.push(state::OverlayElement::Text {
-                    text: editor.text_draft.trim().to_owned(),
-                    center: [0.5, 0.5],
-                    color: editor.color,
-                    size: editor.text_size,
-                });
-                editor.selected = Some(editor.elements.len() - 1);
+            if (add || enter) && add_text_element(editor) && enter {
+                edit.request_focus();
             }
         });
     }
@@ -807,7 +830,7 @@ struct EditorActions {
 mod tests {
     use crate::state;
     use super::{
-        clamped_crop, editor_is_noop, editor_preview_size, quarter_turns, reframed_crop,
+        add_text_element, clamped_crop, editor_is_noop, editor_preview_size, quarter_turns, reframed_crop,
         rotated_crop,
     };
 
@@ -922,6 +945,24 @@ mod tests {
             width: 0.012,
         });
         assert!(!editor_is_noop(&editor), "an element is an edit");
+    }
+    /// Placing text clears the draft, so Add or Enter again
+    /// cannot stamp a duplicate; a blank draft is refused
+    /// without an undo snapshot.
+    #[test]
+    fn placing_text_clears_the_draft() {
+        let mut editor = bare_editor();
+        editor.text_draft = "  hello  ".to_owned();
+        assert!(add_text_element(&mut editor));
+        assert_eq!(editor.elements.len(), 1);
+        assert!(editor.text_draft.is_empty(), "draft cleared after placing");
+        assert_eq!(editor.selected, Some(0));
+        assert_eq!(editor.undo.len(), 1, "one snapshot for the placement");
+        assert!(!add_text_element(&mut editor), "blank draft places nothing");
+        assert_eq!(editor.elements.len(), 1, "no duplicate stamp");
+        assert_eq!(editor.undo.len(), 1, "no snapshot for a refused add");
+        editor.text_draft = "   ".to_owned();
+        assert!(!add_text_element(&mut editor), "whitespace-only is blank");
     }
 }
 
