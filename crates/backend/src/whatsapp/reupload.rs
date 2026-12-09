@@ -235,15 +235,14 @@ impl ReuploadBatcher {
             // strand every later ask on a channel that never
             // fires.
             let executor = self.executor.clone();
-            let results = match tokio::spawn(async move { executor.reupload_many(&asks).await })
-                .await
-            {
-                Ok(results) => results,
-                Err(join_error) => {
-                    tracing::error!("a media reupload batch failed to complete: {join_error}");
-                    Vec::new()
-                }
-            };
+            let results =
+                match tokio::spawn(async move { executor.reupload_many(&asks).await }).await {
+                    Ok(results) => results,
+                    Err(join_error) => {
+                        tracing::error!("a media reupload batch failed to complete: {join_error}");
+                        Vec::new()
+                    }
+                };
             // The executor contract is one slot per ask; a
             // short answer still settles every waiter with
             // `None` rather than stranding it.
