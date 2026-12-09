@@ -1,0 +1,987 @@
+//! Settings: the native client's left panel (this file's
+//! shell) plus one module per destination page. The panel
+//! replaces the chat list while Settings is open: the
+//! account name as its title, a search field under it, the
+//! own avatar large and centred with its thought bubble,
+//! the conditional sync-paused warning row while a
+//! catch-up drain stands interrupted, and the native menu
+//! rows (Profile, Privacy, Chats, Notifications, Keyboard
+//! shortcuts, Help and feedback). Every row carries
+//! an action: a row either shows its destination page in
+//! the content area on the right or opens its surface
+//! directly (Profile opens the profile editor, Keyboard
+//! shortcuts opens the shortcuts dialog). There is no
+//! Account page: the account's identity read-back lives on
+//! the profile editor, where the name and About can
+//! actually be edited, and the phone-managed security
+//! notes that filled the rest of that page were dead ends.
+//! Until a row is picked the content area keeps the empty
+//! conversation placeholder, the native landing state. In
+//! single-pane mode the panel takes the whole width and a
+//! picked page replaces it, with the header chevron
+//! stepping back to the panel.
+//!
+//! The panel search filters the panel rows only, the native
+//! behaviour: there is no second-level index of the rows
+//! inside each page.
+//!
+//! Everything here is built into the app; there is no plugin
+//! system. The page modules are appearance (the
+//! theme chooser dialog only; there is no Appearance page),
+//! chats, notifications, privacy, shortcuts, about and help.
+
+mod about;
+mod advanced;
+mod appearance;
+mod blocked;
+mod chats;
+mod custom_theme;
+mod help;
+mod notifications;
+mod privacy;
+mod shell;
+#[cfg(test)]
+mod shell_tests;
+mod shortcuts;
+
+use crate::state::{App, Notice};
+use crate::theme::{rgb, SP_1, SP_2, SP_3, SP_4};
+use crate::widgets::radio_row;
+use core::theme::ThemeId;
+use eframe::egui::{self, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
+
+/// One native chevron row: the title and its current
+/// value stacked on the left, the chevron on the shared
+/// right edge. The whole row is the click target (the
+/// switch rows' grammar: hover and press washes) and the
+/// click is reported to the caller, which owns the
+/// destination. `id` keys the hover and press animation.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn nav_row(
+    ui: &mut egui::Ui,
+    id: &str,
+    t: core::theme::Tokens,
+    title: &str,
+    value: &str,
+) -> bool {
+    let width = ui.available_width();
+    // Only the chevron rides the right edge, so the label
+    // keeps everything but its slot; the old 208 reserve
+    // starved labels into narrow wraps on small screens.
+    let label_w = (width - 40.0).max(80.0);
+    let height = row_height(ui, title, value, label_w);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
+    let hov = crate::anim::hover_factor(ui, ("nav_row", id), response.hovered());
+    let press =
+        crate::anim::press_factor(ui, ("nav_row", id), response.is_pointer_button_down_on());
+    if press > 0.001 {
+        let fill =
+            core::theme::mix(t.bg_panel_alt, core::theme::pressed_step(t.bg_panel_alt), press);
+        ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
+    } else if hov > 0.001 {
+        let fill = core::theme::mix(t.bg_panel, t.bg_search, hov);
+        ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
+    }
+    // No label scope runs here: the glyphs paint below, and
+    // a scope would re-advance the page cursor to the label
+    // block's bottom (see paint_label_column), pulling every
+    // following row up until the rows overlap.
+    paint_label_column(ui, t, rect, label_w, title, value);
+    crate::icons::draw(
+        ui.painter(),
+        crate::icons::Icon::ChevronRight,
+        Pos2::new(rect.right() - 14.0, rect.center().y),
+        crate::icons::SIZE_TAB,
+        rgb(t.text_secondary),
+        rgb(t.bg_panel),
+    );
+    response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+/// `row_with` with the control stacked under the label, for
+/// rows whose control cannot sit beside the title at the
+/// row's width (see `single_control_row_stacks`).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn row_stacked(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    title: &str,
+    desc: &str,
+    control: impl FnOnce(&mut egui::Ui),
+) {
+    row_with_stacked(ui, t, title, desc, control);
+}
+
+/// One row of the native settings panel: its icon, its
+/// localized title and subtitle, and the destination it
+/// opens. `tab` is the existing settings page the row shows
+/// in the content area; the Profile and Keyboard shortcuts
+/// rows have none because they open their surface directly
+/// (the profile editor, the shortcuts dialog) instead of a
+/// page.
+pub(crate) struct SettingsPanelRow {
+    pub(crate) id: &'static str,
+    pub(crate) icon: crate::icons::Icon,
+    pub(crate) title_key: &'static str,
+    pub(crate) sub_key: &'static str,
+    pub(crate) tab: Option<&'static str>,
+}
+
+/// The native settings panel's rows, in the native order.
+/// Every row opens a real page or surface of its own:
+/// Profile opens the profile editor, Privacy lands on the
+/// Privacy & Security page (blocked contacts, disappearing
+/// messages), Keyboard shortcuts opens the shortcuts dialog
+/// (the native entry's destination, not a page of its own),
+/// and Help and feedback lands on the Help page (Help
+/// Center, Contact us, Privacy Policy). No two rows share
+/// a tab, so the selected state names exactly one row.
+pub(crate) const SETTINGS_PANEL_ROWS: &[SettingsPanelRow] = &[
+    SettingsPanelRow {
+        id: "profile",
+        icon: crate::icons::Icon::AccountCircle,
+        title_key: "settings.panel_profile",
+        sub_key: "settings.panel_profile_sub",
+        tab: None,
+    },
+    SettingsPanelRow {
+        id: "privacy",
+        icon: crate::icons::Icon::Lock,
+        title_key: "settings.panel_privacy",
+        sub_key: "settings.panel_privacy_sub",
+        tab: Some("Privacy & Security"),
+    },
+    SettingsPanelRow {
+        id: "chats",
+        icon: crate::icons::Icon::ChatLines,
+        title_key: "settings.chats",
+        sub_key: "settings.panel_chats_sub",
+        tab: Some("Chats"),
+    },
+    SettingsPanelRow {
+        id: "notifications",
+        icon: crate::icons::Icon::Bell,
+        title_key: "settings.notifications",
+        sub_key: "settings.panel_notifications_sub",
+        tab: Some("Notifications"),
+    },
+    SettingsPanelRow {
+        id: "shortcuts",
+        icon: crate::icons::Icon::Keyboard,
+        title_key: "settings.panel_shortcuts",
+        sub_key: "settings.panel_shortcuts_sub",
+        tab: None,
+    },
+    SettingsPanelRow {
+        id: "advanced",
+        icon: crate::icons::Icon::Settings,
+        title_key: "settings.panel_advanced",
+        sub_key: "settings.panel_advanced_sub",
+        tab: Some("Advanced"),
+    },
+    SettingsPanelRow {
+        id: "help",
+        icon: crate::icons::Icon::Help,
+        title_key: "settings.panel_help",
+        sub_key: "settings.panel_help_sub",
+        tab: Some("Help"),
+    },
+];
+
+/// The panel rows a search query keeps, in panel order. A
+/// row matches when every whitespace-separated token of the
+/// query appears in its title or subtitle (the localized
+/// strings the panel paints). An empty query keeps them all.
+/// This is the whole of settings search: the native panel
+/// filters its menu rows and offers no index into the pages.
+fn panel_rows_for_query(query: &str) -> Vec<&'static SettingsPanelRow> {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return SETTINGS_PANEL_ROWS.iter().collect();
+    }
+    let tokens: Vec<&str> = query.split_whitespace().collect();
+    SETTINGS_PANEL_ROWS
+        .iter()
+        .filter(|row| {
+            let haystack = format!(
+                "{} {}",
+                crate::i18n::t(row.title_key).to_lowercase(),
+                crate::i18n::t(row.sub_key).to_lowercase()
+            );
+            tokens.iter().all(|tok| haystack.contains(tok))
+        })
+        .collect()
+}
+
+/// One row of the settings panel: its icon, its title and
+/// subtitle on the native two-line rhythm, and the update
+/// dot on the Help row while an update waits. Selected is
+/// the steady panel-alt fill; hover and press are the eased
+/// washes, so the row under the pointer never reads as the
+/// selected one.
+fn settings_panel_row(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    row: &SettingsPanelRow,
+    selected: bool,
+    update_dot: bool,
+) -> bool {
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 56.0), Sense::click());
+    if selected {
+        // The search rung, not panel-alt: panel-alt is
+        // white on the white light panel, so the selected
+        // row vanished in light. bg_search is the raised
+        // rung in both schemes.
+        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(t.bg_search));
+    } else {
+        let hov = crate::anim::hover_factor(ui, ("settings_panel_row", row.id), response.hovered());
+        if hov > 0.001 {
+            ui.painter().rect_filled(
+                rect,
+                CornerRadius::same(t.radius.small),
+                crate::theme::glass_wash(t, t.bg_search, (hov * 115.0) as u8),
+            );
+        }
+        let press = crate::anim::press_factor(
+            ui,
+            ("settings_panel_row", row.id),
+            response.is_pointer_button_down_on(),
+        );
+        if press > 0.001 {
+            ui.painter().rect_filled(
+                rect,
+                CornerRadius::same(t.radius.small),
+                crate::theme::glass_wash(t, t.bg_search, (press * 170.0) as u8),
+            );
+        }
+    }
+    crate::icons::draw(
+        ui.painter(),
+        row.icon,
+        Pos2::new(rect.left() + 22.0, rect.center().y),
+        crate::icons::SIZE_MENU,
+        rgb(t.text_secondary),
+        rgb(t.bg_panel),
+    );
+    let text_x = rect.left() + 52.0;
+    let budget = (rect.right() - text_x - 8.0).max(0.0);
+    let title = crate::widgets::ellipsize(
+        ui,
+        &crate::i18n::t(row.title_key),
+        FontId::proportional(16.0),
+        budget,
+    );
+    ui.painter().text(
+        Pos2::new(text_x, rect.center().y - 11.0),
+        egui::Align2::LEFT_CENTER,
+        title,
+        FontId::proportional(16.0),
+        rgb(t.text_primary),
+    );
+    let sub = crate::widgets::ellipsize(
+        ui,
+        &crate::i18n::t(row.sub_key),
+        FontId::proportional(13.0),
+        budget,
+    );
+    ui.painter().text(
+        Pos2::new(text_x, rect.center().y + 12.0),
+        egui::Align2::LEFT_CENTER,
+        sub,
+        FontId::proportional(13.0),
+        rgb(t.text_secondary),
+    );
+    if update_dot {
+        ui.painter().circle_filled(
+            Pos2::new(rect.right() - 14.0, rect.center().y),
+            4.0,
+            rgb(t.accent),
+        );
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+/// The About page version label: the release version only (the
+/// workspace version). Build detail (commit, target) is not
+/// permanent UI; it stays available in the debug bundle export
+/// and in the version and OS context the bug-report and
+/// crash-report flows already carry.
+pub(crate) fn version_label() -> String {
+    env!("CARGO_PKG_VERSION").to_owned()
+}
+
+/// Display label for a settings tab id (the ids stay English
+/// internally; only the rendering is localized).
+fn tab_label(item: &str) -> String {
+    match item {
+        "Chats" => crate::i18n::t("settings.chats"),
+        "Notifications" => crate::i18n::t("settings.notifications"),
+        "Privacy & Security" => crate::i18n::t("settings.privacy"),
+        "Help" => crate::i18n::t("settings.panel_help"),
+        "About" => crate::i18n::t("settings.about"),
+        "Advanced" => crate::i18n::t("settings.panel_advanced"),
+        "Custom Theme" => crate::i18n::t("custom_theme.title"),
+        // Anything else is already a display string.
+        other => other.to_owned(),
+    }
+}
+
+/// Page title, the same on every settings page: the heading
+/// step in semibold, the reference client's settings page
+/// title. No description line under it: entries in this app
+/// read as title plus control, the native settings pattern.
+fn page_header(ui: &mut egui::Ui, title: &str) {
+    ui.label(RichText::new(title).font(crate::theme::semibold(crate::theme::TEXT_HEADING)));
+    ui.add_space(SP_4);
+}
+
+/// Section header above a settings group: semibold at the
+/// 14 px step in the secondary tone, the native settings
+/// panel's section line. SP_2 of air under it binds the
+/// label to its group; the larger gap belongs above the
+/// label, where the previous group's close puts it.
+fn group_label(ui: &mut egui::Ui, t: core::theme::Tokens, text: &str) {
+    ui.label(RichText::new(text).font(crate::theme::semibold(14.0)).color(rgb(t.text_secondary)));
+    ui.add_space(SP_2);
+}
+
+/// One group of settings rows. The group is flat, the
+/// reference client's presentation: no card fill, no
+/// radius, no shadow, and no hairline under it; the rows
+/// sit on the page itself at the page inset, and the
+/// group closes with air alone (SP_4 twice), so the next
+/// section label lands 32 px below the last row on every
+/// page. Call sites add no space of their own between
+/// groups: this close plus `group_label` own the rhythm.
+fn settings_card(ui: &mut egui::Ui, _t: core::theme::Tokens, body: impl FnOnce(&mut egui::Ui)) {
+    body(ui);
+    ui.add_space(SP_4);
+    ui.add_space(SP_4);
+}
+
+/// Break between rows inside one group: air alone, the
+/// reference client's settings rhythm (rows in a section
+/// carry no hairlines, and neither do the sections
+/// themselves: settings_card closes a group with air
+/// too). The compact pass (owner, 1 Dec 2026) halves the
+/// break from 16 px to 8 px.
+fn divider(ui: &mut egui::Ui, t: core::theme::Tokens) {
+    divider_inset(ui, t, 0.0);
+}
+
+/// Inset variant of the row break: the inset named the old
+/// hairline's start column (the theme rows name 66, the
+/// timer rows 34); with the in-group hairline gone it only
+/// keeps the call sites' spacing.
+fn divider_inset(ui: &mut egui::Ui, _t: core::theme::Tokens, _inset: f32) {
+    ui.add_space(SP_2);
+}
+
+/// The height of a label column's own block: the title
+/// (16 px) and the description (14 px), the reference
+/// client's settings text pairing, each wrapped at the
+/// column's capped width, with the column's 3 px line gap
+/// between them and no air around the block.
+fn label_block_height(ui: &egui::Ui, title: &str, desc: &str, label_w: f32) -> f32 {
+    ui.ctx().fonts_mut(|f| {
+        let title_h = {
+            let galley = f.layout(
+                title.to_owned(),
+                FontId::proportional(16.0),
+                egui::Color32::WHITE,
+                label_w,
+            );
+            galley.rows.len() as f32 * f.row_height(&FontId::proportional(16.0))
+        };
+        let desc_h = if desc.is_empty() {
+            0.0
+        } else {
+            let galley = f.layout(
+                desc.to_owned(),
+                FontId::proportional(14.0),
+                egui::Color32::WHITE,
+                label_w,
+            );
+            galley.rows.len() as f32 * f.row_height(&FontId::proportional(14.0)) + 3.0
+        };
+        title_h + desc_h
+    })
+}
+
+/// The height the row grammar gives a label column: its
+/// block (see label_block_height) with 6 px of air above
+/// and below (compact pass, owner, 1 Dec 2026), floored at
+/// 44 px so a bare title row still reads as a settings row
+/// instead of a line of text.
+fn row_height(ui: &egui::Ui, title: &str, desc: &str, label_w: f32) -> f32 {
+    (label_block_height(ui, title, desc, label_w) + 12.0).max(44.0)
+}
+
+/// A settings row: title + description on the left, control on
+/// the right. Returns the row's rect (the search highlight
+/// paints over it).
+///
+/// The label column must be width-capped before it renders:
+/// uncapped, it claims the full row width, so a long
+/// description wraps at the full width and runs underneath the
+/// control, clipped mid-sentence.
+fn row_with(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    title: &str,
+    desc: &str,
+    control: impl FnOnce(&mut egui::Ui),
+) -> egui::Rect {
+    // The label column renders first, capped so the description
+    // wraps clear of the control instead of running underneath
+    // it. The cap reserves a fixed allowance for the control:
+    // every control used with this variant (switches, buttons,
+    // hyperlinks) is narrower than the reserve, so the label
+    // keeps the rest of the row. The row's height is the
+    // grammar's measured height for its label column (see
+    // row_height), allocated up front and centred into, so
+    // rows keep one rhythm whatever their control is; a
+    // right-to-left outer layout would claim the card's full
+    // available height and stretch the row to fill it.
+    let width = ui.available_width();
+    // The reserve shrinks with the row: a fixed 208 left
+    // narrow rows a sliver of label beside a small control.
+    let reserve = (width * 0.38).clamp(72.0, 208.0);
+    let label_w = (width - reserve).max(80.0);
+    let height = row_height(ui, title, desc, label_w);
+    let resp = ui.allocate_ui_with_layout(
+        Vec2::new(width, height),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.scope(|ui| {
+                ui.set_max_width(label_w);
+                label_column(ui, t, title, desc);
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                control(ui);
+            });
+        },
+    );
+    resp.response.rect
+}
+
+/// Whether a single-control row must stack its control
+/// under the label: the control paints left from the row's
+/// right edge, so when the title, a gap and the control
+/// together exceed the row, the control's left edge lands
+/// on the title's glyphs (the About version-check
+/// button over the title's tail at the minimum window).
+pub(super) fn single_control_row_stacks(row_w: f32, title_w: f32, control_w: f32) -> bool {
+    title_w + 8.0 + control_w > row_w
+}
+
+/// `row_with` with the control on its own line under the
+/// label column, right-aligned: for controls too wide to
+/// sit beside the label at the row's width (the privacy
+/// rows' value plus exceptions buttons at the minimum
+/// window). The label wraps at the full row width.
+fn row_with_stacked(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    title: &str,
+    desc: &str,
+    control: impl FnOnce(&mut egui::Ui),
+) -> egui::Rect {
+    let width = ui.available_width();
+    let label_h = row_height(ui, title, desc, width);
+    let resp = ui.allocate_ui_with_layout(
+        Vec2::new(width, label_h + 44.0),
+        egui::Layout::top_down(egui::Align::Min),
+        |ui| {
+            label_column(ui, t, title, desc);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.set_min_height(40.0);
+                control(ui);
+            });
+        },
+    );
+    resp.response.rect
+}
+
+/// Whether a wrapped-text row stacks its text under the
+/// title: below this width the side-by-side text column
+/// is too narrow for running text, so the text wraps at
+/// the full row width instead.
+pub(super) fn wrapped_text_stacks(row_w: f32) -> bool {
+    row_w < 420.0
+}
+
+/// The wrapped height of a text control at a column
+/// width, measured with the same fonts call the row
+/// grammar budgets titles with.
+fn wrapped_text_height(ui: &egui::Ui, text: &str, size: f32, width: f32) -> f32 {
+    ui.ctx().fonts_mut(|f| {
+        let font = FontId::proportional(size);
+        let galley = f.layout(text.to_owned(), font.clone(), egui::Color32::WHITE, width);
+        galley.rows.len() as f32 * f.row_height(&font)
+    })
+}
+
+/// A settings row whose control is running text that must
+/// wrap (the About status line, the release-notes
+/// summary): the text sits in a bounded column beside the
+/// title, or under it at narrow widths, and the row's
+/// height budgets the wrapped text. A plain label in
+/// `row_with`'s right-to-left scope instead claims its
+/// single-line width and paints across the title and past
+/// the row's edge.
+pub(super) fn row_with_wrapped_text(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    title: &str,
+    desc: &str,
+    text: &str,
+    size: f32,
+    color: core::theme::Rgb,
+) -> egui::Rect {
+    let width = ui.available_width();
+    if wrapped_text_stacks(width) {
+        let label_h = row_height(ui, title, desc, width);
+        let text_h = wrapped_text_height(ui, text, size, width);
+        let resp = ui.allocate_ui_with_layout(
+            Vec2::new(width, label_h + text_h + 4.0),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                label_column(ui, t, title, desc);
+                ui.label(RichText::new(text).size(size).color(rgb(color)));
+            },
+        );
+        return resp.response.rect;
+    }
+    let label_w = width * 0.38;
+    let control_w = width - label_w - 8.0;
+    let height = row_height(ui, title, desc, label_w)
+        .max(wrapped_text_height(ui, text, size, control_w) + 16.0)
+        .max(44.0);
+    let resp = ui.allocate_ui_with_layout(
+        Vec2::new(width, height),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.scope(|ui| {
+                ui.set_max_width(label_w);
+                label_column(ui, t, title, desc);
+            });
+            ui.scope(|ui| {
+                ui.set_max_width(control_w);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(RichText::new(text).size(size).color(rgb(color)));
+                });
+            });
+        },
+    );
+    resp.response.rect
+}
+
+/// `row_with` for rows whose control is running text (the About
+/// status line, the release-notes summary): the text may wrap
+/// and may claim up to 62% of the row, but it may not squeeze
+/// the title column out.
+fn row_with_text_control(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    title: &str,
+    desc: &str,
+    control: impl FnOnce(&mut egui::Ui),
+) -> egui::Rect {
+    let row_width = ui.available_width();
+    let height = row_height(ui, title, desc, row_width * 0.38);
+    let resp = ui.allocate_ui_with_layout(
+        Vec2::new(row_width, height),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.scope(|ui| {
+                ui.set_max_width(row_width * 0.38);
+                label_column(ui, t, title, desc);
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.scope(|ui| {
+                    ui.set_max_width(row_width * 0.62);
+                    control(ui);
+                });
+            });
+        },
+    );
+    resp.response.rect
+}
+
+/// The settings row's label column: the title with its optional
+/// wrapping description under it, in the secondary text token.
+fn label_column(ui: &mut egui::Ui, t: core::theme::Tokens, title: &str, desc: &str) {
+    ui.vertical(|ui| {
+        ui.label(RichText::new(title).size(16.0));
+        if !desc.is_empty() {
+            ui.label(RichText::new(desc).size(14.0).color(rgb(t.text_secondary)));
+        }
+    });
+}
+
+/// Paints a row's label column with the painter, the block
+/// centred on the row (or, for a stacked choice row, on the
+/// label band the caller passes as `rect`): the title's
+/// galley at the block's top, the description's under it
+/// with the grammar's 3 px gap, both wrapped at the
+/// column's floored width, the same layout label_block_height
+/// budgets. The glyphs paint instead of rendering through
+/// the row's label scope because the scoped column rides
+/// at the row's top while the row's control (chevron,
+/// switch, the choice track) is centred on the row, so the
+/// text sat above the hover wash's centre (owner report,
+/// 6 Dec 2026). No label scope runs in the rows that paint
+/// this way: the scope the 6 Dec fix kept at zero opacity
+/// "for the rhythm" did the opposite of rhythm, because a
+/// scope re-advances the page cursor to its own min_rect
+/// (egui's scope_builder ends in advance_cursor_after_rect,
+/// which assigns the cursor instead of maxing it), and the
+/// scope's min_rect is the label block centred in the row,
+/// shorter than the row. Every following row then started
+/// too high and consecutive rows' rects overlapped (the
+/// Help index's project and WhatsApp rows overlapped 9 px
+/// on the rig, owner report 7 Dec 2026). The
+/// allocated rect owns the row's advance; the scope is
+/// gone, and the pitch is the row height plus the divider
+/// and the theme's item spacing, the same rhythm the
+/// row_with rows already keep.
+fn paint_label_column(
+    ui: &egui::Ui,
+    t: core::theme::Tokens,
+    rect: egui::Rect,
+    label_w: f32,
+    title: &str,
+    desc: &str,
+) {
+    let block_h = label_block_height(ui, title, desc, label_w);
+    let top = rect.center().y - block_h / 2.0;
+    let painter = ui.painter();
+    let title_galley =
+        painter.layout(title.to_owned(), FontId::proportional(16.0), rgb(t.text_primary), label_w);
+    let title_h = title_galley.size().y;
+    painter.galley(Pos2::new(rect.left(), top), title_galley, rgb(t.text_primary));
+    if !desc.is_empty() {
+        let desc_galley = painter.layout(
+            desc.to_owned(),
+            FontId::proportional(14.0),
+            rgb(t.text_secondary),
+            label_w,
+        );
+        painter.galley(
+            Pos2::new(rect.left(), top + title_h + 3.0),
+            desc_galley,
+            rgb(t.text_secondary),
+        );
+    }
+}
+
+/// The label column of a switch row: the row's height is
+/// budgeted for the floored label width, so the painted
+/// column is built from that same width. Building it from
+/// the unfloored reserve instead paints the label into a
+/// sliver at narrow widths while the row keeps the tall
+/// height the floored width was budgeted for.
+fn switch_label_rect(rect: egui::Rect, label_w: f32) -> egui::Rect {
+    egui::Rect::from_min_max(rect.min, Pos2::new(rect.left() + label_w, rect.bottom()))
+}
+
+/// A toggle row: the whole row is the switch's hit area, so
+/// the target is the row (at least 52 px tall, the full row
+/// width) instead of the 46 px track alone. The row answers
+/// hover and press with the radio row's wash language, the
+/// switch sits on the shared right edge and runs on the row's
+/// own interaction state, and a click anywhere on the row
+/// toggles.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn switch_row(
+    ui: &mut egui::Ui,
+    id: &str,
+    t: core::theme::Tokens,
+    title: &str,
+    desc: &str,
+    on: &mut bool,
+) {
+    let width = ui.available_width();
+    let label_w = (width - crate::widgets::SWITCH_W - 16.0).max(80.0);
+    let height = row_height(ui, title, desc, label_w);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
+    let hov = crate::anim::hover_factor(ui, ("switch_row", id), response.hovered());
+    let press =
+        crate::anim::press_factor(ui, ("switch_row", id), response.is_pointer_button_down_on());
+    if press > 0.001 {
+        let fill =
+            core::theme::mix(t.bg_panel_alt, core::theme::pressed_step(t.bg_panel_alt), press);
+        ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
+    } else if hov > 0.001 {
+        let fill = core::theme::mix(t.bg_panel, t.bg_search, hov);
+        ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
+    }
+    // No label scope runs here either: the glyphs paint
+    // below, and a scope would drag the page cursor up to
+    // the label block's bottom (see paint_label_column).
+    paint_label_column(ui, t, rect, label_w, title, desc);
+    let srect = egui::Rect::from_min_size(
+        Pos2::new(
+            rect.right() - crate::widgets::SWITCH_W,
+            rect.center().y - crate::widgets::SWITCH_H / 2.0,
+        ),
+        Vec2::new(crate::widgets::SWITCH_W, crate::widgets::SWITCH_H),
+    );
+    crate::widgets::switch_hosted(
+        ui,
+        srect,
+        t,
+        *on,
+        response.id,
+        response.hovered(),
+        response.is_pointer_button_down_on(),
+        response.has_focus(),
+    );
+    if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+        *on = !*on;
+    }
+}
+
+/// A switch row whose animation id is its title, for the
+/// pages that paint each toggle once.
+pub(super) fn switch_row_with(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    title: &str,
+    desc: &str,
+    on: &mut bool,
+) {
+    switch_row(ui, title, t, title, desc, on);
+}
+
+pub(crate) fn panel_items(title: &str) -> Vec<&'static str> {
+    match title {
+        // Every page the settings shell can render: the
+        // panel rows' destinations, plus About, which
+        // stays reachable through the shell's own dispatch
+        // (it has no panel row). The shortcut entries are
+        // not a page: their tab names the dialog, so it is
+        // not listed here.
+        "Settings" => {
+            vec![
+                "Chats",
+                "Notifications",
+                "Privacy & Security",
+                "Advanced",
+                "Help",
+                "About",
+                "Custom Theme",
+            ]
+        }
+        _ => vec![],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::Args;
+
+    #[test]
+    fn nav_and_switch_rows_keep_their_allocated_pitch() {
+        // consecutive nav_rows overlapped on the
+        // Help index (the project and WhatsApp rows shared
+        // 9 px) because the invisible label scope re-advanced
+        // the page cursor to the label block's bottom, which
+        // is shorter than the row. A row must consume its
+        // full allocated height plus the theme's item spacing,
+        // so the next row starts exactly one row height and
+        // one divider below: no overlap, no compressed pitch.
+        // The same shape (allocate, then a scope shorter
+        // than the row) lived in switch_row too, so both
+        // are pinned here. choice_row had the same shape
+        // but is gone: deleted it as dead code
+        // (zero callers) before this merge, so no pin for it.
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let t = core::theme::Tokens::dark();
+        let mut steps: Vec<f32> = Vec::new();
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                ui.allocate_ui_with_layout(
+                    egui::Vec2::new(720.0, 600.0),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        let gap = ui.spacing().item_spacing.y;
+                        let y0 = ui.cursor().min.y;
+                        let h_about = row_height(ui, "About", "0.4.3", 512.0);
+                        nav_row(ui, "help.about", t, "About", "0.4.3");
+                        steps.push(ui.cursor().min.y - y0 - h_about - gap);
+                        divider(ui, t);
+                        let y1 = ui.cursor().min.y;
+                        let h_wa = row_height(ui, "WhatsApp help", "", 512.0);
+                        nav_row(ui, "help.whatsapp", t, "WhatsApp help", "");
+                        steps.push(ui.cursor().min.y - y1 - h_wa - gap);
+                        steps.push(y1 - (y0 + h_about + gap + SP_2));
+                        divider(ui, t);
+                        let y2 = ui.cursor().min.y;
+                        let h_sw = row_height(ui, "Automatic checks", "", 512.0);
+                        let mut on = false;
+                        switch_row(ui, "about.auto_check", t, "Automatic checks", "", &mut on);
+                        steps.push(ui.cursor().min.y - y2 - h_sw - gap);
+                    },
+                );
+            });
+        });
+        out.textures_delta.clear();
+        // Every step is the cursor overshoot past the
+        // row's own advance: zero when the row consumes
+        // exactly its allocated height plus spacing (the
+        // divider step is zero when the divider is exactly
+        // SP_2 after the first row). On the old code the
+        // nav steps read about -11 and -18: the rows sat
+        // that far too high, and consecutive rects
+        // overlapped.
+        for (i, step) in steps.iter().enumerate() {
+            assert!(step.abs() < 0.5, "row step {i} overshoots by {step} px");
+        }
+    }
+
+    #[test]
+    fn switch_label_rect_uses_the_floored_label_width() {
+        let narrow = egui::Rect::from_min_max(Pos2::new(44.0, 32.0), Pos2::new(276.0, 112.0));
+        let label_w = (narrow.width() - 208.0).max(120.0);
+        assert_eq!(switch_label_rect(narrow, label_w).width(), 120.0);
+        let wide = egui::Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(680.0, 80.0));
+        let label_w = (wide.width() - 208.0).max(120.0);
+        assert_eq!(switch_label_rect(wide, label_w).width(), 472.0);
+    }
+
+    #[test]
+    fn single_control_row_stacks_when_the_control_reaches_the_title() {
+        // The About version-check row at the minimum
+        // window: title 101.4 + gap 8 + button 134 over a
+        // 232 row.
+        assert!(single_control_row_stacks(232.0, 101.4, 134.0));
+        assert!(!single_control_row_stacks(592.0, 101.4, 134.0));
+    }
+
+    #[test]
+    fn wrapped_text_stacks_below_the_column_fit() {
+        assert!(wrapped_text_stacks(232.0));
+        assert!(wrapped_text_stacks(419.0));
+        assert!(!wrapped_text_stacks(420.0));
+        assert!(!wrapped_text_stacks(592.0));
+    }
+
+    #[test]
+    fn open_setting_switches_the_page_and_clears_the_search() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = App::new(Args::from_env(), &ctx);
+        // App::new may have attempted a real live start against
+        // this machine's data dir; the test owns the state from
+        // here and wants the plain demo shell.
+        app.session.live = None;
+        app.session.live_mode = false;
+        app.settings.settings_search = "gelap".to_owned();
+        app.open_setting("Chats", "chats.theme");
+        assert_eq!(app.settings.settings_tab.tab, "Chats");
+        assert!(app.shell.settings_page_open);
+        assert!(app.settings.settings_search.is_empty(), "the search field clears after a jump");
+    }
+
+    #[test]
+    fn open_setting_for_the_lock_code_opens_the_app_lock_subpage() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = App::new(Args::from_env(), &ctx);
+        app.session.live = None;
+        app.session.live_mode = false;
+        // The lock code lives inside the app lock subpage,
+        // so the jump has to open it.
+        app.open_setting("Privacy & Security", "privacy.lock_code");
+        assert_eq!(app.panels.privacy_subpage, Some("app_lock"));
+        // A jump to a top-level row clears a stale subpage.
+        app.open_setting("Privacy & Security", "privacy.last_seen");
+        assert_eq!(app.panels.privacy_subpage, None);
+    }
+
+    #[test]
+    fn panel_rows_carry_the_native_order_and_real_destinations() {
+        // The native panel's rows, in its order: Profile
+        // opens the profile editor and Keyboard shortcuts
+        // opens the shortcuts dialog (neither is a page, so
+        // neither carries a tab), Privacy lands on the
+        // Privacy & Security page, then Chats, Notifications
+        // and Help and feedback on their pages. There is no
+        // Account row: the page it opened was a read-only
+        // dead end.
+        // No two rows share a tab, so a selected state names
+        // exactly one row.
+        let ids: Vec<&str> = SETTINGS_PANEL_ROWS.iter().map(|r| r.id).collect();
+        assert_eq!(
+            ids,
+            ["profile", "privacy", "chats", "notifications", "shortcuts", "advanced", "help"]
+        );
+        let tabs: Vec<Option<&str>> = SETTINGS_PANEL_ROWS.iter().map(|r| r.tab).collect();
+        assert_eq!(
+            tabs,
+            [
+                None,
+                Some("Privacy & Security"),
+                Some("Chats"),
+                Some("Notifications"),
+                None,
+                Some("Advanced"),
+                Some("Help"),
+            ]
+        );
+        let mut distinct: Vec<&str> = tabs.iter().flatten().copied().collect();
+        distinct.sort_unstable();
+        distinct.dedup();
+        assert_eq!(distinct.len(), 5, "each destination tab is carried by exactly one row");
+        // Every destination is a page the settings shell can
+        // actually render.
+        for row in SETTINGS_PANEL_ROWS {
+            if let Some(tab) = row.tab {
+                assert!(
+                    panel_items("Settings").contains(&tab),
+                    "{} is not a settings page",
+                    row.id
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn panel_search_filters_rows_by_title_and_subtitle() {
+        assert_eq!(panel_rows_for_query("").len(), SETTINGS_PANEL_ROWS.len());
+        assert_eq!(panel_rows_for_query("   ").len(), SETTINGS_PANEL_ROWS.len());
+        let ids = |q: &str| -> Vec<&str> { panel_rows_for_query(q).iter().map(|r| r.id).collect() };
+        // By title.
+        assert_eq!(ids("keyboard"), ["shortcuts"]);
+        assert_eq!(ids("profile"), ["profile"]);
+        // By subtitle only: "blocked" appears in no title.
+        assert_eq!(ids("blocked"), ["privacy"]);
+        // The Chats subtitle no longer promises wallpaper:
+        // the native Chat page carries no wallpaper row, so
+        // the subtitle names what the page really holds.
+        assert!(ids("wallpaper").is_empty());
+        // Every token must match, and matching ignores case.
+        assert_eq!(ids("Help Center"), ["help"]);
+        assert!(ids("profile zzznomatch").is_empty());
+        // No second level: a row inside a page (the theme
+        // row, the spell-check row) surfaces no result of
+        // its own; only panel rows can match, through their
+        // own title or subtitle.
+        assert_eq!(ids("theme"), ["chats"], "only the Chats panel row matches its subtitle");
+        assert!(ids("spell check").is_empty(), "page rows are not indexed");
+        assert!(ids("wallpaper").is_empty());
+    }
+
+    #[test]
+    fn version_label_is_the_release_version_only() {
+        // No build code folded into the patch slot, no hash:
+        // the label is exactly the workspace version the
+        // updater compares against.
+        assert_eq!(version_label(), env!("CARGO_PKG_VERSION"));
+    }
+}

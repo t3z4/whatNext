@@ -1,0 +1,108 @@
+use super::shell::settings_sync_paused_row;
+use super::*;
+use crate::state::Args;
+
+#[test]
+fn settings_home_has_no_pinned_log_out_row() {
+    // the native S4 row list carries no Log out
+    // row, so the red 52pt row pinned to the panel bottom
+    // is gone: the panel paints its rows and no "Log out"
+    // text anywhere. On the old code the row painted, so
+    // this fails there. Log out itself stays reachable
+    // from the account menu.
+    let ctx = egui::Context::default();
+    let mut args = Args::from_env();
+    args.live = false;
+    let mut app = App::new(args, &ctx);
+    let t = app.tokens();
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(440.0, 800.0));
+    let mut out =
+        ctx.run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                ui.allocate_ui_with_layout(
+                    egui::Vec2::new(440.0, 800.0),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| app.settings_panel_body(ui, t),
+                );
+            });
+        });
+    out.textures_delta.clear();
+    let paints = |needle: &str| {
+        out.shapes.iter().any(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) => text.galley.job.text.contains(needle),
+            _ => false,
+        })
+    };
+    assert!(paints("Profile"), "the settings panel renders");
+    assert!(!paints("Log out"), "the pinned Log out row is gone");
+}
+
+#[test]
+fn sync_paused_row_paints_the_warning_lines() {
+    // The native conditional row: yellow triangle plus
+    // the two lines. On the old code no such row existed
+    // and a paused sync was invisible on this surface.
+    let ctx = egui::Context::default();
+    crate::theme::install_fonts(&ctx);
+    let mut args = Args::for_test();
+    args.live = false;
+    let app = App::new(args, &ctx);
+    let t = app.tokens();
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(440.0, 200.0));
+    let mut out =
+        ctx.run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                settings_sync_paused_row(ui, t);
+            });
+        });
+    out.textures_delta.clear();
+    let paints = |needle: &str| {
+        out.shapes.iter().any(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) => text.galley.job.text.contains(needle),
+            _ => false,
+        })
+    };
+    assert!(paints("Sync paused"), "the warning title paints");
+    assert!(paints("not finished syncing"), "the warning line paints");
+}
+#[test]
+fn settings_back_returns_to_the_parent_page() {
+    // Owner, 9 Dec 2026: back from Custom Theme
+    // returned to the settings home instead of
+    // Advanced. The drill stack pops each parent in
+    // order, and only the last back closes to home.
+    let ctx = egui::Context::default();
+    let mut app = App::new(Args::for_test(), &ctx);
+    // Panel pick: Advanced from home, no parent.
+    app.settings.settings_tab.parents.clear();
+    app.settings.settings_tab.tab = "Advanced";
+    app.shell.settings_dest_open = true;
+    app.shell.settings_page_open = true;
+    app.open_settings_page("Custom Theme");
+    assert_eq!(app.settings.settings_tab.tab, "Custom Theme");
+    app.settings_back();
+    assert_eq!(app.settings.settings_tab.tab, "Advanced", "back lands on the parent");
+    assert!(app.shell.settings_dest_open, "the parent page stays open");
+    app.settings_back();
+    assert!(!app.shell.settings_dest_open, "the last back closes to home");
+    assert!(!app.shell.settings_page_open);
+    // A chain pops in reverse drill order:
+    // Privacy -> Advanced -> Custom Theme.
+    app.settings.settings_tab.tab = "Privacy & Security";
+    app.shell.settings_dest_open = true;
+    app.shell.settings_page_open = true;
+    app.open_settings_page("Advanced");
+    app.open_settings_page("Custom Theme");
+    app.settings_back();
+    assert_eq!(app.settings.settings_tab.tab, "Advanced");
+    app.settings_back();
+    assert_eq!(app.settings.settings_tab.tab, "Privacy & Security");
+    app.settings_back();
+    assert!(!app.shell.settings_dest_open);
+    // Drilling to the page already showing pushes
+    // no parent, so back still closes to home.
+    app.settings.settings_tab.tab = "Advanced";
+    app.shell.settings_dest_open = true;
+    app.open_settings_page("Advanced");
+    assert!(app.settings.settings_tab.parents.is_empty());
+}

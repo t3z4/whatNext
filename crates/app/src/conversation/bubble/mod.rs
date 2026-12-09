@@ -1,0 +1,1305 @@
+//! Message bubble rendering, painted manually so bubbles hug their
+//! content the way WhatsApp's do (see the function docs).
+//!
+//! The per-kind helpers live in the submodules (text, media,
+//! poll, voice, system); this module holds the single entry
+//! point, message_bubble, the shared layout types and the
+//! bubble-frame geometry. The crate reaches the module as
+//! crate::bubble (see main.rs), so test and call-site paths
+//! keep their pre-split shape.
+
+use crate::theme::rgb;
+use crate::widgets::sender_color;
+use core::model::{Chat, ChatKind, Delivery, Message, MessageKind};
+use core::theme::Tokens;
+use eframe::egui::{
+    self, Align, Color32, CornerRadius, FontFamily, FontId, Layout, Pos2, Rect, Sense, Stroke, Vec2,
+};
+
+mod avatar;
+#[cfg(test)]
+mod clamp_tests;
+mod click;
+#[cfg(test)]
+mod tail_tests;
+
+pub(crate) use click::open_external_target;
+mod head;
+mod measure;
+mod media;
+mod paint_cards;
+mod paint_interactive;
+mod paint_media;
+mod poll;
+mod system;
+pub(crate) mod tail;
+mod text;
+mod voice;
+
+use media::{
+    carousel_block_h, carousel_card_h, cover_uv, doc_card_h, doc_dl_rect, doc_dl_w,
+    paint_opened_receipt, paint_tile_badge, paint_view_once_row, paint_view_once_special_row,
+    photo_tile_size, sticker_dims, video_tile_controls, view_once_special_size,
+    CAROUSEL_CARDS_PER_ROW, CAROUSEL_MAX_BUTTONS_PER_CARD, CAROUSEL_MAX_CARDS, DOC_CARD_PAD_X,
+    DOC_CARD_PAD_Y, DOC_DISC, DOC_DL, DOC_GAP, DOC_ROW_H, DOC_THUMB_H, VIEW_ONCE_THUMB,
+};
+use poll::{
+    paint_poll_option_mark, poll_option_row_h, poll_votes_block_h, quiz_reveal, POLL_VOTER_ROW_H,
+    POLL_VOTES_ROW_H,
+};
+use system::{
+    buttons_block_h, event_card_h, event_desc_h, event_head_h, event_row_h, event_show_guests,
+    event_tally_line, interactive_line_h, list_block_h, order_summary_line, BUTTON_ROW_PITCH,
+    CONTACT_ACTION_H, EVENT_GUESTS_H, EVENT_LINE_H, EVENT_RSVP_H, EVENT_TILE,
+};
+use text::{
+    clock_span, layout_text, measure_text, meta_display_text, meta_glyph_reserve,
+    paint_caption_galley,
+};
+use voice::{
+    speed_label, voice_dl_rect, voice_paint_progress, voice_pill_rect, voice_seek_fraction,
+    voice_show_unplayed_dot, voice_wave_rect, VOICE_DL, VOICE_H, VOICE_PILL_W,
+};
+
+#[cfg(test)]
+use media::{album_grid, human_size, ALBUM_GAP, ALBUM_TILE_H, ALBUM_TILE_W};
+pub(crate) use media::{message_album, MediaCtx};
+#[cfg(test)]
+use text::{is_placeholder_time, META_GLYPH_SIZE};
+pub(crate) use text::{paint_clock, paint_ticks, tick_count, tick_span};
+pub(crate) use voice::{next_voice_speed, prev_voice_speed, VoiceSnap};
+
+/// What a click on a bubble asked the app to do.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum BubbleAction {
+    /// Toggle voice-note playback for this message id.
+    ToggleVoice(u64),
+    /// Cycle the voice-note playback speed pill for this message id.
+    CycleVoiceSpeed(u64),
+    /// Seek this message's voice playback to a fraction (0.0 to 1.0)
+    /// of its duration, starting playback there when no session is
+    /// active for the message.
+    SeekVoice(u64, f32),
+    /// Open the view-once photo viewer for this message id.
+    OpenViewOnce(u64),
+    /// Open the regular photo viewer for this message id (albums
+    /// and single photos the viewer can reopen freely).
+    OpenPhoto(u64),
+    /// Download this message's media to disk (documents, voice
+    /// notes, photos received from the other side).
+    Download(u64),
+    /// Retry this sticker's failed display fetch (clicking the
+    /// failed sticker tile is its retry gesture).
+    RetrySticker(u64),
+    /// Open the sticker pack view for this sticker message
+    /// (clicking a loaded sticker tile is its info gesture,
+    /// the native client's tap on a sticker).
+    OpenStickerPack(u64),
+    /// Open this location's coordinates externally (the system
+    /// browser at the map).
+    OpenLocation(f64, f64),
+    /// Open the order details dialog for this order message.
+    OpenOrder(u64),
+    /// Vote for poll option `usize` in the poll message `u64`.
+    Vote(u64, usize),
+    /// Answer an interactive message: the message
+    /// id, whether the choice came from a list's rows rather
+    /// than buttons, and the choice's wire id and display
+    /// text.
+    InteractiveChoice(u64, bool, String, String),
+    /// Open the selection sheet of the list message `u64`
+    /// (its opener row was tapped): the sheet names the
+    /// message's sections and rows, and a pick answers
+    /// through [`BubbleAction::InteractiveChoice`].
+    OpenListSheet(u64),
+    /// Answer the event message `u64` with this response.
+    Rsvp(u64, core::model::EventRsvp),
+    /// Change my extra-guest count on the event message `u64`
+    /// by this delta (the card's stepper).
+    EventGuests(u64, i32),
+    /// Open this event's join link externally (the system
+    /// browser), on the user's own click only.
+    OpenJoinLink(String),
+    /// Open this target with the system handler (a template
+    /// button's link, or a `tel:` target for its call button),
+    /// on the user's own click only.
+    OpenExternal(String),
+    /// Copy this text to the clipboard (a template button's
+    /// code), on the user's own click only.
+    CopyText(String),
+    /// Secondary click: open the message context menu.
+    ContextMenu(u64),
+    /// The failed-send error disc beside this outgoing
+    /// bubble was clicked: open the Resend/Delete menu in
+    /// place .
+    FailedDisc(u64),
+    /// Start a chat with this contact card's person (the
+    /// card's Message row, or the card head itself).
+    ContactMessage(String, String),
+    /// Save this contact card's person to the address book
+    /// (the card's Add to contacts row).
+    ContactAdd(String, String),
+    /// Toggle this poll's voter list under its View votes row.
+    TogglePollVotes(u64),
+    /// Jump to the message this message's quote block names
+    /// (the quote block was clicked): the stream resolves
+    /// the target from the conversation and lands on it with
+    /// the locate highlight.
+    JumpToQuote(u64),
+}
+
+/// Where this message sits in its sender group (consecutive
+/// messages from the same sender, computed by the conversation):
+/// grouping is carried by the run spacing the caller applies,
+/// the sender name on the first message of an incoming group
+/// run, the sender avatar on its last, and the tail: the first
+/// bubble of a run carries the tail at its top speaker-side
+/// corner, continuation bubbles do not, the WhatsApp run
+/// grammar. The radius is the same on every message.
+#[derive(Clone)]
+pub(crate) struct BubbleLayout {
+    /// First message of its group: show the sender name (group
+    /// chats, incoming messages).
+    pub(crate) group_first: bool,
+    /// Group chat, incoming message: reserve the sender-avatar
+    /// column at the bubble's left, so every bubble of a run
+    /// aligns on the same edge. The avatar disc itself paints
+    /// only on the run's last bubble.
+    pub(crate) avatar_column: bool,
+    /// Paint the sender's avatar in the reserved column: the
+    /// last message of an incoming group run.
+    pub(crate) show_avatar: bool,
+    /// Extra guests I am bringing to this message's event (the
+    /// card's stepper value; only read for event messages).
+    pub(crate) event_guests: i32,
+    /// The message's resolved mention spans (full display
+    /// texts, leading `@` included): the body paint longest-
+    /// matches them so a multi-word display name highlights
+    /// whole. Empty for messages without resolved mentions.
+    pub(crate) mention_spans: Vec<String>,
+}
+
+/// The shared locals of one message_bubble call, computed
+/// once in the entry and passed by reference to the split
+/// passes (measure in measure.rs, click dispatch in
+/// click.rs, paint in head.rs, paint_media.rs,
+/// paint_cards.rs, paint_interactive.rs and tail.rs).
+/// Every value is exactly the local the entry used to
+/// hold; the passes read them, they never recompute them.
+pub(super) struct BubbleFrame<'a> {
+    msg: &'a Message,
+    layout: &'a BubbleLayout,
+    t: Tokens,
+    mine: bool,
+    show_sender: bool,
+    pad_x: f32,
+    pad_top: f32,
+    pad_bottom: f32,
+    inner_max: f32,
+    body_font: FontId,
+    small_font: FontId,
+    text_color: Color32,
+    secondary: Color32,
+    mention_color: Color32,
+    body_text: &'a str,
+    derived: media::DerivedLabels,
+    quote: Option<QuoteLayout>,
+    embed: Option<EmbedLayout>,
+    sender_h: f32,
+    quote_h: f32,
+    /// Height of the forwarded line inside the bubble head
+    /// (zero when the message was not forwarded): the label
+    /// rides at the top of the bubble, above quote and content.
+    fwd_h: f32,
+    /// Whether the chat is the Meta AI chat: its bodies route
+    /// through the math layout (see `crate::latex`) when they
+    /// carry formulas.
+    meta_ai: bool,
+    /// A bare sticker (owner reference, 9 Dec 2026): the
+    /// artwork stands transparent with no bubble fill, no
+    /// padding and no tail; the timestamp rides in its own
+    /// pill below the artwork's bottom-right, and the
+    /// reaction pill floats over the artwork's bottom edge.
+    /// A spent view-once sticker is not bare: its receipt
+    /// keeps the bubble.
+    bare_sticker: bool,
+}
+
+/// Width of the group sender-avatar column reserved at the left
+/// of incoming group bubbles: a 26 px disc plus the gap to the
+/// bubble.
+const AVATAR_SLOT: f32 = 36.0;
+
+/// Bubble corner radius: every bubble rounds at 12 px on all
+/// sides, the modest radius of the WhatsApp shape (the
+/// canonical radius scale's small step; the earlier 15 px
+/// rounded-modern exception is retired). The typing indicator
+/// bubble in conversation.rs uses the same constant.
+pub(crate) const BUBBLE_RADIUS: u8 = 12;
+
+/// The failed-send error disc: the red disc native
+/// WhatsApp paints beside a failed outgoing bubble, its click
+/// opening Resend/Delete in place. 20 px is the control icon
+/// grid size; the 8 px gap is the bubble padding grammar, so
+/// the disc reads as part of the bubble's own spacing.
+pub(crate) const FAILED_DISC_D: f32 = 20.0;
+const FAILED_DISC_GAP: f32 = 8.0;
+
+/// The error disc's rect for a bubble rect: immediately left
+/// of the bubble with the disc gap, vertically centred on it.
+/// Pure geometry so the regression test can pin it without a
+/// frame.
+pub(crate) fn failed_disc_rect(bubble: Rect) -> Rect {
+    Rect::from_center_size(
+        Pos2::new(bubble.left() - FAILED_DISC_GAP - FAILED_DISC_D / 2.0, bubble.center().y),
+        Vec2::new(FAILED_DISC_D, FAILED_DISC_D),
+    )
+}
+
+/// The vertical gap under the forwarded line inside the
+/// bubble head.
+const FORWARDED_GAP: f32 = 4.0;
+
+/// The forwarded line's font: 12 px oblique, the small italic
+/// label of the native head stack.
+pub(crate) fn forwarded_font() -> FontId {
+    FontId::new(12.0, FontFamily::Name("oblique".into()))
+}
+
+/// The forwarded line a message carries at the top of its
+/// bubble, and whether it is the many-times variant: driven
+/// by the message's own forward metadata, the plain label
+/// for a forwarded message and the many-times label once
+/// the forwarding score reaches the backend threshold.
+/// `None` when the message was not forwarded.
+pub(crate) fn forwarded_label(msg: &Message) -> Option<(&'static str, bool)> {
+    if !msg.forwarded {
+        return None;
+    }
+    if msg.forwarding_score >= backend::FORWARDED_MANY_TIMES_THRESHOLD {
+        Some(("Forwarded many times", true))
+    } else {
+        Some(("Forwarded", false))
+    }
+}
+
+/// How far along the top edge the tail's base reaches in
+/// from the corner: the base point sits on the top edge this
+/// far inside the corner, so the triangle straddles the
+/// rounded corner (radius 12: the arc begins 12 px in) and
+/// no notch of background opens between tail and bubble.
+const TAIL_BASE_INSET: f32 = 10.0;
+
+/// How far the tail's tip reaches past the bubble's side
+/// edge, and how far below the top edge it sits: the single
+/// outward point of the triangle, the small fused ear of
+/// the native shape.
+const TAIL_REACH: f32 = 7.0;
+const TAIL_TIP_DROP: f32 = 1.0;
+
+/// How far down the side edge the tail's third point sits:
+/// the triangle's outer edge runs from the tip back to this
+/// point, a thin fin hugging the corner, never a blob.
+const TAIL_SIDE_DROP: f32 = 9.0;
+
+/// The three points of the bubble tail for a bubble rect: a
+/// single triangle fused to the top corner on the sender's
+/// side (top-right for outgoing, top-left for incoming),
+/// ordered base (on the top edge), tip (past the side edge),
+/// side (on the side edge below the top). Nothing rises above
+/// the top edge: the earlier shape was a square rotated 45
+/// degrees centered on the corner, whose top vertex poked
+/// half a diagonal above the bubble and read as a detached
+/// diamond floating on the corner (owner report, 6 Dec 2026).
+/// Pure geometry, unit-testable without a painter.
+pub(crate) fn tail_points(rect: Rect, outgoing: bool) -> [Pos2; 3] {
+    let (cx, inward) = if outgoing { (rect.right(), -1.0) } else { (rect.left(), 1.0) };
+    let top = rect.top();
+    [
+        Pos2::new(cx + inward * TAIL_BASE_INSET, top),
+        Pos2::new(cx - inward * TAIL_REACH, top + TAIL_TIP_DROP),
+        Pos2::new(cx, top + TAIL_SIDE_DROP),
+    ]
+}
+
+/// Paints the run-first tail in the bubble's own fill. The
+/// tail takes no shadow: at this size the bubble's rect
+/// shadow carries the depth on its own.
+fn paint_bubble_tail(painter: &egui::Painter, rect: Rect, outgoing: bool, color: Color32) {
+    painter.add(egui::Shape::convex_polygon(
+        tail_points(rect, outgoing).to_vec(),
+        color,
+        egui::Stroke::NONE,
+    ));
+}
+
+/// The bubble's share of the message-stream width.
+const BUBBLE_SHARE: f32 = 0.72;
+
+/// The widest a bubble may grow, however wide the stream gets.
+const MAX_BUBBLE_W: f32 = 620.0;
+
+/// A channel post is not a chat bubble: native lays it out
+/// as a wide card in a centered column, so the post takes
+/// the column's full width up to this cap and centers in
+/// whatever stream width remains.
+pub(crate) const CHANNEL_POST_MAX_W: f32 = 760.0;
+
+/// Inner cards inside a bubble (the reply quote block, the link
+/// embed, media placeholders) share one radius equal to the
+/// bubble radius itself (both 12, RADIUS_SMALL): no step-in.
+pub(crate) const INNER_CARD_RADIUS: u8 = crate::theme::RADIUS_SMALL;
+
+/// Inner-card text grammar: the quoted sender's name and the
+/// embed's title are semibold at this size; their body text
+/// (quoted text, embed description, poll options) is regular at
+/// the same size, so every inner card reads as one system. The
+/// size is the type scale's label step (TEXT_LABEL, 12).
+pub(crate) const INNER_TITLE_SIZE: f32 = 12.0;
+pub(crate) const INNER_BODY_SIZE: f32 = 12.0;
+
+/// Body-text line height as a multiple of the font size,
+/// derived from the WDS tokens: Body1 16 at leading
+/// 24, so the bubble body paints at exactly the native
+/// line-height.
+const BODY_LEADING: f32 = crate::theme::LEADING_BODY1 / crate::theme::TEXT_BODY;
+
+/// Height of the wide link-embed image band.
+const EMBED_WIDE_IMG_H: f32 = 118.0;
+
+/// Horizontal room an inner card reserves around its text: the
+/// 3 px accent bar, the gap after it, and the right padding.
+const QUOTE_INSET: f32 = 18.0;
+const EMBED_INSET: f32 = 18.0;
+
+/// Width reserved for a link embed's thumbnail image while
+/// the text block is first measured: the big-left thumbnail is
+/// a square as tall as the text block, whose height is only
+/// known after a first layout, so the measure pass reserves
+/// this ceiling and then re-lays out at the exact side.
+const EMBED_THUMB_RESERVE: f32 = 84.0;
+
+/// The measured reply quote block: the ellipsized name and body
+/// lines plus the block's natural width and painted height.
+struct QuoteLayout {
+    name: String,
+    body: String,
+    w: f32,
+    h: f32,
+    /// The quoted message is a photo or video: a square
+    /// thumbnail as tall as the block rides at its right
+    /// edge, and the text gives up its width.
+    thumb: bool,
+    /// The width the thumbnail plus its gap reserve at the
+    /// block's right edge: the single reserve value both the
+    /// layout here and the paint pass in `head.rs` use, so
+    /// the two passes can never disagree about it.
+    thumb_reserve: f32,
+}
+
+/// The gap between the quote block's text and its media
+/// thumbnail, when the quoted message is a photo or video.
+const QUOTE_THUMB_GAP: f32 = 8.0;
+
+/// The measured link embed card.
+struct EmbedLayout {
+    site: String,
+    title: String,
+    desc: String,
+    text_h: f32,
+    card_h: f32,
+    natural_w: f32,
+    thumb: bool,
+    /// Side of the big-left thumbnail square (the text block's
+    /// height, so the image fills the card's left edge).
+    thumb_side: f32,
+    wide: bool,
+}
+
+/// The inner-card fill: the bubble's own fill stepped one shade
+/// by the theme's pressed step (darker on dark fills, lighter
+/// on light ones), always flat. Quote blocks, link embeds and
+/// poll tracks all derive from the bubble this way, never from
+/// a panel token, so an inner card belongs to its bubble in
+/// both colour schemes.
+pub(crate) fn inner_card_fill(t: Tokens, mine: bool) -> Color32 {
+    rgb(core::theme::pressed_step(if mine { t.bubble_out } else { t.bubble_in }))
+}
+
+/// The fill for an element resting on an inner card: the
+/// bubble's fill stepped twice, so a disc or chip on a card
+/// keeps the same one-step relation to its parent that the
+/// card keeps to the bubble.
+pub(crate) fn on_card_fill(t: Tokens, mine: bool) -> Color32 {
+    let base = if mine { t.bubble_out } else { t.bubble_in };
+    rgb(core::theme::pressed_step(core::theme::pressed_step(base)))
+}
+
+/// The label on a list message's opener row: the sender's
+/// button text, or the localized fallback when the wire
+/// message carried none. `buttonText` is optional on the
+/// wire; without the fallback the bubble would paint no
+/// opener (and the hit test would match none), leaving the
+/// list's sections unreachable. Paint, measure, and the hit
+/// test all go through here so they agree.
+pub(crate) fn list_opener_label(button_label: &str) -> String {
+    if button_label.is_empty() {
+        crate::i18n::t("conversation.list_open")
+    } else {
+        button_label.to_owned()
+    }
+}
+
+/// The site name shown on a link embed: the URL's host with any
+/// "www." prefix dropped ("blog.example.com" from
+/// "https://blog.example.com/guide"). Falls back to
+/// the raw string when it has no host shape.
+pub(crate) fn preview_site(url: &str) -> String {
+    let after_scheme = url.split("://").nth(1).unwrap_or(url);
+    let host = after_scheme.split('/').next().unwrap_or(after_scheme);
+    host.strip_prefix("www.").unwrap_or(host).to_owned()
+}
+
+/// Truncates `text` to at most `max_lines` wrapped lines at
+/// `wrap` width, ending the last line with an ellipsis when the
+/// text had to be cut. Used by the quote block and the link
+/// embed, whose blocks have a fixed line budget.
+fn ellipsize_lines(ui: &egui::Ui, text: &str, font: FontId, wrap: f32, max_lines: usize) -> String {
+    let rows = |s: &str| {
+        ui.ctx()
+            .fonts_mut(|f| f.layout(s.to_owned(), font.clone(), Color32::WHITE, wrap))
+            .rows
+            .len()
+    };
+    if rows(text) <= max_lines {
+        return text.to_owned();
+    }
+    // The search itself (longest fitting prefix, grapheme-safe
+    // cut, ellipsis appended) is the widgets module's one
+    // implementation; this variant only supplies the measure:
+    // the wrapped row count of the prefix with the ellipsis
+    // counted in.
+    crate::widgets::ellipsize_fit(text, |prefix| {
+        let mut candidate = prefix.to_owned();
+        candidate.push('\u{2026}');
+        rows(&candidate) <= max_lines
+    })
+}
+
+/// Deterministic avatar seed for a group sender's name (the
+/// wrapping byte fold the live community derivation also uses),
+/// so a sender wears the same disc color in every group.
+fn sender_seed(name: &str) -> u8 {
+    name.bytes().fold(0u8, u8::wrapping_add)
+}
+
+/// The hover chevron's rect: a 24 px square fully inside the
+/// bubble's top-right corner, with a 6 px margin from the right
+/// edge and 4 px from the top, so the button never straddles
+/// the bubble edge. Shared by the paint and hit-test passes so
+/// the button is exactly where it is drawn.
+fn chevron_rect(rect: Rect) -> Rect {
+    Rect::from_min_size(Pos2::new(rect.right() - 30.0, rect.top() + 4.0), Vec2::splat(24.0))
+}
+
+/// How far the chevron's corner fade reaches from the bubble's
+/// top-right corner: 48 px left along the top edge, 32 px down
+/// the right edge. The fade is the bubble's own fill, solid at
+/// the corner and clear at those reaches, so whatever the
+/// bubble carries at its corner (a long first line, a quote
+/// card, a photo) dissolves under the chevron instead of being
+/// cut by a hard disc of panel colour, the official client's
+/// treatment. It is a legibility cue in the same sanctioned
+/// category as the strip edge fades, never a surface fill.
+const CHEVRON_FADE_W: f32 = 48.0;
+const CHEVRON_FADE_H: f32 = 32.0;
+
+/// The corner fade's alpha at `dx` px left of the bubble's
+/// right edge and `dy` px below its top: full at the corner,
+/// clear at the fade's reaches, the two ramps multiplied.
+fn chevron_fade_alpha(dx: f32, dy: f32) -> f32 {
+    (1.0 - (dx / CHEVRON_FADE_W).clamp(0.0, 1.0)) * (1.0 - (dy / CHEVRON_FADE_H).clamp(0.0, 1.0))
+}
+
+/// Paints the chevron's corner fade over the bubble `rect`:
+/// a mesh fan from an interior hub to a boundary that follows
+/// the bubble's top edge, its rounded corner (arc of
+/// `corner_radius` px; 0 for a square corner, as on an album
+/// tile away from the card's corner) and its right edge, each
+/// vertex carrying the fade alpha for its position, all scaled
+/// by the hover factor `f`.
+fn paint_chevron_fade(
+    painter: &egui::Painter,
+    rect: Rect,
+    fill: Color32,
+    corner_radius: f32,
+    f: f32,
+) {
+    let right = rect.right();
+    let top = rect.top();
+    // The patch never reaches past the bubble's own edges: on
+    // a bubble narrower or shorter than the fade's reaches the
+    // patch clamps to the bubble and the ramp rescales with it.
+    let fw = CHEVRON_FADE_W.min(rect.width());
+    let fh = CHEVRON_FADE_H.min(rect.height());
+    let color = |dx: f32, dy: f32| {
+        let a = chevron_fade_alpha(dx / fw * CHEVRON_FADE_W, dy / fh * CHEVRON_FADE_H) * f;
+        Color32::from_rgba_unmultiplied(fill.r(), fill.g(), fill.b(), (255.0 * a) as u8)
+    };
+    let mut boundary: Vec<Pos2> =
+        vec![Pos2::new(right - fw, top), Pos2::new(right - corner_radius, top)];
+    if corner_radius > 0.0 {
+        // The arc between the top edge and the right edge,
+        // centred one radius in from both.
+        let c = Pos2::new(right - corner_radius, top + corner_radius);
+        for step in 1..4 {
+            let ang = (step as f32 / 4.0) * std::f32::consts::FRAC_PI_2;
+            boundary
+                .push(Pos2::new(c.x + corner_radius * ang.sin(), c.y - corner_radius * ang.cos()));
+        }
+        boundary.push(Pos2::new(right, top + corner_radius));
+    } else {
+        boundary.push(Pos2::new(right, top));
+    }
+    boundary.push(Pos2::new(right, top + fh));
+    boundary.push(Pos2::new(right - fw, top + fh));
+    let hub = Pos2::new(right - fw * 0.5, top + fh * 0.5);
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(hub, color(fw * 0.5, fh * 0.5));
+    for p in &boundary {
+        mesh.colored_vertex(*p, color(right - p.x, p.y - top));
+    }
+    for i in 0..boundary.len() {
+        let next = (i + 1) % boundary.len();
+        mesh.indices.extend([0, (i + 1) as u32, (next + 1) as u32]);
+    }
+    painter.add(egui::Shape::mesh(mesh));
+}
+
+/// `c` at `f` of its own alpha (the chevron's fade-in).
+fn faded(c: Color32, f: f32) -> Color32 {
+    Color32::from_rgba_unmultiplied(
+        c.r(),
+        c.g(),
+        c.b(),
+        (f32::from(c.a()) * f.clamp(0.0, 1.0)) as u8,
+    )
+}
+
+/// Paints the link embed card at (x, y) with width `inner_w`, in
+/// the shared inner-card grammar: the stepped fill, a 3 px
+/// accent bar over the text block, the site line, the title and
+/// the description. The preview image renders when the preview
+/// carries one, in the reference's two forms: a wide image is
+/// the full form, a band above the text; a small or square
+/// image is the big-left form, a square at the card's left with
+/// the text at its right. The image is the preview's
+/// own picture (embedded by the sender's client); in demo mode
+/// the bundled demo photo stands in for it. Previews without
+/// image data render the text card alone. Nothing is fetched
+/// here.
+#[allow(clippy::too_many_arguments)]
+fn paint_embed(
+    ui: &egui::Ui,
+    painter: &egui::Painter,
+    e: &EmbedLayout,
+    media: MediaCtx,
+    x: f32,
+    y: f32,
+    inner_w: f32,
+    t: Tokens,
+    mine: bool,
+) {
+    let card = Rect::from_min_size(Pos2::new(x, y), Vec2::new(inner_w, e.card_h));
+    painter.rect_filled(card, CornerRadius::same(INNER_CARD_RADIUS), inner_card_fill(t, mine));
+    let mut ty = y;
+    if e.wide {
+        // Full form: a wide image band across the card's top,
+        // the text block below it. The band's backing is the
+        // card's own fill, never a panel token: one inner card,
+        // one parent.
+        let img = Rect::from_min_size(Pos2::new(x, y), Vec2::new(inner_w, EMBED_WIDE_IMG_H));
+        painter.rect_filled(
+            img,
+            CornerRadius { nw: INNER_CARD_RADIUS, ne: INNER_CARD_RADIUS, se: 0, sw: 0 },
+            inner_card_fill(t, mine),
+        );
+        if let Some(tex) = media.preview_thumb.or(media.photo) {
+            // The band is a fixed shape: the picture
+            // cover-crops into it from its own aspect, never
+            // stretches . The demo fixture paints at
+            // its own aspect when no preview thumb landed.
+            let aspect = media
+                .preview_thumb_aspect
+                .or_else(|| media.photo.map(|_| crate::media::DEMO_PHOTO_ASPECT));
+            let uv = aspect.map_or(Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), |a| {
+                cover_uv(img.size(), Vec2::new(a, 1.0))
+            });
+            crate::widgets::paint_rounded_image(
+                painter,
+                tex,
+                img,
+                uv,
+                CornerRadius { nw: INNER_CARD_RADIUS, ne: INNER_CARD_RADIUS, se: 0, sw: 0 },
+                Color32::WHITE,
+            );
+        }
+        ty += EMBED_WIDE_IMG_H;
+    }
+    // Big-left form: a small or square image fills the card's
+    // left edge as a square the text block's height, and the
+    // text sits at its right; the accent bar would collide
+    // with the image, so this form carries no bar. Text-only
+    // and full forms keep the bar over the text block.
+    let text_x = if e.thumb {
+        let thumb = Rect::from_min_size(Pos2::new(x, ty), Vec2::new(e.thumb_side, e.text_h));
+        painter.rect_filled(
+            thumb,
+            CornerRadius { nw: INNER_CARD_RADIUS, ne: 0, se: 0, sw: INNER_CARD_RADIUS },
+            inner_card_fill(t, mine),
+        );
+        if let Some(tex) = media.preview_thumb.or(media.photo) {
+            // The thumb is a square slot: the picture
+            // cover-crops into it from its own aspect, never
+            // stretches .
+            let aspect = media
+                .preview_thumb_aspect
+                .or_else(|| media.photo.map(|_| crate::media::DEMO_PHOTO_ASPECT));
+            let uv = aspect.map_or(Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), |a| {
+                cover_uv(thumb.size(), Vec2::new(a, 1.0))
+            });
+            crate::widgets::paint_rounded_image(
+                painter,
+                tex,
+                thumb,
+                uv,
+                CornerRadius { nw: INNER_CARD_RADIUS, ne: 0, se: 0, sw: INNER_CARD_RADIUS },
+                Color32::WHITE,
+            );
+        }
+        x + e.thumb_side + 10.0
+    } else {
+        painter.rect_filled(
+            Rect::from_min_size(Pos2::new(x, ty), Vec2::new(3.0, e.text_h)),
+            CornerRadius {
+                nw: if e.wide { 0 } else { INNER_CARD_RADIUS },
+                ne: 0,
+                se: 0,
+                sw: INNER_CARD_RADIUS,
+            },
+            rgb(t.accent),
+        );
+        x + 10.0
+    };
+    let text_w = inner_w - EMBED_INSET - if e.thumb { e.thumb_side + 8.0 } else { 0.0 };
+    let secondary = rgb(t.text_secondary);
+    let site_g = layout_text(ui, &e.site, FontId::proportional(10.0), rgb(t.text_faint), text_w);
+    let site_h = site_g.size().y;
+    painter.galley(Pos2::new(text_x, ty + 4.0), site_g, rgb(t.text_faint));
+    let title_g = layout_text(
+        ui,
+        &e.title,
+        crate::theme::semibold(INNER_TITLE_SIZE),
+        rgb(t.text_primary),
+        text_w,
+    );
+    let title_h = title_g.size().y;
+    painter.galley(Pos2::new(text_x, ty + 4.0 + site_h), title_g, rgb(t.text_primary));
+    let desc_g = layout_text(ui, &e.desc, FontId::proportional(INNER_BODY_SIZE), secondary, text_w);
+    painter.galley(Pos2::new(text_x, ty + 4.0 + site_h + title_h), desc_g, secondary);
+}
+
+/// Wrapped rows stack below the first at this pitch (the pill
+/// plus a 4 px breathing gap).
+/// Reaction strip geometry: 18 px pills hang off the bubble's
+/// bottom edge, the first row straddling it, with 5 px between
+/// pills and an 8 px inset from the bubble's edges.
+const REACTION_PILL_H: f32 = 18.0;
+const REACTION_PILL_GAP: f32 = 5.0;
+const REACTION_STRIP_INSET: f32 = 8.0;
+const REACTION_ROW_PITCH: f32 = 22.0;
+
+/// Lays reaction pills out along the strip: each pill's row
+/// and its x offset from the strip's left edge, in order.
+/// `max_w` is the widest a row may grow (the bubble's width
+/// less the strip insets). A pill wider than `max_w` keeps a
+/// row of its own rather than being split.
+fn reaction_strip_layout(pill_widths: &[f32], max_w: f32) -> Vec<(usize, f32)> {
+    let mut out = Vec::with_capacity(pill_widths.len());
+    let mut row = 0;
+    let mut x = 0.0;
+    for &w in pill_widths {
+        if x > 0.0 && x + w > max_w {
+            row += 1;
+            x = 0.0;
+        }
+        out.push((row, x));
+        x += w + REACTION_PILL_GAP;
+    }
+    out
+}
+
+pub(crate) fn message_bubble(
+    ui: &mut egui::Ui,
+    msg: &Message,
+    chat: &Chat,
+    t: Tokens,
+    media: MediaCtx,
+    layout: BubbleLayout,
+) -> Option<BubbleAction> {
+    if msg.kind == MessageKind::System {
+        // The stream intercepts system messages before this
+        // renderer, but any other caller gets the same
+        // centered system pill, never a bubble-shaped frame.
+        crate::conversation::system_pill(
+            ui,
+            t,
+            &core::bidi::display(&msg.body),
+            rgb(t.text_secondary),
+            false,
+            crate::conversation::SystemPillKind::Event,
+        );
+        return None;
+    }
+    if let MessageKind::Notice(notice_kind) = msg.kind {
+        // The same interception for official notices: any
+        // caller gets the notice's native rendering, never a
+        // participant-bubble frame. The stub notices are the
+        // centered cards; the passcode notice keeps its own
+        // bubble silhouette.
+        if notice_kind == core::model::NoticeKind::OneTimeCode {
+            crate::conversation::otp_notice_bubble(ui, t, msg);
+        } else {
+            crate::conversation::notice_card(ui, t, notice_kind, &msg.body);
+        }
+        return None;
+    }
+
+    let mine = msg.is_mine();
+    let bare_sticker =
+        msg.kind == MessageKind::Sticker && !(media.view_once && media.view_once_opened);
+    let pad_x = if bare_sticker { 0.0 } else { 8.0 };
+    // Vertical rhythm: the compact pass (owner, 1 Dec 2026)
+    // takes the bubble padding to 6 px top and bottom (the
+    // earlier 8 px read airy); sides stay 8 px. Provisional:
+    // no spec token covers bubble padding.
+    let pad_top = if bare_sticker { 0.0 } else { 6.0 };
+    let pad_bottom = if bare_sticker { 0.0 } else { 6.0 };
+    // The group avatar column comes off the row before the
+    // bubble's own width share is measured, so an indented run
+    // never pushes the bubble past the usual cap.
+    let avatar_slot = if layout.avatar_column && !mine { AVATAR_SLOT } else { 0.0 };
+    // The cap is clamped at zero like the album grid's: a
+    // pane narrower than the avatar column would otherwise
+    // hand the width clamp a negative cap.
+    let channel_post = chat.kind == ChatKind::Channel;
+    let stream_w = ui.available_width();
+    let max_bubble = if channel_post {
+        (stream_w - avatar_slot).clamp(0.0, CHANNEL_POST_MAX_W)
+    } else {
+        ((stream_w - avatar_slot) * BUBBLE_SHARE).clamp(0.0, MAX_BUBBLE_W)
+    };
+    let inner_max = max_bubble - pad_x * 2.0;
+
+    let body_font = FontId::proportional(15.0);
+    let small_font = FontId::proportional(10.0);
+    let text_color = rgb(t.text_primary);
+    let secondary = rgb(t.text_secondary);
+    // Mention color is the read-tick token in both modes.
+    // The token already carries the mode-appropriate
+    // blue, so no hard-coded light-mode value remains here.
+    let mention_color = rgb(t.tick_read);
+
+    // Grouping: the sender name belongs to the first message of
+    // a sender group only, not to every bubble in the run.
+    let show_sender =
+        layout.group_first && !mine && chat.kind == ChatKind::Group && msg.sender.is_some();
+    let sender_w = if show_sender {
+        measure_text(ui, msg.sender.as_deref().unwrap_or(""), FontId::proportional(12.0))
+    } else {
+        0.0
+    };
+    // The reply quote block, in the shared inner-card grammar:
+    // the quoted sender's name on one line (ellipsized) and the
+    // quoted text on at most two lines (ellipsized), so the
+    // block's height follows the lines it actually shows.
+    let quote = match (&msg.quoted_sender, &msg.quoted_body) {
+        (Some(qs), Some(qb)) => {
+            // A media quote's thumbnail is a square as tall
+            // as the text block (name + body + its padding).
+            // The reserve depends on the block height and the
+            // block height depends on the width left beside
+            // the reserve, so the layout settles iteratively:
+            // start from the full-width text, then re-lay out
+            // at the reserved width until the reserve stops
+            // moving. The settled reserve is stored on the
+            // layout and the paint pass uses that same value,
+            // so a boundary-length caption whose re-laid body
+            // wraps to a second line cannot spill past the
+            // block the layout reserved for it.
+            let thumb = media.quoted_media;
+            let mut thumb_reserve = 0.0_f32;
+            let mut settled = None;
+            for _ in 0..3 {
+                let text_w = inner_max - QUOTE_INSET - thumb_reserve;
+                let name = core::bidi::display(&crate::widgets::ellipsize(
+                    ui,
+                    qs,
+                    crate::theme::semibold(INNER_TITLE_SIZE),
+                    text_w,
+                ));
+                let body = core::bidi::display(&ellipsize_lines(
+                    ui,
+                    qb,
+                    FontId::proportional(INNER_BODY_SIZE),
+                    text_w,
+                    2,
+                ));
+                let name_g = layout_text(
+                    ui,
+                    &name,
+                    crate::theme::semibold(INNER_TITLE_SIZE),
+                    text_color,
+                    text_w,
+                );
+                let body_g = layout_text(
+                    ui,
+                    &body,
+                    FontId::proportional(INNER_BODY_SIZE),
+                    secondary,
+                    text_w,
+                );
+                let h = name_g.size().y + body_g.size().y + 9.0;
+                let next_reserve = if thumb { h + QUOTE_THUMB_GAP } else { 0.0 };
+                let done = (next_reserve - thumb_reserve).abs() < 0.5;
+                settled = Some(QuoteLayout {
+                    w: name_g.size().x.max(body_g.size().x) + QUOTE_INSET + next_reserve,
+                    h,
+                    name,
+                    body,
+                    thumb,
+                    thumb_reserve: next_reserve,
+                });
+                thumb_reserve = next_reserve;
+                if done {
+                    break;
+                }
+            }
+            settled
+        }
+        _ => None,
+    };
+    let quote_w = quote.as_ref().map_or(0.0, |q| q.w);
+    let quote_h = quote.as_ref().map_or(0.0, |q| q.h + 6.0);
+
+    // The link embed card, same grammar: a site line, the title
+    // on one line, the description on at most two. A wide image
+    // adds a band above the text (the full form); a small or
+    // square image becomes the big-left form, a square at the
+    // card's left as tall as the text block, so its side is the
+    // text height: the text is laid out once at the reserve
+    // width to learn that height, then again at the exact
+    // width the paint pass will give it.
+    let embed = msg.link_preview.as_ref().map(|p| {
+        let thumb = p.image == core::model::PreviewImage::Thumb;
+        let wide = p.image == core::model::PreviewImage::Wide;
+        let site = preview_site(&p.url);
+        let mut reserve = if thumb { EMBED_THUMB_RESERVE } else { 0.0 };
+        let mut text_h = 0.0;
+        let mut natural_w = 0.0;
+        for _ in 0..2 {
+            let text_w = inner_max - EMBED_INSET - reserve;
+            let title = core::bidi::display(&crate::widgets::ellipsize(
+                ui,
+                &p.title,
+                crate::theme::semibold(INNER_TITLE_SIZE),
+                text_w,
+            ));
+            let desc = core::bidi::display(&ellipsize_lines(
+                ui,
+                &p.description,
+                FontId::proportional(INNER_BODY_SIZE),
+                text_w,
+                2,
+            ));
+            let site_g = layout_text(ui, &site, FontId::proportional(10.0), secondary, text_w);
+            let title_g = layout_text(
+                ui,
+                &title,
+                crate::theme::semibold(INNER_TITLE_SIZE),
+                text_color,
+                text_w,
+            );
+            let desc_g =
+                layout_text(ui, &desc, FontId::proportional(INNER_BODY_SIZE), secondary, text_w);
+            text_h = site_g.size().y + title_g.size().y + desc_g.size().y + 9.0;
+            natural_w = site_g.size().x.max(title_g.size().x).max(desc_g.size().x) + EMBED_INSET;
+            if thumb {
+                natural_w += text_h + 8.0;
+                reserve = text_h + 8.0;
+            }
+        }
+        let text_w = inner_max - EMBED_INSET - reserve;
+        let title = core::bidi::display(&crate::widgets::ellipsize(
+            ui,
+            &p.title,
+            crate::theme::semibold(INNER_TITLE_SIZE),
+            text_w,
+        ));
+        let desc = core::bidi::display(&ellipsize_lines(
+            ui,
+            &p.description,
+            FontId::proportional(INNER_BODY_SIZE),
+            text_w,
+            2,
+        ));
+        EmbedLayout {
+            card_h: text_h + if wide { EMBED_WIDE_IMG_H } else { 0.0 },
+            natural_w: natural_w.min(inner_max),
+            site,
+            title,
+            desc,
+            text_h,
+            thumb,
+            thumb_side: if thumb { text_h } else { 0.0 },
+            wide,
+        }
+    });
+
+    // Delivery status shows inline in every chat, groups included,
+    // the way WhatsApp renders own-message ticks in group bubbles.
+    let ticks = tick_count(msg.delivery);
+    let sending = msg.delivery == Some(Delivery::Sending);
+    // A revoked message renders as the standard placeholder;
+    // its body is never painted.
+    let deleted_text;
+    let body_text: &str = if msg.deleted && !msg.deleted_by_sender {
+        deleted_text = if mine {
+            crate::i18n::t("message.deleted_mine")
+        } else {
+            crate::i18n::t("message.deleted")
+        };
+        &deleted_text
+    } else {
+        &msg.body
+    };
+    // The display form of the body (core::bidi): reshaped
+    // and visual-ordered for RTL text, byte-identical for
+    // everything else. Every measure and paint pass below
+    // uses this one string, so the passes always agree.
+    let body_display = core::bidi::display(body_text);
+    let body_text: &str = &body_display;
+    let failed = msg.delivery == Some(Delivery::Failed);
+    let meta_text = meta_display_text(failed, msg.edited, &msg.time);
+    let derived = media::derived_labels(ui, msg, &media, &meta_text, small_font.clone());
+    let meta_w = derived.meta_text_w
+        + tail::views_meta_w(ui, msg, small_font.clone())
+        + if msg.starred { 15.0 } else { 0.0 }
+        + meta_glyph_reserve(sending, ticks);
+
+    let sender_h = if show_sender { 20.0 } else { 0.0 };
+    let fwd_h = forwarded_label(msg).map_or(0.0, |(label, _)| {
+        layout_text(ui, label, forwarded_font(), secondary, inner_max).size().y + FORWARDED_GAP
+    });
+    let frame = BubbleFrame {
+        msg,
+        layout: &layout,
+        t,
+        mine,
+        show_sender,
+        pad_x,
+        pad_top,
+        pad_bottom,
+        inner_max,
+        body_font: body_font.clone(),
+        small_font: small_font.clone(),
+        text_color,
+        secondary,
+        mention_color,
+        body_text,
+        derived,
+        quote,
+        embed,
+        sender_h,
+        quote_h,
+        fwd_h,
+        meta_ai: chat.meta_ai,
+        bare_sticker,
+    };
+    let measured = measure::measure_kind(ui, &frame, &media, sender_w.max(quote_w));
+    let body_galley = measured.body_galley;
+    let mut content_w = measured.content_w;
+    let mut kind_h = measured.kind_h;
+    let media_caption = measured.media_caption;
+
+    // WhatsApp puts the time inside the bubble's last text line when the
+    // last line leaves room for it; otherwise the meta gets its own row.
+    // A math body was measured in rows, not a galley: its last
+    // row's width comes from the measure pass instead.
+    let last_line_w = measured
+        .body_last_line_w
+        .unwrap_or_else(|| body_galley.rows.last().map_or(0.0, |r| r.row.size.x));
+    // Text bubbles keep the meta on the last line by widening the
+    // bubble to fit it (WhatsApp's rule), not a second meta row.
+    let meta_inline =
+        matches!(msg.kind, MessageKind::Text) && last_line_w + meta_w + 14.0 <= inner_max;
+    if meta_inline {
+        content_w = content_w.max(last_line_w + meta_w + 14.0);
+    } else if bare_sticker {
+        // The timestamp pill (meta plus its 7 pt insets) may
+        // outgrow a narrow sticker; the column follows it so
+        // the pill never spills past the artwork's edge.
+        content_w = content_w.max(meta_w + 14.0);
+    } else {
+        content_w = content_w.max(meta_w + 6.0);
+    }
+    // The 84 px floor yields to the cap: demanding the floor
+    // in a narrower pane made clamp panic on min > max.
+    // A channel post fills its column: the card is the
+    // column, so a short post and a long one share both
+    // edges instead of shrink-wrapping like a chat bubble.
+    let bubble_w = if channel_post {
+        max_bubble
+    } else {
+        (content_w + pad_x * 2.0).clamp(84.0_f32.min(max_bubble), max_bubble)
+    };
+    let inner_w = bubble_w - pad_x * 2.0;
+
+    // Photo and video heights settle here, at the width the
+    // paint pass actually draws the tile and caption at. The
+    // measure arms used to size both at the pre-clamp cap
+    // width: a caption that wrapped to more lines at the
+    // tile's real width ran under the timestamp row, and a
+    // tile widened by a quote outgrew its reserved height.
+    if let Some((caption, is_video)) = &media_caption {
+        let aspect = if *is_video { media.video_aspect } else { media.photo_aspect };
+        let caption_h = if caption.is_empty() {
+            0.0
+        } else {
+            crate::markdown::galley_leading_for(
+                ui,
+                msg.id,
+                caption,
+                crate::theme::TEXT_BODY,
+                text_color,
+                rgb(t.bg_panel_alt),
+                mention_color,
+                inner_w,
+                Some(crate::theme::TEXT_BODY * BODY_LEADING),
+            )
+            .size()
+            .y + 4.0
+        };
+        kind_h = photo_tile_size(aspect, inner_w).y + caption_h;
+    }
+
+    // Bare sticker: the 18 pt timestamp pill plus a 4 pt gap
+    // under the artwork. Everything else keeps the meta row.
+    let meta_h = if meta_inline {
+        3.0
+    } else if bare_sticker {
+        22.0
+    } else {
+        16.0
+    };
+    // The label strip rides under the content, above the
+    // meta row: 30 px when the message carries tags (the
+    // 24 px chip-height tag plus its breathing room).
+    let strip_h = if media.tags.is_empty() { 0.0 } else { 30.0 };
+    let bubble_h = pad_top + sender_h + fwd_h + quote_h + kind_h + strip_h + meta_h + pad_bottom;
+
+    let align_layout = if channel_post {
+        Layout::left_to_right(Align::Min)
+    } else if mine {
+        Layout::right_to_left(Align::Min)
+    } else {
+        Layout::left_to_right(Align::Min)
+    };
+    let mut action = None;
+    // Rows the reaction strip wraps into, learned by the
+    // paint pass; extra rows reserve their height below.
+    let mut reaction_rows = 1usize;
+    // A failed own message reserves the error disc's slot
+    // left of the bubble: the disc paints outside
+    // the bubble, so the bubble's own width is untouched and
+    // its right edge stays on the column line.
+    let disc_slot = if mine && failed { FAILED_DISC_D + FAILED_DISC_GAP } else { 0.0 };
+    ui.with_layout(align_layout, |ui| {
+        if channel_post {
+            // Center the post column in the stream.
+            ui.add_space(((stream_w - bubble_w) / 2.0).max(0.0));
+        }
+        // Every bubble senses clicks: primary drives voice /
+        // view-once / poll voting, secondary opens the context menu.
+        // The allocation covers the avatar column too (and the
+        // failed-send disc slot, when one is reserved); the bubble
+        // itself starts after them, and every paint/hit coordinate
+        // below is relative to the bubble rect.
+        let (alloc, response) = ui.allocate_exact_size(
+            Vec2::new(avatar_slot + disc_slot + bubble_w, bubble_h),
+            Sense::click(),
+        );
+        let rect = Rect::from_min_size(
+            Pos2::new(alloc.left() + avatar_slot + disc_slot, alloc.top()),
+            Vec2::new(bubble_w, bubble_h),
+        );
+        if response.secondary_clicked() && msg.kind != MessageKind::System {
+            action = Some(BubbleAction::ContextMenu(msg.id));
+        } else if response.clicked() {
+            // The failed-send disc, left of an outgoing failed
+            // bubble: its click opens Resend/Delete in place,
+            // and it wins over the bubble's own click targets
+            // (the disc sits outside the bubble, so it cannot
+            // collide with them, but the check reads first).
+            if mine && failed {
+                let disc = failed_disc_rect(rect);
+                if response.interact_pointer_pos().is_some_and(|p| disc.contains(p)) {
+                    action = Some(BubbleAction::FailedDisc(msg.id));
+                }
+            }
+            // The hover chevron in the bubble's top-right corner
+            // opens the context menu, like the secondary click;
+            // it wins over the kind-specific click targets.
+            if action.is_none()
+                && response.interact_pointer_pos().is_some_and(|p| chevron_rect(rect).contains(p))
+            {
+                action = Some(BubbleAction::ContextMenu(msg.id));
+            }
+            if action.is_none() {
+                action =
+                    click::click_action(ui, &frame, &media, &response, &body_galley, rect, inner_w);
+            }
+        }
+        // The painter is cloned, not borrowed: the media
+        // tiles below hand the ui to a child for the shared
+        // loading spinner while the painter is still in use.
+        // Call sites take a reference, so the clone is
+        // immediately shadowed by one.
+        let painter = ui.painter().clone();
+        let painter = &painter;
+        let bubble_fill = if mine { t.bubble_out } else { t.bubble_in };
+        let bubble_color = rgb(bubble_fill);
+        // The native bottom edge: the thin bubble shadow
+        // under the fill, painted first so only its lower
+        // line shows past the bubble's silhouette. Stickers
+        // are bare artwork and take no shadow or fill.
+        if !bare_sticker {
+            painter.add(
+                crate::theme::bubble_shadow(t).as_shape(rect, CornerRadius::same(t.radius.bubble)),
+            );
+        }
+        if bare_sticker {
+            // Transparent: the sticker artwork is the surface.
+        } else if mine {
+            if let Some(gradient) = t.gradient {
+                // The custom gradient wears the outgoing
+                // bubble; the flat midpoint stays the token
+                // color every other surface reads.
+                crate::theme::paint_gradient_rounded_rect(painter, rect, t.radius.bubble, gradient);
+            } else {
+                painter.rect_filled(rect, CornerRadius::same(t.radius.bubble), bubble_color);
+            }
+        } else {
+            painter.rect_filled(rect, CornerRadius::same(t.radius.bubble), bubble_color);
+        }
+        // The first bubble of a sender run carries the tail at
+        // its top speaker-side corner, in the bubble's own
+        // fill, inside the bubble's existing footprint.
+        // Stickers never carry one: in the official client a
+        // sticker is bare artwork with no bubble silhouette to
+        // grow a tail from.
+        if layout.group_first && msg.kind != MessageKind::Sticker && !channel_post {
+            paint_bubble_tail(painter, rect, mine, bubble_color);
+        }
+        // The failed-send error disc: a danger-red
+        // disc with a white exclamation, beside the bubble on
+        // its speaker-opposite side, centred on the bubble.
+        // No new font glyph: no Error icon exists in the
+        // registry and Material `error` is not in the subset
+        // font, so the mark is the UI font's own "!" (the
+        // unread badges paint their numerals the same way).
+        // The rect is recorded in temp data, keyed by the
+        // message, so the disc menu anchors to it while the
+        // menu is open.
+        if mine && failed {
+            let disc = failed_disc_rect(rect);
+            painter.circle_filled(disc.center(), FAILED_DISC_D / 2.0, rgb(t.danger));
+            painter.text(
+                disc.center(),
+                egui::Align2::CENTER_CENTER,
+                "!",
+                crate::theme::semibold(13.0),
+                Color32::WHITE,
+            );
+            ui.ctx().data_mut(|d| {
+                d.insert_temp(egui::Id::unique("failed_disc_anchor").with(msg.id), disc);
+            });
+        }
+
+        // Group sender avatar: the column is reserved for every
+        // incoming bubble of the run, but the disc paints only
+        // under the run's last bubble, bottom-aligned with it,
+        // the way WhatsApp anchors the sender's avatar.
+        if layout.show_avatar && !mine {
+            let center = Pos2::new(alloc.left() + 14.0, rect.bottom() - 14.0);
+            avatar::paint_sender_avatar(painter, center, msg.sender.as_deref(), media.sender_photo);
+        }
+
+        let x = rect.left() + pad_x;
+        let mut y = rect.top() + pad_top;
+
+        y = head::paint_head(ui, painter, &frame, &media, x, y, inner_w);
+
+        // The tag strip paints after the kind content; the
+        // embed paint below may consume `media`, so the tags
+        // are cloned out first.
+        let msg_tags = media.tags.clone();
+
+        if let Some(chip) = paint_cards::paint_cards(
+            ui,
+            painter,
+            &frame,
+            &media,
+            &body_galley,
+            x,
+            y,
+            inner_w,
+            bubble_color,
+        ) {
+            action = Some(chip);
+        }
+        paint_interactive::paint_interactive(ui, painter, &frame, x, y, inner_w);
+        if let Some(seek) = paint_media::paint_media(ui, painter, &frame, media, x, y, inner_w) {
+            action = Some(seek);
+        }
+
+        reaction_rows = tail::paint_tail(
+            ui,
+            painter,
+            &frame,
+            &response,
+            rect,
+            if bare_sticker { rgb(t.bg_panel) } else { bubble_color },
+            if mine { rgb(t.bubble_out) } else { rgb(t.bg_panel) },
+            msg_tags,
+            &meta_text,
+            meta_w,
+            ticks,
+            sending,
+            failed,
+            kind_h,
+        );
+    });
+    // Wrapped reaction rows hang below the bubble past the
+    // first row's overhang: reserve their height so what
+    // follows clears the strip. The stream's reacted spacing
+    // covers the first row, exactly as before.
+    if reaction_rows > 1 {
+        ui.add_space((reaction_rows - 1) as f32 * REACTION_ROW_PITCH);
+    }
+    action
+}
+
+#[cfg(test)]
+#[path = "bubble_tests.rs"]
+mod tests;

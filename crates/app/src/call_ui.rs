@@ -1,0 +1,2530 @@
+//! Call stage: the incoming-call prompt and the in-call
+//! controls, driven by backend call events. One call at a time,
+//! matching the backend's contract.
+//!
+//! The stage fills the window (the native call stage, not a
+//! floating card): the video stage when there is video, the
+//! peer identity, the roster and waiting room for group calls,
+//! and one row of unlabeled action discs, with the red End
+//! disc. A call that ends leaves no summary card behind: the
+//! Calls log already carries what happened, and the stage
+//! dismisses on the next frame. Every control on it performs
+//! a real action against the call's current state; a control
+//! the state cannot perform is not drawn (design standard
+//! section 19).
+
+use backend::BackendCommand;
+use eframe::egui::{self, Align2, Area, Id, RichText, Sense, Vec2};
+
+use crate::icons::{self, Icon};
+use crate::state::{App, Notice};
+use call_overlay_parts::*;
+
+mod call_overlay_parts;
+use crate::theme::{rgb, SP_2, SP_3, SP_SECTION};
+use crate::widgets::{paint_chat_avatar_state, paint_person_avatar_state};
+
+/// Phases the overlay renders.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CallUiPhase {
+    /// Ringing here, waiting for accept/reject.
+    Incoming,
+    /// Outgoing, ringing at the peer.
+    Ringing,
+    /// Accepted, media path being set up.
+    Connecting,
+    /// Media flowing.
+    Active,
+    /// Over; shows the reason and dismisses itself.
+    Ended,
+}
+
+/// How a call ended, from the answer flags on [`CallUi`].
+/// `Connected` is the only outcome with a talk duration; the
+/// others are the honest words the call-ended summary shows
+/// for a call that never connected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CallOutcome {
+    /// The call reached Active: it has a talk duration.
+    Connected,
+    /// An incoming call this device declined.
+    Declined,
+    /// Another of the account's devices answered or declined
+    /// the call while it rang here.
+    AnsweredElsewhere,
+    /// An incoming call nobody answered.
+    Missed,
+    /// An outgoing call the peer never answered.
+    NoAnswer,
+}
+
+/// A call link's facts as its preview reported them, held by
+/// the join dialog.
+#[derive(Debug, Clone)]
+pub(crate) struct LinkPreviewUi {
+    /// The link's canonical URL.
+    pub url: String,
+    /// JID of the account that created the link.
+    pub creator_jid: String,
+    /// True for a video link.
+    pub video: bool,
+    /// Joining waits for the host to admit this device.
+    pub waiting_room: bool,
+}
+
+/// The call's waiting room as the backend last reported it.
+#[derive(Debug, Clone)]
+pub(crate) struct WaitingRoomUi {
+    /// This device hosts the call and may admit or deny.
+    pub is_admin: bool,
+    /// Joining currently requires the host's approval.
+    pub approval_required: bool,
+    /// The people waiting.
+    pub users: Vec<backend::CallWaitingUser>,
+}
+
+/// One kind of in-call control send that can still be
+/// answered by a failure event. The failure events name
+/// the command that failed, and the app rolls back only
+/// the pending entry of that kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CallControlKind {
+    Reaction,
+    Approval,
+    WaitingAdmit,
+    VideoHand,
+    Invite,
+    AudioMute,
+    AudioSpeaker,
+}
+
+/// What a failed send's pop means for the displayed value:
+/// a newer send of the same half still unsettled drops the
+/// entry without touching the display (its backup splices
+/// into the next entry, whose answer decides); the last
+/// unsettled entry restores.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CallFailOutcome<T> {
+    Dropped,
+    Restore(T),
+}
+
+/// One half of the shared VideoHand entry: the video and
+/// hand toggles register as one kind, but each half carries
+/// its own backup queue and settles on its own confirmation,
+/// so one half's failure never touches the other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CallMediaHalf {
+    Video,
+    Hand,
+}
+
+/// An incoming call that rang while another call held the
+/// card, waiting to be presented (see
+/// [`crate::state::CallState::pending_incoming`]).
+#[derive(Debug, Clone)]
+pub(crate) struct PendingIncoming {
+    pub call_id: String,
+    pub chat_id: u64,
+    pub video: bool,
+    pub group: bool,
+    /// Unix second the offer arrived: the presented card's
+    /// start time, and the history entry's timestamp if the
+    /// call ends unanswered while waiting.
+    pub started_at: i64,
+}
+
+/// UI state for the one live call.
+#[derive(Debug, Clone)]
+pub(crate) struct CallUi {
+    pub call_id: String,
+    pub chat_id: u64,
+    pub title: String,
+    pub video: bool,
+    pub phase: CallUiPhase,
+    pub seconds: u32,
+    pub muted: bool,
+    /// The last mute state the backend itself reported.
+    /// A failed send restores this acked state, never a
+    /// queued backup: the display above is optimistic and
+    /// a confirmation can overwrite it mid-chain.
+    pub muted_acked: bool,
+    /// One pre-flip muted value per unsettled mute send,
+    /// oldest first: the backend answers each send in
+    /// order, so a failure or a confirmation accounts for
+    /// the oldest entry.
+    pub mute_queue: Vec<bool>,
+    /// The speaker twin of [`CallUi::mute_queue`].
+    pub speaker_queue: Vec<bool>,
+    pub speaker: bool,
+    /// The speaker twin of [`CallUi::muted_acked`].
+    pub speaker_acked: bool,
+    pub reason: Option<String>,
+    /// True when this device placed the call. Part of the
+    /// history record the call leaves behind (see [`CallUi::history_record`]).
+    pub outgoing: bool,
+    /// Unix second the call started (the offer arrived, or
+    /// the outgoing ring was confirmed): the history timestamp.
+    pub started_at: i64,
+    /// The call reached Active at some point: it connected, so
+    /// its history entry carries its talk duration and is never
+    /// a missed or unanswered one.
+    pub connected: bool,
+    /// The user declined this incoming call. Declining is an
+    /// answer, so the history entry is a normal incoming call
+    /// with no duration, not a missed call.
+    pub declined: bool,
+    /// Another of the account's devices answered or declined
+    /// this call while it rang here. That is an answer too, so
+    /// like a local decline the history entry is a normal
+    /// incoming call with no duration, not a missed call: the
+    /// call did not go unanswered, it was picked up elsewhere.
+    pub ended_elsewhere: bool,
+    /// An accept/reject/end command was sent and not yet confirmed
+    /// by a phase change (or an error). While set, the action
+    /// buttons ignore further clicks: a double-click used to send a
+    /// second command the backend correctly rejected, surfacing a
+    /// scary error during a healthy call.
+    pub action_pending: bool,
+    /// A group or call-link call: the roster strip and the
+    /// group controls (hand, add people) apply.
+    pub group: bool,
+    /// A call-link call: no chat stands behind it, so it
+    /// leaves no chat-bound history record.
+    pub link: bool,
+    /// The roster, as the backend's snapshots report it.
+    pub participants: Vec<backend::CallParticipant>,
+    /// Current reactions by participant JID: transient display
+    /// state the roster snapshots do not carry.
+    pub reactions: std::collections::HashMap<String, String>,
+    /// My own current reaction, so its button reads as chosen
+    /// and clicking it again clears it.
+    pub my_reaction: Option<String>,
+    /// One pre-send reaction per unsettled reaction
+    /// send, oldest first.
+    pub reaction_queue: Vec<Option<String>>,
+    /// The waiting room, when the backend reports one for
+    /// this call.
+    pub waiting: Option<WaitingRoomUi>,
+    /// One target JID per unsettled admit/deny send,
+    /// oldest first: a failure releases only the oldest
+    /// send's user, and a snapshot settles only the
+    /// users it accounts for.
+    pub waiting_queue: Vec<String>,
+    /// My hand is raised.
+    pub hand_raised: bool,
+    /// One pre-flip video value per unsettled video
+    /// send, oldest first.
+    pub video_queue: Vec<bool>,
+    /// The hand twin of [`CallUi::video_queue`]: only a
+    /// roster snapshot carrying the self participant with
+    /// the oldest send's target hand state settles it.
+    pub hand_queue: Vec<bool>,
+    /// The approval value the in-flight approval toggle
+    /// sent: a waiting-room snapshot settles the toggle
+    /// only when it reports this value.
+    pub approval_sent: Option<bool>,
+    /// The participant the in-flight invite named: a
+    /// roster snapshot carrying them settles the invite.
+    pub invite_pending_jid: Option<String>,
+    /// The kinds with at least one unsettled send on
+    /// this call, oldest first, one entry per kind: a
+    /// re-send of a kind moves its entry to the newest
+    /// end. The per-kind queues carry one entry per
+    /// send; this list only records which kinds are
+    /// still in flight, and a kind drops once its queue
+    /// empties.
+    pub control_pending: Vec<CallControlKind>,
+    /// My camera is sending, as CallVideoState last confirmed.
+    pub video_local: bool,
+    /// The other side's video is on, as CallVideoState last
+    /// confirmed.
+    pub video_remote: bool,
+    /// Why local video cannot run, when the backend said so
+    /// (no camera on this machine, the camera would not
+    /// open): shown on the card under the status line.
+    pub video_note: Option<String>,
+    /// JID of the participant whose frames the stage is
+    /// showing, in a group call; None on a 1:1 call.
+    pub stage_sender: Option<String>,
+}
+
+/// How a call sits in the world: who started it, and
+/// whether a group or a link stands behind it. Bundled so
+/// [`CallUi::fresh`] stays readable.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct CallShape {
+    /// This device placed the call.
+    pub outgoing: bool,
+    /// A group or call-link call.
+    pub group: bool,
+    /// A call-link call (no chat behind it).
+    pub link: bool,
+}
+
+impl CallUi {
+    /// A call in its first phase, with every control at rest.
+    fn fresh(
+        call_id: &str,
+        chat_id: u64,
+        title: String,
+        video: bool,
+        phase: CallUiPhase,
+        shape: CallShape,
+    ) -> Self {
+        Self {
+            call_id: call_id.to_owned(),
+            chat_id,
+            title,
+            video,
+            phase,
+            seconds: 0,
+            muted: false,
+            muted_acked: false,
+            mute_queue: Vec::new(),
+            speaker_queue: Vec::new(),
+            speaker: false,
+            speaker_acked: false,
+            reason: None,
+            outgoing: shape.outgoing,
+            started_at: crate::state::now_unix() as i64,
+            connected: false,
+            declined: false,
+            ended_elsewhere: false,
+            action_pending: false,
+            group: shape.group,
+            participants: Vec::new(),
+            reactions: std::collections::HashMap::new(),
+            my_reaction: None,
+            reaction_queue: Vec::new(),
+            waiting: None,
+            waiting_queue: Vec::new(),
+            hand_raised: false,
+            video_queue: Vec::new(),
+            hand_queue: Vec::new(),
+            approval_sent: None,
+            invite_pending_jid: None,
+            control_pending: Vec::new(),
+            video_local: false,
+            video_remote: false,
+            video_note: None,
+            stage_sender: None,
+            link: shape.link,
+        }
+    }
+
+    /// Records a dispatched control send in the kind
+    /// list: a kind that is already pending moves to the
+    /// newest end. The send's own entry rides the
+    /// per-kind queue its send site pushes.
+    pub(crate) fn note_control_send(&mut self, kind: CallControlKind) {
+        self.control_pending.retain(|k| *k != kind);
+        self.control_pending.push(kind);
+    }
+
+    /// Settles one kind without a failure: its entry drops.
+    pub(crate) fn settle_control(&mut self, kind: CallControlKind) {
+        self.control_pending.retain(|k| *k != kind);
+    }
+
+    /// Removes and returns the pending entry of exactly
+    /// the given kind, for the kinds that carry no
+    /// per-send queue (Approval, Invite): their sends
+    /// restore nothing, so the kind entry is the whole
+    /// attribution. Queued kinds pop through their own
+    /// fail methods below.
+    pub(crate) fn pop_tagged_control(&mut self, kind: CallControlKind) -> Option<CallControlKind> {
+        let index = self.control_pending.iter().position(|k| *k == kind)?;
+        Some(self.control_pending.remove(index))
+    }
+
+    /// Drops the shared VideoHand kind entry once both media queues have emptied.
+    fn sync_media_pending(&mut self) {
+        if self.video_queue.is_empty() && self.hand_queue.is_empty() {
+            self.settle_control(CallControlKind::VideoHand);
+        }
+    }
+
+    /// Pops the oldest unsettled audio send of one half
+    /// as failed: the backend answers in send order, so
+    /// the failure belongs to that send. A newer send
+    /// still unsettled drops the entry and splices this
+    /// backup into the next; the last entry restores.
+    pub(crate) fn fail_audio_send(
+        &mut self,
+        kind: CallControlKind,
+    ) -> Option<CallFailOutcome<bool>> {
+        let queue = match kind {
+            CallControlKind::AudioMute => &mut self.mute_queue,
+            CallControlKind::AudioSpeaker => &mut self.speaker_queue,
+            _ => return None,
+        };
+        let outcome = fail_bool_send(queue);
+        if outcome.is_some() {
+            let empty = queue.is_empty();
+            if empty {
+                self.settle_control(kind);
+            }
+        }
+        outcome
+    }
+
+    /// Settles the oldest unsettled audio send of one
+    /// half: a confirmation accounts for one send, in
+    /// send order. The queue only counts unsettled sends
+    /// for the audio halves; a later failure restores
+    /// the acked state the caller recorded.
+    pub(crate) fn settle_audio_send(&mut self, kind: CallControlKind) {
+        let queue = match kind {
+            CallControlKind::AudioMute => &mut self.mute_queue,
+            CallControlKind::AudioSpeaker => &mut self.speaker_queue,
+            _ => return,
+        };
+        if !queue.is_empty() {
+            queue.remove(0);
+        }
+        let empty = queue.is_empty();
+        if empty {
+            self.settle_control(kind);
+        }
+    }
+
+    /// The media twin of [`CallUi::fail_audio_send`].
+    pub(crate) fn fail_media_send(&mut self, half: CallMediaHalf) -> Option<CallFailOutcome<bool>> {
+        let queue = match half {
+            CallMediaHalf::Video => &mut self.video_queue,
+            CallMediaHalf::Hand => &mut self.hand_queue,
+        };
+        let outcome = fail_bool_send(queue);
+        if outcome.is_some() {
+            self.sync_media_pending();
+        }
+        outcome
+    }
+
+    /// The media twin of [`CallUi::settle_audio_send`].
+    pub(crate) fn settle_media_send(&mut self, half: CallMediaHalf) {
+        let queue = match half {
+            CallMediaHalf::Video => &mut self.video_queue,
+            CallMediaHalf::Hand => &mut self.hand_queue,
+        };
+        if !queue.is_empty() {
+            queue.remove(0);
+        }
+        self.sync_media_pending();
+    }
+
+    /// The value the oldest unsettled video send set: a
+    /// CallVideoState settles the video half only when it
+    /// carries this value.
+    pub(crate) fn oldest_video_target(&self) -> Option<bool> {
+        self.video_queue.first().map(|backup| !*backup)
+    }
+
+    /// The hand twin of [`CallUi::oldest_video_target`]: a
+    /// roster snapshot settles the hand half only when its
+    /// self participant carries this value.
+    pub(crate) fn oldest_hand_target(&self) -> Option<bool> {
+        self.hand_queue.first().map(|backup| !*backup)
+    }
+
+    /// Pops the oldest unsettled reaction send as
+    /// failed, the reaction twin of
+    /// [`CallUi::fail_audio_send`]: no event ever
+    /// confirms a reaction, so this failure pop is the
+    /// only settlement a reaction send gets.
+    pub(crate) fn fail_reaction_send(&mut self) -> Option<CallFailOutcome<Option<String>>> {
+        if self.reaction_queue.is_empty() {
+            return None;
+        }
+        let backup = self.reaction_queue.remove(0);
+        let outcome = if self.reaction_queue.is_empty() {
+            CallFailOutcome::Restore(backup)
+        } else {
+            self.reaction_queue[0] = backup;
+            CallFailOutcome::Dropped
+        };
+        if self.reaction_queue.is_empty() {
+            self.settle_control(CallControlKind::Reaction);
+        }
+        Some(outcome)
+    }
+
+    /// Pops the oldest unsettled admit/deny send as
+    /// failed and returns its target: only that user's
+    /// latch releases, and the kind entry drops once
+    /// the queue empties.
+    pub(crate) fn pop_waiting_send(&mut self) -> Option<String> {
+        if self.waiting_queue.is_empty() {
+            return None;
+        }
+        let jid = self.waiting_queue.remove(0);
+        if self.waiting_queue.is_empty() {
+            self.settle_control(CallControlKind::WaitingAdmit);
+        }
+        Some(jid)
+    }
+
+    /// Settles one waiting user's admit/deny send: a
+    /// snapshot accounts for the user it carries or no
+    /// longer lists, whichever send of theirs it
+    /// answers.
+    pub(crate) fn settle_waiting_user(&mut self, jid: &str) {
+        if let Some(index) = self.waiting_queue.iter().position(|queued| same_call_jid(queued, jid))
+        {
+            self.waiting_queue.remove(index);
+            if self.waiting_queue.is_empty() {
+                self.settle_control(CallControlKind::WaitingAdmit);
+            }
+        }
+    }
+
+    /// How this call ended, derived from the answer flags.
+    /// The one derivation the Calls log record and the
+    /// call-ended summary both read, so the two surfaces can
+    /// never disagree about what happened.
+    pub(crate) fn outcome(&self) -> CallOutcome {
+        if self.connected {
+            CallOutcome::Connected
+        } else if self.declined {
+            CallOutcome::Declined
+        } else if self.ended_elsewhere {
+            CallOutcome::AnsweredElsewhere
+        } else if !self.outgoing {
+            CallOutcome::Missed
+        } else {
+            CallOutcome::NoAnswer
+        }
+    }
+
+    /// The call-history record for this call, built when its
+    /// Ended event lands. `chat_jid` is the peer's JID as the
+    /// event carried it; `seconds` is the backend's final talk
+    /// duration (kept only for a call that connected: a call that
+    /// never connected has no talk time to record).
+    pub(crate) fn history_record(&self, chat_jid: &str, seconds: u32) -> backend::CallRecord {
+        backend::CallRecord {
+            id: 0,
+            call_id: self.call_id.clone(),
+            chat_jid: chat_jid.to_owned(),
+            video: self.video,
+            outgoing: self.outgoing,
+            missed: self.outcome() == CallOutcome::Missed,
+            duration_secs: if self.connected { seconds } else { 0 },
+            started_at: self.started_at,
+        }
+    }
+
+    fn status_line(&self) -> String {
+        match self.phase {
+            CallUiPhase::Incoming => {
+                if self.video {
+                    crate::i18n::t("call.incoming_video")
+                } else if self.group {
+                    crate::i18n::t("call.incoming_group")
+                } else {
+                    crate::i18n::t("call.incoming_voice")
+                }
+            }
+            CallUiPhase::Ringing => crate::i18n::t("call.ringing"),
+            CallUiPhase::Connecting => {
+                if self.link {
+                    crate::i18n::t("call.waiting_for_host")
+                } else {
+                    crate::i18n::t("connect.status_connecting")
+                }
+            }
+            CallUiPhase::Active => format_duration(self.seconds),
+            // An ended call dismisses at once, with no summary
+            // card: the outcome word is the history record's.
+            CallUiPhase::Ended => crate::i18n::t("call.ended"),
+        }
+    }
+}
+
+/// The largest rect of aspect `frame_w:frame_h` that fits the
+/// available box: the stage shows the whole frame,
+/// letterboxed by the stage's own ground, never cropped or
+/// stretched.
+fn fit_stage(frame_w: f32, frame_h: f32, avail_w: f32, avail_h: f32) -> (f32, f32) {
+    let scale = (avail_w / frame_w).min(avail_h / frame_h);
+    (frame_w * scale, frame_h * scale)
+}
+
+/// The height the stage's non-video sections take,
+/// estimated from the same layout constants the draw below
+/// uses (the header strip, roster rows at 30 px, the action
+/// rows at the disc row's height). The stage gets whatever
+/// height this leaves in the window; the estimate errs on
+/// the generous side so the stage's foot stays inside the
+/// window.
+/// The roster and waiting-room sections' natural
+/// height: the stage's only unbounded part, and the part
+/// that scrolls when the window is too short for it.
+fn call_sections_height(call: &CallUi) -> f32 {
+    let mut h = 0.0;
+    // Roster rows.
+    if call.group
+        && !call.participants.is_empty()
+        && call.phase != CallUiPhase::Incoming
+        && call.phase != CallUiPhase::Ended
+    {
+        let shown = call.participants.len().min(6);
+        h += SP_SECTION + shown as f32 * 30.0;
+        if call.participants.len() > shown {
+            h += 16.0;
+        }
+    }
+    // Waiting room: heading, one row per waiting user, and
+    // the approval switch row. An ended call has no waiting
+    // room to act on.
+    if call.phase != CallUiPhase::Ended {
+        if let Some(waiting) = &call.waiting {
+            if waiting.is_admin {
+                if !waiting.users.is_empty() {
+                    h += SP_SECTION + 16.0 + waiting.users.len() as f32 * 36.0;
+                }
+                h += SP_3 + 28.0;
+            }
+        }
+    }
+    h
+}
+
+/// m:ss, or h:mm:ss past an hour.
+fn format_duration(seconds: u32) -> String {
+    let (h, m, s) = (seconds / 3600, (seconds / 60) % 60, seconds % 60);
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m}:{s:02}")
+    }
+}
+
+/// A raw Annex-B H.264 decoder for the call stage: the chat
+/// video player's decode session is shaped around demuxed
+/// files, so the stage keeps this small one of its own over
+/// the same vendored OpenH264.
+pub(crate) struct CallDecoder {
+    decoder: openh264::decoder::Decoder,
+}
+
+impl CallDecoder {
+    /// Opens a decoder, when the codec starts on this device.
+    pub(crate) fn new() -> Option<Self> {
+        openh264::decoder::Decoder::with_api_config(
+            openh264::OpenH264API::from_source(),
+            openh264::decoder::DecoderConfig::new(),
+        )
+        .ok()
+        .map(|decoder| Self { decoder })
+    }
+
+    /// Feeds one access unit; returns the frame it produced as
+    /// (RGBA pixels, width, height), when it produced one. A
+    /// unit the decoder cannot use yet (a stream's first
+    /// non-keyframe units, a damaged unit) produces nothing:
+    /// the stage keeps its last good frame and the next
+    /// keyframe resyncs.
+    pub(crate) fn decode(&mut self, au: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
+        use openh264::formats::YUVSource as _;
+        match self.decoder.decode(au) {
+            Ok(Some(yuv)) => {
+                let (width, height) = yuv.dimensions();
+                let mut rgba = vec![0u8; width * height * 4];
+                yuv.write_rgba8(&mut rgba);
+                Some((rgba, width as u32, height as u32))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Decoded call video held outside the (cloned-per-draw)
+/// [`CallUi`]: the decoder session and the uploaded textures
+/// for the stage and the local preview. This is the
+/// call-scoped state that outlives the per-draw clone and
+/// resets with each call.
+#[derive(Default)]
+pub(crate) struct CallMediaState {
+    /// The stage's decoder session.
+    pub decoder: Option<CallDecoder>,
+    /// The participant the current decoder session belongs
+    /// to: a sender change restarts the session, because the
+    /// new sender's stream starts from its own config.
+    pub decoder_sender: Option<String>,
+    /// The stage's current frame texture and its pixel size.
+    pub stage_texture: Option<egui::TextureHandle>,
+    /// The stage frame's pixel size.
+    pub stage_size: (u32, u32),
+    /// The local preview's current texture and pixel size.
+    pub preview_texture: Option<egui::TextureHandle>,
+    /// The preview frame's pixel size.
+    pub preview_size: (u32, u32),
+}
+
+impl App {
+    /// The header phone button: starts a call to the open
+    /// chat (live and test mode only). A group chat's button
+    /// starts a group call: the call belongs to the group.
+    pub(crate) fn start_call_from_header(&mut self) {
+        self.start_header_call(false);
+    }
+
+    /// The header video button: the video twin of the
+    /// header phone button, on the same group detection.
+    pub(crate) fn start_video_call_from_header(&mut self) {
+        self.start_header_call(true);
+    }
+
+    /// The shared header start: a group chat's call
+    /// belongs to the group, any other chat's is 1:1.
+    fn start_header_call(&mut self, video: bool) {
+        let group = self
+            .chatlist
+            .chats
+            .iter()
+            .find(|c| c.id == self.chatlist.selected_chat)
+            .is_some_and(|c| c.kind == core::model::ChatKind::Group);
+        self.start_call_inner(video, group);
+    }
+
+    /// Starts a 1:1 call of the given kind to the open chat.
+    /// The one start path every 1:1 entry point shares: the
+    /// conversation header, the call log's call-back action and
+    /// the new call picker's per-row voice and video actions
+    /// all land here, so the kind the user picked is the kind
+    /// the backend is asked for.
+    pub(crate) fn start_call_kind(&mut self, video: bool) {
+        self.start_call_inner(video, false);
+    }
+
+    /// Starts a group call of the given kind to the open
+    /// group chat.
+    pub(crate) fn start_group_call_kind(&mut self, video: bool) {
+        self.start_call_inner(video, true);
+    }
+
+    /// The shared start path (live and test mode only).
+    fn start_call_inner(&mut self, video: bool, group: bool) {
+        if !self.session.live_mode {
+            self.shell.notice = Some(Notice::info(
+                "Calls work in live mode and test mode, not in the offline demo.".to_owned(),
+            ));
+            return;
+        }
+        if self.calls.active.is_some() {
+            self.shell.notice = Some(Notice::info("A call is already in progress.".to_owned()));
+            return;
+        }
+        match self.live_jid(self.chatlist.selected_chat) {
+            Some(jid) => {
+                // The flag arms only when the start actually
+                // left: adoption reads it, and a
+                // dead channel would otherwise paint a later
+                // voice call as a video call.
+                let cmd = if group {
+                    BackendCommand::StartGroupCall { chat_jid: jid, video }
+                } else {
+                    BackendCommand::StartCall { chat_jid: jid, video }
+                };
+                if self.send_backend_outcome(cmd) {
+                    self.calls.outgoing_video = video;
+                }
+            }
+            None => {
+                self.shell.notice =
+                    Some(Notice::info("Open a real chat to start a call.".to_owned()));
+            }
+        }
+    }
+
+    /// Joins a call through a call link: the overlay opens in
+    /// Connecting from the backend's first phase event, which
+    /// the outgoing-link flag lets adoption recognize.
+    pub(crate) fn join_call_link(&mut self, url: &str, video: bool) {
+        if !self.session.live_mode {
+            self.shell.notice = Some(Notice::info(
+                "Calls work in live mode and test mode, not in the offline demo.".to_owned(),
+            ));
+            return;
+        }
+        if self.calls.active.is_some() {
+            self.shell.notice = Some(Notice::info("A call is already in progress.".to_owned()));
+            return;
+        }
+        // The outgoing flags arm only when the join actually
+        // left: adoption reads them, and a dead
+        // channel would otherwise adopt a later Connecting
+        // phase for a real chat as a link call. A choice the
+        // create dialog remembered for this link arms with it:
+        // the approval switch at creation time cannot change
+        // server state (the backend exposes approval only
+        // through the live call handle), so it is applied when
+        // this device joins the link it was set for.
+        if self.send_backend_outcome(BackendCommand::JoinCallLink { link: url.to_owned(), video }) {
+            self.calls.outgoing_link = true;
+            self.calls.outgoing_video = video;
+            if let Some((pending_url, approval)) = self.calls.pending_link_approval.take() {
+                if pending_url == url {
+                    self.calls.join_link_approval = Some(approval);
+                }
+            }
+        }
+    }
+
+    /// Backend reports a ringing incoming call.
+    pub(crate) fn on_incoming_call(
+        &mut self,
+        call_id: &str,
+        chat_id: u64,
+        video: bool,
+        group: bool,
+    ) {
+        if self.calls.active.is_some() {
+            // Another call holds the card: this offer waits.
+            // The backend holds it in its ringing slot, so it
+            // can still be answered when the current card
+            // clears; only the first waiting call is kept, the
+            // same rule the backend applies to its own slot.
+            if self.calls.pending_incoming.is_none() {
+                self.calls.pending_incoming = Some(PendingIncoming {
+                    call_id: call_id.to_owned(),
+                    chat_id,
+                    video,
+                    group,
+                    started_at: crate::state::now_unix() as i64,
+                });
+            }
+            return;
+        }
+        self.present_incoming_call(call_id, chat_id, video, group);
+    }
+
+    /// Puts an incoming call on screen: the ringing stage the
+    /// overlay draws.
+    fn present_incoming_call(&mut self, call_id: &str, chat_id: u64, video: bool, group: bool) {
+        let title = self
+            .chatlist
+            .chats
+            .iter()
+            .find(|c| c.id == chat_id)
+            .map_or_else(|| crate::i18n::t("call.unknown_caller"), |c| c.title.clone());
+        self.calls.media = CallMediaState::default();
+        self.calls.active = Some(CallUi::fresh(
+            call_id,
+            chat_id,
+            title,
+            video,
+            CallUiPhase::Incoming,
+            CallShape { outgoing: false, group, link: false },
+        ));
+    }
+
+    /// Clears the call stage (an ended call dismisses itself
+    /// through here) and presents a call that rang while the
+    /// stage was up, if one is waiting: its offer still stands
+    /// in the backend's ringing slot, so the ring the user
+    /// never saw finally lands. Other ways off the stage do
+    /// not promote; a waiting call they leave behind is
+    /// settled as missed by its own end event.
+    fn dismiss_call_card(&mut self) {
+        self.calls.active = None;
+        self.calls.media = CallMediaState::default();
+        self.calls.invite_open = false;
+        if let Some(pending) = self.calls.pending_incoming.take() {
+            let started_at = pending.started_at;
+            self.present_incoming_call(
+                &pending.call_id,
+                pending.chat_id,
+                pending.video,
+                pending.group,
+            );
+            if let Some(call) = &mut self.calls.active {
+                call.started_at = started_at;
+            }
+        }
+    }
+
+    /// The overlay's Accept action: answers the ringing call.
+    /// Latched by `action_pending`, so a double click sends one
+    /// command (see the field's note).
+    pub(crate) fn accept_active_call(&mut self) {
+        // The pending latch arms only when the command
+        // actually left: it clears only in the
+        // call's phase events, which a dead channel can
+        // never produce, and while it stands the overlay
+        // refuses every action.
+        let armed = self.calls.active.as_ref().is_some_and(|call| !call.action_pending)
+            && self.send_backend_outcome(BackendCommand::AcceptCall);
+        if armed {
+            if let Some(call) = &mut self.calls.active {
+                call.action_pending = true;
+            }
+        }
+    }
+
+    /// The overlay's Decline action: rejects the ringing call
+    /// and marks it declined, so the history entry it leaves is
+    /// a declined incoming call rather than a missed one.
+    pub(crate) fn reject_active_call(&mut self) {
+        let armed = self.calls.active.as_ref().is_some_and(|call| !call.action_pending)
+            && self.send_backend_outcome(BackendCommand::RejectCall);
+        if armed {
+            if let Some(call) = &mut self.calls.active {
+                call.action_pending = true;
+                call.declined = true;
+            }
+        }
+    }
+
+    /// The overlay's End call action: ends the current call,
+    /// ringing or active.
+    pub(crate) fn end_active_call(&mut self) {
+        let armed = self.calls.active.as_ref().is_some_and(|call| !call.action_pending)
+            && self.send_backend_outcome(BackendCommand::EndCall);
+        if armed {
+            if let Some(call) = &mut self.calls.active {
+                call.action_pending = true;
+            }
+        }
+    }
+
+    /// Backend reports a call phase change.
+    pub(crate) fn on_call_changed(
+        &mut self,
+        call_id: &str,
+        chat_id: u64,
+        phase: backend::CallPhase,
+        seconds: u32,
+        reason: Option<String>,
+    ) {
+        use backend::CallPhase;
+        // Adopt an outgoing call the backend just confirmed: the
+        // UI state is created from its first Ringing event.
+        if self.calls.active.is_none() && phase == CallPhase::Ringing {
+            let chat = self.chatlist.chats.iter().find(|c| c.id == chat_id).cloned();
+            let title =
+                chat.as_ref().map_or_else(|| crate::i18n::t("call.unknown"), |c| c.title.clone());
+            let group = chat.is_some_and(|c| c.kind == core::model::ChatKind::Group);
+            self.calls.media = CallMediaState::default();
+            self.calls.active = Some(CallUi::fresh(
+                call_id,
+                chat_id,
+                title,
+                self.calls.outgoing_video,
+                CallUiPhase::Ringing,
+                CallShape { outgoing: true, group, link: false },
+            ));
+            // The remembered kind has been adopted; the next
+            // outgoing call sets it again when it starts.
+            self.calls.outgoing_video = false;
+            return;
+        }
+        // Adopt an outgoing call-link join: its first phase
+        // event is Connecting with no chat behind it, and the
+        // join action's flag is what identifies it.
+        if self.calls.active.is_none() && phase == CallPhase::Connecting && self.calls.outgoing_link
+        {
+            self.calls.outgoing_link = false;
+            self.calls.media = CallMediaState::default();
+            self.calls.active = Some(CallUi::fresh(
+                call_id,
+                0,
+                crate::i18n::t("call.link_title"),
+                self.calls.outgoing_video,
+                CallUiPhase::Connecting,
+                CallShape { outgoing: true, group: true, link: true },
+            ));
+            self.calls.outgoing_video = false;
+            return;
+        }
+        let Some(call) = &mut self.calls.active else {
+            return;
+        };
+        if !call.call_id.is_empty() && call.call_id != call_id {
+            return;
+        }
+        if call.chat_id != chat_id && call.phase != CallUiPhase::Incoming && !call.link {
+            // An event for a different chat than the live call's:
+            // not ours to render.
+            return;
+        }
+        // Any phase report for THIS call confirms the pending
+        // action (F18). The clear sits below the identity
+        // guards on purpose: a phase report for a different
+        // call (a second call ringing behind this one, the
+        // previous call's late end) says nothing about this
+        // call's action and must not release its latch.
+        call.action_pending = false;
+        call.call_id = call_id.to_owned();
+        call.seconds = seconds;
+        match phase {
+            CallPhase::Ringing => {
+                if call.phase == CallUiPhase::Incoming {
+                    // Our own accept is not a phase change.
+                } else {
+                    call.phase = CallUiPhase::Ringing;
+                }
+            }
+            CallPhase::Connecting => call.phase = CallUiPhase::Connecting,
+            CallPhase::Active => {
+                call.phase = CallUiPhase::Active;
+                call.connected = true;
+                self.apply_pending_link_approval();
+            }
+            CallPhase::Ended => {
+                call.phase = CallUiPhase::Ended;
+                call.reason = reason;
+            }
+        }
+    }
+
+    /// Backend reports the call's roster snapshot: replace,
+    /// never merge. A snapshot also settles an optimistic hand
+    /// flip (see [`CallUi::hand_queue`]).
+    pub(crate) fn on_call_participants(&mut self, participants: Vec<backend::CallParticipant>) {
+        let own_jids = self.own_jids();
+        if let Some(call) = &mut self.calls.active {
+            // A snapshot settles the oldest hand send only
+            // when it carries the self participant with the
+            // hand state that send set: that is the backend
+            // confirming the send, in send order. A snapshot
+            // that disagrees, or lacks the self participant,
+            // leaves the queue untouched; a backup is never
+            // rewritten from optimistic values.
+            let confirmed = call.oldest_hand_target().is_some_and(|target| {
+                participants
+                    .iter()
+                    .find(|p| own_jids.iter().any(|own| same_call_jid(own, &p.jid)))
+                    .is_some_and(|p| p.hand_raised == target)
+            });
+            // The snapshot settles only the hand half, and
+            // only while a hand flip is unsettled: the hand
+            // state it carries says nothing about a pending
+            // video flip.
+            if confirmed {
+                call.settle_media_send(CallMediaHalf::Hand);
+            }
+            // A snapshot carrying the invited participant
+            // settles the invite.
+            if let Some(invited) = call.invite_pending_jid.clone() {
+                if participants.iter().any(|p| same_call_jid(&invited, &p.jid)) {
+                    call.invite_pending_jid = None;
+                    call.settle_control(CallControlKind::Invite);
+                }
+            }
+            // A snapshot carrying a queued waiting user as
+            // a participant accounts for that user's admit:
+            // their entry settles, every other user's
+            // stands.
+            for pending in call.waiting_queue.clone() {
+                if participants.iter().any(|p| same_call_jid(&pending, &p.jid)) {
+                    call.settle_waiting_user(&pending);
+                }
+            }
+            call.participants = participants;
+        }
+    }
+
+    /// Backend reports a participant's reaction change.
+    pub(crate) fn on_call_reaction(&mut self, jid: &str, emoji: Option<String>) {
+        if let Some(call) = &mut self.calls.active {
+            match emoji {
+                Some(emoji) => {
+                    call.reactions.insert(jid.to_owned(), emoji);
+                }
+                None => {
+                    call.reactions.remove(jid);
+                }
+            }
+        }
+    }
+
+    /// Backend reports the call's waiting room.
+    pub(crate) fn on_call_waiting_room(&mut self, waiting: WaitingRoomUi) {
+        if let Some(call) = &mut self.calls.active {
+            // The snapshot settles an admit or deny only
+            // when it accounts for the pending user: the
+            // user has left the waiting list. A snapshot
+            // still listing them answers nothing, so the
+            // latch stands and the kind stays unsettled.
+            if call.control_pending.contains(&CallControlKind::WaitingAdmit) {
+                for pending in call.waiting_queue.clone() {
+                    if !waiting.users.iter().any(|u| u.jid == pending) {
+                        call.settle_waiting_user(&pending);
+                    }
+                }
+            }
+            // The snapshot settles the approval toggle only
+            // when it reports the value the toggle sent.
+            if let Some(sent) = call.approval_sent {
+                if waiting.approval_required == sent {
+                    call.approval_sent = None;
+                    call.settle_control(CallControlKind::Approval);
+                }
+            }
+            call.waiting = Some(waiting);
+        }
+    }
+
+    /// Backend confirms the call's video state.
+    pub(crate) fn on_call_video_state(
+        &mut self,
+        local_on: bool,
+        remote_on: bool,
+        local_note: Option<String>,
+    ) {
+        if let Some(call) = &mut self.calls.active {
+            // A local state that matches the oldest
+            // unsettled video send's target confirms that
+            // send, in send order: only the video half
+            // settles, never a pending hand flip. The
+            // assignment below is
+            // unconditional either way: the report is the
+            // backend's truth, settled or not.
+            if call.oldest_video_target() == Some(local_on) {
+                call.settle_media_send(CallMediaHalf::Video);
+            }
+            call.video_local = local_on;
+            call.video_remote = remote_on;
+            call.video_note = local_note;
+            if local_on || remote_on {
+                call.video = true;
+            }
+        }
+    }
+
+    /// A control failed: the event names the command, and
+    /// the oldest unsettled send of that kind accounts for
+    /// it, the same discipline as the audio toggles.
+    /// That send restores its backup only when no newer
+    /// send of its kind is still unsettled. The
+    /// notice itself is the caller's job.
+    pub(crate) fn on_call_control_failed(&mut self, control: backend::CallControl) {
+        if let Some(call) = &mut self.calls.active {
+            // The event names the command that failed: pop
+            // the pending entry of that kind only and roll
+            // back only that kind (items 199, 200 and
+            // 216-220). With that kind not pending the event
+            // only surfaces its message, which the caller
+            // does.
+            match control {
+                backend::CallControl::Reaction => {
+                    if let Some(CallFailOutcome::Restore(previous)) = call.fail_reaction_send() {
+                        call.my_reaction = previous;
+                    }
+                }
+                backend::CallControl::Approval => {
+                    if call.pop_tagged_control(CallControlKind::Approval).is_some() {
+                        // The approval toggle changes no local
+                        // state optimistically (the waiting-room
+                        // snapshot carries the value), so its
+                        // failure has nothing to restore.
+                        call.approval_sent = None;
+                    }
+                }
+                backend::CallControl::WaitingAdmit => {
+                    // No waiting-room snapshot follows this
+                    // answer, so the oldest send's latch
+                    // releases here; a newer user's in-flight
+                    // admit keeps its own.
+                    let _ = call.pop_waiting_send();
+                }
+                backend::CallControl::Invite => {
+                    if call.pop_tagged_control(CallControlKind::Invite).is_some() {
+                        // The invite changes no local state
+                        // either: its failure restores nothing
+                        // and must not spend another kind's
+                        // rollback.
+                        call.invite_pending_jid = None;
+                    }
+                }
+                backend::CallControl::Video => {
+                    // Only the video half's oldest send
+                    // accounts for the failure, and it
+                    // restores only when it is the half's
+                    // last unsettled send: the hand half
+                    // stays armed for its own answer.
+                    if let Some(CallFailOutcome::Restore(video_local)) =
+                        call.fail_media_send(CallMediaHalf::Video)
+                    {
+                        call.video_local = video_local;
+                    }
+                }
+                backend::CallControl::Hand => {
+                    if let Some(CallFailOutcome::Restore(hand_raised)) =
+                        call.fail_media_send(CallMediaHalf::Hand)
+                    {
+                        call.hand_raised = hand_raised;
+                    }
+                }
+            }
+        }
+    }
+
+    /// An audio toggle failed: the event names the toggle,
+    /// and only that half's oldest unsettled send accounts
+    /// for it, restoring only when it is the half's last
+    /// unsettled send. The restore lands on the last
+    /// backend-acked state, not the queued backup: a
+    /// confirmation since the send may have overwritten
+    /// the display with a value the backup never chained
+    /// from. A confirmed half is never rolled back.
+    pub(crate) fn on_call_audio_failed(&mut self, control: backend::CallAudioControl) {
+        let Some(call) = &mut self.calls.active else { return };
+        let kind = match control {
+            backend::CallAudioControl::Mute => CallControlKind::AudioMute,
+            backend::CallAudioControl::Speaker => CallControlKind::AudioSpeaker,
+        };
+        if let Some(CallFailOutcome::Restore(_)) = call.fail_audio_send(kind) {
+            match control {
+                backend::CallAudioControl::Mute => call.muted = call.muted_acked,
+                backend::CallAudioControl::Speaker => call.speaker = call.speaker_acked,
+            }
+        }
+    }
+
+    /// Backend confirms the call's audio state: each carried
+    /// field is authoritative, applied as-is, recorded as the
+    /// acked state, and settles the oldest unsettled send.
+    pub(crate) fn on_call_audio_state(&mut self, muted: Option<bool>, speaker: Option<bool>) {
+        if let Some(call) = &mut self.calls.active {
+            if let Some(muted) = muted {
+                call.muted = muted;
+                call.muted_acked = muted;
+                call.settle_audio_send(CallControlKind::AudioMute);
+            }
+            if let Some(speaker) = speaker {
+                call.speaker = speaker;
+                call.speaker_acked = speaker;
+                call.settle_audio_send(CallControlKind::AudioSpeaker);
+            }
+        }
+    }
+
+    /// Backend delivers one remote video frame (an encoded
+    /// access unit): decode it and upload the picture as the
+    /// stage's texture. Frames from a sender other than the
+    /// current one restart the decoder session.
+    pub(crate) fn on_call_video_au(
+        &mut self,
+        ctx: &egui::Context,
+        sender: Option<String>,
+        data: &[u8],
+        keyframe: bool,
+    ) {
+        if self.calls.active.is_none() {
+            return;
+        }
+        if self.calls.media.decoder_sender != sender {
+            self.calls.media.decoder = None;
+            self.calls.media.decoder_sender = sender.clone();
+        }
+        if self.calls.media.decoder.is_none() {
+            if !keyframe {
+                // A fresh session can only start from a
+                // keyframe; earlier units are undecodable.
+                return;
+            }
+            self.calls.media.decoder = CallDecoder::new();
+        }
+        let Some(decoder) = &mut self.calls.media.decoder else {
+            return;
+        };
+        if let Some((rgba, width, height)) = decoder.decode(data) {
+            let image =
+                egui::ColorImage::from_rgba_unmultiplied([width as usize, height as usize], &rgba);
+            self.calls.media.stage_texture =
+                Some(ctx.load_texture("call_stage", image, egui::TextureOptions::LINEAR));
+            self.calls.media.stage_size = (width, height);
+            if let Some(call) = &mut self.calls.active {
+                call.stage_sender = sender;
+            }
+        }
+    }
+
+    /// Backend delivers the local camera's preview frame:
+    /// upload it as the preview tile's texture.
+    pub(crate) fn on_call_video_frame(
+        &mut self,
+        ctx: &egui::Context,
+        rgba: Vec<u8>,
+        width: u32,
+        height: u32,
+    ) {
+        if self.calls.active.is_none() || width == 0 || height == 0 {
+            return;
+        }
+        let image =
+            egui::ColorImage::from_rgba_unmultiplied([width as usize, height as usize], &rgba);
+        self.calls.media.preview_texture =
+            Some(ctx.load_texture("call_preview", image, egui::TextureOptions::LINEAR));
+        self.calls.media.preview_size = (width, height);
+    }
+
+    /// Another of the account's devices answered or declined
+    /// the call that is ringing here: the overlay ends with
+    /// that reason, and the call is flagged
+    /// [`CallUi::ended_elsewhere`] so the history entry it
+    /// leaves is not a missed call. Returns true when the call
+    /// on screen is this event's call and still ringing, so
+    /// the caller records it from the tracked state; false
+    /// when the app is not showing this call ringing (it never
+    /// rang here, or it already left the ringing phase).
+    pub(crate) fn on_call_ended_elsewhere(&mut self, call_id: &str, answered: bool) -> bool {
+        let Some(call) = &mut self.calls.active else {
+            return false;
+        };
+        if call.call_id != call_id || call.outgoing || call.phase != CallUiPhase::Incoming {
+            return false;
+        }
+        // The ringing is over either way; a pending accept or
+        // decline of ours lost the race to the other device.
+        call.action_pending = false;
+        call.ended_elsewhere = true;
+        call.phase = CallUiPhase::Ended;
+        call.reason = Some(if answered {
+            crate::i18n::t("call.answered_elsewhere")
+        } else {
+            crate::i18n::t("call.declined_elsewhere")
+        });
+        true
+    }
+
+    /// Resolves a call participant's display name: the call
+    /// chat's member list first (it carries the group's own
+    /// labels), then a DM chat with that JID, then the JID's
+    /// user part.
+    pub(crate) fn call_participant_name(&self, call: &CallUi, jid: &str) -> String {
+        if let Some(members) = self.panels.groups.live_members.get(&call.chat_id) {
+            if let Some(member) = members.iter().find(|m| m.address == jid) {
+                if !member.label.is_empty() {
+                    return member.label.clone();
+                }
+            }
+        }
+        if let Some(chat) =
+            self.chatlist.chats.iter().find(|c| self.live_jid(c.id).as_deref() == Some(jid))
+        {
+            if !chat.title.is_empty() {
+                return chat.title.clone();
+            }
+        }
+        jid.split('@').next().unwrap_or(jid).to_owned()
+    }
+}
+
+/// Pops the oldest entry of one half's backup queue as
+/// failed: the last entry restores its backup, an entry
+/// with a newer send behind it drops and splices its
+/// backup into that next entry.
+fn fail_bool_send(queue: &mut Vec<bool>) -> Option<CallFailOutcome<bool>> {
+    if queue.is_empty() {
+        return None;
+    }
+    let backup = queue.remove(0);
+    if queue.is_empty() {
+        Some(CallFailOutcome::Restore(backup))
+    } else {
+        queue[0] = backup;
+        Some(CallFailOutcome::Dropped)
+    }
+}
+
+/// Whether two JIDs name the same account, ignoring a
+/// device suffix (`user:21@server` against `user@server`).
+fn same_call_jid(a: &str, b: &str) -> bool {
+    fn bare(jid: &str) -> String {
+        let (user, server) = jid.split_once('@').unwrap_or((jid, ""));
+        let user = user.split(':').next().unwrap_or(user);
+        format!("{user}@{server}")
+    }
+    bare(a) == bare(b)
+}
+
+/// The reaction set the card offers, WhatsApp's in-call set.
+const REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
+
+/// Diameter of one call action disc.
+const CALL_DISC: f32 = 56.0;
+
+/// The stage identity avatar's radius.
+const STAGE_AVATAR_RADIUS: f32 = 48.0;
+
+/// The stage's top and bottom padding.
+const STAGE_TOP_PAD: f32 = 24.0;
+const STAGE_BOTTOM_PAD: f32 = 40.0;
+
+/// The stage content's maximum width.
+const STAGE_MAX_WIDTH: f32 = 720.0;
+
+impl App {
+    /// The mute toggle: flips optimistically with a backup,
+    /// armed only when the command actually left: the
+    /// backend's CallAudioState confirms it, an error
+    /// reverts it, a dead channel produces neither.
+    pub(crate) fn toggle_call_mute(&mut self) {
+        let staged =
+            self.calls.active.as_ref().map(|call| (!call.muted, (call.muted, call.speaker)));
+        if let Some((muted, backup)) = staged {
+            if self.send_backend_outcome(BackendCommand::SetCallMuted { muted }) {
+                if let Some(call) = &mut self.calls.active {
+                    // One backup per send, queued in send
+                    // order: the backend answers each send in
+                    // order, and a second toggle before any
+                    // answer must not overwrite the first
+                    // send's rollback.
+                    call.mute_queue.push(backup.0);
+                    call.muted = muted;
+                    call.note_control_send(CallControlKind::AudioMute);
+                }
+            }
+        }
+    }
+
+    /// The camera toggle: flips optimistically with a
+    /// per-send backup queued, the same discipline as the
+    /// audio toggles.
+    pub(crate) fn toggle_call_video(&mut self) {
+        // The flip and its backup arm only when the command
+        // actually left: the flips settle only on
+        // backend events, which a dead channel never produces.
+        let Some(on) = self.calls.active.as_ref().map(|call| !call.video_local) else {
+            return;
+        };
+        if self.send_backend_outcome(BackendCommand::SetCallVideo { on }) {
+            if let Some(call) = &mut self.calls.active {
+                call.video_queue.push(call.video_local);
+                call.video_local = on;
+                call.note_control_send(CallControlKind::VideoHand);
+            }
+        }
+    }
+
+    /// The hand-raise toggle, same optimistic discipline.
+    pub(crate) fn toggle_call_hand(&mut self) {
+        let Some(raised) = self.calls.active.as_ref().map(|call| !call.hand_raised) else {
+            return;
+        };
+        if self.send_backend_outcome(BackendCommand::SetCallHandRaised { raised }) {
+            if let Some(call) = &mut self.calls.active {
+                call.hand_queue.push(call.hand_raised);
+                call.hand_raised = raised;
+                call.note_control_send(CallControlKind::VideoHand);
+            }
+        }
+    }
+
+    /// Sends (or clears) my reaction.
+    pub(crate) fn send_call_reaction(&mut self, emoji: &str) {
+        // The chosen reaction changes only when the command
+        // actually left; the backup taken here is
+        // what a CallControlFailed answer restores.
+        let Some(next) = self.calls.active.as_ref().map(|call| {
+            if call.my_reaction.as_deref() == Some(emoji) {
+                None
+            } else {
+                Some(emoji.to_owned())
+            }
+        }) else {
+            return;
+        };
+        let sent = next.clone().unwrap_or_default();
+        if self.send_backend_outcome(BackendCommand::SendCallReaction { emoji: sent }) {
+            if let Some(call) = &mut self.calls.active {
+                // Every send queues its own backup, the
+                // reaction before this send: no backend
+                // event confirms a reaction, so a failure
+                // answers the oldest queued send in order
+                // and restores only when no newer send is
+                // still unsettled.
+                call.reaction_queue.push(call.my_reaction.clone());
+                call.my_reaction = next;
+                call.note_control_send(CallControlKind::Reaction);
+            }
+        }
+    }
+
+    /// Admits one waiting user (the pending latch clears when
+    /// the next waiting-room snapshot lands).
+    pub(crate) fn admit_waiting_user(&mut self, jid: &str) {
+        // The latch arms only when the command actually left:
+        // it clears on a waiting-room snapshot or
+        // a CallControlFailed answer, and a dead channel
+        // produces neither.
+        if self.send_backend_outcome(BackendCommand::AdmitWaitingUser { jid: jid.to_owned() }) {
+            if let Some(call) = &mut self.calls.active {
+                call.waiting_queue.push(jid.to_owned());
+                call.note_control_send(CallControlKind::WaitingAdmit);
+            }
+        }
+    }
+
+    /// Denies one waiting user.
+    pub(crate) fn deny_waiting_user(&mut self, jid: &str) {
+        if self.send_backend_outcome(BackendCommand::DenyWaitingUser { jid: jid.to_owned() }) {
+            if let Some(call) = &mut self.calls.active {
+                call.waiting_queue.push(jid.to_owned());
+                call.note_control_send(CallControlKind::WaitingAdmit);
+            }
+        }
+    }
+
+    /// Sets the call's approval requirement to `enabled`.
+    /// The set is not applied locally: the waiting-room
+    /// snapshot carries the new value, so the send only
+    /// registers as pending, and its failure restores
+    /// nothing.
+    pub(crate) fn set_call_approval_enabled(&mut self, enabled: bool) {
+        if self.send_backend_outcome(BackendCommand::SetCallApproval { enabled }) {
+            if let Some(call) = &mut self.calls.active {
+                call.approval_sent = Some(enabled);
+                call.note_control_send(CallControlKind::Approval);
+            }
+        }
+    }
+
+    /// Applies the approval choice the create dialog
+    /// remembered for the link this device just joined: once
+    /// the call is live, the backend's approval handle
+    /// exists, so the remembered choice can finally be sent.
+    /// A link created without joining it applies nothing.
+    pub(crate) fn apply_pending_link_approval(&mut self) {
+        if let Some(enabled) = self.calls.join_link_approval.take() {
+            if self.calls.active.as_ref().is_some_and(|call| call.link) {
+                self.set_call_approval_enabled(enabled);
+            }
+        }
+    }
+
+    /// Invites one group member into the call and leaves the
+    /// picker open, but only once the invite has actually
+    /// left: a dead channel keeps the invite unmarked, and
+    /// the send registers an attribution-only kind so its
+    /// backend rejection is spent on itself. The invited row
+    /// stays visible as ringing until the roster snapshot
+    /// settles it, so the picker shows what the invite did.
+    pub(crate) fn invite_call_participant(&mut self, jid: &str) {
+        let invite = BackendCommand::InviteCallParticipant { jid: jid.to_owned() };
+        if self.send_backend_outcome(invite) {
+            if let Some(call) = &mut self.calls.active {
+                call.invite_pending_jid = Some(jid.to_owned());
+                call.note_control_send(CallControlKind::Invite);
+            }
+        }
+    }
+
+    /// The call overlay: the full-window stage, over the
+    /// conversation while a call is ringing or live. One
+    /// center axis, every action an unlabeled disc, no
+    /// control without a real action.
+    ///
+    /// Layering, chosen deliberately: the stage's Area sits
+    /// at `Order::Middle`. The conversation and panels paint
+    /// at Background/Middle earlier in the frame, so the
+    /// stage rides above them; every popup that must outrank
+    /// a call (the context menus, the confirm modals, the
+    /// invite picker window) paints at `Order::Foreground`,
+    /// so a menu or a confirmation always opens over the
+    /// stage, never under it.
+    pub(crate) fn draw_call_overlay(&mut self, ctx: &egui::Context) {
+        // Native has no end-of-call card: a call that ends
+        // leaves the stage on the next frame. The history
+        // record is already written by the Ended event arm,
+        // so nothing is lost with the card; a waiting
+        // incoming call is presented by the same dismissal.
+        if self.calls.active.as_ref().is_some_and(|call| call.phase == CallUiPhase::Ended) {
+            self.dismiss_call_card();
+            return;
+        }
+        let Some(call) = self.calls.active.clone() else {
+            // Keep the entrance run honest: a call that left
+            // retargets it closed, so the next call rises in
+            // again instead of inheriting a settled phase.
+            let _ = crate::anim::modal_phase(ctx, "call_overlay", false);
+            return;
+        };
+        // The stage fades in on the modal spring: the
+        // ground is opaque from the first frame so the
+        // conversation never flashes through, and the
+        // identity, sections and discs arrive together. No
+        // rise: at the minimum window height the discs rest
+        // on the bottom edge, and a rise would push them
+        // off it mid-entrance. A call that ends still
+        // leaves at once, like native; only the entrance
+        // is eased.
+        let enter_p = crate::anim::modal_phase(ctx, "call_overlay", true).unwrap_or(1.0);
+        let t = self.shell.tokens;
+        let mut action: Option<String> = None;
+        let window = ctx.content_rect();
+        let layout = call_overlay_layout(self, &call, window);
+        // Escape does nothing to a live call: ending a call
+        // from a stray Escape is a footgun, so the End disc
+        // stays the only terminator besides the peer.
+        Area::new(Id::unique("call_overlay"))
+            .order(egui::Order::Middle)
+            .fixed_pos(window.min)
+            .show(ctx, |ui| {
+                // The stage fills the window, opaque: the
+                // conversation behind it is not a surface
+                // while a call holds the stage. The backdrop
+                // rect takes the click sense so a click on
+                // empty stage reaches nothing behind it.
+                let (rect, _) = ui.allocate_exact_size(window.size(), Sense::click());
+                ui.painter().rect_filled(rect, 0.0, rgb(t.bg_panel));
+                let mut content = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(egui::Rect::from_min_size(
+                            egui::pos2(window.min.x + layout.col_x, window.min.y + layout.start_y),
+                            Vec2::new(layout.col_w, layout.content_h),
+                        ))
+                        .layout(egui::Layout::top_down(egui::Align::Center)),
+                );
+                let ui = &mut content;
+                if enter_p < 0.999 {
+                    ui.set_opacity(enter_p);
+                }
+                if layout.stage_on {
+                    draw_call_stage(ui, self, &call, layout.stage_w, layout.stage_h);
+                }
+                draw_call_identity(ui, self, &call);
+                if let Some(hit) = draw_call_sections(ui, self, &call, layout.sections_budget) {
+                    action = Some(hit);
+                }
+                if let Some(hit) = draw_call_reactions(ui, self, &call) {
+                    action = Some(hit);
+                }
+                ui.add_space(SP_SECTION);
+                if let Some(hit) = draw_call_discs(ui, self, &call) {
+                    action = Some(hit);
+                }
+            });
+        dispatch_call_action(self, action);
+    }
+
+    /// One roster row: avatar, name, and the participant's
+    /// live marks (reaction, raised hand, screen share, and a
+    /// state word while they are not connected yet).
+    fn draw_call_participant_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        call: &CallUi,
+        participant: &backend::CallParticipant,
+        t: core::theme::Tokens,
+    ) {
+        ui.horizontal(|ui| {
+            let (rect, _) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover());
+            let center = rect.center();
+            let participant_name = self.call_participant_name(call, &participant.jid);
+            match self
+                .chatlist
+                .chats
+                .iter()
+                .find(|c| self.live_jid(c.id).as_deref() == Some(participant.jid.as_str()))
+                .cloned()
+            {
+                Some(chat) => {
+                    let photo = self.chat_avatar_state(ui.ctx(), &chat);
+                    paint_chat_avatar_state(ui.painter(), center, 12.0, &chat, photo);
+                }
+                None => {
+                    let (jid, name) = (&participant.jid, &participant_name);
+                    let photo = self.member_avatar_state(ui.ctx(), jid, name);
+                    let seed = (crate::live::jid_id(jid) % 251) as u8;
+                    paint_person_avatar_state(ui.painter(), center, 12.0, name, seed, photo);
+                }
+            }
+            ui.add_space(SP_2);
+            ui.label(RichText::new(participant_name).size(15.0).color(rgb(t.text_primary)));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if participant.state != "connected" {
+                    ui.label(RichText::new(&participant.state).size(12.0).color(rgb(t.text_faint)));
+                }
+                if participant.sharing {
+                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(18.0), egui::Sense::hover());
+                    icons::draw(
+                        ui.painter(),
+                        Icon::ScreenShare,
+                        rect.center(),
+                        icons::SIZE_BADGE,
+                        rgb(t.accent),
+                        rgb(t.bg_panel),
+                    );
+                }
+                if participant.hand_raised {
+                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(18.0), egui::Sense::hover());
+                    icons::draw(
+                        ui.painter(),
+                        Icon::BackHand,
+                        rect.center(),
+                        icons::SIZE_BADGE,
+                        rgb(t.accent),
+                        rgb(t.bg_panel),
+                    );
+                }
+                if let Some(emoji) = call.reactions.get(&participant.jid) {
+                    ui.label(RichText::new(emoji).size(crate::theme::TEXT_BODY));
+                }
+            });
+        });
+        ui.add_space(2.0);
+    }
+
+    /// Fetches the call chat's member list when the invite
+    /// picker needs it and it is not on hand, the same
+    /// fetch-once discipline as the profile panel.
+    pub(crate) fn ensure_call_members(&mut self) {
+        let Some(call) = &self.calls.active else {
+            return;
+        };
+        let chat_id = call.chat_id;
+        if self.panels.groups.live_members.contains_key(&chat_id)
+            || self.panels.groups.members_requested.contains(&chat_id)
+        {
+            return;
+        }
+        if let Some(jid) = self.live_jid(chat_id) {
+            // The fetch-once mark stands only when the command
+            // actually left: a
+            // dead channel would otherwise strand the mark and
+            // refuse every later retry.
+            if self.send_backend_outcome(BackendCommand::FetchGroupMembers { chat_jid: jid }) {
+                self.panels.groups.members_requested.insert(chat_id);
+            }
+        }
+    }
+
+    /// The Add people picker's candidates: group members for
+    /// a group call, contacts (DM chats) for a call with no
+    /// roster. Either way the already-in-call JIDs are out,
+    /// and the row carries the DM chat behind a JID when one
+    /// exists, with its resolved photo.
+    fn invite_candidates(&mut self, ctx: &egui::Context, call: &CallUi) -> Vec<InviteCandidate> {
+        let in_call: std::collections::HashSet<&str> =
+            call.participants.iter().map(|p| p.jid.as_str()).collect();
+        let mut rows: Vec<InviteCandidate> = Vec::new();
+        let group_members = if call.group && !call.link {
+            self.panels.groups.live_members.get(&call.chat_id)
+        } else {
+            None
+        };
+        if let Some(members) = group_members {
+            for member in members {
+                if in_call.contains(member.address.as_str()) {
+                    continue;
+                }
+                let chat = self
+                    .chatlist
+                    .chats
+                    .iter()
+                    .find(|c| self.live_jid(c.id).as_deref() == Some(member.address.as_str()))
+                    .cloned();
+                rows.push(InviteCandidate {
+                    jid: member.address.clone(),
+                    label: member.label.clone(),
+                    detail: member.detail.clone(),
+                    chat,
+                    photo: crate::widgets::AvatarPhoto::Absent,
+                });
+            }
+        } else {
+            for chat in &self.chatlist.chats {
+                if chat.kind != core::model::ChatKind::Dm {
+                    continue;
+                }
+                let Some(jid) = self.live_jid(chat.id) else {
+                    continue;
+                };
+                if in_call.contains(jid.as_str()) {
+                    continue;
+                }
+                let detail = jid.split('@').next().map(str::to_owned);
+                rows.push(InviteCandidate {
+                    jid,
+                    label: chat.title.clone(),
+                    detail,
+                    chat: Some(chat.clone()),
+                    photo: crate::widgets::AvatarPhoto::Absent,
+                });
+            }
+        }
+        // The photos resolve up front, through the shared
+        // funnel, because the rows paint inside a closure
+        // that cannot borrow the app.
+        let ids: Vec<u64> = rows.iter().filter_map(|row| row.chat.as_ref().map(|c| c.id)).collect();
+        let photos = self.call_photos(ctx, &ids);
+        for row in &mut rows {
+            row.photo = match &row.chat {
+                Some(chat) => photos.get(&chat.id).copied().unwrap_or_default(),
+                None => self.member_avatar_state(ctx, &row.jid.clone(), &row.label.clone()),
+            };
+        }
+        rows
+    }
+
+    /// The Add people picker: the call group's members who
+    /// are not in the call yet, or the device's contacts for
+    /// a call with no group roster (a link call). Picking one
+    /// invites them; the picker stays open, and the invited
+    /// row reads Ringing until the roster settles it.
+    pub(crate) fn draw_invite_picker(&mut self, ctx: &egui::Context) {
+        if !self.calls.invite_open {
+            return;
+        }
+        let Some(call) = self.calls.active.clone() else {
+            self.calls.invite_open = false;
+            return;
+        };
+        let t = self.shell.tokens;
+        let mut close = false;
+        let mut invite: Option<String> = None;
+        close |= crate::widgets::dialog_dismissed(ctx, "call_invite", t);
+        let mut rows = self.invite_candidates(ctx, &call);
+        invite_search_filter(&mut rows, &self.calls.invite_search);
+        let ringing = call.invite_pending_jid.clone();
+        let mut query = std::mem::take(&mut self.calls.invite_search);
+        egui::Window::new(crate::i18n::t("call.add_people"))
+            .title_bar(false)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .fixed_size(Vec2::new(crate::widgets::dialog_content_width(ctx) + 48.0, 428.0))
+            .frame(crate::widgets::dialog_frame(t))
+            .show(ctx, |ui| {
+                ui.set_width(crate::widgets::dialog_content_width(ctx));
+                // Title row: the dialog title step, shared
+                // icon close at the right edge.
+                ui.horizontal(|ui| {
+                    crate::widgets::dialog_title(ui, &crate::i18n::t("call.add_people"));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if crate::widgets::icon_button(
+                            ui,
+                            t,
+                            crate::icons::Icon::X,
+                            28.0,
+                            &crate::i18n::t("common.close"),
+                            None,
+                        )
+                        .clicked()
+                        {
+                            close = true;
+                        }
+                    });
+                });
+                ui.add_space(SP_2);
+                crate::widgets::search_pill(
+                    ui,
+                    t,
+                    egui::Id::unique("call_invite_search"),
+                    &crate::i18n::t("calls.search_hint"),
+                    &crate::i18n::t("search.clear"),
+                    &mut query,
+                );
+                ui.add_space(SP_2);
+                if rows.is_empty() {
+                    crate::empty_states::inline(
+                        ui,
+                        t,
+                        crate::empty_states::Pictogram::Search,
+                        &crate::i18n::t(if query.trim().is_empty() {
+                            "call.everyone_here"
+                        } else {
+                            "search.no_results"
+                        }),
+                    );
+                }
+                crate::widgets::show_scroll_area(
+                    ui,
+                    "call_members",
+                    egui::ScrollArea::vertical().max_height(280.0),
+                    |ui| {
+                        for row in &rows {
+                            if invite_picker_row(ui, t, row, ringing.as_deref()) {
+                                invite = Some(row.jid.clone());
+                            }
+                        }
+                    },
+                );
+            });
+        self.calls.invite_search = query;
+        if let Some(jid) = invite {
+            self.invite_call_participant(&jid);
+        }
+        if close {
+            self.calls.invite_open = false;
+        }
+    }
+}
+
+/// One invite candidate: a person who can be invited
+/// into the call, with the chat behind them when one
+/// exists, so the row can paint their resolved photo.
+struct InviteCandidate {
+    jid: String,
+    label: String,
+    detail: Option<String>,
+    chat: Option<core::model::Chat>,
+    photo: crate::widgets::AvatarPhoto,
+}
+
+/// Narrows the invite candidates by the search query, by
+/// name or number, in the query's own case. An empty query
+/// leaves the list alone.
+fn invite_search_filter(rows: &mut Vec<InviteCandidate>, query: &str) {
+    let needle = query.trim().to_lowercase();
+    if needle.is_empty() {
+        return;
+    }
+    rows.retain(|row| {
+        row.label.to_lowercase().contains(&needle)
+            || row.detail.as_ref().is_some_and(|d| d.to_lowercase().contains(&needle))
+    });
+}
+
+/// One row of the Add people picker: the resolved photo (or
+/// the initials disc), the name with the phone detail under
+/// it, and the Ringing word while the invite is in flight.
+/// Returns true when the row was clicked.
+fn invite_picker_row(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    row: &InviteCandidate,
+    ringing: Option<&str>,
+) -> bool {
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 52.0), Sense::click());
+    let hov =
+        crate::anim::hover_factor(ui, ("call_invite_row", row.jid.as_str()), response.hovered());
+    let press = crate::anim::press_factor(
+        ui,
+        ("call_invite_row", row.jid.as_str()),
+        response.is_pointer_button_down_on(),
+    );
+    if hov > 0.001 {
+        ui.painter().rect_filled(
+            rect,
+            t.radius.micro,
+            crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 115.0) as u8),
+        );
+    }
+    if press > 0.001 {
+        ui.painter().rect_filled(
+            rect,
+            t.radius.micro,
+            crate::theme::glass_wash(t, t.bg_panel_alt, (press * 170.0) as u8),
+        );
+    }
+    let center = egui::pos2(rect.min.x + 26.0, rect.center().y);
+    match &row.chat {
+        Some(chat) => {
+            crate::widgets::paint_chat_avatar_state(ui.painter(), center, 18.0, chat, row.photo);
+        }
+        None => crate::widgets::paint_person_avatar_state(
+            ui.painter(),
+            center,
+            18.0,
+            &row.label,
+            (crate::live::jid_id(&row.jid) % 251) as u8,
+            row.photo,
+        ),
+    }
+    ui.painter().text(
+        egui::pos2(rect.min.x + 52.0, rect.min.y + 9.0),
+        Align2::LEFT_TOP,
+        &row.label,
+        egui::FontId::proportional(15.0),
+        rgb(t.text_primary),
+    );
+    if let Some(detail) = &row.detail {
+        ui.painter().text(
+            egui::pos2(rect.min.x + 52.0, rect.min.y + 30.0),
+            Align2::LEFT_TOP,
+            detail,
+            egui::FontId::proportional(12.0),
+            rgb(t.text_secondary),
+        );
+    }
+    // The invited row stays visible as ringing until the
+    // roster snapshot settles it.
+    if ringing == Some(row.jid.as_str()) {
+        ui.painter().text(
+            egui::pos2(rect.max.x - 8.0, rect.center().y),
+            Align2::RIGHT_CENTER,
+            crate::i18n::t("call.ringing"),
+            egui::FontId::proportional(12.0),
+            rgb(t.text_secondary),
+        );
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        fit_stage, format_duration, invite_search_filter, CallOutcome, CallShape, CallUi,
+        CallUiPhase, InviteCandidate,
+    };
+
+    #[test]
+    fn durations_format_like_a_call_timer() {
+        assert_eq!(format_duration(0), "0:00");
+        assert_eq!(format_duration(65), "1:05");
+        assert_eq!(format_duration(3599), "59:59");
+        assert_eq!(format_duration(3661), "1:01:01");
+    }
+
+    /// A call in its ended state with the given answer flags,
+    /// for the outcome-derivation pins.
+    fn ended_call(
+        outgoing: bool,
+        connected: bool,
+        declined: bool,
+        ended_elsewhere: bool,
+    ) -> CallUi {
+        let mut call = CallUi::fresh(
+            "call-1",
+            7,
+            "Peer".to_owned(),
+            false,
+            CallUiPhase::Ended,
+            CallShape { outgoing, group: false, link: false },
+        );
+        call.connected = connected;
+        call.declined = declined;
+        call.ended_elsewhere = ended_elsewhere;
+        call
+    }
+
+    #[test]
+    fn outcome_connected_whenever_the_call_reached_active() {
+        // Connected outranks every other flag: a call that was
+        // answered elsewhere after connecting here still has a
+        // duration, and a declined flag set after an accept
+        // (the F18 latch race) cannot rewrite it.
+        assert_eq!(ended_call(false, true, false, false).outcome(), CallOutcome::Connected);
+        assert_eq!(ended_call(true, true, false, false).outcome(), CallOutcome::Connected);
+        assert_eq!(ended_call(false, true, true, true).outcome(), CallOutcome::Connected);
+    }
+
+    #[test]
+    fn outcome_declined_and_answered_elsewhere_are_answers() {
+        assert_eq!(ended_call(false, false, true, false).outcome(), CallOutcome::Declined);
+        assert_eq!(ended_call(false, false, false, true).outcome(), CallOutcome::AnsweredElsewhere);
+        // A local decline and an elsewhere answer are both
+        // answers, never missed calls.
+        assert_eq!(ended_call(false, false, true, true).outcome(), CallOutcome::Declined);
+    }
+
+    #[test]
+    fn outcome_missed_is_incoming_and_unanswered_only() {
+        assert_eq!(ended_call(false, false, false, false).outcome(), CallOutcome::Missed);
+        assert_eq!(ended_call(true, false, false, false).outcome(), CallOutcome::NoAnswer);
+    }
+
+    #[test]
+    fn history_record_missed_flag_matches_the_outcome() {
+        // The history record reads the outcome derivation:
+        // its missed flag is set exactly for the Missed
+        // outcome, across the flag combinations.
+        for outgoing in [false, true] {
+            for connected in [false, true] {
+                for declined in [false, true] {
+                    for elsewhere in [false, true] {
+                        let call = ended_call(outgoing, connected, declined, elsewhere);
+                        let record = call.history_record("peer@s.whatsapp.net", 42);
+                        assert_eq!(record.missed, call.outcome() == CallOutcome::Missed);
+                        // Duration is kept only for a connected
+                        // call, whichever other flags are set.
+                        assert_eq!(record.duration_secs, if connected { 42 } else { 0 });
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn stage_fit_keeps_the_frame_whole_at_its_aspect() {
+        // A landscape frame in a tall box is width-bound.
+        assert_eq!(fit_stage(1280.0, 720.0, 800.0, 600.0), (800.0, 450.0));
+        // A portrait frame in a wide box is height-bound.
+        let (w, h) = fit_stage(720.0, 1280.0, 1200.0, 500.0);
+        assert!((h - 500.0).abs() < 0.01 && (w - 281.25).abs() < 0.01);
+    }
+
+    /// Primary discs: mute, speaker, end, plus video off Windows.
+    const PRIMARY_DISCS: usize = if cfg!(target_os = "windows") { 3 } else { 4 };
+
+    /// Paints a staged group call (Active, voice, the
+    /// roster at its six-row cap) at the given window
+    /// size and returns the frame's lowest painted point
+    /// and the action discs' centers.
+    fn paint_group_call(width: f32, height: f32) -> (f32, Vec<(f32, f32)>) {
+        let ctx = eframe::egui::Context::default();
+        let mut app = crate::state::App::new(crate::state::Args::from_env(), &ctx);
+        let mut call = CallUi::fresh(
+            "call-1",
+            7,
+            "Group".to_owned(),
+            false,
+            CallUiPhase::Active,
+            CallShape { outgoing: true, group: true, link: false },
+        );
+        call.participants = (0..6)
+            .map(|i| backend::CallParticipant {
+                jid: format!("100{i}@s.whatsapp.net"),
+                state: "connected".to_owned(),
+                hand_raised: false,
+                sharing: false,
+            })
+            .collect();
+        app.calls.active = Some(call);
+        let mut out = None;
+        for frame in 0..3 {
+            let input = eframe::egui::RawInput {
+                screen_rect: Some(eframe::egui::Rect::from_min_size(
+                    eframe::egui::Pos2::ZERO,
+                    eframe::egui::Vec2::new(width, height),
+                )),
+                time: Some(f64::from(frame) * 0.05),
+                ..Default::default()
+            };
+            let mut frame_out = ctx.run_pass(input, |ctx| app.draw_call_overlay(ctx));
+            // No renderer will ever apply this frame's
+            // texture deltas; clear them so dropping the
+            // output is quiet.
+            frame_out.textures_delta.clear();
+            out = Some(frame_out);
+        }
+        let out = out.unwrap();
+        let mut max_bottom = 0.0_f32;
+        let mut discs = Vec::new();
+        for clipped in &out.shapes {
+            // What reaches the screen is the shape cut by
+            // its clip rect: the overlay's backdrop bleeds
+            // past the window on purpose and is clipped back
+            // to it, so the unclipped bounds would charge
+            // the card for paint that never lands.
+            let painted = clipped.shape.visual_bounding_rect().intersect(clipped.clip_rect);
+            max_bottom = max_bottom.max(painted.bottom());
+            if let eframe::egui::Shape::Circle(circle) = &clipped.shape {
+                if (circle.radius - 28.0).abs() < 0.5 {
+                    discs.push((circle.center.x, circle.center.y));
+                }
+            }
+        }
+        discs.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.total_cmp(&b.0)));
+        (max_bottom, discs)
+    }
+
+    fn paint_call_variant(
+        width: f32,
+        height: f32,
+        video: bool,
+        group: bool,
+        participants: usize,
+    ) -> Vec<(f32, f32)> {
+        let ctx = eframe::egui::Context::default();
+        let mut app = crate::state::App::new(crate::state::Args::from_env(), &ctx);
+        let mut call = CallUi::fresh(
+            "call-1",
+            7,
+            "Group".to_owned(),
+            video,
+            CallUiPhase::Active,
+            CallShape { outgoing: true, group, link: false },
+        );
+        call.video_remote = video;
+        if video && !group {
+            app.calls.media.stage_size = (720, 1280);
+            app.calls.media.stage_texture = Some(ctx.load_texture(
+                "stage",
+                eframe::egui::ColorImage::filled([2, 2], eframe::egui::Color32::BLACK),
+                eframe::egui::TextureOptions::default(),
+            ));
+        }
+        call.participants = (0..participants)
+            .map(|i| backend::CallParticipant {
+                jid: format!("100{i}@s.whatsapp.net"),
+                state: "connected".to_owned(),
+                hand_raised: false,
+                sharing: false,
+            })
+            .collect();
+        app.calls.active = Some(call);
+        let mut out = None;
+        for frame in 0..3 {
+            let input = eframe::egui::RawInput {
+                screen_rect: Some(eframe::egui::Rect::from_min_size(
+                    eframe::egui::Pos2::ZERO,
+                    eframe::egui::Vec2::new(width, height),
+                )),
+                time: Some(f64::from(frame) * 0.05),
+                ..Default::default()
+            };
+            let mut frame_out = ctx.run_pass(input, |ctx| app.draw_call_overlay(ctx));
+            frame_out.textures_delta.clear();
+            out = Some(frame_out);
+        }
+        let out = out.unwrap();
+        let mut discs = Vec::new();
+        for clipped in &out.shapes {
+            if let eframe::egui::Shape::Circle(circle) = &clipped.shape {
+                if (circle.radius - 28.0).abs() < 0.5 {
+                    discs.push((circle.center.x, circle.center.y));
+                }
+            }
+        }
+        discs.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.total_cmp(&b.0)));
+        discs
+    }
+
+    #[test]
+    fn group_video_call_stage_fits_the_minimum_window_height() {
+        let discs = paint_call_variant(320.0, 480.0, true, true, 6);
+        assert_eq!(discs.len(), PRIMARY_DISCS + 2, "the primary actions and the group row's two");
+        for (x, y) in &discs {
+            assert!(
+                *y + 28.0 <= 480.0 && *x >= 28.0 && *x <= 292.0,
+                "disc at ({x:.0},{y:.0}) is off screen"
+            );
+        }
+    }
+
+    #[test]
+    fn one_to_one_video_call_stage_fits_the_minimum_window_height() {
+        let discs = paint_call_variant(320.0, 480.0, true, false, 0);
+        assert_eq!(discs.len(), PRIMARY_DISCS, "mute, speaker, video off Windows, end");
+        let y = discs[0].1;
+        for (x, yy) in &discs {
+            assert!((yy - y).abs() < 0.5, "the discs share one row");
+            assert!(
+                *yy + 28.0 <= 480.0 && *x >= 28.0 && *x <= 292.0,
+                "disc at ({x:.0},{yy:.0}) is off screen"
+            );
+        }
+    }
+
+    #[test]
+    fn ended_call_stage_dismisses_at_once() {
+        // Native has no end-of-call card: drawing an ended
+        // call dismisses the stage on that same frame, so a
+        // waiting call is presented instead and no summary
+        // paints.
+        let ctx = eframe::egui::Context::default();
+        let mut app = crate::state::App::new(crate::state::Args::from_env(), &ctx);
+        let mut call = CallUi::fresh(
+            "call-1",
+            7,
+            "Group".to_owned(),
+            false,
+            CallUiPhase::Ended,
+            CallShape { outgoing: true, group: true, link: true },
+        );
+        call.waiting = Some(crate::call_ui::WaitingRoomUi {
+            is_admin: true,
+            approval_required: true,
+            users: (0..3)
+                .map(|i| backend::CallWaitingUser {
+                    jid: format!("200{i}@s.whatsapp.net"),
+                    phone: None,
+                })
+                .collect(),
+        });
+        app.calls.active = Some(call);
+        let input = eframe::egui::RawInput {
+            screen_rect: Some(eframe::egui::Rect::from_min_size(
+                eframe::egui::Pos2::ZERO,
+                eframe::egui::Vec2::new(320.0, 480.0),
+            )),
+            ..Default::default()
+        };
+        let mut frame_out = ctx.run_pass(input, |ctx| app.draw_call_overlay(ctx));
+        frame_out.textures_delta.clear();
+        assert!(app.calls.active.is_none(), "drawing an ended call dismisses the stage at once");
+    }
+
+    #[test]
+    fn the_preview_tile_stays_inside_a_shrunken_stage() {
+        // At the minimum window the cap
+        // can shrink a group video stage below the preview
+        // tile's fixed 88x62; the tile must not paint above
+        // the stage (over the stage and the window edge).
+        let ctx = eframe::egui::Context::default();
+        let mut app = crate::state::App::new(crate::state::Args::from_env(), &ctx);
+        let mut call = CallUi::fresh(
+            "call-1",
+            7,
+            "Group".to_owned(),
+            true,
+            CallUiPhase::Active,
+            CallShape { outgoing: true, group: true, link: false },
+        );
+        call.video_remote = true;
+        call.participants = (0..6)
+            .map(|i| backend::CallParticipant {
+                jid: format!("100{i}@s.whatsapp.net"),
+                state: "connected".to_owned(),
+                hand_raised: false,
+                sharing: false,
+            })
+            .collect();
+        app.calls.media.stage_size = (1280, 720);
+        app.calls.media.preview_size = (2, 2);
+        app.calls.media.preview_texture = Some(ctx.load_texture(
+            "preview",
+            eframe::egui::ColorImage::filled([2, 2], eframe::egui::Color32::BLACK),
+            eframe::egui::TextureOptions::default(),
+        ));
+        app.calls.active = Some(call);
+        let mut out = None;
+        for frame in 0..3 {
+            let input = eframe::egui::RawInput {
+                screen_rect: Some(eframe::egui::Rect::from_min_size(
+                    eframe::egui::Pos2::ZERO,
+                    eframe::egui::Vec2::new(320.0, 480.0),
+                )),
+                time: Some(f64::from(frame) * 0.05),
+                ..Default::default()
+            };
+            let mut frame_out = ctx.run_pass(input, |ctx| app.draw_call_overlay(ctx));
+            frame_out.textures_delta.clear();
+            out = Some(frame_out);
+        }
+        let out = out.unwrap();
+        let mut stage: Option<eframe::egui::Rect> = None;
+        let mut tiles = Vec::new();
+        for clipped in &out.shapes {
+            let rect = clipped.shape.visual_bounding_rect();
+            if let eframe::egui::Shape::Rect(r) = &clipped.shape {
+                // The stage fill is the panel-radius rect
+                // the overlay paints; its width is the fitted
+                // stage, which the cap can shrink to zero.
+                if r.corner_radius.nw == 16
+                    && stage.is_none_or(|s: eframe::egui::Rect| r.rect.height() < s.height())
+                {
+                    stage = Some(r.rect);
+                }
+            }
+            if (rect.width() - 88.0).abs() < 1.0 && (rect.height() - 62.0).abs() < 1.0 {
+                tiles.push(rect);
+            }
+        }
+        let stage = stage.expect("the stage paints");
+        for tile in &tiles {
+            assert!(
+                tile.top() >= stage.top() && tile.left() >= stage.left(),
+                "the tile {tile:?} escapes the stage {stage:?}"
+            );
+        }
+    }
+
+    /// With no stage texture, no placeholder glyph paints
+    /// even when the stage shrinks to zero height.
+    #[test]
+    fn the_stage_placeholder_glyph_stays_inside_a_shrunken_stage() {
+        let ctx = eframe::egui::Context::default();
+        let mut app = crate::state::App::new(crate::state::Args::from_env(), &ctx);
+        let mut call = CallUi::fresh(
+            "call-1",
+            7,
+            "Group".to_owned(),
+            true,
+            CallUiPhase::Active,
+            CallShape { outgoing: true, group: true, link: false },
+        );
+        call.video_remote = true;
+        call.participants = (0..6)
+            .map(|i| backend::CallParticipant {
+                jid: format!("100{i}@s.whatsapp.net"),
+                state: "connected".to_owned(),
+                hand_raised: false,
+                sharing: false,
+            })
+            .collect();
+        app.calls.active = Some(call);
+        let mut out = None;
+        for frame in 0..3 {
+            let input = eframe::egui::RawInput {
+                screen_rect: Some(eframe::egui::Rect::from_min_size(
+                    eframe::egui::Pos2::ZERO,
+                    eframe::egui::Vec2::new(320.0, 480.0),
+                )),
+                time: Some(f64::from(frame) * 0.05),
+                ..Default::default()
+            };
+            let mut frame_out = ctx.run_pass(input, |ctx| app.draw_call_overlay(ctx));
+            frame_out.textures_delta.clear();
+            out = Some(frame_out);
+        }
+        let out = out.unwrap();
+        let mut stage: Option<eframe::egui::Rect> = None;
+        let mut glyph: Option<eframe::egui::Rect> = None;
+        for clipped in &out.shapes {
+            if let eframe::egui::Shape::Rect(r) = &clipped.shape {
+                // The stage fill is the panel-radius rect
+                // the overlay paints; its width is the fitted
+                // stage, which the cap can shrink to zero.
+                if r.corner_radius.nw == 16
+                    && stage.is_none_or(|s: eframe::egui::Rect| r.rect.height() < s.height())
+                {
+                    stage = Some(r.rect);
+                }
+            }
+            if let eframe::egui::Shape::Text(t) = &clipped.shape {
+                if t.galley.job.text.contains('\u{e04b}') {
+                    glyph = Some(clipped.shape.visual_bounding_rect());
+                }
+            }
+        }
+        let stage = stage.expect("the stage paints");
+        assert!(stage.height() < 1.0, "control: the stage is shrunk to zero height");
+        assert!(glyph.is_none(), "the glyph {glyph:?} escapes the stage {stage:?}");
+    }
+
+    /// The stage caption chip must
+    /// stay inside the stage under the same zero-height
+    /// shrink.
+    #[test]
+    fn the_stage_caption_chip_stays_inside_a_shrunken_stage() {
+        let ctx = eframe::egui::Context::default();
+        let mut app = crate::state::App::new(crate::state::Args::from_env(), &ctx);
+        let mut call = CallUi::fresh(
+            "call-1",
+            7,
+            "Group".to_owned(),
+            true,
+            CallUiPhase::Active,
+            CallShape { outgoing: true, group: true, link: false },
+        );
+        call.video_remote = true;
+        call.participants = (0..6)
+            .map(|i| backend::CallParticipant {
+                jid: format!("100{i}@s.whatsapp.net"),
+                state: "connected".to_owned(),
+                hand_raised: false,
+                sharing: i == 0,
+            })
+            .collect();
+        app.calls.media.stage_size = (1280, 720);
+        app.calls.media.stage_texture = Some(ctx.load_texture(
+            "item133-stage",
+            eframe::egui::ColorImage::filled([2, 2], eframe::egui::Color32::WHITE),
+            eframe::egui::TextureOptions::default(),
+        ));
+        app.calls.active = Some(call);
+        let mut out = None;
+        for frame in 0..3 {
+            let input = eframe::egui::RawInput {
+                screen_rect: Some(eframe::egui::Rect::from_min_size(
+                    eframe::egui::Pos2::ZERO,
+                    eframe::egui::Vec2::new(320.0, 480.0),
+                )),
+                time: Some(f64::from(frame) * 0.05),
+                ..Default::default()
+            };
+            let mut frame_out = ctx.run_pass(input, |ctx| app.draw_call_overlay(ctx));
+            frame_out.textures_delta.clear();
+            out = Some(frame_out);
+        }
+        let out = out.unwrap();
+        let mut stage: Option<eframe::egui::Rect> = None;
+        let mut chip: Option<eframe::egui::Rect> = None;
+        for clipped in &out.shapes {
+            if let eframe::egui::Shape::Rect(r) = &clipped.shape {
+                // The stage fill is the panel-radius rect
+                // the overlay paints; its width is the fitted
+                // stage, which the cap can shrink to zero.
+                if r.corner_radius.nw == 16
+                    && stage.is_none_or(|s: eframe::egui::Rect| r.rect.height() < s.height())
+                {
+                    stage = Some(r.rect);
+                }
+                if r.corner_radius.nw == 8 && r.rect.height() <= 24.0 {
+                    chip = Some(r.rect);
+                }
+            }
+        }
+        let stage = stage.expect("the stage paints");
+        assert!(stage.height() < 1.0, "control: the stage is shrunk to zero height");
+        assert!(chip.is_none(), "the chip {chip:?} escapes the stage {stage:?}");
+    }
+
+    #[test]
+    fn group_call_stage_fits_the_minimum_window_height() {
+        // At the 320x480 minimum the roster scrolls
+        // inside its budget: nothing the stage paints
+        // passes the window's bottom edge, and every disc
+        // is on screen. There is no text
+        // assertion here: the roster's unclipped text
+        // runs below the fold by design (it scrolls),
+        // so only the clipped paint and the discs
+        // are meaningful guards.
+        let (max_bottom, discs) = paint_group_call(320.0, 480.0);
+        assert!(max_bottom <= 480.0, "the stage paints to {max_bottom:.0}px in a 480px window");
+        assert_eq!(discs.len(), PRIMARY_DISCS + 2, "the primary actions and the group row's two");
+        for (x, y) in &discs {
+            assert!(
+                *y + 28.0 <= 480.0 && *x >= 28.0 && *x <= 292.0,
+                "disc at ({x:.0},{y:.0}) is off screen"
+            );
+        }
+        // At a desktop size the budget exceeds the
+        // sections' natural height, nothing scrolls: the
+        // primary discs share one row, the group row's two
+        // share a lower one, and all stay on
+        // screen. Positions are asserted by shape, not
+        // pinned, so the layout can move without the
+        // test pretending the layout is frozen.
+        let (max_bottom, discs) = paint_group_call(1440.0, 900.0);
+        assert!(max_bottom <= 900.0);
+        assert_eq!(discs.len(), PRIMARY_DISCS + 2, "the primary actions and the group row's two");
+        let primary_y = discs[0].1;
+        for (x, y) in discs.iter().take(PRIMARY_DISCS) {
+            assert!((y - primary_y).abs() < 0.5, "the primary discs share one row");
+            assert!(*y + 28.0 <= 900.0 && *x >= 28.0 && *x <= 1412.0, "disc off screen");
+        }
+        let group_y = discs[PRIMARY_DISCS].1;
+        assert!(group_y > primary_y, "the group row sits below the primary row");
+        for (x, y) in discs.iter().skip(PRIMARY_DISCS) {
+            assert!((y - group_y).abs() < 0.5, "the group discs share one row");
+            assert!(*y + 28.0 <= 900.0 && *x >= 28.0 && *x <= 1412.0, "disc off screen");
+        }
+    }
+
+    /// An invite candidate for the search tests: a label
+    /// and a number, no chat behind it.
+    fn invite_candidate(label: &str, detail: &str) -> InviteCandidate {
+        InviteCandidate {
+            jid: "guest@s.whatsapp.net".to_owned(),
+            label: label.to_owned(),
+            detail: Some(detail.to_owned()),
+            chat: None,
+            photo: crate::widgets::AvatarPhoto::Absent,
+        }
+    }
+
+    #[test]
+    fn invite_search_filters_by_name_and_number() {
+        let mut rows = vec![
+            invite_candidate("Maya Chen", "6281111111111"),
+            invite_candidate("Jonas Berg", "6282222222222"),
+        ];
+        invite_search_filter(&mut rows, "maya");
+        assert_eq!(rows.len(), 1, "only the matching name survives");
+        assert_eq!(rows[0].label, "Maya Chen");
+        let mut rows = vec![
+            invite_candidate("Maya Chen", "6281111111111"),
+            invite_candidate("Jonas Berg", "6282222222222"),
+        ];
+        invite_search_filter(&mut rows, "2222");
+        assert_eq!(rows.len(), 1, "the number matches the detail line");
+        assert_eq!(rows[0].label, "Jonas Berg");
+        let mut rows = vec![
+            invite_candidate("Maya Chen", "6281111111111"),
+            invite_candidate("Jonas Berg", "6282222222222"),
+        ];
+        invite_search_filter(&mut rows, "");
+        assert_eq!(rows.len(), 2, "an empty query leaves the list alone");
+    }
+}

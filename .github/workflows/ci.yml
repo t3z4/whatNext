@@ -1,0 +1,337 @@
+name: CI
+
+# Trunk flow, priced by event. A pull request to main runs the
+# fast gate: format, clippy, check, and tests on the affected
+# packages (changed crates plus their workspace dependents,
+# selected by scripts/ci/affected-packages.py; shared ground
+# outside crates/ falls back to the whole workspace), plus the
+# static leg (fences, locales, docs, parity). A docs-only pull
+# request skips every Rust leg and runs only the static leg.
+# The full multi-platform matrix (feature matrix, Windows,
+# macOS, and the ARM test jobs, with workspace-wide clippy and
+# tests) runs on pushes to main and on version tags, and on
+# manual dispatch; a docs-only push to main skips it by path
+# filter, and path filters are not evaluated for tag pushes,
+# so a tag always runs it in full. A new push cancels the run
+# it supersedes, per pull request and per main push; tag and
+# manual runs are never cancelled. Building the release app is
+# not a CI job: that happens only for a version tag in
+# build.yml. The gate job is the single required check for
+# main; skipped legs (docs-only, or full-suite legs on a pull
+# request) pass it, failed or cancelled legs fail it.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.select.outputs.code }}
+      packages: ${{ steps.select.outputs.packages }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # On a push or manual run there is no pull request base,
+      # so the selector falls back to the whole workspace: the
+      # full suite shape.
+      - name: Select affected packages
+        id: select
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 scripts/ci/affected-packages.py --base "$BASE_SHA"
+
+  # Pure Python and shell legs in one job: no Rust toolchain,
+  # no system packages. The fences leg is change-scoped,
+  # through the same preflight a developer runs: only
+  # violations the change itself introduces (new, worsened, or
+  # ratchet-loosening against the base) fail the job, and
+  # inherited drift is printed in full, never hidden. The
+  # plain fence audit (scripts/check-modules.sh) stays a local
+  # full-tree report until the inherited drift is paid down.
+  # This leg also runs for docs-only changes: the docs and
+  # parity checks are exactly what a docs change can break.
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Module fences (change-scoped, against main)
+        if: github.event_name != 'pull_request'
+        run: scripts/check-change.sh --fences-only --base origin/main
+
+      - name: Module fences (change-scoped, against the pull request base)
+        if: github.event_name == 'pull_request'
+        run: scripts/check-change.sh --fences-only --base ${{ github.event.pull_request.base.sha }}
+
+      - name: Locale catalogs
+        run: scripts/check-locales.sh
+
+      - name: Documentation drift
+        run: scripts/check-docs.sh
+
+      - name: CI parity
+        run: scripts/check-ci-parity.sh
+
+  fmt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain (stable + rustfmt)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+  # Check shares this job: clippy already type checks the same
+  # targets, so a separate check job would pay a second runner
+  # and a second compile for the same proof. $PACKAGES is
+  # "--workspace" or a "-p <pkg>" list from the selector
+  # script; word splitting is the point.
+  clippy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    env:
+      PACKAGES: ${{ needs.changes.outputs.packages }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: System dependencies (egui / winit / whatsapp-rust on Linux)
+        run: scripts/ci/linux-deps.sh
+
+      - name: Rust toolchain (stable + clippy)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ci-clippy
+
+      - name: Clippy (affected packages, warnings denied)
+        run: cargo clippy $PACKAGES --all-targets --all-features -- -D warnings
+
+      - name: Check (affected packages)
+        run: cargo check $PACKAGES --all-targets
+
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    env:
+      PACKAGES: ${{ needs.changes.outputs.packages }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: System dependencies (egui / winit / whatsapp-rust on Linux)
+        run: scripts/ci/linux-deps.sh
+
+      - name: Rust toolchain (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ci-tests
+
+      - name: Tests (affected packages)
+        run: cargo test $PACKAGES
+
+  # Feature combinations the workspace build cannot see: the app crate
+  # enables backend's `calls` feature, so feature unification hides a
+  # broken standalone backend resolve (default features without calls,
+  # or no default features at all), and store is never resolved on its
+  # own. Check-only, so a regression in those resolves fails loudly.
+  feature-matrix:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: System dependencies (egui / winit / whatsapp-rust on Linux)
+        run: scripts/ci/linux-deps.sh
+
+      - name: Rust toolchain (stable + clippy)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Feature matrix (standalone resolves and their clippy)
+        run: scripts/ci/feature-matrix.sh
+
+  # Windows: fmt, clippy with warnings denied, and tests, with
+  # the same OpenSSL setup the release workflow uses. Every leg
+  # is required; there is no informational leg.
+  windows:
+    if: github.event_name != 'pull_request'
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      # libsqlite3-sys builds SQLCipher, which needs OpenSSL:
+      # the Windows runners carry it in the preinstalled
+      # vcpkg, so install the x64 triplet and point the build
+      # at it instead of adding a system package.
+      - name: OpenSSL (Windows)
+        shell: pwsh
+        run: |
+          vcpkg install openssl:x64-windows
+          $dir = "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows"
+          "OPENSSL_DIR=$dir" >> $env:GITHUB_ENV
+          "OPENSSL_LIB_DIR=$dir\lib" >> $env:GITHUB_ENV
+          "OPENSSL_INCLUDE_DIR=$dir\include" >> $env:GITHUB_ENV
+
+      - name: Rust toolchain (stable + rustfmt + clippy)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Clippy (warnings denied)
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+      - name: Tests
+        run: cargo test --workspace
+
+  # macOS: fmt, clippy with warnings denied, and tests. Every
+  # leg is required; there is no informational leg.
+  macos:
+    if: github.event_name != 'pull_request'
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: System dependencies
+        run: brew install cmake perl
+
+      - name: Rust toolchain (stable + rustfmt + clippy)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Clippy (warnings denied)
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+      - name: Tests
+        run: cargo test --workspace
+
+  # ARM64 targets: tests on GitHub ARM runners, so every change
+  # is exercised on the architectures the releases ship.
+  linux-arm:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: System dependencies (egui / winit / whatsapp-rust on Linux)
+        run: scripts/ci/linux-deps.sh
+
+      - name: Rust toolchain (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      # Tests only: the x86_64 fmt, check, and clippy jobs own
+      # the format, check,
+      # and clippy legs.
+      - name: Gate (tests)
+        run: scripts/ci/gate.sh --skip-fmt --skip-clippy --skip-release
+
+  windows-arm:
+    if: github.event_name != 'pull_request'
+    runs-on: windows-11-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      # Same OpenSSL setup as the x64 windows job above, with
+      # the arm64 triplet: libsqlite3-sys builds SQLCipher,
+      # which needs OpenSSL from the preinstalled vcpkg.
+      - name: OpenSSL (Windows)
+        shell: pwsh
+        run: |
+          vcpkg install openssl:arm64-windows
+          $dir = "$env:VCPKG_INSTALLATION_ROOT\installed\arm64-windows"
+          "OPENSSL_DIR=$dir" >> $env:GITHUB_ENV
+          "OPENSSL_LIB_DIR=$dir\lib" >> $env:GITHUB_ENV
+          "OPENSSL_INCLUDE_DIR=$dir\include" >> $env:GITHUB_ENV
+
+      - name: Rust toolchain (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Tests
+        run: cargo test --workspace
+
+  # The single required check: needs every leg above and fails
+  # when any leg failed or was cancelled, so branch protection
+  # (and a human reading the pull request) has one name to
+  # require for main.
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [changes, static, fmt, clippy, tests,
+            feature-matrix, windows, macos, linux-arm, windows-arm]
+    if: always()
+    steps:
+      - name: All legs green
+        run: |
+          if [ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = "true" ]; then
+            echo "ci gate: a leg failed or was cancelled" >&2
+            exit 1
+          fi
+          echo "ci gate: ok"

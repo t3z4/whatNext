@@ -1,0 +1,79 @@
+# Changelog
+
+All notable changes to whatNext are recorded here. The format
+follows Keep a Changelog, and the project uses semantic
+versioning.
+
+## [0.1.0] - 2026-12-09
+
+The first public release of whatNext, an unofficial WhatsApp
+client for desktop, written in Rust. Inspired by ZapZap,
+powered by whatsapp-rust. whatNext is not affiliated with
+WhatsApp or Meta.
+
+### Added
+
+- Chats, groups, communities, and the channels you follow
+  and own, with archive, favourites, lists, labels, starred
+  and locked chats
+- Status: post text, photo and video with a full-screen
+  composer, view, reply, and react, with privacy and
+  exclusion pickers
+- Voice and video calls, voice notes, media, documents,
+  stickers, polls, reactions, replies, and forwards
+- Location sharing with an OpenStreetMap map pin and place
+  search; tiles and search happen only while the picker is
+  open, with attribution on the map
+- Multiple accounts: add an account without touching the
+  one already linked, and switch from the profile menu
+- A demo session behind a quiet entry on the link screen:
+  sample chats with no pairing, marked as demo
+- Complete English and Indonesian interface languages
+  (1,314 strings each), using WhatsApp's own Indonesian
+  wording, with an App language choice in Advanced
+  settings that applies live
+- Dark and light themes, chat wallpaper, and an opt-in
+  Custom Theme that is off by default, so the default
+  appearance matches WhatsApp native
+- Profile, privacy, notification, and business
+  information settings in their native places, with
+  whatNext's own settings (renderer, resolution quality,
+  animations, debug, app lock) in Advanced settings
+- App lock: a local code gates the window at launch and
+  from the account menu. It is a casual-access gate on
+  this device, not encryption, and the settings copy
+  says so
+- Bug center with diagnostic bundles and exact-origin
+  error notices
+- Packages for Windows, macOS, Debian, Fedora, and
+  AppImage, plus an Arch Linux PKGBUILD that builds from
+  source
+
+### Fixed
+
+- Update check: one loading indicator per surface, the
+  update dialog content stays visible while it opens, and
+  a failed update worker reports the failure instead of
+  closing the app
+- Menus, popups, and dialogs carry a readable edge border
+  in light and dark themes
+- Modal dialogs receive clicks again; the dim backdrop no
+  longer sits over the card
+- Channel profile photos load in the channel list, chat
+  list, and conversation header
+- Statuses that already exist when the session links
+  appear in the Status feed
+- The Status, Channels, and Communities destination panes
+  and the Share status pane carry WhatsApp's own plain
+  grey filled glyphs, replacing generated green
+  illustrations where WhatsApp has the original; the
+  Channels panel gains an empty state in the same anatomy
+- Default avatar glyphs fill their disc at native scale,
+  and photo avatars centre-crop instead of squeezing
+- The outgoing sticker timestamp pill wears the outgoing
+  bubble colour
+- Reset to native sits in a card row like the other
+  settings actions
+- Loading waits use the shared timed-wake spinner, so a
+  slow fetch no longer repaints the whole window at
+  display rate

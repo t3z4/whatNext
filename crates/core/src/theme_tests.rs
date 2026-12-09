@@ -1,0 +1,397 @@
+//! Tests for theme tokens (split from theme.rs).
+use super::*;
+
+#[test]
+fn auto_resolves_by_os_preference() {
+    assert_eq!(ThemeId::Auto.resolve(true), ThemeId::Dark);
+    assert_eq!(ThemeId::Auto.resolve(false), ThemeId::Light);
+    assert_eq!(ThemeId::Dark.resolve(false), ThemeId::Dark);
+    assert_eq!(ThemeId::Light.resolve(true), ThemeId::Light);
+}
+
+#[test]
+fn parse_theme_names() {
+    assert_eq!(ThemeId::parse("dark"), Some(ThemeId::Dark));
+    assert_eq!(ThemeId::parse("SYSTEM"), Some(ThemeId::Auto));
+    assert_eq!(ThemeId::parse("sepia"), None);
+}
+
+#[test]
+fn schemes_report_light_correctly() {
+    assert!(Tokens::light().is_light());
+    assert!(!Tokens::dark().is_light());
+}
+
+#[test]
+fn shipped_danger_colors_are_the_wds_danger_values() {
+    // WDS --danger-rgb: dark 241,92,109 (#F15C6D), light
+    // 234,0,56 (#EA0038). The old house red #EA5A5A was
+    // neither scheme's native value.
+    assert_eq!(Tokens::dark().danger, Rgb(0xF1, 0x5C, 0x6D));
+    assert_eq!(Tokens::light().danger, Rgb(0xEA, 0x00, 0x38));
+}
+
+#[test]
+fn shipped_badge_colors_are_the_native_greens() {
+    // The shipped schemes pin the native badge greens: the
+    // dark scheme's badge is the native accent itself, the
+    // light scheme's is the family's bright badge green.
+    assert_eq!(Tokens::dark().badge_bg, Rgb(0x21, 0xC0, 0x63));
+    assert_eq!(Tokens::light().badge_bg, Rgb(0x25, 0xD3, 0x66));
+}
+
+#[test]
+fn builtin_schemes_are_the_native_tables() {
+    assert_eq!(Tokens::dark(), Tokens::native_dark());
+    assert_eq!(Tokens::light(), Tokens::native_light());
+    assert_eq!(ThemeId::Dark.tokens(), Tokens::dark());
+    assert_eq!(ThemeId::Light.tokens(), Tokens::light());
+    assert_eq!(ThemeId::Auto.tokens(), Tokens::dark(), "Auto falls back to Dark");
+}
+
+/// The native dark ladder is the measured one, and it is not
+/// the generated ladder's shape: the panel and the chat
+/// ground share the darkest tone, the app ground (rail and
+/// right side) sits above them, and the pill rung tops the
+/// resting surfaces. This test pins the table so a future
+/// palette edit cannot quietly re-tint it.
+#[test]
+fn native_dark_table_is_the_measured_one() {
+    let t = Tokens::native_dark();
+    assert_eq!(t.bg_panel, Rgb(0x16, 0x17, 0x17));
+    assert_eq!(t.bg_chat, t.bg_panel, "panel and chat share the darkest tone");
+    assert_eq!(t.bg_app, Rgb(0x1D, 0x1F, 0x1F));
+    assert_eq!(t.bg_panel_alt, Rgb(0x24, 0x26, 0x26));
+    assert_eq!(t.accent, Rgb(0x21, 0xC0, 0x63));
+    assert_eq!(t.bubble_out, Rgb(0x14, 0x4D, 0x37));
+    // The incoming fill pins the WDS dark block's
+    // --WDS-systems-bubble-surface-incoming value
+    // exactly, not merely the pill rung it shares.
+    assert_eq!(t.bubble_in, Rgb(0x24, 0x26, 0x26));
+    assert_eq!(t.bubble_in, t.bg_panel_alt);
+    // The notice-card surfaces are the WDS system-bubble
+    // surfaces: on the dark scheme all three rest on the
+    // app ground (#1D1F1F) and differ by content tone.
+    assert_eq!(t.system_chip, Rgb(0x1D, 0x1F, 0x1F));
+    assert_eq!(t.notice_business, t.system_chip);
+    assert_eq!(t.notice_system, t.system_chip);
+    assert_eq!(t.system_text, Rgb(0xFF, 0xD2, 0x79));
+    assert_eq!(t.notice_business_text, Rgb(0x06, 0xCF, 0x9C));
+    // The top rung and the selected chip, measured from the
+    // owner's native screenshots (independent critique pass
+    // 1): the search pill, the selected row and the round
+    // buttons rest at #2E2F2F; the active filter chip rests
+    // at the fixed #103529, never a formula mix.
+    assert_eq!(t.bg_search, Rgb(0x2E, 0x2F, 0x2F));
+    // The Calls tile rungs, measured from the same Calls
+    // screenshot: the first tile rests at #262828, one step
+    // above the app ground and below the card rung, and
+    // the second and third tiles rest at #343636.
+    assert_eq!(t.bg_tile, Rgb(0x26, 0x28, 0x28));
+    assert_eq!(t.bg_tile_alt, Rgb(0x34, 0x36, 0x36));
+    assert_eq!(t.chip_active, Rgb(0x10, 0x35, 0x29));
+    // The phone bar's own surface and its selected glyph,
+    // sampled from the owner's native mobile reference:
+    // the bar rests at #0B1014, below the panel ground,
+    // and the selected glyph wears the pale green.
+    assert_eq!(t.bg_nav_bar, Rgb(0x0B, 0x10, 0x14));
+    assert_eq!(t.nav_selected_glyph, Rgb(0xD9, 0xFD, 0xD3));
+    let (panel, app, alt) = (
+        relative_luminance(t.bg_panel),
+        relative_luminance(t.bg_app),
+        relative_luminance(t.bg_panel_alt),
+    );
+    assert!(panel < app && app < alt, "native ladder order: {panel:.4} {app:.4} {alt:.4}");
+    assert!(app >= panel * 1.4, "the app step must read over the panel");
+    // The measured ladder is near-neutral, not the generated
+    // ladder's cool tint: on every resting surface green and
+    // blue sit equal, one or two steps above red.
+    for c in [t.bg_chat, t.bg_app, t.bg_panel, t.bg_panel_alt] {
+        assert_eq!(c.1, c.2, "native surfaces keep green and blue equal: {c:?}");
+        assert!(
+            (1..=2).contains(&(i32::from(c.2) - i32::from(c.0))),
+            "native surface tint delta must stay within two steps: {c:?}"
+        );
+    }
+}
+
+/// The native light table: the WDS light block of the
+/// served WhatsApp Web stylesheet, pinned the same way
+/// (see the constructor's provenance note).
+#[test]
+fn native_light_table_is_the_wds_palette() {
+    let t = Tokens::native_light();
+    assert_eq!(t.bg_panel, Rgb(0xFF, 0xFF, 0xFF));
+    assert_eq!(t.bg_app, Rgb(0xF7, 0xF5, 0xF3));
+    assert_eq!(t.bg_panel_alt, Rgb(0xFF, 0xFF, 0xFF));
+    assert_eq!(t.bg_chat, Rgb(0xF5, 0xF1, 0xEB));
+    assert_eq!(t.text_primary, Rgb(0x0A, 0x0A, 0x0A));
+    assert_eq!(t.text_secondary, Rgb(0x66, 0x66, 0x66));
+    assert_eq!(t.accent, Rgb(0x1D, 0xAA, 0x61));
+    assert_eq!(t.chip_active, Rgb(0xD9, 0xFD, 0xD3));
+    assert_eq!(t.bubble_out, Rgb(0xD9, 0xFD, 0xD3));
+    assert_eq!(t.bubble_in, t.bg_panel);
+    assert_eq!(t.border, Rgb(0xE6, 0xE6, 0xE6));
+    assert_eq!(t.system_chip, Rgb(0xFF, 0xF0, 0xD4));
+    assert_eq!(t.tick_read, Rgb(0x00, 0x7B, 0xFC));
+    // The phone bar in light is the family's white, and
+    // its selected glyph pins today's computed on-tint
+    // tone (the accent mixed 0.3 toward the ink).
+    assert_eq!(t.bg_nav_bar, Rgb(0xFF, 0xFF, 0xFF));
+    assert_eq!(t.nav_selected_glyph, Rgb(0x05, 0x7E, 0x66));
+    // The WDS system-bubble surfaces on the light scheme:
+    // the pale yellow e2e card, the mint business card and
+    // the white system card.
+    assert_eq!(t.notice_business, Rgb(0xD5, 0xFD, 0xED));
+    assert_eq!(t.notice_system, Rgb(0xFF, 0xFF, 0xFF));
+}
+
+#[test]
+fn legacy_theme_names_deserialize_to_dark() {
+    // Settings files written by older versions carry the retired
+    // palette names; every one must load as Dark, not error.
+    for name in ["Nord", "Monokai", "Catppuccin", "TokyoNight", "Gruvbox"] {
+        let stored = format!("\"{name}\"");
+        assert_eq!(
+            serde_json::from_str::<ThemeId>(&stored).unwrap(),
+            ThemeId::Dark,
+            "{name} must degrade to Dark"
+        );
+    }
+}
+
+#[test]
+fn theme_id_serialization_round_trips() {
+    for (id, stored) in
+        [(ThemeId::Dark, "\"Dark\""), (ThemeId::Light, "\"Light\""), (ThemeId::Auto, "\"Auto\"")]
+    {
+        assert_eq!(serde_json::to_string(&id).unwrap(), stored);
+        assert_eq!(serde_json::from_str::<ThemeId>(stored).unwrap(), id);
+    }
+}
+
+/// Every token set the app can actually ship with: the two
+/// built-in native schemes. The contrast and state-step
+/// invariants run against this list; the ladder shape itself
+/// is pinned directly by the native table tests.
+fn all_shipped_tokens() -> Vec<(String, Tokens)> {
+    vec![
+        ("Native dark".to_owned(), ThemeId::Dark.tokens()),
+        ("Native light".to_owned(), ThemeId::Light.tokens()),
+    ]
+}
+
+#[test]
+fn retired_theme_names_degrade_to_dark() {
+    for name in ["nord", "monokai", "Catppuccin", "tokyo-night", "tokyonight", "tokyo", "gruvbox"] {
+        assert_eq!(ThemeId::parse(name), Some(ThemeId::Dark), "{name} must degrade");
+    }
+    assert_eq!(ThemeId::ALL.len(), 3);
+    assert_eq!(ThemeId::ALL, [ThemeId::Dark, ThemeId::Light, ThemeId::Auto]);
+}
+
+/// WCAG AA contract for every shipped theme: body text
+/// ≥ 4.5:1 on app/panel/bubble surfaces, secondary text
+/// ≥ 4.5:1, faint text ≥ 3:1 (large/secondary use), badge and
+/// system-chip text ≥ 4.5:1, accent ≥ 3:1 as a UI color.
+#[test]
+fn shipped_themes_meet_wcag_aa() {
+    for (name, t) in all_shipped_tokens() {
+        let name = &name;
+        let t = &t;
+        for (label, fg, bg, min) in [
+            ("text_primary on bg_app", t.text_primary, t.bg_app, 4.5),
+            ("text_primary on bg_panel", t.text_primary, t.bg_panel, 4.5),
+            ("text_primary on bubble_in", t.text_primary, t.bubble_in, 4.5),
+            ("text_primary on bubble_out", t.text_primary, t.bubble_out, 4.5),
+            ("text_secondary on bg_panel", t.text_secondary, t.bg_panel, 4.5),
+            ("text_secondary on bg_app", t.text_secondary, t.bg_app, 4.5),
+            ("text_faint on bg_app", t.text_faint, t.bg_app, 3.0),
+            ("badge_text on badge_bg", t.badge_text, t.badge_bg, 4.5),
+            ("system_text on system_chip", t.system_text, t.system_chip, 4.5),
+            (
+                "notice_business_text on notice_business",
+                t.notice_business_text,
+                t.notice_business,
+                4.5,
+            ),
+            ("notice_system_text on notice_system", t.notice_system_text, t.notice_system, 4.5),
+            ("accent on bg_panel", t.accent, t.bg_panel, 3.0),
+        ] {
+            let ratio = contrast_ratio(fg, bg);
+            assert!(ratio >= min, "{name}: {label} is {ratio:.2}:1, needs {min}:1");
+        }
+    }
+}
+
+/// Label tag pairs: for every palette color on every
+/// shipped theme, the stepped tag text/dot color from
+/// [`label_tag_color`] must reach the same 4.5:1 floor as
+/// the token pairs above, measured against the tag fill
+/// (the palette color mixed 0.22 over the panel). This is
+/// the pin that keeps a raw palette color from painting
+/// label text at whatever contrast it happens to have.
+#[test]
+fn label_tag_pairs_meet_wcag_aa_for_all_shipped() {
+    for (name, t) in all_shipped_tokens() {
+        for (index, color) in LABEL_PALETTE.iter().enumerate() {
+            let fill = mix(t.bg_panel, *color, 0.22);
+            let fg = label_tag_color(*color, t.bg_panel, t.text_primary);
+            let ratio = contrast_ratio(fg, fill);
+            assert!(
+                ratio >= 4.5,
+                "{name}: label {index} tag text on its fill is {ratio:.2}:1, needs 4.5:1"
+            );
+        }
+    }
+}
+
+/// The state steps and the raised edge must actually read:
+/// hover and pressed move every surface fill, differ from
+/// each other, and the raised edge moves a surface toward
+/// the light (up in luminance) in both schemes.
+#[test]
+fn state_steps_and_raised_edge_move_visibly() {
+    for (name, t) in all_shipped_tokens() {
+        for fill in [t.accent, t.bg_panel_alt, t.bubble_in, t.bubble_out] {
+            assert_ne!(hover_step(fill), fill, "{name}: hover must move {fill:?}");
+            if fill == WHITE {
+                // Pure white is the derivations' boundary:
+                // the pressed step moves toward white and
+                // the raised edge anchors on white, so
+                // neither can move a white fill (the native
+                // light scheme's incoming bubble is pure
+                // white). Hover, which steps toward black,
+                // still moves it, as asserted above.
+                continue;
+            }
+            assert_ne!(pressed_step(fill), fill, "{name}: pressed must move {fill:?}");
+            assert_ne!(
+                hover_step(fill),
+                pressed_step(fill),
+                "{name}: hover and pressed must differ on {fill:?}"
+            );
+            let edge = raised_edge(fill, t.text_primary);
+            assert_ne!(edge, fill, "{name}: raised edge must move {fill:?}");
+            assert!(
+                relative_luminance(edge) > relative_luminance(fill),
+                "{name}: raised edge must lighten {fill:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn adjust_is_identity_at_defaults() {
+    let t = Tokens::dark();
+    assert_eq!(t.adjust(1.0, 1.0), t);
+}
+
+#[test]
+fn adjust_saturation_zero_greys_everything() {
+    let t = Tokens::dark().adjust(0.0, 1.0);
+    for c in [t.accent, t.bubble_out, t.danger, t.bg_panel] {
+        assert_eq!(c.0, c.1, "saturation 0 must equalise channels: {c:?}");
+        assert_eq!(c.1, c.2, "saturation 0 must equalise channels: {c:?}");
+    }
+}
+
+#[test]
+fn adjust_saturation_is_monotonic() {
+    let spread = |c: Rgb| i32::from(c.0.max(c.1).max(c.2)) - i32::from(c.0.min(c.1).min(c.2));
+    let base = Tokens::dark();
+    let low = base.adjust(0.5, 1.0).accent;
+    let mid = base.adjust(1.0, 1.0).accent;
+    let high = base.adjust(1.5, 1.0).accent;
+    assert!(spread(low) < spread(mid), "less saturation, less spread");
+    assert!(spread(mid) <= spread(high), "more saturation, more spread");
+}
+
+#[test]
+fn adjust_contrast_pushes_away_from_anchor() {
+    let t = Tokens::dark();
+    let up = t.adjust(1.0, 1.2);
+    // The near-white text gets no darker; the dark background gets
+    // no lighter, contrast scales distance from the anchor.
+    assert!(relative_luminance(up.text_primary) >= relative_luminance(t.text_primary) - 0.01);
+    assert!(relative_luminance(up.bg_app) <= relative_luminance(t.bg_app) + 0.001);
+    let down = t.adjust(1.0, 0.8);
+    assert!(relative_luminance(down.text_primary) <= relative_luminance(t.text_primary) + 0.001);
+}
+
+#[test]
+fn adjust_clamps_out_of_range_inputs() {
+    let t = Tokens::light();
+    // Must not panic and must equal the clamped transform.
+    assert_eq!(t.adjust(99.0, 99.0), t.adjust(1.5, 1.2));
+    assert_eq!(t.adjust(-1.0, 0.0), t.adjust(0.0, 0.8));
+}
+
+#[test]
+fn glow_defaults_on_and_survives_adjust() {
+    let t = Tokens::dark();
+    assert!(t.glow);
+    assert!(!t.with_glow(false).glow);
+    assert!(t.adjust(1.2, 1.1).glow);
+    assert!(!t.with_glow(false).adjust(1.2, 1.1).glow);
+}
+
+/// Every resolved token set carries the flat treatment
+/// no hairline, no shadow, ladder separation
+/// 1.0 and neutral warmth, in both schemes. WA Web is
+/// purely flat; surfaces separate by the color ladder
+/// alone.
+#[test]
+fn flat_treatment_is_stamped_on_shipped_tokens() {
+    for dark in [true, false] {
+        let t = if dark { Tokens::dark() } else { Tokens::light() };
+        assert_eq!(t.treatment, Treatment::for_scheme(dark));
+        assert_eq!(t.treatment.highlight_alpha, 0, "no top-edge hairline");
+        assert_eq!(t.treatment.shadow_alpha, 0, "no under-shadow");
+        assert_eq!(t.treatment.shadow_blur, 0);
+        assert_eq!(t.treatment.shadow_offset_y, 0);
+        assert_eq!(t.treatment.ladder_separation_x100, 100, "ladder never widened");
+        assert_eq!(t.treatment.warmth, Warmth::Neutral, "no warmth tint");
+    }
+    // Every strength step resolves flat, so the QA override
+    // cannot re-raise a surface.
+    for strength in
+        [EmbossStrength::Off, EmbossStrength::Subtle, EmbossStrength::Light, EmbossStrength::Medium]
+    {
+        for dark in [true, false] {
+            assert_eq!(Treatment::from_strength(strength, dark), Treatment::for_scheme(dark));
+        }
+    }
+}
+
+/// The built-in dark ladder stands on the native Windows
+/// app's floor: the chat background and the panel share
+/// #161717 (lightness 0.088), a soft neutral gray, not the
+/// retired near-black 0.04 floor and not the old WA Web
+/// #0B141A step. The app sheet and the alt step rise from
+/// the floor.
+#[test]
+fn dark_floor_is_a_soft_gray() {
+    let t = Tokens::dark();
+    assert_eq!(t.bg_chat, Rgb(0x16, 0x17, 0x17));
+    assert_eq!(t.bg_panel, t.bg_chat);
+    let (_, _, chat_l) = rgb_to_hsl(t.bg_chat);
+    assert!(
+        (0.08..=0.095).contains(&chat_l),
+        "dark chat floor must be the native step, lightness {chat_l}"
+    );
+    let (_, _, app_l) = rgb_to_hsl(t.bg_app);
+    let (_, _, panel_l) = rgb_to_hsl(t.bg_panel);
+    let (_, _, alt_l) = rgb_to_hsl(t.bg_panel_alt);
+    assert!(
+        chat_l == panel_l && panel_l < app_l && app_l < alt_l,
+        "dark stops must rise from the floor: {chat_l} {app_l} {panel_l} {alt_l}"
+    );
+    // The floor is a deliberate color, not near-black: its
+    // luminance stays above the retired 0.04 floor's.
+    assert!(
+        relative_luminance(t.bg_chat) > 0.0031,
+        "dark chat floor luminance too close to black: {}",
+        relative_luminance(t.bg_chat)
+    );
+}

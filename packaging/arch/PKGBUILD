@@ -1,0 +1,58 @@
+# Maintainer: t3z4 <334409533+t3z4@users.noreply.github.com>
+pkgname=whatnext
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="whatNext, a fast native WhatsApp client"
+arch=('x86_64' 'aarch64')
+url="https://github.com/t3z4/whatNext"
+license=('MIT')
+depends=(
+  'alsa-lib'
+  'dbus'
+  'gcc-libs'
+  'glibc'
+  'libglvnd'
+  'libxcb'
+  'libxkbcommon'
+  'libxkbcommon-x11'
+  'openssl'
+  'systemd-libs'
+  'wayland'
+)
+makedepends=(
+  'cargo'
+  'cmake'
+  'git'
+  'perl'
+  'pkgconf'
+  'rust'
+)
+optdepends=(
+  'noto-fonts-emoji: color emoji in chats'
+  'xdg-desktop-portal: native file dialogs'
+)
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "whatNext-$pkgver"
+  cargo build --release --locked -p app
+}
+
+package() {
+  cd "whatNext-$pkgver"
+  install -Dm755 target/release/whatNext \
+    "$pkgdir/usr/bin/whatNext"
+  install -Dm644 packaging/whatNext.desktop \
+    "$pkgdir/usr/share/applications/whatNext.desktop"
+  install -Dm644 packaging/icons/whatNext-plate-512.png \
+    "$pkgdir/usr/share/icons/hicolor/512x512/apps/whatNext.png"
+  install -Dm644 LICENSE \
+    "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 crates/app/assets/dicts/NOTICE.md \
+    "$pkgdir/usr/share/licenses/$pkgname/dicts/NOTICE.md"
+  install -Dm644 crates/app/assets/dicts/README-en_US.txt \
+    "$pkgdir/usr/share/licenses/$pkgname/dicts/README-en_US.txt"
+  install -Dm644 crates/app/assets/dicts/LICENSE-id_ID \
+    "$pkgdir/usr/share/licenses/$pkgname/dicts/LICENSE-id_ID"
+}
