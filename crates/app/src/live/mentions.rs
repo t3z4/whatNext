@@ -75,22 +75,22 @@ pub(crate) fn mention_matches(
     let digits: String = fragment.chars().filter(|c| c.is_ascii_digit()).collect();
     let own: Vec<String> =
         own.iter().map(|j| crate::chat_list::strip_device_part(j).into_owned()).collect();
-    let mut ranked: Vec<(u8, MemberRow)> = Vec::new();
-    for row in members {
-        if own.contains(&crate::chat_list::strip_device_part(&row.address).into_owned()) {
+    // Rank row indices, not cloned rows: the chooser re-runs
+    // this per frame while it is open, and a large group
+    // roster cloned every matching row (strings and all) only
+    // to truncate the list to the eight it paints.
+    let mut ranked: Vec<(u8, usize)> = Vec::new();
+    for (index, row) in members.iter().enumerate() {
+        if own.iter().any(|j| j == crate::chat_list::strip_device_part(&row.address).as_ref()) {
             continue;
         }
-        let label = row.label.to_lowercase();
-        let rank = if !token.is_empty() && label.starts_with(&token) {
+        let rank = if !token.is_empty() && label_starts_with(&row.label, &token) {
             0
-        } else if !token.is_empty() && label.contains(&token) {
+        } else if !token.is_empty() && label_contains(&row.label, &token) {
             1
         } else if !digits.is_empty()
-            && (row.detail.as_deref().is_some_and(|d| {
-                d.chars().filter(|c| c.is_ascii_digit()).collect::<String>().contains(&digits)
-            }) || row.address.split('@').next().is_some_and(|u| {
-                u.chars().filter(|c| c.is_ascii_digit()).collect::<String>().contains(&digits)
-            }))
+            && (row.detail.as_deref().is_some_and(|d| digits_contain(d, &digits))
+                || row.address.split('@').next().is_some_and(|u| digits_contain(u, &digits)))
         {
             2
         } else if token.is_empty() {
@@ -99,11 +99,64 @@ pub(crate) fn mention_matches(
         } else {
             continue;
         };
-        ranked.push((rank, row.clone()));
+        ranked.push((rank, index));
     }
     ranked.sort_by_key(|(rank, _)| *rank);
     ranked.truncate(8);
-    ranked.into_iter().map(|(_, row)| row).collect()
+    ranked.into_iter().map(|(_, index)| members[index].clone()).collect()
+}
+
+/// Case-insensitive label prefix against the lowercased
+/// token, without allocating a lowercased label for the
+/// common ASCII name.
+fn label_starts_with(label: &str, token: &str) -> bool {
+    if label.is_ascii() && token.is_ascii() {
+        label.len() >= token.len()
+            && label.as_bytes()[..token.len()].eq_ignore_ascii_case(token.as_bytes())
+    } else {
+        label.to_lowercase().starts_with(token)
+    }
+}
+
+/// Case-insensitive label substring, same allocation rule
+/// as [`label_starts_with`].
+fn label_contains(label: &str, token: &str) -> bool {
+    if label.is_ascii() && token.is_ascii() {
+        label
+            .as_bytes()
+            .windows(token.len())
+            .any(|window| window.eq_ignore_ascii_case(token.as_bytes()))
+    } else {
+        label.to_lowercase().contains(token)
+    }
+}
+
+/// Whether the digit sequence inside `text` (formatting
+/// ignored) contains `digits`, without collecting the
+/// digits into a fresh string per row.
+fn digits_contain(text: &str, digits: &str) -> bool {
+    let total = text.chars().filter(|c| c.is_ascii_digit()).count();
+    let mut start = 0;
+    loop {
+        let mut hay = text.chars().filter(|c| c.is_ascii_digit()).skip(start);
+        let mut needle = digits.chars();
+        let matched = loop {
+            match (hay.next(), needle.next()) {
+                (_, None) => break true,
+                (Some(h), Some(n)) if h == n => {}
+                _ => break false,
+            }
+        };
+        if matched {
+            return true;
+        }
+        // Advance one digit; stop when fewer digits remain
+        // than the needle needs.
+        start += 1;
+        if total < start + digits.len() {
+            return false;
+        }
+    }
 }
 
 /// The mention set a finished draft sends: the JID of every pick

@@ -127,9 +127,10 @@ fn bench_message_text_matches() {
     let before = allocs_now();
     let start = Instant::now();
     let mut total = 0usize;
+    let needle = "the".trim().to_lowercase();
     for _ in 0..iters {
         for m in &messages {
-            total += usize::from(core::filter::message_text_matches(m, "the"));
+            total += usize::from(core::filter::message_text_matches_folded(m, &needle));
         }
     }
     let elapsed = start.elapsed();

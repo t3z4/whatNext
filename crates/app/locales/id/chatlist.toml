@@ -50,6 +50,9 @@
 "chats.no_chats_in_filter" = "Tidak ada obrolan di {filter}"
 "chats.view_all_chats" = "Lihat semua obrolan"
 "chats.none_yet" = "Belum ada chat. Mulai yang baru."
+"chats.none_yet_caption" = "Chat yang Anda mulai atau terima akan muncul di sini."
+"chats.no_search_match" = "Tidak ada chat yang ditemukan."
+"chats.no_search_match_caption" = "Coba pencarian lain."
 "chats.typing" = "sedang mengetik..."
 "chats.typing_named" = "{name} sedang mengetik..."
 "chats.draft" = "Draf:"
@@ -95,6 +98,8 @@
 
 # ---- mark all read + lists (post-catalog additions) ----
 "lists.new_entry" = "Daftar baru"
+"lists.filter_by_list" = "Filter menurut daftar"
+"labels.color_number" = "Warna {number}"
 "lists.intro_title" = "Atur obrolan Anda dengan Daftar"
 "lists.intro_filters" = "Daftar apa pun yang Anda buat menjadi filter di bagian atas tab Chat Anda."
 "lists.intro_private" = "Hanya Anda yang bisa melihat daftar Anda."
