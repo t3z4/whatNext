@@ -302,10 +302,7 @@ pub fn skeleton_bubbles(ui: &mut egui::Ui, t: Tokens, count: usize) {
         let x = if i % 2 == 0 { rect.left() + 4.0 } else { rect.right() - bw - 4.0 };
         let bar1 = Rect::from_min_size(Pos2::new(x, rect.top() + 4.0), Vec2::new(bw, 11.0));
         painter.rect_filled(bar1, CornerRadius::same(6), fill);
-        let bar2 = Rect::from_min_size(
-            Pos2::new(x, rect.top() + 19.0),
-            Vec2::new(bw * 0.58, 11.0),
-        );
+        let bar2 = Rect::from_min_size(Pos2::new(x, rect.top() + 19.0), Vec2::new(bw * 0.58, 11.0));
         painter.rect_filled(bar2, CornerRadius::same(6), fill);
     }
 }

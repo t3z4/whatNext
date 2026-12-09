@@ -1422,7 +1422,12 @@ fn forward_target_list(
         |ui| {
             if shown.is_empty() {
                 ui.add_space(SP_2);
-                crate::empty_states::inline(ui, t, crate::empty_states::Pictogram::Media, &crate::i18n::t("chats.no_match"));
+                crate::empty_states::inline(
+                    ui,
+                    t,
+                    crate::empty_states::Pictogram::Media,
+                    &crate::i18n::t("chats.no_match"),
+                );
                 ui.add_space(SP_1);
                 return;
             }
