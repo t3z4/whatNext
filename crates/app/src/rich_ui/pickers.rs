@@ -110,19 +110,13 @@ impl App {
         // which made the whole picker feel sticky.
         let screen = ctx.content_rect();
         let t = self.shell.tokens;
-        // The panel anchors to the composer's left edge (the
-        // conversation column's left edge, never a hard-coded
-        // screen offset: ); the vertical slot is
-        // unchanged (bottom-470, 340 panel).
+        // The panel anchors to the composer's left edge,
+        // never a hard-coded screen offset.
         let anchor_left =
             crate::state::composer_left(screen, self.shell.single_pane, self.shell.portrait);
         let (panel, content) = picker_panel(screen, anchor_left);
-        // Fake-frost underlay behind the panel: the underlay
-        // rect pads the panel a little on every side, clipped
-        // to the window so a narrow window shows no spill.
-        // Painted on the background layer, it deepens the
-        // frost under the near-opaque panel fill so stream text
-        // stops bleeding through in two layers.
+        // Fake-frost underlay behind the panel, padded a
+        // little on every side and clipped to the window.
         let underlay = panel.expand(10.0).intersect(screen);
         // The underlay fades with the panel: painted at full
         // strength it appeared before the panel and vanished

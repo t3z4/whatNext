@@ -1018,9 +1018,6 @@ mod tests {
         // Narrow window: fits with margins, never the form class.
         assert_eq!(location_dialog_content_width(480.0), 384.0);
         assert_eq!(location_dialog_content_width(320.0), 224.0);
-        // Content plus the dialog frame padding keeps the
-        // margin the width rule promises at the minimum
-        // window instead of centring past the edge.
         assert!(location_dialog_content_width(320.0) + 48.0 < 320.0);
         // The map is wider than tall at full width.
         let h = location_map_height(832.0, 900.0);
