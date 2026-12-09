@@ -1,7 +1,7 @@
 //! Tests for the status panel (split from status.rs).
 use super::{
     status_age_label, status_audience, status_item_seconds, status_preview, status_progress,
-    status_ring_segments, status_wake_secs, STATUS_VIEW_SECONDS,
+    status_ring_segments, status_wake_secs, viewer_step_target, STATUS_VIEW_SECONDS,
 };
 use crate::state::{App, Args, Screen};
 use eframe::egui::{Pos2, Vec2};
@@ -933,4 +933,13 @@ fn status_viewer_wakes_on_the_progress_cadence() {
     assert!((status_wake_secs(4.98, 5.0) - 0.02).abs() < 1e-9);
     assert_eq!(status_wake_secs(5.0, 5.0), 0.0);
     assert_eq!(status_wake_secs(6.0, 5.0), 0.0);
+}
+
+#[test]
+fn viewer_step_back_from_the_first_item_restarts_it() {
+    assert_eq!(viewer_step_target(0, 3, -1), (0, true));
+    assert_eq!(viewer_step_target(2, 3, -1), (1, false));
+    assert_eq!(viewer_step_target(0, 3, 1), (1, false));
+    assert_eq!(viewer_step_target(2, 3, 1), (2, false));
+    assert_eq!(viewer_step_target(0, 1, -1), (0, true));
 }
