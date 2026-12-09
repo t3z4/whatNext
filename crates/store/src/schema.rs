@@ -2,10 +2,7 @@
 //! plus the open path and the one-time maintenance passes
 //! that run against a freshly opened archive.
 
-use super::schema_steps::{
-    add_column_if_missing, column_exists, migrate_label_indexes, migrate_prune_indexes,
-    migrate_read_indexes, migrate_search_index,
-};
+use super::schema_steps::{add_column_if_missing, column_exists, migrate_index_step};
 use super::*;
 
 impl Store {
@@ -797,22 +794,7 @@ impl Store {
                     )?;
                     tx.execute_batch("PRAGMA user_version = 18;")?;
                 }
-                18 => {
-                    migrate_search_index(&tx)?;
-                    tx.execute_batch("PRAGMA user_version = 19;")?;
-                }
-                19 => {
-                    migrate_read_indexes(&tx)?;
-                    tx.execute_batch("PRAGMA user_version = 20;")?;
-                }
-                20 => {
-                    migrate_label_indexes(&tx)?;
-                    tx.execute_batch("PRAGMA user_version = 21;")?;
-                }
-                21 => {
-                    migrate_prune_indexes(&tx)?;
-                    tx.execute_batch("PRAGMA user_version = 22;")?;
-                }
+                18..=21 => migrate_index_step(&tx, version)?,
                 _ => return Err(StoreError::BadSchemaVersion(version)),
             }
             tx.commit()?;

@@ -5,6 +5,25 @@
 
 use super::*;
 
+/// The index-building ladder steps (v19 to v22): each runs
+/// its step function and stamps the next version in the
+/// caller's transaction, so the step and its version bump
+/// commit together like every other rung.
+pub(crate) fn migrate_index_step(
+    tx: &rusqlite::Transaction<'_>,
+    version: i64,
+) -> Result<(), StoreError> {
+    match version {
+        18 => migrate_search_index(tx)?,
+        19 => migrate_read_indexes(tx)?,
+        20 => migrate_label_indexes(tx)?,
+        21 => migrate_prune_indexes(tx)?,
+        _ => return Err(StoreError::BadSchemaVersion(version)),
+    }
+    tx.execute_batch(&format!("PRAGMA user_version = {};", version + 1))?;
+    Ok(())
+}
+
 /// Whether `table` has `column`. The probe reads zero rows
 /// for a missing table, so it covers that case too: a
 /// migration step whose table or column never arrived can
