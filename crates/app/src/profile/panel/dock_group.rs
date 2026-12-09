@@ -3,8 +3,8 @@
 //! `ProfileKind::Group` arm of `draw_profile_dock`; the arm's
 //! dispatcher below only calls them in the original order.
 
-use super::super::dock::{
 use crate::tokens;
+use super::super::dock::{
     dock_card_section, dock_info_row, dock_prose, dock_row, dock_separator, info_bottom_rows,
     InfoDanger, DOCK_LABEL_X,
 };
