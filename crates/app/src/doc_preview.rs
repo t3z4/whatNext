@@ -366,17 +366,23 @@ impl App {
     /// decoded) shows the document card: glyph and extension
     /// on a panel card, the name under it, and the size read
     /// from disk under the name.
-    fn draw_doc_stage(&mut self, ui: &mut egui::Ui, panel: egui::Rect, t: Tokens) {
+    /// The staged item the stage shows: its kind, name, path,
+    /// and thumbnail handle when one decoded.
+    fn doc_stage_item(
+        &self,
+    ) -> (StagedKind, String, std::path::PathBuf, Option<(egui::TextureId, Vec2)>) {
         let index = self.conversation.composer.doc_preview.unwrap_or(0);
-        let (kind, name, path, thumb) = {
-            let staged_item = &self.conversation.composer.staged[index];
-            (
-                staged_item.kind,
-                staged_item.name.clone(),
-                staged_item.path.clone(),
-                staged_item.thumb.as_ref().map(|tex| (tex.id(), tex.size_vec2())),
-            )
-        };
+        let staged_item = &self.conversation.composer.staged[index];
+        (
+            staged_item.kind,
+            staged_item.name.clone(),
+            staged_item.path.clone(),
+            staged_item.thumb.as_ref().map(|tex| (tex.id(), tex.size_vec2())),
+        )
+    }
+
+    fn draw_doc_stage(&mut self, ui: &mut egui::Ui, panel: egui::Rect, t: Tokens) {
+        let (kind, name, path, thumb) = self.doc_stage_item();
         let stage = egui::Rect::from_min_max(
             egui::pos2(panel.left(), panel.top() + 64.0),
             egui::pos2(panel.right(), panel.bottom() - 168.0),
