@@ -1886,6 +1886,16 @@ fn status_progress(elapsed: f64, seconds: f64) -> f32 {
     (elapsed / seconds).clamp(0.0, 1.0) as f32
 }
 
+/// Seconds until the status viewer's next wake: the progress
+/// cadence while the item plays, so the segment fill moves
+/// with the timer instead of freezing until the advance, and
+/// never past the item's end, so the advance itself lands on
+/// time. An item already at its end wakes at once.
+fn status_wake_secs(elapsed: f64, seconds: f64) -> f64 {
+    let cadence = crate::motion::STATUS_PROGRESS_REPAINT_MS as f64 / 1000.0;
+    (seconds - elapsed).clamp(0.0, cadence)
+}
+
 /// Paints `tex` into `rect` covering it (centre-cropped)
 /// with the status card's rounded corners, through the
 /// image painter's own cover fit.
@@ -3844,20 +3854,18 @@ impl App {
                 advance = true;
             }
         }
-        // The advance frame still wakes the loop: without a
-        // repaint request here the next item never paints and
-        // its timer never starts, so a run that reaches its
-        // first advance freezes on the finished item instead
-        // of walking on (the timer stalled live at its first
-        // advance for exactly this reason). The clamp floors
-        // the wake at 50 ms, so an advance wakes almost at
-        // once while a mid-item frame wakes at the item end.
-        // A pause asks for nothing: the pause lift itself
-        // schedules the next frame.
+        // The playing item wakes the loop on the progress
+        // cadence: the segment fill moves with the timer
+        // instead of freezing until the advance, and the wake
+        // never lands past the item's end, so the advance
+        // frame itself still arrives on time (without a wake
+        // there the next item never paints and its timer
+        // never starts). A pause asks for nothing: the pause
+        // lift itself schedules the next frame.
         if !paused {
-            ctx.request_repaint_after(std::time::Duration::from_secs_f64(
-                (seconds - elapsed).clamp(0.05, seconds),
-            ));
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(status_wake_secs(
+                elapsed, seconds,
+            )));
         }
         let vid = crate::live::message_id(crate::live::STATUS_BROADCAST_JID, &status.id);
         let media = match &status.kind {
