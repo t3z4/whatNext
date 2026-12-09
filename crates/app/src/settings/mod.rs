@@ -734,10 +734,8 @@ pub(super) fn switch_row(
         srect,
         t,
         *on,
-        response.id,
-        response.hovered(),
-        response.is_pointer_button_down_on(),
-        response.has_focus(),
+        &response,
+        title,
     );
     if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
         *on = !*on;

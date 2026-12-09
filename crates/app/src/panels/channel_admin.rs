@@ -168,10 +168,8 @@ pub(crate) fn draw_channel_admin_section(
         switch_rect,
         t,
         meta.follower_muted,
-        resp.id,
-        resp.hovered(),
-        resp.is_pointer_button_down_on(),
-        resp.has_focus(),
+        &resp,
+        &crate::i18n::t("channels.follower_mute"),
     );
     if resp.clicked() {
         picks.follower_mute = Some(!meta.follower_muted);

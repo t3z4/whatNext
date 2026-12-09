@@ -355,25 +355,30 @@ pub fn switch_paint(
 /// The switch hosted by another interaction (the settings
 /// toggle row): the host owns the click, this runs the slide
 /// and interaction factors under the host's id and paints.
-#[allow(clippy::too_many_arguments)]
+/// The host also carries the accessible identity: the row's
+/// visible label names the switch, and the on state travels
+/// with it, so assistive technology announces the same
+/// control the eye sees instead of an unnamed toggle.
 pub fn switch_hosted(
     ui: &mut egui::Ui,
     rect: egui::Rect,
     t: Tokens,
     on: bool,
-    host: egui::Id,
-    hovered: bool,
-    down: bool,
-    focused: bool,
+    host: &egui::Response,
+    label: &str,
 ) {
+    host.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Switch, ui.is_enabled(), on, label.to_owned())
+    });
     // The thumb's slide runs through the shared factor, so it
     // takes the SWITCH duration as scaled by the Motion setting
     // (and snaps under Motion Off) instead of running on a raw
     // fixed-length animation the setting could not reach.
-    let k = crate::anim::switch_factor(ui, ("switch_thumb", host), on);
-    let hov = crate::anim::hover_factor(ui, ("switch", host), hovered);
-    let press = crate::anim::press_factor(ui, ("switch", host), down);
-    switch_paint(ui, rect, t, on, k, hov, press, focused);
+    let k = crate::anim::switch_factor(ui, ("switch_thumb", host.id), on);
+    let hov = crate::anim::hover_factor(ui, ("switch", host.id), host.hovered());
+    let press =
+        crate::anim::press_factor(ui, ("switch", host.id), host.is_pointer_button_down_on());
+    switch_paint(ui, rect, t, on, k, hov, press, host.has_focus());
 }
 
 /// The one switch: a crafted toggle in the canonical system.
@@ -382,21 +387,21 @@ pub fn switch_hosted(
 /// thumb slides the full inner length of the track on the
 /// motion system's SWITCH duration, the track steps on hover
 /// and press, and the control paints the shared focus ring.
-/// Toggles `on` in place.
-pub fn switch(ui: &mut egui::Ui, on: &mut bool, t: Tokens) {
+/// `label` is the visible text beside the switch; it names
+/// the control for assistive technology. Toggles `on` in
+/// place.
+pub fn switch(ui: &mut egui::Ui, on: &mut bool, t: Tokens, label: &str) {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(SWITCH_W, SWITCH_H), Sense::click());
-    switch_hosted(
-        ui,
-        rect,
-        t,
-        *on,
-        response.id,
-        response.hovered(),
-        response.is_pointer_button_down_on(),
-        response.has_focus(),
-    );
-    if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+    switch_hosted(ui, rect, t, *on, &response, label);
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    if response.clicked() {
         *on = !*on;
+        // Restate the accessible state after the toggle, so
+        // the announced value is the new one this frame.
+        let now = *on;
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(egui::Role::Switch, true, now, label.to_owned())
+        });
     }
 }
 

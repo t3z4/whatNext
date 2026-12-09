@@ -486,7 +486,7 @@ pub(crate) fn draw_profile_group_share_history(
         egui::Layout::right_to_left(egui::Align::Center),
         |ui| {
             let mut on = app.panels.groups.share_history;
-            crate::widgets::switch(ui, &mut on, dock.t);
+            crate::widgets::switch(ui, &mut on, dock.t, &crate::i18n::t("profile.share_history"));
             if on != app.panels.groups.share_history {
                 app.panels.groups.share_history = on;
             }
@@ -538,7 +538,7 @@ pub(crate) fn draw_profile_group_approval(
         egui::Layout::right_to_left(egui::Align::Center),
         |ui| {
             let mut on = approval_on;
-            crate::widgets::switch(ui, &mut on, dock.t);
+            crate::widgets::switch(ui, &mut on, dock.t, &crate::i18n::t("profile.approve_members"));
             if on != approval_on {
                 if let Some(jid) = app.live_jid(dock.chat.id) {
                     app.send_backend(backend::BackendCommand::SetMembershipApproval {

@@ -495,7 +495,7 @@ fn poll_builder_fields(
     ui.horizontal(|ui| {
         ui.label(crate::i18n::t("poll.allow_multiple"));
         ui.add_space((ui.available_width() - 46.0).max(0.0));
-        crate::widgets::switch(ui, &mut draft.multiple, t);
+        crate::widgets::switch(ui, &mut draft.multiple, t, &crate::i18n::t("poll.allow_multiple"));
     });
 }
 

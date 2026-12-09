@@ -288,10 +288,8 @@ fn doodle_card(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
         srect,
         t,
         app.settings.chat_doodle,
-        response.id,
-        response.hovered(),
-        response.is_pointer_button_down_on(),
-        response.has_focus(),
+        &response,
+        &crate::i18n::t("custom_theme.doodle"),
     );
     if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
         app.settings.chat_doodle = !app.settings.chat_doodle;

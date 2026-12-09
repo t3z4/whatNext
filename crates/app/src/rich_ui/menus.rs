@@ -2465,7 +2465,12 @@ impl App {
                                 .color(rgb(t.text_primary)),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            crate::widgets::switch(ui, &mut self.panels.new_chat.sync_to_phone, t);
+                            crate::widgets::switch(
+                                ui,
+                                &mut self.panels.new_chat.sync_to_phone,
+                                t,
+                                &crate::i18n::t("chats.sync_contact_to_phone"),
+                            );
                         });
                     });
                 });

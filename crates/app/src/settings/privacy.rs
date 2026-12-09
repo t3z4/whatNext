@@ -258,10 +258,8 @@ impl App {
             srect,
             t,
             disabled,
-            response.id,
-            response.hovered(),
-            response.is_pointer_button_down_on(),
-            response.has_focus(),
+            &response,
+            &title,
         );
         if learn_more {
             let _ = open::that("https://faq.whatsapp.com");

@@ -378,10 +378,8 @@ pub(crate) fn status_cross_post_rows(
             switch_rect,
             t,
             on,
-            resp.id,
-            resp.hovered(),
-            resp.is_pointer_button_down_on(),
-            resp.has_focus(),
+            &resp,
+            &crate::i18n::t(key),
         );
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             changed = Some(if is_fb { (Some(!on), None) } else { (None, Some(!on)) });
@@ -3590,10 +3588,8 @@ impl App {
             switch_rect,
             t,
             on,
-            resp.id,
-            resp.hovered(),
-            resp.is_pointer_button_down_on(),
-            resp.has_focus(),
+            &resp,
+            &crate::i18n::t("updates.instagram_story"),
         );
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             self.set_status_cross_post(None, Some(!on));

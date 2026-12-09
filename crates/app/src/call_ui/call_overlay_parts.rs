@@ -381,7 +381,7 @@ pub(crate) fn draw_call_waiting_room(
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let mut approval = waiting.approval_required;
-                        crate::widgets::switch(ui, &mut approval, t);
+                        crate::widgets::switch(ui, &mut approval, t, &crate::i18n::t("call.require_approval"));
                         if approval != waiting.approval_required {
                             action = Some(format!("approval:{approval}"));
                         }

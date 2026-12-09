@@ -1556,7 +1556,7 @@ fn link_create_approval_row(ui: &mut egui::Ui, t: core::theme::Tokens, approval:
                 .color(rgb(t.text_primary)),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            crate::widgets::switch(ui, approval, t);
+            crate::widgets::switch(ui, approval, t, &crate::i18n::t("call.require_approval"));
         });
     });
 }

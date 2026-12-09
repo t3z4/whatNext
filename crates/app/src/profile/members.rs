@@ -73,10 +73,8 @@ pub(super) fn dock_toggle_row(
         switch_rect,
         t,
         on,
-        resp.id,
-        resp.hovered(),
-        resp.is_pointer_button_down_on(),
-        resp.has_focus(),
+        &resp,
+        label,
     );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
