@@ -35,11 +35,7 @@ impl App {
                 ui.vertical_centered(|ui| {
                     // No app logo, the rail starts straight with navigation.
                     ui.add_space(SP_2);
-                    // The reference client's rail set, in its
-                    // order: Chats, Calls, Status, Channels,
-                    // Communities. Starred, Archived and the
-                    // group filter live in the chat list's own
-                    // surfaces, not on the rail.
+                    // The reference client's rail set, in its order.
                     let rail_labels = [
                         (
                             Screen::Chats,
@@ -65,20 +61,23 @@ impl App {
                     ];
                     for (screen, icon, label) in &rail_labels {
                         let screen = *screen;
-                        // The badge language: Chats carries the
-                        // total unread count pill; Status carries
-                        // the plain accent dot while an unviewed
-                        // update exists. Channels carries no
-                        // marker: the corpus documents the dot
-                        // for Status only (REPORT section 2.1;
-                        // ).
+                        // Chats carries the count pill; Status the dot.
                         let count = match screen {
                             Screen::Chats => unread,
                             _ => 0,
                         };
                         let dot = screen == Screen::Updates && status_unviewed;
-                        if rail_button(ui, *icon, label, self.shell.screen == screen, count, dot, t)
-                        {
+                        let dot_label = dot.then(|| crate::i18n::t("nav.new_updates"));
+                        if rail_button(
+                            ui,
+                            *icon,
+                            label,
+                            self.shell.screen == screen,
+                            count,
+                            dot,
+                            dot_label.as_deref(),
+                            t,
+                        ) {
                             self.shell.screen = screen;
                             // Rail navigation lands on the new
                             // screen's list; only in single-pane
@@ -100,19 +99,22 @@ impl App {
                         ui.add_space(SP_1);
                         self.rail_bug_center_entry(ui, t);
                         ui.add_space(SP_1);
-                        // The update entry, above the bug center
-                        // entry: a click checks in the
-                        // background and answers by toast, and
-                        // only a standing offer or staged
-                        // restart opens the dialog; the dot is
-                        // the standing
-                        // offer or staged restart, the same signal
-                        // the Settings > About row carries.
+                        // The update entry: a click checks in the
+                        // background and answers by toast; only a
+                        // standing offer opens the dialog.
                         {
                             let dot = self.update_available();
                             let label = crate::i18n::ts("nav.update");
-                            if rail_button(ui, crate::icons::Icon::Update, label, false, 0, dot, t)
-                            {
+                            if rail_button(
+                                ui,
+                                crate::icons::Icon::Update,
+                                label,
+                                false,
+                                0,
+                                dot,
+                                None,
+                                t,
+                            ) {
                                 let ctx = ui.ctx().clone();
                                 self.open_update_dialog(&ctx);
                             }
@@ -135,7 +137,7 @@ impl App {
             self.shell.screen == Screen::Chats && self.chatlist.selected_chat == meta_id
         });
         let label = crate::i18n::ts("nav.meta_ai");
-        if rail_button(ui, crate::icons::Icon::MetaAi, label, selected, 0, false, t) {
+        if rail_button(ui, crate::icons::Icon::MetaAi, label, selected, 0, false, None, t) {
             self.open_meta_ai_chat();
         }
     }
@@ -149,7 +151,7 @@ impl App {
         let dot = self.shell.bug_log.unseen_count() > 0;
         let label = crate::i18n::ts("nav.bug_center");
         let selected = self.shell.bug_log.open;
-        if rail_button(ui, crate::icons::Icon::BugReport, label, selected, 0, dot, t) {
+        if rail_button(ui, crate::icons::Icon::BugReport, label, selected, 0, dot, None, t) {
             self.shell.bug_log.open = !self.shell.bug_log.open;
         }
     }
