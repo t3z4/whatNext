@@ -1,32 +1,30 @@
 use crate::tokens;
 use eframe::egui::{self};
 
-/// The media viewer's stage palette and its small stateless
-/// helpers: the fixed dark stage colours, the stage icon
-/// button, and the transport and facts formatting. Split out
-/// of `viewer.rs` so the viewer file stays under the module
-/// fence's 1000-line ceiling; nothing here holds state, so
-/// the move is behaviour-identical.
-///
-/// The palette itself lives in `crate::tokens::viewer` and is
-/// re-exported here so existing import paths keep working.
+/// The media viewer's stateless stage helpers, split out of
+/// `viewer.rs` for the module fence. The palette lives in
+/// `crate::tokens::viewer`, re-exported for existing paths.
 pub(crate) use crate::tokens::viewer::{viewer_backdrop, VIEWER_TEXT, VIEWER_TEXT_SECONDARY};
 
-/// One icon button on the viewer's dark stage: a circular
-/// hover wash in the stage's own palette (the theme tokens do
-/// not apply on the fixed dark stage), the glyph in the stage's
-/// text colour, a tooltip, and the pointing hand. `active`
-/// paints the glyph filled in the accent, the starred state.
-/// Returns true on click.
+/// The stable widget id of one viewer bar button: the key
+/// names the seat, never the label, so a toggle whose label
+/// flips (star / unstar) keeps its id and keyboard focus.
+fn viewer_bar_id(key: &str) -> egui::Id {
+    egui::Id::unique(("viewer_bar", key.to_owned()))
+}
+
+/// One icon button on the viewer's dark stage. `key` is the
+/// seat's stable identity; `active` paints the starred state.
 pub(crate) fn viewer_icon_button(
     ui: &mut egui::Ui,
     rect: egui::Rect,
+    key: &str,
     icon: crate::icons::Icon,
     tooltip: &str,
     active: bool,
 ) -> bool {
     let resp = ui
-        .interact(rect, egui::Id::unique(("viewer_bar", tooltip.to_owned())), egui::Sense::click())
+        .interact(rect, viewer_bar_id(key), egui::Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(tooltip);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tooltip.to_owned()));
@@ -34,11 +32,10 @@ pub(crate) fn viewer_icon_button(
     // every other control; the starred seat rests at full
     // wash. The focus ring keeps the bar keyboard-readable
     // on the dark stage.
-    let hov =
-        crate::anim::hover_factor(ui, ("viewer_bar_wash", tooltip.to_owned()), resp.hovered());
+    let hov = crate::anim::hover_factor(ui, ("viewer_bar_wash", key.to_owned()), resp.hovered());
     let press = crate::anim::press_factor(
         ui,
-        ("viewer_bar_wash", tooltip.to_owned()),
+        ("viewer_bar_wash", key.to_owned()),
         resp.is_pointer_button_down_on(),
     );
     let wash = tokens::viewer::WASH;
@@ -85,6 +82,115 @@ pub(crate) fn viewer_icon_button(
     resp.clicked()
 }
 
+/// What one frame of the viewer's top bar asked for; the
+/// bar only reports, the viewer owns media and overflow.
+#[derive(Default)]
+pub(crate) struct ViewerTopBarAction {
+    pub(crate) close: bool,
+    pub(crate) toggle_overflow: bool,
+    pub(crate) download: bool,
+    pub(crate) forward: bool,
+    pub(crate) star: bool,
+    pub(crate) info: bool,
+    pub(crate) delete: bool,
+}
+
+/// The viewer's top bar: laid out from the right edge,
+/// registered for focus in reading order.
+pub(crate) fn viewer_top_bar(
+    ui: &mut egui::Ui,
+    bar: egui::Rect,
+    t: core::theme::Tokens,
+    view_once: bool,
+    starred: bool,
+    overflow_open: bool,
+) -> ViewerTopBarAction {
+    let mut action = ViewerTopBarAction::default();
+    // Seats measured from the right first, so the buttons
+    // can be created in reading order, pixel-identical.
+    let mut bx = bar.right() - 12.0;
+    let mut slot = || {
+        bx -= 40.0;
+        egui::Rect::from_min_size(egui::Pos2::new(bx, bar.top() + 12.0), egui::Vec2::splat(40.0))
+    };
+    let close_rect = slot();
+    let overflow_rect = slot();
+    let (star_rect, forward_rect, download_rect) = if view_once {
+        (None, None, None)
+    } else {
+        let download = slot();
+        let forward = slot();
+        let star = slot();
+        (Some(star), Some(forward), Some(download))
+    };
+    if let Some(rect) = star_rect {
+        if viewer_icon_button(
+            ui,
+            rect,
+            "star",
+            crate::icons::Icon::Star,
+            &crate::i18n::t(if starred { "menu.unstar" } else { "menu.star" }),
+            starred,
+        ) {
+            action.star = true;
+        }
+    }
+    if let Some(rect) = forward_rect {
+        if viewer_icon_button(
+            ui,
+            rect,
+            "forward",
+            crate::icons::Icon::Forward,
+            &crate::i18n::t("menu.forward"),
+            false,
+        ) {
+            action.forward = true;
+        }
+    }
+    if let Some(rect) = download_rect {
+        if viewer_icon_button(
+            ui,
+            rect,
+            "download",
+            crate::icons::Icon::Download,
+            &crate::i18n::t("viewer.download"),
+            false,
+        ) {
+            action.download = true;
+        }
+    }
+    if viewer_icon_button(
+        ui,
+        overflow_rect,
+        "overflow",
+        crate::icons::Icon::MoreVert,
+        &crate::i18n::t("conversation.more_options"),
+        overflow_open,
+    ) {
+        action.toggle_overflow = true;
+    }
+    if viewer_icon_button(
+        ui,
+        close_rect,
+        "close",
+        crate::icons::Icon::Cancel,
+        &crate::i18n::t("common.close"),
+        false,
+    ) {
+        action.close = true;
+    }
+    // Overflow: message info and delete for me, the same
+    // actions as the bubble's context menu.
+    if overflow_open {
+        match paint_overflow_menu(ui, bar, t) {
+            Some(0) => action.info = true,
+            Some(_) => action.delete = true,
+            None => {}
+        }
+    }
+    action
+}
+
 /// A playback clock reading: `m:ss` under an hour, `h:mm:ss`
 /// above it. Pure formatting for the viewer's transport line.
 pub(crate) fn video_clock(secs: f64) -> String {
@@ -107,6 +213,98 @@ pub(crate) fn video_size(bytes: u64) -> String {
     }
 }
 
+/// The seek slider's stable widget id, shared by the
+/// transport that registers it and the viewers that must
+/// know whether it holds keyboard focus.
+fn seek_slider_id() -> egui::Id {
+    egui::Id::unique("video_seek")
+}
+
+/// Whether the video seek slider holds keyboard focus.
+pub(crate) fn seek_slider_focused(ctx: &egui::Context) -> bool {
+    ctx.memory(|m| m.focused()) == Some(seek_slider_id())
+}
+
+/// The media step an arrow key asks for, or none while
+/// the seek slider holds focus (then arrows step the
+/// position). Shared by media and status viewers, whose
+/// stage and slider are the same; right wins a tie.
+pub(crate) fn arrow_step(seek_focused: bool, left: bool, right: bool) -> Option<i32> {
+    if seek_focused {
+        None
+    } else if right {
+        Some(1)
+    } else if left {
+        Some(-1)
+    } else {
+        None
+    }
+}
+
+/// One keyboard seek step: a twentieth of the duration, at
+/// least a second, so short clips still move visibly.
+fn seek_step(duration: f64) -> f64 {
+    (duration / 20.0).max(1.0)
+}
+
+/// A keyboard seek target held inside the media: stepping
+/// past either end lands on the end, never outside it.
+fn seek_clamp(target: f64, duration: f64) -> f64 {
+    target.clamp(0.0, duration.max(0.0))
+}
+
+/// The seek slider's accessibility description: its name
+/// and the current position as the numeric value.
+fn seek_widget_info(label: String, position: f64, duration: f64) -> egui::WidgetInfo {
+    egui::WidgetInfo::slider(duration > 0.0, seek_clamp(position, duration), label)
+}
+
+/// The seek slider's range and step on its accesskit
+/// node (WidgetInfo has no fields for them), declared the
+/// way egui's own slider does, with answered actions.
+fn declare_seek_slider(ui: &egui::Ui, position: f64, duration: f64) {
+    if duration <= 0.0 {
+        return;
+    }
+    ui.ctx().accesskit_node_builder(seek_slider_id(), |builder| {
+        use egui::accesskit::Action;
+        builder.set_min_numeric_value(0.0);
+        builder.set_max_numeric_value(duration);
+        builder.set_numeric_value_step(seek_step(duration));
+        builder.add_action(Action::SetValue);
+        if position < duration {
+            builder.add_action(Action::Increment);
+        }
+        if position > 0.0 {
+            builder.add_action(Action::Decrement);
+        }
+    });
+}
+
+/// A screen-reader seek: an absolute set, or increment /
+/// decrement steps from the presented position.
+fn seek_action_request(ui: &egui::Ui, position: f64, duration: f64) -> Option<f64> {
+    if duration <= 0.0 {
+        return None;
+    }
+    ui.input(|input| {
+        use egui::accesskit::{Action, ActionData};
+        let set = input
+            .accesskit_action_requests(seek_slider_id(), Action::SetValue)
+            .filter_map(|request| match request.data {
+                Some(ActionData::NumericValue(value)) => Some(value),
+                _ => None,
+            })
+            .last();
+        if let Some(value) = set {
+            return Some(seek_clamp(value, duration));
+        }
+        let steps = input.num_accesskit_action_requests(seek_slider_id(), Action::Increment) as f64
+            - input.num_accesskit_action_requests(seek_slider_id(), Action::Decrement) as f64;
+        (steps != 0.0).then(|| seek_clamp(position + steps * seek_step(duration), duration))
+    })
+}
+
 /// What one click on the video transport asked for. The
 /// viewer owns the player and the window, so the bar only
 /// reports; it never touches either itself.
@@ -117,12 +315,9 @@ pub(crate) enum TransportAction {
     ToggleFullscreen,
 }
 
-/// The native video transport: one control bar inside the
-/// frame's bottom edge (play/pause, seek, time, mute,
-/// fullscreen), not a centre disc with the seek bar and
-/// clock stacked under the frame. `muted` is `None` when
-/// the video has no playing sound track, and then no mute
-/// button is drawn rather than a dead one.
+/// The native video transport bar inside the frame's bottom
+/// edge. `muted` is `None` with no sound track; controls
+/// register for keyboard focus in visual order.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn video_transport(
     ui: &mut egui::Ui,
@@ -147,24 +342,10 @@ pub(crate) fn video_transport(
     );
     let mut action = None;
     // The transport's buttons are the stage's own icon
-    // button, not a second hand-rolled dialect: the same
-    // hover wash, press step, focus ring, pointing hand and
-    // tooltip the viewer's top bar wears. They rested as
-    // bare glyphs with no state at all before.
+    // button (wash, press, ring, tooltip), seats measured
+    // first so creation follows visual order, pixel-same.
     let play_center = egui::Pos2::new(control.left() + 24.0, control.center().y);
     let play_rect = egui::Rect::from_center_size(play_center, egui::Vec2::splat(36.0));
-    let play_label = crate::i18n::t(if playing { "viewer.pause" } else { "viewer.play" });
-    if viewer_icon_button(
-        ui,
-        play_rect,
-        if playing { crate::icons::Icon::Pause } else { crate::icons::Icon::Play },
-        &play_label,
-        false,
-    ) {
-        action = Some(TransportAction::TogglePlay);
-    }
-    // Right-hand buttons, laid out from the bar's right
-    // edge: fullscreen, then mute when there is sound.
     let mut bx = control.right();
     let mut slot = || {
         bx -= 36.0;
@@ -174,37 +355,7 @@ pub(crate) fn video_transport(
         )
     };
     let fs_rect = slot();
-    let fs_label =
-        crate::i18n::t(if fullscreen { "viewer.exit_fullscreen" } else { "viewer.fullscreen" });
-    if viewer_icon_button(
-        ui,
-        fs_rect,
-        if fullscreen {
-            crate::icons::Icon::FullscreenExit
-        } else {
-            crate::icons::Icon::Fullscreen
-        },
-        &fs_label,
-        false,
-    ) {
-        action = Some(TransportAction::ToggleFullscreen);
-    }
-    if let Some(muted) = muted {
-        let mute_rect = slot();
-        let mute_label = crate::i18n::t(if muted { "common.unmute" } else { "common.mute" });
-        if viewer_icon_button(
-            ui,
-            mute_rect,
-            if muted { crate::icons::Icon::VolumeOff } else { crate::icons::Icon::VolumeUp },
-            &mute_label,
-            false,
-        ) {
-            action = Some(TransportAction::ToggleMute);
-        }
-    }
-    // Seek bar between the toggle and the clock: the filled
-    // part is the presented position over the real duration;
-    // clicking or dragging seeks there.
+    let mute_rect = muted.map(|_| slot());
     let clock = format!("{} / {}", video_clock(position), video_clock(duration));
     // Measured, not assumed: an hour-plus clock is wider
     // than the fixed slot the bar used to reserve, and the
@@ -223,6 +374,21 @@ pub(crate) fn video_transport(
         egui::Pos2::new(control.left() + 48.0, control.center().y - 2.0),
         egui::Vec2::new((bx - control.left() - 48.0 - clock_w).max(40.0), 4.0),
     );
+    // Play / pause.
+    let play_label = crate::i18n::t(if playing { "viewer.pause" } else { "viewer.play" });
+    if viewer_icon_button(
+        ui,
+        play_rect,
+        "video_toggle",
+        if playing { crate::icons::Icon::Pause } else { crate::icons::Icon::Play },
+        &play_label,
+        false,
+    ) {
+        action = Some(TransportAction::TogglePlay);
+    }
+    // Seek bar between the toggle and the clock: the filled
+    // part is the presented position over the real duration;
+    // clicking or dragging seeks there.
     painter.rect_filled(
         bar,
         egui::CornerRadius::same(tokens::RADIUS_HAIRLINE),
@@ -231,7 +397,7 @@ pub(crate) fn video_transport(
     let bar_resp = ui
         .interact(
             bar.expand2(egui::Vec2::new(0.0, 10.0)),
-            egui::Id::unique("video_seek"),
+            seek_slider_id(),
             egui::Sense::click_and_drag(),
         )
         .on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -257,32 +423,41 @@ pub(crate) fn video_transport(
             accent,
         );
     }
-    let seek_label = format!(
-        "{}, {} / {}",
-        crate::i18n::t("viewer.seek"),
-        video_clock(position),
-        video_clock(duration)
-    );
-    bar_resp.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::Role::Slider, duration > 0.0, seek_label.clone())
-    });
+    let seek_label = crate::i18n::t("viewer.seek");
+    bar_resp.widget_info(|| seek_widget_info(seek_label.clone(), position, duration));
+    declare_seek_slider(ui, position, duration);
+    if let Some(target) = seek_action_request(ui, position, duration) {
+        action = Some(TransportAction::Seek(target));
+    }
     if bar_resp.has_focus() {
-        painter.rect_stroke(
-            bar.expand2(egui::Vec2::new(2.0, 8.0)),
+        // The ring wraps the seek hit area, so the focused
+        // slider reads at the size the pointer grabs.
+        ui.painter().rect_stroke(
+            bar.expand2(egui::Vec2::new(0.0, 10.0)),
             egui::CornerRadius::same(tokens::RADIUS_HAIRLINE),
             egui::Stroke::new(1.5, egui::Color32::WHITE),
-            egui::StrokeKind::Outside,
+            egui::StrokeKind::Inside,
         );
-        // A focused seek bar owns the arrow keys (the
-        // viewer skips its media stepping while it holds
-        // focus): five seconds a press, clamped to the
-        // real duration.
+        // Arrow keys step the position while the slider holds
+        // focus, Home and End reach the ends: the keyboard
+        // counterpart of clicking or dragging the bar.
         if duration > 0.0 {
-            if ui.ctx().input(|i| i.key_pressed(egui::Key::ArrowLeft)) {
-                action = Some(TransportAction::Seek((position - 5.0).clamp(0.0, duration)));
-            }
-            if ui.ctx().input(|i| i.key_pressed(egui::Key::ArrowRight)) {
-                action = Some(TransportAction::Seek((position + 5.0).clamp(0.0, duration)));
+            let step = seek_step(duration);
+            let target = ui.input(|i| {
+                if i.key_pressed(egui::Key::ArrowLeft) {
+                    Some(position - step)
+                } else if i.key_pressed(egui::Key::ArrowRight) {
+                    Some(position + step)
+                } else if i.key_pressed(egui::Key::Home) {
+                    Some(0.0)
+                } else if i.key_pressed(egui::Key::End) {
+                    Some(duration)
+                } else {
+                    None
+                }
+            });
+            if let Some(target) = target {
+                action = Some(TransportAction::Seek(seek_clamp(target, duration)));
             }
         }
     }
@@ -299,9 +474,39 @@ pub(crate) fn video_transport(
         egui::FontId::proportional(tokens::TEXT_LABEL),
         egui::Color32::WHITE,
     );
+    // Mute, when there is sound to mute.
+    if let (Some(muted), Some(mute_rect)) = (muted, mute_rect) {
+        let mute_label = crate::i18n::t(if muted { "common.unmute" } else { "common.mute" });
+        if viewer_icon_button(
+            ui,
+            mute_rect,
+            "video_mute",
+            if muted { crate::icons::Icon::VolumeOff } else { crate::icons::Icon::VolumeUp },
+            &mute_label,
+            false,
+        ) {
+            action = Some(TransportAction::ToggleMute);
+        }
+    }
+    // Fullscreen, the bar's right edge.
+    let fs_label =
+        crate::i18n::t(if fullscreen { "viewer.exit_fullscreen" } else { "viewer.fullscreen" });
+    if viewer_icon_button(
+        ui,
+        fs_rect,
+        "video_fullscreen",
+        if fullscreen {
+            crate::icons::Icon::FullscreenExit
+        } else {
+            crate::icons::Icon::Fullscreen
+        },
+        &fs_label,
+        false,
+    ) {
+        action = Some(TransportAction::ToggleFullscreen);
+    }
     action
 }
-
 /// The caption pill: the caption galley in its own
 /// translucent stage band, the same band as the top bar,
 /// so a caption over the photo's foot stays readable.
@@ -368,6 +573,11 @@ pub(crate) fn paint_overflow_menu(
         resp.widget_info(|| {
             egui::WidgetInfo::labeled(egui::Role::MenuItem, true, label.to_owned())
         });
+        let row_hov = crate::anim::hover_factor(
+            ui,
+            ("viewer_overflow_row", which),
+            resp.hovered() || resp.has_focus(),
+        );
         if resp.has_focus() {
             ui.painter().rect_stroke(
                 row.shrink2(egui::Vec2::new(6.0, 3.0)),
@@ -376,7 +586,6 @@ pub(crate) fn paint_overflow_menu(
                 egui::StrokeKind::Inside,
             );
         }
-        let row_hov = crate::anim::hover_factor(ui, ("viewer_overflow_row", which), resp.hovered());
         if row_hov > 0.001 {
             let wash = tokens::viewer::OVERFLOW_ROW_HOVER;
             ui.painter().rect_filled(
@@ -634,5 +843,166 @@ mod viewer_zoom_tests {
         zoom.toggle(pos2(500.0, 416.0), fit(), stage());
         assert_eq!(zoom.scale, 1.0, "double click again returns to fit");
         assert_eq!(zoom.pan, vec2(0.0, 0.0));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        arrow_step, seek_clamp, seek_slider_id, seek_widget_info, video_clock, video_transport,
+        viewer_bar_id, viewer_top_bar,
+    };
+    use eframe::egui;
+
+    #[test]
+    fn keyboard_seek_stays_inside_the_media() {
+        assert_eq!(seek_clamp(-5.0, 60.0), 0.0);
+        assert_eq!(seek_clamp(30.0, 60.0), 30.0);
+        assert_eq!(seek_clamp(90.0, 60.0), 60.0);
+        assert_eq!(seek_clamp(10.0, 0.0), 0.0);
+    }
+
+    #[test]
+    fn transport_clock_reads_minutes_then_hours() {
+        assert_eq!(video_clock(0.0), "0:00");
+        assert_eq!(video_clock(65.0), "1:05");
+        assert_eq!(video_clock(3661.0), "1:01:01");
+    }
+
+    #[test]
+    fn arrows_seek_while_the_slider_is_focused_and_navigate_otherwise() {
+        // Seek focused: neither arrow steps the media, in
+        // either viewer that shares this guard.
+        assert_eq!(arrow_step(true, true, false), None);
+        assert_eq!(arrow_step(true, false, true), None);
+        assert_eq!(arrow_step(true, true, true), None);
+        // Otherwise the arrows navigate, right winning a tie.
+        assert_eq!(arrow_step(false, true, false), Some(-1));
+        assert_eq!(arrow_step(false, false, true), Some(1));
+        assert_eq!(arrow_step(false, true, true), Some(1));
+        assert_eq!(arrow_step(false, false, false), None);
+    }
+
+    #[test]
+    fn seek_slider_reports_its_value() {
+        let info = seek_widget_info("Seek".to_owned(), 30.0, 60.0);
+        assert_eq!(info.role, egui::Role::Slider);
+        assert!(info.enabled);
+        assert_eq!(info.label.as_deref(), Some("Seek"));
+        assert_eq!(info.value, Some(30.0));
+        // A position past the end reports the end, and a
+        // duration-less slider reports disabled at zero.
+        assert_eq!(seek_widget_info("Seek".to_owned(), 90.0, 60.0).value, Some(60.0));
+        let empty = seek_widget_info("Seek".to_owned(), 10.0, 0.0);
+        assert!(!empty.enabled);
+        assert_eq!(empty.value, Some(0.0));
+    }
+
+    /// The focused widget after each of `tabs` Tab presses,
+    /// drawing the same surface every frame.
+    fn tab_sequence(mut draw: impl FnMut(&mut egui::Ui), tabs: usize) -> Vec<Option<egui::Id>> {
+        let ctx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(800.0, 600.0));
+        let mut out = ctx
+            .run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, &mut draw);
+        out.textures_delta.clear();
+        let mut focused = Vec::new();
+        for _ in 0..tabs {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                events: vec![egui::Event::Key {
+                    key: egui::Key::Tab,
+                    physical_key: Some(egui::Key::Tab),
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, &mut draw);
+            out.textures_delta.clear();
+            focused.push(ctx.memory(|m| m.focused()));
+        }
+        focused
+    }
+
+    #[test]
+    fn transport_tabs_in_visual_order() {
+        let focused = tab_sequence(
+            |ui| {
+                let control = egui::Rect::from_min_size(
+                    egui::Pos2::new(100.0, 500.0),
+                    egui::Vec2::new(600.0, 40.0),
+                );
+                let _ = video_transport(
+                    ui,
+                    control,
+                    0,
+                    egui::Color32::WHITE,
+                    false,
+                    30.0,
+                    60.0,
+                    Some(false),
+                    false,
+                );
+            },
+            4,
+        );
+        assert_eq!(
+            focused,
+            vec![
+                Some(viewer_bar_id("video_toggle")),
+                Some(seek_slider_id()),
+                Some(viewer_bar_id("video_mute")),
+                Some(viewer_bar_id("video_fullscreen")),
+            ]
+        );
+    }
+
+    #[test]
+    fn top_bar_tabs_in_reading_order_with_the_overflow_rows_after_it() {
+        let focused = tab_sequence(
+            |ui| {
+                let bar = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(800.0, 64.0));
+                let _ = viewer_top_bar(ui, bar, core::theme::Tokens::dark(), false, false, true);
+            },
+            7,
+        );
+        assert_eq!(
+            focused,
+            vec![
+                Some(viewer_bar_id("star")),
+                Some(viewer_bar_id("forward")),
+                Some(viewer_bar_id("download")),
+                Some(viewer_bar_id("overflow")),
+                Some(viewer_bar_id("close")),
+                Some(egui::Id::unique(("viewer_overflow_row", 0_u8))),
+                Some(egui::Id::unique(("viewer_overflow_row", 1_u8))),
+            ]
+        );
+    }
+
+    #[test]
+    fn star_toggle_keeps_its_focus_across_the_label_flip() {
+        let ctx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(800.0, 600.0));
+        let bar = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(800.0, 64.0));
+        let draw = |ui: &mut egui::Ui, starred: bool| {
+            let _ = viewer_top_bar(ui, bar, core::theme::Tokens::dark(), false, starred, false);
+        };
+        let mut out = ctx
+            .run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
+                draw(ui, false)
+            });
+        out.textures_delta.clear();
+        ctx.memory_mut(|m| m.request_focus(viewer_bar_id("star")));
+        // The toggle flips the label to unstar; the seat's id
+        // does not move, so the focus survives the frame.
+        let mut out = ctx
+            .run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
+                draw(ui, true)
+            });
+        out.textures_delta.clear();
+        assert_eq!(ctx.memory(|m| m.focused()), Some(viewer_bar_id("star")));
     }
 }

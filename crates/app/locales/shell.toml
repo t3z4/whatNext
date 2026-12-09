@@ -18,6 +18,7 @@
 "nav.calls" = "Calls"
 "nav.meta_ai" = "Meta AI"
 "nav.updates" = "Updates"
+"nav.new_updates" = "new updates"
 
 # ---- connect ----
 "connect.title" = "Scan to log in"
