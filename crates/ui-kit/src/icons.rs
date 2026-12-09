@@ -30,7 +30,7 @@
 //! font's own codepoints file; only this font can render them, and
 //! the build script verifies every one survives subsetting.
 
-use egui::{self, Align2, Color32, FontFamily, FontId, Pos2};
+use egui::{self, Align2, Color32, FontId, Pos2};
 
 mod generated;
 
@@ -321,13 +321,13 @@ fn text_glyph(
     center: Pos2,
     size: f32,
     color: Color32,
-    family: &str,
+    family: &'static str,
 ) {
     painter.text(
         center,
         Align2::CENTER_CENTER,
         glyph(icon),
-        FontId::new(size * optical(icon), FontFamily::Name(family.into())),
+        FontId::new(size * optical(icon), crate::theme::named_family(family)),
         color,
     );
 }
@@ -339,13 +339,13 @@ fn text_glyph_wds(
     center: Pos2,
     size: f32,
     color: Color32,
-    family: &str,
+    family: &'static str,
 ) {
     painter.text(
         center,
         Align2::CENTER_CENTER,
         ch,
-        FontId::new(size, FontFamily::Name(family.into())),
+        FontId::new(size, crate::theme::named_family(family)),
         color,
     );
 }
@@ -394,7 +394,7 @@ pub fn draw_centered_ink(
     } else {
         (glyph(icon), "whatNext-material", size * optical(icon))
     };
-    let font = FontId::new(font_size, FontFamily::Name(family.into()));
+    let font = FontId::new(font_size, crate::theme::named_family(family));
     let galley = painter.ctx().fonts_mut(|f| f.layout_no_wrap(ch.to_string(), font, color));
     if icon == Icon::MetaAi {
         let _ = bg;
@@ -447,7 +447,7 @@ fn meta_ai_ramp(t: f32) -> Color32 {
     Color32::from_rgb(mix(0), mix(1), mix(2))
 }
 
-fn draw_meta_ai(painter: &egui::Painter, center: Pos2, size: f32, family: &str) {
+fn draw_meta_ai(painter: &egui::Painter, center: Pos2, size: f32, family: &'static str) {
     let Some(ch) = wds_glyph(Icon::MetaAi) else { return };
     let top = center.y - size / 2.0;
     let bands = (size.ceil() as i32).max(1);
