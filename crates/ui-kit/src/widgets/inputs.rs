@@ -612,7 +612,6 @@ pub fn checkbox_row(ui: &mut egui::Ui, t: Tokens, checked: bool, label: &str) ->
 mod tests {
     use super::{checkbox_row, form_control_w_for, radio_row, FORM_CONTROL_W};
 
-
     /// A long radio label and hint stay inside a narrow
     /// row instead of painting past its right edge.
     #[test]
@@ -710,7 +709,6 @@ mod tests {
             label.right()
         );
     }
-
 
     /// The radio row's label truncates inside its row, the
     /// checkbox row's guarantee: the unbounded painter text
