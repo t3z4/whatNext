@@ -43,7 +43,11 @@ pub(crate) fn call_overlay_layout(
     // difference back, so the identity block keeps its
     // exact height and the stage fit at the minimum
     // window is unchanged.
-    let identity_h = STAGE_AVATAR_RADIUS * 2.0 + 2.0 + 25.0 + 4.0 + 20.0
+    let identity_h = STAGE_AVATAR_RADIUS * 2.0
+        + 2.0
+        + 25.0
+        + 4.0
+        + 20.0
         + if call.video_note.is_some() { 18.0 } else { 0.0 };
     let reactions_h = if call.phase == CallUiPhase::Active { SP_SECTION + 36.0 } else { 0.0 };
     let group_row =
@@ -127,8 +131,11 @@ pub(crate) fn paint_call_stage_caption(
         // entirely above the
         // stage.
         if rect.contains_rect(chip) {
-            ui.painter()
-            .rect_filled(chip, f32::from(t.radius.micro), crate::tokens::media::CALL_CHIP);
+            ui.painter().rect_filled(
+                chip,
+                f32::from(t.radius.micro),
+                crate::tokens::media::CALL_CHIP,
+            );
             ui.painter().galley(chip.min + Vec2::new(7.0, 3.0), galley, egui::Color32::WHITE);
         }
     }
@@ -436,19 +443,15 @@ pub(crate) fn draw_call_reactions(
             for emoji in REACTIONS {
                 let mine = call.my_reaction.as_deref() == Some(emoji);
                 let (rect, resp) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::click());
-                let hov =
-                    crate::anim::hover_factor(ui, ("call_reaction", emoji), resp.hovered());
+                let hov = crate::anim::hover_factor(ui, ("call_reaction", emoji), resp.hovered());
                 let press = crate::anim::press_factor(
                     ui,
                     ("call_reaction", emoji),
                     resp.is_pointer_button_down_on(),
                 );
                 if mine || hov > 0.001 || press > 0.001 {
-                    let alpha = if mine {
-                        255
-                    } else {
-                        (hov * 150.0 + press * 105.0).min(255.0) as u8
-                    };
+                    let alpha =
+                        if mine { 255 } else { (hov * 150.0 + press * 105.0).min(255.0) as u8 };
                     ui.painter().circle_filled(
                         rect.center(),
                         18.0 - press * 1.0,
@@ -456,20 +459,29 @@ pub(crate) fn draw_call_reactions(
                     );
                 }
                 if mine {
-                    ui.painter()
-                        .circle_stroke(rect.center(), 18.0, egui::Stroke::new(1.5, rgb(t.accent)));
+                    ui.painter().circle_stroke(
+                        rect.center(),
+                        18.0,
+                        egui::Stroke::new(1.5, rgb(t.accent)),
+                    );
                 }
                 if resp.has_focus() {
-                    ui.painter()
-                        .circle_stroke(rect.center(), 20.0, egui::Stroke::new(1.5, rgb(t.accent)));
+                    ui.painter().circle_stroke(
+                        rect.center(),
+                        20.0,
+                        egui::Stroke::new(1.5, rgb(t.accent)),
+                    );
                 }
                 let galley = ui.painter().layout_no_wrap(
                     emoji.to_owned(),
                     egui::FontId::proportional(crate::theme::TEXT_HEADING),
                     rgb(t.text_primary),
                 );
-                ui.painter()
-                    .galley(rect.center() - galley.size() / 2.0, galley, rgb(t.text_primary));
+                ui.painter().galley(
+                    rect.center() - galley.size() / 2.0,
+                    galley,
+                    rgb(t.text_primary),
+                );
                 if resp
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
                     .on_hover_text(emoji)
@@ -750,7 +762,6 @@ pub(crate) fn call_disc_row(
     clicked
 }
 
-
 /// What one overlay action does, split out of the draw so
 /// the stage's paint and its consequences stay separate
 /// reads. The speaker arm stages its optimistic flip here
@@ -762,11 +773,8 @@ pub(crate) fn dispatch_call_action(app: &mut App, action: Option<String>) {
         Some("end") => app.end_active_call(),
         Some("mute") => app.toggle_call_mute(),
         Some("speaker") => {
-            let staged = app
-                .calls
-                .active
-                .as_ref()
-                .map(|call| (!call.speaker, (call.muted, call.speaker)));
+            let staged =
+                app.calls.active.as_ref().map(|call| (!call.speaker, (call.muted, call.speaker)));
             if let Some((speaker, backup)) = staged {
                 if app.send_backend_outcome(BackendCommand::SetCallSpeaker { speaker }) {
                     if let Some(call) = &mut app.calls.active {
@@ -796,4 +804,5 @@ pub(crate) fn dispatch_call_action(app: &mut App, action: Option<String>) {
             }
         }
         None => {}
-    }}
+    }
+}

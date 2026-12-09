@@ -33,18 +33,16 @@ pub(crate) fn viewer_icon_button(
     // every other control; the starred seat rests at full
     // wash. The focus ring keeps the bar keyboard-readable
     // on the dark stage.
-    let hov = crate::anim::hover_factor(ui, ("viewer_bar_wash", tooltip.to_owned()), resp.hovered());
+    let hov =
+        crate::anim::hover_factor(ui, ("viewer_bar_wash", tooltip.to_owned()), resp.hovered());
     let press = crate::anim::press_factor(
         ui,
         ("viewer_bar_wash", tooltip.to_owned()),
         resp.is_pointer_button_down_on(),
     );
     let wash = tokens::viewer::WASH;
-    let wash_a = if active {
-        wash.a()
-    } else {
-        (hov * f32::from(wash.a()) + press * 18.0).min(40.0) as u8
-    };
+    let wash_a =
+        if active { wash.a() } else { (hov * f32::from(wash.a()) + press * 18.0).min(40.0) as u8 };
     if wash_a > 0 {
         ui.painter().circle_filled(
             rect.center(),

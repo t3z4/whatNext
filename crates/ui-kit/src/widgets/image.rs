@@ -24,22 +24,34 @@ fn rounded_boundary(rect: Rect, radius: CornerRadius) -> Vec<Pos2> {
     let corners = [
         // (centre, radius, start angle) clockwise from top-left.
         (
-            Pos2::new(rect.left() + f32::from(radius.nw).min(max_r), rect.top() + f32::from(radius.nw).min(max_r)),
+            Pos2::new(
+                rect.left() + f32::from(radius.nw).min(max_r),
+                rect.top() + f32::from(radius.nw).min(max_r),
+            ),
             f32::from(radius.nw).min(max_r),
             std::f32::consts::PI,
         ),
         (
-            Pos2::new(rect.right() - f32::from(radius.ne).min(max_r), rect.top() + f32::from(radius.ne).min(max_r)),
+            Pos2::new(
+                rect.right() - f32::from(radius.ne).min(max_r),
+                rect.top() + f32::from(radius.ne).min(max_r),
+            ),
             f32::from(radius.ne).min(max_r),
             -std::f32::consts::FRAC_PI_2,
         ),
         (
-            Pos2::new(rect.right() - f32::from(radius.se).min(max_r), rect.bottom() - f32::from(radius.se).min(max_r)),
+            Pos2::new(
+                rect.right() - f32::from(radius.se).min(max_r),
+                rect.bottom() - f32::from(radius.se).min(max_r),
+            ),
             f32::from(radius.se).min(max_r),
             0.0,
         ),
         (
-            Pos2::new(rect.left() + f32::from(radius.sw).min(max_r), rect.bottom() - f32::from(radius.sw).min(max_r)),
+            Pos2::new(
+                rect.left() + f32::from(radius.sw).min(max_r),
+                rect.bottom() - f32::from(radius.sw).min(max_r),
+            ),
             f32::from(radius.sw).min(max_r),
             std::f32::consts::FRAC_PI_2,
         ),
@@ -84,7 +96,11 @@ pub fn paint_rounded_image(
         )
     };
     let mut mesh = egui::Mesh::with_texture(tex);
-    mesh.vertices.push(egui::epaint::Vertex { pos: rect.center(), uv: uv_at(rect.center()), color: tint });
+    mesh.vertices.push(egui::epaint::Vertex {
+        pos: rect.center(),
+        uv: uv_at(rect.center()),
+        color: tint,
+    });
     for pos in &boundary {
         mesh.vertices.push(egui::epaint::Vertex { pos: *pos, uv: uv_at(*pos), color: tint });
     }
@@ -110,7 +126,9 @@ mod tests {
         let points = rounded_boundary(rect(), CornerRadius::same(12));
         assert!(points.iter().all(|p| rect().contains(*p)));
         // No boundary point sits on a square corner.
-        for corner in [rect().left_top(), rect().right_top(), rect().right_bottom(), rect().left_bottom()] {
+        for corner in
+            [rect().left_top(), rect().right_top(), rect().right_bottom(), rect().left_bottom()]
+        {
             assert!(points.iter().all(|p| p.distance(corner) > 4.0), "corner {corner:?} kept");
         }
     }

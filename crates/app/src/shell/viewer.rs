@@ -438,8 +438,7 @@ impl App {
                             egui::Pos2::new(rect.left() + 36.0, rect.center().y),
                             egui::Vec2::splat(40.0),
                         );
-                        ui.painter()
-                            .circle_filled(r.center(), 20.0, tokens::viewer::CONTROL_BAR);
+                        ui.painter().circle_filled(r.center(), 20.0, tokens::viewer::CONTROL_BAR);
                         if viewer_icon_button(
                             ui,
                             r,
@@ -455,8 +454,7 @@ impl App {
                             egui::Pos2::new(rect.right() - 36.0, rect.center().y),
                             egui::Vec2::splat(40.0),
                         );
-                        ui.painter()
-                            .circle_filled(r.center(), 20.0, tokens::viewer::CONTROL_BAR);
+                        ui.painter().circle_filled(r.center(), 20.0, tokens::viewer::CONTROL_BAR);
                         if viewer_icon_button(
                             ui,
                             r,

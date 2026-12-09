@@ -1161,8 +1161,7 @@ pub(crate) fn message_bubble(
         // are bare artwork and take no shadow.
         if msg.kind != MessageKind::Sticker {
             painter.add(
-                crate::theme::bubble_shadow(t)
-                    .as_shape(rect, CornerRadius::same(t.radius.bubble)),
+                crate::theme::bubble_shadow(t).as_shape(rect, CornerRadius::same(t.radius.bubble)),
             );
         }
         if mine {

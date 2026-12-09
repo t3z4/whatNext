@@ -128,8 +128,11 @@ fn stage_disc_wash(
         ui.painter().circle_filled(rect.center(), 20.0, fill);
     } else if hov > 0.001 || press > 0.001 {
         let alpha = (hov * 150.0 + press * 105.0).min(255.0) as u8;
-        ui.painter()
-            .circle_filled(rect.center(), 20.0, crate::theme::glass_wash(t, t.bg_panel_alt, alpha));
+        ui.painter().circle_filled(
+            rect.center(),
+            20.0,
+            crate::theme::glass_wash(t, t.bg_panel_alt, alpha),
+        );
     }
     if resp.has_focus() {
         ui.painter().circle_stroke(rect.center(), 23.0, Stroke::new(1.5, rgb(t.accent)));
@@ -369,8 +372,9 @@ impl App {
             // The photo floats on the stage ground: the modal
             // shadow under its frame grounds it instead of
             // pasting it flat on the chat backdrop.
-            ui.painter()
-                .add(crate::theme::modal_shadow(t).as_shape(rect, CornerRadius::same(t.radius.panel)));
+            ui.painter().add(
+                crate::theme::modal_shadow(t).as_shape(rect, CornerRadius::same(t.radius.panel)),
+            );
             crate::widgets::paint_rounded_image(
                 ui.painter(),
                 tex_id,
@@ -473,8 +477,11 @@ impl App {
                     egui::Color32::WHITE,
                 );
             } else {
-                ui.painter()
-                    .rect_filled(rect, CornerRadius::same(t.radius.micro), rgb(t.bg_panel_alt));
+                ui.painter().rect_filled(
+                    rect,
+                    CornerRadius::same(t.radius.micro),
+                    rgb(t.bg_panel_alt),
+                );
                 crate::icons::draw(
                     ui.painter(),
                     crate::icons::Icon::Document,

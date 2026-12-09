@@ -26,8 +26,7 @@ impl App {
     /// everything else while the dialog is open.
     pub(crate) fn draw_shortcuts_dialog(&mut self, ctx: &egui::Context) {
         let t = self.tokens();
-        let Some(p) =
-            crate::anim::modal_phase(ctx, "shortcuts_dialog", self.shell.shortcuts_open)
+        let Some(p) = crate::anim::modal_phase(ctx, "shortcuts_dialog", self.shell.shortcuts_open)
         else {
             return;
         };
@@ -48,9 +47,9 @@ impl App {
                 let screen = ui.ctx().content_rect();
                 let width = (screen.width() - 32.0).clamp(240.0, 880.0);
                 let height = (screen.height() - 48.0).clamp(280.0, 640.0);
-                crate::widgets::dialog_frame(t)
-                    .inner_margin(Margin::symmetric(28, 24))
-                    .show(ui, |ui| {
+                crate::widgets::dialog_frame(t).inner_margin(Margin::symmetric(28, 24)).show(
+                    ui,
+                    |ui| {
                         ui.set_width(width - 56.0);
                         ui.set_height(height - 48.0);
                         crate::widgets::dialog_title(ui, &crate::i18n::t("shortcuts.title"));
@@ -91,7 +90,8 @@ impl App {
                                 close = true;
                             }
                         });
-                    });
+                    },
+                );
             });
         if close {
             self.shell.shortcuts_open = false;
