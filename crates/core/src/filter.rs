@@ -181,10 +181,13 @@ pub fn locked_count(chats: &[Chat]) -> u32 {
 }
 
 /// How many archived chats still have unread messages (the
-/// Archived rail badge count).
+/// Archived rail badge count). Locked chats are excluded,
+/// like [`total_unread`]: a chat that is both archived and
+/// locked belongs to the locked folder, and its unread state
+/// stays behind the lock code.
 #[must_use]
 pub fn archived_unread_count(chats: &[Chat]) -> u32 {
-    chats.iter().filter(|c| c.archived && c.unread > 0).count() as u32
+    chats.iter().filter(|c| c.archived && !c.locked && c.unread > 0).count() as u32
 }
 
 /// The one display format for a count on a badge or a count chip
@@ -384,13 +387,23 @@ fn parse_full_date(label: &str) -> Option<(i64, u32, u32)> {
     let month = parts.next()?;
     let m = MONTHS.iter().position(|name| *name == month)? as u32 + 1;
     let y: i64 = parts.next()?.parse().ok()?;
-    Some((y, m, d))
+    if parts.next().is_some() || !(1..=9999).contains(&y) {
+        return None;
+    }
+    // A real calendar day only: "31 February 2026" names no
+    // day, so it sorts and jumps as unparseable instead of
+    // landing on a neighbouring real date.
+    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    let month_len = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+        [(m - 1) as usize];
+    (d >= 1 && d <= month_len).then_some((y, m, d))
 }
 
 /// Parses an "HH:MM" display clock into (hour, minute).
 fn parse_clock(time: &str) -> Option<(u32, u32)> {
     let (h, m) = time.split_once(':')?;
-    Some((h.parse().ok()?, m.parse().ok()?))
+    let (h, m): (u32, u32) = (h.parse().ok()?, m.parse().ok()?);
+    (h < 24 && m < 60).then_some((h, m))
 }
 
 /// Days since the unix epoch for a civil date (Howard Hinnant's
