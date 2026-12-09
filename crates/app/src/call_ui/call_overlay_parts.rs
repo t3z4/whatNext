@@ -693,11 +693,13 @@ pub(crate) fn call_disc_row(
                 response.is_pointer_button_down_on(),
             );
             let base = core::theme::Rgb(bg.r(), bg.g(), bg.b());
-            let stepped = if press > 0.001 {
-                core::theme::mix(base, core::theme::pressed_step(base), press)
-            } else {
-                core::theme::mix(base, core::theme::hover_step(base), hov)
-            };
+            let stepped = crate::widgets::wash_fill(
+                base,
+                core::theme::hover_step(base),
+                core::theme::pressed_step(base),
+                hov,
+                press,
+            );
             let bg = egui::Color32::from_rgba_unmultiplied(stepped.0, stepped.1, stepped.2, bg.a());
             let (bg, glyph) = if pending { (dim(bg), dim(*glyph)) } else { (bg, *glyph) };
             let center = rect.center();
@@ -716,7 +718,8 @@ pub(crate) fn call_disc_row(
                 // or declined. Real state only; an active
                 // call's discs never pulse.
                 let now = ui.ctx().input(|i| i.time);
-                let cycle = (now % 1.6) / 1.6;
+                let cycle = (now % crate::motion::CALL_RING_CYCLE_SECS)
+                    / crate::motion::CALL_RING_CYCLE_SECS;
                 let alpha = ((1.0 - cycle) * 110.0) as u8;
                 ui.painter().circle_stroke(
                     center,
@@ -726,7 +729,9 @@ pub(crate) fn call_disc_row(
                         egui::Color32::from_rgba_unmultiplied(bg.r(), bg.g(), bg.b(), alpha),
                     ),
                 );
-                ui.ctx().request_repaint();
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(
+                    crate::motion::SPINNER_REPAINT_MS,
+                ));
             }
             ui.painter().circle_filled(center, CALL_DISC / 2.0 - press * 1.5, bg);
             // The keyboard focus ring, in the house widget

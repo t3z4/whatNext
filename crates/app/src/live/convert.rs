@@ -265,20 +265,19 @@ pub(crate) fn to_kind(kind: &backend::LiveMessageKind) -> MessageKind {
                     secs: *seconds,
                     // The caption slot of an audio file carries
                     // its format label (the payload has no file
-                    // name); an empty one is just an audio file.
-                    name: if caption.is_empty() {
-                        "Audio file".to_owned()
-                    } else {
-                        caption.clone()
-                    },
+                    // name). An empty name stays empty in the
+                    // model; the card renders the localized
+                    // audio-file label for it.
+                    name: caption.clone(),
                     size_bytes: *size_bytes,
                 },
                 MediaKind::Document => MessageKind::Document {
                     // The name comes from the message's own
                     // document field at the message-level
-                    // conversion; the kind alone falls back to
-                    // the bare label.
-                    name: "Document".to_owned(),
+                    // conversion; with none, the name stays
+                    // empty in the model and the card renders
+                    // the localized document label.
+                    name: String::new(),
                     size_bytes: *size_bytes,
                     page_count: None,
                 },
@@ -538,5 +537,38 @@ pub(crate) fn chat_to_live(chat: &Chat, jid: &str, timestamp: i64) -> LiveChat {
         parent_jid: None,
         is_parent: false,
         from_history: false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unnamed_audio_and_document_keep_an_empty_model_name() {
+        // The localized label is a render concern: conversion
+        // must not bake the conversion-time language into the
+        // model, so an unnamed file's name stays empty and the
+        // card substitutes the label in the active locale.
+        let audio = to_kind(&backend::LiveMessageKind::Media {
+            media: backend::MediaKind::Audio,
+            caption: String::new(),
+            seconds: 3,
+            size_bytes: 10,
+        });
+        match audio {
+            MessageKind::Audio { name, .. } => assert_eq!(name, ""),
+            other => panic!("expected the audio kind, got {other:?}"),
+        }
+        let document = to_kind(&backend::LiveMessageKind::Media {
+            media: backend::MediaKind::Document,
+            caption: String::new(),
+            seconds: 0,
+            size_bytes: 10,
+        });
+        match document {
+            MessageKind::Document { name, .. } => assert_eq!(name, ""),
+            other => panic!("expected the document kind, got {other:?}"),
+        }
     }
 }

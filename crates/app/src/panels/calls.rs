@@ -430,14 +430,26 @@ impl App {
     /// portrait slice so both modes list exactly the same rows.
     fn visible_call_rows(&self, source: &[CallEntry]) -> Vec<CallRow> {
         let query = self.calls.search.trim().to_lowercase();
+        // The matching chats resolve once per frame: the old
+        // shape scanned the whole roster and lowercased a
+        // title again for every log entry, so a long log over
+        // a large roster cost entries times chats string work
+        // on every painted frame while searching.
+        let matching: Option<std::collections::HashSet<u64>> = if query.is_empty() {
+            None
+        } else {
+            Some(
+                self.chatlist
+                    .chats
+                    .iter()
+                    .filter(|c| call_search_matches(c, self.live_jid(c.id).as_deref(), &query))
+                    .map(|c| c.id)
+                    .collect(),
+            )
+        };
         let visible: Vec<&CallEntry> = core::filter::filter_calls(source, self.calls.missed_only)
             .into_iter()
-            .filter(|e| {
-                query.is_empty()
-                    || self.chatlist.chats.iter().find(|c| c.id == e.chat_id).is_some_and(|c| {
-                        call_search_matches(c, self.live_jid(c.id).as_deref(), &query)
-                    })
-            })
+            .filter(|e| matching.as_ref().is_none_or(|ids| ids.contains(&e.chat_id)))
             .collect();
         group_calls(&visible)
     }
@@ -1170,7 +1182,10 @@ impl App {
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
-            .fixed_size(Vec2::new(crate::widgets::dialog_content_width(ctx) + 48.0, 428.0))
+            .fixed_size(Vec2::new(
+                crate::widgets::dialog_content_width(ctx) + 48.0,
+                crate::widgets::dialog_height_for(ctx.content_rect().height(), 428.0),
+            ))
             .frame(crate::widgets::dialog_frame(t))
             .show(ctx, |ui| {
                 ui.set_width(crate::widgets::dialog_content_width(ctx));
@@ -1353,9 +1368,8 @@ impl App {
     /// notice, the same rule the join path follows.
     pub(crate) fn start_call_link_create(&mut self) {
         if !self.session.live_mode {
-            self.shell.notice = Some(crate::state::Notice::info(
-                "Calls work in live mode and test mode, not in the offline demo.".to_owned(),
-            ));
+            self.shell.notice =
+                Some(crate::state::Notice::info(crate::i18n::t("call.live_mode_only")));
             return;
         }
         let video = self.calls.link_create_video;
@@ -1372,9 +1386,8 @@ impl App {
     /// dialog, as the preview state or as the inline error.
     pub(crate) fn start_call_link_preview(&mut self) {
         if !self.session.live_mode {
-            self.shell.notice = Some(crate::state::Notice::info(
-                "Calls work in live mode and test mode, not in the offline demo.".to_owned(),
-            ));
+            self.shell.notice =
+                Some(crate::state::Notice::info(crate::i18n::t("call.live_mode_only")));
             return;
         }
         let link = self.calls.link_input.trim().to_owned();

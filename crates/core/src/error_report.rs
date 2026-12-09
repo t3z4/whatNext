@@ -152,7 +152,7 @@ impl ErrorReport {
             last_seen_unix: None,
             app_version: app_version.to_owned(),
             session,
-            timestamp_unix: unix_now(),
+            timestamp_unix: crate::unix_now_secs(),
         }
     }
 
@@ -284,6 +284,20 @@ pub fn issue_url_for(title: &str, body: &str) -> String {
     if url.len() <= MAX_URL_CHARS {
         return url;
     }
+    // A title that alone busts the ceiling is shortened
+    // first; the body truncation below cannot fix it.
+    let mut title = title.to_owned();
+    while build(&title).len() > MAX_URL_CHARS && !title.is_empty() {
+        let half = title.char_indices().nth(title.chars().count() / 2).map_or(0, |(i, _)| i);
+        title.truncate(half);
+    }
+    let build = |body: &str| {
+        format!(
+            "https://github.com/{GITHUB_REPO}/issues/new?title={}&body={}",
+            percent_encode(&title),
+            percent_encode(body),
+        )
+    };
     let mut body = body.to_owned();
     loop {
         let candidate = format!("{body}{TRUNCATED_NOTE}");
@@ -303,14 +317,40 @@ pub fn issue_url_for(title: &str, body: &str) -> String {
 /// chat identifier in any form, so the entire JID, local part
 /// and domain, is replaced with `***` before that scrub runs.
 fn scrub_jids(text: &str) -> String {
-    const DOMAINS: &[&str] = &["s.whatsapp.net", "g.us", "lid", "broadcast"];
+    // Every JID domain the app itself recognizes, longest
+    // first so a suffix domain never shadows a fuller one:
+    // user, group, channel, bot and legacy shapes all carry
+    // an identifying local part.
+    const DOMAINS: &[&str] = &[
+        "s.whatsapp.net",
+        "newsletter",
+        "broadcast",
+        "hosted.lid",
+        "hosted",
+        "g.us",
+        "c.us",
+        "lid",
+        "bot",
+    ];
     let mut out = String::with_capacity(text.len());
     let bytes = text.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'@' {
             let rest = &text[i + 1..];
-            if let Some(domain) = DOMAINS.iter().find(|d| rest.starts_with(**d)) {
+            // The domain must end at a boundary: an ordinary
+            // address like alice@bot.com shares a prefix with
+            // the bot JID domain and is not a JID.
+            let matched = DOMAINS.iter().find(|d| {
+                // Domains are case-insensitive; an uppercase
+                // spelling is the same JID and scrubs the same.
+                rest.get(..d.len()).is_some_and(|head| head.eq_ignore_ascii_case(d))
+                    && !rest[d.len()..]
+                        .chars()
+                        .next()
+                        .is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'))
+            });
+            if let Some(domain) = matched {
                 // Drop the local part already emitted: JID
                 // local parts are digits and separators, or a
                 // short word for the broadcast address.
@@ -329,12 +369,6 @@ fn scrub_jids(text: &str) -> String {
         i += ch_len;
     }
     out
-}
-
-fn unix_now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 
 #[cfg(test)]
@@ -405,6 +439,27 @@ mod tests {
         let text = report.to_text();
         assert!(text.contains("Details: none"), "{text}");
         assert!(text.contains("Session: mode=demo, connected=no, sync=not applicable"), "{text}");
+    }
+
+    #[test]
+    fn scrub_jids_covers_channel_bot_and_legacy_domains() {
+        for jid in [
+            "120363000000000005@newsletter",
+            "867051314767696@bot",
+            "6281234567890@c.us",
+            "123456789@hosted.lid",
+            "12025550123-998877@g.us",
+        ] {
+            let out = scrub_jids(&format!("fetch for {jid} failed"));
+            assert!(!out.contains('@'), "{jid} survived scrubbing: {out}");
+            assert!(out.contains("***"), "{jid} was not masked: {out}");
+        }
+        // Ordinary text with an at sign is left alone, and
+        // so is an ordinary address whose domain merely
+        // starts with a JID domain.
+        assert_eq!(scrub_jids("meet @ noon"), "meet @ noon");
+        assert_eq!(scrub_jids("mail alice@bot.com"), "mail alice@bot.com");
+        assert_eq!(scrub_jids("mail alice@lid.example"), "mail alice@lid.example");
     }
 
     #[test]
@@ -497,6 +552,20 @@ mod tests {
     }
 
     #[test]
+    fn dedupe_key_ignores_the_chain_but_not_the_origin() {
+        let a = ErrorOrigin::new("channels", "fetch", "refused", vec!["outer".into()]);
+        let chain = vec!["other".into(), "root".into()];
+        let b = ErrorOrigin::new("channels", "fetch", "refused", chain);
+        assert_eq!(a.dedupe_key(), b.dedupe_key(), "chain detail is not identity");
+        let c = ErrorOrigin::new("channels", "fetch", "timeout", vec!["outer".into()]);
+        assert_ne!(a.dedupe_key(), c.dedupe_key());
+        let d = ErrorOrigin::new("calls", "fetch", "refused", vec!["outer".into()]);
+        assert_ne!(a.dedupe_key(), d.dedupe_key());
+        let e = ErrorOrigin::new("channels", "send", "refused", vec!["outer".into()]);
+        assert_ne!(a.dedupe_key(), e.dedupe_key(), "operation is part of identity");
+    }
+
+    #[test]
     fn issue_url_stays_within_browser_limits_for_a_huge_report() {
         let huge = "attachment refused for a very long file name ".repeat(1_000);
         let report = ErrorReport::capture(
@@ -512,5 +581,28 @@ mod tests {
         let body = percent_decode(query_param(&url, "body"));
         assert!(body.contains("[Truncated:"), "body must say it was truncated: {body}");
         assert!(body.starts_with("whatNext error report"), "{body}");
+    }
+
+    #[test]
+    fn scrub_jids_covers_uppercase_domains() {
+        for jid in [
+            "6281234567890@S.WHATSAPP.NET",
+            "120363000000000005@Newsletter",
+            "status@BROADCAST",
+            "123456789@LID",
+        ] {
+            let out = scrub_jids(&format!("fetch for {jid} failed"));
+            assert!(!out.contains('@'), "{jid} survived scrubbing: {out}");
+            assert!(out.contains("***"), "{jid} was not masked: {out}");
+        }
+        // An ordinary address in uppercase is still ordinary.
+        assert_eq!(scrub_jids("mail ALICE@BOT.COM"), "mail ALICE@BOT.COM");
+    }
+
+    #[test]
+    fn issue_url_caps_a_huge_title_too() {
+        let url = issue_url_for(&"x".repeat(20_000), "body");
+        assert!(url.len() <= 7_500, "url is {} chars", url.len());
+        assert!(url.contains("body=body"), "{url}");
     }
 }

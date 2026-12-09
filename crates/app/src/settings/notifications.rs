@@ -2,7 +2,8 @@
 //! WhatsApp anatomy: the four category rows (Messages,
 //! Groups, Status, Calls) with their icons, state sublines
 //! and chevrons drilling into per-category pages, then the
-//! preview, outgoing-sound and background-sync switches,
+//! preview, notification-sound, outgoing-sound and
+//! background-sync switches,
 //! the test-notification row and the permission footnote.
 //! Every control is wired: the category toggles gate the
 //! OS popups in `crate::notify`, preview controls the popup
@@ -13,6 +14,7 @@
 
 use super::*;
 use crate::icons::Icon;
+use crate::tokens;
 
 impl App {
     pub(crate) fn page_notifications(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
@@ -145,8 +147,29 @@ impl App {
         );
         self.settings.notify_preview = v;
         divider(ui, t);
+        // The sound gate is one global switch in
+        // crate::notify, so it lives here once: shown on
+        // every category page it read as a per-category
+        // choice, and flipping it under Messages silently
+        // changed Groups, Status and Calls too.
+        let mut v = self.settings.notify_sound;
+        switch_row_with(
+            ui,
+            t,
+            &crate::i18n::t("notifications.sound"),
+            &crate::i18n::t("notifications.sound_caption"),
+            &mut v,
+        );
+        self.settings.notify_sound = v;
+        divider(ui, t);
         let mut v = self.settings.notify_outgoing_sound;
-        switch_row_with(ui, t, &crate::i18n::t("notifications.outgoing_sound"), "", &mut v);
+        switch_row_with(
+            ui,
+            t,
+            &crate::i18n::t("notifications.outgoing_sound"),
+            &crate::i18n::t("notifications.outgoing_sound_caption"),
+            &mut v,
+        );
         self.settings.notify_outgoing_sound = v;
         divider(ui, t);
         let mut v = self.services.tray_residence;
@@ -164,7 +187,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(crate::i18n::t("notifications.test"))
-                    .size(16.0)
+                    .size(tokens::TEXT_BODY)
                     .color(rgb(t.text_primary)),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -187,14 +210,15 @@ impl App {
         ui.add_space(SP_4);
         ui.label(
             RichText::new(crate::i18n::t("notifications.permission_note"))
-                .size(13.0)
+                .size(tokens::settings::META_SIZE)
                 .color(rgb(t.text_secondary)),
         );
     }
 
     /// One category's page: back arrow, title, the category
     /// switch and its caption. The switch is the same state
-    /// the row subline reads.
+    /// the row subline reads; the sound gate is global and
+    /// stays on the home page, not repeated here.
     fn notify_category_page(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens, sub: &str) {
         let (title, caption) = match sub {
             "messages" => (
@@ -248,10 +272,6 @@ impl App {
             "status" => self.settings.notify_status = v,
             _ => self.settings.notify_calls = v,
         }
-        divider(ui, t);
-        let mut sound = self.settings.notify_sound;
-        switch_row_with(ui, t, &crate::i18n::t("notifications.sound"), "", &mut sound);
-        self.settings.notify_sound = sound;
     }
 
     /// Applies an autostart flip: writes the OS entry first and
@@ -321,7 +341,13 @@ fn notify_category_row(
 ) -> bool {
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 56.0), Sense::click());
-    let hov = crate::anim::hover_factor(ui, ("notify_category", id), response.hovered());
+    // Keyboard focus answers with the same wash as hover,
+    // so tabbing through the categories is visible.
+    let hov = crate::anim::hover_factor(
+        ui,
+        ("notify_category", id),
+        response.hovered() || response.has_focus(),
+    );
     if hov > 0.001 {
         let fill = core::theme::mix(t.bg_panel, t.bg_search, hov);
         ui.painter().rect_filled(rect, crate::theme::RADIUS_MICRO, rgb(fill));
@@ -335,18 +361,26 @@ fn notify_category_row(
         rgb(t.text_secondary),
         rgb(t.bg_panel),
     );
+    // Both lines ellipsize inside the space left of the
+    // chevron: a long localized title must not paint under
+    // it on a narrow panel.
+    let budget = (rect.right() - 28.0 - (rect.left() + 44.0)).max(0.0);
+    let shown_title =
+        crate::widgets::ellipsize(ui, title, FontId::proportional(tokens::TEXT_BODY), budget);
     ui.painter().text(
         Pos2::new(rect.left() + 44.0, cy - 11.0),
         egui::Align2::LEFT_CENTER,
-        title,
-        FontId::proportional(16.0),
+        shown_title,
+        FontId::proportional(tokens::TEXT_BODY),
         rgb(t.text_primary),
     );
+    let shown_state =
+        crate::widgets::ellipsize(ui, state, FontId::proportional(tokens::TEXT_BODY2), budget);
     ui.painter().text(
         Pos2::new(rect.left() + 44.0, cy + 12.0),
         egui::Align2::LEFT_CENTER,
-        state,
-        FontId::proportional(14.0),
+        shown_state,
+        FontId::proportional(tokens::TEXT_BODY2),
         rgb(t.text_secondary),
     );
     crate::icons::draw(
@@ -357,6 +391,8 @@ fn notify_category_row(
         rgb(t.text_secondary),
         rgb(t.bg_panel),
     );
+    let label = format!("{title}, {state}");
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -557,6 +593,19 @@ mod tests {
         let _ = std::fs::remove_dir_all(&config_home);
         let _ = std::fs::remove_dir_all(&settings_path);
         let _ = std::fs::remove_file(&settings_path);
+    }
+
+    #[test]
+    fn sound_switch_lives_once_on_the_home_page() {
+        // The sound gate is global, so its switch renders
+        // exactly once (the home page), never once per
+        // category page where it read as per-category.
+        let src = include_str!("notifications.rs");
+        assert_eq!(src.matches(concat!("notifications", ".sound\"")).count(), 1);
+        let en = include_str!("../../locales/settings.toml");
+        let id = include_str!("../../locales/id/settings.toml");
+        assert!(en.contains("\"notifications.sound_caption\""));
+        assert!(id.contains("\"notifications.sound_caption\""));
     }
 
     /// A failed settings save returns its error at the shared
