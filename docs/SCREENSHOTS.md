@@ -3,7 +3,7 @@
 Before/after screenshot pairs are a one-command, reproducible artifact
 of this repo, produced by `scripts/shots.sh` (driver:
 `scripts/shots.py`, scenario catalog: `scripts/shots.toml`). The rig
-productizes the capture method the slicing and business programs ran
+documents the capture method used for release screenshots
 by hand: build the app, run it headless under Xvfb with a scripted
 backend and a fresh data home, size the window, wait a fixed settle
 time, capture the screen to a PNG.
@@ -12,7 +12,7 @@ time, capture the screen to a PNG.
 
 Requirements on the capture machine: `cargo`, `Xvfb`, `xdotool`,
 `dbus-run-session`, one capture tool (`scrot`, ImageMagick `import`,
-or `ffmpeg`), and `python3`. Heavy captures belong on a worker box,
+or `ffmpeg`), and `python3`. Heavy captures belong on a build machine,
 not a laptop-class VM.
 
 ```sh
@@ -161,7 +161,7 @@ it adds no QA hooks to the app.
   `--select-chat`; if the selected chat is not the business chat the
   shot records the catalog surface as it opens for that chat.
 - `new-chat-unsaved` and `new-chat-business` are the saved-only
-  New chat picker captures (RIF-257): fake backend with the
+  New chat picker captures: fake backend with the
   unsaved-numbers fixture (`WHATNEXT_FAKE_UNSAVED=1`) or the business
   fixture (`WHATNEXT_FAKE_BUSINESS=1`), `--screen chats --new-chat`.
   The business pair is the before/after proof, since that fixture
@@ -169,9 +169,9 @@ it adds no QA hooks to the app.
   side, so its capture is a candidate-only check.
 - `gallery-item-menu` stages the first gallery item's
   context menu open over the Media grid (`--gallery-item-menu`,
-  RIF-202) and `event-calendar` opens the event builder with
+  ) and `event-calendar` opens the event builder with
   its date calendar grid already open (`--event-calendar`,
-  RIF-210). Neither surface is reachable by the rig without a
+  ). Neither surface is reachable by the rig without a
   hook (a right-click on a gallery cell, a click on the date
   toggle), so both hooks stage exactly the state the real
   click produces: the gallery menu draws the item menu's own
@@ -180,7 +180,7 @@ it adds no QA hooks to the app.
   inert in live mode; they only stage in demo or fake mode.
 - `treatment-sweep` exercises the candidate-capture treatment hooks
   (`--emboss`, `--ladder`, `--warmth`, `--saturation`, `--contrast`)
-  in one run. Since wave 0.6.0 (RIF-227) the shipped treatment is
+  in one run. Since wave 0.6.0 the shipped treatment is
   flat, so the first three hooks parse but resolve to the flat
   treatment; `--saturation` and `--contrast` still restamp the
   calibration for that run only. Nothing persists.

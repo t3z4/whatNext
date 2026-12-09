@@ -14,7 +14,7 @@ python3 tools/perf/synthgen.py --tier 1m --seed 7 --out /tmp/synth-1m
 python3 tools/perf/synthgen.py --tier 10k --seed 7 --out /tmp/synth-10k --verify
 ```
 
-Run it on a worker box, never on the maintainer VM: the 1m tier
+Run it on a build machine: the 1m tier
 writes a large dataset and the load that follows it is a box job
 (see `tools/perf/run_stress.sh` for the one-command driver).
 

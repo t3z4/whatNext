@@ -23,10 +23,9 @@ restating it. If a step here ever conflicts with `MODULES.md`,
    the unmodified code, then the fix that turns it green.
 3. Run the fast loop while iterating (`docs/DEVELOPMENT.md`),
    then the change preflight (`scripts/check-change.sh`), then
-   the full gate on a worker box.
-4. Record the evidence: the gate bundle (totals, inventory hash,
-   HEAD) and, for a program lane, the lane's evidence file. A
-   result without its bundle is not a result.
+   the full test suite on a build machine.
+4. Record the test results (totals and HEAD). A
+   result without recorded test output is not a result.
 5. Open the pull request to `main` using
    `.github/pull_request_template.md`: what, why, how it was
    tested, and before/after screenshots for any UI change.
@@ -442,7 +441,7 @@ CONTRIBUTING.md section 8 names.
 - The full gate is the one in CONTRIBUTING.md section 4 (fmt,
   workspace check, clippy with warnings denied, workspace
   tests, the standalone `backend` and `store` checks, the
-  fences plain and with `--ratchet`), run on a worker box
+  fences plain and with `--ratchet`), run on a build machine
   through `scripts/box-gate.sh`:
 
 ```bash
