@@ -638,6 +638,16 @@ impl App {
             self.panels.updates.privacy_open = true;
         }
         ui.add_space(SP_2);
+        // One arrow-key walk over the feed: My Status
+        // first, then Recent, Viewed and the Hidden row
+        // with its muted authors while expanded.
+        crate::widgets::list_nav_begin(
+            ui.ctx(),
+            "status_panel",
+            None,
+            None,
+            ui.available_height(),
+        );
         // The My Status row: my avatar with the add badge, the
         // title, and the state subtitle. The badge zone opens
         // the composer; the rest of the row opens my statuses
@@ -657,6 +667,7 @@ impl App {
         let rows = self.feed_rows();
         if rows.is_empty() {
             empty(ui, t, Icon::Status, "updates.empty", "updates.empty_caption");
+            crate::widgets::list_nav_end(ui.ctx(), "status_panel");
             return;
         }
         let mut header_shown = false;
@@ -714,18 +725,16 @@ impl App {
                     } else {
                         "updates.show"
                     });
-                    if ui
-                        .add(
-                            egui::Label::new(
-                                RichText::new(action.to_uppercase())
-                                    .font(crate::theme::medium(tokens::status::META_SIZE))
-                                    .color(rgb(t.accent)),
-                            )
-                            .sense(Sense::click()),
+                    let show_resp = ui.add(
+                        egui::Label::new(
+                            RichText::new(action.to_uppercase())
+                                .font(crate::theme::medium(tokens::status::META_SIZE))
+                                .color(rgb(t.accent)),
                         )
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .clicked()
-                    {
+                        .sense(Sense::click()),
+                    );
+                    crate::widgets::list_nav_register(ui, &show_resp);
+                    if show_resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                         toggle_muted = true;
                     }
                 });
@@ -751,6 +760,7 @@ impl App {
             let muted = !self.panels.updates.status_muted.contains(&author);
             self.set_status_muted(&author, muted);
         }
+        crate::widgets::list_nav_end(ui.ctx(), "status_panel");
         if let Some((author, index)) = open {
             self.open_status_viewer(Some(author), false, index);
         }
@@ -1271,6 +1281,7 @@ impl App {
             false,
             Sense::click(),
         );
+        crate::widgets::list_nav_register(ui, &lrow.response);
         let rect = lrow.rect;
         let author_photo =
             self.member_avatar_state(ui.ctx(), &row.author_jid.clone(), &row.name.clone());
