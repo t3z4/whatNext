@@ -4,9 +4,9 @@ use crate::{BackendCommand, BackendEvent, LiveChannel, LiveChat, LiveChatKind, L
 
 use super::*;
 
-/// JID of the scripted discoverable channel: not followed,
-/// found through its invite code.
-pub const FAKE_DISCOVERABLE_CHANNEL_JID: &str = "10000000007@newsletter";
+/// JID of the scripted guest channel: not followed, the
+/// channel a guest conversation's Follow action joins.
+pub const FAKE_GUEST_CHANNEL_JID: &str = "10000000007@newsletter";
 
 /// JID of the scripted channel this account owns.
 pub const FAKE_OWN_CHANNEL_JID: &str = "10000000008@newsletter";
@@ -14,16 +14,16 @@ pub const FAKE_OWN_CHANNEL_JID: &str = "10000000008@newsletter";
 /// Invite code of the scripted followed channel.
 pub const FAKE_CHANNEL_INVITE: &str = "CityNewsDemo";
 
-/// Invite code of the scripted discoverable channel.
-pub const FAKE_DISCOVERABLE_INVITE: &str = "HarborWeatherDemo";
+/// Invite code of the scripted guest channel.
+pub const FAKE_GUEST_INVITE: &str = "HarborWeatherDemo";
 
 /// Invite code of the scripted owned channel.
 pub const FAKE_OWN_INVITE: &str = "WeekendBuildsDemo";
 
-/// The scripted channel directory: the channels the fake
+/// The scripted subscribed list: the channels the fake
 /// account follows or owns, as FetchChannels reports them.
-/// The discoverable channel is deliberately absent: it is
-/// found by invite lookup, not by listing.
+/// The guest channel is deliberately absent: the account
+/// does not follow it.
 #[must_use]
 pub fn scripted_channels() -> Vec<LiveChannel> {
     vec![
@@ -54,12 +54,12 @@ pub fn scripted_channels() -> Vec<LiveChannel> {
     ]
 }
 
-/// The scripted discoverable channel, as an invite lookup
-/// reports it: real metadata, Guest role (not followed).
+/// The scripted guest channel: real metadata, Guest role
+/// (not followed).
 #[must_use]
-pub fn scripted_discoverable_channel() -> LiveChannel {
+pub fn scripted_guest_channel() -> LiveChannel {
     LiveChannel {
-        jid: FAKE_DISCOVERABLE_CHANNEL_JID.to_owned(),
+        jid: FAKE_GUEST_CHANNEL_JID.to_owned(),
         name: "Harbor Weather (live demo)".to_owned(),
         description: "Harbor forecasts and tide tables, twice a day.".to_owned(),
         followers: 3_208,
@@ -67,45 +67,9 @@ pub fn scripted_discoverable_channel() -> LiveChannel {
         role: crate::LiveChannelRole::Guest,
         muted: false,
         follower_muted: false,
-        invite_code: Some(FAKE_DISCOVERABLE_INVITE.to_owned()),
+        invite_code: Some(FAKE_GUEST_INVITE.to_owned()),
         created_at: 1_685_000_000,
     }
-}
-
-/// The scripted channel directory: what FetchChannelDirectory
-/// reports, the recommended channels the discovery surfaces
-/// offer. Every entry is a Guest (none is followed), each
-/// with its own name and follower count, the discoverable
-/// channel among them.
-#[must_use]
-pub fn scripted_directory_channels() -> Vec<LiveChannel> {
-    vec![
-        LiveChannel {
-            jid: "10000000009@newsletter".to_owned(),
-            name: "Night Trains (live demo)".to_owned(),
-            description: "Overnight rail journeys, timetables and platform changes.".to_owned(),
-            followers: 27_410,
-            verified: true,
-            role: crate::LiveChannelRole::Guest,
-            muted: false,
-            follower_muted: false,
-            invite_code: Some("NightTrainsDemo".to_owned()),
-            created_at: 1_692_000_000,
-        },
-        scripted_discoverable_channel(),
-        LiveChannel {
-            jid: "10000000010@newsletter".to_owned(),
-            name: "Weekend Markets (live demo)".to_owned(),
-            description: "Market days, stall maps and seasonal food.".to_owned(),
-            followers: 958,
-            verified: false,
-            role: crate::LiveChannelRole::Guest,
-            muted: false,
-            follower_muted: false,
-            invite_code: Some("WeekendMarketsDemo".to_owned()),
-            created_at: 1_695_000_000,
-        },
-    ]
 }
 
 /// One followed-channel text post, built the way the server
@@ -286,10 +250,9 @@ fn try_handle_channel_admin(ctx: &mut FakeCtx<'_>, cmd: &BackendCommand) -> bool
     )
 }
 
-/// The subscribed-list and directory answers, split out of
+/// The subscribed-list answer, split out of
 /// `try_handle_channels` so that handler stays within its
-/// function fence; answers true when the command was one
-/// of these two kinds.
+/// function fence; answers true when the command was it.
 fn try_handle_channel_lists(ctx: &mut FakeCtx<'_>, cmd: &BackendCommand) -> bool {
     match cmd {
         BackendCommand::FetchChannels => {
@@ -305,18 +268,6 @@ fn try_handle_channel_lists(ctx: &mut FakeCtx<'_>, cmd: &BackendCommand) -> bool
                     .cloned()
                     .collect();
                 ctx.events.emit(BackendEvent::ChannelsListed { channels });
-            }
-        }
-        BackendCommand::FetchChannelDirectory => {
-            if take_failure(&mut ctx.fail_next, "FetchChannelDirectory") {
-                ctx.events.emit(BackendEvent::ChannelDirectoryFailed {
-                    message: "Loading the channel directory failed: connection lost".to_owned(),
-                    detail: "fake backend seeded failure: connection lost".to_owned(),
-                });
-            } else {
-                ctx.events.emit(BackendEvent::ChannelDirectoryListed {
-                    channels: scripted_directory_channels(),
-                });
             }
         }
         _ => return false,
@@ -336,34 +287,6 @@ pub(super) fn try_handle_channels(
         return Ok(ArmFlow::Done);
     }
     match cmd {
-        BackendCommand::LookupChannel { code } => {
-            let tail = code.rsplit("channel/").next().unwrap_or(&code);
-            let pasted: String = tail.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
-            let found = if pasted.eq_ignore_ascii_case(FAKE_CHANNEL_INVITE) {
-                ctx.channel_state.iter().find(|c| c.jid == FAKE_CHANNEL_JID).cloned()
-            } else if pasted.eq_ignore_ascii_case(FAKE_DISCOVERABLE_INVITE) {
-                Some(scripted_discoverable_channel())
-            } else if pasted.eq_ignore_ascii_case(FAKE_OWN_INVITE) {
-                ctx.channel_state.iter().find(|c| c.jid == FAKE_OWN_CHANNEL_JID).cloned()
-            } else {
-                scripted_directory_channels().into_iter().find(|c| {
-                    c.invite_code.as_deref().is_some_and(|known| pasted.eq_ignore_ascii_case(known))
-                })
-            };
-            if take_failure(&mut ctx.fail_next, "LookupChannel") {
-                ctx.events.emit(BackendEvent::ChannelLookupFailed {
-                    message: "No channel was found for that link: connection lost".to_owned(),
-                    code: code.clone(),
-                });
-            } else if let Some(channel) = found {
-                ctx.events.emit(BackendEvent::ChannelFound { channel, code: code.clone() });
-            } else {
-                ctx.events.emit(BackendEvent::ChannelLookupFailed {
-                    message: "No channel in test mode uses that invite link.".to_owned(),
-                    code,
-                });
-            }
-        }
         BackendCommand::FollowChannel { jid } => {
             if let Some(log) = &ctx.command_log {
                 log.lock()
@@ -376,7 +299,7 @@ pub(super) fn try_handle_channels(
                     message: "Following the channel failed: connection lost".to_owned(),
                 });
             } else if let Some(mut channel) =
-                scripted_directory_channels().into_iter().find(|c| c.jid == jid)
+                [scripted_guest_channel()].into_iter().find(|c| c.jid == jid)
             {
                 channel.role = crate::LiveChannelRole::Follower;
                 channel.followers += 1;
@@ -718,7 +641,7 @@ pub(super) fn try_handle_channels(
                 .iter()
                 .find(|c| c.jid == jid)
                 .cloned()
-                .or_else(|| scripted_directory_channels().into_iter().find(|c| c.jid == jid));
+                .or_else(|| [scripted_guest_channel()].into_iter().find(|c| c.jid == jid));
             if take_failure(&mut ctx.fail_next, "FetchChannelInfo") {
                 ctx.events.emit(BackendEvent::ChannelInfoFailed {
                     jid: jid.clone(),

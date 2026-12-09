@@ -88,7 +88,7 @@ impl App {
         );
         ctx.layer_painter(egui::LayerId::background()).rect_filled(
             underlay,
-            CornerRadius::same(crate::theme::RADIUS_PANEL),
+            CornerRadius::same(t.radius.panel),
             crate::theme::glass_underlay(t),
         );
         let panel_resp = egui::Area::new(egui::Id::unique("media_picker"))
@@ -502,7 +502,7 @@ impl App {
                         let base = rgb(t.bg_panel_alt);
                         ui.painter().rect_filled(
                             rect,
-                            CornerRadius::same(8),
+                            CornerRadius::same(t.radius.micro),
                             egui::Color32::from_rgba_unmultiplied(
                                 base.r(),
                                 base.g(),
@@ -513,7 +513,7 @@ impl App {
                         if landed {
                             ui.painter().rect_stroke(
                                 rect,
-                                CornerRadius::same(8),
+                                CornerRadius::same(t.radius.micro),
                                 egui::Stroke::new(1.0_f32, rgb(t.border)),
                                 egui::StrokeKind::Inside,
                             );
@@ -696,7 +696,7 @@ impl App {
                                     let base = rgb(t.bg_panel_alt);
                                     ui.painter().rect_filled(
                                         rect,
-                                        CornerRadius::same(8),
+                                        CornerRadius::same(t.radius.micro),
                                         egui::Color32::from_rgba_unmultiplied(
                                             base.r(),
                                             base.g(),
@@ -706,7 +706,7 @@ impl App {
                                     );
                                     ui.painter().rect_stroke(
                                         rect,
-                                        CornerRadius::same(8),
+                                        CornerRadius::same(t.radius.micro),
                                         egui::Stroke::new(1.0_f32, rgb(t.border)),
                                         egui::StrokeKind::Inside,
                                     );
@@ -1726,10 +1726,6 @@ mod tests {
             channel_history: HashMap::new(),
             pending_channel_votes: HashMap::new(),
             channels_list_requested: false,
-            channel_directory: Vec::new(),
-            channel_directory_requested: false,
-            channel_directory_failures: 0,
-            channel_directory_retry_at: None,
             channel_info_requested: HashSet::new(),
             history_armed: HashSet::new(),
             paged_chats: HashSet::new(),

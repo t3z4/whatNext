@@ -319,7 +319,18 @@ is listed in the popup too, read once off disk through
 `core::crash::unseen_report`; dismissing or reporting it
 records the dismissal on disk (`core::crash::mark_seen`) so
 it does not return. Clearing the whole list is not a crash
-dismissal: the crash entry returns next start.
+dismissal: the crash entry returns next start. Each entry
+is managed as an issue: a stable fingerprint (hash of kind,
+message and origin identity), a state (new, seen, reported,
+fixed in a version) and a severity (derived at capture,
+adjustable in the developer detail), persisted by
+fingerprint in `bug-issues.json` under the data dir. A
+recurrence after a fix reopens the issue. The popup groups
+issues by subsystem, searches them, filters by state, and
+reports one issue or the whole visible set in one tap as
+GitHub-ready markdown, or exports the set as a diagnostic
+bundle under `bug-reports/`; the bundle carries the same
+scrubbed reports, never identifiers.
 
 ## Local persistence
 

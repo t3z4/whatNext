@@ -35,41 +35,8 @@ pub struct AvatarPair {
 /// `Chat::avatar_seed`), so a contact keeps its pair across
 /// surfaces and sessions.
 pub fn avatar_pair(seed: u8) -> AvatarPair {
-    const PALETTE: [AvatarPair; 8] = [
-        AvatarPair {
-            disc: Color32::from_rgb(0x32, 0x1B, 0x28),
-            glyph: Color32::from_rgb(0xEB, 0x7C, 0x9F),
-        },
-        AvatarPair {
-            disc: Color32::from_rgb(0x32, 0x23, 0x1E),
-            glyph: Color32::from_rgb(0xF0, 0x9C, 0x7C),
-        },
-        AvatarPair {
-            disc: Color32::from_rgb(0x1A, 0x34, 0x28),
-            glyph: Color32::from_rgb(0xD9, 0xF6, 0xE3),
-        },
-        AvatarPair {
-            disc: Color32::from_rgb(0x2B, 0x21, 0x35),
-            glyph: Color32::from_rgb(0xC4, 0xA6, 0xE8),
-        },
-        AvatarPair {
-            disc: Color32::from_rgb(0x1E, 0x2A, 0x38),
-            glyph: Color32::from_rgb(0x8F, 0xB8, 0xE8),
-        },
-        AvatarPair {
-            disc: Color32::from_rgb(0x22, 0x33, 0x1C),
-            glyph: Color32::from_rgb(0xA8, 0xD6, 0x8F),
-        },
-        AvatarPair {
-            disc: Color32::from_rgb(0x33, 0x30, 0x1C),
-            glyph: Color32::from_rgb(0xE8, 0xD8, 0x8F),
-        },
-        AvatarPair {
-            disc: Color32::from_rgb(0x1C, 0x30, 0x38),
-            glyph: Color32::from_rgb(0x8F, 0xD4, 0xE8),
-        },
-    ];
-    PALETTE[(seed as usize) % PALETTE.len()]
+    let (disc, glyph) = crate::theme::AVATAR_PAIRS_DARK[(seed as usize) % 8];
+    AvatarPair { disc: rgb(disc), glyph: rgb(glyph) }
 }
 
 /// The light tint pair for an identity seed: the same hue
@@ -79,41 +46,8 @@ pub fn avatar_pair(seed: u8) -> AvatarPair {
 /// native light chat list; slots 2, 5, 6 and 7 extend the
 /// sampled register and are UNVERIFIED.
 pub fn avatar_pair_light(seed: u8) -> AvatarPair {
-    const PALETTE: [AvatarPair; 8] = [
-        AvatarPair {
-            disc: Color32::from_rgb(0xFF, 0xDA, 0xE7),
-            glyph: Color32::from_rgb(0xD4, 0x2A, 0x66),
-        },
-        AvatarPair {
-            disc: Color32::from_rgb(0xFE, 0xE2, 0xD8),
-            glyph: Color32::from_rgb(0xC4, 0x53, 0x2D),
-        },
-        AvatarPair {
-            disc: Color32::from_rgb(0xD8, 0xF3, 0xE5),
-            glyph: Color32::from_rgb(0x0E, 0x7A, 0x52),
-        },
-        AvatarPair {
-            disc: Color32::from_rgb(0xE8, 0xE0, 0xFF),
-            glyph: Color32::from_rgb(0x5E, 0x47, 0xDE),
-        },
-        AvatarPair {
-            disc: Color32::from_rgb(0xD2, 0xE8, 0xFE),
-            glyph: Color32::from_rgb(0x00, 0x63, 0xCB),
-        },
-        AvatarPair {
-            disc: Color32::from_rgb(0xDF, 0xF2, 0xCC),
-            glyph: Color32::from_rgb(0x55, 0x8B, 0x0F),
-        },
-        AvatarPair {
-            disc: Color32::from_rgb(0xFC, 0xEF, 0xC7),
-            glyph: Color32::from_rgb(0x9C, 0x7A, 0x08),
-        },
-        AvatarPair {
-            disc: Color32::from_rgb(0xD0, 0xF0, 0xF4),
-            glyph: Color32::from_rgb(0x0E, 0x7C, 0x96),
-        },
-    ];
-    PALETTE[(seed as usize) % PALETTE.len()]
+    let (disc, glyph) = crate::theme::AVATAR_PAIRS_LIGHT[(seed as usize) % 8];
+    AvatarPair { disc: rgb(disc), glyph: rgb(glyph) }
 }
 
 /// The tint pair for an identity under the active theme: the
@@ -202,10 +136,8 @@ fn paint_identity_mark(
 /// WhatsApp settings home. WhatsApp gives the signed-in account
 /// no hue, unlike contacts.
 pub fn own_avatar_pair() -> AvatarPair {
-    AvatarPair {
-        disc: Color32::from_rgb(0x66, 0x76, 0x83),
-        glyph: Color32::from_rgb(0xD0, 0xD7, 0xDD),
-    }
+    let (disc, glyph) = crate::theme::OWN_AVATAR_PAIR;
+    AvatarPair { disc: rgb(disc), glyph: rgb(glyph) }
 }
 
 /// Bright disc colors for the painted marks that are not the
@@ -213,17 +145,7 @@ pub fn own_avatar_pair() -> AvatarPair {
 /// community announcement row's override disc and the community
 /// cover placeholder.
 pub fn avatar_color(seed: u8) -> Color32 {
-    const PALETTE: [Color32; 8] = [
-        Color32::from_rgb(0xE1, 0x70, 0x76),
-        Color32::from_rgb(0xED, 0x9F, 0x5A),
-        Color32::from_rgb(0xA6, 0x95, 0xE7),
-        Color32::from_rgb(0x7B, 0xC8, 0x62),
-        Color32::from_rgb(0x6E, 0xC9, 0xCB),
-        Color32::from_rgb(0x65, 0xAA, 0xDD),
-        Color32::from_rgb(0xEE, 0x7A, 0xAE),
-        Color32::from_rgb(0x5E, 0xB8, 0x8F),
-    ];
-    PALETTE[(seed as usize) % PALETTE.len()]
+    rgb(crate::theme::AVATAR_DISC_COLORS[(seed as usize) % 8])
 }
 
 /// Paints the default avatar centred at `center`: the
@@ -293,8 +215,8 @@ pub fn paint_own_avatar(painter: &egui::Painter, center: Pos2, radius: f32) {
 /// the neutral gray pair (see [`own_avatar_pair`]), this panel's
 /// native evidence carries the teal pair.
 pub fn paint_own_avatar_new_chat(painter: &egui::Painter, center: Pos2, radius: f32) {
-    let disc = Color32::from_rgb(0x09, 0x2D, 0x2F);
-    let glyph = Color32::from_rgb(0x42, 0xC7, 0xB8);
+    let (disc, glyph) = crate::theme::OWN_AVATAR_PAIR_NEW_CHAT;
+    let (disc, glyph) = (rgb(disc), rgb(glyph));
     painter.circle_filled(center, radius, disc);
     crate::icons::draw(painter, crate::icons::Icon::Person, center, radius * 1.1, glyph, disc);
 }
@@ -396,7 +318,7 @@ pub fn paint_ai_avatar(painter: &egui::Painter, center: Pos2, radius: f32, disc:
         crate::icons::Icon::MetaAi,
         center,
         radius * 1.25,
-        Color32::from_rgba_unmultiplied(255, 255, 255, 240),
+        crate::theme::AI_GLYPH,
         disc,
     );
 }

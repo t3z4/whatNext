@@ -34,14 +34,9 @@ pub use crate::motion::*;
 pub use crate::theme::*;
 pub use core::theme::{
     elevated_step, hover_step, label_tag_color, mix, on_color, pressed_step, raised_edge,
-    EmbossStrength, Rgb, ThemeId, Tokens, Treatment, Warmth, LABEL_PALETTE,
+    AccentChoice, ContrastWarning, CustomTheme, EmbossStrength, Gradient, HexError, RadiusTokens,
+    Rgb, ThemeId, Tokens, Treatment, Warmth, LABEL_PALETTE,
 };
-
-/// The hairline radius (2 px): progress and segment tracks,
-/// hairline bars. Not a WDS step; the tracks that wear it are
-/// 3-4 px tall, so a full micro radius (8) would round them
-/// into pills.
-pub const RADIUS_HAIRLINE: u8 = 2;
 
 /// The shipped micro-caption size (10 pt): demo notes, tiny
 /// captions, emoji-button labels. Off the WDS type ladder

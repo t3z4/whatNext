@@ -157,7 +157,7 @@ fn message_info_header(ui: &mut egui::Ui, t: core::theme::Tokens, msg: &Message,
     // message it describes.
     egui::Frame::new()
         .fill(rgb(t.bubble_out))
-        .corner_radius(CornerRadius::same(8))
+        .corner_radius(CornerRadius::same(t.radius.micro))
         .inner_margin(Margin::symmetric(10, 8))
         .show(ui, |ui| {
             ui.label(RichText::new(msg.preview_text()).size(13.0).color(rgb(t.text_primary)));
@@ -1493,7 +1493,7 @@ impl App {
             );
             ctx.layer_painter(egui::LayerId::background()).rect_filled(
                 last.expand(10.0),
-                CornerRadius::same(crate::theme::RADIUS_PANEL),
+                CornerRadius::same(t.radius.panel),
                 faded,
             );
         }

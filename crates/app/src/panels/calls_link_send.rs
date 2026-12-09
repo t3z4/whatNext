@@ -137,7 +137,11 @@ fn link_send_rows(
                     ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::click());
                 let painter = ui.painter();
                 if resp.hovered() {
-                    painter.rect_filled(rect, CornerRadius::same(8), rgb(t.bg_panel_alt));
+                    painter.rect_filled(
+                        rect,
+                        CornerRadius::same(t.radius.micro),
+                        rgb(t.bg_panel_alt),
+                    );
                 }
                 let avatar_center = Pos2::new(rect.left() + 20.0, rect.center().y);
                 crate::widgets::paint_chat_avatar_photo(

@@ -191,7 +191,7 @@ fn edit_pill(ui: &mut egui::Ui, t: Tokens) -> bool {
     // Filled and borderless, the native pill: a tile
     // surface one rung over the panel, no outline.
     let fill = if resp.hovered() { t.bg_tile_alt } else { t.bg_tile };
-    ui.painter().rect_filled(rect, egui::CornerRadius::same(16), rgb(fill));
+    ui.painter().rect_filled(rect, egui::CornerRadius::same(t.radius.panel), rgb(fill));
     ui.painter().text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
@@ -210,7 +210,7 @@ fn closed_input(ui: &mut egui::Ui, t: Tokens, value: &str, placeholder: &str) ->
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, INPUT_H), egui::Sense::click());
     ui.painter().rect_stroke(
         rect,
-        egui::CornerRadius::same(crate::theme::RADIUS_MICRO),
+        egui::CornerRadius::same(t.radius.micro),
         egui::Stroke::new(1.0_f32, rgb(t.border)),
         egui::StrokeKind::Inside,
     );
@@ -243,7 +243,7 @@ fn open_input(
     let width = ui.available_width();
     let frame = egui::Frame::new()
         .stroke(egui::Stroke::new(1.0_f32, rgb(t.border)))
-        .corner_radius(crate::theme::RADIUS_MICRO)
+        .corner_radius(t.radius.micro)
         .inner_margin(egui::Margin::symmetric(12, 9));
     let shown = frame.show(ui, |ui| {
         let edit = if rows > 1 {
@@ -261,7 +261,7 @@ fn open_input(
     if shown.inner.has_focus() {
         ui.painter().rect_stroke(
             shown.response.rect,
-            crate::theme::RADIUS_MICRO,
+            t.radius.micro,
             egui::Stroke::new(1.5_f32, rgb(t.accent)),
             egui::StrokeKind::Inside,
         );
@@ -633,11 +633,15 @@ fn chip(ui: &mut egui::Ui, t: Tokens, label: &str, chosen: bool, selectable: boo
     let sense = if selectable { egui::Sense::click() } else { egui::Sense::hover() };
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(text_w + 24.0, 32.0), sense);
     if chosen {
-        ui.painter().rect_filled(rect, egui::CornerRadius::same(16), rgb(t.chip_active));
+        ui.painter().rect_filled(
+            rect,
+            egui::CornerRadius::same(t.radius.panel),
+            rgb(t.chip_active),
+        );
     } else {
         ui.painter().rect_stroke(
             rect,
-            egui::CornerRadius::same(16),
+            egui::CornerRadius::same(t.radius.panel),
             egui::Stroke::new(1.0_f32, rgb(t.border)),
             egui::StrokeKind::Inside,
         );

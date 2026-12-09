@@ -73,7 +73,7 @@ pub(crate) fn draw_join_preview(
     ui.add_space(SP_2);
     egui::Frame::new()
         .fill(rgb(t.bg_panel_alt))
-        .corner_radius(egui::CornerRadius::same(crate::theme::RADIUS_PANEL))
+        .corner_radius(egui::CornerRadius::same(t.radius.panel))
         .inner_margin(egui::Margin::same(12))
         .show(ui, |ui| {
             ui.horizontal(|ui| {

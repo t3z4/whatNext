@@ -61,10 +61,10 @@ pub struct ErrorOrigin {
     /// Owning subsystem, e.g. `"channels"`, `"calls"`.
     pub subsystem: String,
     /// Operation that failed, e.g.
-    /// `"fetch_channel_directory"`.
+    /// `"fetch_channels"`.
     pub operation: String,
     /// Classified kind or code, e.g.
-    /// `"directory request refused"`, `"mex_graphql_403"`.
+    /// `"list request refused"`, `"mex_graphql_403"`.
     pub kind: String,
     /// Underlying error chain, outermost first.
     pub chain: Vec<String>,
@@ -258,32 +258,41 @@ impl ErrorReport {
     /// remains available through "Copy error details".
     #[must_use]
     pub fn issue_url(&self) -> String {
-        /// Kept below the roughly 8K URL ceiling GitHub
-        /// enforces, with headroom for the title parameter.
-        const MAX_URL_CHARS: usize = 7_500;
-        const TRUNCATED_NOTE: &str = "\n\n[Truncated: the full report is longer than a browser URL can carry. Use \"Copy error details\" in the app and paste the full text here.]";
-        let build = |body: &str| {
-            format!(
-                "https://github.com/{GITHUB_REPO}/issues/new?title={}&body={}",
-                percent_encode(&self.issue_title()),
-                percent_encode(body),
-            )
-        };
-        let full = self.to_text();
-        let url = build(&full);
-        if url.len() <= MAX_URL_CHARS {
+        issue_url_for(&self.issue_title(), &self.to_text())
+    }
+}
+
+/// Prefilled GitHub new-issue URL for an arbitrary title and
+/// body (a single report, or a whole bug bundle). Opening it
+/// sends nothing. Bodies past the browser URL ceiling are
+/// truncated in the URL only, with a note; the full text
+/// stays available through copy/export in the app.
+#[must_use]
+pub fn issue_url_for(title: &str, body: &str) -> String {
+    /// Kept below the roughly 8K URL ceiling GitHub
+    /// enforces, with headroom for the title parameter.
+    const MAX_URL_CHARS: usize = 7_500;
+    const TRUNCATED_NOTE: &str = "\n\n[Truncated: the full report is longer than a browser URL can carry. Use \"Copy error details\" in the app and paste the full text here.]";
+    let build = |body: &str| {
+        format!(
+            "https://github.com/{GITHUB_REPO}/issues/new?title={}&body={}",
+            percent_encode(title),
+            percent_encode(body),
+        )
+    };
+    let url = build(body);
+    if url.len() <= MAX_URL_CHARS {
+        return url;
+    }
+    let mut body = body.to_owned();
+    loop {
+        let candidate = format!("{body}{TRUNCATED_NOTE}");
+        let url = build(&candidate);
+        if url.len() <= MAX_URL_CHARS || body.is_empty() {
             return url;
         }
-        let mut body = full;
-        loop {
-            let candidate = format!("{body}{TRUNCATED_NOTE}");
-            let url = build(&candidate);
-            if url.len() <= MAX_URL_CHARS || body.is_empty() {
-                return url;
-            }
-            let half = body.char_indices().nth(body.chars().count() / 2).map_or(0, |(i, _)| i);
-            body.truncate(half);
-        }
+        let half = body.char_indices().nth(body.chars().count() / 2).map_or(0, |(i, _)| i);
+        body.truncate(half);
     }
 }
 
@@ -424,19 +433,16 @@ mod tests {
     fn detailed_report_carries_origin_chain_and_occurrences() {
         let origin = ErrorOrigin::new(
             "channels",
-            "fetch_channel_directory",
-            "directory request refused",
+            "fetch_channels",
+            "list request refused",
             vec![
                 "MEX GraphQL error: code=403, message='forbidden'".to_owned(),
-                "persisted query fetch_recommended_newsletters".to_owned(),
+                "persisted query fetch_newsletter".to_owned(),
             ],
         );
-        assert_eq!(
-            origin.dedupe_key(),
-            "channels/fetch_channel_directory/directory request refused"
-        );
+        assert_eq!(origin.dedupe_key(), "channels/fetch_channels/list request refused");
         let report = ErrorReport::capture_detailed(
-            "Could not load the recommended channels.",
+            "Could not load your channels.",
             Some("MEX GraphQL error: code=403"),
             "Channels tab",
             Some(origin),
@@ -447,10 +453,7 @@ mod tests {
             SessionSummary::new("live", true, "synced"),
         );
         let text = report.to_text();
-        assert!(
-            text.contains("Origin: channels/fetch_channel_directory (directory request refused)"),
-            "{text}"
-        );
+        assert!(text.contains("Origin: channels/fetch_channels (list request refused)"), "{text}");
         assert!(text.contains("Cause chain:"), "{text}");
         assert!(text.contains("1. MEX GraphQL error: code=403"), "{text}");
         assert!(text.contains("Occurrences: 3 (first unix 100, last unix 300)"), "{text}");

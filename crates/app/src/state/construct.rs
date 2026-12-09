@@ -378,6 +378,7 @@ impl App {
             self.settings.saturation,
             self.settings.contrast,
             self.settings.treatment_override,
+            &self.settings.custom_theme,
         )
     }
 

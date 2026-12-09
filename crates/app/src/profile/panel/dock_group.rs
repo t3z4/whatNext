@@ -426,7 +426,7 @@ pub(crate) fn draw_profile_group_name_desc(
     );
     text_field(ui, dock.t, &mut app.panels.group_desc_edit, "", ui.available_width());
     ui.label(
-        RichText::new("Leave the description empty to keep the current one.")
+        RichText::new(crate::i18n::t("profile.description_empty_hint"))
             .size(10.0)
             .color(rgb(dock.t.text_faint)),
     );

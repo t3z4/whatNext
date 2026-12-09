@@ -389,7 +389,7 @@ name = "bug-center"
 group = "chatlist"
 mode = "demo"
 args = ["--screen", "bug-center", "--error-notice"]
-notes = "The bug center popup over the chat list: the seeded Error notice logged with its origin, count and first/last seen, plus Copy and Report actions. A seeded crash file adds the crash entry."
+notes = "The bug center popup over the chat list: the seeded Error notice as a managed issue with severity, state, origin, count and first/last seen, grouped by subsystem under search, state filter chips and Report all / Copy bundle / Export bundle actions. A seeded crash file adds the crash entry."
 
 [[scenario]]
 name = "bug-center-empty"
@@ -786,7 +786,36 @@ name = "settings-advanced"
 group = "settings"
 mode = "demo"
 args = ["--screen", "settings", "--tab", "advanced"]
-notes = "The Advanced page: whatNext's own settings, separate from the WhatsApp settings (renderer, render scale, frame rate cap, animations, media quality, cache size, debug logging)."
+notes = "The Advanced page: whatNext's own settings, separate from the WhatsApp settings (app language, renderer, render scale, frame rate cap, animations, media quality, cache size, debug logging)."
+
+[[scenario]]
+name = "settings-custom-theme"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--tab", "custom-theme"]
+notes = "The whatNext Custom Theme page: opt-in switch, conversation preview, accent swatches, radius presets, advanced hex fields."
+
+[[scenario]]
+name = "settings-custom-theme-gradient"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--tab", "custom-theme", "--custom-theme", "gradient"]
+notes = "The Custom Theme page with the gradient example enabled: preview bubbles and send disc wear the gradient, radius at the soft scale."
+
+[[scenario]]
+name = "chats-custom-theme-blue"
+group = "settings"
+mode = "demo"
+args = ["--screen", "chats", "--custom-theme", "blue"]
+notes = "The chat list and conversation under the blue accent custom theme."
+
+[[scenario]]
+name = "settings-advanced-id"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--tab", "advanced"]
+env = { LANG = "id_ID.UTF-8", LC_ALL = "id_ID.UTF-8" }
+notes = "The Advanced page in Indonesian (Bahasa aplikasi): the complete id catalog rendering with WhatsApp Indonesian wording."
 
 [[scenario]]
 name = "settings-light"

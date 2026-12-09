@@ -83,7 +83,7 @@ pub(crate) fn paint_drop_overlay(ui: &egui::Ui, rect: egui::Rect, t: Tokens) {
     let inset = rect.shrink(12.0);
     painter.rect_stroke(
         inset,
-        CornerRadius::same(12),
+        CornerRadius::same(t.radius.small),
         Stroke::new(2.0_f32, accent),
         egui::StrokeKind::Inside,
     );

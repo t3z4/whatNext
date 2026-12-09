@@ -39,9 +39,15 @@ pub(crate) fn resolve_tokens(
     saturation: f32,
     contrast: f32,
     treatment_override: TreatmentOverride,
+    custom_theme: &core::theme::CustomTheme,
 ) -> Tokens {
     let treatment = treatment_override.effective(dark);
     let scheme = if dark { Tokens::dark() } else { Tokens::light() };
+    // The Custom Theme layers over the native scheme before
+    // the calibration adjust, so saturation and contrast
+    // treat custom colors like native ones. Disabled, it is
+    // the identity and the native table paints exactly.
+    let (scheme, _warnings) = custom_theme.apply(scheme);
     scheme.with_treatment(treatment).adjust(saturation, contrast).with_glow(false)
 }
 
@@ -126,6 +132,9 @@ pub(crate) struct Args {
     pub(crate) fake_backend: bool,
     pub(crate) fake_linked: bool,
     pub(crate) saturation: f32,
+    /// QA hook (--custom-theme green|blue|purple|orange|pink|gradient):
+    /// seed an enabled Custom Theme for captures.
+    pub(crate) custom_theme_seed: Option<core::theme::CustomTheme>,
     pub(crate) contrast: f32,
     /// QA hooks for the candidate captures
     /// (--emboss / --ladder / --warmth): restamp the surface
@@ -847,6 +856,12 @@ impl Args {
                     args.debug = true;
                     args.debug_overlay = true;
                 }
+                "--custom-theme" => {
+                    if let Some(v) = argv.get(i + 1) {
+                        args.custom_theme_seed = parse_custom_theme_seed(v);
+                        i += 1;
+                    }
+                }
                 "--saturation" => {
                     if let Some(v) = argv.get(i + 1) {
                         args.saturation = v.parse().unwrap_or(1.0);
@@ -902,4 +917,29 @@ impl Args {
             }
         }
     }
+}
+
+/// The `--custom-theme` QA seed: an enabled theme in the
+/// named accent, or the gradient example, for captures.
+fn parse_custom_theme_seed(v: &str) -> Option<core::theme::CustomTheme> {
+    use core::theme::{AccentChoice, CustomTheme};
+    let accent = match v {
+        "green" => AccentChoice::Green,
+        "blue" => AccentChoice::Blue,
+        "purple" => AccentChoice::Purple,
+        "orange" => AccentChoice::Orange,
+        "pink" => AccentChoice::Pink,
+        "gradient" => {
+            return Some(CustomTheme {
+                enabled: true,
+                gradient_enabled: true,
+                gradient_from: "#7C3AED".to_owned(),
+                gradient_to: "#DB2777".to_owned(),
+                radius_scale_x100: 150,
+                ..CustomTheme::default()
+            });
+        }
+        _ => return None,
+    };
+    Some(CustomTheme { enabled: true, accent, ..CustomTheme::default() })
 }

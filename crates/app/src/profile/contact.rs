@@ -118,18 +118,10 @@ fn common_group_row(ui: &mut egui::Ui, t: Tokens, group: &CommonGroup) -> bool {
     );
     if press > 0.001 {
         let fill = core::theme::mix(base, core::theme::pressed_step(base), press);
-        ui.painter().rect_filled(
-            rect,
-            egui::CornerRadius::same(crate::theme::RADIUS_SMALL),
-            rgb(fill),
-        );
+        ui.painter().rect_filled(rect, egui::CornerRadius::same(t.radius.small), rgb(fill));
     } else if hov > 0.001 {
         let fill = core::theme::mix(base, core::theme::hover_step(base), hov);
-        ui.painter().rect_filled(
-            rect,
-            egui::CornerRadius::same(crate::theme::RADIUS_SMALL),
-            rgb(fill),
-        );
+        ui.painter().rect_filled(rect, egui::CornerRadius::same(t.radius.small), rgb(fill));
     }
     let center = egui::pos2(rect.left() + 26.0, rect.center().y);
     paint_chat_avatar_photo(ui.painter(), center, 22.0, &group.chat, group.photo);

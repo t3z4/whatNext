@@ -68,7 +68,7 @@ pub(crate) fn chat_selection_overlay(ui: &egui::Ui, t: Tokens, chat_id: u64, rec
     if picked {
         let wash = rgb(t.accent);
         let wash = egui::Color32::from_rgba_unmultiplied(wash.r(), wash.g(), wash.b(), 28);
-        ui.painter().rect_filled(rect, egui::CornerRadius::same(12), wash);
+        ui.painter().rect_filled(rect, egui::CornerRadius::same(t.radius.small), wash);
     }
     let center = egui::pos2(rect.left() + AVATAR_CX + 15.0, rect.center().y + 15.0);
     ui.painter().circle_filled(center, 11.0, rgb(if picked { t.accent } else { t.bg_panel }));
@@ -127,7 +127,7 @@ pub(crate) fn draw_chat_selection_bar(app: &mut App, ui: &mut egui::Ui, t: Token
     let mut pick = BulkPick::None;
     egui::Frame::new()
         .fill(rgb(t.bg_panel_alt))
-        .corner_radius(egui::CornerRadius::same(12))
+        .corner_radius(egui::CornerRadius::same(t.radius.small))
         .inner_margin(egui::Margin::symmetric(8, 4))
         .show(ui, |ui| {
             ui.horizontal(|ui| {

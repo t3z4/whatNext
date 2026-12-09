@@ -282,6 +282,16 @@ impl App {
         {
             self.shell.theme_choice = theme;
         }
+        // The opt-in Custom Theme: absent in documents from
+        // before the feature, which loads as the disabled
+        // native theme. A malformed value keeps the current
+        // choice instead of failing the load.
+        if let Some(theme) = v
+            .get("custom_theme")
+            .and_then(|raw| serde_json::from_value::<core::theme::CustomTheme>(raw.clone()).ok())
+        {
+            self.settings.custom_theme = theme;
+        }
         // A stored "theme_preset" key (written while presets
         // existed) is a retired key now: it is never read, and
         // the next save drops it. A preset name in the theme
@@ -471,6 +481,7 @@ impl App {
             "advanced_cache_scale": self.settings.advanced_cache_scale,
             "advanced_debug": self.settings.advanced_debug,
             "theme": self.shell.theme_choice,
+            "custom_theme": self.settings.custom_theme,
             "drafts": crate::comment_drafts::drafts_document(self),
             "draft_comment_targets": crate::comment_drafts::document(self),
             // No "seed" here: the built-in
