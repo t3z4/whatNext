@@ -176,10 +176,9 @@ impl App {
         if self.session.live_mode {
             self.page_chat_fully(self.chatlist.selected_chat);
         }
-        let query = self.conversation.chat_search.query.clone();
         let msgs = &self.conversation.conversation;
         let key = (
-            query.clone(),
+            self.conversation.chat_search.query.clone(),
             msgs.len(),
             msgs.first().map_or(0, |m| m.id),
             msgs.last().map_or(0, |m| m.id),
@@ -187,7 +186,7 @@ impl App {
         );
         if key != self.conversation.chat_search.cache_key {
             let query_changed = key.0 != self.conversation.chat_search.cache_key.0;
-            let needle = query.trim().to_lowercase();
+            let needle = key.0.trim().to_lowercase();
             self.conversation.chat_search.matches = msgs
                 .iter()
                 .filter(|m| core::filter::message_text_matches_folded(m, &needle))
