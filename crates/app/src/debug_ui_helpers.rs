@@ -135,13 +135,15 @@ pub(super) fn sync_progress_summary(percent: &Option<u32>) -> String {
 
 /// Trace summary for media byte/ready/failed events, split
 /// from `trace_event` so neither function grows past its fence.
+/// Saved-file paths stay out: they carry the local account name
+/// and media file names, and redaction cannot mask either.
 pub(super) fn trace_media_summary(
     event: &backend::BackendEvent,
 ) -> Option<(&'static str, String, Option<String>)> {
     use backend::BackendEvent;
     Some(match event {
-        BackendEvent::MediaSaved { chat_jid, path, .. } => {
-            ("backend", format!("MediaSaved for {chat_jid} -> {path}"), None)
+        BackendEvent::MediaSaved { chat_jid, .. } => {
+            ("backend", format!("MediaSaved for {chat_jid} (path redacted)"), None)
         }
         BackendEvent::PhotoBytes { chat_jid, bytes, .. } => {
             ("backend", format!("PhotoBytes for {chat_jid}: {} bytes", bytes.len()), None)
@@ -158,8 +160,8 @@ pub(super) fn trace_media_summary(
         BackendEvent::VideoBytes { chat_jid, bytes, .. } => {
             ("backend", format!("VideoBytes for {chat_jid}: {} bytes", bytes.len()), None)
         }
-        BackendEvent::VideoReady { chat_jid, path, .. } => {
-            ("backend", format!("VideoReady for {chat_jid} -> {path}"), None)
+        BackendEvent::VideoReady { chat_jid, .. } => {
+            ("backend", format!("VideoReady for {chat_jid} (path redacted)"), None)
         }
         BackendEvent::VideoFetchFailed { chat_jid, message, .. } => {
             ("backend", format!("VideoFetchFailed for {chat_jid}: {message}"), None)

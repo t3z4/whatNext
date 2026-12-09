@@ -52,8 +52,8 @@ impl App {
     /// Summaries identify chats and senders by JID only, never by
     /// display name or chat title: the ring is mirrored to the
     /// debug log file and exported in bundles, and
-    /// `debug::redact` masks the phone digits inside JIDs but
-    /// cannot mask a name.
+    /// `debug::redact` removes JIDs whole but cannot mask a
+    /// name, a title, or a local file path.
     pub(crate) fn trace_event(&mut self, event: &BackendEvent) {
         if !self.shell.debug.mode {
             return;
@@ -211,9 +211,11 @@ impl App {
             BackendEvent::GroupPermissionsState { chat_jid, .. } => {
                 ("backend", format!("GroupPermissionsState {chat_jid}"), None)
             }
-            BackendEvent::GroupInviteInfo { title, member_count, .. } => {
-                ("backend", format!("GroupInviteInfo {title}: {member_count} members"), None)
-            }
+            BackendEvent::GroupInviteInfo { member_count, .. } => (
+                "backend",
+                format!("GroupInviteInfo (title redacted): {member_count} members"),
+                None,
+            ),
             BackendEvent::GroupInviteInfoFailed { message, .. } => {
                 ("backend", format!("GroupInviteInfoFailed: {message}"), None)
             }

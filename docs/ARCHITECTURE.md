@@ -369,8 +369,11 @@ compile into debug and test builds only, like the demo
 portrait fixtures and the profiling harness: the release
 binary carries none of that development surface. Redaction
 (`core::debug`) runs at the
-trace choke point and again at bundle export; gate decisions
-are provably identical with debug on or off.
+trace choke point and again at bundle export; trace summaries
+carry counts and event kinds only, never names, group titles,
+saved-media paths, or message bodies (bodies reach a bundle
+only through the export dialog's explicit opt-in). Gate
+decisions are provably identical with debug on or off.
 
 ## Verification
 

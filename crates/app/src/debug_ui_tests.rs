@@ -14,8 +14,8 @@ fn debug_app() -> App {
 /// Trace summaries are mirrored to the
 /// debug log file and exported in bundles, so they must not
 /// carry contact names or group titles. Chats and senders
-/// are identified by JID only, whose phone digits the ring's
-/// redaction masks.
+/// are identified by JID only, and the ring's redaction
+/// removes a JID whole, domain included.
 #[test]
 fn frame_stats_and_byte_formatting_are_measured_not_invented() {
     assert_eq!(frame_stats(&[]), (0.0, 0.0));
@@ -78,8 +78,54 @@ fn trace_summaries_carry_no_names() {
             entry.summary
         );
     }
-    assert!(entries[0].summary.starts_with("ChatUpsert "), "{}", entries[0].summary);
-    assert!(entries[1].summary.contains("from ***90@s.whatsapp.net"), "{}", entries[1].summary);
+    assert_eq!(entries[0].summary, "ChatUpsert ***");
+    assert!(entries[1].summary.ends_with("from ***"), "{}", entries[1].summary);
+    for entry in &entries {
+        assert!(
+            !entry.summary.contains('@'),
+            "a JID domain reached the trace: {}",
+            entry.summary
+        );
+    }
+}
+
+/// Group titles and saved-media paths are free text the
+/// redactor cannot mask, so the summaries must never carry
+/// them in the first place; counts stay, content goes.
+#[test]
+fn trace_summaries_carry_no_titles_or_paths() {
+    let mut app = debug_app();
+    app.trace_event(&BackendEvent::GroupInviteInfo {
+        link: "https://chat.whatsapp.com/secretcode".to_owned(),
+        group_jid: "120363000000000000@g.us".to_owned(),
+        title: "Family Group".to_owned(),
+        member_count: 7,
+        description: Some("private words".to_owned()),
+        creator_jid: Some("6281234567890@s.whatsapp.net".to_owned()),
+    });
+    app.trace_event(&BackendEvent::MediaSaved {
+        chat_jid: "6281234567890@s.whatsapp.net".to_owned(),
+        message_id: "m2".to_owned(),
+        path: "/home/alice/Pictures/family-photo.jpg".to_owned(),
+    });
+    app.trace_event(&BackendEvent::VideoReady {
+        chat_jid: "6281234567890@s.whatsapp.net".to_owned(),
+        message_id: "m3".to_owned(),
+        path: "/home/alice/.cache/video.mp4".to_owned(),
+    });
+
+    let entries = app.shell.debug.trace.entries();
+    assert_eq!(entries.len(), 3);
+    for entry in &entries {
+        for leaked in ["Family Group", "private words", "secretcode", "/home/alice", "family-photo"] {
+            assert!(
+                !entry.summary.contains(leaked),
+                "{leaked} reached the trace: {}",
+                entry.summary
+            );
+        }
+    }
+    assert!(entries[0].summary.contains("7 members"), "{}", entries[0].summary);
 }
 
 /// The state dump is counts and mode only: no chat title
