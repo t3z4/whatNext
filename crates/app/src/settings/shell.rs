@@ -441,9 +441,15 @@ impl App {
         }
         if intents.open_about_visibility {
             self.panels.my_profile_open = false;
+            self.settings.settings_tab.parents.clear();
             self.settings.settings_tab.tab = "Privacy & Security";
+            self.clear_settings_subpages();
             self.panels.privacy_subpage = Some("about");
             self.shell.settings_dest_open = true;
+            // Single-pane keys the open page off this
+            // flag; without it the drill landed back on
+            // the panel list instead of the subpage.
+            self.shell.settings_page_open = true;
         }
         if intents.close {
             self.panels.my_profile_open = false;
@@ -527,19 +533,7 @@ impl App {
                     let dot = row.id == "help" && self.update_available();
                     if settings_panel_row(ui, t, row, selected, dot) {
                         match row.tab {
-                            Some(tab) => {
-                                self.settings.settings_tab.parents.clear();
-                                self.settings.settings_tab.tab = tab;
-                                // Row navigation leaves the blocked
-                                // page: it belongs to Privacy &
-                                // Security's flow, not to the panel.
-                                self.panels.settings_blocked_open = false;
-                                self.shell.settings_dest_open = true;
-                                // In single-pane mode this swaps the
-                                // panel for the page (ignored in
-                                // two-pane mode).
-                                self.shell.settings_page_open = true;
-                            }
+                            Some(tab) => self.open_settings_panel_tab(tab),
                             None if row.id == "shortcuts" => {
                                 // The Keyboard shortcuts row
                                 // opens the shortcuts dialog
@@ -762,6 +756,32 @@ impl App {
         }
     }
 
+    /// Clears every page-local drill state. A subpage
+    /// belongs to the visit that opened it: leaving the
+    /// page (the shared back header above a Privacy
+    /// subpage, a panel row pick while Help shows a
+    /// subpage) must not resurrect that subpage on the
+    /// next visit, skipping the page home the row names.
+    pub(crate) fn clear_settings_subpages(&mut self) {
+        self.panels.settings_blocked_open = false;
+        self.panels.privacy_subpage = None;
+        self.panels.help_subpage = None;
+        self.panels.notify_subpage = None;
+    }
+
+    /// Opens a settings page from its panel row: a fresh
+    /// visit at the page home, with no parent stack and
+    /// no subpage left over from an earlier visit.
+    pub(crate) fn open_settings_panel_tab(&mut self, tab: &'static str) {
+        self.settings.settings_tab.parents.clear();
+        self.settings.settings_tab.tab = tab;
+        self.clear_settings_subpages();
+        self.shell.settings_dest_open = true;
+        // In single-pane mode this swaps the panel for
+        // the page (ignored in two-pane mode).
+        self.shell.settings_page_open = true;
+    }
+
     /// Drills from the current settings page into
     /// another page, remembering the parent so the back
     /// step returns there instead of the settings home
@@ -791,6 +811,7 @@ impl App {
                 self.shell.settings_page_open = true;
             }
             None => {
+                self.clear_settings_subpages();
                 self.shell.settings_dest_open = false;
                 self.shell.settings_page_open = false;
             }
@@ -814,7 +835,7 @@ impl App {
         }
         self.settings.settings_tab.parents.clear();
         self.settings.settings_tab.tab = tab;
-        self.panels.settings_blocked_open = false;
+        self.clear_settings_subpages();
         // The jump lands on the surface that paints the row:
         // the lock code lives inside the app lock subpage.
         // Open that subpage for it, and clear any stale
