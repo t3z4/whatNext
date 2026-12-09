@@ -1151,7 +1151,8 @@ impl App {
         // paint the same avatars the call list paints.
         let targets = picker_targets(&self.chatlist.chats, &self.calls.picker_search);
         let no_targets = targets.is_empty();
-        let target_ids: Vec<u64> = targets.iter().map(|c| c.id).collect();
+        let window = photo_window_range(ctx, "calls_picker", targets.len());
+        let target_ids: Vec<u64> = targets[window].iter().map(|c| c.id).collect();
         let photos = self.call_photos(ctx, &target_ids);
         let mut chosen: Option<(u64, bool)> = None;
         let mut close = false;
@@ -1203,12 +1204,15 @@ impl App {
                 if no_targets {
                     crate::widgets::empty_state(ui, t, &crate::i18n::t("calls.picker_empty"));
                 } else {
-                    crate::widgets::show_scroll_area(
+                    crate::widgets::show_scroll_rows(
                         ui,
                         "calls_picker",
                         egui::ScrollArea::vertical().max_height(320.0).auto_shrink([false, true]),
-                        |ui| {
-                            for chat in &targets {
+                        44.0,
+                        targets.len(),
+                        |ui, range| {
+                            calls_favorites::store_painted_range(ui.ctx(), "calls_picker", &range);
+                            for chat in &targets[range] {
                                 // One row per contact: avatar,
                                 // name, and the trailing voice
                                 // and video actions from
@@ -1598,7 +1602,7 @@ fn picker_targets(chats: &[Chat], query: &str) -> Vec<Chat> {
         .iter()
         .filter(|c| c.kind == ChatKind::Dm || c.kind == ChatKind::Group)
         .filter(|c| query.is_empty() || c.title.to_lowercase().contains(&query))
-        .cloned()
+        .map(Chat::identity_clone)
         .collect()
 }
 
