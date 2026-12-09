@@ -888,13 +888,13 @@ pub(super) fn cause_key(cause: LikelyCause) -> &'static str {
 /// One small text action in an entry's action row: a plain
 /// accent label with a click sense and the pointing hand, no
 /// fill and no new chrome, the notice strip's own action voice.
-pub(super) fn text_action(ui: &mut egui::Ui, label: &str, color: egui::Color32) -> bool {
-    ui.add(
-        egui::Label::new(RichText::new(label).size(TEXT_CAPTION).color(color))
-            .sense(egui::Sense::click()),
-    )
-    .on_hover_cursor(egui::CursorIcon::PointingHand)
-    .clicked()
+pub(super) fn text_action(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    label: &str,
+    color: core::theme::Rgb,
+) -> bool {
+    crate::widgets::text_action(ui, t, label, color, TEXT_CAPTION)
 }
 
 /// The empty center: the shared illustration anatomy

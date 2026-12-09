@@ -78,7 +78,7 @@ impl App {
                         }
                         OrderDialogState::Failed(message) => {
                             ui.label(RichText::new(message).size(12.0).color(rgb(t.danger)));
-                            let (c, r) = crate::crash_ui::error_action_row(ui, rgb(t.accent));
+                            let (c, r) = crate::crash_ui::error_action_row(ui, t);
                             copy_report |= c;
                             send_report |= r;
                             if self.error_copied_fresh() {
