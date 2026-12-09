@@ -803,6 +803,13 @@ args = ["--screen", "settings", "--tab", "custom-theme"]
 notes = "The whatNext Custom Theme page in the native chat-theme layout: theme cards with wallpaper and bubble previews, See all, WhatsApp doodle toggle, Customize rows, conversation preview, radius presets."
 
 [[scenario]]
+name = "settings-custom-theme-light"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--tab", "custom-theme", "--theme", "light"]
+notes = "The Custom Theme page in light: theme cards, WhatsApp doodle toggle, Customize rows."
+
+[[scenario]]
 name = "settings-custom-theme-gradient"
 group = "settings"
 mode = "demo"
