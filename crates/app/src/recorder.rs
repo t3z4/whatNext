@@ -107,7 +107,6 @@ pub(crate) struct Recorder {
     clock: Mutex<PauseClock>,
 }
 
-
 /// Spawns the capture thread for one input device, in the
 /// sample format the device reported. The stream lives in
 /// the worker thread (cpal streams are platform-bound); the

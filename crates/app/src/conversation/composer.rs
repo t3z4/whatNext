@@ -899,7 +899,9 @@ impl App {
                                                 if rec_p < 0.999 {
                                                     ui.set_opacity(rec_p);
                                                 }
-                                                super::composer_recording::draw_recording_bar(self, ui, t, now);
+                                                super::composer_recording::draw_recording_bar(
+                                                    self, ui, t, now,
+                                                );
                                             });
                                             has_text = true;
                                         } else {
