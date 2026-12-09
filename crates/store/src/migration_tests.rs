@@ -298,3 +298,49 @@ fn migrate_heals_a_missing_search_index_at_current_version() {
     store.upsert_message(&msg, 0).unwrap();
     assert_eq!(store.search_messages("meridian", 10).unwrap().len(), 2);
 }
+
+/// The convergence pass covers the plain indexes too: an
+/// archive at the current version missing its read, label,
+/// or prune indexes heals on migrate instead of silently
+/// scanning until the next schema bump, and a healthy
+/// archive pays only existence probes, never a rebuild.
+#[test]
+fn migrate_heals_missing_plain_indexes_at_current_version() {
+    let store = Store::open_in_memory().unwrap();
+    store
+        .conn
+        .execute_batch(
+            "DROP INDEX idx_messages_chat_time;
+             DROP INDEX idx_messages_starred;
+             DROP INDEX idx_chat_labels_chat;
+             DROP INDEX idx_message_labels_chat_message;
+             DROP INDEX idx_avatars_negative_fetched;
+             DROP INDEX idx_calls_started;",
+        )
+        .unwrap();
+    store.migrate().unwrap();
+    let names: Vec<String> = {
+        let mut stmt = store
+            .conn
+            .prepare(
+                "SELECT name FROM sqlite_master WHERE type = 'index' ORDER BY name",
+            )
+            .unwrap();
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0)).unwrap();
+        rows.collect::<Result<Vec<_>, _>>().unwrap()
+    };
+    for expected in [
+        "idx_messages_chat_time",
+        "idx_messages_starred",
+        "idx_chat_labels_chat",
+        "idx_message_labels_chat_message",
+        "idx_avatars_negative_fetched",
+        "idx_calls_started",
+    ] {
+        assert!(names.iter().any(|name| name == expected), "{expected} healed: {names:?}");
+    }
+    // A second migrate on the healed archive is a no-op
+    // that keeps the version and the indexes.
+    store.migrate().unwrap();
+    assert_eq!(store.schema_version().unwrap(), SCHEMA_VERSION);
+}
