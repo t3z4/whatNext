@@ -205,10 +205,20 @@ pub fn encrypt_file_in_place(path: &Path, key: &[u8; 32]) -> Result<(), StoreErr
     // the plaintext original: without the fsync a crash can
     // rename an empty or torn file over the only copy, the
     // same discipline the key file writer follows.
-    std::fs::File::open(&tmp).and_then(|f| f.sync_all()).map_err(StoreError::Io)?;
+    // A writable handle: on Windows a read-only handle
+    // cannot flush file buffers, so File::open would make
+    // every conversion fail before the rename there.
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&tmp)
+        .and_then(|f| f.sync_all())
+        .map_err(StoreError::Io)?;
     std::fs::rename(&tmp, path).map_err(StoreError::Io)?;
     #[cfg(unix)]
-    if let Some(parent) = path.parent() {
+    {
+        // A bare filename's parent is the empty path; the
+        // directory to sync is the current one.
+        let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
         if let Ok(dir) = std::fs::File::open(parent) {
             let _ = dir.sync_all();
         }
