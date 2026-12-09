@@ -85,6 +85,6 @@ pub(super) fn settle_media_saved(app: &mut App, path: String) {
 pub(super) fn settle_video_ready(app: &mut App, mid: u64, path: String) {
     if app.media.video_fetch.get(&mid) == Some(&crate::state::PhotoFetchState::Loading) {
         app.media.video_fetch.remove(&mid);
-        app.media.video_files.insert(mid, path);
+        app.media.video_files.insert(mid, (path, None));
     }
 }
