@@ -2962,7 +2962,7 @@ impl App {
                 painter.circle_filled(
                     center,
                     20.0,
-                    egui::Color32::from_rgba_unmultiplied(255, 255, 255, 36),
+                    tokens::status::TOOL_HOVER_WASH,
                 );
             }
             painter.text(
@@ -3004,7 +3004,7 @@ impl App {
                 Pos2::new(screen.center().x, screen.bottom() - 96.0),
                 Vec2::new(galley.size().x + 28.0, 34.0),
             );
-            painter.rect_filled(rect, CornerRadius::same(17), egui::Color32::from_black_alpha(170));
+            painter.rect_filled(rect, CornerRadius::same(tokens::status::NOTICE_PILL_RADIUS), tokens::status::NOTICE_PILL_FILL);
             painter.galley(
                 Pos2::new(
                     rect.center().x - galley.size().x / 2.0,
@@ -3073,7 +3073,7 @@ impl App {
             Some(backend::MediaKind::Video)
         ) {
             let painter = ui.painter();
-            painter.circle_filled(screen.center(), 34.0, egui::Color32::from_black_alpha(140));
+            painter.circle_filled(screen.center(), 34.0, tokens::status::PLAY_DISC);
             crate::icons::draw(
                 painter,
                 crate::icons::Icon::Play,
@@ -3106,7 +3106,7 @@ impl App {
                         self.panels.updates.composer_font,
                         32.0,
                     ))
-                    .color(egui::Color32::from_rgba_unmultiplied(255, 255, 255, 200)),
+                    .color(tokens::status::STAGE_HINT_TEXT),
             )
             .align(Align2::CENTER_CENTER)
             .desired_width(width)
@@ -3124,18 +3124,18 @@ impl App {
         );
         ui.painter().rect_filled(
             rect,
-            CornerRadius::same(23),
-            egui::Color32::from_black_alpha(150),
+            CornerRadius::same(tokens::status::CAPTION_PILL_RADIUS),
+            tokens::status::CAPTION_PILL_FILL,
         );
         let inner = rect.shrink2(Vec2::new(20.0, 10.0));
         let edit = egui::TextEdit::singleline(&mut self.panels.updates.draft)
             .id(egui::Id::unique("status_composer_caption"))
             .frame(egui::Frame::NONE)
-            .font(FontId::proportional(15.0))
+            .font(FontId::proportional(tokens::status::PREVIEW_SIZE))
             .text_color(egui::Color32::WHITE)
             .hint_text(
                 RichText::new(crate::i18n::t("updates.caption_hint"))
-                    .color(egui::Color32::from_rgba_unmultiplied(255, 255, 255, 170)),
+                    .color(tokens::status::CAPTION_HINT_TEXT),
             )
             .align(Align2::CENTER_CENTER)
             .desired_width(inner.width());
@@ -3157,8 +3157,8 @@ impl App {
             );
             ui.painter().rect_filled(
                 chip,
-                CornerRadius::same(16),
-                egui::Color32::from_black_alpha(150),
+                CornerRadius::same(tokens::RADIUS_PANEL),
+                tokens::status::CAPTION_PILL_FILL,
             );
             ui.painter().galley(
                 Pos2::new(chip.left() + 14.0, chip.center().y - galley.size().y / 2.0),
@@ -3190,7 +3190,7 @@ impl App {
             self.panels.updates.status_privacy_list.len(),
         );
         let galley =
-            ui.painter().layout_no_wrap(label, FontId::proportional(14.0), egui::Color32::WHITE);
+            ui.painter().layout_no_wrap(label, FontId::proportional(tokens::TEXT_BODY2), egui::Color32::WHITE);
         let pill = egui::Rect::from_min_size(
             Pos2::new(screen.left() + 20.0, screen.bottom() - 64.0),
             Vec2::new(galley.size().x + 64.0, 40.0),
@@ -3199,7 +3199,7 @@ impl App {
         let wash = if resp.hovered() { 190 } else { 150 };
         ui.painter().rect_filled(
             pill,
-            CornerRadius::same(20),
+            CornerRadius::same(tokens::status::AUDIENCE_PILL_RADIUS),
             egui::Color32::from_black_alpha(wash),
         );
         crate::icons::draw(
@@ -3335,14 +3335,14 @@ impl App {
         // The dim behind the sheet; a click on it closes.
         let dim =
             ui.interact(screen, egui::Id::unique("status_composer_privacy_dim"), Sense::click());
-        ui.painter().rect_filled(screen, 0.0, egui::Color32::from_black_alpha(120));
+        ui.painter().rect_filled(screen, 0.0, tokens::status::SHEET_DIM);
         if dim.clicked() {
             self.panels.updates.composer_privacy_open = false;
             return;
         }
         let width = (screen.width() - 32.0).clamp(280.0, 460.0);
         let sheet = egui::Rect::from_center_size(screen.center(), Vec2::new(width, 520.0));
-        ui.painter().rect_filled(sheet, CornerRadius::same(16), rgb(t.bg_panel));
+        ui.painter().rect_filled(sheet, CornerRadius::same(tokens::RADIUS_PANEL), rgb(t.bg_panel));
         let mut child = ui.new_child(
             egui::UiBuilder::new()
                 .max_rect(sheet.shrink2(Vec2::new(20.0, 16.0)))
@@ -3351,7 +3351,7 @@ impl App {
         child.horizontal(|ui| {
             ui.label(
                 RichText::new(crate::i18n::t("updates.status_privacy"))
-                    .font(crate::theme::semibold(19.0))
+                    .font(crate::theme::semibold(tokens::status::HEADING_SIZE))
                     .color(rgb(t.text_primary)),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -3432,7 +3432,7 @@ impl App {
                 back = true;
             }
             ui.label(
-                RichText::new(title).font(crate::theme::semibold(19.0)).color(rgb(t.text_primary)),
+                RichText::new(title).font(crate::theme::semibold(tokens::status::HEADING_SIZE)).color(rgb(t.text_primary)),
             );
         });
         child.add_space(10.0);
@@ -3505,7 +3505,7 @@ impl App {
                     rect.center(),
                     Align2::CENTER_CENTER,
                     glyph,
-                    FontId::proportional(19.0),
+                    FontId::proportional(tokens::status::TAB_GLYPH_SIZE),
                     rgb(t.text_primary),
                 );
                 if idx == tab {
@@ -3514,7 +3514,7 @@ impl App {
                             Pos2::new(rect.left() + 6.0, rect.bottom() - 3.0),
                             Vec2::new(rect.width() - 12.0, 3.0),
                         ),
-                        CornerRadius::same(2),
+                        CornerRadius::same(tokens::RADIUS_HAIRLINE),
                         rgb(t.accent),
                     );
                 }
@@ -3622,14 +3622,14 @@ impl App {
                         .unwrap_or_else(|| crate::live::masked_identifier(jid));
                     let galley = ui.painter().layout_no_wrap(
                         name.clone(),
-                        FontId::proportional(13.0),
+                        FontId::proportional(tokens::status::META_SIZE),
                         rgb(t.text_primary),
                     );
                     let (rect, resp) = ui.allocate_exact_size(
                         Vec2::new(galley.size().x + 62.0, 34.0),
                         Sense::click(),
                     );
-                    ui.painter().rect_filled(rect, CornerRadius::same(17), rgb(t.bg_search));
+                    ui.painter().rect_filled(rect, CornerRadius::same(tokens::status::SELECTED_PILL_RADIUS), rgb(t.bg_search));
                     let photo = self.member_avatar_state(ui.ctx(), jid, &name);
                     crate::widgets::paint_person_avatar_state(
                         ui.painter(),
@@ -3689,7 +3689,7 @@ impl App {
                 "count",
                 &self.panels.updates.privacy_picker_draft.len().to_string(),
             ),
-            FontId::proportional(14.0),
+            FontId::proportional(tokens::TEXT_BODY2),
             rgb(t.text_secondary),
         );
         let center = Pos2::new(footer.right() - 28.0, footer.center().y);
