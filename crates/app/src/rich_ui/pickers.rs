@@ -715,7 +715,7 @@ impl App {
                                     // gives the textured tiles.
                                     ui.painter().rect_stroke(
                                         rect,
-                                        CornerRadius::same(12),
+                                        CornerRadius::same(tokens::RADIUS_SMALL),
                                         egui::Stroke::new(
                                             1.0_f32,
                                             rgb(core::theme::mix(t.border, t.text_faint, 0.45)),
