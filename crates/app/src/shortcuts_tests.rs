@@ -265,3 +265,25 @@ fn escape_closes_one_layer_at_a_time() {
     press_escape(&mut app, &ctx);
     assert!(!app.shell.conversation_open, "the bare conversation closes");
 }
+
+#[test]
+fn escape_cancels_a_recording_before_closing_the_chat() {
+    let ctx = egui::Context::default();
+    let mut app = handler_app(&ctx);
+    app.shell.conversation_open = true;
+    app.media.recorder = Some(crate::recorder::Recorder::for_test(&vec![0; 48_000]));
+    // A menu above the conversation still takes the press:
+    // the recording survives it.
+    app.conversation.bubble_menu = Some(1);
+    press_escape(&mut app, &ctx);
+    assert!(app.media.recorder.is_some(), "the menu layer takes the press");
+    assert!(app.shell.conversation_open);
+    app.conversation.bubble_menu = None;
+    // The next press cancels the take instead of closing
+    // the chat over a hot microphone.
+    press_escape(&mut app, &ctx);
+    assert!(app.media.recorder.is_none(), "Escape cancels the recording");
+    assert!(app.shell.conversation_open, "the chat stays open for the next press");
+    press_escape(&mut app, &ctx);
+    assert!(!app.shell.conversation_open, "the bare conversation then closes");
+}

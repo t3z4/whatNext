@@ -468,18 +468,17 @@ impl App {
             && !self.session.live.as_ref().is_some_and(|s| s.status.is_linked())
     }
 
-    /// Whether Escape may close the open chat this frame:
-    /// only while no surface above the conversation is
-    /// standing, because that surface answers the same
-    /// press first and one press closes one layer. The
-    /// handler runs before the screens paint, so it cannot
-    /// see a surface consume the key; the standing set is
-    /// therefore named here, including egui's own popups
-    /// (the kebab and picker menus), whose open state lives
-    /// in egui rather than in app state.
-    fn escape_closes_chat(&self, ctx: &egui::Context) -> bool {
-        self.shell.conversation_open
-            && self.calls.active.is_none()
+    /// Whether Escape reaches the conversation this frame:
+    /// only while no surface above it is standing, because
+    /// that surface answers the same press first and one
+    /// press closes one layer. The handler runs before the
+    /// screens paint, so it cannot see a surface consume
+    /// the key; the standing set is therefore named here,
+    /// including egui's own popups (the kebab and picker
+    /// menus), whose open state lives in egui rather than
+    /// in app state.
+    fn escape_reaches_conversation(&self, ctx: &egui::Context) -> bool {
+        self.calls.active.is_none()
             && !egui::Popup::is_any_open(ctx)
             && !self.conversation.picker.open
             && self.conversation.picker.sticker_pack_view.is_none()
@@ -555,11 +554,18 @@ impl App {
             ShortcutAction::NextChat => self.step_chat(1),
             ShortcutAction::PrevChat => self.step_chat(-1),
             ShortcutAction::CloseChat => {
-                // Escape closes the open chat only when no
-                // surface above it is standing (they answer
-                // it first, one layer per press).
-                if self.escape_closes_chat(ctx) {
-                    self.shell.conversation_open = false;
+                // One press, one layer: a surface above the
+                // conversation answers Escape first; then a
+                // live recording is cancelled, so the press
+                // never closes the chat over a hot microphone
+                // with no recording bar on screen; only then
+                // does Escape close the open chat.
+                if self.escape_reaches_conversation(ctx) {
+                    if self.media.recorder.is_some() {
+                        self.cancel_recording();
+                    } else if self.shell.conversation_open {
+                        self.shell.conversation_open = false;
+                    }
                 }
             }
             ShortcutAction::ToggleArchive => {
