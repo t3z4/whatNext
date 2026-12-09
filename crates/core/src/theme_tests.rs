@@ -194,16 +194,21 @@ fn retired_theme_names_degrade_to_dark() {
     assert_eq!(ThemeId::ALL, [ThemeId::Dark, ThemeId::Light, ThemeId::Auto]);
 }
 
-/// WCAG AA contract for every shipped theme: primary and
-/// secondary text ≥ 4.5:1 on every surface they paint on
-/// (app, panel, chat, search, tiles, chip and both
-/// bubbles), faint text ≥ 4.5:1 on the panel and incoming
-/// bubble and ≥ 3:1 on the remaining surfaces, badge and
-/// system-chip text ≥ 4.5:1, accent ≥ 4.5:1 as text on the
-/// panel, app ground and incoming bubble and ≥ 4:1 on the
-/// remaining surfaces, with its on-color ≥ 4.5:1.
+/// Contrast floors for every shipped theme. This is not a
+/// blanket WCAG AA pass: primary and secondary text hold
+/// ≥ 4.5:1 (AA for small text) on every surface they paint
+/// on (app, panel, chat, search, tiles, chip and both
+/// bubbles), badge and system-chip text hold ≥ 4.5:1,
+/// faint text holds ≥ 4.5:1 on the panel and incoming
+/// bubble, and the accent holds ≥ 4.5:1 on the panel, app
+/// ground and incoming bubble. The exceptions, pinned
+/// below AA rather than hidden by the test name, are faint
+/// text on the remaining tinted surfaces at a ≥ 3:1 floor
+/// and the accent on the chat ground, search, chip and
+/// outgoing bubble at a ≥ 4:1 floor; the accent on-color
+/// holds ≥ 4.5:1.
 #[test]
-fn shipped_themes_meet_wcag_aa() {
+fn shipped_themes_meet_contrast_floors() {
     for (name, t) in all_shipped_tokens() {
         let name = &name;
         let t = &t;
