@@ -461,13 +461,17 @@ pub(super) fn website_target(site: &str) -> Option<String> {
 /// A refused value renders as plain text instead of a link.
 pub(super) fn email_target(email: &str) -> Option<String> {
     let (local, domain) = email.split_once('@')?;
-    let plain = |part: &str| {
+    let plain = |part: &str, extra: &[char]| {
         !part.is_empty()
-            && part
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+' | '%'))
+            && part.chars().all(|c| {
+                c.is_ascii_alphanumeric()
+                    || matches!(c, '.' | '-' | '_' | '+' | '%')
+                    || extra.contains(&c)
+            })
     };
-    if !plain(local) || !plain(domain) || !domain.contains('.') {
+    // An apostrophe is a plain local-part character
+    // (o'connor@example.com) and carries no mailto meaning.
+    if !plain(local, &['\'']) || !plain(domain, &[]) || !domain.contains('.') {
         return None;
     }
     Some(format!("mailto:{email}"))

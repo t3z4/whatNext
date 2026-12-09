@@ -112,6 +112,10 @@ mod contact_target_tests {
     #[test]
     fn business_email_opens_only_as_a_plain_address() {
         assert_eq!(email_target("shop@example.com").as_deref(), Some("mailto:shop@example.com"));
+        assert_eq!(
+            email_target("o'connor@example.com").as_deref(),
+            Some("mailto:o'connor@example.com")
+        );
         for bad in [
             "shop@example.com?subject=hi&body=there",
             "shop@example.com,other@example.com",
