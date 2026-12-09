@@ -56,12 +56,9 @@ impl Store {
         // hundreds of MiB; the sync replay harness guards the
         // timing.
         //
-        // busy_timeout: a second process holding the archive
-        // (another instance starting, a checkpoint in flight)
-        // must not fail a write on first contact with
-        // SQLITE_BUSY; SQLite waits up to five seconds for
-        // the lock instead.
-        //
+        // busy_timeout is pinned at five seconds: a lock
+        // held briefly by another process waits instead of
+        // failing the write with SQLITE_BUSY at once.
         // synchronous = NORMAL is the standard WAL trade:
         // the database stays consistent after a crash (it
         // cannot corrupt the archive), and SQLite only syncs
@@ -353,28 +350,6 @@ impl Store {
         self.checkpoint_truncate()?;
         self.conn.execute_batch("VACUUM;")?;
         self.checkpoint_truncate()?;
-        Ok(())
-    }
-
-    /// Flushes the WAL into the database file and truncates
-    /// the WAL to zero length, so frames written before a
-    /// deletion do not linger for the rest of the session.
-    pub(crate) fn checkpoint_truncate(&self) -> Result<(), StoreError> {
-        // The pragma reports (busy, log, checkpointed): busy
-        // means a reader still pins the WAL and the frames
-        // were not dropped. Reporting success then would
-        // claim a physical deletion that never happened, so
-        // a busy checkpoint is an error the caller surfaces
-        // (or logs, on the reclaim paths that must not lose
-        // the removed keys).
-        let busy: i64 =
-            self.conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
-        if busy != 0 {
-            return Err(StoreError::Sqlite(rusqlite::Error::SqliteFailure(
-                rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY),
-                Some("wal checkpoint could not truncate: a reader holds the archive".to_owned()),
-            )));
-        }
         Ok(())
     }
 
