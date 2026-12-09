@@ -123,8 +123,7 @@ impl Store {
         for row in rows {
             let (reference_text, timestamp) = row?;
             let Some(reference_text) = reference_text else { continue };
-            let Ok(reference) = serde_json::from_str::<backend::StickerRef>(&reference_text)
-            else {
+            let Ok(reference) = serde_json::from_str::<backend::StickerRef>(&reference_text) else {
                 continue;
             };
             let filehash = core::model::sticker_filehash(&reference.file_sha256);
