@@ -319,8 +319,7 @@ fn button_impl(
     // wider form) clamps to the available width and the
     // label truncates inside the padding instead of
     // painting over the neighbouring control.
-    let desired_w =
-        width.unwrap_or(text_w + 2.0 * BUTTON_PAD_X + if loading { 22.0 } else { 0.0 });
+    let desired_w = width.unwrap_or(text_w + 2.0 * BUTTON_PAD_X + if loading { 22.0 } else { 0.0 });
     let (rect, response) = ui.allocate_exact_size(
         Vec2::new(desired_w.min(ui.available_width()).max(0.0), BUTTON_HEIGHT),
         if enabled { Sense::click() } else { Sense::hover() },
