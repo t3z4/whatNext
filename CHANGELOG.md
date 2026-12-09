@@ -8,6 +8,10 @@ versioning.
 
 ### Fixed
 
+- Recommended channels load again: the directory request
+  now carries the account country the server requires,
+  and a refused refresh no longer banners over a cached
+  directory
 - Opening Calls no longer hangs on accounts with a long
   call log: caller photos resolve only for the painted
   row window instead of decoding every caller's picture
