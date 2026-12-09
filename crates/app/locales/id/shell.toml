@@ -137,5 +137,5 @@
 "connect.passkey_confirm_button" = "Konfirmasi"
 "shell.link_not_openable" = "Tautan tersebut bukan tautan whatNext yang dapat dibuka oleh build ini."
 "shell.link_demo" = "Tautan terbuka di klien live; demo tidak dapat mengikutinya."
-"shell.link_chat_missing" = "Tautan tersebut mengarah ke obrolan yang tidak dimiliki akun ini: {jid}"
-"shell.link_chat_locked" = "Obrolan tersebut berada di folder terkunci; buka kunci folder terlebih dahulu."
+"shell.link_chat_missing" = "Tautan tersebut mengarah ke chat yang tidak dimiliki akun ini: {jid}"
+"shell.link_chat_locked" = "Chat tersebut berada di folder terkunci; buka kunci folder terlebih dahulu."

@@ -221,11 +221,45 @@ pub(crate) fn t(key: &str) -> String {
 }
 
 /// [`t`] with one named placeholder filled (`{name}` in the
-/// string). Additional placeholders can be filled by chaining
-/// `replace` on the result.
+/// string).
 #[must_use]
 pub(crate) fn tf(key: &str, name: &str, value: &str) -> String {
     t(key).replace(&format!("{{{name}}}"), value)
+}
+
+/// [`t`] with two named placeholders filled in one pass over
+/// the template, so a value that itself contains the other
+/// placeholder's text (a sender literally named `{title}`)
+/// is inserted verbatim instead of being substituted again.
+#[must_use]
+pub(crate) fn tf2(key: &str, first: (&str, &str), second: (&str, &str)) -> String {
+    let template = t(key);
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template.as_str();
+    while let Some(open) = rest.find('{') {
+        let Some(close) = rest[open..].find('}') else { break };
+        let name = &rest[open + 1..open + close];
+        let value = if name == first.0 {
+            Some(first.1)
+        } else if name == second.0 {
+            Some(second.1)
+        } else {
+            None
+        };
+        match value {
+            Some(value) => {
+                out.push_str(&rest[..open]);
+                out.push_str(value);
+                rest = &rest[open + close + 1..];
+            }
+            None => {
+                out.push_str(&rest[..=open]);
+                rest = &rest[open + 1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// The active locale's name for a month (1 = January). The
@@ -616,5 +650,62 @@ mod tests {
         assert_ne!(t_in(Locale::Id, "nav.chats"), en_map()["nav.chats"]);
         assert_eq!(t_in(Locale::Id, "call.decline"), id_map()["call.decline"]);
         assert_ne!(t_in(Locale::Id, "call.decline"), en_map()["call.decline"]);
+    }
+
+    #[test]
+    fn tf2_fills_both_placeholders_in_one_pass() {
+        // Values carrying the other placeholder's text stay
+        // verbatim; an unknown placeholder is left standing.
+        assert_eq!(
+            tf2("notice.group_sender", ("sender", "{title}"), ("title", "{sender}")),
+            "{title} in {sender}"
+        );
+        assert_eq!(
+            tf2("notice.new_messages_in_chats", ("messages", "4"), ("chats", "2")),
+            "4 new messages in 2 chats"
+        );
+    }
+
+    #[test]
+    fn localized_notice_wording_matches_native_terms() {
+        // The chat term is "chat", polls are "jajak pendapat",
+        // and the not-attached line reads "Tidak dilampirkan".
+        for key in [
+            "call.open_chat_first",
+            "error.chat_address_refused",
+            "attach.different_chat_files",
+            "shell.link_chat_missing",
+            "shell.link_chat_locked",
+        ] {
+            let value = t_in(Locale::Id, key);
+            assert!(value.contains("chat") || value.contains("Chat"), "{key}: {value}");
+            assert!(!value.to_lowercase().contains("obrolan"), "{key}: {value}");
+        }
+        for key in ["notice.creating_poll", "poll.create_title", "poll.send", "attach.poll"] {
+            let value = t_in(Locale::Id, key);
+            assert!(value.contains("jajak pendapat"), "{key}: {value}");
+            assert!(!value.contains("polling"), "{key}: {value}");
+        }
+        assert!(
+            t_in(Locale::Id, "attach.not_attached").starts_with("Tidak dilampirkan"),
+            "not-attached wording"
+        );
+        // View-once and media labels resolve in both locales.
+        assert_eq!(t_in(Locale::Id, "message.opened"), "Dibuka");
+        assert_eq!(t_in(Locale::Id, "message.photo"), "Foto");
+        assert_eq!(t_in(Locale::Id, "message.document"), "Dokumen");
+        assert_eq!(t_in(Locale::En, "message.video"), "Video");
+        // Failure lines added with the hardcoded-string sweep
+        // resolve to real copy, not raw keys, in Indonesian.
+        for key in [
+            "voice.encode_failed",
+            "video.audio_codec_unsupported",
+            "video.audio_read_failed",
+            "video.file_read_failed",
+        ] {
+            let value = t_in(Locale::Id, key);
+            assert_ne!(value, key, "{key} resolves to itself");
+            assert_ne!(value, en_map()[key], "{key} still English in Indonesian");
+        }
     }
 }

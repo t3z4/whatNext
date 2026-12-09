@@ -619,8 +619,27 @@ pub(super) fn paint_opened_receipt(
         faint,
         faint,
     );
-    let g = layout_text(ui, "Opened", FontId::proportional(15.0), faint, inner_w - 34.0);
+    let g = layout_text(
+        ui,
+        &crate::i18n::t("message.opened"),
+        FontId::proportional(15.0),
+        faint,
+        inner_w - 34.0,
+    );
     painter.galley(Pos2::new(x + 32.0, y + 3.0), g, faint);
+}
+
+/// A document or audio card's display name: the file's own
+/// name when the payload carried one, else the localized
+/// kind label (`fallback_key`). The model keeps an unnamed
+/// file's name empty so the label follows the interface
+/// language instead of the language at conversion time.
+pub(super) fn card_display_name(name: &str, fallback_key: &str) -> String {
+    if name.is_empty() {
+        crate::i18n::t(fallback_key)
+    } else {
+        name.to_owned()
+    }
 }
 
 /// An audio file card's sub-line: its duration and honest

@@ -37,7 +37,8 @@ mod text;
 mod voice;
 
 use media::{
-    carousel_block_h, carousel_card_h, cover_uv, doc_card_h, doc_dl_rect, doc_dl_w,
+    card_display_name, carousel_block_h, carousel_card_h, cover_uv, doc_card_h, doc_dl_rect,
+    doc_dl_w,
     paint_opened_receipt, paint_tile_badge, paint_view_once_row, paint_view_once_special_row,
     photo_tile_size, sticker_dims, video_tile_controls, view_once_special_size,
     CAROUSEL_CARDS_PER_ROW, CAROUSEL_MAX_BUTTONS_PER_CARD, CAROUSEL_MAX_CARDS, DOC_CARD_PAD_X,

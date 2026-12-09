@@ -756,7 +756,7 @@ fn audio_codec_name(entry_kind: u32, object_type: Option<u8>) -> String {
     match object_type {
         // Object types inside an `mp4a` entry.
         Some(0x69) | Some(0x6B) => "MP3".to_owned(),
-        Some(other) => format!("MPEG-4 audio (type 0x{other:02X})"),
+        Some(other) => crate::i18n::tf("video.audio_codec_type", "type", &format!("0x{other:02X}")),
         // Any other sample entry is named by its own fourcc.
         None => String::from_utf8_lossy(&entry_kind.to_be_bytes()).into_owned(),
     }
@@ -1678,7 +1678,7 @@ impl VideoPlayer {
             }
             AudioReport::Unsupported { codec } => {
                 self.audio_note =
-                    Some(format!("This video uses {codec} audio, which whatNext cannot play yet."));
+                    Some(crate::i18n::tf("video.audio_codec_unsupported", "codec", &codec));
             }
             AudioReport::Failed(message) => self.audio_note = Some(message),
         }
@@ -1816,9 +1816,7 @@ fn run_worker(source: VideoSource, control: Arc<WorkerControl>, tx: mpsc::SyncSe
         VideoSource::File(path) => match std::fs::read(path) {
             Ok(bytes) => bytes,
             Err(_) => {
-                let _ = tx.send(WorkerMsg::Failed(
-                    "That video's downloaded file could not be read.".to_owned(),
-                ));
+                let _ = tx.send(WorkerMsg::Failed(crate::i18n::t("video.file_read_failed")));
                 return;
             }
         },
@@ -1847,7 +1845,7 @@ fn run_worker(source: VideoSource, control: Arc<WorkerControl>, tx: mpsc::SyncSe
             Some(AudioReport::Unsupported { codec: codec.clone() })
         }
         Some(AudioTrack::Unreadable) => {
-            Some(AudioReport::Failed("This video's audio track could not be read.".to_owned()))
+            Some(AudioReport::Failed(crate::i18n::t("video.audio_read_failed")))
         }
         None => None,
     };
@@ -2470,7 +2468,11 @@ mod tests {
             "the note and the picture both arrive"
         );
         let note = player.audio_note.clone().expect("a note is stated");
-        assert!(note.contains("MP3"), "the note names the codec: {note}");
+        assert_eq!(
+            note,
+            crate::i18n::tf("video.audio_codec_unsupported", "codec", "MP3"),
+            "the note is the localized audio-codec line"
+        );
         assert!(player.audio_position().is_none(), "no sound engine pretends to play");
     }
 

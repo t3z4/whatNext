@@ -506,7 +506,7 @@ pub(crate) fn encode_ogg_opus(pcm: &[i16]) -> Result<Vec<u8>, String> {
         .unwrap_or_else(|| Err("Opus encoder thread did not run".to_owned()));
     encoded.map_err(|e| {
         tracing::error!("voice note encode failed: {e}");
-        "That voice note could not be finished.".to_owned()
+        crate::i18n::t("voice.encode_failed")
     })
 }
 

@@ -88,12 +88,12 @@
 "conversation.safety_keep" = "Tetap gabung"
 
 # ---- poll builder ----
-"poll.create_title" = "Buat polling"
+"poll.create_title" = "Buat jajak pendapat"
 "poll.question" = "Pertanyaan"
-"poll.send" = "Kirim polling"
+"poll.send" = "Kirim jajak pendapat"
 "poll.option" = "Opsi"
 "poll.allow_multiple" = "Izinkan banyak jawaban"
-"poll.error_needs_question_and_options" = "Polling memerlukan pertanyaan dan setidaknya dua opsi."
+"poll.error_needs_question_and_options" = "Jajak pendapat memerlukan pertanyaan dan setidaknya dua opsi."
 "poll.channel_loading" = "Memuat pembaruan saluran ini. Coba pilih lagi sebentar lagi."
 
 # ---- sticker pack view ----
@@ -142,11 +142,11 @@
 "conversation.copied" = "Disalin."
 
 # ---- attach, emoji, viewer, event, and picker strings ----
-"attach.menu" = "Lampirkan: foto, dokumen, lokasi, polling"
+"attach.menu" = "Lampirkan: foto, dokumen, lokasi, jajak pendapat"
 "attach.photo_video" = "Foto & video"
 "attach.document" = "Dokumen"
 "attach.location" = "Lokasi"
-"attach.poll" = "Buat polling"
+"attach.poll" = "Buat jajak pendapat"
 "attach.event" = "Buat acara"
 "attach.filter_media" = "Foto dan video"
 "attach.caption_hint" = "Tambahkan keterangan…"
@@ -244,9 +244,9 @@
 "attach.send_partial" = "Terkirim {sent} dari {total} file. Tidak dapat mengirim: {list}."
 "attach.camera_capture_failed" = "Tidak dapat memulai kamera."
 "attach.photo_save_failed" = "Tidak dapat menyimpan foto."
-"attach.not_attached" = "Tidak terlampir: {list}."
+"attach.not_attached" = "Tidak dilampirkan: {list}."
 "attach.comment_target_files" = "File tidak dapat dikirim saat target komentar ditetapkan. Hapus target komentar atau file terlebih dahulu."
-"attach.different_chat_files" = "File tersebut dilampirkan di obrolan lain dan tidak terkirim."
+"attach.different_chat_files" = "File tersebut dilampirkan di chat lain dan tidak terkirim."
 "attach.connection_closed_before_send" = "koneksi tertutup sebelum file dapat terkirim"
 "attach.file_could_not_be_read" = "tidak dapat dibaca"
 "attach.pasted_image_save_failed" = "Tidak dapat menyimpan gambar yang ditempel: {error}"
@@ -282,3 +282,11 @@
 "message.opened" = "Dibuka"
 "view_once.label" = "Sekali lihat"
 "message.audio_file" = "File audio"
+"message.photo" = "Foto"
+"message.video" = "Video"
+"message.document" = "Dokumen"
+"voice.encode_failed" = "Pesan suara tersebut tidak dapat diselesaikan."
+"video.audio_codec_unsupported" = "Video ini menggunakan audio {codec}, yang belum dapat diputar whatNext."
+"video.audio_codec_type" = "audio MPEG-4 (tipe {type})"
+"video.audio_read_failed" = "Trek audio video ini tidak dapat dibaca."
+"video.file_read_failed" = "File video yang diunduh tersebut tidak dapat dibaca."
