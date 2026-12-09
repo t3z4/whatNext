@@ -2886,8 +2886,8 @@ pub(crate) fn notice_card(ui: &mut egui::Ui, t: Tokens, kind: core::model::Notic
         "Pelajari selengkapnya",
         "mempelajari selengkapnya",
     ]
-        .iter()
-        .any(|needle| body.contains(needle));
+    .iter()
+    .any(|needle| body.contains(needle));
     let sense = if has_span { Sense::click() } else { Sense::hover() };
     let (row, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size.y), sense);
     if has_span {
@@ -2971,9 +2971,9 @@ fn notice_job(
         "Pelajari selengkapnya",
         "mempelajari selengkapnya",
     ]
-        .iter()
-        .filter_map(|needle| body.rfind(needle))
-        .max();
+    .iter()
+    .filter_map(|needle| body.rfind(needle))
+    .max();
     match span_at {
         Some(at) => {
             job.append(&format!("{lead}{}", &body[..at]), 0.0, plain);

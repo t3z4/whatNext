@@ -316,7 +316,14 @@ pub fn paint_own_avatar_new_chat(painter: &egui::Painter, center: Pos2, radius: 
     let (disc, glyph) = crate::theme::OWN_AVATAR_PAIR_NEW_CHAT;
     let (disc, glyph) = (rgb(disc), rgb(glyph));
     painter.circle_filled(center, radius, disc);
-    crate::icons::draw_centered_ink(painter, crate::icons::Icon::Person, center, radius * 1.1, glyph, disc);
+    crate::icons::draw_centered_ink(
+        painter,
+        crate::icons::Icon::Person,
+        center,
+        radius * 1.1,
+        glyph,
+        disc,
+    );
 }
 
 /// The group default avatar: the group glyph in the identity's

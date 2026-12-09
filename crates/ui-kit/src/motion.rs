@@ -563,7 +563,6 @@ mod tests {
         assert!((ease_css_in_out(0.25) + ease_css_in_out(0.75) - 1.0).abs() < 1e-4);
     }
 
-
     #[test]
     fn animation_completes_and_stops_requesting_repaints() {
         let anim = Anim::start(10.0, 200.0);
