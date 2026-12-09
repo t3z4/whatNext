@@ -759,11 +759,7 @@ pub(crate) fn issue_markdown(entry: &BugEntry, report_text: &str) -> String {
         scrub(&origin),
         entry.severity.as_str(),
         entry.state.as_str(),
-        entry
-            .fixed_in
-            .as_ref()
-            .map(|v| format!(" in {}", scrub(v)))
-            .unwrap_or_default(),
+        entry.fixed_in.as_ref().map(|v| format!(" in {}", scrub(v))).unwrap_or_default(),
         entry.count,
         scrub(report_text.trim_end()),
     )
