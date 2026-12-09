@@ -115,20 +115,54 @@ pub(crate) fn should_notify_status(settings: NotifySettings, from_me: bool, bloc
 /// Composes the (summary, body) pair for the OS notification,
 /// honoring the preview toggle: off means the message text never
 /// leaves the app.
+/// Longest preview an OS popup carries, in characters. The
+/// popup is a glance, not a reading surface: past this the
+/// text is cut with an ellipsis instead of handing the
+/// desktop daemon an unbounded body (a pasted document could
+/// otherwise ride into the notification history whole).
+pub(crate) const PREVIEW_MAX_CHARS: usize = 140;
+
+/// The popup-ready form of a message or status body: runs of
+/// whitespace (newlines included) collapse to single spaces,
+/// so a multi-line message reads as one preview line, and
+/// the result is capped at [`PREVIEW_MAX_CHARS`]. `None`
+/// when nothing printable remains, so callers fall back to
+/// their generic body instead of showing a blank popup.
+pub(crate) fn preview_text(body: &str) -> Option<String> {
+    let collapsed = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.is_empty() {
+        return None;
+    }
+    if collapsed.chars().count() > PREVIEW_MAX_CHARS {
+        let cut: String = collapsed.chars().take(PREVIEW_MAX_CHARS - 1).collect();
+        Some(format!("{}\u{2026}", cut.trim_end()))
+    } else {
+        Some(collapsed)
+    }
+}
+
 pub(crate) fn compose(settings: NotifySettings, req: &NotifyRequest) -> (String, String) {
     if req.locked {
         // A locked chat notifies without identifying itself:
         // the app name and the plain body, nothing else.
-        return ("whatNext".to_owned(), "New message".to_owned());
+        return ("whatNext".to_owned(), crate::i18n::t("notifications.new_message"));
     }
+    let title = req.title.trim();
     let summary = match (&req.sender, req.kind) {
-        (Some(sender), ChatKind::Group) => format!("{sender} in {}", req.title),
-        _ => req.title.clone(),
+        (Some(sender), ChatKind::Group) if !sender.trim().is_empty() && !title.is_empty() => {
+            crate::i18n::tf("notifications.sender_in_chat", "sender", sender.trim())
+                .replace("{chat}", title)
+        }
+        _ if !title.is_empty() => title.to_owned(),
+        // A chat whose title has not resolved yet still gets
+        // a named popup, never a blank summary.
+        _ => "whatNext".to_owned(),
     };
-    let body = if settings.preview && !req.body.is_empty() {
-        req.body.clone()
+    let body = if settings.preview {
+        preview_text(&req.body)
+            .unwrap_or_else(|| crate::i18n::t("notifications.new_message"))
     } else {
-        "New message".to_owned()
+        crate::i18n::t("notifications.new_message")
     };
     (summary, body)
 }
@@ -197,7 +231,12 @@ pub(crate) fn plan_popups(
         let messages: usize = tail.iter().map(|(_, count)| count).sum();
         popups.push((
             "whatNext".to_owned(),
-            format!("{messages} new messages in {} chats", tail.len()),
+            crate::i18n::tf(
+                "notifications.new_messages_in_chats",
+                "count",
+                &messages.to_string(),
+            )
+            .replace("{chats}", &tail.len().to_string()),
         ));
     }
     popups
@@ -211,10 +250,14 @@ pub(crate) fn plan_popups(
 fn popup_for(settings: NotifySettings, rep: &NotifyRequest, count: usize) -> (String, String) {
     if count == 1 {
         compose(settings, rep)
-    } else if rep.locked {
-        ("whatNext".to_owned(), format!("{count} new messages"))
     } else {
-        (rep.title.clone(), format!("{count} new messages"))
+        let body =
+            crate::i18n::tf("notifications.new_messages", "count", &count.to_string());
+        if rep.locked || rep.title.trim().is_empty() {
+            ("whatNext".to_owned(), body)
+        } else {
+            (rep.title.trim().to_owned(), body)
+        }
     }
 }
 
@@ -542,5 +585,30 @@ mod tests {
         assert_eq!(popups[0].0, "Chat 0", "first chats keep their own popups, in order");
         assert_eq!(popups[1].0, "Chat 1");
         assert_eq!(popups[2].1, "4 new messages in 4 chats", "the overflow folds into one summary");
+    }
+    #[test]
+    fn preview_text_collapses_whitespace_and_caps_length() {
+        assert_eq!(preview_text("  hello\n\n  there \t "), Some("hello there".to_owned()));
+        assert_eq!(preview_text(" \n\t "), None, "whitespace-only is no preview");
+        let long = "word ".repeat(80);
+        let cut = preview_text(&long).expect("long body previews");
+        assert!(cut.chars().count() <= PREVIEW_MAX_CHARS, "capped: {cut}");
+        assert!(cut.ends_with('\u{2026}'), "cut is marked: {cut}");
+        // Multi-byte text cuts on a character boundary.
+        let emoji = "\u{1f600}".repeat(PREVIEW_MAX_CHARS + 10);
+        let cut = preview_text(&emoji).expect("emoji body previews");
+        assert_eq!(cut.chars().count(), PREVIEW_MAX_CHARS);
+    }
+
+    #[test]
+    fn blank_title_and_sender_never_make_a_blank_summary() {
+        let mut r = req(ChatKind::Group);
+        r.title = "  ".to_owned();
+        r.sender = Some(" ".to_owned());
+        let (summary, _) = compose(settings(), &r);
+        assert_eq!(summary, "whatNext");
+        r.body = " \n ".to_owned();
+        let (_, body) = compose(settings(), &r);
+        assert_eq!(body, "New message", "a whitespace body falls back, preview on or not");
     }
 }
