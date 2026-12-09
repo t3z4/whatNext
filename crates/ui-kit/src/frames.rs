@@ -69,7 +69,12 @@ pub fn modal_shadow(_t: Tokens) -> egui::Shadow {
     // in egui, so the shallower 0 2px 4px companion layer
     // and the inset hairline fold into this layer and the
     // frame's border stroke.
-    egui::Shadow { offset: [0, 12], blur: 28, spread: 0, color: Color32::from_rgba_unmultiplied(11, 20, 26, 51) }
+    egui::Shadow {
+        offset: [0, 12],
+        blur: 28,
+        spread: 0,
+        color: Color32::from_rgba_unmultiplied(11, 20, 26, 51),
+    }
 }
 
 /// A ready-made stacked-panel frame: the solid elevated fill

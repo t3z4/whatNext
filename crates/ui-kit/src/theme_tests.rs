@@ -194,10 +194,7 @@ fn floating_frames_carry_the_native_geometry() {
         assert_eq!(menu.inner_margin, egui::Margin::symmetric(0, MENU_PAD_Y));
         assert_eq!(menu.shadow, overlay_shadow(t));
         let popup = popup_frame(t);
-        assert_eq!(
-            popup.inner_margin,
-            egui::Margin::symmetric(POPOVER_PADDING, POPOVER_PADDING)
-        );
+        assert_eq!(popup.inner_margin, egui::Margin::symmetric(POPOVER_PADDING, POPOVER_PADDING));
         let dialog = dialog_frame(t);
         assert_eq!(dialog.corner_radius, egui::CornerRadius::same(RADIUS_DIALOG));
         assert_eq!(dialog.shadow, modal_shadow(t));
@@ -208,10 +205,7 @@ fn floating_frames_carry_the_native_geometry() {
         assert_eq!(drawer.corner_radius, egui::CornerRadius::ZERO);
         assert_eq!(drawer.shadow, egui::Shadow::default());
         assert_eq!(drawer.stroke, egui::Stroke::NONE);
-        assert_eq!(
-            drawer.inner_margin,
-            egui::Margin::symmetric(DRAWER_INSET_X, DRAWER_INSET_Y)
-        );
+        assert_eq!(drawer.inner_margin, egui::Margin::symmetric(DRAWER_INSET_X, DRAWER_INSET_Y));
     }
     // The native shadow geometry, pinned: dropdown
     // 0 2px 10px at 26 percent, modal 0 12px 28px at
