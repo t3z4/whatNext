@@ -332,7 +332,40 @@ pub(crate) fn draw_chat_list_row_strip(
                             opened_frame: ui.ctx().cumulative_frame_nr(),
                             mute_submenu: false,
                         });
+                        ui.ctx().data_mut(|d| {
+                            d.insert_temp(egui::Id::unique("chat_row_menu_anchor_id"), resp.id);
+                        });
                     }
+                }
+                // The keyboard door to the same menu: the
+                // Menu key or Shift+F10 on the focused row
+                // opens it under the row, and the menu's
+                // arrows enter from the row that opened it.
+                if resp.has_focus()
+                    && ui.ctx().input(|i| {
+                        i.key_pressed(egui::Key::Menu)
+                            || i.events.iter().any(|event| {
+                                matches!(
+                                    event,
+                                    egui::Event::Key {
+                                        key: egui::Key::F10,
+                                        pressed: true,
+                                        modifiers,
+                                        ..
+                                    } if modifiers.shift
+                                )
+                            })
+                    })
+                {
+                    app.chatlist.row_menu = Some(crate::state::RowMenuState {
+                        chat_id: chat.id,
+                        anchor: egui::pos2(resp.rect.left() + 52.0, resp.rect.bottom()),
+                        opened_frame: ui.ctx().cumulative_frame_nr(),
+                        mute_submenu: false,
+                    });
+                    ui.ctx().data_mut(|d| {
+                        d.insert_temp(egui::Id::unique("chat_row_menu_anchor_id"), resp.id);
+                    });
                 }
             }
         },
@@ -358,7 +391,12 @@ pub(crate) fn draw_chat_list_row_strip(
             .any(|&i| app.chatlist.chats.get(i).is_some_and(|chat| chat.id == pending))
     });
     let mut next_pending = if pending_applied || !pending_listed { None } else { nav.pending };
-    if !visible_idx.is_empty() && (current.is_some() || from_search) {
+    // While the row menu stands open its arrows belong to
+    // the menu, not to the list behind it.
+    if !visible_idx.is_empty()
+        && app.chatlist.row_menu.is_none()
+        && (current.is_some() || from_search)
+    {
         let pressed = ui.ctx().input(|i| {
             [
                 (egui::Key::ArrowDown, ChatNavKey::Down),

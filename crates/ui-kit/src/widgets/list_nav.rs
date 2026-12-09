@@ -145,6 +145,16 @@ pub fn list_nav_begin(
         state.rows.clone()
     });
     let len = total.unwrap_or_else(|| rows.iter().map(|row| row.index + 1).max().unwrap_or(0));
+    // A pending target the list no longer reaches (a
+    // search filter shrank it under the target) expires
+    // instead of taking focus whenever the row happens to
+    // reappear.
+    ctx.data_mut(|d| {
+        let state = d.get_temp_mut_or_default::<ListNavState>(nav_id);
+        if state.pending.is_some_and(|pending| pending >= len) {
+            state.pending = None;
+        }
+    });
     if len > 0 {
         let current = focused.and_then(|id| rows.iter().find(|row| row.id == id).map(|r| r.index));
         let from_entry = entry.is_some() && focused == entry;
@@ -178,7 +188,13 @@ pub fn list_nav_begin(
             });
             if let Some((key, nav)) = pressed {
                 let cols = list_nav_cols(&rows);
-                let row_h = rows.first().map_or(64.0, |row| row.rect.height()).max(1.0);
+                // The median painted height sizes the page:
+                // a tall lead row (the settings avatar
+                // block) or a short tail row (a See all
+                // strip) must not skew it.
+                let mut heights: Vec<f32> = rows.iter().map(|row| row.rect.height()).collect();
+                heights.sort_by(f32::total_cmp);
+                let row_h = heights.get(heights.len() / 2).copied().unwrap_or(64.0).max(1.0);
                 let page = (viewport_h / row_h).floor().max(1.0) as usize;
                 let target = match current {
                     Some(index) => list_nav_target(len, index, nav, cols, page),

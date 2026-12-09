@@ -24,7 +24,8 @@ and End jump to the first and last row, Tab and Shift+Tab
 cycle inside the open menu, Enter and Space activate the
 focused row, and Escape closes the menu and returns focus
 to the widget that held it when the menu opened. The chat
-row menu answers the same keys; ArrowRight on its Mute
+row menu answers the same keys and opens from the
+focused chat row with the Menu key or Shift+F10; ArrowRight on its Mute
 row opens the submenu flyout and enters it, ArrowLeft or
 Escape inside the flyout steps back to the Mute row, and
 ArrowRight on the list row opens the list picker. In the

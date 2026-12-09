@@ -199,7 +199,9 @@ pub(super) fn draw_row_menu_popup(
         return;
     };
     let mute_open = std::cell::Cell::new(open.mute_submenu);
-    crate::widgets::menu_scope_begin(ctx, "chat_row_menu", None);
+    let menu_anchor =
+        ctx.data(|d| d.get_temp::<egui::Id>(egui::Id::unique("chat_row_menu_anchor_id")));
+    crate::widgets::menu_scope_begin(ctx, "chat_row_menu", menu_anchor);
     egui::Area::new(egui::Id::unique("chat_row_menu"))
         .order(egui::Order::Foreground)
         .fixed_pos(pos)
