@@ -173,23 +173,22 @@ enum EmptyAction {
     CreateChannel,
 }
 
-/// The bare pictogram a destination's empty state carries,
-/// extracted from the owner's native screenshots: Status from
-/// S11, Channels from S12, Communities from S13 (tight crops,
-/// the pane background turned into alpha, the measured native
-/// grey kept as the fill). Calls has none: its native pane is
-/// the tiles alone. The assets ship at twice the display size
-/// recorded here, so the draw downscales cleanly.
+/// The bare pictogram a destination's empty state carries.
+/// The old tight screenshot crops read pixelated and
+/// clipped in the light scheme, so Status, Channels and
+/// Communities carry generated high-resolution raster in
+/// the same WhatsApp language as the rest of the set
+/// (green fill, dark outline, pale mint shapes, sparkle),
+/// owner order 9 Dec 2026. Calls has none: its native
+/// pane is the tiles alone.
 #[derive(Clone, Copy)]
 pub(crate) enum Pictogram {
     Status,
     Channels,
     Communities,
-    /// The Communities panel's empty-state illustration: the
-    /// pictorial artwork (pale card, pencil, bottle, people
-    /// doodle) extracted from the owner's native reference
-    /// screenshot, the panel background turned into alpha like
-    /// the destination pictograms above.
+    /// The Communities panel's empty-state illustration:
+    /// generated full composition in the WhatsApp language
+    /// (the extracted crop clipped its own edges).
     CommunitiesIntro,
     /// The Lists intro popup's illustration: WhatsApp Web's
     /// WDSIllustrationWdsIllContactFilters artwork (240 x 120),
@@ -266,16 +265,16 @@ impl Pictogram {
     /// measures in the native screenshots.
     pub(crate) fn display_size(self) -> Vec2 {
         match self {
-            Self::Status => Vec2::new(83.0, 78.0),
-            Self::Channels => Vec2::new(83.0, 83.0),
-            Self::Communities => Vec2::new(96.0, 64.0),
+            Self::Status => Vec2::new(138.0, 140.0),
+            Self::Channels => Vec2::new(140.0, 136.0),
+            Self::Communities => Vec2::new(140.0, 131.0),
             Self::CommunitiesIntro => Vec2::new(200.0, 151.0),
             Self::ListsIntro => Vec2::new(240.0, 120.0),
             // The generated set: one 168 pt measure, each
             // height its asset's aspect at that width.
             Self::Bug => Vec2::new(146.0, 168.0),
             Self::Search => Vec2::new(168.0, 164.0),
-            Self::Chat => Vec2::new(168.0, 134.0),
+            Self::Chat => Vec2::new(168.0, 150.0),
             Self::Call => Vec2::new(165.0, 168.0),
             Self::Star => Vec2::new(168.0, 163.0),
             Self::Archive => Vec2::new(168.0, 155.0),
