@@ -525,6 +525,21 @@ pub fn rgb(c: Rgb) -> Color32 {
 }
 
 pub fn apply_visuals(ctx: &egui::Context, t: Tokens) {
+    // The shell calls this every frame, but the visuals and
+    // global style it writes are a pure function of the
+    // tokens: while they stand, rebuilding the widget table
+    // and re-inserting the text styles is the same answer
+    // paid for again. The last applied tokens ride in temp
+    // data beside the egui theme it was applied under (an
+    // operating-system dark/light flip swaps egui's style
+    // slot under unchanged tokens); a token or theme change
+    // re-applies in full the same frame.
+    let applied_id = egui::Id::unique("apply_visuals_tokens");
+    let applied = (t, ctx.theme());
+    if ctx.data(|d| d.get_temp::<(Tokens, egui::Theme)>(applied_id)) == Some(applied) {
+        return;
+    }
+    ctx.data_mut(|d| d.insert_temp(applied_id, applied));
     // Base the egui visuals on the theme's own luminance: several derived
     // colors (strong text, widget foregrounds) come from the base, so a
     // light theme must start from Visuals::light().
