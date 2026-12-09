@@ -34,12 +34,22 @@ const SALT_BYTES: usize = 16;
 /// A stored lock code: the salt and the iterated digest,
 /// both hex strings, exactly as the settings document
 /// carries them.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LockCode {
     /// Hex-encoded random salt, unique per code.
     salt: String,
     /// Hex-encoded iterated SHA-256 digest of the code.
     digest: String,
+}
+
+impl std::fmt::Debug for LockCode {
+    /// Redacted: the salt and digest together are exactly
+    /// what an offline guesser needs, so they never ride
+    /// along in a debug log or a crash report. The persisted
+    /// settings document is their only home.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("LockCode(redacted)")
+    }
 }
 
 /// Computes the iterated digest of `code` under `salt`.
@@ -186,6 +196,61 @@ mod tests {
         assert!(LockCode::from_parts("zz", stored.digest()).is_none());
         assert!(LockCode::from_parts(stored.salt(), "abcd").is_none());
         assert!(LockCode::from_parts("", "").is_none());
+    }
+
+    #[test]
+    fn a_tampered_stored_value_never_verifies() {
+        let stored = LockCode::with_salt("481516", &[7u8; SALT_BYTES]);
+        // One flipped hex digit in the digest.
+        let mut digest = stored.digest().to_owned();
+        let first = digest.remove(0);
+        digest.insert(0, if first == '0' { '1' } else { '0' });
+        let tampered = LockCode::from_parts(stored.salt(), &digest).unwrap();
+        assert!(!tampered.verify("481516"));
+        // The salt and digest swapped, and a foreign salt.
+        assert!(LockCode::from_parts(stored.digest(), stored.salt()).is_none());
+        let foreign = LockCode::from_parts(&"00".repeat(SALT_BYTES), stored.digest()).unwrap();
+        assert!(!foreign.verify("481516"));
+        // Whitespace and odd lengths are malformed, not trimmed.
+        assert!(LockCode::from_parts(&format!(" {}", stored.salt()), stored.digest()).is_none());
+        assert!(LockCode::from_parts(&stored.salt()[1..], stored.digest()).is_none());
+        assert!(LockCode::from_parts(stored.salt(), &stored.digest()[..63]).is_none());
+    }
+
+    #[test]
+    fn codes_are_exact_text_and_uppercase_hex_still_loads() {
+        // Spaces and unicode are part of the code, never
+        // trimmed or folded.
+        let stored = LockCode::with_salt(" 12 34 ", &[3u8; SALT_BYTES]);
+        assert!(stored.verify(" 12 34 "));
+        assert!(!stored.verify("12 34"));
+        assert!(!stored.verify(" 1234 "));
+        let unicode = LockCode::with_salt("kunci-🔑", &[4u8; SALT_BYTES]);
+        assert!(unicode.verify("kunci-🔑"));
+        assert!(!unicode.verify("kunci-"));
+        // A hand-edited settings file in uppercase hex is the
+        // same stored value.
+        let upper =
+            LockCode::from_parts(&stored.salt().to_uppercase(), &stored.digest().to_uppercase())
+                .unwrap();
+        assert!(upper.verify(" 12 34 "));
+    }
+
+    #[test]
+    fn the_stored_value_serializes_and_debug_redacts() {
+        let stored = LockCode::with_salt("481516", &[7u8; SALT_BYTES]);
+        let json = serde_json::to_string(&stored).unwrap();
+        let back: LockCode = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, stored);
+        assert!(back.verify("481516"));
+        // A settings document missing either part is no code.
+        assert!(serde_json::from_str::<LockCode>(r#"{"salt":"00"}"#).is_err());
+        assert!(serde_json::from_str::<LockCode>(r#"{"digest":"00"}"#).is_err());
+        // Debug output carries neither part.
+        let debug = format!("{stored:?}");
+        assert_eq!(debug, "LockCode(redacted)");
+        assert!(!debug.contains(stored.salt()));
+        assert!(!debug.contains(stored.digest()));
     }
 
     #[test]

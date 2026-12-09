@@ -8,7 +8,8 @@ use core::theme::Tokens;
 use egui::{self, Color32, Stroke};
 
 use crate::theme::{
-    glass_fill, glass_panel_fill, rgb, DRAWER_INSET_X, DRAWER_INSET_Y, MENU_PAD_Y, POPOVER_PADDING,
+    glass_fill, glass_panel_fill, hairline, rgb, DRAWER_INSET_X, DRAWER_INSET_Y, MENU_PAD_Y,
+    POPOVER_PADDING,
 };
 
 /// The floating-surface shadow: menus, popovers, modals,
@@ -68,7 +69,7 @@ pub fn modal_shadow(_t: Tokens) -> egui::Shadow {
     // in egui, so the shallower 0 2px 4px companion layer
     // and the inset hairline fold into this layer and the
     // frame's border stroke.
-    egui::Shadow { offset: [0, 12], blur: 28, spread: 0, color: Color32::from_black_alpha(51) }
+    egui::Shadow { offset: [0, 12], blur: 28, spread: 0, color: Color32::from_rgba_unmultiplied(11, 20, 26, 51) }
 }
 
 /// A ready-made stacked-panel frame: the solid elevated fill
@@ -82,7 +83,7 @@ pub fn glass_panel_frame(t: Tokens, radius: u8) -> egui::Frame {
     egui::Frame::new()
         .fill(glass_panel_fill(t))
         .corner_radius(egui::CornerRadius::same(radius))
-        .stroke(Stroke::new(1.0, rgb(t.border)))
+        .stroke(Stroke::new(1.0, hairline(t)))
         .shadow(glass_shadow(t))
 }
 
@@ -161,6 +162,6 @@ pub fn glass_frame(t: Tokens, radius: u8) -> egui::Frame {
     egui::Frame::new()
         .fill(glass_fill(t))
         .corner_radius(egui::CornerRadius::same(radius))
-        .stroke(Stroke::new(1.0, rgb(t.border)))
+        .stroke(Stroke::new(1.0, hairline(t)))
         .shadow(modal_shadow(t))
 }
