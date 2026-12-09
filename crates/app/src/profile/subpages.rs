@@ -73,7 +73,7 @@ fn starred_entry_row(ui: &mut egui::Ui, t: Tokens, msg: &core::model::Message) -
     ui.painter().text(
         egui::pos2(rect.left() + 16.0, rect.top() + 12.0),
         egui::Align2::LEFT_CENTER,
-        meta,
+        meta.clone(),
         egui::FontId::proportional(11.5),
         rgb(t.text_secondary),
     );
@@ -99,6 +99,11 @@ fn starred_entry_row(ui: &mut egui::Ui, t: Tokens, msg: &core::model::Message) -
         galley,
         rgb(t.text_primary),
     );
+    let row_label = format!("{}, {}", meta, crate::starred::snippet(msg));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label));
+    if resp.has_focus() {
+        crate::widgets::paint_row_focus_ring(ui, t, rect);
+    }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
