@@ -20,12 +20,14 @@ impl Store {
         bytes: Option<&[u8]>,
         fetched_at: i64,
     ) -> Result<(), StoreError> {
-        self.conn.execute(
-            "INSERT INTO avatars (jid, picture_id, bytes, fetched_at) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(jid) DO UPDATE SET picture_id = excluded.picture_id,
-                bytes = excluded.bytes, fetched_at = excluded.fetched_at",
-            params![jid, picture_id, bytes, fetched_at],
-        )?;
+        self.conn
+            .prepare_cached(
+                "INSERT INTO avatars (jid, picture_id, bytes, fetched_at)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(jid) DO UPDATE SET picture_id = excluded.picture_id,
+                    bytes = excluded.bytes, fetched_at = excluded.fetched_at",
+            )?
+            .execute(params![jid, picture_id, bytes, fetched_at])?;
         Ok(())
     }
 
@@ -39,17 +41,16 @@ impl Store {
         use rusqlite::OptionalExtension;
         let row = self
             .conn
-            .query_row(
+            .prepare_cached(
                 "SELECT picture_id, bytes, fetched_at FROM avatars WHERE jid = ?1",
-                params![jid],
-                |row| {
-                    Ok((
-                        row.get::<_, Option<String>>(0)?,
-                        row.get::<_, Option<Vec<u8>>>(1)?,
-                        row.get::<_, i64>(2)?,
-                    ))
-                },
-            )
+            )?
+            .query_row(params![jid], |row| {
+                Ok((
+                    row.get::<_, Option<String>>(0)?,
+                    row.get::<_, Option<Vec<u8>>>(1)?,
+                    row.get::<_, i64>(2)?,
+                ))
+            })
             .optional()?;
         Ok(row)
     }
@@ -83,7 +84,9 @@ impl Store {
     /// # Errors
     /// [`StoreError`] on SQLite failures.
     pub fn delete_avatar(&self, jid: &str) -> Result<(), StoreError> {
-        self.conn.execute("DELETE FROM avatars WHERE jid = ?1", params![jid])?;
+        self.conn
+            .prepare_cached("DELETE FROM avatars WHERE jid = ?1")?
+            .execute(params![jid])?;
         Ok(())
     }
 

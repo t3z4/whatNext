@@ -17,19 +17,7 @@ impl Store {
     /// [`StoreError`] on SQLite failures or a stored value that
     /// is not the JSON array [`Store::set_blocked_chats`] wrote.
     pub fn blocked_chats(&self) -> Result<Option<Vec<u64>>, StoreError> {
-        let raw: Option<String> = self
-            .conn
-            .query_row(
-                "SELECT value FROM store_meta WHERE key = ?1",
-                params![BLOCKED_CHATS_KEY],
-                |row| row.get(0),
-            )
-            .map(Some)
-            .or_else(|e| match e {
-                rusqlite::Error::QueryReturnedNoRows => Ok(None),
-                other => Err(other),
-            })?;
-        let Some(raw) = raw else {
+        let Some(raw) = self.meta_raw(BLOCKED_CHATS_KEY)? else {
             return Ok(None);
         };
         let ids: Vec<u64> = serde_json::from_str(&raw).map_err(|e| {
@@ -49,12 +37,7 @@ impl Store {
         let raw = serde_json::to_string(&ids).map_err(|e| {
             StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
         })?;
-        self.conn.execute(
-            "INSERT INTO store_meta (key, value) VALUES (?1, ?2) \
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![BLOCKED_CHATS_KEY, raw],
-        )?;
-        Ok(())
+        self.set_meta_raw(BLOCKED_CHATS_KEY, &raw)
     }
 
     /// Reads one raw `store_meta` value: the string under
@@ -62,9 +45,8 @@ impl Store {
     fn meta_raw(&self, key: &str) -> Result<Option<String>, StoreError> {
         let raw: Option<String> = self
             .conn
-            .query_row("SELECT value FROM store_meta WHERE key = ?1", params![key], |row| {
-                row.get(0)
-            })
+            .prepare_cached("SELECT value FROM store_meta WHERE key = ?1")?
+            .query_row(params![key], |row| row.get(0))
             .map(Some)
             .or_else(|e| match e {
                 rusqlite::Error::QueryReturnedNoRows => Ok(None),
@@ -76,11 +58,16 @@ impl Store {
     /// Writes one raw `store_meta` value, replacing what the
     /// key held.
     pub(crate) fn set_meta_raw(&self, key: &str, raw: &str) -> Result<(), StoreError> {
-        self.conn.execute(
-            "INSERT INTO store_meta (key, value) VALUES (?1, ?2) \
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![key, raw],
-        )?;
+        // Sync re-adopts the same sets at every connect;
+        // the guard leaves an unchanged value untouched
+        // instead of rewriting its page each time.
+        self.conn
+            .prepare_cached(
+                "INSERT INTO store_meta (key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                 WHERE store_meta.value IS NOT excluded.value",
+            )?
+            .execute(params![key, raw])?;
         Ok(())
     }
 

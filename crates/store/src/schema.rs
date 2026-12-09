@@ -38,7 +38,14 @@ impl Store {
         Self::init(Connection::open_in_memory()?)
     }
 
-    pub(crate) fn init(conn: Connection) -> Result<Self, StoreError> {
+    pub(crate) fn init(mut conn: Connection) -> Result<Self, StoreError> {
+        // The repeated single-row reads and writes run
+        // through cached statements; the library default
+        // holds 16, fewer than the store's hot set across
+        // the message, chat, avatar and settings paths, so
+        // the burst statements would evict each other. 64
+        // parsed statements cost a few KiB.
+        conn.set_prepared_statement_cache_capacity(64);
         // secure_delete is per-connection, and this connection
         // is the only one the store ever uses, so setting it
         // here covers every delete the archive performs: freed

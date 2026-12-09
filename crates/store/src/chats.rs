@@ -388,10 +388,15 @@ impl Store {
     /// # Errors
     /// [`StoreError`] on SQLite failures.
     pub fn set_chat_favorite(&self, chat_jid: &str, favorite: bool) -> Result<(), StoreError> {
-        self.conn.execute(
-            "UPDATE chats SET favorite = ?2 WHERE jid = ?1",
-            params![chat_jid, i64::from(favorite)],
-        )?;
+        // The guard keeps a replayed favorite state from
+        // rewriting the row (and its WAL page) when nothing
+        // changed, the same rule the label and quick-reply
+        // upserts below apply.
+        self.conn
+            .prepare_cached(
+                "UPDATE chats SET favorite = ?2 WHERE jid = ?1 AND favorite != ?2",
+            )?
+            .execute(params![chat_jid, i64::from(favorite)])?;
         Ok(())
     }
 
@@ -429,11 +434,28 @@ impl Store {
     /// # Errors
     /// [`StoreError`] on SQLite failures.
     pub fn set_label(&self, label: &backend::LiveLabel) -> Result<(), StoreError> {
-        self.conn.execute(
-            "INSERT INTO labels (id, name, color, predefined_id, list_type) VALUES (?1, ?2, ?3, ?4, ?5)
-             ON CONFLICT(id) DO UPDATE SET name = ?2, color = ?3, predefined_id = ?4, list_type = ?5",
-            params![label.id, label.name, label.color, label.predefined_id, label.list_type],
-        )?;
+        // App-state sync replays the whole label set; the
+        // WHERE guard leaves an unchanged definition
+        // untouched instead of rewriting it on every replay.
+        self.conn
+            .prepare_cached(
+                "INSERT INTO labels (id, name, color, predefined_id, list_type)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(id) DO UPDATE SET name = excluded.name,
+                    color = excluded.color, predefined_id = excluded.predefined_id,
+                    list_type = excluded.list_type
+                 WHERE labels.name IS NOT excluded.name
+                    OR labels.color IS NOT excluded.color
+                    OR labels.predefined_id IS NOT excluded.predefined_id
+                    OR labels.list_type IS NOT excluded.list_type",
+            )?
+            .execute(params![
+                label.id,
+                label.name,
+                label.color,
+                label.predefined_id,
+                label.list_type
+            ])?;
         Ok(())
     }
 
@@ -588,12 +610,25 @@ impl Store {
         // practice; the fallback keeps the write total.
         let keywords_json =
             serde_json::to_string(&reply.keywords).unwrap_or_else(|_| "[]".to_owned());
-        self.conn.execute(
-            "INSERT INTO quick_replies (id, shortcut, message, keywords, count)
-             VALUES (?1, ?2, ?3, ?4, ?5)
-             ON CONFLICT(id) DO UPDATE SET shortcut = ?2, message = ?3, keywords = ?4, count = ?5",
-            params![reply.id, reply.shortcut, reply.message, keywords_json, reply.count],
-        )?;
+        self.conn
+            .prepare_cached(
+                "INSERT INTO quick_replies (id, shortcut, message, keywords, count)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(id) DO UPDATE SET shortcut = excluded.shortcut,
+                    message = excluded.message, keywords = excluded.keywords,
+                    count = excluded.count
+                 WHERE quick_replies.shortcut IS NOT excluded.shortcut
+                    OR quick_replies.message IS NOT excluded.message
+                    OR quick_replies.keywords IS NOT excluded.keywords
+                    OR quick_replies.count IS NOT excluded.count",
+            )?
+            .execute(params![
+                reply.id,
+                reply.shortcut,
+                reply.message,
+                keywords_json,
+                reply.count
+            ])?;
         Ok(())
     }
 
@@ -615,11 +650,14 @@ impl Store {
     /// # Errors
     /// [`StoreError`] on SQLite failures.
     pub fn record_call(&self, record: &backend::CallRecord) -> Result<Option<u64>, StoreError> {
-        let changed = self.conn.execute(
-            "INSERT OR IGNORE INTO calls
+        let changed = self
+            .conn
+            .prepare_cached(
+                "INSERT OR IGNORE INTO calls
                 (call_id, chat_jid, video, outgoing, missed, duration_secs, started_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![
+            )?
+            .execute(params![
                 record.call_id,
                 record.chat_jid,
                 i64::from(record.video),
@@ -627,8 +665,7 @@ impl Store {
                 i64::from(record.missed),
                 i64::from(record.duration_secs),
                 record.started_at,
-            ],
-        )?;
+            ])?;
         if changed == 0 {
             return Ok(None);
         }
