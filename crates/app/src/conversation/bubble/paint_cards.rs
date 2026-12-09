@@ -164,14 +164,19 @@ pub(super) fn paint_cards(
                 }
             }
             if !msg.body.is_empty() && msg.body != *name {
-                let g = layout_text(ui, &msg.body, body_font.clone(), text_color, inner_w);
+                // The caption paints in display order, the
+                // form the measure pass laid out: raw logical
+                // order would scramble an RTL caption and
+                // disagree with its reserved height.
+                let caption_display = core::bidi::display(&msg.body);
+                let g = layout_text(ui, &caption_display, body_font.clone(), text_color, inner_w);
                 paint_caption_galley(
                     ui,
                     painter,
                     msg.id,
                     &g,
                     Pos2::new(x, y + doc_card_h(has_thumb) + 4.0),
-                    &msg.body,
+                    &caption_display,
                     text_color,
                     &t,
                 );
