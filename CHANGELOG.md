@@ -45,6 +45,14 @@ versioning.
   and keyboard shortcuts dialogs move onto the one
   centered-dialog shell (tinted backdrop, dialog radius,
   modal shadow, shared action row) and rise with it
++ README is minimal: icon, title, tagline, one visual,
+  WhatsApp Features only, literal Install steps, a short
+  credit line, and one link to the technical reference,
+  which moved to docs/TECHNICAL.md. whatNext-specific
+  capabilities (bug center, Advanced settings, Custom
+  Theme, app lock, demo session, multiple accounts,
+  lazy-load states, interface languages) are described
+  there instead of in Features
 + Location picker is a wide landscape dialog: the
   OpenStreetMap map fills it (tiles darkened on the
   client in the dark scheme, attribution unchanged),
@@ -69,6 +77,15 @@ versioning.
   WhatsApp doodle toggle card wired to the chat doodle,
   and Customize rows for chat bubble and wallpaper.
   Picking a card applies it; Reset returns to native
+
+### Fixed
+
++ Pressing the rail update button no longer hangs the
+  app: the checking dialog's spinner repainted the whole
+  window at display rate for the check's whole span (up
+  to the 30 s network timeout). Waiting surfaces now
+  wake on a timer, and the dialog resolves its install
+  kind once instead of stat-ing paths every frame
 
 ## [0.9.0] - 2026-12-09
 

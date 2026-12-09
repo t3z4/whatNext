@@ -420,8 +420,36 @@ pub fn empty_state_composed(ui: &mut egui::Ui, t: Tokens, icon: Icon, title: &st
 
 /// The one spinner, sized by the caller. Use [`loading_row`]
 /// when a label travels with it.
+///
+/// Hand-drawn on a timed wake, never egui's stock spinner:
+/// the stock widget requests an immediate repaint every
+/// frame, so any wait it rides (a 30 s update check on a
+/// dead network, a slow fetch) repainted the whole window
+/// at display rate for the wait's whole span and read as
+/// the app hanging (owner report 9 Dec 2026, the rail
+/// update button). A 50 ms wake keeps the arc turning
+/// smoothly at a fifth of the frame cost; with animation
+/// off the arc rests and asks for nothing.
 pub fn spinner(ui: &mut egui::Ui, size: f32) -> egui::Response {
-    ui.add(egui::Spinner::new().size(size))
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+    let center = rect.center();
+    let radius = (size / 2.0 - 1.5).max(1.0);
+    let now = ui.ctx().input(|i| i.time);
+    let start = if crate::motion::enabled(ui.ctx()) {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
+        (now * std::f64::consts::TAU / 0.9) as f32
+    } else {
+        0.0
+    };
+    let color = ui.visuals().strong_text_color();
+    let points: Vec<Pos2> = (0..=24)
+        .map(|i| {
+            let a = start + (i as f32 / 24.0) * std::f32::consts::TAU * 0.75;
+            Pos2::new(center.x + radius * a.cos(), center.y + radius * a.sin())
+        })
+        .collect();
+    ui.painter().add(egui::Shape::line(points, Stroke::new(2.0_f32, color)));
+    response
 }
 
 /// A loading row: the shared 14 pt spinner beside a label, so
