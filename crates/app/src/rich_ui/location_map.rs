@@ -202,7 +202,11 @@ pub(crate) fn parse_search_results(body: &str) -> Result<Vec<LocationSearchHit>,
         // Coordinates outside the valid ranges (or not
         // finite, which a JSON string can still spell) are
         // not a place the pin can stand on.
-        if !lat.is_finite() || !lon.is_finite() || !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
+        if !lat.is_finite()
+            || !lon.is_finite()
+            || !(-90.0..=90.0).contains(&lat)
+            || !(-180.0..=180.0).contains(&lon)
+        {
             continue;
         }
         hits.push(LocationSearchHit { name: name.to_owned(), latitude: lat, longitude: lon });
