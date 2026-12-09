@@ -74,6 +74,24 @@ fn feed_groups_by_author_newest_first() {
 }
 
 #[test]
+fn same_status_id_from_two_authors_keeps_both() {
+    let ctx = egui::Context::default();
+    let mut app = updates_app(&ctx);
+    // Protocol IDs are per-author: a shared ID must not make
+    // one author's post replace the other's.
+    app.apply_status_received(status("same", SARAH, "Sarah", "morning", 1_000, false));
+    app.apply_status_received(status("same", EMMA, "Emma", "hi", 2_000, false));
+    let rows = app.feed_rows();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|r| r.count == 1));
+    // A re-delivery from the same author still replaces.
+    app.apply_status_received(status("same", SARAH, "Sarah", "edited", 1_500, false));
+    let rows = app.feed_rows();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|r| r.count == 1));
+}
+
+#[test]
 fn muted_authors_are_flagged_on_their_feed_rows() {
     let ctx = egui::Context::default();
     let mut app = updates_app(&ctx);
@@ -743,6 +761,23 @@ fn portrait_updates_surface_composes_cards() {
         !texts.iter().any(|x| x.contains("Search…")),
         "no search field while closed: {texts:?}"
     );
+}
+
+/// A portrait Updates search that matches no status
+/// author says so under the card row instead of leaving
+/// the section looking merely short.
+#[test]
+fn portrait_updates_search_no_match_says_so() {
+    let ctx = egui::Context::default();
+    let mut app = updates_app(&ctx);
+    app.shell.single_pane = true;
+    app.shell.portrait = true;
+    app.apply_status_received(status("s1", SARAH, "Sarah", "hello status", 1_700_000_000, false));
+    app.panels.updates.portrait_search_open = true;
+    app.panels.updates.portrait_search = "zzz-no-match".to_owned();
+    let texts = drive_portrait(&ctx, &mut app);
+    assert!(texts.iter().any(|x| x.contains("No results")), "the no-match note paints: {texts:?}");
+    assert!(!texts.iter().any(|x| x == "Sarah"), "the filtered author card is gone: {texts:?}");
 }
 
 /// A text status's card cover is the status's own

@@ -3,10 +3,11 @@ use super::{
     album_grid, card_display_name, carousel_block_h, chevron_fade_alpha, chevron_rect, clock_span,
     cover_uv, doc_card_h, doc_dl_rect, failed_disc_rect, human_size, is_placeholder_time,
     meta_display_text, meta_glyph_reserve, photo_tile_size, poll_option_row_h, preview_site,
-    reaction_strip_layout, tick_span, video_tile_controls, view_once_special_size, voice_dl_rect,
-    voice_pill_rect, ALBUM_GAP, ALBUM_TILE_H, ALBUM_TILE_W, BUBBLE_RADIUS, BUBBLE_SHARE,
-    CHEVRON_FADE_H, CHEVRON_FADE_W, DOC_CARD_PAD_X, DOC_CARD_PAD_Y, DOC_ROW_H, DOC_THUMB_H,
-    FAILED_DISC_D, MAX_BUBBLE_W, META_GLYPH_SIZE,
+    reaction_pill_label, reaction_pill_width, reaction_strip_layout, tick_span,
+    video_tile_controls, view_once_special_size, voice_dl_rect, voice_pill_rect, ALBUM_GAP,
+    ALBUM_TILE_H, ALBUM_TILE_W, BUBBLE_RADIUS, BUBBLE_SHARE, CHEVRON_FADE_H, CHEVRON_FADE_W,
+    DOC_CARD_PAD_X, DOC_CARD_PAD_Y, DOC_ROW_H, DOC_THUMB_H, FAILED_DISC_D, MAX_BUBBLE_W,
+    META_GLYPH_SIZE,
 };
 use eframe::egui::{Pos2, Rect, Vec2};
 
@@ -314,6 +315,7 @@ fn human_size_reads_like_the_reference() {
     assert_eq!(human_size(470 * 1024), "470 KB");
     assert_eq!(human_size(1024 * 1024), "1.0 MB");
     assert_eq!(human_size(1_258_291), "1.2 MB");
+    assert_eq!(human_size(2 * 1024 * 1024 * 1024), "2.0 GB");
 }
 
 #[test]
@@ -354,6 +356,15 @@ fn reaction_strip_many_reactions_stack_rows() {
     for (i, &(_, x)) in layout.iter().enumerate() {
         assert!(x + widths[i] <= 132.0, "pill {i} overflows its row");
     }
+}
+
+#[test]
+fn reaction_pill_label_suppresses_a_single_count() {
+    assert_eq!(reaction_pill_label("👍", 1), "👍");
+    assert_eq!(reaction_pill_label("👍", 4), "👍 4");
+    // The width is the label plus both pads, so a centred
+    // label keeps the same pad on either side.
+    assert_eq!(reaction_pill_width(20.0), 33.0);
 }
 
 #[test]

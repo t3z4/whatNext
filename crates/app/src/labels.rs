@@ -568,10 +568,20 @@ impl App {
         // Clamp the menu inside the screen: width in the
         // native menu range, height from the shared menu row.
         let screen = ctx.content_rect();
-        let menu_w = 240.0;
-        let menu_h = (labels.len().max(1) as f32) * crate::widgets::MENU_DISC_ROW_H + 20.0;
+        // Both dimensions yield to the window: a raised
+        // render scale can leave fewer points than the
+        // 240 pt menu or a long label list needs, and the
+        // rows scroll inside the capped height instead of
+        // running off the bottom edge.
+        let menu_w = 240.0_f32.min((screen.width() - 40.0).max(0.0));
+        let menu_h = (if labels.is_empty() {
+            200.0
+        } else {
+            labels.len() as f32 * crate::widgets::MENU_DISC_ROW_H + 20.0
+        })
+        .min((screen.height() - 16.0).max(0.0));
         let pos = Pos2::new(
-            anchor.0.min(screen.right() - menu_w - 8.0).max(screen.left() + 8.0),
+            anchor.0.min(screen.right() - menu_w - 32.0).max(screen.left() + 8.0),
             anchor.1.min(screen.bottom() - menu_h - 8.0).max(screen.top() + 8.0),
         );
         let mut toggles: Vec<(String, bool)> = Vec::new();
@@ -586,19 +596,28 @@ impl App {
             crate::widgets::MenuDismiss::Catcher,
             |ui| {
                 ui.set_width(menu_w);
-                if labels.is_empty() {
-                    crate::empty_states::inline(
-                        ui,
-                        t,
-                        crate::empty_states::Pictogram::Label,
-                        &crate::i18n::t("labels.empty"),
-                    );
-                }
-                for label in &labels {
-                    if label_picker_row(ui, t, label, &active_ids) {
-                        toggles.push((label.id.clone(), !active_ids.contains(&label.id)));
-                    }
-                }
+                crate::widgets::show_scroll_area(
+                    ui,
+                    "label_picker_rows",
+                    egui::ScrollArea::vertical()
+                        .max_height((menu_h - 20.0).max(0.0))
+                        .auto_shrink([false, true]),
+                    |ui| {
+                        if labels.is_empty() {
+                            crate::empty_states::inline(
+                                ui,
+                                t,
+                                crate::empty_states::Pictogram::Label,
+                                &crate::i18n::t("labels.empty"),
+                            );
+                        }
+                        for label in &labels {
+                            if label_picker_row(ui, t, label, &active_ids) {
+                                toggles.push((label.id.clone(), !active_ids.contains(&label.id)));
+                            }
+                        }
+                    },
+                );
             },
         );
         for (label_id, labeled) in toggles {

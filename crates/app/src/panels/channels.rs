@@ -555,7 +555,7 @@ impl App {
             ui.painter().rect_filled(
                 rect,
                 egui::CornerRadius::same(tokens::channels::OUTLINE_BUTTON_RADIUS),
-                rgb(t.bg_panel_alt),
+                crate::theme::panel_step_fill(t),
             );
         }
         ui.painter().rect_stroke(
@@ -816,14 +816,18 @@ impl App {
                     );
                 }
                 None => {
-                    ui.painter().circle_filled(rect.center(), d * 0.5, rgb(t.bg_panel_alt));
+                    ui.painter().circle_filled(
+                        rect.center(),
+                        d * 0.5,
+                        crate::theme::panel_step_fill(t),
+                    );
                     crate::icons::draw(
                         ui.painter(),
                         crate::icons::Icon::PhotoCamera,
                         rect.center(),
                         44.0,
                         rgb(t.text_secondary),
-                        rgb(t.bg_panel_alt),
+                        crate::theme::panel_step_fill(t),
                     );
                     crate::icons::draw(
                         ui.painter(),
@@ -831,7 +835,7 @@ impl App {
                         rect.center() + Vec2::new(16.0, -16.0),
                         16.0,
                         rgb(t.text_secondary),
-                        rgb(t.bg_panel_alt),
+                        crate::theme::panel_step_fill(t),
                     );
                 }
             }
@@ -935,14 +939,36 @@ impl App {
 pub(crate) fn channel_admin_jid(input: &str) -> Option<String> {
     let trimmed = input.trim();
     if trimmed.contains('@') {
+        // Only a user or LID address names a person who can
+        // administer a channel; a group, newsletter or foreign
+        // domain is not an admin target, and the local part is
+        // digits (with an optional device suffix).
         let (local, domain) = trimmed.split_once('@')?;
-        if local.is_empty() || domain.is_empty() {
+        if !matches!(domain, "s.whatsapp.net" | "lid") {
+            return None;
+        }
+        let (number, device) = match local.split_once(':') {
+            Some((number, device)) => (number, Some(device)),
+            None => (local, None),
+        };
+        let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+        if !digits(number) || device.is_some_and(|d| !digits(d)) {
             return None;
         }
         return Some(trimmed.to_owned());
     }
+    // A bare number may carry the usual phone punctuation,
+    // but no letters: extracting digits out of prose would
+    // silently aim the admin action at a number the user
+    // never typed as an address.
+    if !trimmed
+        .chars()
+        .all(|c| c.is_ascii_digit() || matches!(c, '+' | ' ' | '-' | '(' | ')' | '.'))
+    {
+        return None;
+    }
     let digits: String = trimmed.chars().filter(char::is_ascii_digit).collect();
-    if (7..=15).contains(&digits.len()) {
+    if (7..=15).contains(&digits.len()) && !digits.starts_with('0') {
         Some(format!("{digits}@s.whatsapp.net"))
     } else {
         None
@@ -1116,6 +1142,16 @@ mod tests {
         assert_eq!(channel_admin_jid("123"), None);
         assert_eq!(channel_admin_jid("@s.whatsapp.net"), None);
         assert_eq!(channel_admin_jid(""), None);
+        // Foreign and group domains are not admin targets,
+        // and digits buried in prose are not an address.
+        assert_eq!(channel_admin_jid("15551234567@example.com"), None);
+        assert_eq!(channel_admin_jid("120207123456789012@g.us"), None);
+        assert_eq!(channel_admin_jid("call 15551234567 now"), None);
+        assert_eq!(channel_admin_jid("081234567890"), None, "a trunk zero is not a country code");
+        assert_eq!(
+            channel_admin_jid("15551234567:2@s.whatsapp.net").as_deref(),
+            Some("15551234567:2@s.whatsapp.net")
+        );
     }
 
     /// The row context menu carries no Open row (the row

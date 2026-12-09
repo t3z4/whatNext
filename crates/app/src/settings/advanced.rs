@@ -100,7 +100,7 @@ fn segmented_track(
                 rect.left() + seat_offset(seat_pos, seg_w, labels.len()) + 4.0,
                 rect.top() + 4.0,
             ),
-            Vec2::new((seg_w - 8.0).max(24.0), height - 8.0),
+            Vec2::new((seg_w - 8.0).max(0.0), height - 8.0),
         );
         painter.rect_filled(seat, CornerRadius::same(t.radius.small), rgb(t.chip_active));
         for (idx, label) in labels.iter().enumerate() {
