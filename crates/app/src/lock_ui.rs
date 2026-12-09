@@ -1,42 +1,68 @@
-//! The lock surface: the code prompt modal (the locked
-//! folder's gate and the create-code flow).
+//! The lock surfaces: the app lock screen and the code
+//! prompt modal (the locked folder's gate, the create-code
+//! flow, app lock enable/disable).
 //!
-//! The prompt speaks plainly about what the code is: a local
-//! folder gate. It stops casual access to the locked chats; it
-//! does not encrypt the archive, and the chat-lock state that
-//! syncs to the account carries no code with it (the code
-//! never leaves this machine). See core::lockcode for the
-//! stored form and the full honesty bounds.
+//! Design (owner direction, 9 Dec 2026): the gate is a
+//! quiet, centred column, not a form card floating in a
+//! void. The brand mark names whose door this is, PIN dots
+//! show progress without showing the code, and a numeric
+//! dial (1-9, clear, 0, backspace) is the primary entry,
+//! the way a lock behaves on every other device the user
+//! owns. Codes may still be alphanumeric passphrases, so
+//! "Use password instead" swaps the dial for the masked
+//! field with show/hide; creation uses the same dial in
+//! two stages (choose, confirm) with the same fallback.
+//! Keyboard digits, Backspace and Enter work in dial mode.
+//!
+//! The prompt speaks plainly about what the code is: a
+//! local gate. It stops casual access; it does not encrypt
+//! the archive, and the code never leaves this machine.
+//! See core::lockcode for the stored form.
 
+use crate::lock_pin::{
+    brand_mark, centered_label, draw_pin_dots, draw_pin_pad, lock_badge, lock_error_slot,
+    mode_toggle, pin_keyboard, shake_offset,
+};
 use crate::state::{App, CodeError, CodePrompt};
-use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5};
+use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_3, SP_4, SP_6};
 use eframe::egui::{self, Align2, RichText, Vec2};
 
+/// View state for the code prompt, kept in egui temp data:
+/// pure presentation, reset every time the prompt closes,
+/// so a prompt always opens masked, in dial mode, at the
+/// first create stage.
+#[derive(Clone, Copy, Default)]
+struct PromptView {
+    reveal: bool,
+    reveal_repeat: bool,
+    password_mode: bool,
+    /// Create flow stage in dial mode: 0 choose, 1 confirm.
+    stage: u8,
+    /// Whether the stage was seeded from prefilled entries
+    /// (the mismatch screenshot rig), so it opens on the
+    /// confirm stage exactly once.
+    stage_seeded: bool,
+}
+
 impl App {
-    /// The code prompt modal: a centered glass card over the
-    /// unified dim, in the house confirmation modal's shape.
-    /// Escape or a click on the dim cancels; only the primary
-    /// button (or Enter in a field) submits, so the click that
-    /// asked can never be the click that opens the gate.
+    /// The code prompt modal: a centred dialog over the
+    /// unified dim. Escape or a click on the dim cancels;
+    /// only the primary button (or Enter) submits, so the
+    /// click that asked can never be the click that opens
+    /// the gate.
     pub(crate) fn draw_code_prompt(&mut self, ctx: &egui::Context) {
         let t = self.shell.tokens;
         if let Some(prompt) = &self.session.code_prompt {
             ctx.data_mut(|d| d.insert_temp(egui::Id::unique("code_prompt_snap"), prompt.clone()));
         }
-        // The fields' show/hide state rides in egui temp
-        // data, not the session: it is pure view state, and
-        // clearing it once the popup has fully closed (the
-        // phase runs out below) means a prompt always opens
-        // masked, however the last one was left.
-        let reveal_id = egui::Id::unique("code_prompt_reveal");
+        let view_id = egui::Id::unique("code_prompt_view");
         let Some(p) =
             crate::anim::popup_phase(ctx, "code_prompt", self.session.code_prompt.is_some())
         else {
-            ctx.data_mut(|d| d.remove_temp::<(bool, bool)>(reveal_id));
+            ctx.data_mut(|d| d.remove_temp::<PromptView>(view_id));
             return;
         };
-        let (mut reveal, mut reveal_repeat) =
-            ctx.data(|d| d.get_temp::<(bool, bool)>(reveal_id)).unwrap_or_default();
+        let mut view = ctx.data(|d| d.get_temp::<PromptView>(view_id)).unwrap_or_default();
         let exiting = self.session.code_prompt.is_none();
         let Some(prompt) =
             ctx.data(|d| d.get_temp::<CodePrompt>(egui::Id::unique("code_prompt_snap")))
@@ -49,6 +75,12 @@ impl App {
                 | CodePrompt::CreateThenLock(_)
                 | CodePrompt::CreateThenEnableAppLock
         );
+        if create && !view.stage_seeded {
+            view.stage_seeded = true;
+            if !self.session.code_entry.is_empty() && !self.session.code_entry_repeat.is_empty() {
+                view.stage = 1;
+            }
+        }
         let mut cancel = false;
         let mut submit = false;
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -65,8 +97,7 @@ impl App {
                 if p < 0.999 {
                     ui.set_opacity(p);
                 }
-                let frame = crate::widgets::dialog_frame(t);
-                frame.show(ui, |ui| {
+                crate::widgets::dialog_frame(t).show(ui, |ui| {
                     ui.set_width(crate::widgets::dialog_content_width(ctx));
                     ui.add_enabled_ui(!exiting, |ui| {
                         let (title, body) = match prompt {
@@ -86,73 +117,23 @@ impl App {
                                 (crate::i18n::t("nav.locked"), crate::i18n::t("locked.prompt_body"))
                             }
                         };
-                        code_prompt_header(ui, t, &title);
-                        ui.add_space(SP_2);
-                        ui.label(RichText::new(body).size(12.0).color(rgb(t.text_secondary)));
-                        ui.add_space(SP_2_5);
-                        let (enter, live_error) =
-                            self.code_prompt_fields(ui, ctx, t, create, &mut reveal);
-                        if enter {
-                            submit = true;
-                        }
-                        if self.code_prompt_second(
-                            ui,
-                            ctx,
-                            t,
-                            create,
-                            live_error,
-                            &mut reveal_repeat,
-                        ) {
-                            submit = true;
-                        }
-                        ui.add_space(SP_2_5);
-                        ui.horizontal(|ui| {
-                            if crate::widgets::button(
-                                ui,
-                                t,
-                                &crate::i18n::t("common.cancel"),
-                                crate::widgets::Btn::Quiet,
-                            )
-                            .clicked()
-                            {
-                                cancel = true;
-                            }
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    // The create button arms only
-                                    // when the form validates; the
-                                    // unlock button always submits
-                                    // (its failure is the inline
-                                    // Wrong error, as before).
-                                    let enabled = !create
-                                        || crate::state::validate_new_code(
-                                            &self.session.code_entry,
-                                            &self.session.code_entry_repeat,
-                                        )
-                                        .is_ok();
-                                    if crate::widgets::button_enabled(
-                                        ui,
-                                        t,
-                                        &crate::i18n::t(match prompt {
-                                            CodePrompt::DisableAppLock => "app_lock.disable",
-                                            _ if create => "locked.create_code",
-                                            _ => "locked.unlock",
-                                        }),
-                                        crate::widgets::Btn::Primary,
-                                        enabled,
-                                    )
-                                    .clicked()
-                                    {
-                                        submit = true;
-                                    }
-                                },
+                        if view.password_mode {
+                            let (c, s) = self.code_prompt_password_form(
+                                ui, ctx, t, &prompt, create, &title, &body, &mut view,
                             );
-                        });
+                            cancel |= c;
+                            submit |= s;
+                        } else {
+                            let (c, s) = self.code_prompt_pin_form(
+                                ui, ctx, t, &prompt, create, &title, &body, &mut view,
+                            );
+                            cancel |= c;
+                            submit |= s;
+                        }
                     });
                 });
             });
-        ctx.data_mut(|d| d.insert_temp(reveal_id, (reveal, reveal_repeat)));
+        ctx.data_mut(|d| d.insert_temp(view_id, view));
         crate::anim::popup_transform(
             ctx,
             egui::Id::unique("code_prompt"),
@@ -167,15 +148,239 @@ impl App {
         }
     }
 
-    /// The code prompt's first field: its label, the field
-    /// itself with its show/hide toggle, and the create
-    /// form's live error, computed from what has been typed
-    /// (the same checks the submit runs, spoken only about
-    /// what has been typed, plus the last submit's error
-    /// while both fields are still empty: an empty submit is
-    /// the one failure live validation stays silent on).
-    /// Returns (Enter in the field asked to submit, the live
-    /// error).
+    /// The dial form of the code prompt: centred badge,
+    /// title and body, PIN dots, the numeric dial, then
+    /// Cancel / primary, with the password fallback under
+    /// it. Creating runs choose then confirm on the same
+    /// dial; a mismatch is stated on the confirm stage and
+    /// the confirm entry clears, never a silent reset.
+    #[allow(clippy::too_many_arguments)]
+    fn code_prompt_pin_form(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        t: core::theme::Tokens,
+        prompt: &CodePrompt,
+        create: bool,
+        title: &str,
+        body: &str,
+        view: &mut PromptView,
+    ) -> (bool, bool) {
+        let mut cancel = false;
+        let mut submit = false;
+        let confirm_stage = create && view.stage == 1;
+        ui.vertical_centered(|ui| {
+            lock_badge(ui, t);
+            ui.add_space(SP_2);
+            centered_label(ui, title, crate::theme::semibold(20.0), rgb(t.text_primary));
+            ui.add_space(SP_1);
+            centered_label(
+                ui,
+                &if confirm_stage {
+                    crate::i18n::t("app_lock.confirm_pin")
+                } else if create {
+                    crate::i18n::t("app_lock.create_pin")
+                } else {
+                    body.to_owned()
+                },
+                egui::FontId::proportional(13.0),
+                rgb(t.text_secondary),
+            );
+            ui.add_space(SP_4);
+            let entry_len = if confirm_stage {
+                self.session.code_entry_repeat.chars().count()
+            } else {
+                self.session.code_entry.chars().count()
+            };
+            let error = self.session.code_error;
+            let shake = shake_offset(ctx, "code_prompt", u32::from(error.is_some()));
+            draw_pin_dots(ui, t, entry_len, shake, "code_prompt");
+            ui.add_space(SP_1);
+            // Reserved error slot: the dial never jumps when
+            // a state arrives.
+            let (slot, _) =
+                ui.allocate_exact_size(Vec2::new(ui.available_width(), 18.0), egui::Sense::hover());
+            let message = if confirm_stage
+                && !self.session.code_entry_repeat.is_empty()
+                && self.session.code_entry_repeat.chars().count()
+                    >= self.session.code_entry.chars().count()
+                && self.session.code_entry_repeat != self.session.code_entry
+            {
+                Some(crate::i18n::t("locked.mismatch"))
+            } else {
+                error.map(|error| {
+                    crate::i18n::t(match error {
+                        CodeError::Wrong => "locked.wrong_code",
+                        CodeError::Mismatch => "locked.mismatch",
+                        CodeError::TooShort => "locked.too_short",
+                        CodeError::CreateFailed => "locked.create_failed",
+                    })
+                })
+            };
+            if let Some(message) = message {
+                ui.painter().text(
+                    slot.center(),
+                    Align2::CENTER_CENTER,
+                    message,
+                    egui::FontId::proportional(12.5),
+                    rgb(t.danger),
+                );
+            } else if create && !confirm_stage {
+                ui.painter().text(
+                    slot.center(),
+                    Align2::CENTER_CENTER,
+                    crate::i18n::t("locked.too_short"),
+                    egui::FontId::proportional(12.5),
+                    rgb(t.text_faint),
+                );
+            }
+            ui.add_space(SP_2);
+            let enter = if confirm_stage {
+                pin_keyboard(ctx, &mut self.session.code_entry_repeat)
+            } else {
+                pin_keyboard(ctx, &mut self.session.code_entry)
+            };
+            if confirm_stage {
+                draw_pin_pad(ui, t, &mut self.session.code_entry_repeat, 60.0, "code_prompt");
+            } else {
+                draw_pin_pad(ui, t, &mut self.session.code_entry, 60.0, "code_prompt");
+            }
+            ui.add_space(SP_4);
+            let ready = entry_len >= core::lockcode::MIN_CODE_LEN;
+            ui.horizontal(|ui| {
+                if crate::widgets::button(
+                    ui,
+                    t,
+                    &crate::i18n::t("common.cancel"),
+                    crate::widgets::Btn::Quiet,
+                )
+                .clicked()
+                {
+                    cancel = true;
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let label = if create && !confirm_stage {
+                        crate::i18n::t("app_lock.continue")
+                    } else if create {
+                        crate::i18n::t("locked.create_code")
+                    } else if matches!(prompt, CodePrompt::DisableAppLock) {
+                        crate::i18n::t("app_lock.disable")
+                    } else {
+                        crate::i18n::t("locked.unlock")
+                    };
+                    let clicked = crate::widgets::button_enabled(
+                        ui,
+                        t,
+                        &label,
+                        crate::widgets::Btn::Primary,
+                        ready,
+                    )
+                    .clicked();
+                    if clicked || (enter && ready) {
+                        if create && !confirm_stage {
+                            view.stage = 1;
+                            self.session.code_error = None;
+                        } else if confirm_stage
+                            && self.session.code_entry != self.session.code_entry_repeat
+                        {
+                            self.session.code_error = Some(CodeError::Mismatch);
+                            self.session.code_entry_repeat.clear();
+                        } else {
+                            submit = true;
+                        }
+                    }
+                });
+            });
+            ui.add_space(SP_2);
+            if confirm_stage && mode_toggle(ui, t, &crate::i18n::t("common.back")) {
+                view.stage = 0;
+                self.session.code_entry_repeat.clear();
+                self.session.code_error = None;
+            }
+            if mode_toggle(ui, t, &crate::i18n::t("app_lock.use_password")) {
+                view.password_mode = true;
+            }
+        });
+        (cancel, submit)
+    }
+
+    /// The password form of the code prompt: the original
+    /// labelled masked fields, kept whole for alphanumeric
+    /// codes, with the dial one tap back.
+    #[allow(clippy::too_many_arguments)]
+    fn code_prompt_password_form(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        t: core::theme::Tokens,
+        prompt: &CodePrompt,
+        create: bool,
+        title: &str,
+        body: &str,
+        view: &mut PromptView,
+    ) -> (bool, bool) {
+        let mut cancel = false;
+        let mut submit = false;
+        code_prompt_header(ui, t, title);
+        ui.add_space(SP_2);
+        ui.label(RichText::new(body).size(12.0).color(rgb(t.text_secondary)));
+        ui.add_space(SP_2_5);
+        let (enter, live_error) = self.code_prompt_fields(ui, ctx, t, create, &mut view.reveal);
+        if enter {
+            submit = true;
+        }
+        if self.code_prompt_second(ui, ctx, t, create, live_error, &mut view.reveal_repeat) {
+            submit = true;
+        }
+        ui.add_space(SP_2_5);
+        ui.horizontal(|ui| {
+            if crate::widgets::button(
+                ui,
+                t,
+                &crate::i18n::t("common.cancel"),
+                crate::widgets::Btn::Quiet,
+            )
+            .clicked()
+            {
+                cancel = true;
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let enabled = !create
+                    || crate::state::validate_new_code(
+                        &self.session.code_entry,
+                        &self.session.code_entry_repeat,
+                    )
+                    .is_ok();
+                if crate::widgets::button_enabled(
+                    ui,
+                    t,
+                    &crate::i18n::t(match prompt {
+                        CodePrompt::DisableAppLock => "app_lock.disable",
+                        _ if create => "locked.create_code",
+                        _ => "locked.unlock",
+                    }),
+                    crate::widgets::Btn::Primary,
+                    enabled,
+                )
+                .clicked()
+                {
+                    submit = true;
+                }
+            });
+        });
+        ui.add_space(SP_2);
+        ui.vertical_centered(|ui| {
+            if mode_toggle(ui, t, &crate::i18n::t("app_lock.use_pin")) {
+                view.password_mode = false;
+            }
+        });
+        (cancel, submit)
+    }
+
+    /// The code prompt's first field (password form): its
+    /// label, the field itself with its show/hide toggle,
+    /// and the create form's live error. Returns (Enter
+    /// asked to submit, the live error).
     fn code_prompt_fields(
         &mut self,
         ui: &mut egui::Ui,
@@ -215,21 +420,16 @@ impl App {
             &crate::i18n::t(if shown { "locked.hide_code" } else { "locked.show_code" }),
         );
         if !field.has_focus() && self.session.code_error.is_none() {
-            // Focus the code field on open so the code can
-            // be typed at once.
             field.request_focus();
         }
         let enter = field.lost_focus() && ctx.input(|i| i.key_pressed(egui::Key::Enter));
         (enter, live_error)
     }
 
-    /// The code prompt's second half. Creating: the
-    /// requirement line (faint while it is guidance, the
-    /// danger tone once the typed code violates it), the
-    /// repeat field with its own toggle, and the mismatch
-    /// line. Unlocking: the submit's stated error instead.
-    /// Returns whether Enter in the repeat field asked to
-    /// submit.
+    /// The code prompt's second half (password form).
+    /// Creating: the requirement line, the repeat field,
+    /// the mismatch line. Unlocking: the submit's stated
+    /// error. Returns whether Enter asked to submit.
     fn code_prompt_second(
         &mut self,
         ui: &mut egui::Ui,
@@ -286,110 +486,208 @@ impl App {
 }
 
 impl App {
-    /// The app lock screen (RIF-238): the whole window
-    /// is the gate while `app_locked` holds. One centred
-    /// card in the house dialog shape: lock badge, title,
-    /// the honest body (a casual-access gate, not
-    /// encryption), the code field with show/hide, the
-    /// inline failure with its attempt count, and the
-    /// Unlock button. No cancel: the way out is the
-    /// code, quitting, or logging out from another
-    /// device, and the body says so plainly.
+    /// The app lock screen (RIF-238, redesigned 9 Dec
+    /// 2026): the whole window is the gate while
+    /// `app_locked` holds, and the gate is a quiet centred
+    /// column on the app ground, no card: the brand mark,
+    /// the title, PIN dots, the numeric dial, Unlock, the
+    /// password fallback, and the honest note at the foot.
+    /// No cancel: the way out is the code, quitting, or
+    /// logging out from another device, and the note says
+    /// so plainly. Security is unchanged: the verifier is
+    /// hashed, the shell halts before the backend poll
+    /// while locked, and a miss clears the entry and counts
+    /// the attempt.
     pub(crate) fn draw_app_lock_screen(&mut self, root: &mut egui::Ui) {
         let t = self.shell.tokens;
-        let mut reveal = root
-            .ctx()
-            .data(|d| d.get_temp::<bool>(egui::Id::unique("app_lock_reveal")))
-            .unwrap_or(false);
+        let ctx = root.ctx().clone();
+        let view_id = egui::Id::unique("app_lock_view");
+        let mut view = ctx.data(|d| d.get_temp::<(bool, bool)>(view_id)).unwrap_or_default();
+        let (mut password_mode, mut reveal) = view;
         let mut submit = false;
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_panel))).show(
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_app))).show(
             root,
             |ui| {
-                let card_w = 400.0_f32.min((ui.available_width() - 32.0).max(240.0));
-                let top = ((ui.available_height() - 360.0) / 2.0).max(24.0);
-                ui.vertical_centered(|ui| {
-                    ui.add_space(top);
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(card_w, 0.0),
-                        egui::Layout::top_down(egui::Align::Min),
-                        |ui| {
-                            crate::widgets::dialog_frame(t).show(ui, |ui| {
-                                ui.set_width(card_w - 48.0);
-                                code_prompt_header(ui, t, &crate::i18n::t("app_lock.title"));
-                                ui.add_space(SP_2);
-                                ui.label(
-                                    RichText::new(crate::i18n::t("app_lock.body"))
-                                        .size(12.5)
-                                        .color(rgb(t.text_secondary)),
-                                );
-                                ui.add_space(SP_2_5);
-                                code_field_label(ui, t, crate::i18n::t("locked.code_hint"));
-                                let shown = reveal;
-                                let field = crate::widgets::text_field_password_reveal(
-                                    ui,
-                                    t,
-                                    &mut self.session.app_lock_entry,
-                                    "",
-                                    (card_w - 48.0).max(160.0),
-                                    &mut reveal,
-                                    &crate::i18n::t(if shown {
-                                        "locked.hide_code"
-                                    } else {
-                                        "locked.show_code"
-                                    }),
-                                );
-                                if !field.has_focus() {
-                                    field.request_focus();
-                                }
-                                if field.lost_focus()
-                                    && ui.ctx().input(|i| i.key_pressed(egui::Key::Enter))
-                                {
-                                    submit = true;
-                                }
-                                if self.session.app_lock_error {
-                                    ui.add_space(SP_1);
-                                    ui.label(
-                                        RichText::new(crate::i18n::tf(
-                                            "app_lock.wrong",
-                                            "count",
-                                            &self.session.app_lock_attempts.to_string(),
-                                        ))
-                                        .size(12.0)
-                                        .color(rgb(t.danger)),
-                                    );
-                                }
-                                ui.add_space(SP_2_5);
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        if crate::widgets::button(
-                                            ui,
-                                            t,
-                                            &crate::i18n::t("locked.unlock"),
-                                            crate::widgets::Btn::Primary,
-                                        )
-                                        .clicked()
-                                        {
-                                            submit = true;
-                                        }
-                                    },
-                                );
-                            });
-                        },
-                    );
-                });
+                submit = self.app_lock_column(ui, t, &ctx, &mut password_mode, &mut reveal);
             },
         );
-        root.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("app_lock_reveal"), reveal));
+        view = (password_mode, reveal);
+        ctx.data_mut(|d| d.insert_temp(view_id, view));
         if submit {
             self.submit_app_unlock();
         }
     }
+
+    /// The lock column itself: brand, title, dots or
+    /// password field, dial, Unlock, fallback toggle and
+    /// the honest note, centred in the window. Returns
+    /// whether Unlock (or Enter) asked to submit.
+    fn app_lock_column(
+        &mut self,
+        ui: &mut egui::Ui,
+        t: core::theme::Tokens,
+        ctx: &egui::Context,
+        password_mode: &mut bool,
+        reveal: &mut bool,
+    ) -> bool {
+        let mut submit = false;
+        let avail_h = ui.available_height();
+        let avail_w = ui.available_width();
+        // The dial shrinks on a short or narrow
+        // window instead of pushing Unlock off it.
+        let key_d = ((avail_h - 430.0) / 4.0).min((avail_w - 96.0) / 3.0).clamp(50.0, 68.0);
+        let column_w = (key_d * 3.0 + 32.0).max(264.0);
+        let content_h = 56.0
+            + SP_3
+            + 34.0
+            + SP_1
+            + 20.0
+            + SP_6
+            + 18.0
+            + SP_1
+            + 18.0
+            + SP_3
+            + key_d * 4.0
+            + 42.0
+            + SP_4
+            + 40.0
+            + SP_2
+            + 20.0
+            + SP_6
+            + 36.0;
+        let top = ((avail_h - content_h) / 2.0).max(16.0);
+        ui.vertical_centered(|ui| {
+            ui.add_space(top);
+            ui.allocate_ui_with_layout(
+                Vec2::new(column_w, 0.0),
+                egui::Layout::top_down(egui::Align::Center),
+                |ui| {
+                    brand_mark(ui, t, 56.0);
+                    ui.add_space(SP_3);
+                    centered_label(
+                        ui,
+                        &crate::i18n::t("app_lock.title"),
+                        crate::theme::semibold(24.0),
+                        rgb(t.text_primary),
+                    );
+                    ui.add_space(SP_1);
+                    centered_label(
+                        ui,
+                        &crate::i18n::t("app_lock.enter_pin"),
+                        egui::FontId::proportional(14.0),
+                        rgb(t.text_secondary),
+                    );
+                    ui.add_space(SP_6);
+                    if *password_mode {
+                        let shown = *reveal;
+                        let field = crate::widgets::text_field_password_reveal(
+                            ui,
+                            t,
+                            &mut self.session.app_lock_entry,
+                            "",
+                            column_w,
+                            reveal,
+                            &crate::i18n::t(if shown {
+                                "locked.hide_code"
+                            } else {
+                                "locked.show_code"
+                            }),
+                        );
+                        if !field.has_focus() {
+                            field.request_focus();
+                        }
+                        if field.lost_focus() && ui.ctx().input(|i| i.key_pressed(egui::Key::Enter))
+                        {
+                            submit = true;
+                        }
+                        ui.add_space(SP_1);
+                        lock_error_slot(
+                            ui,
+                            t,
+                            self.session.app_lock_error.then(|| {
+                                crate::i18n::tf(
+                                    "app_lock.wrong",
+                                    "count",
+                                    &self.session.app_lock_attempts.to_string(),
+                                )
+                            }),
+                        );
+                        ui.add_space(SP_3);
+                    } else {
+                        let shake = shake_offset(ctx, "app_lock", self.session.app_lock_attempts);
+                        draw_pin_dots(
+                            ui,
+                            t,
+                            self.session.app_lock_entry.chars().count(),
+                            shake,
+                            "app_lock",
+                        );
+                        ui.add_space(SP_1);
+                        lock_error_slot(
+                            ui,
+                            t,
+                            self.session.app_lock_error.then(|| {
+                                crate::i18n::tf(
+                                    "app_lock.wrong",
+                                    "count",
+                                    &self.session.app_lock_attempts.to_string(),
+                                )
+                            }),
+                        );
+                        ui.add_space(SP_3);
+                        if pin_keyboard(ctx, &mut self.session.app_lock_entry)
+                            && self.session.app_lock_entry.chars().count()
+                                >= core::lockcode::MIN_CODE_LEN
+                        {
+                            submit = true;
+                        }
+                        draw_pin_pad(ui, t, &mut self.session.app_lock_entry, key_d, "app_lock");
+                        ui.add_space(SP_4);
+                    }
+                    let ready =
+                        self.session.app_lock_entry.chars().count() >= core::lockcode::MIN_CODE_LEN;
+                    if crate::widgets::button_wide(
+                        ui,
+                        t,
+                        &crate::i18n::t("locked.unlock"),
+                        crate::widgets::Btn::Primary,
+                        ready || *password_mode,
+                        column_w,
+                    )
+                    .clicked()
+                    {
+                        submit = true;
+                    }
+                    ui.add_space(SP_2);
+                    if mode_toggle(
+                        ui,
+                        t,
+                        &crate::i18n::t(if *password_mode {
+                            "app_lock.use_pin"
+                        } else {
+                            "app_lock.use_password"
+                        }),
+                    ) {
+                        *password_mode = !*password_mode;
+                        self.session.app_lock_entry.clear();
+                        self.session.app_lock_error = false;
+                    }
+                    ui.add_space(SP_6);
+                    centered_label(
+                        ui,
+                        &crate::i18n::t("app_lock.body"),
+                        egui::FontId::proportional(12.0),
+                        rgb(t.text_faint),
+                    );
+                },
+            );
+        });
+        submit
+    }
 }
 
-/// The code prompt's header: the lock badge beside the
-/// title, the secret-code pattern (name the gate, then the
-/// body under it says what the code protects).
+/// The password form's header: the lock badge beside the
+/// title.
 fn code_prompt_header(ui: &mut egui::Ui, t: core::theme::Tokens, title: &str) {
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(34.0), egui::Sense::hover());
@@ -408,8 +706,7 @@ fn code_prompt_header(ui: &mut egui::Ui, t: core::theme::Tokens, title: &str) {
     });
 }
 
-/// A code field's label, set above its field (the field
-/// itself carries no hint text; the label is the name).
+/// A code field's label, set above its field.
 fn code_field_label(ui: &mut egui::Ui, t: core::theme::Tokens, text: String) {
     ui.label(RichText::new(text).font(crate::theme::semibold(12.5)).color(rgb(t.text_primary)));
     ui.add_space(SP_1);
@@ -513,7 +810,11 @@ mod tests {
                 && height.contains(&rect.height())
                 && bounds.iter().all(|b| rect.contains_rect(*b))
         });
-        assert!(card.is_some(), "one card shape contains the whole prompt");
+        assert!(
+            card.is_some(),
+            "one card shape contains the whole prompt; bounds {bounds:?}, candidates {:?}",
+            candidates.iter().filter(|r| r.width() > 300.0).collect::<Vec<_>>()
+        );
     }
 
     fn settled_prompt(prompt: CodePrompt) -> egui::FullOutput {
@@ -534,17 +835,17 @@ mod tests {
             &[
                 "nav.locked",
                 "locked.prompt_body",
-                "locked.code_hint",
+                "app_lock.use_password",
                 "common.cancel",
                 "locked.unlock",
             ],
-            190.0..=340.0,
+            540.0..=860.0,
         );
     }
 
     /// RIF-238: the app lock screen paints its whole
-    /// card: title, honest body, code field label and
-    /// the Unlock button, inside one card shape.
+    /// gate column: title, PIN prompt, honest body, the
+    /// Unlock button and the password fallback.
     #[test]
     fn the_app_lock_screen_paints_its_whole_card() {
         let ctx = egui::Context::default();
@@ -568,7 +869,13 @@ mod tests {
             app.draw_app_lock_screen(&mut root);
         });
         out.textures_delta.clear();
-        for key in ["app_lock.title", "app_lock.body", "locked.code_hint", "locked.unlock"] {
+        for key in [
+            "app_lock.title",
+            "app_lock.body",
+            "app_lock.enter_pin",
+            "locked.unlock",
+            "app_lock.use_password",
+        ] {
             let text = crate::i18n::t(key);
             assert!(text_bounds(&out, &text).is_some(), "the lock screen paints '{key}'");
         }
@@ -581,14 +888,13 @@ mod tests {
             &out,
             &[
                 "locked.create_title",
-                "locked.create_body",
-                "locked.new_code_hint",
+                "app_lock.create_pin",
                 "locked.too_short",
-                "locked.repeat_hint",
+                "app_lock.continue",
                 "common.cancel",
-                "locked.create_code",
+                "app_lock.use_password",
             ],
-            290.0..=470.0,
+            540.0..=860.0,
         );
     }
 }

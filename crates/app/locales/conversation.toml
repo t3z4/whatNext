@@ -61,6 +61,10 @@
 "attach.location_search_failed" = "Place search failed. Check your connection and try again."
 "attach.location_search_empty" = "No places found."
 "attach.location_map_hint" = "Tap the map to drop the pin, drag to move it."
+"attach.location_search_clear" = "Clear search"
+"attach.location_zoom_in" = "Zoom in"
+"attach.location_zoom_out" = "Zoom out"
+"attach.location_tiles_failed" = "Map tiles could not load. Check your connection; the pin still works."
 
 # ---- camera capture ----
 "attach.camera_title" = "Camera"

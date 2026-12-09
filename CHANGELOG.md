@@ -31,7 +31,7 @@ versioning.
   as demo, with an exit back to the connection screen
 
 - Complete Indonesian interface language at parity with
-  English (1,280 strings each), using WhatsApp's own
+  English (1,292 strings each), using WhatsApp's own
   Indonesian wording, plus an App language choice in
   Advanced settings (System default, English, Bahasa
   Indonesia) that applies live
@@ -63,6 +63,19 @@ versioning.
   runtime token the whole app reads
 
 ### Changed
+
+- Location picker redesigned as a wide landscape dialog:
+  the OpenStreetMap map fills the dialog with place search
+  floating over it, a floating zoom capsule, and one
+  footer bar carrying the pin coordinates, the optional
+  place name, and Cancel / Send location. Narrow windows
+  stack the footer instead of squeezing it
+- App lock redesigned as a quiet PIN gate: brand mark,
+  PIN dots, and a numeric dial with keyboard entry,
+  wrong-code shake and attempt count, plus a password
+  fallback for alphanumeric codes. Creating the code
+  uses the same dial in choose and confirm stages, and
+  the locked-chats prompt shares the dial
 
 - Share a thought opens the native About dialog (emoji
   picker, 50-character counter, visibility row, duration

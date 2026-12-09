@@ -25,7 +25,7 @@ use core::model::{Message, MessageKind};
 use eframe::egui::{self, Align2, CornerRadius, Margin, RichText, Vec2};
 
 use crate::state::{App, ConfirmFocusGuard, Notice, UiConfirm};
-use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_6};
+use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_3, SP_6};
 use popup::{show_popup, tile_add};
 
 /// The six quick reactions offered by the picker (WhatsApp's set).

@@ -9,14 +9,14 @@
 //! User-Agent, as the OSM tile and Nominatim policies require,
 //! and the map paints the OpenStreetMap attribution.
 
-use eframe::egui::{self, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 
 use crate::state::{
     LocationDraft, LocationFetch, LocationSearchHit, LocationSearchState, LocationTile,
 };
 use core::theme::Tokens;
 
-use crate::theme::rgb;
+use crate::theme::{rgb, SP_1, SP_2, SP_3};
 
 /// Tile edge in pixels, the OSM raster standard.
 const TILE_PX: f64 = 256.0;
@@ -165,99 +165,136 @@ fn drain_fetches(ctx: &egui::Context, draft: &mut LocationDraft) {
     }
 }
 
-/// Draws the map, pin, search row, and results into the dialog.
+/// The location dialog's content width: a wide landscape
+/// rectangle (the map is the content, so the dialog takes
+/// the map's shape, not the 400 pt form-dialog class),
+/// clamped so the whole dialog still fits a narrow window
+/// with a margin on both sides.
+pub(crate) fn location_dialog_content_width(screen_width: f32) -> f32 {
+    (screen_width - 96.0).clamp(280.0, 832.0)
+}
+
+/// The map's height for a content width: roughly 16:9 at
+/// full width so the pin has country around it, never so
+/// tall that the header and footer leave the window, and
+/// never a postage stamp on a narrow window.
+pub(crate) fn location_map_height(content_width: f32, screen_height: f32) -> f32 {
+    let target = (content_width * 0.54).clamp(260.0, 452.0);
+    target.min((screen_height - 292.0).max(220.0))
+}
+
+/// Draws the map surface into the dialog: the tiles and pin
+/// fill the whole rectangle, the place search floats over
+/// its top-left corner (the map-app anatomy: search is a
+/// layer on the map, not a form row above it), the zoom
+/// capsule floats at the right edge, and the attribution
+/// sits quiet in the bottom-left. The dialog owns the
+/// header and the footer bar (place name, coordinates,
+/// actions); this owns everything inside the map rect.
 /// Returns nothing; the draft carries every change.
 pub(crate) fn draw_location_map(ui: &mut egui::Ui, t: Tokens, draft: &mut LocationDraft) {
     drain_fetches(ui.ctx(), draft);
-
-    // Search row: query field plus the search action. Enter in
-    // the field searches too.
-    let mut start_search = false;
-    ui.horizontal(|ui| {
-        let field_width = (ui.available_width() - 92.0).max(120.0);
-        let response = crate::widgets::text_field(
-            ui,
-            t,
-            &mut draft.search,
-            &crate::i18n::t("attach.location_search_hint"),
-            field_width,
-        );
-        if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-            start_search = true;
-        }
-        if ui
-            .add_enabled(
-                draft.search_state != LocationSearchState::Searching
-                    && !draft.search.trim().is_empty(),
-                egui::Button::new(crate::i18n::t("attach.location_search")),
-            )
-            .clicked()
-        {
-            start_search = true;
-        }
-    });
-    if start_search {
-        draft.search_state = LocationSearchState::Searching;
-        draft.results.clear();
-        spawn_search(draft, draft.search.trim().to_owned());
-    }
-    match draft.search_state {
-        LocationSearchState::Searching => {
-            ui.label(
-                RichText::new(crate::i18n::t("attach.location_searching"))
-                    .font(FontId::proportional(12.0))
-                    .color(rgb(t.text_secondary)),
-            );
-        }
-        LocationSearchState::Failed => {
-            ui.label(
-                RichText::new(crate::i18n::t("attach.location_search_failed"))
-                    .font(FontId::proportional(12.0))
-                    .color(rgb(t.danger)),
-            );
-        }
-        LocationSearchState::Empty => {
-            ui.label(
-                RichText::new(crate::i18n::t("attach.location_search_empty"))
-                    .font(FontId::proportional(12.0))
-                    .color(rgb(t.text_secondary)),
-            );
-        }
-        LocationSearchState::Idle => {}
-    }
-    let mut picked: Option<LocationSearchHit> = None;
-    for hit in &draft.results {
-        let label = RichText::new(&hit.name).font(FontId::proportional(13.0));
-        if ui
-            .add(egui::Button::new(label).frame(false))
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .clicked()
-        {
-            picked = Some(hit.clone());
-        }
-    }
-    if let Some(hit) = picked {
-        draft.center_latitude = hit.latitude;
-        draft.center_longitude = hit.longitude;
-        draft.pin_latitude = hit.latitude;
-        draft.pin_longitude = hit.longitude;
-        if draft.name.trim().is_empty() {
-            draft.name = hit.name.split(',').next().unwrap_or(&hit.name).trim().to_owned();
-        }
-        draft.results.clear();
-        draft.zoom = draft.zoom.max(15);
-    }
-
-    ui.add_space(crate::theme::SP_1);
-
-    // The map itself.
     let width = ui.available_width();
-    let height = 300.0_f32.min(width * 0.85);
+    let height = location_map_height(width, ui.ctx().content_rect().height());
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(width, height), Sense::click_and_drag());
     let painter = ui.painter_at(rect);
+    // The skeleton ground: one flat tile-rung fill while
+    // tiles load, never a bordered grid of empty cells.
     painter.rect_filled(rect, egui::CornerRadius::same(t.radius.panel), rgb(t.bg_tile));
 
+    let (any_ready, any_failed, pin_pos, (origin_x, origin_y)) =
+        paint_map_tiles(ui, t, draft, rect, &painter);
+    // The honest tile-failure state: no tile arrived at all,
+    // so the map says so in the middle instead of posing as
+    // an empty grey rectangle. The pin still works.
+    if any_failed && !any_ready {
+        let label = crate::i18n::t("attach.location_tiles_failed");
+        let galley =
+            painter.layout_no_wrap(label, crate::theme::medium(13.0), rgb(t.text_secondary));
+        let chip = Rect::from_center_size(
+            rect.center(),
+            Vec2::new(galley.size().x + 28.0, galley.size().y + 16.0),
+        );
+        painter.rect_filled(chip, egui::CornerRadius::same(t.radius.panel), rgb(t.bg_panel));
+        painter.galley(chip.center() - galley.size() / 2.0, galley, rgb(t.text_secondary));
+    }
+
+    // Pin at its coordinates, tip on the point: a filled
+    // marker large enough to read at map scale, with a
+    // ground shadow at the tip and a surface-coloured halo
+    // so it separates from busy streets in both themes.
+    if rect.contains(pin_pos) {
+        painter.circle_filled(
+            Pos2::new(pin_pos.x, pin_pos.y + 2.0),
+            7.0,
+            Color32::from_black_alpha(72),
+        );
+        crate::icons::draw_filled(
+            &painter,
+            crate::icons::Icon::LocationOn,
+            Pos2::new(pin_pos.x, pin_pos.y - 22.0),
+            52.0,
+            rgb(t.danger),
+            Color32::TRANSPARENT,
+        );
+        painter.circle_filled(Pos2::new(pin_pos.x, pin_pos.y - 30.0), 5.5, rgb(t.bg_panel));
+    }
+
+    // Attribution, as the OSM tile policy requires: legible,
+    // quiet, out of the pin's way in the bottom-left.
+    let attribution = "© OpenStreetMap contributors";
+    let galley = painter.layout_no_wrap(
+        attribution.to_owned(),
+        FontId::proportional(10.0),
+        rgb(t.text_secondary),
+    );
+    let chip = Rect::from_min_size(
+        Pos2::new(rect.min.x + 10.0, rect.max.y - galley.size().y - 14.0),
+        Vec2::new(galley.size().x + 12.0, galley.size().y + 6.0),
+    );
+    painter.rect_filled(
+        chip,
+        egui::CornerRadius::same(t.radius.micro),
+        rgb(t.bg_panel).gamma_multiply(0.92),
+    );
+    painter.galley(chip.min + Vec2::new(6.0, 3.0), galley, rgb(t.text_secondary));
+
+    // The floating layers. Their rects are computed first so
+    // the map's own click/drag/wheel handling below can stay
+    // out of their way.
+    let search_rect = Rect::from_min_size(
+        rect.min + Vec2::splat(14.0),
+        Vec2::new((rect.width() - 92.0).clamp(200.0, 392.0), 46.0),
+    );
+    let panel_rect = search_panel_rect(search_rect, draft);
+    let zoom_rect = Rect::from_min_size(
+        Pos2::new(rect.max.x - 54.0, rect.center().y - 44.0),
+        Vec2::new(40.0, 88.0),
+    );
+    let over_layer = |pos: Pos2| {
+        search_rect.contains(pos)
+            || zoom_rect.contains(pos)
+            || panel_rect.is_some_and(|panel| panel.contains(pos))
+    };
+
+    map_interaction(ui, draft, rect, &response, pin_pos, (origin_x, origin_y), &over_layer);
+    draw_search_layer(ui, t, draft, search_rect, panel_rect);
+    draw_zoom_capsule(ui, t, draft, zoom_rect);
+}
+
+/// Paints the visible tiles (spawning fetches for the
+/// missing ones; the cache lives and dies with the draft)
+/// and rounds the map corners. Returns (any tile ready,
+/// any tile failed, pin position, world-pixel origin) for
+/// the pin, failure state and interaction that follow.
+fn paint_map_tiles(
+    ui: &egui::Ui,
+    t: Tokens,
+    draft: &mut LocationDraft,
+    rect: Rect,
+    painter: &egui::Painter,
+) -> (bool, bool, Pos2, (f64, f64)) {
     let zoom = draft.zoom;
     let (center_x, center_y) = world_pixel(draft.center_latitude, draft.center_longitude, zoom);
     let origin_x = center_x - f64::from(rect.width()) / 2.0;
@@ -269,6 +306,8 @@ pub(crate) fn draw_location_map(ui: &mut egui::Ui, t: Tokens, draft: &mut Locati
     let max_tile = i64::from((1u32 << zoom) - 1);
 
     let mut missing: Vec<(u8, u32, u32)> = Vec::new();
+    let mut any_ready = false;
+    let mut any_failed = false;
     for ty in first_tile_y..first_tile_y + tiles_down {
         for tx in first_tile_x..first_tile_x + tiles_across {
             if tx < 0 || ty < 0 || tx > max_tile || ty > max_tile {
@@ -284,6 +323,7 @@ pub(crate) fn draw_location_map(ui: &mut egui::Ui, t: Tokens, draft: &mut Locati
             );
             match draft.tiles.get(&key) {
                 Some(LocationTile::Ready(texture)) => {
+                    any_ready = true;
                     painter.image(
                         texture.id(),
                         tile_rect,
@@ -291,14 +331,8 @@ pub(crate) fn draw_location_map(ui: &mut egui::Ui, t: Tokens, draft: &mut Locati
                         Color32::WHITE,
                     );
                 }
-                Some(LocationTile::Loading) | Some(LocationTile::Failed) => {
-                    painter.rect_stroke(
-                        tile_rect,
-                        0.0,
-                        Stroke::new(1.0_f32, rgb(t.border)),
-                        egui::StrokeKind::Inside,
-                    );
-                }
+                Some(LocationTile::Failed) => any_failed = true,
+                Some(LocationTile::Loading) => {}
                 None => missing.push(key),
             }
         }
@@ -312,40 +346,41 @@ pub(crate) fn draw_location_map(ui: &mut egui::Ui, t: Tokens, draft: &mut Locati
     {
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(120));
     }
+    // Round the map's corners against the dialog fill: the
+    // tiles are square, so the four corner wedges outside
+    // the panel radius are painted back in the dialog's own
+    // surface colour.
+    paint_map_corners(painter, rect, f32::from(t.radius.panel), crate::theme::popup_fill(t));
 
-    // Pin at its coordinates, tip on the point.
     let (pin_x, pin_y) = world_pixel(draft.pin_latitude, draft.pin_longitude, zoom);
     let pin_pos =
         Pos2::new(rect.min.x + (pin_x - origin_x) as f32, rect.min.y + (pin_y - origin_y) as f32);
-    crate::icons::draw_filled(
-        &painter,
-        crate::icons::Icon::LocationOn,
-        Pos2::new(pin_pos.x, pin_pos.y - 18.0),
-        40.0,
-        rgb(t.danger),
-        Color32::TRANSPARENT,
-    );
+    (any_ready, any_failed, pin_pos, (origin_x, origin_y))
+}
 
-    // Attribution, as the OSM tile policy requires.
-    let attribution = "© OpenStreetMap contributors";
-    let galley = painter.layout_no_wrap(
-        attribution.to_owned(),
-        FontId::proportional(10.0),
-        rgb(t.text_secondary),
-    );
-    let chip = Rect::from_min_size(
-        Pos2::new(rect.max.x - galley.size().x - 12.0, rect.max.y - galley.size().y - 8.0),
-        Vec2::new(galley.size().x + 8.0, galley.size().y + 4.0),
-    );
-    painter.rect_filled(chip, 4.0, rgb(t.bg_panel).gamma_multiply(0.9));
-    painter.galley(chip.min + Vec2::new(4.0, 2.0), galley, rgb(t.text_secondary));
-
+/// Map interaction: drag pans, a click drops the pin,
+/// dragging near the pin moves it, wheel zooms. Pointers
+/// over the floating layers are left to those layers.
+#[allow(clippy::too_many_arguments)]
+fn map_interaction(
+    ui: &egui::Ui,
+    draft: &mut LocationDraft,
+    rect: Rect,
+    response: &egui::Response,
+    pin_pos: Pos2,
+    origin: (f64, f64),
+    over_layer: &impl Fn(Pos2) -> bool,
+) {
+    let zoom = draft.zoom;
+    let (origin_x, origin_y) = origin;
+    let (pin_x, pin_y) = world_pixel(draft.pin_latitude, draft.pin_longitude, zoom);
+    let (center_x, center_y) = world_pixel(draft.center_latitude, draft.center_longitude, zoom);
     // Interaction: drag pans the map, a click drops the pin,
     // dragging near the pin moves the pin, wheel zooms.
-    if response.dragged() {
+    let pointer = response.interact_pointer_pos();
+    if response.dragged() && !pointer.is_some_and(over_layer) {
         let delta = response.drag_delta();
-        let near_pin =
-            response.interact_pointer_pos().is_some_and(|pos| pos.distance(pin_pos) < 36.0);
+        let near_pin = pointer.is_some_and(|pos| pos.distance(pin_pos) < 40.0);
         if near_pin {
             let (lat, lon) =
                 lat_lon_at_pixel(pin_x + f64::from(delta.x), pin_y + f64::from(delta.y), zoom);
@@ -362,7 +397,7 @@ pub(crate) fn draw_location_map(ui: &mut egui::Ui, t: Tokens, draft: &mut Locati
         }
     }
     if response.clicked() {
-        if let Some(pos) = response.interact_pointer_pos() {
+        if let Some(pos) = pointer.filter(|pos| !over_layer(*pos)) {
             let (lat, lon) = lat_lon_at_pixel(
                 origin_x + f64::from(pos.x - rect.min.x),
                 origin_y + f64::from(pos.y - rect.min.y),
@@ -372,7 +407,7 @@ pub(crate) fn draw_location_map(ui: &mut egui::Ui, t: Tokens, draft: &mut Locati
             draft.pin_longitude = lon;
         }
     }
-    if response.hovered() {
+    if response.hovered() && !ui.input(|i| i.pointer.hover_pos()).is_some_and(over_layer) {
         let scroll = ui.input(|i| i.smooth_scroll_delta.y);
         if scroll > 24.0 && draft.zoom < MAX_ZOOM {
             draft.zoom += 1;
@@ -380,26 +415,393 @@ pub(crate) fn draw_location_map(ui: &mut egui::Ui, t: Tokens, draft: &mut Locati
             draft.zoom -= 1;
         }
     }
+}
 
-    // Zoom controls and the pin readout under the map.
-    ui.horizontal(|ui| {
-        if ui.add_enabled(draft.zoom > MIN_ZOOM, egui::Button::new("−")).clicked() {
-            draft.zoom -= 1;
+/// The results/state panel's rect under the search bar, when
+/// there is anything to show: result rows, or one honest
+/// state row (searching, failed, empty). `None` keeps the
+/// map clean while the user is just looking at it.
+fn search_panel_rect(search_rect: Rect, draft: &LocationDraft) -> Option<Rect> {
+    let rows = if draft.results.is_empty() {
+        match draft.search_state {
+            LocationSearchState::Idle => return None,
+            _ => 1,
         }
-        if ui.add_enabled(draft.zoom < MAX_ZOOM, egui::Button::new("+")).clicked() {
-            draft.zoom += 1;
+    } else {
+        draft.results.len().min(5)
+    };
+    Some(Rect::from_min_size(
+        Pos2::new(search_rect.min.x, search_rect.max.y + 8.0),
+        Vec2::new(search_rect.width(), rows as f32 * 46.0 + 8.0),
+    ))
+}
+
+/// The floating search bar and its results panel: one pill
+/// (search glyph, field, clear, the Search action in the
+/// accent) and, under it, the panel of place rows. Picking
+/// a row moves the centre and the pin and fills an empty
+/// place name, exactly as the old list did.
+fn draw_search_layer(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    draft: &mut LocationDraft,
+    search_rect: Rect,
+    panel_rect: Option<Rect>,
+) {
+    let mut start_search = false;
+    let mut layer = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(search_rect)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    layer.set_clip_rect(search_rect);
+    let painter = layer.painter().clone();
+    painter.add(egui::Shape::Rect(egui::epaint::RectShape::new(
+        search_rect,
+        egui::CornerRadius::same(23),
+        rgb(t.bg_panel),
+        Stroke::NONE,
+        egui::StrokeKind::Inside,
+    )));
+    layer.add_space(14.0);
+    let (icon_rect, _) = layer.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
+    crate::icons::draw(
+        &painter,
+        crate::icons::Icon::Search,
+        icon_rect.center(),
+        19.0,
+        rgb(t.text_secondary),
+        rgb(t.bg_panel),
+    );
+    layer.add_space(8.0);
+    let has_query = !draft.search.trim().is_empty();
+    let action_w = if has_query { 64.0 } else { 0.0 };
+    let clear_w = if draft.search.is_empty() { 0.0 } else { 30.0 };
+    let field_w = (search_rect.width() - 14.0 - 20.0 - 8.0 - clear_w - action_w - 12.0).max(60.0);
+    let field = layer.add(
+        egui::TextEdit::singleline(&mut draft.search)
+            .hint_text(crate::i18n::t("attach.location_search_hint"))
+            .font(FontId::proportional(14.5))
+            .frame(egui::Frame::NONE)
+            .desired_width(field_w),
+    );
+    if field.lost_focus() && layer.input(|i| i.key_pressed(egui::Key::Enter)) && has_query {
+        start_search = true;
+    }
+    if clear_w > 0.0 {
+        let (clear_rect, clear_resp) = layer.allocate_exact_size(Vec2::splat(30.0), Sense::click());
+        let hov = crate::anim::hover_factor(&layer, "location_search_clear", clear_resp.hovered());
+        if hov > 0.001 {
+            painter.circle_filled(
+                clear_rect.center(),
+                13.0,
+                crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 160.0) as u8),
+            );
         }
+        crate::icons::draw(
+            &painter,
+            crate::icons::Icon::X,
+            clear_rect.center(),
+            16.0,
+            rgb(t.text_secondary),
+            rgb(t.bg_panel),
+        );
+        if clear_resp
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(crate::i18n::t("attach.location_search_clear"))
+            .clicked()
+        {
+            draft.search.clear();
+            draft.results.clear();
+            draft.search_state = LocationSearchState::Idle;
+        }
+    }
+    if has_query {
+        let searching = draft.search_state == LocationSearchState::Searching;
+        let label = crate::i18n::t("attach.location_search");
+        let (action_rect, action_resp) =
+            layer.allocate_exact_size(Vec2::new(action_w, 34.0), Sense::click());
+        let hov = crate::anim::hover_factor(&layer, "location_search_go", action_resp.hovered());
+        if hov > 0.001 && !searching {
+            painter.rect_filled(
+                action_rect,
+                egui::CornerRadius::same(17),
+                crate::theme::glass_wash(t, t.chip_active, (hov * 200.0) as u8),
+            );
+        }
+        painter.text(
+            action_rect.center(),
+            Align2::CENTER_CENTER,
+            label,
+            crate::theme::semibold(13.5),
+            rgb(if searching { t.text_faint } else { t.accent }),
+        );
+        if !searching && action_resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            start_search = true;
+        }
+    }
+    if start_search {
+        draft.search_state = LocationSearchState::Searching;
+        draft.results.clear();
+        spawn_search(draft, draft.search.trim().to_owned());
+    }
+
+    let Some(panel) = panel_rect else { return };
+    let painter = ui.painter_at(panel);
+    painter.add(egui::Shape::Rect(egui::epaint::RectShape::new(
+        panel,
+        egui::CornerRadius::same(t.radius.panel),
+        rgb(t.bg_panel),
+        Stroke::NONE,
+        egui::StrokeKind::Inside,
+    )));
+    if draft.results.is_empty() {
+        let (text, color) = match draft.search_state {
+            LocationSearchState::Searching => {
+                (crate::i18n::t("attach.location_searching"), t.text_secondary)
+            }
+            LocationSearchState::Failed => {
+                (crate::i18n::t("attach.location_search_failed"), t.danger)
+            }
+            _ => (crate::i18n::t("attach.location_search_empty"), t.text_secondary),
+        };
+        painter.text(
+            Pos2::new(panel.min.x + 16.0, panel.center().y),
+            Align2::LEFT_CENTER,
+            text,
+            FontId::proportional(13.0),
+            rgb(color),
+        );
+        return;
+    }
+    let mut picked: Option<LocationSearchHit> = None;
+    for (index, hit) in draft.results.iter().take(5).enumerate() {
+        let row = Rect::from_min_size(
+            Pos2::new(panel.min.x + 4.0, panel.min.y + 4.0 + index as f32 * 46.0),
+            Vec2::new(panel.width() - 8.0, 46.0),
+        );
+        let resp = ui.interact(row, egui::Id::unique(("location_result", index)), Sense::click());
+        let hov = crate::anim::hover_factor(ui, ("location_result", index), resp.hovered());
+        if hov > 0.001 {
+            painter.rect_filled(
+                row,
+                egui::CornerRadius::same(t.radius.small),
+                crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 150.0) as u8),
+            );
+        }
+        let badge = Pos2::new(row.min.x + 24.0, row.center().y);
+        painter.circle_filled(badge, 15.0, rgb(t.chip_active));
+        crate::icons::draw_filled(
+            &painter,
+            crate::icons::Icon::LocationOn,
+            badge,
+            17.0,
+            rgb(t.accent),
+            rgb(t.chip_active),
+        );
+        let name_painter = painter.with_clip_rect(Rect::from_min_max(
+            Pos2::new(row.min.x + 50.0, row.min.y),
+            Pos2::new(row.max.x - 12.0, row.max.y),
+        ));
+        name_painter.text(
+            Pos2::new(row.min.x + 50.0, row.center().y),
+            Align2::LEFT_CENTER,
+            &hit.name,
+            FontId::proportional(13.5),
+            rgb(t.text_primary),
+        );
+        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            picked = Some(hit.clone());
+        }
+    }
+    if let Some(hit) = picked {
+        draft.center_latitude = hit.latitude;
+        draft.center_longitude = hit.longitude;
+        draft.pin_latitude = hit.latitude;
+        draft.pin_longitude = hit.longitude;
+        if draft.name.trim().is_empty() {
+            draft.name = hit.name.split(',').next().unwrap_or(&hit.name).trim().to_owned();
+        }
+        draft.results.clear();
+        draft.zoom = draft.zoom.max(15);
+    }
+}
+
+/// The floating zoom capsule at the map's right edge: plus
+/// over minus in one pill, the map-app control, replacing
+/// the stock buttons that used to sit under the map.
+fn draw_zoom_capsule(ui: &mut egui::Ui, t: Tokens, draft: &mut LocationDraft, rect: Rect) {
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, egui::CornerRadius::same(20), rgb(t.bg_panel));
+    let half = rect.height() / 2.0;
+    let divider = Rect::from_min_size(
+        Pos2::new(rect.min.x + 10.0, rect.min.y + half - 0.5),
+        Vec2::new(rect.width() - 20.0, 1.0),
+    );
+    painter.rect_filled(divider, 0.0, rgb(t.border));
+    for (index, (glyph, enabled, hint_key)) in [
+        ("+", draft.zoom < MAX_ZOOM, "attach.location_zoom_in"),
+        ("−", draft.zoom > MIN_ZOOM, "attach.location_zoom_out"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let cell = Rect::from_min_size(
+            Pos2::new(rect.min.x, rect.min.y + index as f32 * half),
+            Vec2::new(rect.width(), half),
+        );
+        let resp = ui.interact(cell, egui::Id::unique(("location_zoom", index)), Sense::click());
+        let hov = crate::anim::hover_factor(ui, ("location_zoom", index), resp.hovered());
+        if hov > 0.001 && enabled {
+            painter.rect_filled(
+                cell.shrink(3.0),
+                egui::CornerRadius::same(t.radius.panel),
+                crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 150.0) as u8),
+            );
+        }
+        painter.text(
+            cell.center(),
+            Align2::CENTER_CENTER,
+            glyph,
+            FontId::proportional(20.0),
+            rgb(if enabled { t.text_primary } else { t.text_faint }),
+        );
+        if enabled
+            && resp
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(crate::i18n::t(hint_key))
+                .clicked()
+        {
+            if index == 0 {
+                draft.zoom += 1;
+            } else {
+                draft.zoom -= 1;
+            }
+        }
+    }
+}
+
+/// Paints the four corner wedges of a rounded rect in the
+/// surrounding surface colour, so square map tiles read as
+/// a panel-radius card instead of poking past its corners.
+fn paint_map_corners(painter: &egui::Painter, rect: Rect, radius: f32, fill: Color32) {
+    let corners = [
+        (rect.min, Vec2::new(1.0, 1.0)),
+        (Pos2::new(rect.max.x, rect.min.y), Vec2::new(-1.0, 1.0)),
+        (Pos2::new(rect.min.x, rect.max.y), Vec2::new(1.0, -1.0)),
+        (rect.max, Vec2::new(-1.0, -1.0)),
+    ];
+    for (corner, dir) in corners {
+        let center = corner + dir * radius;
+        let mut points = vec![corner];
+        let steps = 8;
+        for step in 0..=steps {
+            let angle = (step as f32 / steps as f32) * std::f32::consts::FRAC_PI_2;
+            points.push(Pos2::new(
+                center.x - dir.x * radius * angle.cos(),
+                center.y - dir.y * radius * angle.sin(),
+            ));
+        }
+        painter.add(egui::Shape::convex_polygon(points, fill, Stroke::NONE));
+    }
+}
+
+/// The location dialog's footer bar: the pin readout
+/// (coordinates over the move-the-pin hint) on the left,
+/// the optional place name field, then Cancel and the
+/// accent Send location. Wide windows keep one row;
+/// narrow ones stack the name above the readout/actions
+/// row so nothing truncates. Returns (cancel, send).
+pub(crate) fn location_footer(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    draft: &mut crate::state::LocationDraft,
+    content_w: f32,
+) -> (bool, bool) {
+    let mut cancel = false;
+    let mut send = false;
+    let readout = |ui: &mut egui::Ui| {
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 1.0;
+            ui.label(
+                RichText::new(format!("{:.5}, {:.5}", draft.pin_latitude, draft.pin_longitude))
+                    .font(crate::theme::medium(13.0))
+                    .color(rgb(t.text_primary)),
+            );
+            ui.label(
+                RichText::new(crate::i18n::t("attach.location_map_hint"))
+                    .size(12.0)
+                    .color(rgb(t.text_secondary)),
+            );
+        });
+    };
+    let actions = |ui: &mut egui::Ui, cancel: &mut bool, send: &mut bool| {
+        if crate::widgets::button(
+            ui,
+            t,
+            &crate::i18n::t("common.cancel"),
+            crate::widgets::Btn::Quiet,
+        )
+        .clicked()
+        {
+            *cancel = true;
+        }
+        ui.add_space(SP_2);
+        if crate::widgets::button(
+            ui,
+            t,
+            &crate::i18n::t("attach.location_send"),
+            crate::widgets::Btn::Primary,
+        )
+        .clicked()
+        {
+            *send = true;
+        }
+    };
+    if content_w >= 640.0 {
+        ui.horizontal(|ui| {
+            readout(ui);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                actions(ui, &mut cancel, &mut send);
+                ui.add_space(SP_3);
+                crate::widgets::text_field(
+                    ui,
+                    t,
+                    &mut draft.name,
+                    &crate::i18n::t("attach.location_name_hint"),
+                    248.0,
+                );
+                ui.add_space(SP_2);
+                ui.label(
+                    RichText::new(crate::i18n::t("attach.location_name"))
+                        .font(crate::theme::medium(12.5))
+                        .color(rgb(t.text_secondary)),
+                );
+            });
+        });
+    } else {
         ui.label(
-            RichText::new(format!("{:.5}, {:.5}", draft.pin_latitude, draft.pin_longitude))
-                .font(FontId::proportional(12.0))
+            RichText::new(crate::i18n::t("attach.location_name"))
+                .font(crate::theme::medium(12.5))
                 .color(rgb(t.text_secondary)),
         );
-        ui.label(
-            RichText::new(crate::i18n::t("attach.location_map_hint"))
-                .font(FontId::proportional(12.0))
-                .color(rgb(t.text_secondary)),
+        ui.add_space(SP_1);
+        crate::widgets::text_field(
+            ui,
+            t,
+            &mut draft.name,
+            &crate::i18n::t("attach.location_name_hint"),
+            ui.available_width(),
         );
-    });
+        ui.add_space(SP_3);
+        ui.horizontal(|ui| {
+            readout(ui);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                actions(ui, &mut cancel, &mut send);
+            });
+        });
+    }
+    (cancel, send)
 }
 
 #[cfg(test)]
@@ -445,5 +847,19 @@ mod tests {
         assert!((hits[0].latitude + 6.1754).abs() < 1e-9);
         assert!(parse_search_results("not json").is_err());
         assert!(parse_search_results("{}").is_err());
+    }
+    #[test]
+    fn dialog_is_wide_landscape_and_clamps_narrow() {
+        // Full window: the 880 pt landscape class.
+        assert_eq!(location_dialog_content_width(1440.0), 832.0);
+        // Narrow window: fits with margins, never the form class.
+        assert_eq!(location_dialog_content_width(480.0), 384.0);
+        assert_eq!(location_dialog_content_width(320.0), 280.0);
+        // The map is wider than tall at full width.
+        let h = location_map_height(832.0, 900.0);
+        assert!(832.0 / h > 1.7, "map aspect {}", 832.0 / h);
+        // A short window shrinks the map, not the footer.
+        assert!(location_map_height(832.0, 640.0) <= 348.0);
+        assert!(location_map_height(384.0, 800.0) >= 220.0);
     }
 }

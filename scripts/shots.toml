@@ -347,21 +347,28 @@ name = "lock-create"
 group = "chatlist"
 mode = "demo"
 args = ["--screen", "chats", "--lock-create"]
-notes = "The create-a-lock-code prompt (no code set) over the chat list: labeled fields, show/hide toggles, the requirement line, the disabled-until-valid Create button."
+notes = "The create-a-lock-code prompt (no code set) over the chat list: PIN dial choose stage with dots, requirement line, Continue, and the password fallback."
 
 [[scenario]]
 name = "lock-create-mismatch"
 group = "chatlist"
 mode = "demo"
 args = ["--screen", "chats", "--lock-create-mismatch"]
-notes = "The create form's mismatch state: two different codes typed, the mismatch stated under the repeat field."
+notes = "The create flow mismatch state: confirm stage on the PIN dial, the mismatch stated under the dots."
 
 [[scenario]]
 name = "app-lock"
 group = "chatlist"
 mode = "demo"
 args = ["--screen", "chats", "--app-lock"]
-notes = "The app lock screen gating the whole window: lock badge, honest body, code field, Unlock button."
+notes = "The app lock screen gating the whole window: brand mark, PIN dots, numeric dial, Unlock, password fallback, honest note."
+
+[[scenario]]
+name = "app-lock-light"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--app-lock", "--theme", "light"]
+notes = "The app lock PIN gate in the light scheme: brand mark, PIN dots, numeric dial on the light ground."
 
 [[scenario]]
 name = "locked-open"
@@ -1276,7 +1283,23 @@ name = "modal-location"
 group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--location-dialog"]
-notes = "The location picker dialog: OpenStreetMap map with pin, place search, and name field on the shared dialog shell. Tiles load only while the dialog is open."
+notes = "The location picker as a wide landscape dialog: OpenStreetMap map filling it, search floating over the map, zoom capsule, footer bar with coordinates, place name, Cancel and Send location. Tiles load only while the dialog is open."
+
+[[scenario]]
+name = "modal-location-light"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--location-dialog", "--theme", "light"]
+notes = "The wide location picker in the light scheme: floating search and zoom layers over the map, footer bar below."
+
+[[scenario]]
+name = "modal-location-narrow"
+group = "conversation"
+mode = "demo"
+width = 560
+height = 800
+args = ["--screen", "chats", "--select-chat", "1", "--location-dialog"]
+notes = "The location picker on a narrow window: the dialog clamps to the window and the footer stacks (place name full width, coordinates and actions below)."
 
 [[scenario]]
 name = "modal-forward-picker"

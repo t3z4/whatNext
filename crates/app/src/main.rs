@@ -88,6 +88,7 @@ mod icons;
 mod labels;
 mod latex;
 mod live;
+mod lock_pin;
 mod lock_ui;
 mod markdown;
 mod media;

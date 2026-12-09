@@ -2501,10 +2501,16 @@ impl App {
         });
     }
 
-    /// The attach-menu location picker: place name plus the
-    /// OpenStreetMap map with its pin (RIF-218), on the shared
-    /// dialog shell (tinted scrim, dialog frame, dialog title
-    /// and action row) like every centered dialog.
+    /// The attach-menu location picker (RIF-218, redesigned
+    /// 9 Dec 2026): a wide landscape dialog because the map
+    /// is the content. Header (title, close), the map filling
+    /// the middle with its floating search and zoom layers,
+    /// and one footer bar: the pin's coordinates and hint on
+    /// the left, the optional place name, then Cancel and
+    /// Send location. On a narrow window the footer stacks
+    /// (name full width, coordinates and actions under it)
+    /// instead of squeezing. Tiles and search still happen
+    /// only while this dialog is open.
     pub(super) fn draw_location_dialog(&mut self, ctx: &egui::Context) {
         let open = self.conversation.composer.location_draft.is_some();
         let Some(p) = crate::anim::popup_phase(ctx, "location_dialog", open) else {
@@ -2528,32 +2534,55 @@ impl App {
                     ui.set_opacity(p);
                 }
                 show_popup(self.dialog_frame(), t, ui, |ui| {
-                    ui.set_width(crate::widgets::dialog_content_width(ctx));
+                    let content_w = super::location_map::location_dialog_content_width(
+                        ctx.content_rect().width(),
+                    );
+                    ui.set_width(content_w);
                     let Some(draft) = self.conversation.composer.location_draft.as_mut() else {
                         return;
                     };
-                    crate::widgets::dialog_title(ui, &crate::i18n::t("attach.location"));
+                    ui.horizontal(|ui| {
+                        crate::widgets::dialog_title(ui, &crate::i18n::t("attach.location"));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let (rect, resp) =
+                                ui.allocate_exact_size(Vec2::splat(36.0), egui::Sense::click());
+                            let hov = crate::anim::hover_factor(
+                                ui,
+                                "location_dialog_close",
+                                resp.hovered(),
+                            );
+                            if hov > 0.001 {
+                                ui.painter().circle_filled(
+                                    rect.center(),
+                                    18.0,
+                                    crate::theme::glass_wash(
+                                        t,
+                                        t.bg_panel_alt,
+                                        (hov * 160.0) as u8,
+                                    ),
+                                );
+                            }
+                            crate::icons::draw(
+                                ui.painter(),
+                                crate::icons::Icon::X,
+                                rect.center(),
+                                20.0,
+                                rgb(t.text_secondary),
+                                rgb(t.bg_panel),
+                            );
+                            if resp
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .on_hover_text(crate::i18n::t("common.close"))
+                                .clicked()
+                            {
+                                cancel = true;
+                            }
+                        });
+                    });
                     ui.add_space(SP_2);
-                    ui.label(
-                        RichText::new(crate::i18n::t("attach.location_name"))
-                            .font(crate::theme::medium(12.0)),
-                    );
-                    crate::widgets::text_field(
-                        ui,
-                        t,
-                        &mut draft.name,
-                        &crate::i18n::t("attach.location_name_hint"),
-                        ui.available_width(),
-                    );
-                    ui.add_space(SP_1);
                     super::location_map::draw_location_map(ui, t, draft);
-                    let (c, s) = crate::widgets::dialog_actions(
-                        ui,
-                        t,
-                        &crate::i18n::t("common.cancel"),
-                        &crate::i18n::t("attach.location_send"),
-                        crate::widgets::Btn::Primary,
-                    );
+                    ui.add_space(SP_3);
+                    let (c, s) = super::location_map::location_footer(ui, t, draft, content_w);
                     cancel |= c;
                     send |= s;
                 });
