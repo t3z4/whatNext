@@ -576,7 +576,9 @@ impl App {
             root,
             |ui| {
                 let rect = ui.max_rect();
-                let panel_w = (rect.width() * 0.38).clamp(280.0, 440.0);
+                let panel_w = (rect.width() * 0.38)
+                    .clamp(280.0, 440.0)
+                    .min((rect.width() - 32.0).max(0.0));
                 let mut panel =
                     ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
                         rect.min + egui::vec2(16.0, 16.0),

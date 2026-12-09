@@ -208,7 +208,7 @@ fn drain_fetches(ctx: &egui::Context, draft: &mut LocationDraft) {
 /// clamped so the whole dialog still fits a narrow window
 /// with a margin on both sides.
 pub(crate) fn location_dialog_content_width(screen_width: f32) -> f32 {
-    (screen_width - 96.0).clamp(280.0, 832.0)
+    (screen_width - 96.0).clamp(0.0, 832.0)
 }
 
 /// The map's height for a content width: roughly 16:9 at
@@ -301,7 +301,7 @@ pub(crate) fn draw_location_map(ui: &mut egui::Ui, t: Tokens, draft: &mut Locati
     // out of their way.
     let search_rect = Rect::from_min_size(
         rect.min + Vec2::splat(14.0),
-        Vec2::new((rect.width() - 92.0).clamp(200.0, 392.0), 46.0),
+        Vec2::new((rect.width() - 92.0).clamp(0.0, 392.0), 46.0),
     );
     let panel_rect = search_panel_rect(search_rect, draft);
     let zoom_rect = Rect::from_min_size(
@@ -882,7 +882,11 @@ mod tests {
         assert_eq!(location_dialog_content_width(1440.0), 832.0);
         // Narrow window: fits with margins, never the form class.
         assert_eq!(location_dialog_content_width(480.0), 384.0);
-        assert_eq!(location_dialog_content_width(320.0), 280.0);
+        assert_eq!(location_dialog_content_width(320.0), 224.0);
+        // Content plus the dialog frame padding keeps the
+        // margin the width rule promises at the minimum
+        // window instead of centring past the edge.
+        assert!(location_dialog_content_width(320.0) + 48.0 < 320.0);
         // The map is wider than tall at full width.
         let h = location_map_height(832.0, 900.0);
         assert!(832.0 / h > 1.7, "map aspect {}", 832.0 / h);

@@ -3088,7 +3088,7 @@ impl App {
     /// The centred text field of the coloured stage: large
     /// white type in the Aa font, the WA hint while empty.
     fn composer_text_field(&mut self, ui: &mut egui::Ui, screen: egui::Rect) {
-        let width = (screen.width() - 96.0).clamp(200.0, 680.0);
+        let width = (screen.width() - 96.0).clamp(0.0, 680.0);
         let rect = egui::Rect::from_center_size(
             Pos2::new(screen.center().x, screen.center().y - 24.0),
             Vec2::new(width, 220.0),
@@ -3117,7 +3117,7 @@ impl App {
     /// The caption pill over the media stage, above the
     /// bottom bar: dark translucent, centred text.
     fn composer_caption(&mut self, ui: &mut egui::Ui, screen: egui::Rect) {
-        let width = (screen.width() - 160.0).clamp(200.0, 560.0);
+        let width = (screen.width() - 160.0).clamp(0.0, 560.0);
         let rect = egui::Rect::from_center_size(
             Pos2::new(screen.center().x, screen.bottom() - 118.0),
             Vec2::new(width, 46.0),
@@ -3340,8 +3340,9 @@ impl App {
             self.panels.updates.composer_privacy_open = false;
             return;
         }
-        let width = (screen.width() - 32.0).clamp(280.0, 460.0);
-        let sheet = egui::Rect::from_center_size(screen.center(), Vec2::new(width, 520.0));
+        let width = (screen.width() - 32.0).clamp(0.0, 460.0);
+        let sheet_h = crate::widgets::dialog_height_for(screen.height(), 520.0);
+        let sheet = egui::Rect::from_center_size(screen.center(), Vec2::new(width, sheet_h));
         ui.painter().rect_filled(sheet, CornerRadius::same(16), rgb(t.bg_panel));
         let mut child = ui.new_child(
             egui::UiBuilder::new()
@@ -3909,7 +3910,7 @@ impl App {
         }
 
         let screen = ctx.content_rect();
-        let stage_w = (screen.width() - 32.0).clamp(200.0, 430.0);
+        let stage_w = (screen.width() - 32.0).clamp(0.0, 430.0);
         let stage_x = screen.center().x - stage_w / 2.0;
         // The footer is one row tall in both runs: the
         // reply pill with its reaction affordance on a feed
