@@ -120,13 +120,15 @@ fn label_associations_follow_message_rekey() {
     let (store, jid) = labeled_store();
     assert!(store.rekey_message(&jid, "m1", "assigned-1").unwrap());
     assert!(
-        store
-            .message_labels()
-            .unwrap()
-            .contains(&("7".to_owned(), jid.clone(), "assigned-1".to_owned())),
+        store.message_labels().unwrap().contains(&(
+            "7".to_owned(),
+            jid.clone(),
+            "assigned-1".to_owned()
+        )),
         "the association moves to the assigned id"
     );
-    let confirmed = backend::LiveMessage::text("assigned-2", jid.clone(), None, "hello", 100, false);
+    let confirmed =
+        backend::LiveMessage::text("assigned-2", jid.clone(), None, "hello", 100, false);
     store.upsert_message(&confirmed, 0).unwrap();
     assert!(store.rekey_message(&jid, "m2", "assigned-2").unwrap());
     let labels = store.message_labels().unwrap();
