@@ -28,8 +28,7 @@ pub fn apply_vote(
     // A stored selection with duplicates or indices outside
     // the poll is normalized first, so one vote can never
     // decrement an option twice on its way out.
-    let mut mine: Vec<usize> =
-        my_votes.iter().copied().filter(|i| *i < options.len()).collect();
+    let mut mine: Vec<usize> = my_votes.iter().copied().filter(|i| *i < options.len()).collect();
     mine.sort_unstable();
     mine.dedup();
     if idx >= options.len() {
@@ -88,8 +87,7 @@ pub fn apply_poll_ballot(
     selected: &[usize],
 ) -> PollTally {
     let mut options = options.to_vec();
-    let mut mine: Vec<usize> =
-        my_votes.iter().copied().filter(|i| *i < options.len()).collect();
+    let mut mine: Vec<usize> = my_votes.iter().copied().filter(|i| *i < options.len()).collect();
     mine.sort_unstable();
     mine.dedup();
     // One ballot per voter, last one wins, each selection
@@ -806,11 +804,7 @@ mod tests {
     }
     #[test]
     fn poll_reducers_normalize_duplicated_stored_selections() {
-        let options = vec![
-            ("A".to_owned(), 2u32),
-            ("B".to_owned(), 1u32),
-            ("C".to_owned(), 0u32),
-        ];
+        let options = vec![("A".to_owned(), 2u32), ("B".to_owned(), 1u32), ("C".to_owned(), 0u32)];
         // My stored selection repeats A and points outside
         // the poll: moving my vote decrements A once only.
         let (options, mine) = apply_vote(&options, &[0, 0, 99], false, 1);
@@ -848,10 +842,8 @@ mod tests {
         assert_eq!(again.ballots, tally.ballots);
         // A duplicated stored ballot for one voter counts
         // once when that voter clears their vote.
-        let duplicated = vec![
-            ("ana".to_owned(), vec![0usize]),
-            ("ana".to_owned(), vec![0usize, 1]),
-        ];
+        let duplicated =
+            vec![("ana".to_owned(), vec![0usize]), ("ana".to_owned(), vec![0usize, 1])];
         let cleared = apply_poll_ballot(&again.options, &[], &duplicated, "ana", false, &[]);
         assert_eq!(cleared.options[0].1, 0);
         assert_eq!(cleared.options[1].1, 0);
@@ -893,5 +885,4 @@ mod tests {
         assert_eq!((retracted.going, retracted.maybe, retracted.not_going), (0, 1, 1));
         assert_eq!(retracted.ballots.len(), 2);
     }
-
 }
