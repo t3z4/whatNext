@@ -32,6 +32,17 @@
 "conversation.type_message" = "Type a message"
 "conversation.unsupported" = "This message is not supported"
 "conversation.list_open" = "View list"
+"conversation.forwarded" = "Forwarded"
+"conversation.forwarded_many_times" = "Forwarded many times"
+"conversation.edited" = "edited"
+"conversation.not_sent" = "Not sent"
+"conversation.opened" = "Opened"
+"conversation.photo" = "Photo"
+"conversation.video" = "Video"
+"conversation.view_once" = "View once"
+"conversation.audio_file" = "Audio file"
+"conversation.pinned" = "Pinned"
+"conversation.kept" = "Kept"
 
 # ---- composer hint bar ----
 # ---- attach menu and composer attachments ----

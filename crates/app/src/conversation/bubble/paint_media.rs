@@ -192,7 +192,11 @@ pub(super) fn paint_media(
                 // The thumbnail's own aspect, or the demo
                 // fixture's when the row paints that .
                 media.photo_aspect.or_else(|| media.photo.map(|_| crate::media::DEMO_PHOTO_ASPECT)),
-                if opened { "Opened" } else { "Photo" },
+                &if opened {
+                    crate::i18n::t("conversation.opened")
+                } else {
+                    crate::i18n::t("conversation.photo")
+                },
                 opened,
             );
         }
@@ -368,7 +372,11 @@ pub(super) fn paint_media(
                     mine,
                     tex,
                     media.video_aspect,
-                    if opened { "Opened" } else { "Video" },
+                    &if opened {
+                    crate::i18n::t("conversation.opened")
+                } else {
+                    crate::i18n::t("conversation.video")
+                },
                     opened,
                 );
             } else {

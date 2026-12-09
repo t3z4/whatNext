@@ -532,7 +532,7 @@ pub(super) fn paint_view_once_row(
     if !opened {
         let g = layout_text(
             ui,
-            "View once",
+            &crate::i18n::t("conversation.view_once"),
             FontId::proportional(10.0),
             rgb(t.text_faint),
             inner_w - (text_x - x),
@@ -608,7 +608,13 @@ pub(super) fn paint_opened_receipt(
         faint,
         faint,
     );
-    let g = layout_text(ui, "Opened", FontId::proportional(15.0), faint, inner_w - 34.0);
+    let g = layout_text(
+        ui,
+        &crate::i18n::t("conversation.opened"),
+        FontId::proportional(15.0),
+        faint,
+        inner_w - 34.0,
+    );
     painter.galley(Pos2::new(x + 32.0, y + 3.0), g, faint);
 }
 
@@ -624,7 +630,7 @@ pub(super) fn audio_sub_line(secs: u32, size_bytes: u64) -> String {
         parts.push(human_size(size_bytes));
     }
     if parts.is_empty() {
-        "Audio file".to_owned()
+        crate::i18n::t("conversation.audio_file")
     } else {
         parts.join(" · ")
     }
