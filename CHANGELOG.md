@@ -8,6 +8,11 @@ versioning.
 
 ### Added
 
+- Complete Indonesian interface language at parity with
+  English (1,192 strings each), using WhatsApp's own
+  Indonesian wording, plus an App language choice in
+  Advanced settings (System default, English, Bahasa
+  Indonesia) that applies live
 - Arch Linux packaging: a `PKGBUILD` under
   `packaging/arch` builds and installs whatNext with
   makepkg and pacman; Arch is not a release asset yet

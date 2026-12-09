@@ -786,7 +786,9 @@ name = "settings-advanced"
 group = "settings"
 mode = "demo"
 args = ["--screen", "settings", "--tab", "advanced"]
-notes = "The Advanced page: whatNext's own settings, separate from the WhatsApp settings (renderer, render scale, frame rate cap, animations, media quality, cache size, debug logging)."
+notes = "The Advanced page: whatNext's own settings, separate from the WhatsApp settings (app language, renderer, render scale, frame rate cap, animations, media quality, cache size, debug logging)."
+
+[[scenario]]
 name = "settings-custom-theme"
 group = "settings"
 mode = "demo"
@@ -806,6 +808,14 @@ group = "settings"
 mode = "demo"
 args = ["--screen", "chats", "--custom-theme", "blue"]
 notes = "The chat list and conversation under the blue accent custom theme."
+
+[[scenario]]
+name = "settings-advanced-id"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--tab", "advanced"]
+env = { LANG = "id_ID.UTF-8", LC_ALL = "id_ID.UTF-8" }
+notes = "The Advanced page in Indonesian (Bahasa aplikasi): the complete id catalog rendering with WhatsApp Indonesian wording."
 
 [[scenario]]
 name = "settings-light"
