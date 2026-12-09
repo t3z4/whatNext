@@ -211,7 +211,7 @@ fn draw_label_row(
     // prefix do not read as the same row.
     let body = if shown_name != label.name { body.on_hover_text(&label.name) } else { body };
     if shown_name != label.name && body.has_focus() {
-        egui::Tooltip::for_response(&body).show(|ui| {
+        egui::Tooltip::for_widget(&body).show(|ui| {
             ui.label(&label.name);
         });
     }
