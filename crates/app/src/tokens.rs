@@ -210,6 +210,8 @@ pub mod connect {
     /// Waiting-for-code notice under the pair-code loading
     /// (14 pt, shipped; off-ladder).
     pub const WAITING_CODE_SIZE: f32 = 14.0;
+    /// Passkey notice meta (11 pt, shipped; off-ladder).
+    pub const PASSKEY_META_SIZE: f32 = 11.0;
     /// Demo entry text action in the card footer (13 pt,
     /// shipped; off-ladder).
     pub const DEMO_ENTRY_SIZE: f32 = 13.0;
@@ -459,6 +461,33 @@ pub mod doc {
     pub const PILL_RADIUS: u8 = 24;
 }
 
+/// Lock surfaces (`lock_ui.rs`, `lock_pin.rs`) and the
+/// shell frame (`shell/mod.rs`): shipped off-ladder steps.
+pub mod lock {
+    /// Lock heading (20 pt, shipped; off-ladder).
+    pub const HEADING_SIZE: f32 = 20.0;
+    /// Lock body (15 pt, shipped; off-ladder).
+    pub const BODY_SIZE: f32 = 15.0;
+    /// Lock meta (13 pt, shipped; off-ladder).
+    pub const META_SIZE: f32 = 13.0;
+    /// Lock caption (12.5 pt, shipped; off-ladder).
+    pub const CAPTION_SIZE: f32 = 12.5;
+    /// PIN option label (13.5 pt, shipped; off-ladder).
+    pub const OPTION_SIZE: f32 = 13.5;
+    /// PIN key radius (15 pt, shipped).
+    pub const KEY_RADIUS: u8 = 15;
+    /// PIN action radius (20 pt, shipped).
+    pub const ACTION_RADIUS: u8 = 20;
+    /// PIN submit radius (22 pt, shipped).
+    pub const SUBMIT_RADIUS: u8 = 22;
+}
+pub mod shell {
+    /// Frame failure title (20 pt, shipped; off-ladder).
+    pub const TITLE_SIZE: f32 = 20.0;
+    /// Shell meta text (13 pt, shipped; off-ladder).
+    pub const META_SIZE: f32 = 13.0;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -520,6 +549,9 @@ mod tests {
         assert_eq!(rich::LOCATION_BODY_SIZE, 14.5);
         assert_eq!(update::BODY_SIZE, 15.0);
         assert_eq!(doc::PILL_RADIUS, 24);
+        assert_eq!(lock::KEY_RADIUS, 15);
+        assert_eq!(lock::SUBMIT_RADIUS, 22);
+        assert_eq!(shell::TITLE_SIZE, 20.0);
         assert_eq!(RADIUS_PANEL, 16);
         assert_eq!(TEXT_BODY2, 14.0);
         assert_eq!(TEXT_MICRO, 10.0);

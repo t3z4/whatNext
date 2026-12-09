@@ -92,6 +92,12 @@ MIGRATED = [
     "crates/app/src/doc_preview.rs",
     "crates/app/src/panels/channel_admin.rs",
     "crates/app/src/panels/community_create.rs",
+    "crates/app/src/settings/shell.rs",
+    "crates/app/src/settings/custom_theme.rs",
+    "crates/app/src/lock_ui.rs",
+    "crates/app/src/lock_pin.rs",
+    "crates/app/src/shell/mod.rs",
+    "crates/app/src/connect_passkey.rs",
 ]
 
 PATTERNS = [

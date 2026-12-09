@@ -1,4 +1,5 @@
 use super::*;
+use crate::tokens;
 use crate::state::App;
 use crate::theme::{rgb, SP_1, SP_2, SP_2_5, SP_3, SP_3_5, SP_SECTION};
 
@@ -77,7 +78,7 @@ impl App {
                         Pos2::new(text_x, rect.center().y),
                         egui::Align2::LEFT_CENTER,
                         tab_label(item),
-                        FontId::proportional(15.0),
+                        FontId::proportional(tokens::settings::ROW_SIZE),
                         label_color,
                     );
                 }
@@ -205,7 +206,7 @@ impl App {
                 ui.add_space(SP_1);
                 ui.label(
                     RichText::new(tab_label(self.settings.settings_tab.tab))
-                        .font(crate::theme::semibold(19.0)),
+                        .font(crate::theme::semibold(tokens::settings::HEADING_SIZE)),
                 );
             });
             ui.add_space(SP_3_5);
@@ -293,7 +294,7 @@ impl App {
                             ui.add_space(SP_1);
                             ui.label(
                                 RichText::new(tab_label(this.settings.settings_tab.tab))
-                                    .font(crate::theme::semibold(19.0)),
+                                    .font(crate::theme::semibold(tokens::settings::HEADING_SIZE)),
                             );
                         });
                         ui.add_space(SP_3_5);
@@ -491,10 +492,10 @@ impl App {
         let name = crate::widgets::ellipsize(
             ui,
             &name,
-            crate::theme::semibold(22.0),
+            crate::theme::semibold(tokens::TEXT_HEADING),
             ui.available_width(),
         );
-        ui.label(RichText::new(name).font(crate::theme::semibold(22.0)));
+        ui.label(RichText::new(name).font(crate::theme::semibold(tokens::TEXT_HEADING)));
         ui.add_space(SP_2_5);
         crate::widgets::text_field(
             ui,
@@ -587,7 +588,7 @@ impl App {
         } else {
             about.to_owned()
         };
-        let bubble_font = FontId::proportional(14.0);
+        let bubble_font = FontId::proportional(tokens::TEXT_BODY2);
         let text_w = ui.ctx().fonts_mut(|f| {
             f.layout_no_wrap(bubble_text.clone(), bubble_font.clone(), egui::Color32::WHITE)
                 .size()
@@ -860,7 +861,7 @@ pub(super) fn settings_sync_paused_row(ui: &mut egui::Ui, t: core::theme::Tokens
         Pos2::new(center.x, center.y + 3.0),
         egui::Align2::CENTER_CENTER,
         "!",
-        crate::theme::semibold(13.0),
+        crate::theme::semibold(tokens::settings::META_SIZE),
         rgb(t.bg_panel),
     );
     let text_x = rect.left() + 52.0;
@@ -868,27 +869,27 @@ pub(super) fn settings_sync_paused_row(ui: &mut egui::Ui, t: core::theme::Tokens
     let title = crate::widgets::ellipsize(
         ui,
         &crate::i18n::t("settings.sync_paused"),
-        crate::theme::medium(16.0),
+        crate::theme::medium(tokens::TEXT_BODY),
         wrap,
     );
     ui.painter().text(
         Pos2::new(text_x, rect.top() + 8.0),
         egui::Align2::LEFT_TOP,
         title,
-        crate::theme::medium(16.0),
+        crate::theme::medium(tokens::TEXT_BODY),
         rgb(t.text_primary),
     );
     let sub = crate::widgets::ellipsize(
         ui,
         &crate::i18n::t("settings.sync_paused_sub"),
-        FontId::proportional(14.0),
+        FontId::proportional(tokens::TEXT_BODY2),
         wrap,
     );
     ui.painter().text(
         Pos2::new(text_x, rect.top() + 30.0),
         egui::Align2::LEFT_TOP,
         sub,
-        FontId::proportional(14.0),
+        FontId::proportional(tokens::TEXT_BODY2),
         rgb(t.text_secondary),
     );
 }
