@@ -474,33 +474,14 @@ pub(super) struct PreviewThumbnail {
 
 /// The first URL in a message body, or `None`. Only the first
 /// URL ever gets a preview, matching what other clients do: a
-/// message is about one link, the rest are mentions. Sentence
-/// punctuation stuck to the end of a pasted URL (a closing
-/// bracket, a full stop) is not part of the address and is
-/// trimmed; anything inside the token is left alone.
-pub(super) fn first_url(text: &str) -> Option<&str> {
-    let lower = text.to_ascii_lowercase();
-    // Both schemes are searched because the first link in the
-    // text wins even when it is plain HTTP (which the fetch gate
-    // then refuses): a later HTTPS link does not take its place.
-    let https_at = lower.find("https://");
-    let http_at = lower.find("http://");
-    let start = match (https_at, http_at) {
-        (Some(a), Some(b)) => a.min(b),
-        (Some(a), None) => a,
-        (None, Some(b)) => b,
-        (None, None) => return None,
-    };
-    let rest = &text[start..];
-    let end = rest
-        .find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\''))
-        .unwrap_or(rest.len());
-    let token = rest[..end].trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']', '}']);
-    if token.is_empty() {
-        None
-    } else {
-        Some(token)
-    }
+/// message is about one link, the rest are mentions. The
+/// extraction rule is the shared one in `core::rich::first_url`
+/// (earliest scheme wins, sentence punctuation trimmed,
+/// balanced brackets kept, a bare scheme is not a link), so
+/// the send path, the gallery and link detection never
+/// disagree about what the first link is.
+pub(super) fn first_url(text: &str) -> Option<String> {
+    core::rich::first_url(text)
 }
 
 /// Resolves a possibly-relative URL reference against the page
@@ -863,7 +844,7 @@ pub(super) fn preview_jpeg_thumbnail(bytes: &[u8]) -> Option<PreviewThumbnail> {
 pub(super) fn fetch_link_preview(body: &str) -> Option<OutgoingLinkPreview> {
     let deadline = std::time::Instant::now() + PREVIEW_TOTAL_BUDGET;
     let url = first_url(body)?;
-    let (final_url, page, content_type) = fetch_gated(url, MAX_PREVIEW_PAGE_BYTES, deadline)?;
+    let (final_url, page, content_type) = fetch_gated(&url, MAX_PREVIEW_PAGE_BYTES, deadline)?;
     // Only an HTML page can carry Open Graph fields; a PDF or
     // an image behind the link gets no preview rather than a
     // parse attempt on bytes that are not markup.
@@ -881,7 +862,7 @@ pub(super) fn fetch_link_preview(body: &str) -> Option<OutgoingLinkPreview> {
         preview_jpeg_thumbnail(&bytes)
     });
     Some(OutgoingLinkPreview {
-        matched_text: url.to_owned(),
+        matched_text: url,
         title: graph.title,
         description: graph.description,
         thumbnail,
@@ -1160,15 +1141,29 @@ mod link_preview_tests {
     #[test]
     fn first_url_returns_only_the_first_link() {
         let body = "see https://one.example/a and https://two.example/b later";
-        assert_eq!(first_url(body), Some("https://one.example/a"));
+        assert_eq!(first_url(body).as_deref(), Some("https://one.example/a"));
     }
 
     #[test]
     fn first_url_stops_at_whitespace_and_trims_sentence_punctuation() {
-        assert_eq!(first_url("look (https://example.com/page)."), Some("https://example.com/page"));
         assert_eq!(
-            first_url("https://example.com/a?x=1, then more"),
+            first_url("look (https://example.com/page).").as_deref(),
+            Some("https://example.com/page")
+        );
+        assert_eq!(
+            first_url("https://example.com/a?x=1, then more").as_deref(),
             Some("https://example.com/a?x=1")
+        );
+        // A bare scheme is not a link and does not block the
+        // real one after it; a balanced bracket is part of
+        // the address.
+        assert_eq!(
+            first_url("https:// then https://real.example").as_deref(),
+            Some("https://real.example")
+        );
+        assert_eq!(
+            first_url("https://en.wikipedia.org/wiki/X_(disambiguation)").as_deref(),
+            Some("https://en.wikipedia.org/wiki/X_(disambiguation)")
         );
     }
 
@@ -1178,7 +1173,7 @@ mod link_preview_tests {
         // fetch gate refuses it later, and a subsequent HTTPS
         // link does not take its place.
         let body = "http://first.example/a https://second.example/b";
-        assert_eq!(first_url(body), Some("http://first.example/a"));
+        assert_eq!(first_url(body).as_deref(), Some("http://first.example/a"));
     }
 
     const FIXTURE_HTML: &str = r#"<!doctype html>
