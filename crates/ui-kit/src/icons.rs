@@ -189,15 +189,13 @@ pub fn snap_size(v: f32) -> f32 {
         [SIZE_BADGE, SIZE_ROW, SIZE_MENU, SIZE_CONTROL, SIZE_TAB, SIZE_LARGE, SIZE_DISPLAY];
     // Ties take the smaller size: the fold only replaces
     // the best value on a strictly smaller distance.
-    GRID.iter()
-        .copied()
-        .fold(SIZE_ROW, |best, size| {
-            if (size - v).abs() < (best - v).abs() {
-                size
-            } else {
-                best
-            }
-        })
+    GRID.iter().copied().fold(SIZE_BADGE, |best, size| {
+        if (size - v).abs() < (best - v).abs() {
+            size
+        } else {
+            best
+        }
+    })
 }
 
 /// The Material Symbols codepoint for `icon` in the bundled font.
