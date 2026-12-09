@@ -1662,14 +1662,7 @@ impl App {
                                     .color(rgb(t.text_faint)),
                             );
                         }
-                        super::group_join::draw_join_pending(self, t, ui);
-                        super::group_join::draw_join_preview(self, t, ui);
-                        if let Some(error) = &self.panels.groups.join_link_error {
-                            ui.add_space(SP_1);
-                            ui.label(
-                                RichText::new(error.clone()).size(CAPTION).color(rgb(t.danger)),
-                            );
-                        }
+                        super::group_join::draw_join_status(self, t, ui);
                         ui.add_space(SP_6);
                         ui.horizontal(|ui| {
                             if crate::widgets::button(

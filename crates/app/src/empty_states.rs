@@ -943,11 +943,9 @@ impl App {
     fn copy_invite_link(&mut self, ctx: &egui::Context) {
         // The phone form only: wa.me/<lid> is a dead link.
         let own = self.own_jids();
-        let number: String = own
-            .iter()
-            .find(|jid| jid.ends_with("@s.whatsapp.net"))
-            .map(|jid| jid.chars().take_while(|c| c.is_ascii_digit()).collect())
-            .unwrap_or_default();
+        let phone = own.iter().find(|jid| jid.ends_with("@s.whatsapp.net"));
+        let number: String =
+            phone.map(|j| j.chars().take_while(|c| c.is_ascii_digit()).collect()).unwrap_or_default();
         if number.is_empty() {
             self.shell.notice =
                 Some(crate::state::Notice::info(crate::i18n::t("empty.invite_unavailable")));

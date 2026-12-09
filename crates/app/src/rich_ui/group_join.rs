@@ -107,6 +107,17 @@ pub(crate) fn draw_join_pending(
     }
 }
 
+/// The join dialog's status block: the checking line, the
+/// preview card, and the inline error, in that order.
+pub(crate) fn draw_join_status(app: &mut crate::state::App, t: core::theme::Tokens, ui: &mut egui::Ui) {
+    draw_join_pending(app, t, ui);
+    draw_join_preview(app, t, ui);
+    if let Some(error) = &app.panels.groups.join_link_error {
+        ui.add_space(SP_1);
+        ui.label(RichText::new(error.clone()).size(tokens::TEXT_CAPTION).color(rgb(t.danger)));
+    }
+}
+
 /// Paints the invite preview card for the link currently
 /// typed into the join dialog, when the backend has
 /// reported one for exactly that link: the group's photo
