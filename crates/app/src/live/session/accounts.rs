@@ -129,7 +129,7 @@ pub(crate) fn discover_accounts(data_dir: &std::path::Path) -> Vec<AccountSlot> 
 
 #[cfg(test)]
 mod tests {
-    
+    use super::*;
     #[test]
     fn added_accounts_always_get_a_fresh_slot() {
         // The regression behind the linked-state QR screen:

@@ -679,7 +679,7 @@ impl crate::state::App {
         self.session.known_accounts = slots;
         let _ = std::fs::create_dir_all(&data_dir);
         let _ =
-            std::fs::write(registry_path(&data_dir), super::accounts::format_registry(&self.session.known_accounts));
+            std::fs::write(super::accounts::registry_path(&data_dir), super::accounts::format_registry(&self.session.known_accounts));
     }
 
     /// Parks the running live session without unlinking it:
