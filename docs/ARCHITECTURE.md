@@ -325,7 +325,10 @@ message and origin identity), a state (new, seen, reported,
 fixed in a version) and a severity (derived at capture,
 adjustable in the developer detail), persisted by
 fingerprint in `bug-issues.json` under the data dir. A
-recurrence after a fix reopens the issue. The popup groups
+recurrence after a fix reopens the issue. Opening the popup
+clears the rail dot but keeps issues new while it is open, so
+the summary and the New filter stay honest; closing marks
+them seen. The popup groups
 issues by subsystem, searches them, filters by state, and
 reports one issue or the whole visible set in one tap as
 GitHub-ready markdown, or exports the set as a diagnostic

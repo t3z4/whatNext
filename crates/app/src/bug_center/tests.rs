@@ -419,3 +419,21 @@ fn severity_derivation_ranks_crash_send_and_refusal() {
         "five occurrences bump one step"
     );
 }
+
+/// Opening the popup clears the rail dot without erasing
+/// the New state the summary and filter report; closing
+/// is what marks issues seen.
+#[test]
+fn opening_keeps_new_state_until_the_popup_closes() {
+    let mut log = BugLog::default();
+    log.log_error(&notice("Export failed."));
+    log.mark_opened();
+    assert_eq!(log.unseen_count(), 0, "the rail dot clears on open");
+    assert_eq!(log.entries[0].state, IssueState::New, "still new while open");
+    assert_eq!(log.summary_counts(), (1, 1, 0), "the summary counts it new");
+    log.filter = IssueFilter::New;
+    assert_eq!(log.visible_indices().len(), 1, "the New filter finds it");
+    log.mark_seen();
+    assert_eq!(log.entries[0].state, IssueState::Seen, "closing marks it seen");
+    assert!(log.visible_indices().is_empty(), "and it leaves the New filter");
+}

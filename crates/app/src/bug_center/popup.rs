@@ -57,7 +57,9 @@ pub(crate) fn draw_bug_center_popup(app: &mut App, ctx: &egui::Context) {
             app.shell.notice = None;
         }
     }
-    app.shell.bug_log.mark_seen();
+    if !exiting {
+        app.shell.bug_log.mark_opened();
+    }
     let entries = app.shell.bug_log.entries.clone();
     let groups = app.shell.bug_log.visible_groups();
     let visible: Vec<usize> = groups.iter().flat_map(|(_, m)| m.iter().copied()).collect();
@@ -323,6 +325,7 @@ fn apply_actions(
     actions: PopupActions,
 ) {
     if actions.close {
+        app.shell.bug_log.mark_seen();
         app.shell.bug_log.open = false;
     }
     if actions.clear {

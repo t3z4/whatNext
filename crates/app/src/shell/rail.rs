@@ -145,6 +145,9 @@ impl App {
         let label = crate::i18n::t("nav.bug_center");
         let selected = self.shell.bug_log.open;
         if rail_button(ui, crate::icons::Icon::BugReport, &label, selected, 0, dot, t) {
+            if self.shell.bug_log.open {
+                self.shell.bug_log.mark_seen();
+            }
             self.shell.bug_log.open = !self.shell.bug_log.open;
         }
     }
