@@ -632,6 +632,12 @@ pub fn draw_my_profile_body(
             }
         },
     );
+    // The About modal draws outside the scroll area: inside
+    // it, the dialog's right-aligned rows would swallow the
+    // scroll content's full height.
+    if mode != MyProfileMode::NotLinked {
+        draw_about_dialog(ui, t, state, rows, &mut intents);
+    }
     intents
 }
 
@@ -662,7 +668,7 @@ fn draw_editor_form(
     // While a live save is in flight the rows lock: the
     // read-back that resolves it adopts the account values.
     ui.add_enabled_ui(!saving, |ui| {
-        about_block(ui, t, state, rows, intents);
+        about_block(ui, t, state);
         ui.add_space(SECTION_GAP);
         name_block(ui, t, state, intents);
         if let Some(username) = rows.username.filter(|name| !name.trim().is_empty()) {
@@ -700,15 +706,8 @@ fn draw_editor_form(
 /// The About section: the muted label, the smiley row and
 /// the duration line. The row's text is the thought itself,
 /// or the native "Share a thought" prompt while none is
-/// set; the pencil (or the row) opens the inline editor,
-/// which replaces the row and the line while it is open.
-fn about_block(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    state: &mut MyProfileState,
-    rows: MyProfileRows<'_>,
-    intents: &mut MyProfileIntents,
-) {
+/// set; the pencil (or the row) opens the About dialog.
+fn about_block(ui: &mut egui::Ui, t: Tokens, state: &mut MyProfileState) {
     section_label(ui, t, &crate::i18n::t("profile.my_about"));
     let current = state.about.clone();
     let unset = current.trim().is_empty();
@@ -732,7 +731,6 @@ fn about_block(
     }
     ui.add_space(SP_1);
     sub_line(ui, t, &about_duration_line(state.about_expiry_secs));
-    draw_about_dialog(ui, t, state, rows, intents);
 }
 
 /// The Name section: the muted label over the value row;
