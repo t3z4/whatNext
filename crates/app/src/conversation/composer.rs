@@ -88,14 +88,26 @@ impl App {
         let keep_w = 12.0 + 18.0 + 6.0 + label_w(ui, &keep_label) + 14.0;
         let buttons_w = block_w + 10.0 + keep_w;
         let pad = 16.0;
+        // Narrow panes stack: the text takes the full card
+        // width and the pills move to their own row under it,
+        // the native phone arrangement. Side by side below
+        // roughly 560 points starves the text into a
+        // word-per-line column (the owner's narrow-window
+        // report), because the pills keep their full width.
+        let stacked = width - pad * 2.0 - buttons_w - 16.0 < 240.0;
+        let text_w = if stacked { width - pad * 2.0 } else { width - pad * 2.0 - buttons_w - 16.0 };
         let job = egui::text::LayoutJob::simple(
             core::bidi::display(&crate::i18n::t("conversation.unknown_business_safety")),
             FontId::proportional(15.0),
             rgb(t.text_primary),
-            width - pad * 2.0 - buttons_w - 16.0,
+            text_w.max(48.0),
         );
         let galley = ui.ctx().fonts_mut(|f| f.layout_job(job));
-        let card_h = (galley.size().y + 28.0).max(56.0);
+        let card_h = if stacked {
+            galley.size().y + 28.0 + 36.0 + 12.0
+        } else {
+            (galley.size().y + 28.0).max(56.0)
+        };
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, card_h), Sense::hover());
         let painter = ui.painter();
         painter.rect(
@@ -105,13 +117,13 @@ impl App {
             Stroke::new(1.0, rgb(t.border)),
             egui::StrokeKind::Inside,
         );
-        painter.galley(
-            Pos2::new(rect.left() + pad, rect.center().y - galley.size().y / 2.0),
-            galley,
-            rgb(t.text_primary),
-        );
+        let text_top =
+            if stacked { rect.top() + 14.0 } else { rect.center().y - galley.size().y / 2.0 };
+        let text_h = galley.size().y;
+        painter.galley(Pos2::new(rect.left() + pad, text_top), galley, rgb(t.text_primary));
         let mut action = None;
-        let mid_y = rect.center().y;
+        let mid_y =
+            if stacked { rect.top() + 14.0 + text_h + 12.0 + 18.0 } else { rect.center().y };
         let block_rect = egui::Rect::from_min_size(
             Pos2::new(rect.right() - pad - buttons_w, mid_y - 18.0),
             Vec2::new(block_w, 36.0),

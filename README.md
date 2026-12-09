@@ -15,7 +15,7 @@
   <a href="https://github.com/t3z4/whatNext/actions/workflows/ci.yml"><img src="https://github.com/t3z4/whatNext/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
 </p>
 
-![Chats](docs/assets/showcase-home.png)
+![Chats](docs/assets/showcase-home.webp)
 
 ## Contents
 
@@ -37,12 +37,12 @@ See the full list of changes in [CHANGELOG.md](CHANGELOG.md).
 
 | Conversation | Communities |
 | --- | --- |
-| ![Conversation](docs/assets/showcase-conversation.png) | ![Communities](docs/assets/showcase-community.png) |
+| ![Conversation](docs/assets/showcase-conversation.webp) | ![Communities](docs/assets/showcase-community.webp) |
 | Group chat, with quotes, replies, and media | Communities, with announcements and member groups |
 
 | Channels | Settings |
 | --- | --- |
-| ![Channels](docs/assets/showcase-channels.png) | ![Settings](docs/assets/showcase-settings.png) |
+| ![Channels](docs/assets/showcase-channels.webp) | ![Settings](docs/assets/showcase-settings.webp) |
 | Channels, with search | Settings, with profile, privacy, and chats |
 
 ## Features
@@ -53,6 +53,7 @@ See the full list of changes in [CHANGELOG.md](CHANGELOG.md).
 - Polls, reactions, replies, and forwards
 - Dark and light themes
 - Desktop notifications
+- Advanced settings: renderer, render scale, frame rate cap, media quality, cache size
 
 ## Install
 

@@ -12,6 +12,8 @@ impl crate::state::App {
     pub(crate) fn fresh_anim(&mut self, base_ms: f64, ctx: &eframe::egui::Context) -> Anim {
         self.shell.anim.started += 1;
         let now = ctx.input(|i| i.time);
-        Anim::start(now, base_ms)
+        // Advanced animations off: every run completes
+        // instantly, so surfaces land in their end state.
+        Anim::start(now, if self.settings.advanced_animations { base_ms } else { 0.0 })
     }
 }

@@ -6,6 +6,14 @@ versioning.
 
 ## [Unreleased]
 
+### Added
+
+- Advanced settings for whatNext itself, separate from
+  the WhatsApp settings: renderer choice (OpenGL or
+  Wgpu, applies on restart), render scale, frame rate
+  cap, animations on or off, media quality, cache
+  size, and debug logging
+
 ### Changed
 
 - The Meta AI flower in the rail is colored like native
@@ -23,6 +31,15 @@ versioning.
   seen instead of flooding the list
 
 ### Fixed
+
+- Small screens stay usable: the unknown-business safety
+  card stacks its text over the Block and Continue pills
+  instead of wrapping word per line, the conversation
+  header reserves its real action row so long names never
+  paint through the call buttons, settings labels keep the
+  width their control does not use, popups fit narrow
+  windows, and the small layout modes scale type with the
+  UI
 
 - Business information editing now saves in place like
   WhatsApp: the second website box stays open, the
