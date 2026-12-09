@@ -154,6 +154,7 @@ pub(crate) fn draw_chat_list_search_pill(app: &mut App, ui: &mut egui::Ui, t: To
             t,
             egui::Id::unique("chat_search"),
             &crate::i18n::t("chats.search_hint"),
+            &crate::i18n::t("search.clear"),
             &mut app.chatlist.search,
         );
         ui.add_space(SP_1_5);

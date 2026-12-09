@@ -85,4 +85,6 @@ pub(crate) struct RowMenuState {
     pub(crate) chat_id: u64,
     pub(crate) anchor: egui::Pos2,
     pub(crate) opened_frame: u64,
+    /// The Mute submenu flyout stands open beside the menu.
+    pub(crate) mute_submenu: bool,
 }

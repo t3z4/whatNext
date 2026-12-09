@@ -335,7 +335,7 @@ pub(crate) fn draw_profile_group_invite_page(
                 let w = ui.available_width();
                 let (bar, _) =
                     ui.allocate_exact_size(egui::vec2(w * 0.72, 12.0), egui::Sense::hover());
-                crate::widgets::paint_skeleton_bar(ui.painter(), bar, dock.t, 0);
+                crate::widgets::paint_loading_bar(ui.painter(), bar, dock.t, 0);
             });
             ui.add_space(SP_2);
             if button(ui, dock.t, &crate::i18n::t("profile.show_link"), Btn::Secondary).clicked() {
@@ -670,7 +670,12 @@ pub(crate) fn draw_profile_group_reported_card(
         }
     } else if let Some(rows) = &reported_rows {
         if rows.is_empty() {
-            crate::widgets::empty_state(ui, dock.t, &crate::i18n::t("profile.reported_empty"));
+            crate::empty_states::inline(
+                ui,
+                dock.t,
+                crate::empty_states::Pictogram::Lock,
+                &crate::i18n::t("profile.reported_empty"),
+            );
         }
         for row in rows {
             match &row.snippet {
@@ -703,7 +708,7 @@ pub(crate) fn draw_profile_group_reported_card(
             ui.add_space(SP_1);
         }
     } else {
-        crate::widgets::skeleton_rows(ui, dock.t, 2, 48.0, 18.0);
+        crate::widgets::loading_rows(ui, dock.t, 2, 48.0, 18.0);
     }
 }
 
@@ -736,7 +741,12 @@ pub(crate) fn draw_profile_group_requests(
                 .map(|(_, rows)| rows.clone());
             if let Some(rows) = requests {
                 if rows.is_empty() {
-                    crate::widgets::empty_state(ui, dock.t, &crate::i18n::t("profile.no_requests"));
+                    crate::empty_states::inline(
+                        ui,
+                        dock.t,
+                        crate::empty_states::Pictogram::Person,
+                        &crate::i18n::t("profile.no_requests"),
+                    );
                 }
                 for (jid, name) in rows {
                     ui.horizontal(|ui| {

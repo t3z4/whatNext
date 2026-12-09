@@ -1932,13 +1932,15 @@ impl App {
                     t,
                     egui::Id::unique("call_invite_search"),
                     &crate::i18n::t("calls.search_hint"),
+                    &crate::i18n::t("search.clear"),
                     &mut query,
                 );
                 ui.add_space(SP_2);
                 if rows.is_empty() {
-                    crate::widgets::empty_state(
+                    crate::empty_states::inline(
                         ui,
                         t,
+                        crate::empty_states::Pictogram::Search,
                         &crate::i18n::t(if query.trim().is_empty() {
                             "call.everyone_here"
                         } else {

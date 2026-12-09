@@ -380,7 +380,7 @@ fn paint_my_avatar(
         );
         painter.circle_stroke(center, radius, Stroke::new(1.0_f32, rgb(t.border)));
     } else if state.profile_loading {
-        crate::widgets::paint_skeleton_disc(painter, center, radius);
+        crate::widgets::paint_loading_disc(painter, center, radius);
     } else {
         crate::widgets::paint_own_avatar(painter, center, radius);
     }
@@ -539,8 +539,8 @@ pub fn draw_my_profile_body(
                 );
             }
             MyProfileMode::Live if state.account.is_none() => {
-                crate::widgets::skeleton_profile_head(ui, t, 48.0);
-                crate::widgets::skeleton_fields(ui, t, 4);
+                crate::widgets::loading_profile_head(ui, t, 48.0);
+                crate::widgets::loading_fields(ui, t, 4);
             }
             _ => {
                 draw_editor_form(ui, t, state, mode, rows, &mut intents);

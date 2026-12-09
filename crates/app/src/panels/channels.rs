@@ -228,6 +228,7 @@ impl App {
                     t,
                     egui::Id::unique("channel_panel_search"),
                     &crate::i18n::t("channels.search_hint"),
+                    &crate::i18n::t("search.clear"),
                     &mut self.panels.channel_panel_query,
                 );
                 ui.add_space(SP_2);

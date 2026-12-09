@@ -93,7 +93,7 @@ Known limits, stated plainly:
 Args parser accepts (`crates/app/src/state/args.rs`), grouped as mode
 flags, surface flags, and treatment-sweep modifiers, and one
 `[[scenario]]` entry per named capture, grouped by surface: chatlist,
-parser accepts 116 flags and the catalog carries 190 scenarios.
+parser accepts 117 flags and the catalog carries 193 scenarios.
 
 The catalog cannot drift silently:
 
@@ -153,7 +153,10 @@ it adds no QA hooks to the app.
   background and the click is harmless.
 - `attach-menu` opens the composer's attach menu over the first
   demo chat (`--attach-menu`): the eight native rows in native
-  order, each a white glyph on its coloured disc.
+  order at the context menu's 41 pt pitch, each a white glyph
+  on its coloured disc. `attach-menu-light` and
+  `picker-emoji-light` capture the same surfaces in the light
+  scheme.
 - `status-feed` opens the Updates screen with the seeded demo
   feed (`--status-feed`): segmented rings, time-only subtitles,
   the Recent/Viewed split, and the share empty state (segmented

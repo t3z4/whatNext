@@ -56,11 +56,20 @@ pub(crate) fn draw(app: &mut App, ctx: &egui::Context) {
     };
     let snap_id = egui::Id::unique("update_dialog_state");
     if open {
+        // The install kind cannot change while the app runs,
+        // so resolve it once and reuse the snapshot's copy:
+        // resolving it stats and canonicalizes paths (an
+        // AppImage mount included), which has no business
+        // running on every dialog frame.
+        let install_kind = ctx
+            .data(|d| d.get_temp::<Snapshot>(snap_id))
+            .map(|snap| snap.3)
+            .unwrap_or_else(|| install_location().1);
         let snap: Snapshot = (
             app.services.update.phase.clone(),
             app.services.update.release.clone(),
             app.services.update.progress.as_ref().map(|progress| progress.snapshot()),
-            install_location().1,
+            install_kind,
             target_is_installer(app.services.update.target.as_deref()),
         );
         ctx.data_mut(|d| d.insert_temp(snap_id, snap));
@@ -204,12 +213,7 @@ fn body(
 ) -> bool {
     match phase {
         UpdatePhase::Checking => {
-            crate::widgets::loading_row(
-                ui,
-                &crate::i18n::t("about_page.status_checking"),
-                16.0,
-                t.text_secondary,
-            );
+            waiting_body(ui, t, &crate::i18n::t("about_page.status_checking"));
         }
         UpdatePhase::UpToDate | UpdatePhase::Idle => {
             ui.label(
@@ -331,13 +335,43 @@ fn download_body(ui: &mut egui::Ui, t: core::theme::Tokens, progress: Option<(u6
             painter.rect_filled(fill, 3.0, crate::theme::rgb(t.accent));
         }
         None => {
-            crate::widgets::loading_row(
-                ui,
-                &crate::i18n::t("about_page.dialog_downloading_unknown"),
-                16.0,
-                t.text_secondary,
-            );
+            waiting_body(ui, t, &crate::i18n::t("about_page.dialog_downloading_unknown"));
+            return;
         }
+    }
+    ui.ctx().request_repaint_after(std::time::Duration::from_millis(120));
+}
+
+/// A waiting body that never spins the app: a label over an
+/// indeterminate bar whose segment advances on a timed
+/// wake. The egui spinner this replaces requests an
+/// immediate repaint every frame, and a version check can
+/// run the worker's full 30 s timeout on a dead network,
+/// so the whole window (chat list, conversation, doodle)
+/// repainted at display rate for that whole span and read
+/// as a hang on every rail update press (owner report
+/// 9 Dec 2026). The download bar already wakes on this
+/// same 120 ms cadence; waiting now matches it.
+fn waiting_body(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str) {
+    ui.label(egui::RichText::new(label).size(15.0).color(crate::theme::rgb(t.text_secondary)));
+    ui.add_space(crate::theme::SP_2);
+    let (rect, _) =
+        ui.allocate_exact_size(egui::Vec2::new(ui.available_width(), 6.0), egui::Sense::hover());
+    let painter = ui.painter();
+    painter.rect_filled(rect, 3.0, crate::theme::rgb(t.bg_panel_alt));
+    // One segment travelling the track, wrapping: its
+    // position is a pure function of the clock, so a
+    // timed wake paints the right place with no state.
+    let now = ui.ctx().input(|i| i.time);
+    let travel = ((now / 1.2).rem_euclid(1.0)) as f32;
+    let seg_w = rect.width() * 0.35;
+    let x = rect.min.x - seg_w + travel * (rect.width() + seg_w);
+    let seg = egui::Rect::from_min_max(
+        egui::pos2(x.max(rect.min.x), rect.min.y),
+        egui::pos2((x + seg_w).min(rect.max.x), rect.max.y),
+    );
+    if seg.width() > 0.0 {
+        painter.rect_filled(seg, 3.0, crate::theme::rgb(t.accent));
     }
     ui.ctx().request_repaint_after(std::time::Duration::from_millis(120));
 }
@@ -412,5 +446,53 @@ mod tests {
         let (label, action) = primary.expect("the ready dialog has a primary action");
         assert_eq!(label, "Restart now");
         assert_eq!(action, Action::Restart);
+    }
+
+    /// The rail update button's dialog must not spin the
+    /// whole app at display rate while a check runs: the
+    /// check can take the worker's full 30 s timeout on a
+    /// dead network, and an immediate-repaint spinner in
+    /// the Checking body repainted every surface (chat
+    /// list, conversation, doodle) at vsync for that whole
+    /// span, which reads as the app hanging on every press
+    /// (owner report 9 Dec 2026). After the entrance
+    /// spring settles, every frame must ask for a timed
+    /// wake, never an immediate repaint.
+    #[test]
+    fn checking_dialog_does_not_spin_immediate_repaints() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = App::new(crate::state::Args::from_env(), &ctx);
+        app.session.live = None;
+        app.session.live_mode = false;
+        app.services.update.phase = UpdatePhase::Checking;
+        app.services.update.dialog_open = true;
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(1280.0, 800.0));
+        let mut immediate_after_settle = 0usize;
+        for frame in 0..120 {
+            let time = f64::from(frame) / 60.0;
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                time: Some(time),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ctx| {
+                draw(&mut app, ctx);
+            });
+            out.textures_delta.clear();
+            let delay = out
+                .viewport_output
+                .values()
+                .map(|viewport| viewport.repaint_delay)
+                .min()
+                .unwrap_or(std::time::Duration::MAX);
+            if time > 0.75 && delay == std::time::Duration::ZERO {
+                immediate_after_settle += 1;
+            }
+        }
+        assert_eq!(
+            immediate_after_settle, 0,
+            "checking dialog asked for {immediate_after_settle} immediate repaints after settling"
+        );
     }
 }

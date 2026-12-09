@@ -248,11 +248,11 @@ pub(super) fn paint_media(
                 );
             } else {
                 // Loading (or not yet requested): the tile is
-                // a skeleton block in the photo's own shape,
+                // a loading block in the photo's own shape,
                 // never a glyph or spinner standing in for
                 // the picture. Only a failed fetch, above,
                 // wears the unavailable glyph and label.
-                crate::widgets::paint_skeleton_block(
+                crate::widgets::paint_loading_block(
                     painter,
                     img_rect,
                     INNER_CARD_RADIUS,
@@ -304,21 +304,20 @@ pub(super) fn paint_media(
                     );
                 }
             } else if media.sticker_tile != crate::media::PhotoTile::Failed {
-                // Loading or not yet requested: a skeleton
-                // block in the sticker's shape, no glyph.
-                crate::widgets::paint_skeleton_block(
-                    painter,
-                    rect,
-                    INNER_CARD_RADIUS,
-                    t,
-                    (msg.id % 10) as usize,
-                );
-            } else {
+                // Loading (owner reference, 9 Dec 2026): a
+                // rounded-square soft gray tile with the
+                // circular spinner centred, the native wait
+                // treatment, not a glimmer skeleton.
                 painter.rect_filled(
                     rect,
-                    CornerRadius::same(INNER_CARD_RADIUS),
-                    rgb(t.bg_panel_alt),
+                    CornerRadius::same(16),
+                    rgb(core::theme::mix(t.bg_panel_alt, t.border, 0.35)),
                 );
+                let spin = Rect::from_center_size(rect.center(), Vec2::splat(28.0));
+                let mut slot = ui.new_child(egui::UiBuilder::new().max_rect(spin));
+                slot.add(egui::Spinner::new().size(24.0).color(rgb(t.text_secondary)));
+            } else {
+                painter.rect_filled(rect, CornerRadius::same(16), rgb(t.bg_panel_alt));
                 // A failed fetch paints the Info glyph, not
                 // the generic image glyph: it is a state,
                 // not a picture, and clicking the tile
@@ -382,9 +381,9 @@ pub(super) fn paint_media(
                     );
                 } else {
                     // No poster frame yet: the tile is a
-                    // skeleton block under the play control,
+                    // loading block under the play control,
                     // never a flat placeholder panel.
-                    crate::widgets::paint_skeleton_block(
+                    crate::widgets::paint_loading_block(
                         painter,
                         img_rect,
                         INNER_CARD_RADIUS,
@@ -555,9 +554,9 @@ pub(super) fn paint_media(
                     painter.circle_filled(disc, 19.0, fill);
                     if state == crate::state::VoiceFetchState::Loading {
                         // Bytes in flight: the play disc is a
-                        // skeleton disc, never a spinner or a
+                        // loading disc, never a spinner or a
                         // muted placeholder disc.
-                        crate::widgets::paint_skeleton_disc(painter, disc, 19.0);
+                        crate::widgets::paint_loading_disc(painter, disc, 19.0);
                     } else {
                         // Failed is the only other fetch state:
                         // the glyph swap to Info is its signal,

@@ -20,14 +20,66 @@ versioning.
   segmented ring with circular creation actions.
   Palette and font choices ride the post itself
 
++ Date chips and system notices match WhatsApp: 8pt
+  rounded-rectangle chips with hairline stroke and soft
+  shadow, the encryption notice in WhatsApp's full
+  wording with its learn-more link in English and
+  Indonesian. The communities empty illustration is a
+  full uncropped composition, and default avatar marks
+  (channel, group, person, Meta AI) are centred on
+  their ink, pixel-symmetric in the disc
++ Empty states carry illustrations, not glyph discs or
+  bare labels: surfaces WhatsApp has no empty state for
+  (bug center, labels, starred, chat filters, calls
+  history, pickers) use generated raster illustrations
+  in the WhatsApp language, one anatomy of illustration,
+  title, caption and action. Loading has no skeleton
+  screens at all, like WhatsApp: a loading surface
+  shows the native spinner, media and avatar surfaces
+  rest on their plain tile tone, and content appears
+  when it is ready
++ Bug center popup is a composed modal: it rises in on
+  the modal spring with its dim, the header carries the
+  bug glyph and the issue counts, state filters are
+  pill chips, Report all is the one primary pill beside
+  quiet Copy and Export pills, and each issue is a card
+  with a severity chip, one strong message line, and
+  Report as its only accent action. The account popup
+  groups its session actions under a separator and its
+  rows ease their hover wash in
 + README is minimal: icon, title, tagline, one visual,
   WhatsApp Features only, literal Install steps, a short
   credit line, and one link to the technical reference,
   which moved to docs/TECHNICAL.md. whatNext-specific
   capabilities (bug center, Advanced settings, Custom
   Theme, app lock, demo session, multiple accounts,
-  lazy-load states, interface languages) are described
+  loading states, interface languages) are described
   there instead of in Features
++ Menus and pickers share one density and one motion
+  language: the attach menu stands on the context menu's
+  measured 41 pt pitch with larger coloured discs, the
+  chat-row menu morphs in like the message menu, menu
+  rows show keyboard focus, the emoji and sticker picker
+  tabs wear a spring seat, glyph cells and reaction
+  strip answer hover and press, sticker pack headers
+  show their count and chevron, empty picker searches
+  say so, label rows and the label picker carry tinted
+  dot seats with a springing check, the mention chooser
+  springs its selection and scrolls past six rows, and
+  every search pill gains a clear disc while the in-chat
+  search strip fades in with its count on a seat pill
+  and clamped arrows disabled
++ Kebab and context menus hug their longest label instead
+  of a fixed wide slab, with one shared divider; the
+  chat-row menu carries the full native set (Archive,
+  Mute submenu, Pin, Mark unread/read, Favorite, Add to
+  list submenu, Block, Clear, Delete), each wired to its
+  real path
++ Stickers stand bare and transparent with no bubble
+  fill, the timestamp in its own pill below the artwork,
+  the reaction pill floating over its bottom edge, and
+  loading as a rounded soft gray tile with a spinner
+
 + Location picker is a wide landscape dialog: the
   OpenStreetMap map fills it (tiles darkened on the
   client in the dark scheme, attribution unchanged),
@@ -46,12 +98,37 @@ versioning.
 + Dialogs separate properly in the light scheme: the
   modal scrim actually dims and the modal shadow is
   deeper than the float tier
++ Settings back returns to the parent page: Custom
+  Theme back lands on Advanced, and every drill page
+  pops its own parent before the settings home
++ App language is a dropdown field with a checked
+  menu, ready for more languages, switching live
++ Demo banner exit button stays fully inside the
+  right edge at every width; the banner body
+  ellipsizes instead of pushing it out
++ Advanced choices are segmented tracks with a spring
+  seat, detent dots and the current value read out
+  beside each group title, replacing the radio stacks;
+  the connect demo entry is a quiet pill under the
+  footer; settings selected and hover rows, the
+  thought bubble and the doodle card use the raised
+  rung so they read in the light scheme; theme cards
+  lift on hover
 + Custom Theme page now follows the native chat-theme
   layout: theme cards previewing wallpaper and bubbles
   per accent and gradient with a See all disclosure, a
   WhatsApp doodle toggle card wired to the chat doodle,
   and Customize rows for chat bubble and wallpaper.
   Picking a card applies it; Reset returns to native
+
+### Fixed
+
++ Pressing the rail update button no longer hangs the
+  app: the checking dialog's spinner repainted the whole
+  window at display rate for the check's whole span (up
+  to the 30 s network timeout). Waiting surfaces now
+  wake on a timer, and the dialog resolves its install
+  kind once instead of stat-ing paths every frame
 
 ## [0.9.0] - 2026-12-09
 

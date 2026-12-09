@@ -182,172 +182,104 @@ pub fn truncate_chars(text: &str, max_chars: usize) -> String {
     text[..floor_grapheme_boundary(text, end)].to_owned()
 }
 
-/// The skeleton (lazy-load) fill: WhatsApp Web's glimmer over
-/// the tile tone. The vendored WA stylesheet animates the
-/// glimmer at 1s ease-in-out alternate (see
-/// `crate::motion::glimmer_factor`); the sticker tiles already
-/// map that factor onto the tile tone's alpha as
-/// `0.25 + 0.60 * glimmer`, staggered by -.1s steps, and every
-/// skeleton surface shares that exact mapping so loading reads
-/// the same everywhere. The tone is `bg_tile`, the rung that
-/// stays visible on both schemes (the panel-alt rung is white
-/// on the light scheme, where a skeleton in it would vanish).
-/// Painting a skeleton asks for the next glimmer frame itself;
-/// a surface that is not loading never calls this, so an idle
-/// app never repaints for it. `stagger` is the element's index
-/// in its surface, shifted by WA's -.1s steps.
-pub fn skeleton_fill(painter: &egui::Painter, t: Tokens, stagger: usize) -> Color32 {
-    let ctx = painter.ctx();
-    // The glimmer asks for the next display frame while it
-    // runs (a 50 ms timer stepped it at 20 fps, visibly
-    // chunky against the 1 s ease). With animation off the
-    // placeholder rests at the mid tone and asks for nothing.
-    let g = if crate::motion::enabled(ctx) {
-        ctx.request_repaint();
-        let now = ctx.input(|i| i.time);
-        crate::motion::glimmer_factor(now, -0.1 * (stagger % 10) as f64)
-    } else {
-        0.5
-    };
-    let base = rgb(t.bg_tile);
-    Color32::from_rgba_unmultiplied(base.r(), base.g(), base.b(), (255.0 * (0.25 + 0.60 * g)) as u8)
+/// Loading, the WhatsApp way (owner correction,
+/// 9 Dec 2026): WhatsApp has no skeleton screens and no
+/// glimmer placeholders. A surface that is loading shows
+/// the native spinner, a media or avatar surface rests
+/// on its plain tile tone, and content simply appears
+/// when it is ready. Nothing here paints a fake row,
+/// bar, bubble or field.
+///
+/// The plain loading surface tone: the tile rung, still,
+/// with no animation and no repaint request.
+pub fn loading_fill(_painter: &egui::Painter, t: Tokens, _stagger: usize) -> Color32 {
+    rgb(t.bg_tile)
 }
 
-/// The skeleton fill for painters that carry no tokens (the
-/// avatar dispatch): the same tile tone the active scheme
-/// paints, read from the visuals' dark-mode flag the way the
-/// avatar tint pairs already read it.
-pub fn skeleton_fill_painter(painter: &egui::Painter, stagger: usize) -> Color32 {
+/// The loading tone for painters that carry no tokens
+/// (the avatar dispatch), read from the visuals'
+/// dark-mode flag.
+pub fn loading_fill_painter(painter: &egui::Painter, stagger: usize) -> Color32 {
     let t = if painter.ctx().global_style().visuals.dark_mode {
         Tokens::dark()
     } else {
         Tokens::light()
     };
-    skeleton_fill(painter, t, stagger)
+    loading_fill(painter, t, stagger)
 }
 
-/// One skeleton disc: an avatar-sized circle in the glimmer
-/// fill, with no initial, silhouette or glyph over it. This is
-/// what a profile picture paints while its fetch is in flight;
-/// the default avatar (initial or silhouette) is only for an
-/// identity known to have no picture.
-pub fn paint_skeleton_disc(painter: &egui::Painter, center: Pos2, radius: f32) {
-    let fill = skeleton_fill_painter(painter, 0);
+/// One loading disc: an avatar-sized circle in the plain
+/// tile tone while its picture fetch is in flight.
+pub fn paint_loading_disc(painter: &egui::Painter, center: Pos2, radius: f32) {
+    let fill = loading_fill_painter(painter, 0);
     painter.circle_filled(center, radius, fill);
 }
 
-/// One skeleton block: a rounded rect in the glimmer fill, for
-/// media tiles, covers and cards whose content is still
-/// loading. No glyph and no label ride on it.
-pub fn paint_skeleton_block(
+/// One loading block: a rounded rect in the plain tile
+/// tone for media tiles, covers and cards whose content
+/// is still loading. Callers overlay the native spinner
+/// or progress where WhatsApp shows one.
+pub fn paint_loading_block(
     painter: &egui::Painter,
     rect: Rect,
     radius: u8,
     t: Tokens,
     stagger: usize,
 ) {
-    let fill = skeleton_fill(painter, t, stagger);
+    let fill = loading_fill(painter, t, stagger);
     painter.rect_filled(rect, CornerRadius::same(radius), fill);
 }
 
-/// One skeleton text bar: the line-shaped block a loading row
-/// or profile field paints where its text will land. The bar
-/// height and corner follow the channel directory skeleton
-/// already in the app (12 pt bars, radius 6).
-pub fn paint_skeleton_bar(painter: &egui::Painter, rect: Rect, t: Tokens, stagger: usize) {
-    paint_skeleton_block(painter, rect, 6, t, stagger);
+/// One loading bar: kept for the few inline slots that
+/// reserve a line's height; paints the plain tone only.
+pub fn paint_loading_bar(painter: &egui::Painter, rect: Rect, t: Tokens, stagger: usize) {
+    paint_loading_block(painter, rect, 6, t, stagger);
 }
 
-/// Skeleton list rows in the native anatomy the channel
-/// directory skeleton established: each row is a disc and two
-/// bars (the title and preview lines) in the glimmer fill,
-/// staggered row by row. `row_h` and `disc_r` let a surface
-/// match its own row geometry (chat rows, contact rows, call
-/// rows); the bar offsets scale from the disc.
-pub fn skeleton_rows(ui: &mut egui::Ui, t: Tokens, count: usize, row_h: f32, disc_r: f32) {
-    let w = ui.available_width();
-    for i in 0..count {
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(w, row_h), Sense::hover());
-        let painter = ui.painter();
-        let fill = skeleton_fill(painter, t, i);
-        let disc_cx = rect.left() + 4.0 + disc_r;
-        painter.circle_filled(Pos2::new(disc_cx, rect.center().y), disc_r, fill);
-        let bar_x = disc_cx + disc_r + 16.0;
-        let bar_w = (rect.right() - bar_x).max(0.0);
-        let bar1 = Rect::from_min_size(
-            Pos2::new(bar_x, rect.center().y - 14.0),
-            Vec2::new(bar_w * 0.62, 12.0),
-        );
-        painter.rect_filled(bar1, CornerRadius::same(6), fill);
-        let bar2 = Rect::from_min_size(
-            Pos2::new(bar_x, rect.center().y + 4.0),
-            Vec2::new(bar_w * 0.38, 12.0),
-        );
-        painter.rect_filled(bar2, CornerRadius::same(6), fill);
-    }
+/// A list surface still loading: one centred native
+/// spinner, no fake rows.
+pub fn loading_rows(ui: &mut egui::Ui, _t: Tokens, _count: usize, _row_h: f32, _disc_r: f32) {
+    loading_spinner_block(ui, 120.0);
 }
 
-/// Skeleton message bubbles for a conversation whose history
-/// page is still loading: alternating left/right bubble blocks
-/// with a text bar inside, in the glimmer fill. No spinner and
-/// no placeholder text: the messages are not known yet.
-pub fn skeleton_bubbles(ui: &mut egui::Ui, t: Tokens, count: usize) {
-    let w = ui.available_width();
-    for i in 0..count {
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 56.0), Sense::hover());
-        let painter = ui.painter();
-        let fill = skeleton_fill(painter, t, i);
-        let bw = (w * if i % 2 == 0 { 0.52 } else { 0.42 }).min(420.0);
-        let x = if i % 2 == 0 { rect.left() } else { rect.right() - bw };
-        let bubble = Rect::from_min_size(Pos2::new(x, rect.top() + 6.0), Vec2::new(bw, 40.0));
-        painter.rect_filled(bubble, CornerRadius::same(8), fill);
-        let bar = Rect::from_min_size(
-            Pos2::new(bubble.left() + 12.0, bubble.top() + 14.0),
-            Vec2::new((bw - 24.0).max(0.0) * 0.72, 12.0),
-        );
-        painter.rect_filled(bar, CornerRadius::same(6), fill);
-    }
+/// Conversation history still loading: one centred
+/// native spinner, no blank bubbles or bars.
+pub fn loading_history(ui: &mut egui::Ui, _t: Tokens, _count: usize) {
+    loading_spinner_block(ui, 72.0);
 }
 
-/// Skeleton field rows for a profile or business panel whose
-/// fields are still loading: a label bar over a value bar,
-/// repeated, in the glimmer fill. No field icon and no
-/// placeholder text: the fields themselves are not known yet.
-pub fn skeleton_fields(ui: &mut egui::Ui, t: Tokens, count: usize) {
-    let w = ui.available_width();
-    for i in 0..count {
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 52.0), Sense::hover());
-        let painter = ui.painter();
-        let fill = skeleton_fill(painter, t, i);
-        let label = Rect::from_min_size(rect.min, Vec2::new(w * 0.28, 10.0));
-        painter.rect_filled(label, CornerRadius::same(5), fill);
-        let value = Rect::from_min_size(
-            Pos2::new(rect.left(), rect.top() + 18.0),
-            Vec2::new(w * 0.62, 12.0),
-        );
-        painter.rect_filled(value, CornerRadius::same(6), fill);
-    }
+/// A profile or business panel still loading: one
+/// centred native spinner, no fake fields.
+pub fn loading_fields(ui: &mut egui::Ui, _t: Tokens, _count: usize) {
+    loading_spinner_block(ui, 96.0);
 }
 
-/// A centred skeleton profile head: the avatar disc over two
-/// centred bars (name and about lines), for a profile panel
-/// whose identity is still loading.
-pub fn skeleton_profile_head(ui: &mut egui::Ui, t: Tokens, disc_r: f32) {
+/// A profile head still loading: the plain disc where
+/// the avatar will land, spinner centred under it.
+pub fn loading_profile_head(ui: &mut egui::Ui, t: Tokens, disc_r: f32) {
     let w = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, disc_r * 2.0 + 56.0), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, disc_r * 2.0 + 40.0), Sense::hover());
     let painter = ui.painter();
-    let fill = skeleton_fill(painter, t, 0);
-    painter.circle_filled(Pos2::new(rect.center().x, rect.top() + disc_r), disc_r, fill);
-    let name = Rect::from_center_size(
-        Pos2::new(rect.center().x, rect.top() + disc_r * 2.0 + 18.0),
-        Vec2::new((w * 0.42).min(180.0), 12.0),
+    painter.circle_filled(
+        Pos2::new(rect.center().x, rect.top() + disc_r),
+        disc_r,
+        loading_fill(painter, t, 0),
     );
-    painter.rect_filled(name, CornerRadius::same(6), fill);
-    let about = Rect::from_center_size(
-        Pos2::new(rect.center().x, rect.top() + disc_r * 2.0 + 40.0),
-        Vec2::new((w * 0.30).min(130.0), 12.0),
+    let spin = Rect::from_center_size(
+        Pos2::new(rect.center().x, rect.top() + disc_r * 2.0 + 20.0),
+        Vec2::splat(20.0),
     );
-    painter.rect_filled(about, CornerRadius::same(6), fill);
+    let mut slot = ui.new_child(egui::UiBuilder::new().max_rect(spin));
+    spinner(&mut slot, 20.0);
+}
+
+/// One centred spinner in a block of `height`.
+fn loading_spinner_block(ui: &mut egui::Ui, height: f32) {
+    let w = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, height), Sense::hover());
+    let spin = Rect::from_center_size(rect.center(), Vec2::splat(24.0));
+    let mut slot = ui.new_child(egui::UiBuilder::new().max_rect(spin));
+    spinner(&mut slot, 24.0);
 }
 
 /// The plain empty state: a quiet secondary label centered in
@@ -420,8 +352,36 @@ pub fn empty_state_composed(ui: &mut egui::Ui, t: Tokens, icon: Icon, title: &st
 
 /// The one spinner, sized by the caller. Use [`loading_row`]
 /// when a label travels with it.
+///
+/// Hand-drawn on a timed wake, never egui's stock spinner:
+/// the stock widget requests an immediate repaint every
+/// frame, so any wait it rides (a 30 s update check on a
+/// dead network, a slow fetch) repainted the whole window
+/// at display rate for the wait's whole span and read as
+/// the app hanging (owner report 9 Dec 2026, the rail
+/// update button). A 50 ms wake keeps the arc turning
+/// smoothly at a fifth of the frame cost; with animation
+/// off the arc rests and asks for nothing.
 pub fn spinner(ui: &mut egui::Ui, size: f32) -> egui::Response {
-    ui.add(egui::Spinner::new().size(size))
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+    let center = rect.center();
+    let radius = (size / 2.0 - 1.5).max(1.0);
+    let now = ui.ctx().input(|i| i.time);
+    let start = if crate::motion::enabled(ui.ctx()) {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
+        (now * std::f64::consts::TAU / 0.9) as f32
+    } else {
+        0.0
+    };
+    let color = ui.visuals().strong_text_color();
+    let points: Vec<Pos2> = (0..=24)
+        .map(|i| {
+            let a = start + (i as f32 / 24.0) * std::f32::consts::TAU * 0.75;
+            Pos2::new(center.x + radius * a.cos(), center.y + radius * a.sin())
+        })
+        .collect();
+    ui.painter().add(egui::Shape::line(points, Stroke::new(2.0_f32, color)));
+    response
 }
 
 /// A loading row: the shared 14 pt spinner beside a label, so

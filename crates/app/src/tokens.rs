@@ -172,7 +172,7 @@ pub mod connect {
     pub const TERMS_SIZE: f32 = 12.5;
     /// Footnote line (11.5 pt, shipped; off-ladder).
     pub const FOOTNOTE_SIZE: f32 = 11.5;
-    /// Waiting-for-code notice under the pair-code skeleton
+    /// Waiting-for-code notice under the pair-code loading
     /// (14 pt, shipped; off-ladder).
     pub const WAITING_CODE_SIZE: f32 = 14.0;
     /// Demo entry text action in the card footer (13 pt,

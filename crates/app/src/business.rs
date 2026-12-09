@@ -74,7 +74,7 @@ impl App {
                     ui.add_space(SP_3);
                     match &state {
                         OrderDialogState::Loading => {
-                            crate::widgets::skeleton_fields(ui, t, 3);
+                            crate::widgets::loading_fields(ui, t, 3);
                         }
                         OrderDialogState::Failed(message) => {
                             ui.label(RichText::new(message).size(12.0).color(rgb(t.danger)));

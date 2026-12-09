@@ -235,7 +235,7 @@ pub(super) fn business_section(
 ) {
     let Some(profile) = business_profile(business, jid) else {
         if business.profile_fetching.contains(jid) {
-            crate::widgets::skeleton_fields(ui, t, 3);
+            crate::widgets::loading_fields(ui, t, 3);
         }
         return;
     };
@@ -506,7 +506,7 @@ fn product_row(
             );
         }
         Some(ProductImageState::Loading) => {
-            crate::widgets::paint_skeleton_block(&painter, tile, 8, t, 0);
+            crate::widgets::paint_loading_block(&painter, tile, 8, t, 0);
         }
         _ => {
             crate::icons::draw(
@@ -628,7 +628,7 @@ pub(super) fn product_detail_body(
                 );
             }
             Some(ProductImageState::Loading) => {
-                crate::widgets::paint_skeleton_block(ui.painter(), tile, 8, t, 0);
+                crate::widgets::paint_loading_block(ui.painter(), tile, 8, t, 0);
             }
             _ => {
                 crate::icons::draw(
@@ -793,7 +793,7 @@ pub(crate) fn catalog_body(
     }
     ui.add_space(SP_3);
     let Some(state) = business.catalogs.get(jid) else {
-        crate::widgets::skeleton_rows(ui, t, 4, 64.0, 24.0);
+        crate::widgets::loading_rows(ui, t, 4, 64.0, 24.0);
         return;
     };
     // The draw needs owned copies: painting a row can queue
@@ -826,7 +826,12 @@ pub(crate) fn catalog_body(
         && products.is_empty()
         && collections.as_ref().is_none_or(|c| c.is_empty());
     if failed {
-        crate::widgets::empty_state(ui, t, &crate::i18n::t("business.catalog_failed"));
+        crate::empty_states::inline(
+            ui,
+            t,
+            crate::empty_states::Pictogram::Catalog,
+            &crate::i18n::t("business.catalog_failed"),
+        );
         // A surviving cursor still owes the load-more row
         // below: it is that page's retry in the failure
         // branch too.
@@ -836,7 +841,12 @@ pub(crate) fn catalog_body(
     }
     let collections: Vec<backend::LiveCollection> = collections.unwrap_or_default();
     if !failed && products.is_empty() && collections.is_empty() {
-        crate::widgets::empty_state(ui, t, &crate::i18n::t("business.catalog_empty"));
+        crate::empty_states::inline(
+            ui,
+            t,
+            crate::empty_states::Pictogram::Catalog,
+            &crate::i18n::t("business.catalog_empty"),
+        );
         // An empty view with a surviving cursor still owes
         // the load-more row below: it is the only route to
         // the next page.
@@ -867,7 +877,7 @@ pub(crate) fn catalog_body(
         }
     }
     if loading {
-        crate::widgets::skeleton_rows(ui, t, 2, 64.0, 24.0);
+        crate::widgets::loading_rows(ui, t, 2, 64.0, 24.0);
     } else if let Some(after) = &after {
         let after = after.clone();
         if crate::widgets::button(

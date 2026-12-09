@@ -40,11 +40,15 @@ pub(super) fn account_menu_row(
     danger: bool,
 ) -> (Pos2, bool) {
     let (rrect, rresp) = ui.allocate_exact_size(Vec2::new(size.x - 28.0, 44.0), Sense::click());
-    if rresp.hovered() {
+    // The hover wash eases in on the shared spring, like
+    // every other menu row, instead of snapping on.
+    let hov = crate::anim::hover_factor(ui, ("account_menu_row", label), rresp.hovered());
+    if hov > 0.001 {
+        let base = if t.is_light() { t.bg_panel } else { t.bg_app };
         ui.painter().rect_filled(
             rrect,
             CornerRadius::same(tokens::RADIUS_SMALL),
-            rgb(t.bg_panel_alt),
+            rgb(core::theme::mix(base, t.bg_panel_alt, hov)),
         );
     }
     let label_galley = menu_label_galley(
@@ -76,11 +80,13 @@ pub(super) fn account_switch_rows(
     for slot in known.iter().filter(|slot| slot.id != current) {
         ui.add_space(SP_1_5);
         let (rect, resp) = ui.allocate_exact_size(Vec2::new(width - 28.0, 44.0), Sense::click());
-        if resp.hovered() {
+        let hov = crate::anim::hover_factor(ui, ("account_switch_row", &slot.id), resp.hovered());
+        if hov > 0.001 {
+            let base = if t.is_light() { t.bg_panel } else { t.bg_app };
             ui.painter().rect_filled(
                 rect,
                 CornerRadius::same(tokens::RADIUS_SMALL),
-                rgb(t.bg_panel_alt),
+                rgb(core::theme::mix(base, t.bg_panel_alt, hov)),
             );
         }
         crate::widgets::paint_own_avatar(

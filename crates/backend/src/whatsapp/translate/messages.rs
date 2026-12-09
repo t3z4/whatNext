@@ -1202,7 +1202,7 @@ pub(in super::super) fn structured_text(
             }
             // The hydrated title is final text resolved the
             // same way as the content: when the content is
-            // empty or still a parameter skeleton, the title
+            // empty or still a parameter loading, the title
             // is the body. The same placeholder rule applies.
             use whatsapp_rust::prelude::wa::message::template_message::hydrated_four_row_template::Title;
             if let Some(Title::HydratedTitleText(title)) = &hydrated.title {
@@ -2189,7 +2189,7 @@ fn native_flow_button(index: u32, name: &str, params_json: &str) -> Option<crate
 /// to the Buttons kind; a wrapped interactive message maps to
 /// its own kind. Everything else returns None and lets the
 /// caller's fallthrough file the message as unsupported: the
-/// legacy four-row form's text is a parameter skeleton (its
+/// legacy four-row form's text is a parameter loading (its
 /// HighlyStructuredMessage parts carry a namespace, an element
 /// name and parameter values, never the sentence), and a
 /// hydrated text still holding "{{" placeholders has no
@@ -2224,7 +2224,7 @@ fn template_kind(
 /// holding parameter placeholders cannot be completed from
 /// anything in the payload; when the hydrated title cannot
 /// serve as the body either, the whole message files as
-/// unsupported rather than painting the skeleton.
+/// unsupported rather than painting the loading.
 fn hydrated_template_kind(
     hydrated: &whatsapp_rust::prelude::wa::message::template_message::HydratedFourRowTemplate,
 ) -> LiveMessageKind {
@@ -2488,7 +2488,7 @@ fn classify_unwrapped_deep(
         // whose words cannot be recovered (the legacy
         // four-row form carries parameter placeholders, never
         // the substituted text) file as unsupported instead of
-        // painting placeholder skeletons.
+        // painting placeholder loadings.
         if let Some(kind) = template_kind(template) {
             return (kind, false);
         }

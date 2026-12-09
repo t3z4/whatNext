@@ -244,7 +244,7 @@ impl App {
         self.frame_polls(ui, frame, &ctx);
         if self.session.restore_gate.is_some() {
             // The restore gate holds the paint: the restoring
-            // skeleton is the whole frame until the gate yields
+            // loading is the whole frame until the gate yields
             // (see step_restore_gate).
             self.draw_restoring(ui);
             return;
@@ -451,6 +451,17 @@ impl App {
     }
 }
 
+/// The demo banner exit button's rect: right edge held
+/// 12 px inside the banner at every width, width clamped
+/// so the button never crosses the left inset either.
+fn demo_banner_button_rect(banner: egui::Rect, want_w: f32) -> egui::Rect {
+    let width = want_w.min((banner.width() - 24.0).max(0.0));
+    egui::Rect::from_min_size(
+        egui::Pos2::new(banner.right() - 12.0 - width, banner.center().y - 13.0),
+        egui::Vec2::new(width, 26.0),
+    )
+}
+
 impl App {
     /// The demo session's mark: a slim strip over the
     /// shell naming the demo for what it is, with the exit
@@ -461,33 +472,71 @@ impl App {
         let t = self.tokens();
         let mut exit = false;
         egui::Panel::top("demo_banner").exact_size(34.0).show(root, |ui| {
-            ui.horizontal_centered(|ui| {
-                ui.add_space(12.0);
-                ui.label(
-                    egui::RichText::new(crate::i18n::t("account.demo_session"))
-                        .size(13.0)
-                        .strong()
-                        .color(rgb(t.accent)),
-                );
-                ui.label(
-                    egui::RichText::new(crate::i18n::t("account.demo_banner_body"))
-                        .size(13.0)
-                        .color(rgb(t.text_secondary)),
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.add_space(12.0);
-                    if crate::widgets::button(
-                        ui,
-                        t,
-                        &crate::i18n::t("account.exit_demo"),
-                        crate::widgets::Btn::Secondary,
-                    )
-                    .clicked()
-                    {
-                        exit = true;
-                    }
-                });
+            // Hand-laid inside the panel rect: the exit
+            // button is clamped to the right inset first,
+            // then the title and body share what remains
+            // (the body ellipsizes). A right-to-left
+            // sub-layout after two labels let the button
+            // run past the window edge (owner, 9 Dec 2026).
+            let rect = ui.max_rect();
+            let exit_label = crate::i18n::t("account.exit_demo");
+            let exit_font = crate::theme::medium(13.0);
+            let exit_text_w = ui.ctx().fonts_mut(|f| {
+                f.layout_no_wrap(exit_label.clone(), exit_font.clone(), egui::Color32::WHITE)
+                    .size()
+                    .x
             });
+            let button = demo_banner_button_rect(rect, exit_text_w + 28.0);
+            let response =
+                ui.interact(button, ui.scope_id().with("demo_exit"), egui::Sense::click());
+            let hov = crate::anim::hover_factor(ui, "demo_exit", response.hovered());
+            let fill = core::theme::mix(t.bg_search, t.chip_active, hov);
+            ui.painter().rect_filled(
+                button,
+                egui::CornerRadius::same((button.height() / 2.0).round() as u8),
+                rgb(fill),
+            );
+            ui.painter().text(
+                button.center(),
+                egui::Align2::CENTER_CENTER,
+                &exit_label,
+                exit_font,
+                rgb(t.text_primary),
+            );
+            if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                exit = true;
+            }
+            let title = crate::i18n::t("account.demo_session");
+            let title_font = crate::theme::semibold(13.0);
+            let title_w = ui.ctx().fonts_mut(|f| {
+                f.layout_no_wrap(title.clone(), title_font.clone(), egui::Color32::WHITE).size().x
+            });
+            let cy = rect.center().y;
+            ui.painter().circle_filled(egui::Pos2::new(rect.left() + 16.0, cy), 3.0, rgb(t.accent));
+            ui.painter().text(
+                egui::Pos2::new(rect.left() + 26.0, cy),
+                egui::Align2::LEFT_CENTER,
+                &title,
+                title_font,
+                rgb(t.accent),
+            );
+            let body_x = rect.left() + 26.0 + title_w + 10.0;
+            let body_budget = (button.left() - 12.0 - body_x).max(0.0);
+            if body_budget > 40.0 {
+                let body = crate::widgets::ellipsize(
+                    ui,
+                    &crate::i18n::t("account.demo_banner_body"),
+                    egui::FontId::proportional(13.0),
+                    body_budget,
+                );
+                ui.painter().text(
+                    egui::Pos2::new(body_x, cy),
+                    egui::Align2::LEFT_CENTER,
+                    body,
+                    egui::FontId::proportional(13.0),
+                    rgb(t.text_secondary),
+                );
+            }
         });
         if exit {
             let ctx = root.ctx().clone();
@@ -496,7 +545,7 @@ impl App {
     }
 
     /// The session-restore view: while a stored session
-    /// restores, the first paint is the lazy-load skeleton of
+    /// restores, the first paint is the lazy-load loading of
     /// the shell it is restoring into (chat-list rows beside
     /// conversation bubbles), never a spinner or placeholder
     /// art. No pairing composition and no QR: this device
@@ -514,14 +563,14 @@ impl App {
                         rect.min + egui::vec2(16.0, 16.0),
                         egui::vec2(panel_w - 32.0, rect.height() - 32.0),
                     )));
-                crate::widgets::skeleton_rows(&mut panel, t, 8, 72.0, 26.0);
+                crate::widgets::loading_rows(&mut panel, t, 8, 72.0, 26.0);
                 if rect.width() > panel_w + 240.0 {
                     let mut convo =
                         ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
                             rect.min + egui::vec2(panel_w + 24.0, 24.0),
                             egui::vec2(rect.width() - panel_w - 48.0, rect.height() - 48.0),
                         )));
-                    crate::widgets::skeleton_bubbles(&mut convo, t, 6);
+                    crate::widgets::loading_history(&mut convo, t, 4);
                 }
             },
         );
@@ -958,5 +1007,15 @@ mod tests {
             }),
             "the parked Clear chat confirm must paint its centred 400 pt card with no conversation open"
         );
+    }
+    #[test]
+    fn demo_banner_button_stays_inside_the_right_edge() {
+        for width in [1440.0, 800.0, 420.0, 320.0] {
+            let banner = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(width, 34.0));
+            let button = super::demo_banner_button_rect(banner, 110.0);
+            assert_eq!(button.right(), width - 12.0, "right inset at {width}");
+            assert!(button.left() >= 12.0, "left inset at {width}: {button:?}");
+            assert_eq!(button.height(), 26.0);
+        }
     }
 }

@@ -80,8 +80,7 @@ impl App {
             )
             .clicked()
             {
-                self.shell.settings_page_open = false;
-                self.shell.settings_dest_open = false;
+                self.settings_back();
             }
             ui.add_space(SP_1);
             ui.label(
@@ -324,7 +323,7 @@ fn notify_category_row(
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 56.0), Sense::click());
     let hov = crate::anim::hover_factor(ui, ("notify_category", id), response.hovered());
     if hov > 0.001 {
-        let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
+        let fill = core::theme::mix(t.bg_panel, t.bg_search, hov);
         ui.painter().rect_filled(rect, crate::theme::RADIUS_MICRO, rgb(fill));
     }
     let cy = rect.center().y;

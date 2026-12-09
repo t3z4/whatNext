@@ -125,6 +125,8 @@ pub(crate) fn initial_shell(args: &Args, tab_opens_shortcuts: bool) -> ShellStat
         settings_page_open: false,
         settings_dest_open: (std::env::args().any(|a| a == "--tab") && !tab_opens_shortcuts)
             || args.settings_search.is_some(),
+        settings_back_stack: Vec::new(),
+        language_menu_open: args.language_menu,
         settings_painted_frame: None,
         shortcuts_open: tab_opens_shortcuts,
         theme_dialog_open: false,

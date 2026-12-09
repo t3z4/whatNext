@@ -22,15 +22,14 @@ pub(crate) fn window_visible(ctx: &egui::Context) -> bool {
 /// drawn from has been released.
 #[derive(Clone, Copy)]
 pub(super) enum RowPick {
-    /// Open the chat's profile dock (the native row menu's
-    /// first item, S7).
-    ViewProfile,
+    /// Set the chat's archived state, through
+    /// `apply_chat_action`.
+    SetArchived(bool),
     /// Set the chat's pinned state.
     SetPinned(bool),
-    /// Set the chat's locked state.
-    SetLocked(bool),
-    /// Open the label checklist for the chat.
-    LabelPicker,
+    /// Open the list (label) checklist for the chat, anchored
+    /// at the submenu row's right edge.
+    LabelPicker(egui::Pos2),
     /// Mute the chat for the chosen duration, through the
     /// real mute path (`apply_mute_for`).
     Mute(crate::live::MuteChoice),
@@ -38,6 +37,14 @@ pub(super) enum RowPick {
     Unmute,
     /// Mark the chat as unread (section 24).
     MarkUnread,
+    /// Mark the chat as read, through the MarkChatRead patch.
+    MarkRead,
+    /// Set the chat's favorite state, through
+    /// `apply_favorite`.
+    SetFavorite(bool),
+    /// Block or unblock the DM contact, through
+    /// `toggle_block_contact`.
+    ToggleBlock,
     /// Open the clear-chat confirmation for the chat.
     ClearChat,
     /// Open the delete-chat confirmation for the chat.

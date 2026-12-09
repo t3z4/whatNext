@@ -549,7 +549,7 @@ fn calls_panel_demo_frame_keeps_the_bundled_portraits() {
 /// The resolver the panel paints from: a DM caller and a
 /// group with staged pictures resolve through the funnel;
 /// a chat with no JID yet and a chat whose picture fetch is
-/// in flight read Loading (the skeleton disc), and an
+/// in flight read Loading (the loading disc), and an
 /// unknown chat id stays out of the map.
 #[test]
 fn call_photos_resolves_only_chats_with_a_picture() {

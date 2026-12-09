@@ -66,7 +66,7 @@ accounts can be stored on one device and switched from
 the profile menu, and a demo session with sample data can
 be opened from the link screen without pairing (also
 available offline as `-- --demo`). While content syncs,
-surfaces show lazy-load skeleton states. Colors and
+surfaces show the native loading spinner; there are no skeleton screens. Colors and
 corner radii come from central theme tokens in
 `crates/core/src/theme.rs`, with dark and light schemes.
 Interface text is localized through the locale files

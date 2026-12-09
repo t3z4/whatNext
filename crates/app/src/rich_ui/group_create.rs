@@ -171,6 +171,7 @@ pub(crate) fn draw_participants_page(
                 t,
                 egui::Id::unique("new_group_search"),
                 &crate::i18n::t("chats.search_name_number_username"),
+                &crate::i18n::t("search.clear"),
                 &mut app.panels.groups.create_search,
             );
             if !app.panels.groups.create_participants.is_empty() {
@@ -213,7 +214,12 @@ fn draw_participant_list(app: &mut crate::state::App, ui: &mut egui::Ui, t: core
     app.ensure_picker_abouts(&contacts);
     if contacts.is_empty() {
         ui.add_space(SP_2);
-        crate::widgets::empty_state(ui, t, &crate::i18n::t("chats.no_contacts"));
+        crate::empty_states::inline(
+            ui,
+            t,
+            crate::empty_states::Pictogram::Person,
+            &crate::i18n::t("chats.no_contacts"),
+        );
         ui.add_space(SP_1);
         return;
     }

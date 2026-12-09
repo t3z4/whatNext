@@ -1547,9 +1547,9 @@ fn native_flow_interactive_keeps_its_buttons() {
 /// parameter placeholders, with no title that can serve,
 /// files as unsupported: nothing in the payload carries
 /// the values the placeholders name, so painting the
-/// skeleton would put words in the sender's mouth.
+/// loading would put words in the sender's mouth.
 #[test]
-fn skeleton_template_files_as_unsupported() {
+fn loading_template_files_as_unsupported() {
     let mut inner = wa::message::template_message::HydratedFourRowTemplate::default();
     inner.hydrated_content_text = Some("Hello {{1}}, your code is {{2}}".to_owned());
     let mut template = wa::message::TemplateMessage::default();

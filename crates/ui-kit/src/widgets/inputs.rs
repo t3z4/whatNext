@@ -447,18 +447,29 @@ pub fn checkbox_row(ui: &mut egui::Ui, t: Tokens, checked: bool, label: &str) ->
 }
 
 /// The one search pill for list panels (chat list, starred,
-/// calls): a glass pill with the search glyph, a frameless 15 pt
-/// editor, and the shared accent focus ring. Each panel passes
+/// calls) and the pickers: a glass pill with the search glyph,
+/// a frameless 15 pt editor, a clear disc while the query is
+/// non-empty (the native field's own way out, so a query never
+/// has to be selected and deleted by hand), and the shared
+/// accent focus ring, which fades in on the switch spring
+/// while the glyph takes the accent with it. Each panel passes
 /// its own stable [`egui::Id`] so the panels keep separate
-/// editor state. Returns the editor's response.
+/// editor state, and the localized clear label for the disc's
+/// tooltip. Returns the editor's response; a clear marks it
+/// changed, like typing does.
 pub fn search_pill(
     ui: &mut egui::Ui,
     t: Tokens,
     id: egui::Id,
     hint: &str,
+    clear_label: &str,
     value: &mut String,
 ) -> egui::Response {
-    let search_width = (ui.available_width() - 46.0).max(80.0);
+    let has_query = !value.is_empty();
+    let clear_w = if has_query { 28.0 } else { 0.0 };
+    let search_width = (ui.available_width() - 46.0 - clear_w).max(60.0);
+    let focused = ui.ctx().memory(|m| m.has_focus(id));
+    let focus_p = crate::anim::switch_factor(ui, ("search_pill_focus", id), focused);
     let search_frame = egui::Frame::new()
         .fill(crate::theme::glass_tint(t, t.bg_search))
         .corner_radius(CornerRadius::same(20))
@@ -473,7 +484,7 @@ pub fn search_pill(
                         crate::icons::Icon::Search,
                         irect.center(),
                         crate::icons::SIZE_MENU,
-                        rgb(t.text_faint),
+                        rgb(core::theme::mix(t.text_faint, t.accent, focus_p)),
                         crate::theme::glass_tint(t, t.bg_search),
                     );
                 }
@@ -483,19 +494,63 @@ pub fn search_pill(
                     .font(FontId::proportional(15.0))
                     .desired_width(search_width)
                     .frame(egui::Frame::NONE);
-                ui.add(search)
+                let resp = ui.add(search);
+                let mut cleared = false;
+                if has_query {
+                    let (x_rect, x_resp) =
+                        ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+                    let hov =
+                        crate::anim::hover_factor(ui, ("search_pill_clear", id), x_resp.hovered());
+                    let press = crate::anim::press_scale_factor(
+                        ui,
+                        ("search_pill_clear", id),
+                        x_resp.is_pointer_button_down_on(),
+                    );
+                    if hov > 0.001 {
+                        ui.painter().circle_filled(
+                            x_rect.center(),
+                            11.0 * (1.0 - 0.08 * press),
+                            rgb(core::theme::mix(t.bg_search, t.bg_panel_alt, hov)),
+                        );
+                    }
+                    crate::icons::draw(
+                        ui.painter(),
+                        crate::icons::Icon::X,
+                        x_rect.center(),
+                        15.0 * (1.0 - 0.08 * press),
+                        rgb(core::theme::mix(t.text_secondary, t.text_primary, hov)),
+                        crate::theme::glass_tint(t, t.bg_search),
+                    );
+                    let x_resp = x_resp
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text(clear_label);
+                    if x_resp.clicked() {
+                        value.clear();
+                        cleared = true;
+                    }
+                }
+                (resp, cleared)
             })
             .inner
         });
-    if search_frame.inner.has_focus() {
+    if focus_p > 0.001 {
+        let ring = t.accent;
         ui.painter().rect_stroke(
             search_frame.response.rect,
             CornerRadius::same(20),
-            Stroke::new(1.5_f32, rgb(t.accent)),
+            Stroke::new(
+                1.5_f32,
+                Color32::from_rgba_unmultiplied(ring.0, ring.1, ring.2, (255.0 * focus_p) as u8),
+            ),
             egui::StrokeKind::Inside,
         );
     }
-    search_frame.inner
+    let (mut resp, cleared) = search_frame.inner;
+    if cleared {
+        resp.mark_changed();
+        resp.request_focus();
+    }
+    resp
 }
 
 #[cfg(test)]

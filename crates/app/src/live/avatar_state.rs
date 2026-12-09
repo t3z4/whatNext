@@ -1,5 +1,5 @@
 //! Avatar picture-state resolution: photo, loading or known
-//! absent, so surfaces paint the lazy-load skeleton while a
+//! absent, so surfaces paint the lazy-load loading while a
 //! picture fetch is in flight and the native default avatar
 //! only for an identity known to have no picture.
 
@@ -7,7 +7,7 @@ use crate::state::App;
 
 /// One identity's picture state for painting: the photo
 /// when it landed, `Loading` while its fetch is in flight
-/// (the skeleton disc paints), `Absent` only when the
+/// (the loading disc paints), `Absent` only when the
 /// identity is known to have no picture (a fresh negative)
 /// or no fetch can run. Callers run `ensure_avatar` first,
 /// exactly as for [`App::live_avatar`]: a first paint arms

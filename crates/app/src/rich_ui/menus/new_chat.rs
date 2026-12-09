@@ -162,6 +162,7 @@ pub(super) fn country_picker_body(
         t,
         egui::Id::unique("new_contact_country_search"),
         &crate::i18n::t("connect.search_country"),
+        &crate::i18n::t("search.clear"),
         &mut new_chat.country_search,
     );
     ui.add_space(SP_2);

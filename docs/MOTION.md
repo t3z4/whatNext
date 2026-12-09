@@ -46,14 +46,16 @@ display frame and nothing else. A timed wake
 (`request_repaint_after`) caps a run below the refresh rate
 and drifts against vsync, which steps the motion visibly;
 the previous system did exactly that (50 ms wakes on panel
-slides, 16 ms on popups, 50 ms on the skeleton glimmer), and
+slides, 16 ms on popups), and
 that pacing, more than any easing curve, was the stiffness.
 When nothing is moving, nothing requests repaints.
 
 The Advanced Animations switch governs everything: off lands
 every surface in its end state on the same frame, app-wide,
-including popups, washes and the skeleton glimmer (which
-rests at its mid tone). The switch is published into the
+including popups and washes. Loading has no skeleton
+screens or glimmer at all, like WhatsApp: a spinner
+where native shows one, plain tile surfaces elsewhere,
+content when ready. The switch is published into the
 egui context once per frame; every helper reads it.
 
 ## What deliberately does not move

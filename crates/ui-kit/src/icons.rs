@@ -375,6 +375,41 @@ pub fn draw(
     text_glyph(painter, icon, center, size, color, "whatNext-material");
 }
 
+/// Draws `icon` with its ink centred exactly on `center`:
+/// font metrics centre the em box, and glyphs whose ink
+/// sits off that box (the channel bubble and its tail,
+/// the group trio, the Meta AI flower) read off-centre
+/// inside a disc. Avatar painters use this so the mark is
+/// pixel-symmetric in its disc; layout icons keep [`draw`].
+pub fn draw_centered_ink(
+    painter: &egui::Painter,
+    icon: Icon,
+    center: Pos2,
+    size: f32,
+    color: Color32,
+    bg: Color32,
+) {
+    let (ch, family, font_size) = if let Some(ch) = wds_glyph(icon) {
+        (ch, "whatNext-wds", size)
+    } else {
+        (glyph(icon), "whatNext-material", size * optical(icon))
+    };
+    let font = FontId::new(font_size, FontFamily::Name(family.into()));
+    let galley = painter.ctx().fonts_mut(|f| f.layout_no_wrap(ch.to_string(), font, color));
+    // galley.rect is the ink bounds relative to the layout
+    // origin; shifting the origin by its centre puts the
+    // ink centre on `center`.
+    let origin = center - galley.rect.center().to_vec2();
+    if icon == Icon::MetaAi {
+        // The flower paints in gradient bands around its
+        // centre; hand it the ink-centred centre.
+        let ink_center = origin + galley.rect.center().to_vec2();
+        let _ = bg;
+        return draw_meta_ai(painter, ink_center, size, "whatNext-wds");
+    }
+    painter.galley(origin, galley, color);
+}
+
 /// The selected state of [`draw`]: Material glyphs
 /// come from the FILL 1 instance of the same font, WDS glyphs
 /// from the filled WDS font.
