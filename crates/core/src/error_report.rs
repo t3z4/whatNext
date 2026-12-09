@@ -71,6 +71,8 @@ pub struct ErrorOrigin {
 }
 
 impl ErrorOrigin {
+    /// Builds an origin from its parts; scrubbing happens
+    /// when a report captures it.
     #[must_use]
     pub fn new(subsystem: &str, operation: &str, kind: &str, chain: Vec<String>) -> Self {
         Self {
@@ -116,7 +118,9 @@ pub struct ErrorReport {
     /// How many times this same failure was seen, and the
     /// first/last sighting, when the log deduped repeats.
     pub occurrences: u32,
+    /// First sighting of a deduped repeat, when known.
     pub first_seen_unix: Option<i64>,
+    /// Most recent sighting of a deduped repeat, when known.
     pub last_seen_unix: Option<i64>,
     /// The app version that produced the error.
     pub app_version: String,
@@ -155,6 +159,7 @@ impl ErrorReport {
     /// Captures a report with its exact origin and dedupe
     /// bookkeeping attached.
     #[must_use]
+    #[allow(clippy::too_many_arguments)]
     pub fn capture_detailed(
         message: &str,
         source: Option<&str>,
