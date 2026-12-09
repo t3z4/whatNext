@@ -422,13 +422,20 @@ fn parse_full_date(label: &str) -> Option<(i64, u32, u32)> {
     let month = parts.next()?;
     let m = MONTHS.iter().position(|name| *name == month)? as u32 + 1;
     let y: i64 = parts.next()?.parse().ok()?;
+    // The label names a real day or it names no day: an
+    // out-of-range day or year, or trailing text, must not
+    // sort or jump as a date the formatter never wrote.
+    if parts.next().is_some() || !(1..=9999).contains(&y) || d == 0 || d > 31 {
+        return None;
+    }
     Some((y, m, d))
 }
 
 /// Parses an "HH:MM" display clock into (hour, minute).
 fn parse_clock(time: &str) -> Option<(u32, u32)> {
     let (h, m) = time.split_once(':')?;
-    Some((h.parse().ok()?, m.parse().ok()?))
+    let (h, m): (u32, u32) = (h.parse().ok()?, m.parse().ok()?);
+    (h < 24 && m < 60).then_some((h, m))
 }
 
 /// Days since the unix epoch for a civil date (Howard Hinnant's

@@ -284,6 +284,20 @@ pub fn issue_url_for(title: &str, body: &str) -> String {
     if url.len() <= MAX_URL_CHARS {
         return url;
     }
+    // A title that alone busts the ceiling is shortened
+    // first; the body truncation below cannot fix it.
+    let mut title = title.to_owned();
+    while build(&title).len() > MAX_URL_CHARS && !title.is_empty() {
+        let half = title.char_indices().nth(title.chars().count() / 2).map_or(0, |(i, _)| i);
+        title.truncate(half);
+    }
+    let build = |body: &str| {
+        format!(
+            "https://github.com/{GITHUB_REPO}/issues/new?title={}&body={}",
+            percent_encode(&title),
+            percent_encode(body),
+        )
+    };
     let mut body = body.to_owned();
     loop {
         let candidate = format!("{body}{TRUNCATED_NOTE}");
@@ -328,12 +342,13 @@ fn scrub_jids(text: &str) -> String {
             // address like alice@bot.com shares a prefix with
             // the bot JID domain and is not a JID.
             let matched = DOMAINS.iter().find(|d| {
-                rest.strip_prefix(**d).is_some_and(|tail| {
-                    !tail
+                // Domains are case-insensitive; an uppercase
+                // spelling is the same JID and scrubs the same.
+                rest.get(..d.len()).is_some_and(|head| head.eq_ignore_ascii_case(d))
+                    && !rest[d.len()..]
                         .chars()
                         .next()
                         .is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'))
-                })
             });
             if let Some(domain) = matched {
                 // Drop the local part already emitted: JID
@@ -566,5 +581,28 @@ mod tests {
         let body = percent_decode(query_param(&url, "body"));
         assert!(body.contains("[Truncated:"), "body must say it was truncated: {body}");
         assert!(body.starts_with("whatNext error report"), "{body}");
+    }
+
+    #[test]
+    fn scrub_jids_covers_uppercase_domains() {
+        for jid in [
+            "6281234567890@S.WHATSAPP.NET",
+            "120363000000000005@Newsletter",
+            "status@BROADCAST",
+            "123456789@LID",
+        ] {
+            let out = scrub_jids(&format!("fetch for {jid} failed"));
+            assert!(!out.contains('@'), "{jid} survived scrubbing: {out}");
+            assert!(out.contains("***"), "{jid} was not masked: {out}");
+        }
+        // An ordinary address in uppercase is still ordinary.
+        assert_eq!(scrub_jids("mail ALICE@BOT.COM"), "mail ALICE@BOT.COM");
+    }
+
+    #[test]
+    fn issue_url_caps_a_huge_title_too() {
+        let url = issue_url_for(&"x".repeat(20_000), "body");
+        assert!(url.len() <= 7_500, "url is {} chars", url.len());
+        assert!(url.contains("body=body"), "{url}");
     }
 }

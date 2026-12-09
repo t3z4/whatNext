@@ -139,3 +139,13 @@
 "connect.passkey_verifying" = "Passkey diterima. Menyelesaikan penautan…"
 "connect.passkey_confirm_body" = "Periksa kode ini cocok dengan kode yang ditampilkan untuk penautan ini, lalu konfirmasikan."
 "connect.passkey_confirm_button" = "Konfirmasi"
+
+# ---- tray notices ----
+"tray.still_running_title" = "whatNext masih berjalan"
+"tray.still_running_body" = "whatNext berpindah ke baki sistem. Buka lagi dari ikon baki, atau keluar dari menu ikon baki."
+"tray.hide_failed_title" = "whatNext tidak dapat bersembunyi di baki pada desktop ini"
+"tray.hide_failed_body" = "Jendela tetap terlihat saat whatNext mencoba berpindah ke baki, jadi menutup jendela sekarang keluar dari whatNext."
+"shell.link_not_openable" = "Tautan tersebut bukan tautan whatNext yang dapat dibuka oleh build ini."
+"shell.link_demo" = "Tautan terbuka di klien live; demo tidak dapat mengikutinya."
+"shell.link_chat_missing" = "Tautan tersebut mengarah ke chat yang tidak dimiliki akun ini: {jid}"
+"shell.link_chat_locked" = "Chat tersebut berada di folder terkunci; buka kunci folder terlebih dahulu."

@@ -498,10 +498,20 @@ impl App {
                 egui::CornerRadius::same((button.height() / 2.0).round() as u8),
                 rgb(fill),
             );
+            // The exit label ellipsizes inside its clamped
+            // button: on a very narrow window the button
+            // yields first, and the text ends with the mark
+            // instead of painting past the button's edge.
+            let exit_shown = crate::widgets::ellipsize(
+                ui,
+                &exit_label,
+                exit_font.clone(),
+                (button.width() - 16.0).max(0.0),
+            );
             ui.painter().text(
                 button.center(),
                 egui::Align2::CENTER_CENTER,
-                &exit_label,
+                exit_shown,
                 exit_font,
                 rgb(t.text_primary),
             );
@@ -510,15 +520,24 @@ impl App {
             }
             let title = crate::i18n::t("account.demo_session");
             let title_font = crate::theme::semibold(tokens::shell::META_SIZE);
+            // The title ellipsizes in the space the exit
+            // button leaves it, so it can never paint under
+            // the button on a narrow window; the body then
+            // starts after the title as actually shown.
+            let title_budget = (button.left() - 12.0 - (rect.left() + 26.0)).max(0.0);
+            let title_shown =
+                crate::widgets::ellipsize(ui, &title, title_font.clone(), title_budget);
             let title_w = ui.ctx().fonts_mut(|f| {
-                f.layout_no_wrap(title.clone(), title_font.clone(), egui::Color32::WHITE).size().x
+                f.layout_no_wrap(title_shown.clone(), title_font.clone(), egui::Color32::WHITE)
+                    .size()
+                    .x
             });
             let cy = rect.center().y;
             ui.painter().circle_filled(egui::Pos2::new(rect.left() + 16.0, cy), 3.0, rgb(t.accent));
             ui.painter().text(
                 egui::Pos2::new(rect.left() + 26.0, cy),
                 egui::Align2::LEFT_CENTER,
-                &title,
+                title_shown,
                 title_font,
                 rgb(t.accent),
             );
@@ -559,7 +578,8 @@ impl App {
             root,
             |ui| {
                 let rect = ui.max_rect();
-                let panel_w = (rect.width() * 0.38).clamp(280.0, 440.0);
+                let panel_w =
+                    (rect.width() * 0.38).clamp(280.0, 440.0).min((rect.width() - 32.0).max(0.0));
                 let mut panel =
                     ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
                         rect.min + egui::vec2(16.0, 16.0),
