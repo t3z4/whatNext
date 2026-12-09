@@ -1321,7 +1321,7 @@ mod tests {
             "Export failed for 6281234567890@s.whatsapp.net",
             None,
             "Exports",
-            "0.8.0",
+            "0.9.0",
             core::error_report::SessionSummary::demo(),
         );
         let bundle = bundle_markdown(&[(entry, report.to_text())]);

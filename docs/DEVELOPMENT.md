@@ -143,7 +143,7 @@ a build problem.
   clippy results and fence maxima. When that happens, re-measure
   before assuming the tree regressed: run the gate on the previous
   stable (rustup toolchain install <version>) and on the new one,
-  and diff the failure sets. The DX-02 measurement run is an
+  and diff the failure sets. The measurement run is an
   example: on stable 1.100.1 the base tree shows 127 pre-existing
   rustfmt diffs and 2 pre-existing clippy errors in `core` that
   1.93.1-era tooling did not produce.
@@ -213,7 +213,7 @@ standard the release profile's comments follow.
 
 Venue: an Upstash Box, large (8 vCPU, 16 GiB), aarch64, Debian 13,
 rustc 1.100.1 (floating stable at measurement time), pids.max 512,
-30 GB disk. Measured 2026-12-06 for DX-02. Your laptop will differ;
+30 GB disk. Measured 2026-12-06. Your laptop will differ;
 the shape (what dominates what) is the point.
 
 | Command | Cold | Warm |
@@ -236,5 +236,5 @@ real number in the same commit that verifies it.
 
 No full-gate time is published here on purpose: while base legs
 are red (the calls defect above, plus the fences and fmt/clippy
-drift recorded in the DX-02 evidence), a single gate number would
+drift recorded with it), a single gate number would
 be fiction of the same kind this package exists to remove.

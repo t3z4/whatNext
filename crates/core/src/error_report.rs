@@ -449,7 +449,7 @@ mod tests {
             3,
             Some(100),
             Some(300),
-            "0.8.0",
+            "0.9.0",
             SessionSummary::new("live", true, "synced"),
         );
         let text = report.to_text();
@@ -475,7 +475,7 @@ mod tests {
             1,
             None,
             None,
-            "0.8.0",
+            "0.9.0",
             SessionSummary::demo(),
         );
         let text = report.to_text();
