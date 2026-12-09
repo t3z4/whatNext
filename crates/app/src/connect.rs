@@ -390,14 +390,14 @@ impl App {
         );
         match state {
             Slot::Connecting => {
-                // The QR has not arrived: a skeleton block in
+                // The QR has not arrived: a loading block in
                 // the slot (never a code-shaped graphic), with
                 // the waiting words under it.
                 let side = (rect.width() - 56.0).max(80.0);
                 slot.add_space(28.0);
                 let (block, _) =
                     slot.allocate_exact_size(egui::vec2(side, side), egui::Sense::hover());
-                crate::widgets::paint_skeleton_block(slot.painter(), block, 8, t, 0);
+                crate::widgets::paint_loading_block(slot.painter(), block, 8, t, 0);
                 slot.add_space(SP_2);
                 slot.label(
                     RichText::new(crate::i18n::t("connect.waiting_qr"))
@@ -514,7 +514,7 @@ impl App {
                 ui.add_space(SP_2);
                 let (bar, _) =
                     ui.allocate_exact_size(egui::vec2(240.0, 12.0), egui::Sense::hover());
-                crate::widgets::paint_skeleton_bar(ui.painter(), bar, t, 0);
+                crate::widgets::paint_loading_bar(ui.painter(), bar, t, 0);
                 ui.add_space(SP_2);
                 ui.label(
                     RichText::new(crate::i18n::t("connect.waiting_code"))

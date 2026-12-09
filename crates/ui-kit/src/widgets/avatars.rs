@@ -32,7 +32,7 @@ pub struct AvatarPair {
 
 /// What an identity's profile picture is doing right now, the
 /// three states every avatar surface must tell apart. `Photo`
-/// paints the picture. `Loading` paints the skeleton disc:
+/// paints the picture. `Loading` paints the loading disc:
 /// the fetch is in flight and whether a picture exists is not
 /// known yet, so no initial, silhouette or glyph may stand in
 /// for it. `Absent` paints the WhatsApp default avatar: the
@@ -209,7 +209,7 @@ pub fn paint_avatar(
 }
 
 /// [`paint_avatar`] with the picture state: the photo when
-/// it landed, the skeleton disc while it loads, the default
+/// it landed, the loading disc while it loads, the default
 /// form only when the identity is known to have no picture.
 pub fn paint_avatar_state(
     painter: &egui::Painter,
@@ -222,7 +222,7 @@ pub fn paint_avatar_state(
 ) {
     match photo {
         AvatarPhoto::Photo(tex) => paint_photo_avatar(painter, center, radius, tex),
-        AvatarPhoto::Loading => super::paint_skeleton_disc(painter, center, radius),
+        AvatarPhoto::Loading => super::paint_loading_disc(painter, center, radius),
         AvatarPhoto::Absent => paint_avatar(painter, center, radius, name, group, seed),
     }
 }
@@ -254,7 +254,7 @@ pub fn paint_avatar_unnamed(
 }
 
 /// The person avatar with its picture state: the photo when
-/// it landed, the skeleton disc while it loads, the default
+/// it landed, the loading disc while it loads, the default
 /// initial/silhouette only when the identity is known to have
 /// no picture.
 pub fn paint_person_avatar_state(
@@ -267,13 +267,13 @@ pub fn paint_person_avatar_state(
 ) {
     match photo {
         AvatarPhoto::Photo(tex) => paint_photo_avatar(painter, center, radius, tex),
-        AvatarPhoto::Loading => super::paint_skeleton_disc(painter, center, radius),
+        AvatarPhoto::Loading => super::paint_loading_disc(painter, center, radius),
         AvatarPhoto::Absent => paint_person_avatar(painter, center, radius, name, seed),
     }
 }
 
 /// The no-name avatar with its picture state, for a call or
-/// row whose chat is not loaded: loading paints the skeleton
+/// row whose chat is not loaded: loading paints the loading
 /// disc, never the silhouette standing in for an identity
 /// that has not arrived yet.
 pub fn paint_avatar_unnamed_state(
@@ -286,7 +286,7 @@ pub fn paint_avatar_unnamed_state(
 ) {
     match photo {
         AvatarPhoto::Photo(tex) => paint_photo_avatar(painter, center, radius, tex),
-        AvatarPhoto::Loading => super::paint_skeleton_disc(painter, center, radius),
+        AvatarPhoto::Loading => super::paint_loading_disc(painter, center, radius),
         AvatarPhoto::Absent => paint_avatar_unnamed(painter, center, radius, group, seed),
     }
 }
@@ -381,7 +381,7 @@ pub fn paint_community_tile(
 }
 
 /// The community tile with its picture state: while the
-/// community picture loads the tile is a skeleton block in
+/// community picture loads the tile is a loading block in
 /// the tile's own rounded-square shape, never the trio glyph
 /// standing in for a picture that may still arrive; the glyph
 /// tile is only for a community known to have no picture.
@@ -389,7 +389,7 @@ pub fn paint_community_tile_state(ui: &egui::Ui, rect: egui::Rect, seed: u8, pho
     let corner = (rect.width() * 0.22).round() as u8;
     match photo {
         AvatarPhoto::Loading => {
-            let fill = super::skeleton_fill_painter(ui.painter(), 0);
+            let fill = super::loading_fill_painter(ui.painter(), 0);
             ui.painter().rect_filled(rect, CornerRadius::same(corner), fill);
         }
         AvatarPhoto::Photo(tex) => {
@@ -464,7 +464,7 @@ pub fn paint_chat_avatar_photo_own(
 
 /// The chat avatar dispatch with the picture state: while
 /// the picture loads, every kind (contact, group, channel,
-/// Meta AI, own account) paints the skeleton disc; the
+/// Meta AI, own account) paints the loading disc; the
 /// default forms, the Meta AI glyph disc included, are only
 /// for a chat known to have no picture.
 pub fn paint_chat_avatar_state(
@@ -497,7 +497,7 @@ fn paint_chat_avatar_photo_as(
     own_account: bool,
 ) {
     if photo.is_loading() {
-        super::paint_skeleton_disc(painter, center, radius);
+        super::paint_loading_disc(painter, center, radius);
     } else if let Some(tex) = photo.photo() {
         paint_photo_avatar(painter, center, radius, tex);
     } else if chat.meta_ai {
@@ -658,8 +658,8 @@ pub fn paint_community_composite(
 }
 
 /// The composite with picture states: a loading community
-/// picture paints the skeleton square and a loading group
-/// picture the skeleton circle, each in its element's shape;
+/// picture paints the loading square and a loading group
+/// picture the loading circle, each in its element's shape;
 /// the glyph forms are only for elements known to have no
 /// picture.
 #[allow(clippy::too_many_arguments)]
@@ -681,7 +681,7 @@ pub fn paint_community_composite_state(
     let square = egui::Rect::from_center_size(center, Vec2::splat(side));
     match community_photo {
         AvatarPhoto::Loading => {
-            let fill = super::skeleton_fill_painter(painter, 0);
+            let fill = super::loading_fill_painter(painter, 0);
             painter.rect_filled(square, CornerRadius::same(corner.round() as u8), fill);
         }
         AvatarPhoto::Photo(tex) => {
@@ -723,7 +723,7 @@ pub fn paint_community_composite_state(
     painter.circle_filled(circle_center, circle_r + 2.0, row_surface);
     match group_photo {
         AvatarPhoto::Loading => {
-            let fill = super::skeleton_fill_painter(painter, 1);
+            let fill = super::loading_fill_painter(painter, 1);
             painter.circle_filled(circle_center, circle_r, fill);
         }
         AvatarPhoto::Photo(tex) => {

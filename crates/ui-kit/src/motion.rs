@@ -196,28 +196,6 @@ pub fn ease_wa_press(t: f64) -> f64 {
     cubic_bezier_ease(0.2, 0.0, 0.0, 1.0, t)
 }
 
-/// The CSS ease-in-out curve, cubic-bezier(.42,0,.58,1): WA
-/// Web's glimmer (skeleton) timing function.
-#[must_use]
-pub fn ease_css_in_out(t: f64) -> f64 {
-    cubic_bezier_ease(0.42, 0.0, 0.58, 1.0, t)
-}
-
-/// WA Web's glimmer (skeleton placeholder) as a 0..1 factor at
-/// absolute time `time` (seconds): the vendored stylesheet sets
-/// the glimmer animation to 1s, ease-in-out, direction
-/// alternate, so the factor eases up over one second and back
-/// down over the next, forever. `stagger` shifts the phase per
-/// element (WA staggers by -.1s steps). Callers map the factor
-/// onto their placeholder tone; a surface that is not loading
-/// never calls this, so an idle app never repaints for it.
-#[must_use]
-pub fn glimmer_factor(time: f64, stagger: f64) -> f32 {
-    let phase = (time + stagger).rem_euclid(2.0);
-    let leg = if phase < 1.0 { phase } else { 2.0 - phase };
-    ease_css_in_out(leg) as f32
-}
-
 /// Whether interface animation is on, published by the app
 /// once per frame from the Advanced Animations switch. Stored
 /// in egui temp data so the free-function helpers in `anim`
@@ -585,18 +563,6 @@ mod tests {
         assert!((ease_css_in_out(0.25) + ease_css_in_out(0.75) - 1.0).abs() < 1e-4);
     }
 
-    #[test]
-    fn glimmer_factor_alternates_on_a_two_second_cycle() {
-        assert_eq!(glimmer_factor(0.0, 0.0), 0.0);
-        assert!((glimmer_factor(0.5, 0.0) - 0.5).abs() < 1e-6, "mid-leg is the midpoint");
-        assert_eq!(glimmer_factor(1.0, 0.0), 1.0, "peak at one second");
-        assert!((glimmer_factor(1.5, 0.0) - 0.5).abs() < 1e-6, "eases back down");
-        assert_eq!(glimmer_factor(2.0, 0.0), 0.0, "cycle restarts");
-        // A negative stagger (WA's per-element offset) only
-        // shifts the phase.
-        assert_eq!(glimmer_factor(0.1, -0.1), 0.0);
-        assert!(glimmer_factor(0.6, -0.1) > 0.0);
-    }
 
     #[test]
     fn animation_completes_and_stops_requesting_repaints() {

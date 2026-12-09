@@ -149,9 +149,9 @@ pub(crate) fn draw_call_stage(
             egui::Color32::WHITE,
         );
     } else {
-        // No remote frame yet: the stage is a skeleton
+        // No remote frame yet: the stage is a loading
         // block, never a placeholder glyph.
-        crate::widgets::paint_skeleton_block(ui.painter(), rect, 12, t, 0);
+        crate::widgets::paint_loading_block(ui.painter(), rect, 12, t, 0);
     }
     // The local preview tile. It
     // paints only when the stage
@@ -167,7 +167,7 @@ pub(crate) fn draw_call_stage(
             Vec2::new(88.0, 62.0),
         );
         if media_preview.is_none() && call.video {
-            crate::widgets::paint_skeleton_block(ui.painter(), tile, 8, t, 1);
+            crate::widgets::paint_loading_block(ui.painter(), tile, 8, t, 1);
         }
     }
     if let Some(ref tex) = media_preview {

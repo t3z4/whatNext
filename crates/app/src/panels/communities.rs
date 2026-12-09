@@ -1821,7 +1821,7 @@ impl App {
                         if communities.is_empty()
                             && self.session.live.as_ref().is_some_and(|s| s.syncing)
                         {
-                            crate::widgets::skeleton_rows(ui, t, 5, 72.0, 24.0);
+                            crate::widgets::loading_rows(ui, t, 5, 72.0, 24.0);
                         } else if communities.is_empty() {
                             Self::draw_communities_empty(ui, t);
                         } else {

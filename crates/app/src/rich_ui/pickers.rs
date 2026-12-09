@@ -460,8 +460,8 @@ impl App {
                     None => tile_add(ui, t, |ui| {
                         // Two no-texture states share this
                         // tile. While the by-reference fetch
-                        // is still in flight the tile glimmers
-                        // (the pack tiles' skeleton language,
+                        // is still in flight the tile rests
+                        // (the pack tiles' loading language,
                         // staggered by the tile's hash, frozen
                         // under Motion Off) and senses hover
                         // only: a click has nothing to send
@@ -480,26 +480,18 @@ impl App {
                         // as a pack tile whose preview failed
                         // still sends its file. Before this
                         // distinction existed the failed tiles
-                        // glimmered forever, indistinguishable
+                        // rested forever, indistinguishable
                         // from stickers still on their way.
                         let landed =
                             self.conversation.picker.synced_sticker_bytes.contains_key(hash);
                         let sense =
                             if landed { egui::Sense::click() } else { egui::Sense::hover() };
                         let (rect, resp) = ui.allocate_exact_size(Vec2::new(52.0, 52.0), sense);
-                        let now = ui.ctx().input(|i| i.time);
-                        let pulse = if landed {
-                            1.0
-                        } else {
-                            // The glimmer advances on input
-                            // time, and nothing else repaints
-                            // while a synced tile waits for its
-                            // texture, so the animated branch
-                            // asks for the next frame itself.
-                            ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
-                            let step = hash.bytes().map(u32::from).sum::<u32>() % 10;
-                            0.25 + 0.60 * crate::motion::glimmer_factor(now, -0.1 * f64::from(step))
-                        };
+                        // No skeleton, no glimmer (owner
+                        // correction, 9 Dec 2026): a tile
+                        // still fetching rests on the plain
+                        // tile tone at reduced strength.
+                        let pulse = if landed { 1.0 } else { 0.45 };
                         let base = rgb(t.bg_tile);
                         ui.painter().rect_filled(
                             rect,
@@ -655,7 +647,7 @@ impl App {
                                 }),
                                 None => tile_add(ui, t, |ui| {
                                     // No art yet: the tile speaks the
-                                    // picker's skeleton language instead of
+                                    // picker's loading language instead of
                                     // wearing a stock button (a pending
                                     // preview pulses, a failed one rests
                                     // static), and it still sends on
@@ -669,7 +661,7 @@ impl App {
                                         Vec2::new(52.0, 52.0),
                                         egui::Sense::click(),
                                     );
-                                    // The skeleton pulse: WA Web's glimmer
+                                    // The loading pulse: WA Web's pulse
                                     // (1s ease-in-out, alternate) over the
                                     // tile tone's alpha range, staggered
                                     // per tile like WA's -.1s steps (the
@@ -677,17 +669,7 @@ impl App {
                                     // name so it is stable per tile). A
                                     // failed preview rests at full strength
                                     // instead.
-                                    let now = ui.ctx().input(|i| i.time);
-                                    let pulse = if failed {
-                                        1.0
-                                    } else {
-                                        let step = name.bytes().map(u32::from).sum::<u32>() % 10;
-                                        let g = crate::motion::glimmer_factor(
-                                            now,
-                                            -0.1 * f64::from(step),
-                                        );
-                                        0.25 + 0.60 * g
-                                    };
+                                    let pulse = if failed { 1.0 } else { 0.45 };
                                     let base = rgb(t.bg_tile);
                                     ui.painter().rect_filled(
                                         rect,
@@ -1599,7 +1581,7 @@ mod tests {
 
     /// The painted bounds of one output shape, for the
     /// shapes the picker paints: frame rects, tile
-    /// skeletons and their labels, texture meshes, discs.
+    /// loadings and their labels, texture meshes, discs.
     fn shape_bounds(shape: &egui::Shape) -> Option<egui::Rect> {
         match shape {
             egui::Shape::Rect(r) => Some(r.rect),
@@ -1811,7 +1793,7 @@ mod tests {
         let mut min_x = f32::MAX;
         let mut tile_rows: std::collections::BTreeSet<i32> = std::collections::BTreeSet::new();
         let mut tiles = 0usize;
-        assert!(!paints_text(&out, "Sticker"), "no placeholder label on skeleton tiles");
+        assert!(!paints_text(&out, "Sticker"), "no placeholder label on loading tiles");
         for clipped in &out.shapes {
             if let egui::Shape::Rect(r) = &clipped.shape {
                 let size = r.rect.size();
@@ -1828,7 +1810,7 @@ mod tests {
                 min_x = min_x.min(rect.min.x);
             }
         }
-        assert!(tiles >= 15, "control: the probe pack's tiles painted as skeletons ({tiles})");
+        assert!(tiles >= 15, "control: the probe pack's tiles painted as loadings ({tiles})");
         assert!(
             tile_rows.len() >= 3,
             "the tiles wrap into rows inside the panel ({} row bands)",
@@ -1852,9 +1834,9 @@ mod tests {
     /// A synced tile whose bytes landed but produced no
     /// texture (the landing decode failed, and it is never
     /// retried) rests at full strength with a border, the
-    /// pack tiles' failed look, instead of glimmering
+    /// pack tiles' failed look, instead of resting
     /// forever like a sticker still being fetched. The
-    /// still-fetching tile next to it keeps glimmering.
+    /// still-fetching tile next to it keeps resting.
     #[test]
     fn synced_tile_with_undecodable_bytes_comes_to_rest() {
         let ctx = egui::Context::default();
@@ -1917,10 +1899,10 @@ mod tests {
         // so the tiles are compared against each other,
         // not against absolute alpha values: the rested
         // tile paints at full strength (the fade's opacity
-        // alone), the glimmering one strictly below it.
+        // alone), the resting one strictly below it.
         assert!(
             landed_alpha > fetching_alpha,
-            "the landed tile rests at full strength ({landed_alpha}) while the fetching tile glimmers ({fetching_alpha})"
+            "the landed tile rests at full strength ({landed_alpha}) while the fetching tile rests ({fetching_alpha})"
         );
     }
 

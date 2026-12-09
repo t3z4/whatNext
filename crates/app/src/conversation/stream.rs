@@ -257,7 +257,7 @@ impl App {
                     s.history.get(&chat.id) == Some(&crate::live::HistoryFetch::Fetching)
                 });
                 if history_fetching {
-                    crate::widgets::skeleton_bubbles(ui, t, 2);
+                    crate::widgets::loading_history(ui, t, 2);
                     ui.add_space(SP_2);
                 }
                 // An empty conversation still opens with

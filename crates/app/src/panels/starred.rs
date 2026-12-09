@@ -435,7 +435,7 @@ impl App {
                 });
                 ui.add_space(SP_2);
                 if none_starred && self.session.live.as_ref().is_some_and(|s| s.syncing) {
-                    crate::widgets::skeleton_rows(ui, t, 6, 64.0, 24.0);
+                    crate::widgets::loading_rows(ui, t, 6, 64.0, 24.0);
                     return;
                 }
                 if none_starred {

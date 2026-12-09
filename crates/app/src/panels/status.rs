@@ -893,7 +893,7 @@ impl App {
                 });
             });
         if rows.is_empty() && self.session.live.as_ref().is_some_and(|s| s.syncing) {
-            crate::widgets::skeleton_rows(ui, t, 4, 64.0, 24.0);
+            crate::widgets::loading_rows(ui, t, 4, 64.0, 24.0);
         } else if rows.is_empty() {
             crate::empty_states::inline(
                 ui,
@@ -3825,7 +3825,7 @@ impl App {
     }
 
     /// Paints a photo status's stage: the photo fitted to the
-    /// stage once its bytes are here, a skeleton block while
+    /// stage once its bytes are here, a loading block while
     /// they travel, and the honest failure line when they could not
     /// be fetched (clicking the stage retries).
     fn paint_status_photo(&mut self, ui: &mut egui::Ui, stage_rect: egui::Rect, vid: u64) {
@@ -3864,7 +3864,7 @@ impl App {
             }
             _ => {
                 let t = self.tokens();
-                crate::widgets::paint_skeleton_block(
+                crate::widgets::paint_loading_block(
                     &painter,
                     stage_rect,
                     tokens::RADIUS_SMALL,

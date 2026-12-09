@@ -21,10 +21,11 @@ versioning.
   (bug center, labels, starred, chat filters, calls
   history, pickers) use generated raster illustrations
   in the WhatsApp language, one anatomy of illustration,
-  title, caption and action. History loading no longer
-  paints giant blank skeleton bubbles: pending messages
-  are two thin glimmer bars each, once, and the glimmer
-  itself is quieter everywhere
+  title, caption and action. Loading has no skeleton
+  screens at all, like WhatsApp: a loading surface
+  shows the native spinner, media and avatar surfaces
+  rest on their plain tile tone, and content appears
+  when it is ready
 + Bug center popup is a composed modal: it rises in on
   the modal spring with its dim, the header carries the
   bug glyph and the issue counts, state filters are

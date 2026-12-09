@@ -442,10 +442,10 @@ pub(crate) fn draw_chat_list_empty(app: &mut App, ui: &mut egui::Ui, t: Tokens, 
     // honest state: nothing was matched
     // against anything, so "no match" would lie.
     // While the live session is still syncing and no roster
-    // has landed, the list is loading, not empty: skeleton
+    // has landed, the list is loading, not empty: loading
     // chat rows, never the composed empty state.
     if app.chatlist.chats.is_empty() && app.session.live.as_ref().is_some_and(|s| s.syncing) {
-        crate::widgets::skeleton_rows(ui, t, 8, 72.0, 26.0);
+        crate::widgets::loading_rows(ui, t, 8, 72.0, 26.0);
         return;
     }
     let roster_empty = app.chatlist.chats.is_empty() && !searching;

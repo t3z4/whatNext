@@ -235,7 +235,7 @@ pub(super) fn business_section(
 ) {
     let Some(profile) = business_profile(business, jid) else {
         if business.profile_fetching.contains(jid) {
-            crate::widgets::skeleton_fields(ui, t, 3);
+            crate::widgets::loading_fields(ui, t, 3);
         }
         return;
     };
@@ -506,7 +506,7 @@ fn product_row(
             );
         }
         Some(ProductImageState::Loading) => {
-            crate::widgets::paint_skeleton_block(&painter, tile, 8, t, 0);
+            crate::widgets::paint_loading_block(&painter, tile, 8, t, 0);
         }
         _ => {
             crate::icons::draw(
@@ -628,7 +628,7 @@ pub(super) fn product_detail_body(
                 );
             }
             Some(ProductImageState::Loading) => {
-                crate::widgets::paint_skeleton_block(ui.painter(), tile, 8, t, 0);
+                crate::widgets::paint_loading_block(ui.painter(), tile, 8, t, 0);
             }
             _ => {
                 crate::icons::draw(
@@ -793,7 +793,7 @@ pub(crate) fn catalog_body(
     }
     ui.add_space(SP_3);
     let Some(state) = business.catalogs.get(jid) else {
-        crate::widgets::skeleton_rows(ui, t, 4, 64.0, 24.0);
+        crate::widgets::loading_rows(ui, t, 4, 64.0, 24.0);
         return;
     };
     // The draw needs owned copies: painting a row can queue
@@ -877,7 +877,7 @@ pub(crate) fn catalog_body(
         }
     }
     if loading {
-        crate::widgets::skeleton_rows(ui, t, 2, 64.0, 24.0);
+        crate::widgets::loading_rows(ui, t, 2, 64.0, 24.0);
     } else if let Some(after) = &after {
         let after = after.clone();
         if crate::widgets::button(
