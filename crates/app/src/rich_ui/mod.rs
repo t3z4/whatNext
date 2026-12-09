@@ -1125,12 +1125,16 @@ impl App {
         // guard is keyed to the confirm itself, so this one
         // observation per frame keeps the first-frame rule
         // correct under every motion setting and every swap.
+        let focused = ctx.memory(|m| m.focused());
         let focus_frame = ctx.data_mut(|d| {
             d.get_temp_mut_or_default::<ConfirmFocusGuard>(egui::Id::unique(
                 "ui_confirm_focus_guard",
             ))
-            .observe(self.shell.ui_confirm.as_ref())
+            .observe(self.shell.ui_confirm.as_ref(), focused)
         });
+        if let Some(id) = focus_frame.restore_focus {
+            ctx.memory_mut(|m| m.request_focus(id));
+        }
         let Some(p) = crate::anim::modal_phase(ctx, "ui_confirm", self.shell.ui_confirm.is_some())
         else {
             return;

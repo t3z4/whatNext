@@ -632,3 +632,46 @@ fn count_formatting_holds_at_every_boundary() {
     }
     assert!(format_count(u64::MAX).ends_with("M+"));
 }
+
+#[test]
+fn day_labels_must_name_a_real_day() {
+    use crate::model::Message;
+    let today = civil_day_ordinal(2026, 11, 23);
+    let ordinal = |day: &str| {
+        let mut m = Message::theirs(1, "Ana", "x", "10:00");
+        m.day = day.to_owned();
+        message_day_ordinal(&m, today)
+    };
+    assert_eq!(ordinal("20 November 2026"), Some(civil_day_ordinal(2026, 11, 20)));
+    assert_eq!(ordinal("Yesterday"), Some(today - 1));
+    // An empty label is the model's spelling of today.
+    assert_eq!(ordinal(""), Some(today));
+    for bad in [
+        "32 November 2026",
+        "0 November 2026",
+        "20 November 0",
+        "20 November 10000",
+        "20 November 2026 extra",
+        "20 Nov 2026",
+        "November 20 2026",
+    ] {
+        assert_eq!(ordinal(bad), None, "{bad:?} names no day");
+    }
+}
+
+#[test]
+fn starred_sort_ignores_impossible_clocks() {
+    use crate::model::Message;
+    // A malformed clock sorts as minute zero of its day, so
+    // it can never outrank a real late-evening message.
+    let mut bad = Message::theirs(1, "Ana", "bad clock", "99:99");
+    bad.day = "Today".to_owned();
+    bad.starred = true;
+    let mut late = Message::theirs(2, "Ana", "late", "23:59");
+    late.day = "Today".to_owned();
+    late.starred = true;
+    let messages = [bad, late];
+    let out = starred_in_messages(&messages);
+    assert_eq!(out[0].body, "late");
+    assert_eq!(out[1].body, "bad clock");
+}

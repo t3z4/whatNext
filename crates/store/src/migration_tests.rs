@@ -252,3 +252,49 @@ fn migration_to_v22_adds_prune_indexes() {
         "the call history read needs no sort: {history_plan}"
     );
 }
+
+/// The ladder converges from partial states at every rung;
+/// the search index is no exception. An archive at the
+/// current version whose FTS table or triggers are missing
+/// (a hand-repaired or partially restored file) heals on
+/// the next migrate instead of failing every search, or
+/// silently missing every row written while the triggers
+/// were gone.
+#[test]
+fn migrate_heals_a_missing_search_index_at_current_version() {
+    let store = Store::open_in_memory().unwrap();
+    let msg = backend::LiveMessage::text(
+        "m1",
+        "111@s.whatsapp.net",
+        None,
+        "meridian briefing",
+        100,
+        false,
+    );
+    store.upsert_message(&msg, 0).unwrap();
+    assert_eq!(store.search_messages("meridian", 10).unwrap().len(), 1);
+    store
+        .conn
+        .execute_batch(
+            "DROP TRIGGER messages_fts_ai;
+             DROP TRIGGER messages_fts_ad;
+             DROP TRIGGER messages_fts_au;
+             DROP TABLE messages_fts;",
+        )
+        .unwrap();
+    store.migrate().unwrap();
+    let hits = store.search_messages("meridian", 10).unwrap();
+    assert_eq!(hits.len(), 1, "search answers again after the heal");
+    // Rows written after the heal are indexed by the
+    // restored triggers.
+    let msg = backend::LiveMessage::text(
+        "m2",
+        "111@s.whatsapp.net",
+        None,
+        "meridian followup",
+        200,
+        false,
+    );
+    store.upsert_message(&msg, 0).unwrap();
+    assert_eq!(store.search_messages("meridian", 10).unwrap().len(), 2);
+}

@@ -21,6 +21,14 @@ versioning.
   and pill anatomy that reads in both color schemes
 - The location picker stacks its footer hint above the
   actions on narrow windows instead of squeezing them
+- Muted text and the light accent step up in contrast,
+  reaching WCAG AA (4.5:1) for primary and secondary text
+  on every surface, for faint text on the panel and
+  incoming bubble, and for the accent on the panel, app
+  ground and incoming bubble; faint text
+  on the remaining tinted surfaces (3:1 floor) and the
+  accent on the chat ground, search, chip and outgoing
+  bubble (4:1 floor) remain below AA for small text
 
 ### Fixed
 
