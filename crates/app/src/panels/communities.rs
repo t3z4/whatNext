@@ -1078,23 +1078,12 @@ fn draw_new_community_row(ui: &mut egui::Ui, t: Tokens) -> bool {
     // The shared opaque step wash (this
     // row's cover-thumb geometry is its own;
     // its state wash is not).
-    crate::widgets::paint_list_row_wash(
-        ui,
-        t,
-        rect,
-        &resp,
-        "community_new_row",
-        false,
-    );
+    crate::widgets::paint_list_row_wash(ui, t, rect, &resp, "community_new_row", false);
     let thumb = egui::Rect::from_min_size(
         Pos2::new(rect.left() + 8.0, rect.center().y - 24.0),
         Vec2::splat(48.0),
     );
-    ui.painter().rect_filled(
-        thumb,
-        CornerRadius::same(t.radius.small),
-        rgb(t.accent),
-    );
+    ui.painter().rect_filled(thumb, CornerRadius::same(t.radius.small), rgb(t.accent));
     // The trio's ink spans 0.87 of its draw
     // size; 31 puts the ink at 0.56 of the
     // squircle, the native frame's 0.57.
@@ -1115,11 +1104,7 @@ fn draw_new_community_row(ui: &mut egui::Ui, t: Tokens) -> bool {
     );
     crate::widgets::list_nav_register(ui, &resp);
     resp.widget_info(|| {
-        egui::WidgetInfo::labeled(
-            egui::Role::Button,
-            true,
-            crate::i18n::t("community.new"),
-        )
+        egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::t("community.new"))
     });
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
