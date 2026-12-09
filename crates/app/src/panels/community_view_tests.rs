@@ -393,6 +393,7 @@ mod community_view_tests {
             "Harbor Lights",
         );
         app.panels.pending_community_create = Some(crate::state::PendingCommunityCreate {
+            name: "Harbor Lights".to_owned(),
             description: Some("The second harbor.".to_owned()),
             picture: Some(vec![4, 5, 6]),
         });
@@ -436,5 +437,56 @@ mod community_view_tests {
             2,
             "a repeated report of one community registers once"
         );
+    }
+
+    /// A pending create payload is claimed only by its own
+    /// community's event: an earlier create landing after a
+    /// second was dispatched registers plain, and the
+    /// second create's description and picture stay pending
+    /// for its own event.
+    #[test]
+    fn a_pending_community_payload_waits_for_its_own_event() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = App::new(Args::for_test(), &ctx);
+        let (cmd_tx, cmd_rx) = std::sync::mpsc::channel::<backend::BackendCommand>();
+        let (_evt_tx, evt_rx) = std::sync::mpsc::channel::<backend::BackendEvent>();
+        app.session.live = Some(live_session(cmd_tx, evt_rx));
+        app.session.live_mode = true;
+        app.panels.pending_community_create = Some(crate::state::PendingCommunityCreate {
+            name: "Second Harbor".to_owned(),
+            description: Some("For the second harbor.".to_owned()),
+            picture: Some(vec![7, 8, 9]),
+        });
+        crate::community::community_create::register_created_community(
+            &mut app,
+            "3000000001@g.us",
+            "First Harbor",
+        );
+        let first = app
+            .session
+            .session_communities
+            .iter()
+            .find(|c| c.name == "First Harbor")
+            .expect("the earlier community registers");
+        assert!(first.description.is_none(), "it does not claim the second payload");
+        assert!(
+            app.panels.pending_community_create.is_some(),
+            "the second payload stays pending"
+        );
+        assert!(cmd_rx.try_recv().is_err(), "no picture is sent for the wrong community");
+        crate::community::community_create::register_created_community(
+            &mut app,
+            "3000000002@g.us",
+            "Second Harbor",
+        );
+        let second = app
+            .session
+            .session_communities
+            .iter()
+            .find(|c| c.name == "Second Harbor")
+            .expect("the second community registers");
+        assert_eq!(second.description.as_deref(), Some("For the second harbor."));
+        assert!(app.panels.pending_community_create.is_none(), "its own event consumes it");
     }
 }
