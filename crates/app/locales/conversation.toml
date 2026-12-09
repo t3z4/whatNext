@@ -93,6 +93,9 @@
 "viewer.download" = "Download"
 "viewer.exit_fullscreen" = "Exit fullscreen"
 "viewer.fullscreen" = "Fullscreen"
+"viewer.play" = "Play"
+"viewer.pause" = "Pause"
+"viewer.seek" = "Seek"
 "viewer.you" = "You"
 
 # ---- photos ----

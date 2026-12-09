@@ -77,6 +77,10 @@ pub(crate) fn viewer_icon_button(
             viewer_backdrop(),
         );
     }
+    let button_label = tooltip.to_owned();
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, true, active, button_label)
+    });
     resp.clicked()
 }
 
@@ -134,7 +138,13 @@ pub(crate) fn video_transport(
     let mut action = None;
     let play_center = egui::Pos2::new(control.left() + 24.0, control.center().y);
     let play_rect = egui::Rect::from_center_size(play_center, egui::Vec2::splat(36.0));
-    if ui.interact(play_rect, egui::Id::unique("video_toggle"), egui::Sense::click()).clicked() {
+    let play_resp = ui.interact(play_rect, egui::Id::unique("video_toggle"), egui::Sense::click());
+    let play_label = crate::i18n::t(if playing { "viewer.pause" } else { "viewer.play" });
+    play_resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, play_label));
+    if play_resp.has_focus() {
+        painter.circle_stroke(play_center, 17.25, egui::Stroke::new(1.5, VIEWER_TEXT));
+    }
+    if play_resp.clicked() {
         action = Some(TransportAction::TogglePlay);
     }
     crate::icons::draw(
@@ -158,11 +168,14 @@ pub(crate) fn video_transport(
     let fs_rect = slot();
     let fs_label =
         crate::i18n::t(if fullscreen { "viewer.exit_fullscreen" } else { "viewer.fullscreen" });
-    if ui
+    let fs_resp = ui
         .interact(fs_rect, egui::Id::unique("video_fullscreen"), egui::Sense::click())
-        .on_hover_text(fs_label)
-        .clicked()
-    {
+        .on_hover_text(fs_label.clone());
+    fs_resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, fs_label));
+    if fs_resp.has_focus() {
+        painter.circle_stroke(fs_rect.center(), 17.25, egui::Stroke::new(1.5, VIEWER_TEXT));
+    }
+    if fs_resp.clicked() {
         action = Some(TransportAction::ToggleFullscreen);
     }
     crate::icons::draw(
@@ -180,11 +193,15 @@ pub(crate) fn video_transport(
     if let Some(muted) = muted {
         let mute_rect = slot();
         let mute_label = crate::i18n::t(if muted { "common.unmute" } else { "common.mute" });
-        if ui
+        let mute_resp = ui
             .interact(mute_rect, egui::Id::unique("video_mute"), egui::Sense::click())
-            .on_hover_text(mute_label)
-            .clicked()
-        {
+            .on_hover_text(mute_label.clone());
+        mute_resp
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, mute_label));
+        if mute_resp.has_focus() {
+            painter.circle_stroke(mute_rect.center(), 17.25, egui::Stroke::new(1.5, VIEWER_TEXT));
+        }
+        if mute_resp.clicked() {
             action = Some(TransportAction::ToggleMute);
         }
         crate::icons::draw(
@@ -228,6 +245,21 @@ pub(crate) fn video_transport(
             egui::Pos2::new(bar.left() + bar.width() * frac, bar.center().y),
             6.0 + knob_hov * 2.0,
             accent,
+        );
+    }
+    let seek_label = format!(
+        "{}, {} / {}",
+        crate::i18n::t("viewer.seek"),
+        video_clock(position),
+        video_clock(duration)
+    );
+    bar_resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, seek_label));
+    if bar_resp.has_focus() {
+        painter.rect_stroke(
+            bar.expand2(egui::Vec2::new(0.0, 6.0)),
+            egui::CornerRadius::same(tokens::RADIUS_HAIRLINE),
+            egui::Stroke::new(1.5, VIEWER_TEXT),
+            egui::StrokeKind::Inside,
         );
     }
     if bar_resp.clicked() || bar_resp.dragged() {
@@ -332,6 +364,16 @@ pub(crate) fn paint_overflow_menu(
             egui::FontId::proportional(tokens::viewer::ROW_LABEL_SIZE),
             VIEWER_TEXT,
         );
+        let row_label = label.to_owned();
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::MenuItem, true, row_label));
+        if resp.has_focus() {
+            ui.painter().rect_stroke(
+                row.shrink2(egui::Vec2::new(6.0, 3.0)),
+                egui::CornerRadius::same(t.radius.micro),
+                egui::Stroke::new(1.5, VIEWER_TEXT),
+                egui::StrokeKind::Inside,
+            );
+        }
         if resp.clicked() {
             chosen = Some(which);
         }
