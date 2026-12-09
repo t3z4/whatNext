@@ -571,6 +571,14 @@ pub fn checkbox_row(ui: &mut egui::Ui, t: Tokens, checked: bool, label: &str) ->
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
+/// The search field's fixed height: the native field stands
+/// 40 pt tall with a fully round (20 pt) corner, empty or
+/// carrying a query. The clear disc rides inside that height;
+/// it never grows the field.
+pub const SEARCH_FIELD_H: f32 = 40.0;
+/// The search field's corner radius, half its height.
+pub const SEARCH_FIELD_RADIUS: u8 = 20;
+
 /// The one search pill for list panels (chat list, starred,
 /// calls) and the pickers: a glass pill with the search glyph,
 /// a frameless 15 pt editor, a clear disc while the query is
@@ -590,20 +598,50 @@ pub fn search_pill(
     clear_label: &str,
     value: &mut String,
 ) -> egui::Response {
+    let width = ui.available_width();
+    search_pill_sized(ui, t, id, hint, clear_label, value, width)
+}
+
+/// [`search_pill`] at an exact total width, for strips that
+/// share their row with other controls (the in-chat search
+/// strip keeps its count pill, step arrows and close button
+/// beside the field). The geometry is exact: the frame is
+/// `width` wide and [`SEARCH_FIELD_H`] tall in both the empty
+/// and the query state, the glyph centres 32 pt from the
+/// field's left edge and the editor's text starts at 50 pt,
+/// the shipped list-panel axis.
+pub fn search_pill_sized(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    id: egui::Id,
+    hint: &str,
+    clear_label: &str,
+    value: &mut String,
+    width: f32,
+) -> egui::Response {
     let has_query = !value.is_empty();
-    let clear_w = if has_query { 28.0 } else { 0.0 };
-    let search_width = (ui.available_width() - 46.0 - clear_w).max(60.0);
+    // Exact slot arithmetic, in points from the frame's left
+    // edge: margin 12, hairline gap 2, item spacing 8, glyph
+    // slot 20, item spacing 8, the editor, then while a query
+    // stands item spacing 8 and the 24 pt clear slot, and the
+    // closing margin 12. The row stands 24 pt tall inside
+    // 8 pt vertical margins, so the field is 40 pt in both
+    // states; the clear disc (22 pt across) fits the row
+    // instead of stretching it.
+    let clear_w = if has_query { 32.0 } else { 0.0 };
+    let search_width = (width - 62.0 - clear_w).max(40.0);
     let focused = ui.ctx().memory(|m| m.has_focus(id));
     let focus_p = crate::anim::switch_factor(ui, ("search_pill_focus", id), focused);
     let search_frame = egui::Frame::new()
         .fill(crate::theme::glass_tint(t, t.bg_search))
-        .corner_radius(CornerRadius::same(20))
-        .inner_margin(egui::Margin::symmetric(crate::theme::SP_3 as i8, crate::theme::SP_2_5 as i8))
+        .corner_radius(CornerRadius::same(SEARCH_FIELD_RADIUS))
+        .inner_margin(egui::Margin::symmetric(crate::theme::SP_3 as i8, crate::theme::SP_2 as i8))
         .show(ui, |ui| {
+            ui.set_width((width - 24.0).max(0.0));
             ui.horizontal(|ui| {
                 ui.add_space(SP_HALF);
                 {
-                    let (irect, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
+                    let (irect, _) = ui.allocate_exact_size(Vec2::new(20.0, 24.0), Sense::hover());
                     crate::icons::draw(
                         ui.painter(),
                         crate::icons::Icon::Search,
@@ -619,11 +657,11 @@ pub fn search_pill(
                     .font(FontId::proportional(15.0))
                     .desired_width(search_width)
                     .frame(egui::Frame::NONE);
-                let resp = ui.add(search);
+                let resp = ui.add_sized([search_width, 24.0], search);
                 let mut cleared = false;
                 if has_query {
                     let (x_rect, x_resp) =
-                        ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+                        ui.allocate_exact_size(Vec2::new(24.0, 24.0), Sense::click());
                     let hov =
                         crate::anim::hover_factor(ui, ("search_pill_clear", id), x_resp.hovered());
                     let press = crate::anim::press_scale_factor(
@@ -696,7 +734,7 @@ pub fn search_pill(
         let ring = t.accent;
         ui.painter().rect_stroke(
             search_frame.response.rect,
-            CornerRadius::same(20),
+            CornerRadius::same(SEARCH_FIELD_RADIUS),
             Stroke::new(
                 1.5_f32,
                 Color32::from_rgba_unmultiplied(ring.0, ring.1, ring.2, (255.0 * focus_p) as u8),
@@ -714,7 +752,9 @@ pub fn search_pill(
 
 #[cfg(test)]
 mod tests {
-    use super::{checkbox_row, form_control_w_for, FORM_CONTROL_W};
+    use super::{
+        checkbox_row, form_control_w_for, search_pill_sized, FORM_CONTROL_W, SEARCH_FIELD_H,
+    };
 
     #[test]
     fn form_control_width_clamps_to_what_the_row_offers() {
@@ -769,5 +809,70 @@ mod tests {
             "the label ends at {:.1}, past the row's right edge (276)",
             label.right()
         );
+    }
+
+    /// The field stands exactly SEARCH_FIELD_H tall and the
+    /// exact width it was given, empty and with a query: the
+    /// clear disc must not grow the field (it once stretched
+    /// the row from 40 to 44 pt on the first typed character,
+    /// shifting every row under the search).
+    #[test]
+    fn search_field_geometry_is_exact_in_both_states() {
+        for query in ["", "hello"] {
+            let ctx = egui::Context::default();
+            crate::theme::install_fonts(&ctx);
+            crate::theme::apply_visuals(&ctx, core::theme::Tokens::dark());
+            let t = core::theme::Tokens::dark();
+            let mut value = query.to_owned();
+            let mut out = ctx.run_pass(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::Vec2::new(800.0, 600.0),
+                    )),
+                    ..Default::default()
+                },
+                |ctx| {
+                    let rect =
+                        egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(408.0, 100.0));
+                    let mut ui = egui::Ui::new(
+                        ctx.clone(),
+                        egui::Id::unique("a4-search-field"),
+                        egui::UiBuilder::new()
+                            .max_rect(rect)
+                            .layout(egui::Layout::top_down(egui::Align::Min)),
+                    );
+                    search_pill_sized(
+                        &mut ui,
+                        t,
+                        egui::Id::unique("a4-search-editor"),
+                        "Search",
+                        "Clear",
+                        &mut value,
+                        408.0,
+                    );
+                },
+            );
+            out.textures_delta.clear();
+            // The field's own painted frame: the widest rect
+            // shape in the pass, filled with the search tone.
+            let frame_rect = out
+                .shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Rect(rect) if rect.fill == crate::theme::rgb(t.bg_search) => {
+                        Some(rect.rect)
+                    }
+                    _ => None,
+                })
+                .max_by(|a, b| a.width().total_cmp(&b.width()))
+                .expect("the field frame paints");
+            assert_eq!(frame_rect.width(), 408.0, "query {query:?}: exact width");
+            assert_eq!(
+                frame_rect.height(),
+                SEARCH_FIELD_H,
+                "query {query:?}: exact height, clear disc included"
+            );
+        }
     }
 }

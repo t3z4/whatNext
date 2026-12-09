@@ -256,14 +256,14 @@ pub fn entry_row(
         Pos2::new(row.text_left(), row.rect.center().y),
         egui::Align2::LEFT_CENTER,
         label,
-        crate::theme::medium(16.0),
+        crate::theme::medium(crate::theme::TEXT_BODY),
         rgb(t.text_primary),
     );
     ui.painter().text(
         Pos2::new(row.rect.right() - 6.0, row.rect.center().y),
         egui::Align2::RIGHT_CENTER,
         count,
-        FontId::proportional(12.0),
+        FontId::proportional(crate::theme::TEXT_CAPTION),
         rgb(t.text_faint),
     );
     row.response
