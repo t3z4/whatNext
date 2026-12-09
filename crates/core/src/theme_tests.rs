@@ -496,3 +496,33 @@ fn on_color_always_clears_aa_against_any_fill() {
         }
     }
 }
+
+#[test]
+fn mix_clamps_and_tolerates_non_finite_proportions() {
+    let a = Rgb(10, 20, 30);
+    let b = Rgb(110, 120, 130);
+    assert_eq!(mix(a, b, 0.0), a);
+    assert_eq!(mix(a, b, 1.0), b);
+    assert_eq!(mix(a, b, 0.5), Rgb(60, 70, 80));
+    assert_eq!(mix(a, b, -1.0), a, "below range clamps to the start");
+    assert_eq!(mix(a, b, 2.0), b, "above range clamps to the end");
+    assert_eq!(mix(a, b, f32::NAN), a, "NaN is no movement, not black");
+    assert_eq!(mix(a, b, f32::INFINITY), b);
+    assert_eq!(mix(a, b, f32::NEG_INFINITY), a);
+}
+
+#[test]
+fn blend_endpoints_and_midpoint_switch() {
+    let dark = Tokens::dark();
+    let light = Tokens::light();
+    assert_eq!(dark.blend(&light, 0.0).bg_app, dark.bg_app);
+    assert_eq!(dark.blend(&light, 1.0).bg_app, light.bg_app);
+    assert_eq!(dark.blend(&light, f32::NAN).bg_app, dark.bg_app);
+    // The non-color fields switch at the midpoint.
+    let mut a = Tokens::dark();
+    a.glow = false;
+    let mut b = Tokens::dark();
+    b.glow = true;
+    assert!(!a.blend(&b, 0.49).glow);
+    assert!(a.blend(&b, 0.5).glow);
+}
