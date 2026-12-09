@@ -186,6 +186,8 @@
 "viewer.download" = "Unduh"
 "viewer.exit_fullscreen" = "Keluar dari layar penuh"
 "viewer.fullscreen" = "Layar penuh"
+"viewer.play" = "Putar"
+"viewer.pause" = "Jeda"
 "viewer.you" = "Anda"
 "photo.unavailable" = "Foto tidak tersedia"
 "voice.demo_unavailable" = "Pesan suara tidak dapat diputar dalam mode uji."
