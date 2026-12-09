@@ -162,16 +162,8 @@ pub fn redact(text: &str) -> String {
 /// boundary, so an ordinary word that merely starts with a
 /// domain spelling is left alone.
 fn redact_jids(text: &str) -> String {
-    const DOMAINS: &[&str] = &[
-        "s.whatsapp.net",
-        "hosted.lid",
-        "newsletter",
-        "broadcast",
-        "c.us",
-        "g.us",
-        "lid",
-        "bot",
-    ];
+    const DOMAINS: &[&str] =
+        &["s.whatsapp.net", "hosted.lid", "newsletter", "broadcast", "c.us", "g.us", "lid", "bot"];
     let mut out = String::with_capacity(text.len());
     let bytes = text.as_bytes();
     let mut i = 0;
@@ -214,7 +206,7 @@ fn redact_url_credentials(text: &str) -> String {
         let authority_start = idx + 3;
         let tail = &rest[authority_start..];
         let authority_end = tail
-            .find(|c: char| matches!(c, '/' | '?' | '#' | ' ' | '\t' | '\n' | '"' | '\''))
+            .find(['/', '?', '#', ' ', '\t', '\n', '"', '\''])
             .unwrap_or(tail.len());
         let authority = &tail[..authority_end];
         out.push_str(&rest[..authority_start]);
@@ -759,7 +751,8 @@ mod tests {
         };
         let bytes = build_bundle(&inputs).expect("bundle builds");
         let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
-        let names: Vec<String> = zip.file_names().map(ToOwned::to_owned).collect();
+        let names: Vec<String> =
+            zip.file_names().map(|n| n.expect("member name").into_owned()).collect();
         assert!(names.iter().any(|n| n == "timeline.json"));
         assert!(names.iter().any(|n| n == "build-info.txt"));
         assert!(names.iter().any(|n| n == "logs/whatNext.log"));
@@ -832,7 +825,8 @@ mod tests {
         let bytes = build_bundle(&inputs).expect("bundle builds");
         let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes))
             .expect("the built bundle is a readable zip");
-        let names: Vec<String> = zip.file_names().map(ToOwned::to_owned).collect();
+        let names: Vec<String> =
+            zip.file_names().map(|n| n.expect("member name").into_owned()).collect();
         assert_eq!(
             names,
             vec![
@@ -958,7 +952,8 @@ mod tests {
         };
         let bytes = build_bundle(&inputs).expect("bundle builds");
         let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
-        let names: Vec<String> = zip.file_names().map(ToOwned::to_owned).collect();
+        let names: Vec<String> =
+            zip.file_names().map(|n| n.expect("member name").into_owned()).collect();
         assert!(names.iter().any(|n| n == "logs/escape.log"), "{names:?}");
         assert!(names.iter().all(|n| !n.contains("..")), "{names:?}");
         for name in &names {
