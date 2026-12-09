@@ -378,11 +378,11 @@ fn paint_map_pin(
         rect.min.x + (pin_x - view.origin_x) as f32,
         rect.min.y + (pin_y - view.origin_y) as f32,
     );
-    crate::icons::draw(
+    crate::icons::draw_filled(
         painter,
         crate::icons::Icon::LocationOn,
-        Pos2::new(pin_pos.x, pin_pos.y - 14.0),
-        32.0,
+        Pos2::new(pin_pos.x, pin_pos.y - 18.0),
+        40.0,
         rgb(t.danger),
         Color32::TRANSPARENT,
     );

@@ -41,6 +41,7 @@ pub(super) fn page_advanced(app: &mut App, ui: &mut egui::Ui, t: core::theme::To
     );
     ui.add_space(SP_4);
     advanced_theme_row(app, ui, t);
+    advanced_app_lock(app, ui, t);
     advanced_language(app, ui, t);
     advanced_renderer(app, ui, t);
     advanced_scale_and_frame(app, ui, t);
@@ -62,6 +63,46 @@ fn advanced_theme_row(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) 
             &crate::i18n::t("custom_theme.panel_sub"),
         ) {
             app.settings.settings_tab = "Custom Theme";
+        }
+    });
+}
+
+/// App lock: whatNext's own gate, separate from
+/// the WhatsApp settings. The switch enables the
+/// lock screen at launch (creating the local code
+/// first when none exists); turning it off asks
+/// for the code. Lock now gates the window at
+/// once. The caption states the honesty bound:
+/// a casual-access gate, not encryption.
+fn advanced_app_lock(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
+    group_label(ui, t, &crate::i18n::t("app_lock.group"));
+    settings_card(ui, t, |ui| {
+        let mut v = app.settings.app_lock_enabled;
+        switch_row_with(
+            ui,
+            t,
+            &crate::i18n::t("app_lock.title"),
+            &crate::i18n::t("app_lock.caption"),
+            &mut v,
+        );
+        if v != app.settings.app_lock_enabled {
+            if v {
+                app.request_enable_app_lock();
+            } else {
+                app.request_disable_app_lock();
+            }
+        }
+        if app.settings.app_lock_enabled {
+            divider(ui, t);
+            if nav_row(
+                ui,
+                "advanced.app_lock_now",
+                t,
+                &crate::i18n::t("app_lock.lock_now"),
+                &crate::i18n::t("app_lock.lock_now_sub"),
+            ) {
+                app.lock_app_now();
+            }
         }
     });
 }

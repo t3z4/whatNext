@@ -122,6 +122,13 @@ pub(crate) struct SettingsState {
     /// to the data dir; the inspector stays a debug-build
     /// surface).
     pub(crate) advanced_debug: bool,
+    /// App lock (Settings > Advanced, whatNext's own
+    /// settings): when on, the lock screen gates the
+    /// whole window at launch and on demand. The code
+    /// is the one local lock code (core::lockcode);
+    /// only its salted digest persists. This is a
+    /// casual-access gate, not encryption.
+    pub(crate) app_lock_enabled: bool,
     /// Last frame start, for the frame rate cap throttle.
     pub(crate) advanced_last_frame: Option<std::time::Instant>,
     /// The opt-in Custom Theme choice (whatNext settings,

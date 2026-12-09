@@ -493,6 +493,11 @@ impl crate::state::App {
         // untouched; only this device's local gate is removed.
         if logged_out && self.session.lock_code.is_some() {
             self.session.lock_code = None;
+            // App lock shares the code, so it goes with
+            // it: a gate with no verifier must never
+            // survive to lock the next session shut.
+            self.settings.app_lock_enabled = false;
+            self.session.app_locked = false;
             let _ = self.persist_settings();
         }
         teardown::clear_status_mirror(self);

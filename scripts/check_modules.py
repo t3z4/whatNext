@@ -252,6 +252,7 @@ LOCALE_DOMAINS = {
         "settings", "appearance", "privacy", "notifications", "storage",
         "account_page", "help_page", "about_page", "advanced_page",
         "custom_theme",
+        "app_lock",
     },
 }
 LOCALE_KEY_RE = re.compile(r'^"([^"]+)"')

@@ -523,7 +523,7 @@ center popup, account menu, Advanced and Custom Theme pages,
 notifications home, shell frame, settings document apply,
 live start, instance lock, both profile command handlers)
 extracted coherent helpers. The Advanced and Custom Theme
-pages are free functions, not new `impl App` blocks. Eighteen
+pages are free functions, not new `impl App` blocks. Twenty-three
 domain state fields landed with the wave's owner-approved
 features and are recorded in the manifest: `SessionState`
 `account_id`, `known_accounts`, `return_account`,
@@ -535,10 +535,13 @@ session), `PanelState` `notify_subpage` and `SettingsState`
 `advanced_animations`, `advanced_media_cap`,
 `advanced_cache_scale`, `advanced_debug`,
 `advanced_last_frame` (Advanced page), and `SettingsState`
-`custom_theme` (Custom Theme page). Recording a field is the
+`custom_theme` (Custom Theme page), `SettingsState`
+`app_lock_enabled` and `SessionState` `app_locked`,
+`app_lock_entry`, `app_lock_error`, `app_lock_attempts`
+(app lock). Recording a field is the
 reviewed-addition path: the plain fence pass then holds, and
 `--ratchet` against the pre-promotion main flags exactly
-these eighteen additions by design, because the ratchet has
+these twenty-three additions by design, because the ratchet has
 no allowlist; the flag is the review surface, and it clears
 once the promotion merges them into the base. Thirteen stale
 `PanelState` manifest entries for fields that no longer exist

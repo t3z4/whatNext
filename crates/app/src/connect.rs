@@ -16,6 +16,10 @@ use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Stroke, Vec2,
 };
 
+mod account_menu;
+
+use account_menu::{account_menu_row, account_switch_rows};
+
 /// The QR slot's edge: a square that holds the plate, its 10pt
 /// margin, the quiet zone, and the code (see `qr_layout`).
 pub(crate) const QR_SLOT: f32 = 264.0;
@@ -954,7 +958,8 @@ impl App {
             (area.width() - 24.0).min(320.0),
             (if self.can_log_out() { 371.0 } else { 321.0 })
                 + other_slots as f32 * 50.0
-                + if self.session.demo_active { 50.0 } else { 0.0 },
+                + if self.session.demo_active { 50.0 } else { 0.0 }
+                + if self.settings.app_lock_enabled { 50.0 } else { 0.0 },
         );
         let anchor = self.shell.profile_anchor;
         let rect = crate::connect_shell::account_popup_rect(anchor, size, area);
@@ -1079,15 +1084,26 @@ impl App {
                                         crate::i18n::t("account.demo_not_linked"),
                                     )
                                 };
-                                ui.label(
-                                    RichText::new(name)
-                                        .size(tokens::connect::ROW_LABEL_SIZE)
-                                        .strong(),
+                                // A long push name or number
+                                // truncates inside the header
+                                // instead of painting over the
+                                // check mark beside it.
+                                ui.set_max_width((size.x - 132.0).max(80.0));
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(name)
+                                            .size(tokens::connect::ROW_LABEL_SIZE)
+                                            .strong(),
+                                    )
+                                    .truncate(),
                                 );
-                                ui.label(
-                                    RichText::new(sub)
-                                        .size(tokens::TEXT_LABEL)
-                                        .color(rgb(t.text_secondary)),
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(sub)
+                                            .size(tokens::TEXT_LABEL)
+                                            .color(rgb(t.text_secondary)),
+                                    )
+                                    .truncate(),
                                 );
                             });
                             ui.with_layout(
@@ -1184,6 +1200,24 @@ impl App {
     }
 
     fn account_menu_session(&mut self, ui: &mut egui::Ui, t: Tokens, size: Vec2, exiting: bool) {
+        if self.settings.app_lock_enabled {
+            ui.add_space(SP_1_5);
+            // Lock whatNext: the manual app-lock action,
+            // beside the account actions it belongs with.
+            let (icon_at, clicked) =
+                account_menu_row(ui, t, size, &crate::i18n::t("app_lock.lock_now"), false);
+            draw_icon(
+                ui.painter(),
+                Icon::Lock,
+                icon_at,
+                crate::icons::SIZE_MENU,
+                rgb(t.accent),
+                rgb(t.bg_panel),
+            );
+            if clicked && !exiting {
+                self.lock_app_now();
+            }
+        }
         if self.session.demo_active {
             ui.add_space(SP_1_5);
             let (icon_at, clicked) =
@@ -1247,82 +1281,6 @@ impl App {
 #[cfg(test)]
 #[path = "connect_account_tests.rs"]
 mod connect_account_tests;
-
-/// The other stored accounts as switch rows in the account
-/// menu: one row each, so every session on this device is
-/// One account-menu action row: a 44-point row with
-/// the hover wash, an icon slot at +26 and the label
-/// at +52. Paints the wash and label and returns the
-/// icon centre and the click; the caller paints its
-/// icon and runs its action.
-fn account_menu_row(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    size: Vec2,
-    label: &str,
-    danger: bool,
-) -> (Pos2, bool) {
-    let (rrect, rresp) = ui.allocate_exact_size(Vec2::new(size.x - 28.0, 44.0), Sense::click());
-    if rresp.hovered() {
-        ui.painter().rect_filled(
-            rrect,
-            CornerRadius::same(tokens::RADIUS_SMALL),
-            rgb(t.bg_panel_alt),
-        );
-    }
-    ui.painter().text(
-        Pos2::new(rrect.left() + 52.0, rrect.center().y),
-        Align2::LEFT_CENTER,
-        label,
-        FontId::proportional(tokens::connect::ROW_LABEL_SIZE),
-        rgb(if danger { t.danger } else { t.text_primary }),
-    );
-    (Pos2::new(rrect.left() + 26.0, rrect.center().y), rresp.clicked())
-}
-
-/// reachable from the switcher. Returns the clicked slot.
-fn account_switch_rows(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    width: f32,
-    known: &[crate::state::AccountSlot],
-    current: &str,
-    exiting: bool,
-) -> Option<String> {
-    let mut chosen = None;
-    for slot in known.iter().filter(|slot| slot.id != current) {
-        ui.add_space(SP_1_5);
-        let (rect, resp) = ui.allocate_exact_size(Vec2::new(width - 28.0, 44.0), Sense::click());
-        if resp.hovered() {
-            ui.painter().rect_filled(
-                rect,
-                CornerRadius::same(tokens::RADIUS_SMALL),
-                rgb(t.bg_panel_alt),
-            );
-        }
-        crate::widgets::paint_own_avatar(
-            ui.painter(),
-            Pos2::new(rect.left() + 26.0, rect.center().y),
-            14.0,
-        );
-        let label = if slot.label.is_empty() {
-            crate::i18n::t("account.stored_account")
-        } else {
-            slot.label.clone()
-        };
-        ui.painter().text(
-            Pos2::new(rect.left() + 52.0, rect.center().y),
-            Align2::LEFT_CENTER,
-            label,
-            FontId::proportional(tokens::connect::ROW_LABEL_SIZE),
-            rgb(t.text_primary),
-        );
-        if resp.clicked() && !exiting {
-            chosen = Some(slot.id.clone());
-        }
-    }
-    chosen
-}
 
 /// The eight code tiles in two rows of four, shared by the
 /// pairing code panel and the passkey verification panel: one

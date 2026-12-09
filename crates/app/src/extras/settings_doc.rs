@@ -140,6 +140,16 @@ fn apply_notify_and_services(app: &mut App, v: &serde_json::Value) {
         (Some(salt), Some(hash)) => core::lockcode::LockCode::from_parts(salt, hash),
         _ => None,
     };
+    // App lock: enabled only counts with a code to
+    // unlock with. A stored true with no verifier
+    // (hand-edited, or the code removed) loads as
+    // off, so the window can never lock itself shut
+    // with no way in.
+    app.settings.app_lock_enabled =
+        v["app_lock_enabled"].as_bool().unwrap_or(false) && app.session.lock_code.is_some();
+    if app.settings.app_lock_enabled {
+        app.session.app_locked = true;
+    }
     // Tray residence is on by default: the constructor
     // default is true, so the loader fallback must agree; a settings
     // file written without this key must not silently turn it off. A
@@ -277,7 +287,7 @@ pub(super) fn persist_settings(document: &serde_json::Value) -> std::io::Result<
 /// writes it. Split out so tests can verify what a state
 /// change puts on disk without touching the real data dir.
 pub(super) fn settings_json(app: &App) -> serde_json::Value {
-    serde_json::json!({
+    let mut doc = serde_json::json!({
         // The format stamp, written on every save from
         // this build on: its absence is how
         // the loader knows a document predates the stamp
@@ -351,5 +361,10 @@ pub(super) fn settings_json(app: &App) -> serde_json::Value {
         "my_about_emoji": app.panels.my_profile.about_emoji,
         "my_about_expiry_secs": app.panels.my_profile.about_expiry_secs,
         "my_photo_path": app.panels.my_profile.photo_path,
-    })
+    });
+    // Inserted after the macro: the document literal
+    // sits at the json macro's recursion limit, and
+    // one more key inside it does not compile.
+    doc["app_lock_enabled"] = serde_json::json!(app.settings.app_lock_enabled);
+    doc
 }

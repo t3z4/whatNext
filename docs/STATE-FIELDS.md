@@ -318,7 +318,7 @@ modules). No field or access path changed.
 
 ## Fields added after the partition (9 Dec 2026)
 
-The v0.9.0 staging wave added eighteen domain state fields,
+The v0.9.0 staging wave added twenty-three domain state fields,
 each recorded in `scripts/module-fences-manifest.txt` (the
 reviewed-addition path; see MODULES.md, Fences):
 
@@ -330,3 +330,4 @@ reviewed-addition path; see MODULES.md, Fences):
 | `app.settings.notify_status`, `app.settings.notify_calls`, `app.settings.notify_outgoing_sound` | Notifications page |
 | `app.settings.advanced_renderer`, `app.settings.advanced_render_scale`, `app.settings.advanced_frame_cap`, `app.settings.advanced_animations`, `app.settings.advanced_media_cap`, `app.settings.advanced_cache_scale`, `app.settings.advanced_debug`, `app.settings.advanced_last_frame` | Advanced page |
 | `app.settings.custom_theme` | Custom Theme page |
+| `app.settings.app_lock_enabled`, `app.session.app_locked`, `app.session.app_lock_entry`, `app.session.app_lock_error`, `app.session.app_lock_attempts` | app lock |

@@ -13,13 +13,13 @@
 file crates/app/src/attach.rs 1874
 file crates/app/src/call_ui.rs 2642
 file crates/app/src/chatlist/filters.rs 1462
-file crates/app/src/connect.rs 1679
+file crates/app/src/connect.rs 1605
 file crates/app/src/conversation/bubble/mod.rs 1584
 file crates/app/src/conversation/composer.rs 2155
 file crates/app/src/conversation/mod.rs 1138
 file crates/app/src/conversation/stream.rs 3408
 file crates/app/src/extras.rs 1191
-file crates/app/src/live/actions.rs 2439
+file crates/app/src/live/actions.rs 1679
 file crates/app/src/live/business.rs 2211
 file crates/app/src/live/events/messages.rs 1439
 file crates/app/src/live/events/mod.rs 1249
@@ -490,6 +490,10 @@ statefield Services tray_hide_notice_shown
 statefield Services tray_last_unread
 statefield Services tray_residence
 statefield Services update
+statefield SessionState app_lock_attempts
+statefield SessionState app_lock_entry
+statefield SessionState app_lock_error
+statefield SessionState app_locked
 statefield SessionState archive_load
 statefield SessionState archive_load_gen
 statefield SessionState archive_reopen
@@ -567,6 +571,7 @@ statefield SettingsState advanced_media_cap
 statefield SettingsState advanced_render_scale
 statefield SettingsState advanced_renderer
 statefield SettingsState animated_autoplay
+statefield SettingsState app_lock_enabled
 statefield SettingsState chat_doodle
 statefield SettingsState contrast
 statefield SettingsState custom_theme

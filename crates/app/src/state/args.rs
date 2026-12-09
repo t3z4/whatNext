@@ -299,6 +299,9 @@ pub(crate) struct Args {
     /// folder unlocked (screenshots; the folder still
     /// needs a lock code to exist in the data home).
     pub(crate) locked_open: bool,
+    /// QA hook (--app-lock): start on the app lock
+    /// screen (screenshots).
+    pub(crate) app_lock: bool,
     /// QA hook (--blocked): open Settings on the
     /// blocked-contacts page (screenshots).
     pub(crate) blocked_page: bool,
@@ -505,6 +508,7 @@ impl Args {
                 "--lock-create" => args.lock_create = true,
                 "--lock-create-mismatch" => args.lock_create_mismatch = true,
                 "--locked-open" => args.locked_open = true,
+                "--app-lock" => args.app_lock = true,
                 "--blocked" => {
                     args.blocked_page = true;
                 }
