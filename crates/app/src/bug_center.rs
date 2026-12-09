@@ -125,6 +125,11 @@ pub(crate) struct BugLog {
 }
 
 impl BugLog {
+    /// An empty log, popup open or closed.
+    pub(crate) fn new(open: bool) -> Self {
+        Self { open, ..Self::default() }
+    }
+
     /// Records an Error notice, once per notice instance: a
     /// second sighting of the same standing notice (same
     /// `created_at`) is ignored, while a fresh notice, even
