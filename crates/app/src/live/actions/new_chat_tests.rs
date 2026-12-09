@@ -431,3 +431,23 @@ fn picker_search_matches_a_known_username() {
         assert_eq!(found[0].name, "Emma Wilson");
     }
 }
+
+/// The E.164 ceiling: the dialpad stops taking digits at
+/// fifteen, and a pasted number past the ceiling cannot
+/// submit or save, instead of sending a lookup the server
+/// can only refuse.
+#[test]
+fn phone_numbers_stop_at_the_e164_ceiling() {
+    let mut phone = String::from("+");
+    for _ in 0..20 {
+        dialpad_press(&mut phone, "6");
+    }
+    assert_eq!(phone, "+666666666666666", "the keypad stops at fifteen digits");
+    assert!(dialpad_can_submit(&phone));
+    assert!(!dialpad_can_submit("+6666666666666666"), "sixteen digits cannot submit");
+    assert!(new_contact_can_save("Nadia", "62", "8123456789012"));
+    assert!(
+        !new_contact_can_save("Nadia", "62", "81234567890123"),
+        "a composed number past fifteen digits cannot save"
+    );
+}

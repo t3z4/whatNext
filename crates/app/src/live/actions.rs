@@ -1584,13 +1584,21 @@ impl crate::state::App {
     }
 }
 
+/// The longest international number, in digits: the
+/// E.164 ceiling every WhatsApp number sits under. The
+/// dialpad stops taking digits there, and a pasted number
+/// past it cannot submit, instead of sending a lookup or
+/// a contact save the server can only refuse.
+pub(crate) const MAX_PHONE_DIGITS: usize = 15;
+
 /// One dialpad key press applied to the number being typed:
-/// a digit appends, `+` starts the international form (it is
-/// only meaningful at the head, so a press anywhere else, or
-/// a second one, changes nothing), and `<` is the backspace
-/// key (it removes the last character, a no-op when empty).
-/// Pure over the string so the keypad's behavior is testable
-/// without a frame.
+/// a digit appends (until the E.164 ceiling), `+` starts
+/// the international form (it is only meaningful at the
+/// head, so a press anywhere else, or a second one, changes
+/// nothing), and `<` is the backspace key (it removes the
+/// last character, a no-op when empty). Pure over the
+/// string so the keypad's behavior is testable without a
+/// frame.
 pub(crate) fn dialpad_press(phone: &mut String, key: &str) {
     match key {
         "<" => {
@@ -1601,16 +1609,21 @@ pub(crate) fn dialpad_press(phone: &mut String, key: &str) {
                 phone.push('+');
             }
         }
-        digit => phone.push_str(digit),
+        digit => {
+            if phone.chars().filter(char::is_ascii_digit).count() < MAX_PHONE_DIGITS {
+                phone.push_str(digit);
+            }
+        }
     }
 }
 
-/// Whether the dialpad's typed number may start a chat: at
-/// least seven digits (any `+` or formatting does not count),
-/// the same threshold the panel's Enter confirm and the
-/// picker's number-to-form handoff both use.
+/// Whether the dialpad's typed number may start a chat:
+/// seven to fifteen digits (any `+` or formatting does not
+/// count), the same plausibility range the panel's Enter
+/// confirm, the picker's number-to-form handoff, and the
+/// new-contact form's Save gate all use.
 pub(crate) fn dialpad_can_submit(phone: &str) -> bool {
-    phone.chars().filter(char::is_ascii_digit).count() >= 7
+    (7..=MAX_PHONE_DIGITS).contains(&phone.chars().filter(char::is_ascii_digit).count())
 }
 
 /// Splits an international number into the country its dial
