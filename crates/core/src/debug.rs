@@ -403,8 +403,9 @@ impl TraceRing {
         Self { entries: VecDeque::new(), cap, next_seq: 1 }
     }
 
-    /// Records an entry. The summary is redacted here, at the
-    /// single choke point, so no caller can leak a secret.
+    /// Records an entry. The summary is scrubbed here with the
+    /// full crash-report pipeline, at the single choke point,
+    /// so no caller can leak a secret.
     pub fn push(
         &mut self,
         at_ms: u64,
@@ -419,7 +420,7 @@ impl TraceRing {
             seq,
             at_ms,
             stage: stage.to_owned(),
-            summary: redact(summary),
+            summary: crate::crash::scrub_secrets(summary),
             duration_ms,
             body,
         });
@@ -447,7 +448,7 @@ impl TraceRing {
                 if !include_bodies {
                     e.body = None;
                 } else if let Some(b) = &e.body {
-                    e.body = Some(redact(b));
+                    e.body = Some(crate::crash::scrub_secrets(b));
                 }
                 e
             })
@@ -506,7 +507,8 @@ impl LogRing {
         Self { entries: VecDeque::new(), cap, next_seq: 1 }
     }
 
-    /// Records one log event, redacting the message.
+    /// Records one log event, scrubbing the message with the
+    /// full crash-report pipeline.
     pub fn push(&mut self, level: &str, target: &str, message: &str) {
         let seq = self.next_seq;
         self.next_seq += 1;
@@ -514,7 +516,7 @@ impl LogRing {
             seq,
             level: level.to_ascii_lowercase(),
             target: target.to_owned(),
-            message: redact(message),
+            message: crate::crash::scrub_secrets(message),
         });
         while self.entries.len() > self.cap {
             self.entries.pop_front();
@@ -610,8 +612,12 @@ impl From<std::io::Error> for BundleError {
 }
 
 /// Builds the debug bundle zip in memory. Every text member is
-/// passed through [`redact`] once more at this boundary,
-/// defense in depth for anything a caller missed.
+/// passed through the full crash-report scrubber
+/// (`crate::crash::scrub_secrets`: JSON-shaped secrets, Basic
+/// credentials and extended assignments on top of [`redact`])
+/// once more at this boundary, defense in depth for anything a
+/// caller missed. The weaker [`redact`] alone would let a
+/// `"api_key": "..."` member through.
 ///
 /// # Errors
 ///
@@ -638,14 +644,22 @@ fn write_bundle<W: std::io::Write + std::io::Seek>(
         .compression_method(zip::CompressionMethod::Deflated);
     let add = |zip: &mut zip::ZipWriter<W>, name: &str, text: &str| -> Result<(), BundleError> {
         zip.start_file(name, opts)?;
-        zip.write_all(redact(text).as_bytes())?;
+        zip.write_all(crate::crash::scrub_secrets(text).as_bytes())?;
         Ok(())
     };
     add(&mut zip, "timeline.json", &inputs.timeline_json)?;
     add(&mut zip, "state-summary.json", &inputs.state_summary_json)?;
     add(&mut zip, "build-info.txt", &inputs.build_info)?;
     for (name, text) in &inputs.logs {
-        add(&mut zip, &format!("logs/{name}"), text)?;
+        // Member names are basenames only: a crafted log name
+        // must not smuggle a traversal path into the archive a
+        // recipient later extracts.
+        let base = Path::new(name)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .filter(|n| !n.is_empty() && n != "." && n != "..")
+            .unwrap_or_else(|| "log.txt".to_owned());
+        add(&mut zip, &format!("logs/{base}"), text)?;
     }
     if let Some(crash) = &inputs.crash_report {
         add(&mut zip, "crash-report.txt", crash)?;
@@ -928,6 +942,36 @@ mod tests {
         let out = sink.text();
         assert!(!out.contains("/home/rifan"), "home path leaked: {out}");
         assert!(out.contains("~/whatNext/archive.db"), "{out}");
+    }
+
+    #[test]
+    fn bundle_and_rings_scrub_json_shaped_secrets() {
+        let inputs = BundleInputs {
+            timeline_json: "[{\"api_key\": \"hunter2secretvalue\"}]".to_owned(),
+            logs: vec![(
+                "../../escape.log".to_owned(),
+                "secret=zzz999888 Authorization: Basic dXNlcjpwYXNzd29yZA==".to_owned(),
+            )],
+            build_info: "whatNext test".to_owned(),
+            crash_report: None,
+            state_summary_json: "{}".to_owned(),
+        };
+        let bytes = build_bundle(&inputs).expect("bundle builds");
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        let names: Vec<String> = zip.file_names().map(ToOwned::to_owned).collect();
+        assert!(names.iter().any(|n| n == "logs/escape.log"), "{names:?}");
+        assert!(names.iter().all(|n| !n.contains("..")), "{names:?}");
+        for name in &names {
+            let mut f = zip.by_name(name).unwrap();
+            let mut text = String::new();
+            std::io::Read::read_to_string(&mut f, &mut text).unwrap();
+            assert!(!text.contains("hunter2secretvalue"), "{name} leaked: {text}");
+            assert!(!text.contains("zzz999888"), "{name} leaked: {text}");
+            assert!(!text.contains("dXNlcjpwYXNzd29yZA"), "{name} leaked: {text}");
+        }
+        let mut ring = LogRing::new(10);
+        ring.push("info", "app", "{\"token\": \"hunter2secretvalue\"}");
+        assert!(!ring.filtered(None, "", 10)[0].message.contains("hunter2secretvalue"));
     }
 
     #[test]
