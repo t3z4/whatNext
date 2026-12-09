@@ -679,7 +679,6 @@ fn paint_tab_badge(
 /// click.
 fn bottom_tab(ui: &mut egui::Ui, t: core::theme::Tokens, slot: Rect, tab: BottomTab<'_>) -> bool {
     let BottomTab { key, icon, label, selected, badge: badge_count, dot } = tab;
-    let label = label.as_str();
     let response = ui
         .interact(slot, egui::Id::unique(("portrait_tab", key)), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);

@@ -13,7 +13,7 @@ use crate::widgets::sender_color;
 use core::model::{Chat, ChatKind, Delivery, Message, MessageKind};
 use core::theme::Tokens;
 use eframe::egui::{
-    self, Align, Color32, CornerRadius, FontFamily, FontId, Layout, Pos2, Rect, Sense, Stroke, Vec2,
+    self, Align, Color32, CornerRadius, FontId, Layout, Pos2, Rect, Sense, Stroke, Vec2,
 };
 
 mod avatar;

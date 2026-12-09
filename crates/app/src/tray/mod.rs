@@ -409,11 +409,11 @@ impl App {
         // the backend or the session; a close decision made
         // inside it is applied after it ends, because
         // applying it reads the notice flags on App.
+        let unread = self.total_unread_cached();
         let outcome = {
             let Some(runtime) = &mut self.services.tray else {
                 return;
             };
-            let unread = self.total_unread_cached();
             if unread != self.services.tray_last_unread {
                 self.services.tray_last_unread = unread;
                 runtime.backend.set_unread(unread);

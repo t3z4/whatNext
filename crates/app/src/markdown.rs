@@ -12,7 +12,7 @@
 
 use std::sync::Arc;
 
-use eframe::egui::{self, Color32, FontFamily, FontId, Galley, Stroke, TextFormat};
+use eframe::egui::{self, Color32, FontId, Galley, Stroke, TextFormat};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct Style {
