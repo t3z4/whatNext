@@ -3,8 +3,8 @@
 //! that run against a freshly opened archive.
 
 use super::schema_steps::{
-    add_column_if_missing, migrate_label_indexes, migrate_prune_indexes, migrate_read_indexes,
-    migrate_search_index,
+    add_column_if_missing, column_exists, migrate_label_indexes, migrate_prune_indexes,
+    migrate_read_indexes, migrate_search_index,
 };
 use super::*;
 
@@ -829,4 +829,3 @@ impl Store {
         Ok(())
     }
 }
-

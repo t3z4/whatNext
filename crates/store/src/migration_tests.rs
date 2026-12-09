@@ -231,9 +231,8 @@ fn migration_to_v22_adds_prune_indexes() {
         let rows = stmt.query_map([], |row| row.get::<_, String>(3)).unwrap();
         rows.collect::<Result<Vec<_>, _>>().unwrap().join(" | ")
     };
-    let avatar_plan = plan(
-        "DELETE FROM avatars WHERE bytes IS NULL AND fetched_at > 0 AND fetched_at < 200",
-    );
+    let avatar_plan =
+        plan("DELETE FROM avatars WHERE bytes IS NULL AND fetched_at > 0 AND fetched_at < 200");
     assert!(
         avatar_plan.contains("idx_avatars_negative_fetched"),
         "the avatar prune seeks its partial index: {avatar_plan}"
@@ -247,8 +246,7 @@ fn migration_to_v22_adds_prune_indexes() {
         "the calls prune reads its index in order: {calls_plan}"
     );
     assert!(!calls_plan.contains("TEMP B-TREE"), "the calls prune needs no sort: {calls_plan}");
-    let history_plan =
-        plan("SELECT id FROM calls ORDER BY started_at DESC, id DESC");
+    let history_plan = plan("SELECT id FROM calls ORDER BY started_at DESC, id DESC");
     assert!(
         !history_plan.contains("TEMP B-TREE"),
         "the call history read needs no sort: {history_plan}"
