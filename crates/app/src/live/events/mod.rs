@@ -1,0 +1,1210 @@
+//! The inbound path: draining backend events each frame and
+//! applying them to the mirror (chat upserts, renames, call
+//! recording), plus conversation re-sync.
+
+use super::*;
+
+use batch_steps::*;
+use receipt_split::split_receipt_ids;
+
+/// One archived message row for the reported-messages list:
+/// protocol id, sender address, sender display name, own flag, body.
+type ReportedArchiveRow = (String, Option<String>, Option<String>, bool, String);
+
+/// Groups one report's form map into persons: canonical
+/// key -> the entry's forms (the canonical JID itself and each alternate form the report paired with it), sorted.
+/// The flat map already carries the grouping (every form of
+/// an entry maps to the entry's canonical key); this
+/// recovers it, because the comparisons the report pair
+/// supports are between entries, not between individual
+/// forms: a form that changed person without ever being
+/// absent is invisible in the flat maps and plain in the
+/// groupings (in the old report the form sat in its owner's
+/// entry; in the new one it sits in a different entry, while
+/// the owner's stable form sits in the owner's new entry).
+fn forms_by_person(
+    forms: &std::collections::HashMap<String, String>,
+) -> std::collections::HashMap<String, Vec<String>> {
+    let mut people: std::collections::HashMap<String, Vec<String>> =
+        std::collections::HashMap::new();
+    for (form, canonical) in forms {
+        people.entry(canonical.clone()).or_default().push(form.clone());
+    }
+    for entry_forms in people.values_mut() {
+        entry_forms.sort();
+    }
+    people
+}
+
+/// Where one person's old entry stands in the new report,
+/// as the canonical key of their entry there, when the
+/// evidence settles it. The entry holding the person's LID
+/// form settles it on its own: a LID is never recycled, so
+/// the entry that holds it is the person's continuation.
+/// With no LID form in play, the surviving forms settle it
+/// when they agree on one canonical key, discounting a
+/// surviving form whose new entry carries a LID form the
+/// old entry did not have (that form's holder is identified
+/// as a different person, so it cannot speak for where this
+/// person stands). Contradictory or absent evidence
+/// settles nothing.
+fn person_continuation(
+    entry_forms: &[String],
+    new_forms: &std::collections::HashMap<String, String>,
+    new_people: &std::collections::HashMap<String, Vec<String>>,
+) -> Option<String> {
+    if let Some(target) = entry_forms
+        .iter()
+        .filter(|form| form.ends_with("@lid"))
+        .find_map(|form| new_forms.get(form))
+    {
+        return Some(target.clone());
+    }
+    let mut targets: Vec<String> = Vec::new();
+    for form in entry_forms {
+        let Some(owner) = new_forms.get(form) else {
+            continue;
+        };
+        let holder_is_someone_else = new_people.get(owner).is_some_and(|holder_forms| {
+            holder_forms.iter().any(|held| held.ends_with("@lid") && !entry_forms.contains(held))
+        });
+        if !holder_is_someone_else && !targets.contains(owner) {
+            targets.push(owner.clone());
+        }
+    }
+    if targets.len() == 1 {
+        targets.into_iter().next()
+    } else {
+        None
+    }
+}
+
+/// The form retirements one saved-contacts report works
+/// over the previous one, as (retired form, canonical key
+/// the person stands under now) pairs, learned at entry
+/// granularity: each form of each old entry is read against
+/// where its person's entry stands in the new report (see
+/// [`person_continuation`]). A form absent from the new
+/// report has retired when its person stands somewhere in
+/// it, and follows them there. A form present in the new
+/// report under a different person's entry than its
+/// person's continuation has changed hands inside the one
+/// step between the reports (the number was recycled to a
+/// new saved contact in the same step that moved its old
+/// owner), and it follows its old owner exactly as an
+/// absent form does: the stored entries naming it were
+/// written for the old owner. A form whose person stands
+/// nowhere in the new report has not retired but vanished,
+/// and nothing follows it: there is no one for a stored
+/// entry naming it to follow to.
+fn retired_follows(
+    old_forms: &std::collections::HashMap<String, String>,
+    new_forms: &std::collections::HashMap<String, String>,
+) -> Vec<(String, String)> {
+    let new_people = forms_by_person(new_forms);
+    let mut follows = Vec::new();
+    for entry_forms in forms_by_person(old_forms).into_values() {
+        let continuation = person_continuation(&entry_forms, new_forms, &new_people);
+        for form in &entry_forms {
+            match new_forms.get(form) {
+                None => {
+                    if let Some(target) = &continuation {
+                        follows.push((form.clone(), target.clone()));
+                    }
+                }
+                Some(owner) => {
+                    let Some(target) = &continuation else {
+                        continue;
+                    };
+                    if target != owner {
+                        follows.push((form.clone(), target.clone()));
+                    }
+                }
+            }
+        }
+    }
+    follows
+}
+
+/// The forms one saved-contacts report proves changed
+/// hands from an owner who left the saved set, as bare form
+/// strings. The old entry carried a LID form and no LID
+/// form of it survives in the new report (a LID is never
+/// recycled, so its absence is the owner leaving, not
+/// moving), while the form itself stands in the new report
+/// under an entry that carries its own LID form, a
+/// different identified person. No follow can be learned
+/// for such a form (its owner stands nowhere in the new
+/// report), so a stored entry naming it names nobody now:
+/// the heals drop it rather than let it resolve through
+/// the current form map to the form's new holder. A form
+/// whose new holder carries no LID form is not provable
+/// either way (the holder may be the same person whose
+/// pairing the book has not relearned), so it is left
+/// alone: the evidence boundary of this learning.
+fn orphaned_forms(
+    old_forms: &std::collections::HashMap<String, String>,
+    new_forms: &std::collections::HashMap<String, String>,
+) -> Vec<String> {
+    let new_people = forms_by_person(new_forms);
+    let mut orphans = Vec::new();
+    for entry_forms in forms_by_person(old_forms).into_values() {
+        let carried_lid = entry_forms.iter().any(|form| form.ends_with("@lid"));
+        let lid_survives = entry_forms
+            .iter()
+            .filter(|form| form.ends_with("@lid"))
+            .any(|form| new_forms.contains_key(form));
+        if !carried_lid || lid_survives {
+            continue;
+        }
+        for form in &entry_forms {
+            let Some(owner) = new_forms.get(form) else {
+                continue;
+            };
+            let holder_identified = new_people
+                .get(owner)
+                .is_some_and(|holder_forms| holder_forms.iter().any(|held| held.ends_with("@lid")));
+            if holder_identified {
+                orphans.push(form.clone());
+            }
+        }
+    }
+    orphans
+}
+
+mod batch_steps;
+mod calls;
+mod chat_merge;
+mod groups;
+mod intake;
+mod messages;
+mod profile;
+mod receipt_split;
+mod sync;
+
+#[cfg(test)]
+mod burst_drain_tests;
+#[cfg(test)]
+mod chat_state_routing_tests;
+#[cfg(test)]
+mod favorite_tests;
+#[cfg(test)]
+mod media_landing_tests;
+#[cfg(test)]
+mod own_profile_proof_tests;
+#[cfg(test)]
+mod passkey_gate_tests;
+#[cfg(test)]
+mod presence_tests;
+#[cfg(test)]
+mod reaction_batch_tests;
+#[cfg(test)]
+mod remove_contact_tests;
+#[cfg(test)]
+mod restriction_tests;
+#[cfg(test)]
+mod settle_regression_tests;
+impl crate::state::App {
+    /// Records the call on screen at a session boundary (the
+    /// backend crashed, or the session is being torn down):
+    /// no end event can ever arrive for it now, so without
+    /// this the call leaves no history entry at all. The
+    /// record is the one the normal end path would have
+    /// written, built from the call's tracked state at its
+    /// last reported duration. A call with no chat behind it
+    /// (a call-link join) records nothing, the same exclusion
+    /// the end path applies.
+    pub(super) fn record_active_call_at_boundary(&mut self) {
+        let Some(call) = &self.calls.active else {
+            return;
+        };
+        let (call_id, chat_id, seconds) = (call.call_id.clone(), call.chat_id, call.seconds);
+        let Some(chat_jid) =
+            self.session.live.as_ref().and_then(|session| session.jids.get(&chat_id)).cloned()
+        else {
+            return;
+        };
+        calls::record_ended_call(self, &call_id, &chat_jid, seconds);
+    }
+
+    /// Rebuilds the rendered conversation from the live mirror.
+    /// Inside an event batch the rebuild is deferred to the end of
+    /// the batch (see [`EventBatch`]): a burst touching the open
+    /// chat would otherwise pay a full clone of the conversation
+    /// per event. Nothing renders mid-batch, so the deferred
+    /// rebuild is indistinguishable from the immediate one.
+    pub(crate) fn sync_conversation(&mut self) {
+        if self.session.event_batch.active {
+            self.session.event_batch.conversation_dirty = true;
+            return;
+        }
+        self.sync_conversation_now();
+    }
+
+    /// The immediate conversation rebuild behind
+    /// [`App::sync_conversation`].
+    pub(super) fn sync_conversation_now(&mut self) {
+        if !self.session.live_mode {
+            return;
+        }
+        let msgs = self
+            .session
+            .live
+            .as_ref()
+            .and_then(|s| s.messages.get(&self.chatlist.selected_chat))
+            .map(|v| v.iter().map(|(_, m)| m.clone()).collect())
+            .unwrap_or_default();
+        self.conversation.conversation = msgs;
+    }
+
+    /// Drains backend events and applies them, in budgeted
+    /// batches. Called every frame. Events are applied strictly
+    /// in arrival order and none are dropped: whatever does not
+    /// fit this frame's budget stays in `event_queue`, and a
+    /// repaint is requested so the queue keeps draining on the
+    /// following frames without waiting for user input.
+    pub(crate) fn poll_backend(&mut self, ctx: &egui::Context) {
+        // The deferred startup archive load settles first
+        // while it is in flight, the top-up
+        // below still drains the backend channel into the queue
+        // (so the backend never blocks on a full channel), but
+        // the application block holds. The snapshot must land
+        // on an untouched mirror, and no event may write to the
+        // archive while its store is away with the load worker.
+        self.poll_archive_load();
+        // The passkey ceremony's messages land the same way:
+        // progress into the connect panel's slot, a produced
+        // assertion submitted, a failure settled.
+        crate::live::poll_passkey_ceremony(self);
+        // The sync episode's quiet-window fallback: the
+        // library's completion event covers the offline drain,
+        // and a catch-up can end without one (a reconnect with
+        // an empty backlog produces no end marker). After a
+        // long quiet the episode ends, but the session does
+        // not count as synced: only a real completion latches
+        // that.
+        let mut sync_episode_ended = false;
+        if let Some(session) = &mut self.session.live {
+            if session.syncing {
+                // The quiet fallback may only end the episode
+                // after a long quiet (real inter-chunk gaps run
+                // minutes on a populated roster). It never
+                // latches synced_once: only a real completion
+                // event may do that. The bound is unconditional:
+                // activity is stamped only by sync-bearing
+                // events, so 180 s past the last one the episode
+                // is over by definition, and letting an unrelated
+                // event backlog or a pending batch flush hold
+                // the episode made the bound defeatable by the
+                // very traffic a sync generates.
+                let quiet = session
+                    .sync_last_activity
+                    .is_some_and(|last| last.elapsed() > std::time::Duration::from_secs(180));
+                if quiet {
+                    session.syncing = false;
+                    session.sync_last_activity = None;
+                    sync_episode_ended = true;
+                }
+            }
+        }
+        if sync_episode_ended {
+            // The sync sort cadence may have skipped the chat
+            // list's sort during the episode: with the
+            // episode over, the list settles into the same final
+            // order an every-flush sort would have produced.
+            self.sort_live_chats_now();
+            if let Some(session) = &mut self.session.live {
+                session.rebuild_chat_positions(&self.chatlist.chats);
+            }
+        }
+        // Top the queue up from the channel. Moving an event is
+        // cheap; applying it is what costs, and that is budgeted
+        // below. A closed channel is remembered for this frame:
+        // the backend's run has ended, and once everything it
+        // queued has been applied a logged-out session is torn
+        // down (see `end_live_session`). std's channel returns
+        // every queued event before reporting the closure, so
+        // nothing the backend said is lost by tearing down after
+        // the drain.
+        let (backend_gone, intake_capped) = match &self.session.live {
+            Some(live) => intake::top_up_event_queue(live, &mut self.session.event_queue),
+            None => (false, false),
+        };
+        if self.session.archive_load.is_none()
+            && (!self.session.event_queue.is_empty() || self.session.event_batch.flush_pending)
+        {
+            // An unfinished flush from an earlier frame resumes
+            // before any newer event is applied: its
+            // side effects belong to the older batch, and letting
+            // a newer batch's writes land first would reorder
+            // them. While the flush is still pending the queue
+            // waits, however much budget is left.
+            if self.session.event_batch.flush_pending {
+                self.finish_event_batch();
+            }
+            if !self.session.event_batch.flush_pending && !self.session.event_queue.is_empty() {
+                // The drain's budget clock starts here, after
+                // the resumed flush: the flush bills its own
+                // budget (see finish_event_batch), and charging
+                // its time to the drain as well would shrink
+                // every batch that follows a deferred flush to
+                // a handful of events, multiplying the per-batch
+                // fixed costs (transactions, sorts, rebuilds)
+                // the batching exists to amortize.
+                let started = std::time::Instant::now();
+                let mut applied = 0usize;
+                self.session.event_batch.active = true;
+                while let Some(event) = self.session.event_queue.pop_front() {
+                    self.trace_event(&event);
+                    self.apply_event(ctx, event);
+                    applied += 1;
+                    // At least one event always applies, so a single
+                    // slow event can never starve the queue.
+                    if applied >= MAX_EVENTS_PER_FRAME || started.elapsed() >= EVENT_FRAME_BUDGET {
+                        break;
+                    }
+                }
+                self.finish_event_batch();
+            }
+            if intake_capped
+                || !self.session.event_queue.is_empty()
+                || self.session.event_batch.flush_pending
+            {
+                ctx.request_repaint();
+            }
+        }
+        // A closed channel after a logout means the session is
+        // over: drop it so the app returns to a start-fresh
+        // connect state instead of holding a dead session it can
+        // never re-link from. A closure with no logout (the
+        // supervisor gave up after repeated crashes) keeps the
+        // session and its failure state on screen. A flush still
+        // pending holds unapplied side effects of the session's
+        // last events, so the teardown waits for it too.
+        if backend_gone
+            && self.session.event_queue.is_empty()
+            && !self.session.event_batch.flush_pending
+        {
+            let ended_by_logout = self.session.live.as_ref().is_some_and(|session| {
+                session.logout_requested || matches!(session.status, LinkStatus::LoggedOut)
+            });
+            if ended_by_logout {
+                self.end_live_session();
+            }
+        }
+        // QR payloads die on the validity window the library
+        // reported with them; drop an expired one so a dead code
+        // is never presented as scannable (the same discipline as
+        // the pairing-code sweep below).
+        self.sweep_qr_expiry();
+        // The presence watch follows the open conversation (and
+        // the group member fetch that feeds its header count);
+        // reconciling it here, once per frame, covers every
+        // selection path without each one having to know.
+        self.sync_presence_watch();
+        // Own presence follows the window's foreground state
+        // (and the account's online privacy value), reconciled
+        // in the same once-per-frame pass.
+        self.sync_own_presence(ctx);
+        self.sweep_pair_code_expiry();
+        if let Some(id) = self.chatlist.pending_select_chat {
+            // The deferred selection resolves only to the exact
+            // chat id it was given. There is deliberately no
+            // fallback: an earlier version treated a small id as
+            // a 1-based index into the chat list, which silently
+            // opened an unrelated chat when the requested one
+            // never arrived. An id that never
+            // resolves simply stays pending.
+            if self.chatlist.chats.iter().any(|c| c.id == id) {
+                self.chatlist.pending_select_chat = None;
+                self.select_chat_now(id);
+            }
+        }
+    }
+
+    /// Pairing codes die after about three minutes. Clear an
+    /// expired code and return the panel to the request form so a
+    /// dead code is never presented as live.
+    pub(super) fn sweep_pair_code_expiry(&mut self) {
+        if let Some(session) = &mut self.session.live {
+            let expired = session.pair_code.is_some()
+                && session.pair_code_at.is_some_and(|at| at.elapsed() > PAIR_CODE_TTL);
+            if expired {
+                session.pair_code = None;
+                session.pair_code_at = None;
+                if !session.status.is_linked() {
+                    self.session.pair_code_shown = false;
+                    // The sweep is the code's expiry teardown:
+                    // the status leaves CodeReady with the
+                    // code, back to the pre-code waiting state,
+                    // or the status line keeps announcing a
+                    // code that no longer exists. Only the
+                    // CodeReady status is the sweep's to write:
+                    // a code held under a terminal status (a
+                    // crash, say) expires without rewriting
+                    // that status or its summary.
+                    if matches!(session.status, LinkStatus::CodeReady) {
+                        session.status = LinkStatus::WaitingQr;
+                    }
+                    self.shell.notice = Some(Notice::info(
+                        "That pairing code expired. Request a new one.".to_owned(),
+                    ));
+                }
+            }
+        }
+    }
+
+    /// Runs the side effects one event batch deferred (see
+    /// [`EventBatch`]): sort each touched chat's messages once,
+    /// flush the batch's archive writes in a single transaction,
+    /// sort the chat list once, and rebuild the open conversation
+    /// once. Runs before anything renders, so the state the user
+    /// sees after a burst is exactly the state the old per-event
+    /// application produced.
+    ///
+    /// The flush itself is budgeted: it used to run
+    /// unconditionally after the budgeted drain, so one frame
+    /// could still pay every sort and transaction a burst had
+    /// queued. The steps now run as a resumable sequence (see
+    /// [`FlushStep`]) under the same [`EVENT_FRAME_BUDGET`] as
+    /// event application, checked between work units: one chat's
+    /// sort, one store transaction group, one row of a per-row
+    /// step. When the budget is spent the flush stops where it
+    /// is and stays pending in the batch; the next frame's drain
+    /// resumes it before applying any newer event, so a later
+    /// batch never overtakes an unfinished flush and every side
+    /// effect lands in the old order, just spread over more
+    /// frames. At least one work unit always runs per call, so a
+    /// single expensive unit can never starve the flush.
+    pub(super) fn finish_event_batch(&mut self) {
+        if !self.session.event_batch.active && !self.session.event_batch.flush_pending {
+            return;
+        }
+        let started = std::time::Instant::now();
+        let mut units = 0usize;
+        loop {
+            match self.session.event_batch.flush_step {
+                FlushStep::SortMessages => {
+                    if flush_sort_messages(self, &mut units, started) {
+                        return;
+                    }
+                }
+                FlushStep::ChatUpserts => {
+                    if flush_chat_upserts(self, &mut units, started) {
+                        return;
+                    }
+                }
+                FlushStep::Favorites => {
+                    if flush_favorites(self, &mut units, started) {
+                        return;
+                    }
+                }
+                FlushStep::StoreWrites => {
+                    if flush_store_writes(self, &mut units, started) {
+                        return;
+                    }
+                }
+                FlushStep::DeliveryWrites => {
+                    if flush_delivery_writes(self, &mut units, started) {
+                        return;
+                    }
+                }
+                FlushStep::PollTallies => {
+                    if flush_poll_tallies(self, &mut units, started) {
+                        return;
+                    }
+                }
+                FlushStep::EventTallies => {
+                    if flush_event_tallies(self, &mut units, started) {
+                        return;
+                    }
+                }
+                FlushStep::ChatRows => {
+                    if flush_chat_rows(self, &mut units, started) {
+                        return;
+                    }
+                }
+                FlushStep::DeferredWrites => {
+                    if flush_deferred_writes(self, &mut units, started) {
+                        return;
+                    }
+                }
+                FlushStep::SortChats => {
+                    if flush_sort_chats(self, &mut units, started) {
+                        return;
+                    }
+                }
+                FlushStep::Conversation => {
+                    if flush_conversation(self, &mut units, started) {
+                        return;
+                    }
+                }
+                FlushStep::Done => {
+                    // While the flush sat pending between frames
+                    // the batch stayed active, so a side path may
+                    // have queued fresh work into a step the
+                    // cursor already passed. That work belongs to
+                    // this flush's order, not the next batch's:
+                    // run the sequence again for it instead of
+                    // dropping it with the reset. The budget gate
+                    // inside each step bounds the extra pass like
+                    // any other.
+                    if self.session.event_batch.has_queued_work() {
+                        self.session.event_batch.flush_step = FlushStep::SortMessages;
+                    } else {
+                        break;
+                    }
+                }
+            }
+        }
+        // The flush ran to completion: reset the batch for the
+        // next drain. Only the sort cadence counter carries over;
+        // it is bookkeeping across batches, not flush work.
+        let cadence = self.session.event_batch.flushes_since_sort;
+        self.session.event_batch = EventBatch::default();
+        self.session.event_batch.flushes_since_sort = cadence;
+    }
+
+    pub(super) fn apply_event(&mut self, ctx: &egui::Context, event: BackendEvent) {
+        // The dispatch is split per domain family in the
+        // submodules: each handler claims its own variants and
+        // hands the rest back. The sets are disjoint and cover
+        // every variant; a variant nobody claims is a bug, and
+        // the assertion in the last leg is its tripwire (the
+        // per-family matches cannot be exhaustive by
+        // construction). The tripwire is a plain assert, not a
+        // debug assert: in a release build an unclaimed variant
+        // must fail loudly instead of being silently dropped.
+        let Some(event) = sync::try_apply(self, ctx, event) else {
+            return;
+        };
+        let Some(event) = messages::try_apply(self, ctx, event) else {
+            return;
+        };
+        let Some(event) = groups::try_apply(self, ctx, event) else {
+            return;
+        };
+        let Some(event) = profile::try_apply(self, ctx, event) else {
+            return;
+        };
+        if let Some(event) = calls::try_apply(self, ctx, event) {
+            panic!("unhandled backend event in the dispatch: {event:?}");
+        }
+    }
+
+    /// Applies a resolved display name for a chat (identity
+    /// healing from the backend: a contact update, a group
+    /// subject, a LID-to-phone mapping). A heal rename applies
+    /// only where the title is still a raw identifier or the
+    /// chat's own formatted phone number, so memory and disk
+    /// only ever move upward from an identifier. An authoritative
+    /// rename (the server stated the chat's current name: a
+    /// saved contact renamed on a device, a group subject
+    /// change) replaces a resolved title outright; without it
+    /// the first name a chat ever resolved would be frozen
+    /// forever, and real renames would never land.
+    pub(super) fn apply_chat_renamed(&mut self, chat_jid: &str, title: &str, authoritative: bool) {
+        if title.is_empty() || is_unresolved_identifier(title) {
+            return;
+        }
+        if let Some(session) = &mut self.session.live {
+            if let Some(store) = &session.store {
+                if authoritative {
+                    let _ = store.rename_chat_authoritative(chat_jid, title);
+                } else {
+                    let _ = store.rename_chat(chat_jid, title);
+                }
+            }
+            // A direct chat's title is the contact's name: it
+            // joins the name directory under the chat's JID.
+            // Only direct chats feed the person directory: a
+            // channel's healed name is not a person, and letting
+            // it in would let a channel title answer for a
+            // mention or a sender later.
+            let is_dm = chat_jid.ends_with("@s.whatsapp.net") || chat_jid.ends_with("@lid");
+            if is_dm {
+                session.names.insert(chat_jid.to_owned(), title.to_owned());
+            }
+        }
+        let id = jid_id(chat_jid);
+        let mut renamed = false;
+        if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == id) {
+            let healable = chat.title.is_empty()
+                || is_unresolved_identifier(&chat.title)
+                || is_formatted_phone(&chat.title);
+            if authoritative || healable {
+                // A rename that lands is a roster change
+                // re-stating the current title is not.
+                renamed = chat.title != title;
+                chat.title = title.to_owned();
+            }
+        }
+        if renamed {
+            if let Some(session) = &mut self.session.live {
+                session.note_roster_change();
+            }
+        }
+    }
+
+    /// Records one message's author JID in both directions of
+    /// the sender index: the forward map answers
+    /// "who wrote this message", the inverse map answers "which
+    /// messages did this sender write" without a scan.
+    pub(crate) fn note_sender_jid(&mut self, msg_id: u64, jid: &str) {
+        if let Some(old) = self.session.sender_jids.get(&msg_id) {
+            if old != jid {
+                let old = old.clone();
+                if let Some(set) = self.session.sender_msgs.get_mut(&old) {
+                    set.remove(&msg_id);
+                }
+            }
+        }
+        self.session.sender_jids.insert(msg_id, jid.to_owned());
+        self.session.sender_msgs.entry(jid.to_owned()).or_default().insert(msg_id);
+    }
+
+    /// Drops one message from both directions of the sender
+    /// index (the message is being forgotten).
+    pub(crate) fn drop_sender_jid(&mut self, msg_id: u64) {
+        if let Some(old) = self.session.sender_jids.remove(&msg_id) {
+            if let Some(set) = self.session.sender_msgs.get_mut(&old) {
+                set.remove(&msg_id);
+            }
+        }
+    }
+
+    /// Applies a resolved display name for one sender: stored
+    /// message labels and previews that still show the sender's
+    /// raw identifier are rewritten in the archive and in memory.
+    /// Labels that already hold a name are never touched.
+    pub(super) fn apply_sender_named(&mut self, sender_jid: &str, name: &str) {
+        // A phone-formatted name learned for a LID identity is
+        // the session learning that identity's LID-to-phone
+        // mapping. A picture negative recorded while the mapping
+        // was unknown may be a LID-form miss rather than a true
+        // absence, so it is dropped: the next paint retries the
+        // fetch, which now resolves under the phone form.
+        if sender_jid.ends_with("@lid") && is_formatted_phone(name) {
+            let has_negative = self
+                .session
+                .live
+                .as_ref()
+                .is_some_and(|session| session.avatar_missing.contains_key(sender_jid));
+            if has_negative {
+                self.drop_avatar(sender_jid);
+            }
+        }
+        // Every learned name joins the name directory first
+        // (mention resolution reads it), whether or not any
+        // stored label still needs the rewrite below.
+        if let Some(session) = &mut self.session.live {
+            if !name.is_empty() && !is_unresolved_identifier(name) {
+                session.names.insert(sender_jid.to_owned(), name.to_owned());
+            }
+        }
+        let raw = sender_jid.split('@').next().unwrap_or(sender_jid);
+        if !is_unresolved_identifier(raw) {
+            return;
+        }
+        // The masked form of the same identifier is the same
+        // unresolved placeholder: a label still showing
+        // either form is this sender's to rewrite.
+        let masked = masked_identifier(sender_jid);
+        // The rename UPDATEs message rows; rows this same batch
+        // filed are not in the archive yet, so the write always
+        // defers to the batch flush, after their upserts, where
+        // every rename queued in the batch lands as one
+        // rename_senders call.
+        self.session.event_batch.deferred_writes.push(DeferredStoreWrite::RenameSender {
+            sender_jid: sender_jid.to_owned(),
+            name: name.to_owned(),
+        });
+        if !self.session.event_batch.active {
+            // Event application outside a drain (a direct apply
+            // in tests) has no flush coming: run the batch flush
+            // now, so the rename lands at this same point the old
+            // immediate write landed.
+            self.session.event_batch.active = true;
+            self.finish_event_batch();
+        }
+        if let Some(session) = &mut self.session.live {
+            // Only this sender's messages can carry the label.
+            // The inverse sender index names them directly, and
+            // the per-chat position index locates each one, so
+            // the rewrite touches exactly the sender's rows
+            // instead of scanning every mirrored message
+            // Entries seeded into the forward map
+            // without the inverse (test fixtures) fall back to
+            // the scan, so no label can be missed.
+            let mut targets: std::collections::HashSet<u64> =
+                self.session.sender_msgs.get(sender_jid).cloned().unwrap_or_default();
+            if targets.is_empty() {
+                targets = self
+                    .session
+                    .sender_jids
+                    .iter()
+                    .filter(|(_, jid)| jid.as_str() == sender_jid)
+                    .map(|(msg_id, _)| *msg_id)
+                    .collect();
+            }
+            if !targets.is_empty() {
+                // Locate through the position index first,
+                // validating each cached position against the
+                // row itself; anything the index cannot place
+                // (its chat's index was invalidated) is found by
+                // the fallback scan below.
+                let mut located: Vec<(u64, usize)> = Vec::new();
+                let mut unlocated: std::collections::HashSet<u64> = targets.clone();
+                for (chat_id, index) in &session.msg_index {
+                    for msg_id in &targets {
+                        if let Some(pos) = index.get(msg_id) {
+                            if session
+                                .messages
+                                .get(chat_id)
+                                .and_then(|entry| entry.get(*pos))
+                                .is_some_and(|(_, m)| m.id == *msg_id)
+                            {
+                                located.push((*chat_id, *pos));
+                                unlocated.remove(msg_id);
+                            }
+                        }
+                    }
+                }
+                for (chat_id, pos) in located {
+                    if let Some((_, msg)) =
+                        session.messages.get_mut(&chat_id).and_then(|entry| entry.get_mut(pos))
+                    {
+                        if msg.sender.as_deref() == Some(raw)
+                            || msg.sender.as_deref() == Some(masked.as_str())
+                        {
+                            msg.sender = Some(name.to_owned());
+                        }
+                    }
+                }
+                if !unlocated.is_empty() {
+                    for list in session.messages.values_mut() {
+                        for (_, msg) in list.iter_mut() {
+                            if unlocated.contains(&msg.id)
+                                && (msg.sender.as_deref() == Some(raw)
+                                    || msg.sender.as_deref() == Some(masked.as_str()))
+                            {
+                                msg.sender = Some(name.to_owned());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // The preview sender is a search input, so a chat row
+        // whose sender label this rename rewrites is a roster
+        // change: a search over the old label must
+        // stop matching, and over the new one start.
+        let mut sender_rewritten = false;
+        for chat in self.chatlist.chats.iter_mut() {
+            if chat.preview_sender.as_deref() == Some(raw)
+                || chat.preview_sender.as_deref() == Some(masked.as_str())
+            {
+                chat.preview_sender = Some(name.to_owned());
+                sender_rewritten = true;
+            }
+        }
+        if sender_rewritten {
+            if let Some(session) = &mut self.session.live {
+                session.note_roster_change();
+            }
+        }
+    }
+
+    /// Protects the known unread count against an upsert that
+    /// reports 0 without knowing it: the merged row keeps the
+    /// known count unless the upsert is history-authoritative,
+    /// carries a fresh count, or reports a real zero.
+    fn protect_unread_count(&self, live: &LiveChat, id: u64, merged: &mut Chat) {
+        // Same protection for the unread count: a message-arrival
+        // upsert reports 0 without knowing the count (the wire
+        // does not carry it there), so it must not reset a count
+        // this client already knows. Message upserts own the
+        // increments, and read state has its own authoritative
+        // path (ChatReadChanged events, which set the count
+        // outright, to 0 included); this merge only protects the
+        // known value. An upsert that does report a count (the
+        // fake's initial chat list carries the real counts)
+        // still lands, because the protection only ever
+        // preserves a known count against a reported 0.
+        // A history upsert is the exception, under two
+        // guards. The payload must actually have carried the
+        // count: a history conversation that omits its count
+        // reports 0 without knowing it, exactly like an
+        // arrival upsert, and an on-demand page's
+        // conversations are not roster-grade. And the
+        // upsert must not be older than the chat's known
+        // activity stamp: the archive adopts a count only
+        // from a row at least as new as the stored one, so
+        // an older snapshot moving the mirror alone would
+        // split the two layers. Under both guards a reported
+        // history 0 is a real zero (the chat was read on
+        // another device while this client was closed) and
+        // clears a mirrored count the protection would
+        // otherwise keep forever. A
+        // carried count that fails the freshness guard is
+        // no adoption at all, nonzero included: the known
+        // count stands, because a later archive write
+        // stamped with the chat's current activity stamp
+        // would otherwise cement the stale count. The same
+        // holds for a stale count an upsert carries without
+        // reporting it: an unreported count is the sender's
+        // silence, not a measurement (an upsert that knows
+        // its count reports it), so when the upsert is older
+        // than the chat's known activity its nonzero value
+        // is an echo of an earlier snapshot and never
+        // replaces the known count either.
+        let history_authoritative = live.from_history
+            && live.unread_reported
+            && self.session.live.as_ref().is_none_or(|session| {
+                session.times.get(&id).is_none_or(|known| live.timestamp >= *known)
+            });
+        let stale_carried = live.from_history && live.unread_reported && !history_authoritative;
+        let known_unread = self.chatlist.chats.iter().find(|c| c.id == id).map(|c| c.unread);
+        let unreported_carried = !live.unread_reported
+            && merged.unread != 0
+            && self.session.live.as_ref().is_some_and(|session| {
+                session.times.get(&id).is_some_and(|known| {
+                    // An echo from before the known activity
+                    // never replaces the known count (item
+                    // 59). Stamps are second-granular and the
+                    // session stamp is a monotonic max, so an
+                    // echo of a snapshot taken before
+                    // same-second arrivals stamps EQUAL to
+                    // the known activity, not older: at an
+                    // equal stamp the stale shape is a
+                    // regression, a carried count below the
+                    // known one. An equal-stamp
+                    // increase is a live adoption the roster
+                    // suites rely on, and a fresh carry
+                    // stamps strictly newer; both adopt.
+                    live.timestamp < *known
+                        || (live.timestamp == *known
+                            && known_unread.is_some_and(|k| merged.unread < k))
+                })
+            });
+        if (merged.unread == 0 && !history_authoritative) || stale_carried || unreported_carried {
+            if let Some(known) = self.chatlist.chats.iter().find(|c| c.id == id) {
+                merged.unread = known.unread;
+            }
+        }
+    }
+
+    pub(crate) fn apply_chat_upsert(&mut self, live: &LiveChat) {
+        let group_create_claimed =
+            crate::rich_ui::group_create::claim_group_create(self, live.kind);
+        if live.jid == "status@broadcast" {
+            // The status broadcast address is not a chat (see
+            // apply_message_upsert's guard): no source may
+            // materialize it as one.
+            return;
+        }
+        if live.kind == LiveChatKind::Broadcast {
+            // A broadcast list is not an openable conversation
+            // on a linked device (the backend drops it too):
+            // no source, live or archived, may surface it as
+            // a chat row.
+            return;
+        }
+        let id = jid_id(&live.jid);
+        // A history upsert's unread count is the payload's own
+        // seed: record the chat as seeded so its history
+        // messages do not increment the badge a second time
+        // when they file.
+        if live.from_history {
+            if let Some(session) = &mut self.session.live {
+                session.seeded_unread.insert(id);
+            }
+        }
+        // The disappearing timer is the one field a message-arrival
+        // upsert cannot know (the wire does not carry it there), so
+        // an upsert reporting "off" must not erase a timer this
+        // client already knows about. Timer changes have their own
+        // authoritative path (DisappearingChanged events and the
+        // archive); this merge only protects the stored value, and
+        // the merged row is what reaches the archive.
+        let mut merged = live.clone();
+        if merged.ephemeral_secs == 0 {
+            if let Some(known) = self.chatlist.chats.iter().find(|c| c.id == id) {
+                merged.ephemeral_secs = known.ephemeral_secs;
+            }
+        }
+        chat_merge::protect_mute(&mut merged, self.chatlist.chats.iter().find(|c| c.id == id));
+        // Same protection for pin and archive: an arrival upsert
+        // reports `false` for both without knowing better, so it
+        // must not unpin or unarchive a chat this client knows
+        // is pinned or archived. Server-side changes have their
+        // own authoritative path (PinChanged / ArchiveChanged
+        // events); this merge only protects the stored value. An
+        // upsert that does know the state (the fake's chat-action
+        // and LeaveGroup echoes carry its full state) still
+        // lands, because the protection only ever preserves a
+        // known `true` against a reported `false`.
+        if !merged.pinned {
+            if let Some(known) = self.chatlist.chats.iter().find(|c| c.id == id) {
+                merged.pinned = known.pinned;
+            }
+        }
+        // Same protection for lock: arrival upserts never carry
+        // it, so an uninformed `false` must not unlock a chat
+        // this client knows is locked. LockChanged is the
+        // authoritative path; the fake's lock echoes carry the
+        // full state and still land.
+        if !merged.locked {
+            if let Some(known) = self.chatlist.chats.iter().find(|c| c.id == id) {
+                merged.locked = known.locked;
+            }
+        }
+        if !merged.archived {
+            if let Some(known) = self.chatlist.chats.iter().find(|c| c.id == id) {
+                merged.archived = known.archived;
+            }
+        }
+        // The protection works on the converted chat: the
+        // helper only ever reads and writes the unread count,
+        // and the conversion carries it verbatim, so the
+        // protected count propagates back onto the merged row
+        // (which is what reaches the archive and the mirror
+        // below).
+        let mut converted = to_chat(&merged);
+        self.protect_unread_count(live, id, &mut converted);
+        merged.unread = converted.unread;
+        // Same protection for the preview: a stale upsert
+        // (an older page, a replayed chunk) carries the
+        // preview of its own moment. The archive's stamp
+        // gate cannot be trusted to reject it, because the
+        // stored row's stamp can lag the session's (the
+        // mirror preview and the activity stamp can move
+        // ahead of the stored row), so a stale stamp can
+        // still clear the stored one.
+        // Restoring the known preview here, before the store
+        // write and the batch queue below, keeps every write
+        // of this row carrying the preview the mirror shows.
+        let stale_upsert = self.session.live.as_ref().is_some_and(|session| {
+            session.times.get(&id).is_some_and(|known| live.timestamp < *known)
+        });
+        if stale_upsert {
+            if let Some(known) = self.chatlist.chats.iter().find(|c| c.id == id) {
+                merged.preview = known.preview.clone();
+                merged.preview_sender = known.preview_sender.clone();
+            }
+        }
+        // Same protection for the title, in the identifier
+        // direction: a message-arrival upsert titles its chat
+        // with the raw identifier (the wire carries no subject
+        // or contact name on that path), so a raw incoming title
+        // must never stamp over a title this client has already
+        // resolved, in the mirror or in the archive. A resolved
+        // incoming title always lands: it is how renames and
+        // healing arrive. Without this, the most active group
+        // reverted to its raw JID on every new message, because
+        // live traffic re-stamped it faster than healing could
+        // land (the v1.6.6 live retest defect).
+        if is_unresolved_identifier(&merged.title) {
+            if let Some(known) = self.chatlist.chats.iter().find(|c| c.id == id) {
+                if !known.title.is_empty() && !is_unresolved_identifier(&known.title) {
+                    merged.title = known.title.clone();
+                }
+            }
+        }
+        // Same protection in the saved-name direction: a direct
+        // chat whose contact name the session directory already
+        // knows (learned from a history payload, a contact
+        // update, or a rename) keeps that name over an arrival
+        // upsert's lesser title. An arrival titles its chat from
+        // the sender's current push name, and a push name must
+        // never downgrade a saved name; the backend resolves its
+        // own titles through its identity book, and this is the
+        // same rule on the host side for upserts from any source.
+        if live.kind == LiveChatKind::Dm {
+            if let Some(session) = &self.session.live {
+                if let Some(name) = session.names.get(&live.jid) {
+                    if !name.is_empty() && !is_unresolved_identifier(name) {
+                        merged.title = name.clone();
+                    }
+                }
+            }
+        }
+        // Community structure rides the same upsert: a parent
+        // maps to itself, a linked subgroup to its parent, and
+        // the community tag is the parent's title once known.
+        if merged.is_parent {
+            self.session.chat_parents.insert(id, id);
+        }
+        if let Some(parent) = &merged.parent_jid {
+            self.session.chat_parents.insert(id, jid_id(parent));
+        }
+        // The activity stamp this chat carried before the
+        // upsert, read before the session bookkeeping below
+        // overwrites it: the list order sorts on the stamp, so
+        // a moved stamp is a roster change even when every
+        // display field of the merged row matches the old one.
+        let prev_timestamp = self.session.live.as_ref().and_then(|s| s.times.get(&id).copied());
+        if let Some(session) = &mut self.session.live {
+            if session.store.is_some() {
+                if self.session.event_batch.active {
+                    // Queued, not written: the batch flush writes
+                    // the merged rows in one transaction instead
+                    // of one commit per upsert.
+                    self.session.event_batch.chat_upserts.push(merged.clone());
+                } else if let Some(store) = &session.store {
+                    let _ = store.upsert_chat(&merged);
+                }
+            }
+            session.jids.insert(id, merged.jid.clone());
+            // The activity stamp is monotonic, like the
+            // archive's own stamp (write_chat takes the MAX):
+            // a stale upsert (an older page, a replayed
+            // chunk) must not move it backward, or the
+            // freshness guard above would compare against a
+            // stamp the archive no longer holds and the two
+            // could split on the unread count.
+            let stamp = prev_timestamp.map_or(merged.timestamp, |prev| prev.max(merged.timestamp));
+            session.times.insert(id, stamp);
+        }
+        // An insert, or a merge that moves any field the chat
+        // filter reads, is a roster change: the title
+        // (search), the preview and its sender (search), the
+        // unread count (the Unread filter), the archived,
+        // locked and pinned flags (their filters and the
+        // pinned-first partition), the kind (the kind filters)
+        // and the activity stamp (the list order). A merge
+        // that restates every one of them is not a change, so
+        // identical re-deliveries keep the filtered views
+        // cached.
+        let roster_changed = if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == id)
+        {
+            let fresh = to_chat(&merged);
+            // The preview fields name the chat's newest
+            // activity: a stale upsert (an older page, a
+            // replayed chunk) carries the preview of its own
+            // moment, which the archive's stamp gate rejects,
+            // so the mirror keeps the known ones. Taking them
+            // anyway would let a later write-through, stamped
+            // with the chat's current activity stamp, cement
+            // the old preview into the archive past that gate.
+            let stale = prev_timestamp.is_some_and(|prev| merged.timestamp < prev);
+            let changed = chat.title != fresh.title
+                || (!stale
+                    && (chat.preview != fresh.preview
+                        || chat.preview_sender != fresh.preview_sender
+                        || chat.time != fresh.time))
+                || chat.unread != fresh.unread
+                || chat.archived != fresh.archived
+                || chat.pinned != fresh.pinned
+                || chat.locked != fresh.locked
+                || chat.kind != fresh.kind
+                || prev_timestamp.is_some_and(|prev| prev != merged.timestamp);
+            chat.title = fresh.title;
+            if !stale {
+                chat.preview = fresh.preview;
+                chat.preview_sender = fresh.preview_sender;
+                chat.time = fresh.time;
+            }
+            chat.unread = fresh.unread;
+            // These take the merged values, so the protection
+            // above (known state survives an uninformed upsert)
+            // reaches the mirror too, while an informed upsert
+            // still lands. Dropping them here once made
+            // phone-side archive/pin (and the fake's LeaveGroup)
+            // invisible until restart.
+            chat.archived = fresh.archived;
+            chat.pinned = fresh.pinned;
+            chat.locked = fresh.locked;
+            chat.ephemeral_secs = fresh.ephemeral_secs;
+            chat.muted = fresh.muted;
+            // The mute's end time rides with the flag: copying
+            // one without the other leaves the mirror holding
+            // a stale end, and the batch flush persists the
+            // mirror, so a timed mute could become indefinite
+            // (or an ended one revive).
+            chat.mute_until = fresh.mute_until;
+            changed
+        } else {
+            // An append moves no other row, so the position map
+            // learns the new chat's position directly.
+            let pos = self.chatlist.chats.len();
+            let mut fresh = to_chat(&merged);
+            // The conversion zeroes the mention badge: a chat
+            // inserted with an unread tail the mirror already
+            // holds (its messages filed before the upsert, or
+            // a history roster entry) derives the badge from
+            // that tail now; arrivals after the insert raise
+            // it one by one (see apply_message_upsert).
+            if let Some(derived) = self.derive_chat_mentions(id, fresh.unread) {
+                fresh.mentions = derived;
+            }
+            self.chatlist.chats.push(fresh);
+            if let Some(session) = &mut self.session.live {
+                session.chat_positions.insert(id, pos);
+            }
+            true
+        };
+        if roster_changed {
+            if let Some(session) = &mut self.session.live {
+                session.note_roster_change();
+            }
+        }
+        // The community tag is the parent community's title:
+        // the parent's own tag is its title, a linked subgroup
+        // takes its parent's title once the parent is known,
+        // and a parent landing now retags its known children.
+        if merged.is_parent && !is_unresolved_identifier(&merged.title) {
+            if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == id) {
+                chat.community = Some(merged.title.clone());
+            }
+            let children: Vec<u64> = self
+                .session
+                .chat_parents
+                .iter()
+                .filter(|(_, parent)| **parent == id)
+                .map(|(child, _)| *child)
+                .collect();
+            for child in children {
+                if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == child) {
+                    chat.community = Some(merged.title.clone());
+                }
+            }
+        }
+        if let Some(parent) = &merged.parent_jid {
+            let pid = jid_id(parent);
+            let tag = self
+                .chatlist
+                .chats
+                .iter()
+                .find(|c| c.id == pid)
+                .map(|c| c.title.clone())
+                .filter(|t| !t.is_empty() && !is_unresolved_identifier(t));
+            if let Some(tag) = tag {
+                if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == id) {
+                    chat.community = Some(tag);
+                }
+            }
+        }
+        self.sort_live_chats();
+        if group_create_claimed {
+            crate::rich_ui::group_create::settle_group_create_picture(self, id);
+        }
+        // A session that started on an empty archive has no
+        // selection: the session-start pick found no chat and
+        // left the sentinel, and every conversation sync keys
+        // on the raw selection id, so the first chat's header
+        // (the shell's fallback) would sit over a stream that
+        // never loads and never marks read. The first chat to
+        // land becomes the open conversation, the same pick
+        // session start makes from a populated archive, with
+        // the same no-read-marking semantics (selection alone
+        // never marks anything read; engagement does).
+        if self.chatlist.selected_chat == 0 {
+            if let Some(first) = self.chatlist.chats.first().map(|c| c.id) {
+                self.switch_composer_chat(0, first);
+                self.chatlist.selected_chat = first;
+                self.sync_conversation();
+            }
+        }
+    }
+}

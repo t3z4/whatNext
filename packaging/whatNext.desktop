@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=whatNext
+Comment=A fast, native WhatsApp client
+Exec=whatNext %u
+MimeType=x-scheme-handler/whatNext;
+Icon=whatNext
+Terminal=false
+Categories=Network;InstantMessaging;Chat;
+StartupWMClass=whatNext

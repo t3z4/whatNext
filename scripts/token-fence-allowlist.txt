@@ -1,0 +1,5 @@
+# Token fence allowlist for scripts/check-tokens.py.
+# RATCHET RULE: entries may only shrink or disappear. Adding an
+# entry requires the repository owner's explicit approval.
+# One `path:line` per line. Empty: zero remaining literals in
+# the migrated files after T1 .

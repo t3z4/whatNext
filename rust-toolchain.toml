@@ -1,0 +1,11 @@
+[toolchain]
+# Floating stable, deliberately: the locked dependency set already
+# requires a newer rustc than the toolchain the lint ceilings were
+# measured on (clippy.toml says clippy 1.93.1; egui 0.37 in
+# Cargo.lock declares rust-version 1.95), so pinning the measured
+# toolchain would break the app build today. Ceilings may need
+# re-measurement after a stable bump; see docs/DEVELOPMENT.md
+# (Toolchain) for the full story and the re-measurement procedure.
+channel = "stable"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

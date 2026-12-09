@@ -1,0 +1,1631 @@
+# Screenshot scenario catalog for scripts/shots.py.
+#
+# Every flag the app's Args parser accepts (crates/app/src/state/args.rs)
+# is declared exactly once in the [flags] tables below, grouped by role.
+# `scripts/shots.py --check-catalog` compares this declaration against
+# the parser source and fails when a flag lands in the parser without a
+# catalog entry, or when a catalog entry names a flag the parser no
+# longer accepts. Scenario [[scenario]] entries may only use declared
+# flags. See docs/SCREENSHOTS.md for the rig rules.
+
+[rig]
+# The project standard capture viewport (the slicing program's size).
+width = 1440
+height = 900
+# Seconds between the window appearing and the capture. Fake-backend
+# scenarios keep this below the first scripted typing step where the
+# surface allows it; see the per-scenario notes.
+settle_seconds = 6.0
+# Default output directory, relative to the repo root. The path is
+# git-ignored (see .gitignore: screenshots/local/).
+output_dir = "screenshots/local"
+
+# Mode and run-shaping flags. These select how the app runs, not what
+# surface it opens; the rig itself supplies the mode flags per scenario.
+[flags.mode]
+flags = ["--demo", "--live", "--fake-backend", "--fake-linked", "--debug", "--debug-overlay", "--seed", "--dev-protocol", "--state-dump", "--diagnostic-bundle", "--surface"]
+
+# Surface flags: each one opens or seeds a surface. Every flag here is
+# exercised by at least one scenario below.
+[flags.surface]
+flags = [
+    "--screen", "--theme", "--select-chat", "--scroll-to", "--scroll-top",
+    "--search", "--chat-search", "--settings-search", "--account-menu",
+    "--header-menu", "--labels-menu", "--language-menu", "--row-menu", "--hover-row", "--list-menu", "--reaction-picker", "--message-info", "--message-menu", "--failed-message", "--failed-menu", "--new-chat", "--new-chat-scroll", "--new-contact", "--new-group", "--new-group-info", "--lock-prompt",
+    "--lock-create", "--lock-create-mismatch", "--app-lock", "--app-lock-state", "--confirm", "--delete-forms",
+    "--locked-open", "--error-notice", "--info-notice", "--frame-fallback", "--empty-communities", "--community",
+    "--community-scroll", "--create-community", "--calls-filter", "--filter", "--calls-picker", "--calls-join-link",
+    "--calls-join-link-preview", "--profile",
+    "--call-link-create", "--poll-builder", "--event-builder", "--location-dialog", "--location-state",
+    "--forward-picker", "--menu-choice", "--join-group", "--contact-picker", "--lists-intro",
+    "--attach-menu",
+    "--channel-info", "--channel-poll",
+    "--verify", "--dock-starred", "--chat-lock", "--notifications", "--disappearing", "--group-page",
+    "--catalog", "--product-detail", "--gallery", "--gallery-item-menu", "--event-calendar",
+    "--picker", "--sticker-pack", "--stage", "--editor", "--editor-tools", "--send-staged",
+    "--open-viewonce", "--viewer-photo", "--demo-draft", "--blocked", "--help-page", "--help-sub", "--privacy-page",
+    "--update-badge", "--update-available", "--update-downloading", "--update-ready",
+    "--pair-code", "--pair-form", "--country-picker", "--own-business-editor",
+    "--status-privacy-page", "--status-privacy-picker", "--status-viewer",
+    "--status-feed", "--status-composer", "--tab", "--notify-page", "--about-dialog", "--theme-dialog", "--custom-theme", "--demo-session",
+]
+
+# Treatment sweep flags: restamp the surface treatment for one run.
+# They are modifiers, not surfaces; the treatment-sweep scenario below
+# exercises all three together.
+[flags.treatment]
+flags = ["--emboss", "--ladder", "--warmth", "--saturation", "--contrast"]
+
+# ---------------------------------------------------------------------------
+# Scenarios. mode is one of:
+#   demo  - offline demo dataset (--demo); never touches the network.
+#   fake  - scripted live mode (--fake-backend --fake-linked) against
+#           the deterministic fake backend; still no network.
+# env names WHATNEXT_FAKE_* fixture toggles for the fake backend.
+# ---------------------------------------------------------------------------
+
+[[scenario]]
+name = "chats"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats"]
+notes = "The chat list on the demo dataset. The reference scenario for pixel-stability checks."
+
+[[scenario]]
+name = "chat-row-menu"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--row-menu"]
+notes = "The first demo chat's row context menu staged open by the --row-menu QA hook (the rig cannot right-click): Archive, Mute submenu, Pin, Mark, Favorite, List submenu, Block, Clear, Delete, width hugging the longest label."
+
+[[scenario]]
+name = "chat-row-hover"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--hover-row"]
+notes = "The first demo chat row with its hover menu chevron staged by the --hover-row QA hook (the rig has no pointer): the down arrow at the snippet line's right end that opens the row menu."
+
+[[scenario]]
+name = "chats-list-menu"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--list-menu"]
+notes = "The chat list's kebab menu staged open by the --list-menu QA hook (the rig cannot click the kebab): compact content width, native list menu rows in order, shared divider before Log out."
+
+[[scenario]]
+name = "chats-light"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--theme", "light"]
+notes = "The chat list in the light scheme."
+
+[[scenario]]
+name = "conversation"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1"]
+notes = "The first demo chat open in the conversation pane."
+
+[[scenario]]
+name = "conversation-light"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--theme", "light"]
+notes = "The first demo chat open in the conversation pane, light scheme. The README showcase grid pairs this against the dark community and channels shots."
+
+[[scenario]]
+name = "conversation-top"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--scroll-top"]
+notes = "The open conversation scrolled to its first message instead of the newest."
+
+[[scenario]]
+name = "conversation-locate"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--scroll-to", "3"]
+notes = "The open conversation located at its third message (the search-jump locate)."
+
+[[scenario]]
+name = "conversation-media-quote"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--scroll-to", "23"]
+notes = "The open conversation located at its 24th message (id 127, David's reply quoting Ava's photo), with the video quote (id 128) just below it: the media-quote thumbnails in frame."
+
+[[scenario]]
+name = "fake-media-quote"
+group = "conversation"
+mode = "fake"
+args = ["--screen", "chats", "--select-chat", "1850788331805432543", "--scroll-to", "16"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The fake backend's Sarah DM located at its 16th message (fake-photo-quote-1, the reply quoting the fake-photo-1 photo), with the video quote (fake-video-quote-1) just below it: the fake media-quote thumbnails in frame."
+
+[[scenario]]
+name = "conversation-draft"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--demo-draft"]
+notes = "The open conversation with the demo draft seeded in the composer."
+
+[[scenario]]
+name = "viewer-photo"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "7", "--viewer-photo"]
+notes = "The media viewer open on the demo chat's regular photo by the --viewer-photo QA hook: the native top bar (sender and date left, Star / Forward / Download / overflow / close right) over the full stage, no filmstrip, no Close pill."
+
+[[scenario]]
+name = "conversation-viewonce"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--open-viewonce"]
+notes = "The view-once viewer open over the conversation, if the selected demo chat carries one."
+
+[[scenario]]
+name = "global-search"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--search", "emma"]
+notes = "The chat list search field seeded, showing global search results."
+
+[[scenario]]
+name = "chat-search"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--chat-search", "the"]
+notes = "The in-chat search strip open with a query."
+
+[[scenario]]
+name = "account-menu"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--account-menu"]
+notes = "The account menu open over the chat list."
+
+[[scenario]]
+name = "header-menu"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--header-menu"]
+notes = "The conversation header menu open."
+
+[[scenario]]
+name = "header-menu-dm"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "2", "--header-menu"]
+notes = "The header menu open on a DM, where the DM-only rows show."
+
+[[scenario]]
+name = "confirm-delete-chat"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--confirm", "delete"]
+notes = "The shared confirmation dialog in its destructive form: Delete chat for the first demo chat, danger confirm button over the tinted backdrop."
+
+[[scenario]]
+name = "confirm-report-spam"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--confirm", "report"]
+notes = "The shared confirmation dialog in its non-destructive form: Report this message to WhatsApp? for the first demo chat, accent confirm button over the tinted backdrop."
+
+[[scenario]]
+name = "confirm-clear-chat"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--confirm", "clear"]
+notes = "The shared confirmation dialog for Clear messages in this chat?, with the keep-starred checkbox at its default OFF."
+
+[[scenario]]
+name = "confirm-clear-chat-no-conversation"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--confirm", "clear"]
+notes = "The Clear chat confirmation parked from the chat list with no conversation open, the row-menu path: the shell draws the modal over the placeholder pane."
+
+[[scenario]]
+name = "delete-message-forms"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--delete-forms"]
+notes = "The Delete message? alert over the first demo chat: Delete for everyone, Delete for me and Cancel stacked as plain text buttons, only the for-everyone form danger-styled; picking a form is the deletion's only confirmation step."
+
+[[scenario]]
+name = "labels-menu"
+group = "chatlist"
+mode = "fake"
+env = { WHATNEXT_FAKE_BUSINESS = "1" }
+args = ["--screen", "chats", "--labels-menu"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The filter row's labels dropdown held open over the chat list, its rows carrying the fake fixture's synced labels (Urgent, VIP)."
+
+[[scenario]]
+name = "reaction-picker"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--reaction-picker"]
+notes = "The reaction pill open above the open conversation's last bubble."
+
+[[scenario]]
+name = "message-menu"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--message-menu"]
+notes = "The message context menu staged open on the open conversation's last message by the --message-menu QA hook (the rig cannot right-click): the reaction strip at the top, then the native text-only rows in order (Reply, React, Copy, Forward, Star, Pin, Delete last)."
+
+[[scenario]]
+name = "conversation-failed-message"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--failed-message"]
+notes = "The open conversation with its last own message failed to send (--failed-message QA hook): the red error disc beside the bubble and the 'Not sent' meta. The base leg ignores the unknown flag and shows the same message still sending, so the pair reads before = no remedy on the bubble, after = disc in place."
+
+[[scenario]]
+name = "conversation-failed-menu"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--failed-message", "--failed-menu"]
+notes = "The failed-send disc menu staged open on the failed message (--failed-menu QA hook): Resend and Delete rows in place. The base leg ignores both flags and shows the conversation without a failed message."
+
+[[scenario]]
+name = "message-info"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--message-info"]
+notes = "The message-info dock open in the right dock slot for the open conversation's last own message."
+
+
+[[scenario]]
+name = "new-chat"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--new-chat"]
+notes = "The new-chat popup on its contact picker step."
+
+[[scenario]]
+name = "new-chat-scrolled"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--new-chat", "--new-chat-scroll", "300"]
+notes = "The new-chat picker with its list scrolled 300 px: the action rows and the self-chat entry are the list's first rows and scroll away with the contacts."
+
+[[scenario]]
+name = "new-chat-unsaved"
+group = "chatlist"
+mode = "fake"
+env = { WHATNEXT_FAKE_UNSAVED = "1" }
+args = ["--screen", "chats", "--new-chat"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The new-chat picker on the fake backend with the unsaved-numbers fixture: three 1:1 chats titled by raw numbers (+5521998833643, +62 858-2242-1144, +6281348217768) with no saved entry. Candidate-only check: the fixed picker lists saved contacts only. A base/candidate pair of this scenario is identical by construction, because the fixture exists only on the fixed side; the before/after proof is the new-chat-business pair plus the picker_lists_saved_people_only_in_a_live_session unit test."
+
+[[scenario]]
+name = "new-chat-business"
+group = "chatlist"
+mode = "fake"
+env = { WHATNEXT_FAKE_BUSINESS = "1" }
+args = ["--screen", "chats", "--new-chat"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The new-chat picker on the fake backend with the business fixture: the Bumi Roast Coffee DM is a chat with someone the address book does not know, so the base picker lists it and the fixed picker hides it. This is the before/after pair for the saved-only picker rule, using a fixture that exists on both sides."
+
+[[scenario]]
+name = "new-contact"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--new-contact"]
+notes = "The new-chat popup on its new-contact form step."
+
+[[scenario]]
+name = "group-participants"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--new-group"]
+notes = "The new-group flow on its participant picker step."
+
+[[scenario]]
+name = "group-info"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--new-group-info"]
+notes = "The new-group flow on its group-info step, one participant picked by the hook."
+
+[[scenario]]
+name = "lock-prompt"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--lock-prompt"]
+notes = "The locked-folder code prompt over the chat list."
+
+[[scenario]]
+name = "lock-create"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--lock-create"]
+notes = "The create-a-lock-code prompt (no code set) over the chat list: rotary PIN dial choose stage, Continue, and the password fallback."
+
+[[scenario]]
+name = "lock-create-mismatch"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--lock-create-mismatch"]
+notes = "The create flow mismatch state: confirm stage on the PIN dial, the mismatch stated over the dial."
+
+[[scenario]]
+name = "app-lock"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--app-lock"]
+notes = "The app lock screen gating the whole window: rotary PIN dial with the brand mark at its centre and arc progress, Unlock, password fallback, honest note."
+
+[[scenario]]
+name = "app-lock-light"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--app-lock", "--theme", "light"]
+notes = "The app lock PIN gate in the light scheme: rotary dial on the white WA light panel, key discs visible with hairlines."
+
+[[scenario]]
+name = "app-lock-filled"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--app-lock-state", "filled"]
+notes = "The app lock dial with a full PIN entered: arc progress filled, Unlock armed in the accent (seeded)."
+
+[[scenario]]
+name = "app-lock-wrong"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--app-lock-state", "wrong"]
+notes = "The app lock after a wrong PIN: the failure line with its attempt count over the dial (seeded)."
+
+[[scenario]]
+name = "app-lock-password"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--app-lock-state", "password"]
+notes = "The app lock in password mode: brand mark, masked field with show/hide, Unlock, PIN fallback (seeded)."
+
+[[scenario]]
+name = "app-lock-narrow"
+group = "chatlist"
+mode = "demo"
+width = 560
+height = 800
+args = ["--screen", "chats", "--app-lock"]
+notes = "The app lock dial on a narrow window: the dial shrinks, Unlock and the note stay on screen."
+
+[[scenario]]
+name = "lock-create-light"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--lock-create", "--theme", "light"]
+notes = "The create-a-lock-code prompt in the light scheme: rotary dial on the white dialog, stronger scrim behind it."
+
+
+[[scenario]]
+name = "locked-open"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "locked", "--locked-open"]
+notes = "The locked folder, unlocked. Needs a lock code in the data home; on a fresh rig HOME the folder is empty."
+
+[[scenario]]
+name = "locked-closed"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "locked"]
+notes = "The locked folder while still locked, with no prompt open: the gate page is gone, so the list steps back to the chat list instead of painting a landing page in front of the code prompt."
+
+[[scenario]]
+name = "error-notice"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--error-notice"]
+notes = "A standing Error notice as the compact bottom-centered snackbar, its own message shown in the card with no headline above it."
+
+[[scenario]]
+name = "frame-fallback"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--frame-fallback"]
+notes = "The renderer panic boundary fallback surface: title, body, and the manual retry, drawn instead of the full frame after consecutive panicking frames."
+
+[[scenario]]
+name = "bug-center"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "bug-center", "--error-notice"]
+notes = "The bug center popup over the chat list: the seeded Error notice as an issue card with a severity chip, state, meta and Report action, grouped by subsystem under search, pill state filter chips and the Report all primary pill beside Copy bundle / Export bundle. A seeded crash file adds the crash entry."
+
+[[scenario]]
+name = "bug-center-empty"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "bug-center"]
+notes = "The bug center popup with no entries: the generated bug illustration, title, caption, and the Report a bug primary pill."
+
+[[scenario]]
+name = "bug-center-light"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "bug-center", "--error-notice", "--theme", "light"]
+notes = "The bug center popup in the light scheme: issue card, severity chip and pills on the light ladder."
+
+[[scenario]]
+name = "info-notice"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--info-notice"]
+settle_seconds = 2.5
+notes = "A fresh Info toast in the same bottom-centered snackbar as the error notice (the one toast host). Settles fast on purpose: the toast expires after five seconds."
+
+[[scenario]]
+name = "channels"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "channels"]
+notes = "The chat list narrowed to channels."
+
+[[scenario]]
+name = "groups"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "groups"]
+notes = "The chat list narrowed to groups."
+
+[[scenario]]
+name = "starred"
+group = "panels"
+mode = "demo"
+args = ["--screen", "starred"]
+notes = "The starred messages screen."
+
+[[scenario]]
+name = "archived"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "archived"]
+notes = "The chat list narrowed to archived chats."
+
+[[scenario]]
+name = "filter-favorites-empty"
+group = "chatlist"
+mode = "fake"
+args = ["--screen", "chats", "--filter", "favorites"]
+dismiss_call = true
+notes = "The Favorites chip filter with no favorite chats: the filter empty state. Fake mode because the demo set carries one favorite (a pinned group maps to favorite), while the fake backend syncs an empty favorites set, so the filter is empty here. The fake script rings an incoming call over the window; dismiss it like the labels-menu scenario does."
+
+[[scenario]]
+name = "labels"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "labels"]
+notes = "The labels screen."
+
+[[scenario]]
+name = "updates"
+group = "panels"
+mode = "demo"
+args = ["--screen", "updates"]
+notes = "The Updates (status) screen."
+
+[[scenario]]
+name = "status-feed"
+group = "panels"
+mode = "demo"
+args = ["--screen", "updates", "--status-feed"]
+notes = "The Updates (status) screen with a seeded demo feed: segmented rings, time-only subtitles, Recent/Viewed split, and the share empty state with its ring and circular actions on the right."
+
+[[scenario]]
+name = "status-composer"
+group = "panels"
+mode = "demo"
+args = ["--screen", "updates", "--status-composer"]
+env = { LANG = "id_ID.UTF-8", LC_ALL = "id_ID.UTF-8" }
+notes = "The full-screen text status composer on its coloured stage: close, emoji, Aa and palette tools, the centred type-a-status field, the audience pill and the send FAB."
+
+[[scenario]]
+name = "status-composer-emoji"
+group = "panels"
+mode = "demo"
+args = ["--screen", "updates"]
+env = { WHATNEXT_STATUS_COMPOSER_SURFACE = "emoji", LANG = "id_ID.UTF-8", LC_ALL = "id_ID.UTF-8" }
+notes = "The status composer with its emoji picker sheet open: search field, category tabs and the emoji grid."
+
+[[scenario]]
+name = "status-composer-privacy"
+group = "panels"
+mode = "fake"
+args = ["--screen", "updates"]
+env = { WHATNEXT_STATUS_COMPOSER_SURFACE = "privacy", LANG = "id_ID.UTF-8", LC_ALL = "id_ID.UTF-8" }
+notes = "The Status privacy sheet over the composer: radio audiences with Edit sublines and the Instagram story toggle."
+
+[[scenario]]
+name = "status-composer-picker"
+group = "panels"
+mode = "fake"
+args = ["--screen", "updates"]
+env = { WHATNEXT_STATUS_COMPOSER_SURFACE = "picker", LANG = "id_ID.UTF-8", LC_ALL = "id_ID.UTF-8" }
+dismiss_call = true
+notes = "The exclusion contact picker over the composer: selected chips, checkbox rows, footer count and the green confirm FAB."
+
+[[scenario]]
+name = "status-composer-media"
+group = "panels"
+mode = "demo"
+args = ["--screen", "updates"]
+env = { WHATNEXT_STATUS_COMPOSER_SURFACE = "media", LANG = "id_ID.UTF-8", LC_ALL = "id_ID.UTF-8" }
+notes = "The photo status composer: the staged photo on the black stage, caption pill, audience pill and send FAB."
+
+[[scenario]]
+name = "status-privacy"
+group = "panels"
+mode = "fake"
+args = ["--screen", "updates", "--status-privacy-page", "except"]
+dismiss_call = true
+notes = "The Status panel's Status privacy page, opened from the header kebab, with the except audience selected and its count subline and Edit action."
+
+[[scenario]]
+name = "status-privacy-picker"
+group = "panels"
+mode = "fake"
+args = ["--screen", "updates", "--status-privacy-picker", "except"]
+notes = "The Status privacy contact picker for the except audience, against the fake backend's contacts."
+
+[[scenario]]
+name = "privacy-status-live"
+group = "settings"
+mode = "fake"
+args = ["--screen", "settings", "--tab", "privacy", "--privacy-page", "status", "--status-privacy-page", "except"]
+dismiss_call = true
+notes = "Settings > Privacy on the status sub-page against the fake backend, with the except audience selected: the page carries the audience rows with their count sublines and Edit actions, never the contact list itself."
+
+[[scenario]]
+name = "privacy-status-picker"
+group = "settings"
+mode = "fake"
+args = ["--screen", "settings", "--tab", "privacy", "--privacy-page", "status", "--status-privacy-picker", "except"]
+notes = "The status contact picker as a sub-page of Settings > Privacy > Status, against the fake backend's contacts."
+
+[[scenario]]
+name = "communities"
+group = "panels"
+mode = "demo"
+args = ["--screen", "communities"]
+notes = "The Communities home."
+
+[[scenario]]
+name = "communities-empty"
+group = "panels"
+mode = "demo"
+args = ["--screen", "communities", "--empty-communities"]
+notes = "The Communities empty state (the hook reports no communities at all)."
+
+[[scenario]]
+name = "community-home"
+group = "panels"
+mode = "demo"
+args = ["--screen", "communities", "--community", "1"]
+notes = "One community's home, opened directly."
+
+[[scenario]]
+name = "community-home-scrolled"
+group = "panels"
+mode = "demo"
+args = ["--screen", "communities", "--community", "1", "--community-scroll", "600"]
+notes = "The community home scrolled to its lower sections."
+
+[[scenario]]
+name = "community-create"
+group = "panels"
+mode = "demo"
+args = ["--screen", "communities", "--create-community"]
+notes = "The New community form over the Communities panel."
+
+[[scenario]]
+name = "community-create-live"
+group = "panels"
+mode = "fake"
+args = ["--screen", "communities", "--create-community"]
+notes = "The New community form with a backend session: the photo step the create flow offers only when a picture can really be set."
+
+[[scenario]]
+name = "calls"
+group = "calls"
+mode = "demo"
+args = ["--screen", "calls"]
+notes = "The Calls panel: search directly under the header, no chip row, no Call links block."
+
+[[scenario]]
+name = "calls-missed"
+group = "calls"
+mode = "demo"
+args = ["--screen", "calls", "--calls-filter", "missed"]
+notes = "The Calls panel with the Missed filter active via the QA flag; the panel carries no chip row (portrait does)."
+
+[[scenario]]
+name = "calls-picker"
+group = "calls"
+mode = "demo"
+args = ["--screen", "calls", "--calls-picker"]
+notes = "The Calls panel's new-call contact picker."
+
+[[scenario]]
+name = "calls-incoming-stage"
+group = "calls"
+mode = "fake"
+args = ["--screen", "calls"]
+settle_seconds = 6.0
+notes = "The incoming 1:1 voice call as a full-window stage: the scripted fake call rings a few seconds after linking, and the capture keeps it ringing (no dismiss)."
+
+[[scenario]]
+name = "calls-join-link"
+group = "calls"
+mode = "fake"
+args = ["--screen", "calls", "--calls-join-link"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The Join with a link dialog in its entry state: one field, no Preview button, sized to its content."
+
+[[scenario]]
+name = "calls-join-link-preview"
+group = "calls"
+mode = "fake"
+args = ["--screen", "calls", "--calls-join-link-preview"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The Join with a link dialog after the seeded fake link resolves: creator preview with the Share and Join call actions."
+
+[[scenario]]
+name = "profile-dock"
+group = "profile"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--profile"]
+notes = "The profile dock open for the selected chat."
+
+[[scenario]]
+name = "community-info"
+group = "profile"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "14", "--profile"]
+notes = "The community info dock for the demo community, opened on its announcement chat (id 14, detached slot): the community name, description, announcement group and member groups, mute and media rows, Exit community."
+
+[[scenario]]
+name = "profile-verify"
+group = "profile"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--verify"]
+notes = "The profile dock on the verify-security-code panel."
+
+[[scenario]]
+name = "profile-starred"
+group = "profile"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--dock-starred"]
+notes = "The profile dock on its starred-messages page."
+
+[[scenario]]
+name = "profile-chat-lock"
+group = "profile"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--chat-lock"]
+notes = "The profile dock on its chat lock page."
+
+[[scenario]]
+name = "profile-notifications"
+group = "profile"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--notifications"]
+notes = "The profile dock on its notifications page."
+
+[[scenario]]
+name = "profile-disappearing"
+group = "profile"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--disappearing"]
+notes = "The profile dock on the disappearing-messages panel."
+
+[[scenario]]
+name = "group-settings"
+group = "profile"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--group-page", "settings"]
+notes = "The profile dock drilled into the group settings page of the demo group (chat 1): photo, name and description, add participant, share history, invite link row, approval and permission rows."
+
+[[scenario]]
+name = "group-invite"
+group = "profile"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--group-page", "invite"]
+notes = "The profile dock drilled into the group invite link page of the demo group (chat 1). Demo mode has no fetched link, so the page shows its loading state and the show-link action."
+
+[[scenario]]
+name = "gallery-media"
+group = "profile"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--gallery", "media"]
+notes = "The profile dock gallery on the media section."
+
+[[scenario]]
+name = "gallery-item-menu"
+group = "profile"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--gallery-item-menu"]
+notes = "The profile dock gallery on Media with the first item context menu staged open by the --gallery-item-menu QA hook: Forward, Star, Download, Show in chat and Delete, gated like the bubble menu. Demo/fake only."
+
+[[scenario]]
+name = "gallery-links"
+group = "profile"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--gallery", "links"]
+notes = "The profile dock gallery on the links section."
+
+[[scenario]]
+name = "gallery-docs"
+group = "profile"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--gallery", "docs"]
+notes = "The profile dock gallery on the docs section."
+
+[[scenario]]
+name = "picker-emoji"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--picker", "emoji"]
+notes = "The composer's emoji picker open: the seated icon tab, the search pill, the skin-tone row, the category rail and the grid."
+
+[[scenario]]
+name = "picker-stickers"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--picker", "stickers"]
+notes = "The composer's sticker picker open: pack header rows with counts and chevrons over the tile grid."
+
+[[scenario]]
+name = "attach-menu"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--attach-menu"]
+notes = "The composer's attach menu open: the eight native rows in native order at the context menu's 41 pt pitch, each a white glyph on its coloured disc."
+
+[[scenario]]
+name = "attach-menu-light"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--attach-menu", "--theme", "light"]
+notes = "The attach menu in the light scheme: coloured discs and regular 14 pt labels on the white popup."
+
+[[scenario]]
+name = "picker-emoji-light"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--picker", "emoji", "--theme", "light"]
+notes = "The emoji picker in the light scheme: seated tab, search pill and grid on the white popup."
+
+[[scenario]]
+name = "conversation-sticker"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--scroll-to", "23"]
+notes = "The open conversation located at its sticker message: bare transparent artwork, timestamp pill below, no bubble fill."
+
+[[scenario]]
+name = "sticker-pack-view"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--sticker-pack"]
+notes = "The sticker pack view open on the first local pack (the bundled default pack the picker ensures)."
+
+[[scenario]]
+name = "stage-document"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--stage", "{stage_doc}"]
+notes = "The full-screen stage the attach flow opens on a document pick: the file's card, name and size over the chat backdrop, the thumbnail strip with its add tile, the caption pill and the send disc. The rig generates the document (a fixed 24 KiB fixture named quarterly-report.pdf) into the shot's temp dir."
+
+[[scenario]]
+name = "stage-photo"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--stage", "{stage_png}"]
+notes = "The full-screen photo stage a photo pick opens: the photo at stage size, the HD toggle and edit entry top right, the thumbnail strip, the caption pill with the view-once toggle and the send disc. The rig generates the PNG (a flat two-tone card) into the shot's temp dir."
+
+[[scenario]]
+name = "sent-photo-portrait"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--stage", "{stage_png}", "--send-staged"]
+stage_png_size = [360, 640]
+notes = "A portrait photo sent in the stream: the rig generates a 360x640 two-tone PNG, stages it and sends it, so the bubble paints a real portrait attachment. Measure the tile: 300x340 squashed before the fix, 191x340 aspect-kept after."
+
+[[scenario]]
+name = "sent-photo-landscape"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--stage", "{stage_png}", "--send-staged"]
+stage_png_size = [640, 360]
+notes = "A landscape photo sent in the stream: the rig generates a 640x360 two-tone PNG, stages it and sends it. The tile keeps 300x169 on both sides of the fix (no change expected)."
+
+[[scenario]]
+name = "sent-photo-square"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--stage", "{stage_png}", "--send-staged"]
+stage_png_size = [480, 480]
+notes = "A square photo sent in the stream: the rig generates a 480x480 two-tone PNG, stages it and sends it. The tile keeps 300x300 on both sides of the fix (no change expected)."
+
+[[scenario]]
+name = "photo-editor"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--stage", "{stage_png}", "--editor"]
+notes = "The photo editor open on the staged photo: toolbar with HD, undo and redo, the Crop/Pen/Text/Sticker tool row, aspect presets and the crop rectangle."
+
+[[scenario]]
+name = "photo-editor-tools"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--stage", "{stage_png}", "--editor", "--editor-tools"]
+notes = "The photo editor with the tools seeded by --editor-tools: HD on, a pen stroke, placed text and a placed sticker over the photo, the pen row with its colour palette and widths."
+
+[[scenario]]
+name = "settings"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings"]
+notes = "The Settings panel."
+
+[[scenario]]
+name = "settings-chats"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--tab", "chats"]
+notes = "The Chats settings page: Display and Chat settings cards. The native media rows and Default chat theme row stay omitted until their verified anatomy and backing land."
+
+[[scenario]]
+name = "settings-advanced"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--tab", "advanced"]
+notes = "The Advanced page: whatNext's own settings, separate from the WhatsApp settings (app language, renderer, render scale, frame rate cap, animations, media quality, cache size, debug logging)."
+
+[[scenario]]
+name = "settings-advanced-light"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--tab", "advanced", "--theme", "light"]
+notes = "The Advanced page in light: segmented choice tracks with spring seats and detent dots read on the white panel."
+
+[[scenario]]
+name = "settings-advanced-language-menu"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--tab", "advanced", "--language-menu"]
+notes = "The Advanced language dropdown held open: current language checked, every choice listed for the live switch."
+
+[[scenario]]
+name = "settings-custom-theme"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--tab", "custom-theme"]
+notes = "The whatNext Custom Theme page in the native chat-theme layout: theme cards with wallpaper and bubble previews, See all, WhatsApp doodle toggle, Customize rows, conversation preview, radius presets."
+
+[[scenario]]
+name = "settings-custom-theme-light"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--tab", "custom-theme", "--theme", "light"]
+notes = "The Custom Theme page in light: theme cards, WhatsApp doodle toggle, Customize rows."
+
+[[scenario]]
+name = "settings-custom-theme-gradient"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--tab", "custom-theme", "--custom-theme", "gradient"]
+notes = "The Custom Theme page with the gradient example enabled: gradient theme card selected, preview bubbles and send disc wear the gradient, radius at the soft scale."
+
+[[scenario]]
+name = "chats-custom-theme-blue"
+group = "settings"
+mode = "demo"
+args = ["--screen", "chats", "--demo-session", "--custom-theme", "blue"]
+notes = "The chat list and conversation under the blue accent custom theme."
+
+[[scenario]]
+name = "settings-advanced-id"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--tab", "advanced"]
+env = { LANG = "id_ID.UTF-8", LC_ALL = "id_ID.UTF-8" }
+notes = "The Advanced page in Indonesian (Bahasa aplikasi): the complete id catalog rendering with WhatsApp Indonesian wording."
+
+[[scenario]]
+name = "settings-light"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--theme", "light"]
+notes = "The Settings panel in the light scheme. The README showcase grid pairs this against the dark community and channels shots."
+
+[[scenario]]
+name = "settings-search"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--settings-search", "privacy"]
+notes = "Settings with the search field seeded."
+
+[[scenario]]
+name = "settings-sync-paused"
+group = "settings"
+mode = "fake"
+env = { WHATNEXT_FAKE_SYNC_PAUSED = "1" }
+args = ["--screen", "settings"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The Settings home with the sync-paused fixture: the conditional warning row (yellow triangle, two lines) over the menu rows. Candidate-only check: the fixture exists only on the fixed side, so a base pair captures the plain panel; the row paint is also pinned by the settings shell unit test."
+
+[[scenario]]
+name = "settings-blocked"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--blocked"]
+notes = "Settings on the blocked-contacts page."
+
+[[scenario]]
+name = "settings-help"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--help-page"]
+notes = "Settings with the Help and feedback page presented in the content area."
+
+[[scenario]]
+name = "settings-help-about"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--help-page", "--help-sub", "about"]
+notes = "Settings > Help and feedback on the About sub-page."
+
+[[scenario]]
+name = "settings-help-github"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--help-page", "--help-sub", "github"]
+notes = "Settings > Help and feedback on the whatNext project sub-page."
+
+[[scenario]]
+name = "settings-help-whatsapp"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--help-page", "--help-sub", "whatsapp"]
+notes = "Settings > Help and feedback on the WhatsApp help sub-page."
+
+[[scenario]]
+name = "update-badge"
+group = "update"
+mode = "demo"
+args = ["--screen", "chats", "--update-badge"]
+notes = "The rail update button with its dot: a staged demo update stands (QA seed, no dialog)."
+
+[[scenario]]
+name = "update-dialog"
+group = "update"
+mode = "demo"
+args = ["--screen", "chats", "--update-available"]
+notes = "The update dialog on the staged demo offer: current and new versions, the release notes, Update now and Later."
+
+[[scenario]]
+name = "update-downloading"
+group = "update"
+mode = "demo"
+args = ["--screen", "chats", "--update-downloading"]
+notes = "The update dialog mid-download on the staged demo state: percent line and progress bar at 45 percent."
+
+[[scenario]]
+name = "update-ready"
+group = "update"
+mode = "demo"
+args = ["--screen", "chats", "--update-ready"]
+notes = "The update dialog with the staged demo update installed: Restart now and Later."
+
+[[scenario]]
+name = "privacy"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--tab", "privacy"]
+notes = "Settings > Privacy main page. App lock itself lives in Advanced settings (whatNext settings); the Privacy search entry points there."
+
+[[scenario]]
+name = "privacy-last-seen"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--privacy-page", "last_seen"]
+notes = "Settings > Privacy on the last-seen sub-page."
+
+[[scenario]]
+name = "privacy-profile"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--privacy-page", "profile"]
+notes = "Settings > Privacy on the profile-photo sub-page."
+
+[[scenario]]
+name = "privacy-about"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--privacy-page", "about"]
+notes = "Settings > Privacy on the about sub-page."
+
+[[scenario]]
+name = "privacy-groups"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--privacy-page", "groups"]
+notes = "Settings > Privacy on the groups sub-page."
+
+[[scenario]]
+name = "privacy-calls"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--privacy-page", "calls"]
+notes = "Settings > Privacy on the calls sub-page."
+
+[[scenario]]
+name = "privacy-status"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--privacy-page", "status"]
+notes = "Settings > Privacy on the status sub-page."
+
+[[scenario]]
+name = "privacy-timer"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--privacy-page", "timer"]
+notes = "Settings > Privacy on the default message timer sub-page."
+
+[[scenario]]
+name = "connect"
+group = "connect"
+mode = "demo"
+args = ["--screen", "connect", "--theme", "light"]
+notes = "The connect (link a device) screen in demo mode. Demo mode never links; the surface is the pre-link form."
+
+[[scenario]]
+name = "connect-pair-form"
+group = "connect"
+mode = "demo"
+args = ["--screen", "connect", "--pair-form"]
+notes = "The connect screen on the phone-number pairing form."
+
+[[scenario]]
+name = "connect-pair-code"
+group = "connect"
+mode = "demo"
+args = ["--screen", "connect", "--pair-code"]
+notes = "The connect screen showing a pairing code."
+
+[[scenario]]
+name = "connect-passkey-gate"
+group = "connect"
+mode = "fake"
+env = { WHATNEXT_FAKE_PASSKEY = "1" }
+args = ["--screen", "connect"]
+settle_seconds = 3.0
+notes = "The connect screen stopped at the passkey gate: the fake demo arms its passkey fixture from WHATNEXT_FAKE_PASSKEY, so pairing halts at the assertion stage and the card shows the passkey panel (security key or phone chooser). The ceremony itself needs a real authenticator, so the capture records the gate surface, not a completed check."
+
+[[scenario]]
+name = "connect-start-failed"
+group = "connect"
+mode = "fake"
+env = { WHATNEXT_FAKE_START_ERROR = "1" }
+args = ["--screen", "connect"]
+notes = "The connect screen after a failed live start: the seed drops the session and parks the key-read failure, so the card shows the inline retry prompt (the reason, Try again, Start fresh) in the QR slot with the steps beside it. No error-report rig: WA Web's failure is a retry prompt, not a bug-report form."
+
+[[scenario]]
+name = "connect-start-fresh-dialog"
+group = "connect"
+mode = "fake"
+env = { WHATNEXT_FAKE_START_ERROR = "1", WHATNEXT_FAKE_START_FRESH_DIALOG = "1" }
+args = ["--screen", "connect"]
+settle_seconds = 3.0
+notes = "The Start fresh confirmation dialog over the failed-start retry prompt: the seed parks the UiConfirm::StartFresh the prompt's Start fresh button parks on a real click, so the capture shows the dialog (title, body, Cancel / Start fresh) over the connect card. The dialog is the local-key recovery confirm; the retry prompt itself is unchanged. A pair run against a base binary without the seed shows only the retry prompt on the before leg, so it does not compare the dialog body."
+
+[[scenario]]
+name = "connect-logged-out"
+group = "connect"
+mode = "fake"
+env = { WHATNEXT_FAKE_LOGGED_OUT = "1" }
+args = ["--screen", "connect"]
+notes = "The connect screen after a logout: the seed leaves no session and the logged-out flag set, and the screen starts a fresh fake link on its own, so the capture shows the plain login page waiting for its QR instead of a Link again panel."
+
+[[scenario]]
+name = "connect-country-picker"
+group = "connect"
+mode = "demo"
+args = ["--screen", "connect", "--pair-form", "--country-picker"]
+notes = "The connect form's country picker open."
+
+[[scenario]]
+name = "connect-dark"
+group = "connect"
+mode = "demo"
+args = ["--screen", "connect", "--theme", "dark"]
+notes = "The connect screen in the dark scheme, with the quiet demo pill under the footer."
+
+[[scenario]]
+name = "demo-session"
+group = "connect"
+mode = "demo"
+args = ["--demo-session"]
+notes = "The in-app demo session entered from the connect screen: demo banner with its exit fully inside the right edge over the seeded December chats."
+
+[[scenario]]
+name = "demo-session-narrow"
+group = "connect"
+mode = "demo"
+width = 420
+height = 800
+args = ["--demo-session"]
+notes = "The demo session at a narrow width: the banner body ellipsizes and the Exit demo button stays fully inside the right edge."
+
+[[scenario]]
+name = "account-switcher"
+group = "connect"
+mode = "demo"
+env = { WHATNEXT_QA_ACCOUNTS = "Alex Morgan,Sam Carter" }
+args = ["--account-menu"]
+notes = "The account switcher listing every stored account, with Add account below."
+
+[[scenario]]
+name = "connect-narrow"
+group = "connect"
+mode = "demo"
+width = 420
+height = 800
+args = ["--screen", "connect", "--theme", "light"]
+notes = "The connect screen at a narrow width: steps, QR slot and demo entry stack inside the card."
+
+[[scenario]]
+name = "connect-narrow-dark"
+group = "connect"
+mode = "demo"
+width = 420
+height = 800
+args = ["--screen", "connect", "--theme", "dark", "--pair-form"]
+notes = "The phone-number pairing form at a narrow width in the dark scheme."
+
+[[scenario]]
+name = "treatment-sweep"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--emboss", "light", "--ladder", "1.5", "--warmth", "warm", "--saturation", "1.1", "--contrast", "1.05"]
+notes = "Candidate-capture treatment sweep: emboss, ladder, warmth, saturation and contrast restamped for this run only."
+
+[[scenario]]
+name = "fake-chats"
+group = "chatlist"
+mode = "fake"
+args = ["--screen", "chats"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The chat list against the fake backend, captured before the scripted typing step at 4s."
+
+[[scenario]]
+name = "fake-conversation"
+group = "conversation"
+mode = "fake"
+args = ["--screen", "chats", "--select-chat", "1"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The fake backend's scripted DM open, before the demo script starts arriving."
+
+[[scenario]]
+name = "meta-ai-classic"
+group = "conversation"
+mode = "fake"
+env = { WHATNEXT_FAKE_META_AI_CLASSIC = "1" }
+args = ["--screen", "chats", "--select-chat", "10440916492939461862"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The classic Meta AI conversation (the assistant under its legacy phone-number address) as the unresolved backend titles it: the raw number, no AI treatment. The select-chat id is the chat id the app derives from the address 13135550002@s.whatsapp.net. The fixture stages the shell only; the real backend's resolution of this address is proven by the translate tests."
+
+[[scenario]]
+name = "meta-ai-classic-named"
+group = "conversation"
+mode = "fake"
+env = { WHATNEXT_FAKE_META_AI_CLASSIC = "1", WHATNEXT_FAKE_META_AI_CLASSIC_NAMED = "1" }
+args = ["--screen", "chats", "--select-chat", "10440916492939461862"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The classic Meta AI conversation with the resolved name staged (WHATNEXT_FAKE_META_AI_CLASSIC_NAMED): the state the fixed backend's title resolution produces for the same address, with the app's address-keyed AI treatment (chip, verified badge, AI avatar fallback) live. The fixture stages the shell only; the resolution itself is proven by the translate tests."
+
+[[scenario]]
+name = "fake-link-conversation"
+group = "conversation"
+mode = "fake"
+args = ["--screen", "chats", "--select-chat", "1850788331805432543"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The fake DM open by its chat id (the FNV id of the scripted DM address): the incoming link message with its embed card and the outgoing link message with its own embed, tail and link styling."
+
+[[scenario]]
+name = "fake-stress-conversation"
+group = "conversation"
+mode = "fake"
+env = { WHATNEXT_FAKE_STRESS = "1" }
+args = ["--screen", "chats", "--select-chat", "7870160235937268405"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The fake stress conversation open by its chat id (the FNV id of the stress address): long names, rich cards, a forwarded text and an underlined link with its embed."
+
+[[scenario]]
+name = "fake-stress-doc"
+group = "conversation"
+mode = "fake"
+env = { WHATNEXT_FAKE_STRESS = "1" }
+args = ["--screen", "chats", "--select-chat", "7870160235937268405", "--scroll-to", "12"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The stress conversation scrolled to the forwarded document: the forwarded label rides inside the top of the document bubble."
+
+[[scenario]]
+name = "business-catalog"
+group = "profile"
+mode = "fake"
+env = { WHATNEXT_FAKE_BUSINESS = "1" }
+args = ["--screen", "chats", "--select-chat", "17026139683338308054", "--catalog"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The business catalog dock against the fake business fixture. The selector is the Bumi Roast chat's id (FNV-1a of 10000000035@s.whatsapp.net); the old value 1 matched no chat, so both legs captured the empty chats screen."
+
+[[scenario]]
+name = "business-product-detail"
+group = "profile"
+mode = "fake"
+env = { WHATNEXT_FAKE_BUSINESS = "1" }
+args = ["--screen", "chats", "--select-chat", "17026139683338308054", "--product-detail"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The business product detail page against the fake business fixture: the first catalog product's detail, opened from the catalog dock. The selector is the Bumi Roast chat's id (FNV-1a of 10000000035@s.whatsapp.net); the old value 1 matched no chat, so both legs captured the empty chats screen."
+
+[[scenario]]
+name = "own-business-editor"
+group = "settings"
+mode = "fake"
+env = { WHATNEXT_FAKE_BUSINESS = "1" }
+args = ["--screen", "settings", "--own-business-editor"]
+settle_seconds = 8.0
+dismiss_call = true
+notes = "The Edit profile panel with the business information section and its opening-hours editor open, seeded by the fake business fixture. dismiss_call declines the fake script's incoming call before the capture, the cleanup that lane did with xdotool by hand."
+
+[[scenario]]
+name = "own-business-editor-light"
+group = "settings"
+mode = "fake"
+env = { WHATNEXT_FAKE_BUSINESS = "1" }
+args = ["--screen", "settings", "--own-business-editor", "--theme", "light"]
+settle_seconds = 8.0
+dismiss_call = true
+notes = "The own-business-editor capture in the light theme, so the business information slicing is verified in both themes."
+
+[[scenario]]
+name = "own-business-categories"
+group = "settings"
+mode = "fake"
+env = { WHATNEXT_FAKE_BUSINESS = "1" }
+args = ["--screen", "settings", "--own-business-editor", "categories"]
+settle_seconds = 8.0
+dismiss_call = true
+notes = "The Edit profile panel scrolled to the business categories editor: chosen categories as filled selectable chips and the fetched directory as outlined selectable chips, three at most."
+
+[[scenario]]
+name = "own-business-categories-light"
+group = "settings"
+mode = "fake"
+env = { WHATNEXT_FAKE_BUSINESS = "1" }
+args = ["--screen", "settings", "--own-business-editor", "categories", "--theme", "light"]
+settle_seconds = 8.0
+dismiss_call = true
+notes = "The own-business-categories capture in the light theme."
+
+[[scenario]]
+name = "own-business-below-fold"
+group = "settings"
+mode = "fake"
+env = { WHATNEXT_FAKE_BUSINESS = "1" }
+args = ["--screen", "settings", "--own-business-editor", "below-fold"]
+settle_seconds = 8.0
+dismiss_call = true
+notes = "The Edit profile panel scrolled to the foot of the business information section: the opening-hours week list, category chips, the Links website box with its add-another line, and Contact information with the email box and phone readout."
+
+[[scenario]]
+name = "own-business-below-fold-light"
+group = "settings"
+mode = "fake"
+env = { WHATNEXT_FAKE_BUSINESS = "1" }
+args = ["--screen", "settings", "--own-business-editor", "below-fold", "--theme", "light"]
+settle_seconds = 8.0
+dismiss_call = true
+notes = "The own-business-below-fold capture in the light theme."
+
+[[scenario]]
+name = "channels-panel-fake"
+group = "channels"
+mode = "fake"
+args = ["--screen", "channels"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The Channels panel against the fake backend: the followed rows under the search pill (no discovery block: the native panel is rows only)."
+
+[[scenario]]
+name = "channel-view-fake"
+group = "conversation"
+mode = "fake"
+args = ["--screen", "chats", "--select-chat", "15142428271665955020"]
+env = { WHATNEXT_FAKE_CALL = "none" }
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The fake backend's followed City News channel open: the channel conversation header (avatar, name, follower count) over its scripted updates. The select-chat value is the channel chat's ID (the FNV-1a hash of its JID, the rig's addressing)."
+
+[[scenario]]
+name = "own-channel-view-fake"
+group = "conversation"
+mode = "fake"
+args = ["--screen", "chats", "--select-chat", "11892266632932084207"]
+env = { WHATNEXT_FAKE_CALL = "none" }
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The fake backend's owned Weekend Builds channel open: the owner's posts carry the view counter (eye glyph and count in the bubble meta row) the server reports to admins alone. The select-chat value is the channel chat's ID (the FNV-1a hash of its JID, the rig's addressing)."
+
+[[scenario]]
+name = "modal-poll-builder"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--poll-builder"]
+notes = "The one poll builder in the native anatomy: auto-growing option rows with drag grips, the filled/12 counter, the allow-multiple switch and the round send disc, no quiz mode, no add button."
+
+[[scenario]]
+name = "modal-event-builder"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--event-builder"]
+notes = "The event builder dialog on the shared dialog shell, seeded with a next-day end date and the video-call row on."
+
+[[scenario]]
+name = "event-calendar"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--event-calendar"]
+notes = "The event builder with its date calendar grid staged open by the --event-calendar QA hook: Monday-first month grid for the seeded draft date, selected day accented. Demo/fake only."
+
+[[scenario]]
+name = "modal-location"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--location-dialog"]
+notes = "The location picker as a wide landscape dialog: OpenStreetMap map filling it (tiles darkened in the dark scheme), search floating over the map, zoom capsule, footer with place name field, muted coordinates, Cancel and Send location primary rightmost. Tiles load only while the dialog is open."
+
+[[scenario]]
+name = "modal-location-light"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--location-dialog", "--theme", "light"]
+notes = "The wide location picker in the light scheme: floating search and zoom layers over the map, footer bar below."
+
+[[scenario]]
+name = "modal-location-narrow"
+group = "conversation"
+mode = "demo"
+width = 560
+height = 800
+args = ["--screen", "chats", "--select-chat", "1", "--location-dialog"]
+notes = "The location picker on a narrow window: the dialog clamps to the window and keeps the same footer anatomy (place name field, hint, Cancel and Send location primary rightmost)."
+
+[[scenario]]
+name = "modal-location-results"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--location-state", "results"]
+notes = "The location picker with place search results open under the floating search pill (seeded, no network)."
+
+[[scenario]]
+name = "modal-location-searching"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--location-state", "searching"]
+notes = "The location picker while a place search runs: spinner and Searching row in the results panel (seeded)."
+
+[[scenario]]
+name = "modal-location-empty"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--location-state", "empty"]
+notes = "The location picker after a place search found nothing: the honest empty row (seeded)."
+
+[[scenario]]
+name = "modal-location-tiles-failed"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--location-state", "tiles-failed"]
+notes = "The location picker when no map tile loaded: the failure chip over the skeleton ground, pin still working (seeded)."
+
+
+[[scenario]]
+name = "modal-forward-picker"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--forward-picker"]
+notes = "The forward picker as the native Forward message to modal: search, Recent chats section, multi-select with check discs, picked-chips strip, round green send button."
+
+[[scenario]]
+name = "modal-menu-choice"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--menu-choice"]
+notes = "The delete-forms choice sheet on the shared dialog shell."
+
+[[scenario]]
+name = "modal-contact-picker"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--contact-picker"]
+notes = "The contact-share picker on the shared dialog shell."
+
+[[scenario]]
+name = "modal-join-group"
+group = "panels"
+mode = "demo"
+args = ["--screen", "groups", "--join-group"]
+notes = "The join-group-via-link dialog on the shared dialog shell."
+
+[[scenario]]
+name = "modal-lists-intro"
+group = "panels"
+mode = "demo"
+args = ["--screen", "chats", "--lists-intro"]
+notes = "The Lists intro popup (WAWebListsIntroPopup): contact-filters illustration, title, three icon rows, Continue."
+
+[[scenario]]
+name = "dock-channel-info"
+group = "panels"
+mode = "demo"
+args = ["--screen", "channels", "--channel-info"]
+notes = "The channel info surface in the right dock."
+
+[[scenario]]
+name = "modal-channel-poll"
+group = "panels"
+mode = "demo"
+args = ["--screen", "channels", "--channel-poll"]
+notes = "The channel poll in the same one builder as chat polls, posting through the channel send contract."
+
+[[scenario]]
+name = "modal-call-link-create"
+group = "calls"
+mode = "demo"
+args = ["--screen", "calls", "--call-link-create"]
+notes = "The Create call link dialog on the shared dialog shell."
+
+[[scenario]]
+name = "debug-overlay"
+group = "debug"
+mode = "demo"
+args = ["--screen", "chats", "--debug-overlay"]
+notes = "Live performance overlay over the chat list."
+
+[[scenario]]
+name = "settings-notifications"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--tab", "notifications"]
+notes = "Settings > Notifications: category rows with state sublines, preview/outgoing/background switches, test row."
+
+[[scenario]]
+name = "settings-notifications-light"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--tab", "notifications", "--theme", "light"]
+notes = "Settings > Notifications in the light theme."
+
+[[scenario]]
+name = "about-dialog"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--about-dialog"]
+notes = "The About modal: emoji button, thought input with counter, visibility row, duration dropdown, presets."
+
+[[scenario]]
+name = "about-dialog-light"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--about-dialog", "--theme", "light"]
+notes = "The About modal in the light theme."
+
+[[scenario]]
+name = "conversation-narrow"
+group = "conversation"
+mode = "demo"
+width = 400
+height = 800
+args = ["--screen", "chats", "--select-chat", "1"]
+notes = "The open conversation at phone width: header name truncation, action row, composer and notice cards must stay inside 400 points."
+
+[[scenario]]
+name = "chats-narrow"
+group = "chatlist"
+mode = "demo"
+width = 400
+height = 800
+args = ["--screen", "chats"]
+notes = "The chat list at phone width with the portrait bottom bar."
+
+[[scenario]]
+name = "settings-narrow"
+group = "settings"
+mode = "demo"
+width = 400
+height = 800
+args = ["--screen", "settings"]
+notes = "Settings at phone width: row labels keep the width their controls do not use."
+
+[[scenario]]
+name = "calls-incoming-stage-light"
+group = "calls"
+mode = "fake"
+args = ["--screen", "calls", "--theme", "light"]
+settle_seconds = 6.0
+notes = "The incoming 1:1 voice call stage in the light scheme, ringing like calls-incoming-stage."
+
+[[scenario]]
+name = "viewer-photo-light"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "7", "--viewer-photo", "--theme", "light"]
+notes = "The media viewer in the light scheme: the fixed dark stage and its top bar over a light app."
+
+[[scenario]]
+name = "stage-document-light"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--stage", "{stage_doc}", "--theme", "light"]
+notes = "The document stage in the light scheme: file card, name and size, strip, caption pill and send disc."
+
+[[scenario]]
+name = "stage-photo-light"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--stage", "{stage_png}", "--theme", "light"]
+notes = "The photo stage in the light scheme: photo, HD toggle, edit entry, strip, caption pill and send disc."
+
+[[scenario]]
+name = "theme-dialog"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--theme-dialog"]
+notes = "The theme chooser dialog over Settings: title, Light/Dark/System default radios, Cancel and OK."
+
+[[scenario]]
+name = "theme-dialog-light"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--theme-dialog", "--theme", "light"]
+notes = "The theme chooser dialog in the light scheme."
+
+[[scenario]]
+name = "shortcuts-dialog"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--tab", "shortcuts"]
+notes = "The keyboard shortcuts dialog: two columns of label and key-cap rows, Calls section, OK."
+
+[[scenario]]
+name = "shortcuts-dialog-light"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--tab", "shortcuts", "--theme", "light"]
+notes = "The keyboard shortcuts dialog in the light scheme."
