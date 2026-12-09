@@ -225,7 +225,7 @@ pub(crate) fn draw_chat_list_row_strip(
                             chat_id: chat.id,
                             anchor,
                             opened_frame: ui.ctx().cumulative_frame_nr(),
-                        mute_submenu: false,
+                            mute_submenu: false,
                         });
                     }
                 }
@@ -328,7 +328,7 @@ pub(crate) fn draw_chat_list_qa_menus(
                     chat_id: chat.id,
                     anchor: Pos2::new(84.0, 236.0),
                     opened_frame: ui.ctx().cumulative_frame_nr(),
-                        mute_submenu: false,
+                    mute_submenu: false,
                 });
             }
         }
@@ -340,15 +340,9 @@ pub(crate) fn draw_chat_list_qa_menus(
         match app.chatlist.chats.iter().find(|c| c.id == open.chat_id).cloned() {
             Some(chat) => {
                 let blocked = app.session.blocked_chats.contains(&chat.id);
-                let has_list = app
-                    .live_jid(chat.id)
-                    .is_some_and(|jid| {
-                        app.panels
-                            .business
-                            .chat_labels
-                            .get(&jid)
-                            .is_some_and(|set| !set.is_empty())
-                    });
+                let has_list = app.live_jid(chat.id).is_some_and(|jid| {
+                    app.panels.business.chat_labels.get(&jid).is_some_and(|set| !set.is_empty())
+                });
                 row_menu::draw_row_menu_popup(
                     ui.ctx(),
                     t,

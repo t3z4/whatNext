@@ -180,66 +180,64 @@ impl App {
             ui.add_space(SP_1);
         }
         ui.vertical(|ui| {
-                crate::widgets::show_scroll_area(
-                    ui,
-                    "emoji_grid",
-                    egui::ScrollArea::vertical().max_height(176.0),
-                    |ui| {
-                        ui.set_width(340.0);
-                        let mut used: Option<String> = None;
-                        let any_hit = crate::rich_ui::emoji::GROUPS
-                            .iter()
-                            .any(|g| g.emoji.iter().any(|e| emoji::matches(e, &query)));
-                        if query.is_empty() && !recents.is_empty() {
-                            section_label(ui, t, &crate::i18n::t("emoji.recent"));
-                            ui.horizontal_wrapped(|ui| {
-                                for emoji in recents.iter().take(crate::rich_ui::emoji::RECENT_CAP)
-                                {
-                                    if emoji_button(ui, t, emoji) {
-                                        used = Some(emoji.clone());
-                                    }
-                                }
-                            });
-                            ui.add_space(SP_1_5);
-                        }
-                        for (idx, group) in crate::rich_ui::emoji::GROUPS.iter().enumerate() {
-                            let hits: Vec<&(&str, &str)> =
-                                group.emoji.iter().filter(|e| emoji::matches(e, &query)).collect();
-                            if hits.is_empty() {
-                                continue;
-                            }
-                            if query.is_empty() {
-                                let label = ui.label(
-                                    RichText::new(crate::i18n::t(group.label_key))
-                                        .font(egui::FontId::proportional(crate::tokens::TEXT_BODY2))
-                                        .color(rgb(t.text_secondary)),
-                                );
-                                ui.add_space(SP_1);
-                                if jump == Some(idx) {
-                                    label.scroll_to_me(Some(egui::Align::TOP));
-                                    jumped = true;
+            crate::widgets::show_scroll_area(
+                ui,
+                "emoji_grid",
+                egui::ScrollArea::vertical().max_height(176.0),
+                |ui| {
+                    ui.set_width(340.0);
+                    let mut used: Option<String> = None;
+                    let any_hit = crate::rich_ui::emoji::GROUPS
+                        .iter()
+                        .any(|g| g.emoji.iter().any(|e| emoji::matches(e, &query)));
+                    if query.is_empty() && !recents.is_empty() {
+                        section_label(ui, t, &crate::i18n::t("emoji.recent"));
+                        ui.horizontal_wrapped(|ui| {
+                            for emoji in recents.iter().take(crate::rich_ui::emoji::RECENT_CAP) {
+                                if emoji_button(ui, t, emoji) {
+                                    used = Some(emoji.clone());
                                 }
                             }
-                            ui.horizontal_wrapped(|ui| {
-                                for emoji in hits {
-                                    let shown =
-                                        crate::rich_ui::emoji::apply_skin_tone(emoji.0, tone);
-                                    if emoji_button(ui, t, &shown) {
-                                        used = Some(shown);
-                                    }
+                        });
+                        ui.add_space(SP_1_5);
+                    }
+                    for (idx, group) in crate::rich_ui::emoji::GROUPS.iter().enumerate() {
+                        let hits: Vec<&(&str, &str)> =
+                            group.emoji.iter().filter(|e| emoji::matches(e, &query)).collect();
+                        if hits.is_empty() {
+                            continue;
+                        }
+                        if query.is_empty() {
+                            let label = ui.label(
+                                RichText::new(crate::i18n::t(group.label_key))
+                                    .font(egui::FontId::proportional(crate::tokens::TEXT_BODY2))
+                                    .color(rgb(t.text_secondary)),
+                            );
+                            ui.add_space(SP_1);
+                            if jump == Some(idx) {
+                                label.scroll_to_me(Some(egui::Align::TOP));
+                                jumped = true;
+                            }
+                        }
+                        ui.horizontal_wrapped(|ui| {
+                            for emoji in hits {
+                                let shown = crate::rich_ui::emoji::apply_skin_tone(emoji.0, tone);
+                                if emoji_button(ui, t, &shown) {
+                                    used = Some(shown);
                                 }
-                            });
-                            ui.add_space(SP_1_5);
-                        }
-                        if !query.is_empty() && !any_hit {
-                            super::picker_cells::picker_empty_search(ui, t);
-                        }
-                        if let Some(emoji) = used {
-                            emoji::note_used(&mut self.conversation.picker.emoji_recents, &emoji);
-                            self.conversation.composer.draft.push_str(&emoji);
-                        }
-                    },
-                );
+                            }
+                        });
+                        ui.add_space(SP_1_5);
+                    }
+                    if !query.is_empty() && !any_hit {
+                        super::picker_cells::picker_empty_search(ui, t);
+                    }
+                    if let Some(emoji) = used {
+                        emoji::note_used(&mut self.conversation.picker.emoji_recents, &emoji);
+                        self.conversation.composer.draft.push_str(&emoji);
+                    }
+                },
+            );
         });
         if jumped {
             self.conversation.picker.emoji_category_jump = None;
@@ -393,8 +391,7 @@ impl App {
                         if !landed {
                             let spin =
                                 egui::Rect::from_center_size(rect.center(), Vec2::splat(20.0));
-                            let mut slot =
-                                ui.new_child(egui::UiBuilder::new().max_rect(spin));
+                            let mut slot = ui.new_child(egui::UiBuilder::new().max_rect(spin));
                             slot.add(egui::Spinner::new().size(16.0).color(rgb(t.text_faint)));
                         }
                         if landed {
@@ -623,19 +620,15 @@ impl App {
                                     ui.painter().rect_filled(
                                         rect,
                                         CornerRadius::same(12),
-                                        rgb(core::theme::mix(
-                                            t.bg_panel_alt,
-                                            t.border,
-                                            0.35,
-                                        )),
+                                        rgb(core::theme::mix(t.bg_panel_alt, t.border, 0.35)),
                                     );
                                     if !failed {
                                         let spin = egui::Rect::from_center_size(
                                             rect.center(),
                                             Vec2::splat(20.0),
                                         );
-                                        let mut slot = ui
-                                            .new_child(egui::UiBuilder::new().max_rect(spin));
+                                        let mut slot =
+                                            ui.new_child(egui::UiBuilder::new().max_rect(spin));
                                         slot.add(
                                             egui::Spinner::new()
                                                 .size(16.0)
@@ -1864,10 +1857,7 @@ mod tests {
         // the same strength: no skeleton pulse separates
         // them (owner, 9 Dec 2026). The landed tile's border
         // and the fetching tile's spinner are the states.
-        assert_eq!(
-            landed_alpha, fetching_alpha,
-            "both wait tiles paint at full strength"
-        );
+        assert_eq!(landed_alpha, fetching_alpha, "both wait tiles paint at full strength");
     }
 
     #[test]

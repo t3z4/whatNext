@@ -193,10 +193,7 @@ pub fn menu_separator(ui: &mut egui::Ui, t: Tokens) {
     ui.painter().hline(
         (line.left() + 16.0)..=(line.right() - 16.0),
         line.center().y,
-        egui::Stroke::new(
-            1.0_f32,
-            egui::Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 100),
-        ),
+        egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 100)),
     );
     ui.add_space(crate::theme::SP_1);
 }

@@ -29,11 +29,7 @@ const ROW_MENU_MIN_W: f32 = 184.0;
 /// to the compact floor and the measured native cap.
 fn row_menu_width(ctx: &egui::Context, chat: &core::model::Chat, blocked: bool) -> f32 {
     let labels = [
-        crate::i18n::t(if chat.archived {
-            "chats.unarchive_chat"
-        } else {
-            "chats.archive_chat"
-        }),
+        crate::i18n::t(if chat.archived { "chats.unarchive_chat" } else { "chats.archive_chat" }),
         crate::i18n::t(if chat.muted { "chats.unmute_chat" } else { "chats.mute_chat" }),
         crate::i18n::t(if chat.pinned { "conversation.unpin" } else { "conversation.pin" }),
         crate::i18n::t(if chat.unread == 0 {
@@ -271,11 +267,8 @@ fn row_context_menu(
     let pick = |row_action: &std::cell::Cell<Option<(u64, RowPick)>>, p: RowPick| {
         row_action.set(Some((chat.id, p)));
     };
-    let archive_label = crate::i18n::t(if chat.archived {
-        "chats.unarchive_chat"
-    } else {
-        "chats.archive_chat"
-    });
+    let archive_label =
+        crate::i18n::t(if chat.archived { "chats.unarchive_chat" } else { "chats.archive_chat" });
     if crate::widgets::menu_item_context(ui, t, Icon::Archive, &archive_label, false).clicked() {
         pick(row_action, RowPick::SetArchived(!chat.archived));
     }
@@ -302,11 +295,8 @@ fn row_context_menu(
             mute_open.set(true);
         }
     }
-    let pin_label = crate::i18n::t(if chat.pinned {
-        "conversation.unpin"
-    } else {
-        "conversation.pin"
-    });
+    let pin_label =
+        crate::i18n::t(if chat.pinned { "conversation.unpin" } else { "conversation.pin" });
     if crate::widgets::menu_item_context(ui, t, Icon::Pin, &pin_label, false).clicked() {
         pick(row_action, RowPick::SetPinned(!chat.pinned));
     }
@@ -341,11 +331,8 @@ fn row_context_menu(
     if crate::widgets::menu_item_context(ui, t, Icon::Heart, &favorite_label, false).clicked() {
         pick(row_action, RowPick::SetFavorite(!chat.favorite));
     }
-    let list_label = crate::i18n::t(if has_list {
-        "lists.change_list"
-    } else {
-        "lists.add_to_list"
-    });
+    let list_label =
+        crate::i18n::t(if has_list { "lists.change_list" } else { "lists.add_to_list" });
     let list_resp =
         crate::widgets::menu_item_context_submenu(ui, t, Icon::ListBulleted, &list_label);
     if list_resp.clicked() {
@@ -355,11 +342,8 @@ fn row_context_menu(
         );
     }
     if chat.kind == core::model::ChatKind::Dm {
-        let block_label = crate::i18n::t(if blocked {
-            "common.unblock"
-        } else {
-            "conversation.safety_block"
-        });
+        let block_label =
+            crate::i18n::t(if blocked { "common.unblock" } else { "conversation.safety_block" });
         if crate::widgets::menu_item_context(ui, t, Icon::Block, &block_label, true).clicked() {
             pick(row_action, RowPick::ToggleBlock);
         }

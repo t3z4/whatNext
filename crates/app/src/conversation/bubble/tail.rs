@@ -99,11 +99,7 @@ pub(super) fn paint_tail(
     // the artwork, right-aligned, 18 pt tall; the meta line
     // centres in it. Other bubbles keep the in-bubble row.
     let bare = frame.bare_sticker;
-    let meta_y = if bare {
-        rect.bottom() - 18.0 + 3.0
-    } else {
-        rect.bottom() - pad_bottom - 12.0
-    };
+    let meta_y = if bare { rect.bottom() - 18.0 + 3.0 } else { rect.bottom() - pad_bottom - 12.0 };
     if bare {
         let pill = Rect::from_min_size(
             Pos2::new(rect.right() - meta_w - 14.0, rect.bottom() - 18.0),

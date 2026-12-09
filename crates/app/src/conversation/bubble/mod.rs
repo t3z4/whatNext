@@ -756,8 +756,8 @@ pub(crate) fn message_bubble(
     }
 
     let mine = msg.is_mine();
-    let bare_sticker = msg.kind == MessageKind::Sticker
-        && !(media.view_once && media.view_once_opened);
+    let bare_sticker =
+        msg.kind == MessageKind::Sticker && !(media.view_once && media.view_once_opened);
     let pad_x = if bare_sticker { 0.0 } else { 8.0 };
     // Vertical rhythm: the compact pass (owner, 1 Dec 2026)
     // takes the bubble padding to 6 px top and bottom (the
