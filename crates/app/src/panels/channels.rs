@@ -109,7 +109,7 @@ fn pick_channel_create_picture(app: &mut App, ctx: &egui::Context) {
         return;
     };
     let prepared = std::fs::read(&path)
-        .map_err(|e| crate::i18n::tf("photo.read_error", "error", &e.to_string()))
+        .map_err(|e| crate::i18n::tf("channels.photo_read_error", "error", &e.to_string()))
         .and_then(|bytes| crate::profile::prepare_profile_jpeg(&bytes));
     match prepared {
         Ok(jpeg) => match image::load_from_memory(&jpeg) {
@@ -125,7 +125,7 @@ fn pick_channel_create_picture(app: &mut App, ctx: &egui::Context) {
             }
             Err(e) => {
                 app.shell.notice =
-                    Some(Notice::error(crate::i18n::tf("photo.unusable", "error", &e.to_string())));
+                    Some(Notice::error(crate::i18n::tf("channels.photo_unusable", "error", &e.to_string())));
             }
         },
         Err(e) => {
@@ -637,56 +637,9 @@ impl App {
                     crate::widgets::panel_title(ui, t, &crate::i18n::t("channels.create"));
                 });
                 ui.add_space(SP_6);
-                ui.vertical_centered(|ui| {
-                    let d = 120.0;
-                    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(d), Sense::click());
-                    match &self.panels.channel_create_picture {
-                        Some((_, tex)) => {
-                            crate::widgets::paint_photo_avatar(
-                                ui.painter(),
-                                rect.center(),
-                                d * 0.5,
-                                tex.id(),
-                            );
-                        }
-                        None => {
-                            ui.painter().circle_filled(rect.center(), d * 0.5, rgb(t.bg_panel_alt));
-                            crate::icons::draw(
-                                ui.painter(),
-                                crate::icons::Icon::PhotoCamera,
-                                rect.center(),
-                                44.0,
-                                rgb(t.text_secondary),
-                                rgb(t.bg_panel_alt),
-                            );
-                            crate::icons::draw(
-                                ui.painter(),
-                                crate::icons::Icon::Plus,
-                                rect.center() + Vec2::new(16.0, -16.0),
-                                16.0,
-                                rgb(t.text_secondary),
-                                rgb(t.bg_panel_alt),
-                            );
-                        }
-                    }
-                    resp.widget_info(|| {
-                        egui::WidgetInfo::labeled(
-                            egui::Role::Button,
-                            true,
-                            crate::i18n::t("channels.add_photo"),
-                        )
-                    });
-                    if resp.has_focus() {
-                        ui.painter().circle_stroke(
-                            rect.center(),
-                            d * 0.5 - 0.75,
-                            egui::Stroke::new(1.5, rgb(t.accent)),
-                        );
-                    }
-                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                        pick_photo = true;
-                    }
-                });
+                if self.channel_create_photo_disc(ui, t) {
+                    pick_photo = true;
+                }
                 ui.add_space(SP_6);
                 self.draw_channel_create_name_field(ui, t);
                 ui.add_space(SP_4);
@@ -827,6 +780,64 @@ impl App {
                 self.select_chat_now(id);
             }
         }
+    }
+
+    /// The create page's photo disc: the picked picture
+    /// previewed, or the camera glyph with its plus badge.
+    /// The whole disc is the picker; returns the click.
+    fn channel_create_photo_disc(&self, ui: &mut egui::Ui, t: Tokens) -> bool {
+        let mut pick = false;
+        ui.vertical_centered(|ui| {
+            let d = 120.0;
+            let (rect, resp) = ui.allocate_exact_size(Vec2::splat(d), Sense::click());
+            match &self.panels.channel_create_picture {
+                Some((_, tex)) => {
+                    crate::widgets::paint_photo_avatar(
+                        ui.painter(),
+                        rect.center(),
+                        d * 0.5,
+                        tex.id(),
+                    );
+                }
+                None => {
+                    ui.painter().circle_filled(rect.center(), d * 0.5, rgb(t.bg_panel_alt));
+                    crate::icons::draw(
+                        ui.painter(),
+                        crate::icons::Icon::PhotoCamera,
+                        rect.center(),
+                        44.0,
+                        rgb(t.text_secondary),
+                        rgb(t.bg_panel_alt),
+                    );
+                    crate::icons::draw(
+                        ui.painter(),
+                        crate::icons::Icon::Plus,
+                        rect.center() + Vec2::new(16.0, -16.0),
+                        16.0,
+                        rgb(t.text_secondary),
+                        rgb(t.bg_panel_alt),
+                    );
+                }
+            }
+            resp.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::Role::Button,
+                    true,
+                    crate::i18n::t("channels.add_photo"),
+                )
+            });
+            if resp.has_focus() {
+                ui.painter().circle_stroke(
+                    rect.center(),
+                    d * 0.5 - 0.75,
+                    egui::Stroke::new(1.5, rgb(t.accent)),
+                );
+            }
+            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                pick = true;
+            }
+        });
+        pick
     }
 
     /// The create page's name field: a borderless editor
