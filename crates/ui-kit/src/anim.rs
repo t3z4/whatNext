@@ -65,9 +65,15 @@ struct FactorState {
 fn spring_factor(ui: &egui::Ui, id: Id, target: f64, spring: crate::motion::Spring) -> f32 {
     let ctx = ui.ctx();
     if !crate::motion::enabled(ctx) {
-        ctx.data_mut(|d| {
-            d.insert_temp(id, FactorState { run: crate::motion::Anim::resting(target), target })
-        });
+        // Land on the target, writing only when the stored
+        // state is not already resting there: this runs for
+        // every hover and press factor on every frame, and a
+        // temp-data insert per factor per frame is pure churn
+        // when nothing is moving.
+        let resting = FactorState { run: crate::motion::Anim::resting(target), target };
+        if ctx.data(|d| d.get_temp::<FactorState>(id)) != Some(resting) {
+            ctx.data_mut(|d| d.insert_temp(id, resting));
+        }
         return target as f32;
     }
     let now = ctx.input(|i| i.time);
@@ -77,11 +83,8 @@ fn spring_factor(ui: &egui::Ui, id: Id, target: f64, spring: crate::motion::Spri
             target,
         })
     });
-    let run = if (state.target - target).abs() > f64::EPSILON {
-        state.run.retarget(now, target, spring)
-    } else {
-        state.run
-    };
+    let flipped = (state.target - target).abs() > f64::EPSILON;
+    let run = if flipped { state.run.retarget(now, target, spring) } else { state.run };
     if run.done(now) {
         if state.run != run || state.target != target {
             ctx.data_mut(|d| {
@@ -90,7 +93,12 @@ fn spring_factor(ui: &egui::Ui, id: Id, target: f64, spring: crate::motion::Spri
         }
         return target as f32;
     }
-    ctx.data_mut(|d| d.insert_temp(id, FactorState { run, target }));
+    // The stored run only changes on a retarget; progress is
+    // a function of absolute time, so re-storing the same run
+    // every frame while it travels is wasted work.
+    if flipped {
+        ctx.data_mut(|d| d.insert_temp(id, FactorState { run, target }));
+    }
     ctx.request_repaint();
     run.progress(now)
 }
@@ -306,12 +314,14 @@ fn phase_run(
     enter: crate::motion::Spring,
 ) -> Option<f32> {
     let id = Id::unique(key);
+    let state = ctx.data_mut(|d| *d.get_temp_mut_or_default::<Option<PopupAnim>>(id));
     if !crate::motion::enabled(ctx) {
-        ctx.data_mut(|d| d.insert_temp(id, Option::<PopupAnim>::None));
+        if state.is_some() {
+            ctx.data_mut(|d| d.insert_temp(id, Option::<PopupAnim>::None));
+        }
         return if open { Some(1.0) } else { None };
     }
     let now = ctx.input(|i| i.time);
-    let state = ctx.data_mut(|d| *d.get_temp_mut_or_default::<Option<PopupAnim>>(id));
     let next = match (open, state) {
         (true, None) => Some(PopupAnim {
             run: crate::motion::Anim::spring_to(now, 0.0, 0.0, 1.0, enter),

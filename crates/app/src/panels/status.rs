@@ -1360,14 +1360,24 @@ impl App {
 
     /// The feed grouped for display: one row per author,
     /// authors ordered by their newest status, newest first.
+    /// One pass over the feed: an author index map replaces the
+    /// per-entry scan of the rows built so far, and each
+    /// author's run is collected during that same pass instead
+    /// of rescanning the whole feed once per author. The panel
+    /// rebuilds these rows every frame it paints, so the old
+    /// shape cost authors times feed string comparisons plus a
+    /// fresh run allocation per author per frame.
     fn feed_rows(&self) -> Vec<FeedRow> {
         let mut authors: Vec<FeedRow> = Vec::new();
+        let mut runs: Vec<Vec<(i64, bool)>> = Vec::new();
+        let mut index: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
         for entry in &self.panels.updates.feed {
             let status = &entry.status;
-            let pos = authors.iter().position(|r| r.author_jid == status.author_jid);
-            let idx = match pos {
-                Some(i) => i,
+            let idx = match index.get(status.author_jid.as_str()) {
+                Some(&i) => i,
                 None => {
+                    let i = authors.len();
+                    index.insert(status.author_jid.as_str(), i);
                     authors.push(FeedRow {
                         author_jid: status.author_jid.clone(),
                         // An unnamed author shows the fallback
@@ -1384,12 +1394,15 @@ impl App {
                         open_index: 0,
                         muted: self.panels.updates.status_muted.contains(&status.author_jid),
                     });
-                    authors.len() - 1
+                    runs.push(Vec::new());
+                    i
                 }
             };
+            let viewed = self.panels.updates.viewed.contains(&status.id);
+            runs[idx].push((status.timestamp, viewed));
             let row = &mut authors[idx];
             row.count += 1;
-            if !self.panels.updates.viewed.contains(&status.id) {
+            if !viewed {
                 row.unviewed += 1;
             }
             if status.timestamp >= row.latest {
@@ -1399,23 +1412,12 @@ impl App {
         // The viewer's open index is into the author's run
         // oldest first: the first unviewed position. The ring
         // segments come from the same ordered run: one viewed
-        // flag per status, oldest first.
-        for row in &mut authors {
-            let run: Vec<&StatusEntry> = self
-                .panels
-                .updates
-                .feed
-                .iter()
-                .filter(|e| e.status.author_jid == row.author_jid)
-                .collect();
-            let mut sorted: Vec<&StatusEntry> = run;
-            sorted.sort_by_key(|e| e.status.timestamp);
-            row.open_index = sorted
-                .iter()
-                .position(|e| !self.panels.updates.viewed.contains(&e.status.id))
-                .unwrap_or(0);
-            row.segments =
-                sorted.iter().map(|e| self.panels.updates.viewed.contains(&e.status.id)).collect();
+        // flag per status, oldest first. The sort is stable,
+        // so equal timestamps keep feed order as before.
+        for (row, run) in authors.iter_mut().zip(&mut runs) {
+            run.sort_by_key(|(timestamp, _)| *timestamp);
+            row.open_index = run.iter().position(|(_, viewed)| !viewed).unwrap_or(0);
+            row.segments = run.iter().map(|(_, viewed)| *viewed).collect();
         }
         authors.sort_by_key(|r| std::cmp::Reverse(r.latest));
         authors
@@ -1884,6 +1886,16 @@ fn status_progress(elapsed: f64, seconds: f64) -> f32 {
         return 1.0;
     }
     (elapsed / seconds).clamp(0.0, 1.0) as f32
+}
+
+/// Seconds until the status viewer's next wake: the progress
+/// cadence while the item plays, so the segment fill moves
+/// with the timer instead of freezing until the advance, and
+/// never past the item's end, so the advance itself lands on
+/// time. An item already at its end wakes at once.
+fn status_wake_secs(elapsed: f64, seconds: f64) -> f64 {
+    let cadence = crate::motion::STATUS_PROGRESS_REPAINT_MS as f64 / 1000.0;
+    (seconds - elapsed).clamp(0.0, cadence)
 }
 
 /// Paints `tex` into `rect` covering it (centre-cropped)
@@ -3256,7 +3268,7 @@ impl App {
 impl App {
     /// The emoji picker sheet: a bottom panel with the
     /// search field, the category tabs and the grid. A pick
-    /// appends to the draft (text or caption) and joins the
+    /// inserts at the draft caret (text or caption) and joins the
     /// shared recents.
     pub(crate) fn composer_emoji_sheet(&mut self, ui: &mut egui::Ui, screen: egui::Rect) {
         crate::emoji_font::poll_lazy_install(ui.ctx());
@@ -3323,7 +3335,19 @@ impl App {
         );
         if let Some(emoji) = picked {
             crate::rich_ui::emoji::note_used(&mut self.conversation.picker.emoji_recents, &emoji);
-            self.panels.updates.draft.push_str(&emoji);
+            // The draft field is the caption pill over staged
+            // media and the centred field on a text status.
+            let field = if self.panels.updates.staged.is_some() {
+                egui::Id::unique("status_composer_caption")
+            } else {
+                egui::Id::unique("status_composer_text")
+            };
+            crate::rich_ui::emoji::insert_emoji_at_caret(
+                child.ctx(),
+                field,
+                &mut self.panels.updates.draft,
+                &emoji,
+            );
         }
     }
 
@@ -3841,20 +3865,18 @@ impl App {
                 advance = true;
             }
         }
-        // The advance frame still wakes the loop: without a
-        // repaint request here the next item never paints and
-        // its timer never starts, so a run that reaches its
-        // first advance freezes on the finished item instead
-        // of walking on (the timer stalled live at its first
-        // advance for exactly this reason). The clamp floors
-        // the wake at 50 ms, so an advance wakes almost at
-        // once while a mid-item frame wakes at the item end.
-        // A pause asks for nothing: the pause lift itself
-        // schedules the next frame.
+        // The playing item wakes the loop on the progress
+        // cadence: the segment fill moves with the timer
+        // instead of freezing until the advance, and the wake
+        // never lands past the item's end, so the advance
+        // frame itself still arrives on time (without a wake
+        // there the next item never paints and its timer
+        // never starts). A pause asks for nothing: the pause
+        // lift itself schedules the next frame.
         if !paused {
-            ctx.request_repaint_after(std::time::Duration::from_secs_f64(
-                (seconds - elapsed).clamp(0.05, seconds),
-            ));
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(status_wake_secs(
+                elapsed, seconds,
+            )));
         }
         let vid = crate::live::message_id(crate::live::STATUS_BROADCAST_JID, &status.id);
         let media = match &status.kind {

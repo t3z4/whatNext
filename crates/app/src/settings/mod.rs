@@ -96,8 +96,10 @@ pub(super) fn nav_row(
         rgb(t.text_secondary),
         rgb(t.bg_panel),
     );
-    let row_label = if value.is_empty() { title.to_owned() } else { format!("{title}, {value}") };
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
+    // The row paints its text, so assistive tech gets
+    // the same title and value from the widget info.
+    let label = if value.is_empty() { title.to_owned() } else { format!("{title}, {value}") };
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
     if response.has_focus() {
         ui.painter().rect_stroke(
             rect,
@@ -303,9 +305,9 @@ fn settings_panel_row(
         FontId::proportional(13.0),
         rgb(t.text_secondary),
     );
-    let row_label = format!("{}, {}", crate::i18n::t(row.title_key), crate::i18n::t(row.sub_key));
+    let label = format!("{}, {}", crate::i18n::t(row.title_key), crate::i18n::t(row.sub_key));
     response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::Role::Button, true, selected, row_label.clone())
+        egui::WidgetInfo::selected(egui::Role::Button, true, selected, label.clone())
     });
     if response.has_focus() {
         crate::widgets::paint_row_focus_ring(ui, t, rect);
@@ -697,6 +699,11 @@ pub(super) fn switch_row(
         Vec2::new(crate::widgets::SWITCH_W, crate::widgets::SWITCH_H),
     );
     crate::widgets::switch_hosted(ui, srect, t, *on, &response, title);
+    let label = if desc.is_empty() { title.to_owned() } else { format!("{title}, {desc}") };
+    let checked = *on;
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Switch, true, checked, label.clone())
+    });
     if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
         *on = !*on;
     }

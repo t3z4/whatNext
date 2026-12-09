@@ -420,17 +420,26 @@ impl App {
     /// portrait slice so both modes list exactly the same rows.
     fn visible_call_rows(&self, source: &[CallEntry]) -> Vec<CallRow> {
         let query = self.calls.search.trim().to_lowercase();
+        // The matching chats resolve once per frame: the old
+        // shape scanned the whole roster and lowercased a
+        // title again for every log entry, so a long log over
+        // a large roster cost entries times chats string work
+        // on every painted frame while searching.
+        let matching: Option<std::collections::HashSet<u64>> = if query.is_empty() {
+            None
+        } else {
+            Some(
+                self.chatlist
+                    .chats
+                    .iter()
+                    .filter(|c| calls_favorites::title_matches_query(&c.title, &query))
+                    .map(|c| c.id)
+                    .collect(),
+            )
+        };
         let visible: Vec<&CallEntry> = core::filter::filter_calls(source, self.calls.missed_only)
             .into_iter()
-            .filter(|e| {
-                query.is_empty()
-                    || self
-                        .chatlist
-                        .chats
-                        .iter()
-                        .find(|c| c.id == e.chat_id)
-                        .is_some_and(|c| c.title.to_lowercase().contains(&query))
-            })
+            .filter(|e| matching.as_ref().is_none_or(|ids| ids.contains(&e.chat_id)))
             .collect();
         group_calls(&visible)
     }

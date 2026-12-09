@@ -620,7 +620,11 @@ fn links_rows(ui: &mut egui::Ui, t: Tokens, rows: &[(&Message, String)]) {
             crate::widgets::paint_row_focus_ring(ui, t, rect);
         }
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-            let _ = open::that(url);
+            // The URL is sender-controlled (a link preview or
+            // message text), so it takes the same scheme
+            // allowlist as every other chat link instead of
+            // going straight to the system opener.
+            crate::bubble::open_external_target(url);
         }
         ui.add_space(SP_HALF);
     }

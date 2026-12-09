@@ -29,8 +29,9 @@ pub(super) fn page_custom_theme(app: &mut App, ui: &mut egui::Ui, t: core::theme
     doodle_card(app, ui, t);
     customize_section(app, ui, t, candidate);
     custom_theme_preview(ui, t, candidate);
+    contrast_warnings(ui, t, &warnings);
     custom_theme_radius(app, ui, t);
-    custom_theme_advanced(app, ui, t, &warnings);
+    custom_theme_advanced(app, ui, t);
     custom_theme_reset(app, ui, t);
 
     if app.settings.custom_theme != before || app.settings.chat_doodle != doodle_before {
@@ -235,6 +236,17 @@ fn theme_card(
         Some(AccentChoice::Orange) => "custom_theme.accent_orange",
         Some(AccentChoice::Pink) => "custom_theme.accent_pink",
         None => "custom_theme.gradient",
+    });
+    if response.has_focus() {
+        painter.rect_stroke(
+            rect,
+            radius,
+            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, name.clone())
     });
     if response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(name).clicked() {
         match choice {
@@ -443,12 +455,35 @@ fn custom_theme_radius(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens)
     });
 }
 
-fn custom_theme_advanced(
-    app: &mut App,
+/// The contrast warnings, directly under the preview they
+/// describe: a gradient or hex choice that breaks a pair
+/// is named where the user just made the choice, not
+/// buried in the advanced section below.
+fn contrast_warnings(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
     warnings: &[core::theme::ContrastWarning],
 ) {
+    for warning in warnings {
+        ui.label(
+            RichText::new(
+                crate::i18n::tf(
+                    "custom_theme.contrast_warning",
+                    "pair",
+                    &crate::i18n::t(&format!("custom_theme.pair_{}", warning.pair)),
+                )
+                .replace("{ratio}", &format!("{:.1}", f32::from(warning.ratio_x100) / 100.0)),
+            )
+            .size(13.0)
+            .color(rgb(t.danger)),
+        );
+    }
+    if !warnings.is_empty() {
+        ui.add_space(SP_2);
+    }
+}
+
+fn custom_theme_advanced(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
     group_label(ui, t, &crate::i18n::t("custom_theme.advanced"));
     settings_card(ui, t, |ui| {
         advanced_field(
@@ -457,20 +492,6 @@ fn custom_theme_advanced(
             &crate::i18n::t("custom_theme.text_primary"),
             &mut app.settings.custom_theme.text_primary,
         );
-        for warning in warnings {
-            ui.label(
-                RichText::new(
-                    crate::i18n::tf(
-                        "custom_theme.contrast_warning",
-                        "pair",
-                        &crate::i18n::t(&format!("custom_theme.pair_{}", warning.pair)),
-                    )
-                    .replace("{ratio}", &format!("{:.1}", f32::from(warning.ratio_x100) / 100.0)),
-                )
-                .size(13.0)
-                .color(rgb(t.danger)),
-            );
-        }
     });
 }
 

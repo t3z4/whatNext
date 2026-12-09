@@ -18,6 +18,7 @@
 "common.save" = "Save"
 "common.remove" = "Remove"
 "common.send" = "Send"
+"common.remove_named" = "Remove {name}"
 "common.mute" = "Mute"
 "common.unmute" = "Unmute"
 "common.unblock" = "Unblock"

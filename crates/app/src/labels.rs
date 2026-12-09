@@ -799,16 +799,21 @@ fn draw_label_color_grid(ui: &mut egui::Ui, t: Tokens, current: Option<i32>) -> 
                     );
                 }
                 ui.add_space(10.0);
-                let swatch_label = format!("{} {}", crate::i18n::t("labels.color"), index + 1);
+                let label =
+                    crate::i18n::tf("labels.color_number", "number", &(index + 1).to_string());
                 resp.widget_info(|| {
                     egui::WidgetInfo::selected(
                         egui::Role::RadioButton,
                         true,
                         current == Some(index),
-                        swatch_label.clone(),
+                        label.clone(),
                     )
                 });
-                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                if resp
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(label)
+                    .clicked()
+                {
                     picked = Some(index);
                 }
             }

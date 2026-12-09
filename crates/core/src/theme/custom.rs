@@ -252,9 +252,15 @@ impl CustomTheme {
         let native_accent = accent == base.accent && gradient.is_none();
         t.accent = accent;
         t.gradient = gradient;
-        t.badge_bg = accent;
-        t.badge_text = on_color(accent);
         if !native_accent {
+            // The badge derives from the accent only for
+            // a directed choice: the native badge is not
+            // the accent on the light table (#25D366
+            // against #1DAA61), so stamping it for the
+            // green choice recolored every badge while
+            // the page promised the native theme.
+            t.badge_bg = accent;
+            t.badge_text = on_color(accent);
             // The chip and outgoing bubble are the accent
             // stepped into the panel ground, the same
             // relationship the native green pair carries:
@@ -291,14 +297,28 @@ impl CustomTheme {
 }
 
 /// The AA check over the pairs a custom theme can break.
+/// Secondary text rides the same surfaces as primary text
+/// (previews, subtitles), and primary text rides the
+/// selected chip, so both pairs warn too. A gradient paints
+/// the outgoing bubble and the composer disc from its two
+/// stops, not from the flat midpoint the token pairs above
+/// measure, so each stop is checked against the text that
+/// sits on it: a gradient whose midpoint clears AA can
+/// still leave one end unreadable.
 fn contrast_warnings(t: &Tokens) -> Vec<ContrastWarning> {
-    let pairs: [(&'static str, Rgb, Rgb); 5] = [
+    let mut pairs: Vec<(&'static str, Rgb, Rgb)> = vec![
         ("text_on_surface", t.text_primary, t.bg_panel),
+        ("secondary_on_surface", t.text_secondary, t.bg_panel),
+        ("text_on_chip", t.text_primary, t.chip_active),
         ("text_on_bubble_in", t.text_primary, t.bubble_in),
         ("text_on_bubble_out", t.text_primary, t.bubble_out),
         ("badge", t.badge_text, t.badge_bg),
         ("on_accent", t.on_accent(), t.accent),
     ];
+    if let Some(gradient) = t.gradient {
+        pairs.push(("text_on_gradient_from", t.text_primary, gradient.from));
+        pairs.push(("text_on_gradient_to", t.text_primary, gradient.to));
+    }
     pairs
         .into_iter()
         .filter_map(|(pair, fg, bg)| {
@@ -349,13 +369,16 @@ mod tests {
 
     #[test]
     fn native_green_keeps_the_native_derivations() {
-        let base = Tokens::native_dark();
-        let theme = CustomTheme { enabled: true, ..CustomTheme::default() };
-        let (out, _) = theme.apply(base);
-        assert_eq!(out.accent, base.accent);
-        assert_eq!(out.chip_active, base.chip_active);
-        assert_eq!(out.bubble_out, base.bubble_out);
-        assert_eq!(out.radius, RadiusTokens::native());
+        // Enabled with every other choice at its default
+        // is the native table byte for byte on both
+        // schemes, badge included: the light badge is
+        // not the light accent, so a derivation stamped
+        // for green shows there first.
+        for base in [Tokens::native_dark(), Tokens::native_light()] {
+            let theme = CustomTheme { enabled: true, ..CustomTheme::default() };
+            let (out, _) = theme.apply(base);
+            assert_eq!(out, base);
+        }
     }
 
     #[test]
@@ -419,6 +442,69 @@ mod tests {
         };
         let (_, warnings) = theme.apply(Tokens::native_light());
         assert!(warnings.iter().any(|w| w.pair == "text_on_surface" && w.ratio_x100 < 450));
+    }
+
+    #[test]
+    fn directed_accents_raise_no_contrast_warnings() {
+        // Every directed accent, on both schemes, keeps
+        // every checked pair at or above the AA floor, so
+        // the warning list stays empty until the user
+        // actually breaks a pair with hex overrides.
+        for base in [Tokens::native_dark(), Tokens::native_light()] {
+            for accent in AccentChoice::ALL {
+                let theme = CustomTheme { enabled: true, accent, ..CustomTheme::default() };
+                let (_, warnings) = theme.apply(base);
+                assert!(warnings.is_empty(), "{accent:?} on {base:?}: {warnings:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn gradient_stops_warn_beyond_the_flat_pairs() {
+        // The shipped gradient example: the flat pairs
+        // measure the derived bubble mix, never the stops
+        // themselves, and the pink stop leaves primary
+        // text at about 3.9:1 on dark.
+        let theme = CustomTheme {
+            enabled: true,
+            gradient_enabled: true,
+            gradient_from: "#7C3AED".to_owned(),
+            gradient_to: "#DB2777".to_owned(),
+            ..CustomTheme::default()
+        };
+        let (_, warnings) = theme.apply(Tokens::native_dark());
+        assert!(
+            warnings.iter().any(|w| w.pair == "text_on_gradient_to" && w.ratio_x100 < 450),
+            "pink stop warns: {warnings:?}"
+        );
+        assert!(
+            warnings.iter().all(|w| w.pair != "text_on_gradient_from"),
+            "purple stop clears on dark: {warnings:?}"
+        );
+        // On light the purple stop is the unreadable end.
+        let (_, warnings) = theme.apply(Tokens::native_light());
+        assert!(
+            warnings.iter().any(|w| w.pair == "text_on_gradient_from" && w.ratio_x100 < 450),
+            "purple stop warns on light: {warnings:?}"
+        );
+    }
+
+    #[test]
+    fn secondary_text_and_chip_pairs_warn_when_broken() {
+        // A mid-grey surface under the dark scheme leaves
+        // secondary text below AA while primary text still
+        // clears it, so only the secondary pair may warn
+        // for the surface.
+        let theme = CustomTheme {
+            enabled: true,
+            surface: Some("#5A5A5A".to_owned()),
+            ..CustomTheme::default()
+        };
+        let (_, warnings) = theme.apply(Tokens::native_dark());
+        assert!(
+            warnings.iter().any(|w| w.pair == "secondary_on_surface"),
+            "secondary pair warns: {warnings:?}"
+        );
     }
 
     #[test]

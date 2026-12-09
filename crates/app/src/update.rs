@@ -377,6 +377,11 @@ fn http_agent(timeout: Duration) -> ureq::Agent {
 /// 64 KiB is generous headroom, and anything larger is refused
 /// instead of being buffered whole.
 const MAX_SHA256SUMS_BYTES: u64 = 64 * 1024;
+/// Cap for the latest-release answer. The release document
+/// is a few tens of kilobytes; the cap keeps a broken or
+/// hostile endpoint from making the check buffer an
+/// unbounded body, matching the checksum fetch below.
+const MAX_RELEASE_BYTES: u64 = 1024 * 1024;
 
 impl App {
     /// True when the Settings list should show the update dot on
@@ -424,6 +429,8 @@ impl App {
                         .map_err(|e| UpdateFailure::network(&e))
                         .and_then(|mut resp| {
                             resp.body_mut()
+                                .with_config()
+                                .limit(MAX_RELEASE_BYTES)
                                 .read_to_string()
                                 .map_err(|_| UpdateFailure::from(UpdateError::BadReleaseData))
                         })

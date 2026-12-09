@@ -721,7 +721,8 @@ pub(crate) fn call_disc_row(
                 // or declined. Real state only; an active
                 // call's discs never pulse.
                 let now = ui.ctx().input(|i| i.time);
-                let cycle = (now % 1.6) / 1.6;
+                let cycle = (now % crate::motion::CALL_RING_CYCLE_SECS)
+                    / crate::motion::CALL_RING_CYCLE_SECS;
                 let alpha = ((1.0 - cycle) * 110.0) as u8;
                 ui.painter().circle_stroke(
                     center,
@@ -731,7 +732,9 @@ pub(crate) fn call_disc_row(
                         egui::Color32::from_rgba_unmultiplied(bg.r(), bg.g(), bg.b(), alpha),
                     ),
                 );
-                ui.ctx().request_repaint();
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(
+                    crate::motion::SPINNER_REPAINT_MS,
+                ));
             }
             ui.painter().circle_filled(center, CALL_DISC / 2.0 - press * 1.5, bg);
             // The keyboard focus ring, in the house widget

@@ -4,6 +4,46 @@
 
 use super::*;
 
+/// Paints the locate wash over `rect` while a highlight is
+/// running, and clears the highlight state at the end of its
+/// span. One implementation for the bubble and notice rows,
+/// which previously carried a copy each. With animation off
+/// the wash rests steady and a single timed wake ends it,
+/// instead of a fade repainting every frame.
+fn paint_locate_wash(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    t: Tokens,
+    highlight_message: &mut Option<u64>,
+    highlight_started: &mut Option<f64>,
+) {
+    let now_t = ui.ctx().input(|i| i.time);
+    let start = *highlight_started.get_or_insert(now_t);
+    let animated = crate::motion::enabled(ui.ctx());
+    match crate::motion::locate_highlight_alpha(now_t - start, animated) {
+        Some(alpha) => {
+            let wash = rgb(t.accent);
+            let wash = egui::Color32::from_rgba_unmultiplied(wash.r(), wash.g(), wash.b(), alpha);
+            ui.painter().rect_filled(
+                rect.expand(3.0),
+                CornerRadius::same(crate::bubble::BUBBLE_RADIUS + 2),
+                wash,
+            );
+            if animated {
+                ui.ctx().request_repaint();
+            } else {
+                let remaining = crate::motion::LOCATE_HIGHLIGHT_SECS - (now_t - start);
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_secs_f64(remaining.max(0.0)));
+            }
+        }
+        None => {
+            *highlight_message = None;
+            *highlight_started = None;
+        }
+    }
+}
+
 impl App {
     /// Draws the message stream into the panel under the
     /// header and dispatches the bubble actions it produced.
@@ -864,41 +904,23 @@ impl App {
                             egui::Vec2::new(rect.width(), ui.cursor().top() - iter_top),
                         );
                         if self.conversation.scroll_to_message == Some(msg.id) {
-                            ui.scroll_to_rect_animation(
-                                notice_rect,
-                                Some(egui::Align::Center),
-                                egui::style::ScrollAnimation::new(
-                                    2600.0,
-                                    egui::emath::Rangef::new(0.18, 0.22),
+                            match crate::motion::scroll_animation(ui.ctx()) {
+                                Some(anim) => ui.scroll_to_rect_animation(
+                                    notice_rect,
+                                    Some(egui::Align::Center),
+                                    anim,
                                 ),
-                            );
+                                None => ui.scroll_to_rect(notice_rect, Some(egui::Align::Center)),
+                            }
                         }
                         if self.conversation.highlight_message == Some(msg.id) {
-                            let now_t = ui.ctx().input(|i| i.time);
-                            if self.conversation.highlight_started.is_none() {
-                                self.conversation.highlight_started = Some(now_t);
-                            }
-                            let start = self.conversation.highlight_started.unwrap_or(now_t);
-                            let progress = ((now_t - start) / 1.8) as f32;
-                            if progress < 1.0 {
-                                let alpha = ((1.0 - progress) * 70.0) as u8;
-                                let mut wash = rgb(t.accent);
-                                wash = egui::Color32::from_rgba_unmultiplied(
-                                    wash.r(),
-                                    wash.g(),
-                                    wash.b(),
-                                    alpha,
-                                );
-                                ui.painter().rect_filled(
-                                    notice_rect.expand(3.0),
-                                    CornerRadius::same(crate::bubble::BUBBLE_RADIUS + 2),
-                                    wash,
-                                );
-                                ui.ctx().request_repaint();
-                            } else {
-                                self.conversation.highlight_message = None;
-                                self.conversation.highlight_started = None;
-                            }
+                            paint_locate_wash(
+                                ui,
+                                notice_rect,
+                                t,
+                                &mut self.conversation.highlight_message,
+                                &mut self.conversation.highlight_started,
+                            );
                         }
                         idx += 1;
                         continue;
@@ -1429,43 +1451,24 @@ impl App {
                     }
                     // Starred locate: scroll the target to the centre.
                     if self.conversation.scroll_to_message == Some(msg.id) {
-                        ui.scroll_to_rect_animation(
-                            bubble_rect,
-                            Some(egui::Align::Center),
-                            egui::style::ScrollAnimation::new(
-                                2600.0,
-                                egui::emath::Rangef::new(0.18, 0.22),
+                        match crate::motion::scroll_animation(ui.ctx()) {
+                            Some(anim) => ui.scroll_to_rect_animation(
+                                bubble_rect,
+                                Some(egui::Align::Center),
+                                anim,
                             ),
-                        );
+                            None => ui.scroll_to_rect(bubble_rect, Some(egui::Align::Center)),
+                        }
                     }
-                    // Starred locate highlight: accent wash fading over
-                    // 1.8 s, long enough to survive the scroll travel.
+                    // Starred locate highlight: the shared locate wash.
                     if self.conversation.highlight_message == Some(msg.id) {
-                        let now_t = ui.ctx().input(|i| i.time);
-                        if self.conversation.highlight_started.is_none() {
-                            self.conversation.highlight_started = Some(now_t);
-                        }
-                        let start = self.conversation.highlight_started.unwrap_or(now_t);
-                        let progress = ((now_t - start) / 1.8) as f32;
-                        if progress < 1.0 {
-                            let alpha = ((1.0 - progress) * 70.0) as u8;
-                            let mut wash = rgb(t.accent);
-                            wash = egui::Color32::from_rgba_unmultiplied(
-                                wash.r(),
-                                wash.g(),
-                                wash.b(),
-                                alpha,
-                            );
-                            ui.painter().rect_filled(
-                                bubble_rect.expand(3.0),
-                                CornerRadius::same(crate::bubble::BUBBLE_RADIUS + 2),
-                                wash,
-                            );
-                            ui.ctx().request_repaint();
-                        } else {
-                            self.conversation.highlight_message = None;
-                            self.conversation.highlight_started = None;
-                        }
+                        paint_locate_wash(
+                            ui,
+                            bubble_rect,
+                            t,
+                            &mut self.conversation.highlight_message,
+                            &mut self.conversation.highlight_started,
+                        );
                     }
                     self.draw_message_strip(ui, msg);
                     // Grouped spacing: tight inside a
@@ -1537,13 +1540,10 @@ impl App {
                 // span clamps the duration).
                 if self.conversation.scroll_bottom_requested {
                     self.conversation.scroll_bottom_requested = false;
-                    ui.scroll_to_cursor_animation(
-                        Some(Align::BOTTOM),
-                        egui::style::ScrollAnimation::new(
-                            2600.0,
-                            egui::emath::Rangef::new(0.18, 0.22),
-                        ),
-                    );
+                    match crate::motion::scroll_animation(ui.ctx()) {
+                        Some(anim) => ui.scroll_to_cursor_animation(Some(Align::BOTTOM), anim),
+                        None => ui.scroll_to_cursor(Some(Align::BOTTOM)),
+                    }
                 }
             },
         );
@@ -1693,10 +1693,9 @@ impl App {
                     // system browser at the map: the same
                     // open-external route links take, on the
                     // user's own click only.
-                    let url = format!(
-                        "https://www.openstreetmap.org/?mlat={latitude}&mlon={longitude}#map=16/{latitude}/{longitude}"
-                    );
-                    let _ = open::that(url);
+                    if let Some(url) = crate::rich_ui::osm_map_url(latitude, longitude) {
+                        let _ = open::that(url);
+                    }
                 }
                 BubbleAction::ContextMenu(id) => {
                     self.conversation.bubble_menu = Some(id);
