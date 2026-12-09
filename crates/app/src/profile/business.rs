@@ -215,7 +215,9 @@ pub(super) fn business_identity_lines(
         profile.categories.iter().map(|c| c.name.trim()).filter(|name| !name.is_empty()).collect();
     if !names.is_empty() {
         ui.vertical_centered(|ui| {
-            ui.label(RichText::new(names.join(" • ")).size(TEXT_CAPTION).color(rgb(t.text_secondary)));
+            ui.label(
+                RichText::new(names.join(" • ")).size(TEXT_CAPTION).color(rgb(t.text_secondary)),
+            );
         });
     }
     if let Some((open, summary)) = open_status(profile, crate::state::now_unix() as i64) {
@@ -377,7 +379,9 @@ pub(super) fn business_section(
         if !profile.description.trim().is_empty() {
             dock_prose(ui, |ui| {
                 ui.label(
-                    RichText::new(profile.description.trim()).size(profile::ROW_SIZE).color(rgb(t.text_primary)),
+                    RichText::new(profile.description.trim())
+                        .size(profile::ROW_SIZE)
+                        .color(rgb(t.text_primary)),
                 );
             });
             ui.add_space(SP_1);
@@ -462,10 +466,16 @@ fn hours_list(ui: &mut egui::Ui, t: Tokens, profile: &LiveBusinessProfile) {
         let Some(key) = day_key(&day.day) else { continue };
         ui.horizontal(|ui| {
             ui.add_space(super::dock::DOCK_LABEL_X);
-            ui.label(RichText::new(crate::i18n::t(key)).size(TEXT_CAPTION).color(rgb(t.text_secondary)));
+            ui.label(
+                RichText::new(crate::i18n::t(key)).size(TEXT_CAPTION).color(rgb(t.text_secondary)),
+            );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.add_space(SP_3);
-                ui.label(RichText::new(day_hours_text(day)).size(TEXT_CAPTION).color(rgb(t.text_primary)));
+                ui.label(
+                    RichText::new(day_hours_text(day))
+                        .size(TEXT_CAPTION)
+                        .color(rgb(t.text_primary)),
+                );
             });
         });
     }
@@ -643,8 +653,15 @@ fn product_row(
     // One line, ellipsized: the row is a fixed height, so
     // a long name must not wrap over the price line.
     let name = product.name.as_deref().unwrap_or("").trim();
-    let name = crate::widgets::ellipsize(ui, name, crate::theme::semibold(profile::ROW_SIZE), text_w);
-    let name_g = layout_text(ui, &name, crate::theme::semibold(profile::ROW_SIZE), rgb(t.text_primary), text_w);
+    let name =
+        crate::widgets::ellipsize(ui, name, crate::theme::semibold(profile::ROW_SIZE), text_w);
+    let name_g = layout_text(
+        ui,
+        &name,
+        crate::theme::semibold(profile::ROW_SIZE),
+        rgb(t.text_primary),
+        text_w,
+    );
     painter.galley(egui::pos2(text_x, rect.top() + 8.0), name_g, rgb(t.text_primary));
     // The price line as segments: sale price first (it is
     // the price that applies), the regular price struck
@@ -776,7 +793,9 @@ pub(super) fn product_detail_body(
     if !name.is_empty() {
         dock_prose(ui, |ui| {
             ui.label(
-                RichText::new(name).font(crate::theme::semibold(profile::PRODUCT_TITLE_SIZE)).color(rgb(t.text_primary)),
+                RichText::new(name)
+                    .font(crate::theme::semibold(profile::PRODUCT_TITLE_SIZE))
+                    .color(rgb(t.text_primary)),
             );
         });
     }
@@ -1136,7 +1155,11 @@ fn retry_catalog(business: &mut BusinessState, jid: &str, commands: &mut Vec<Bac
 /// inset.
 fn partial_failure_line(ui: &mut egui::Ui, t: Tokens, key: &'static str) {
     dock_prose(ui, |ui| {
-        ui.label(RichText::new(crate::i18n::t(key)).size(profile::BODY_SIZE).color(rgb(t.text_secondary)));
+        ui.label(
+            RichText::new(crate::i18n::t(key))
+                .size(profile::BODY_SIZE)
+                .color(rgb(t.text_secondary)),
+        );
     });
     ui.add_space(SP_1);
 }
