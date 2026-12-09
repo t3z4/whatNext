@@ -42,14 +42,32 @@ pub(super) fn search_action_row(ui: &mut egui::Ui, t: Tokens, intents: &mut Prof
             egui::pos2(rect.center().x, rect.top() + 26.0),
             egui::vec2(52.0, 52.0),
         );
-        ui.painter().circle_filled(disc.center(), 26.0, rgb(t.bg_panel_alt));
+        // The disc carries the same hover and press states
+        // as the business identity circles beside it in the
+        // native anatomy, so the action reads as tappable
+        // before the click lands.
+        let base = t.bg_panel_alt;
+        let hov = crate::anim::hover_factor(ui, ("contact_search_circle",), resp.hovered());
+        let press = crate::anim::press_factor(
+            ui,
+            ("contact_search_circle",),
+            resp.is_pointer_button_down_on(),
+        );
+        let fill = if press > 0.001 {
+            core::theme::mix(base, core::theme::pressed_step(base), press)
+        } else if hov > 0.001 {
+            core::theme::mix(base, core::theme::hover_step(base), hov)
+        } else {
+            base
+        };
+        ui.painter().circle_filled(disc.center(), 26.0, rgb(fill));
         crate::icons::draw(
             ui.painter(),
             Icon::Search,
             disc.center(),
             22.0,
             rgb(t.text_primary),
-            rgb(t.bg_panel_alt),
+            rgb(fill),
         );
         ui.painter().text(
             egui::pos2(rect.center().x, rect.bottom() - 6.0),
