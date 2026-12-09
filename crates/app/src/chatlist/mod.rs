@@ -20,6 +20,7 @@ pub(crate) use crate::widgets::{
     SNIPPET_DY, TEXT_X, TITLE_DY,
 };
 
+mod badge_stack;
 mod filters;
 mod header;
 mod kebab;
