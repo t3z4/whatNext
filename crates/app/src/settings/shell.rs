@@ -400,11 +400,15 @@ impl App {
         if intents.save || intents.remove_photo {
             self.save_my_profile_in_place();
         }
-        if intents.own_business_edit.is_some() {
-            self.begin_own_business_field();
-        }
+        // Commit before edit: a box losing focus to the
+        // next field's tap saves in place first, and only
+        // then does the tapped field seed its draft, so
+        // the save never reads a freshly reseeded draft.
         if let Some(field) = intents.own_business_commit {
             self.commit_own_business_field(field);
+        }
+        if intents.own_business_edit.is_some() {
+            self.begin_own_business_field();
         }
         if intents.own_business_cancel {
             self.cancel_own_business_field();

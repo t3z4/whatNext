@@ -496,11 +496,11 @@ pub(crate) fn apply_media_args(app: &mut App, args: &Args) {
         // catalog body performs the staging on draw).
         app.panels.business.product_detail_qa_open = true;
     }
-    if args.own_business_editor {
-        // QA hook: stage the own business profile editor
-        // open inside the Edit profile panel (performed
-        // once the own profile fetch lands).
-        app.panels.business.own_editor_qa_open = true;
+    if let Some(qa) = args.own_business_editor {
+        // QA hook: stage the own business surface inside
+        // the Edit profile panel (performed once the own
+        // profile fetch lands).
+        app.panels.business.own_editor_qa_open = Some(qa);
     }
 }
 

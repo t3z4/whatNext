@@ -43,19 +43,39 @@ pub(super) fn fixture_business_profile() -> crate::LiveBusinessProfile {
 }
 
 /// The fake account's own business profile (business-fixture
-/// gate only): the account runs a small shop of its own.
+/// gate only): the account runs a small shop of its own,
+/// with every native field stated, so the Edit profile
+/// captures paint the week list, the category chips, the
+/// Links box and the Contact information box below the
+/// fold, not just the top of the section.
 pub(super) fn fixture_own_business_profile() -> crate::LiveBusinessProfile {
+    let day = |day: &str, mode: &str, open: Option<u32>, close: Option<u32>| {
+        crate::LiveBusinessDayHours {
+            day: day.to_owned(),
+            mode: mode.to_owned(),
+            open_minutes: open,
+            close_minutes: close,
+        }
+    };
     crate::LiveBusinessProfile {
         description: "The fake account's own shop.".to_owned(),
-        email: None,
-        websites: Vec::new(),
+        email: Some("shop@fake.example".to_owned()),
+        websites: vec!["https://fake.example".to_owned()],
         categories: vec![crate::LiveBusinessCategory {
             id: "cat-cafe".to_owned(),
             name: "Cafe".to_owned(),
         }],
-        address: None,
-        hours_timezone: None,
-        hours: Vec::new(),
+        address: Some("Jl. Kopi No. 8, Balikpapan".to_owned()),
+        hours_timezone: Some("Asia/Makassar".to_owned()),
+        hours: vec![
+            day("mon", "specific_hours", Some(480), Some(1020)),
+            day("tue", "specific_hours", Some(480), Some(1020)),
+            day("wed", "specific_hours", Some(480), Some(1020)),
+            day("thu", "specific_hours", Some(480), Some(1020)),
+            day("fri", "specific_hours", Some(480), Some(1020)),
+            day("sat", "specific_hours", Some(540), Some(840)),
+            day("sun", "closed", None, None),
+        ],
     }
 }
 

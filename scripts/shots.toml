@@ -1101,6 +1101,46 @@ dismiss_call = true
 notes = "The own-business-editor capture in the light theme, so the business information slicing is verified in both themes."
 
 [[scenario]]
+name = "own-business-categories"
+group = "settings"
+mode = "fake"
+env = { WHATNEXT_FAKE_BUSINESS = "1" }
+args = ["--screen", "settings", "--own-business-editor", "categories"]
+settle_seconds = 8.0
+dismiss_call = true
+notes = "The Edit profile panel scrolled to the business categories editor: chosen categories as filled selectable chips and the fetched directory as outlined selectable chips, three at most."
+
+[[scenario]]
+name = "own-business-categories-light"
+group = "settings"
+mode = "fake"
+env = { WHATNEXT_FAKE_BUSINESS = "1" }
+args = ["--screen", "settings", "--own-business-editor", "categories", "--theme", "light"]
+settle_seconds = 8.0
+dismiss_call = true
+notes = "The own-business-categories capture in the light theme."
+
+[[scenario]]
+name = "own-business-below-fold"
+group = "settings"
+mode = "fake"
+env = { WHATNEXT_FAKE_BUSINESS = "1" }
+args = ["--screen", "settings", "--own-business-editor", "below-fold"]
+settle_seconds = 8.0
+dismiss_call = true
+notes = "The Edit profile panel scrolled to the foot of the business information section: the opening-hours week list, category chips, the Links website box with its add-another line, and Contact information with the email box and phone readout."
+
+[[scenario]]
+name = "own-business-below-fold-light"
+group = "settings"
+mode = "fake"
+env = { WHATNEXT_FAKE_BUSINESS = "1" }
+args = ["--screen", "settings", "--own-business-editor", "below-fold", "--theme", "light"]
+settle_seconds = 8.0
+dismiss_call = true
+notes = "The own-business-below-fold capture in the light theme."
+
+[[scenario]]
 name = "channels-panel-fake"
 group = "channels"
 mode = "fake"
