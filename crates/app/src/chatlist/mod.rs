@@ -32,7 +32,7 @@ mod search_highlight;
 mod select;
 
 use filters::{filter_label_key, VerifiedBadgeMemo};
-pub(crate) use filters::{CountsMemo, FilterMemo};
+pub(crate) use filters::ChatListMemos;
 #[cfg(test)]
 pub(crate) use filters::roster_counts;
 #[cfg(test)]

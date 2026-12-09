@@ -43,7 +43,8 @@ pub(crate) struct ChatListState {
     /// first conversation opened, once.
     pub(crate) qa_scroll_to: Option<usize>,
     pub(crate) keep_archived: bool,
-    /// Memoized chat-list filter result: the key it was
+    /// Memoized chat-list filter result and roster counts:
+    /// the key it was
     /// computed under (the live
     /// session's roster generation, or the roster fingerprint
     /// in demo mode), and the visible chats' indices into
@@ -51,11 +52,7 @@ pub(crate) struct ChatListState {
     /// steady frame does no filtering (and none of its
     /// per-chat lowercase allocations) and allocates no
     /// result Vec.
-    pub(crate) filter_memo: std::cell::RefCell<Option<crate::chat_list::FilterMemo>>,
-    /// Memoized roster counts and badge unread total, keyed
-    /// on the live roster generation (see `CountsMemo` in
-    /// the chat list filters).
-    pub(crate) counts_memo: std::cell::RefCell<Option<crate::chat_list::CountsMemo>>,
+    pub(crate) filter_memo: std::cell::RefCell<crate::chat_list::ChatListMemos>,
     pub(crate) header_menu_open: bool,
     /// QA hook (--labels-menu): hold the filter row's
     /// labels dropdown open (screenshots).

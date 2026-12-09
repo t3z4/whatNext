@@ -225,8 +225,7 @@ pub(crate) fn initial_chatlist(chats: Vec<core::model::Chat>, args: &Args) -> Ch
         qa_scroll_top: args.scroll_top,
         qa_scroll_to: args.scroll_to,
         keep_archived: true,
-        filter_memo: std::cell::RefCell::new(None),
-        counts_memo: std::cell::RefCell::new(None),
+        filter_memo: std::cell::RefCell::new(Default::default()),
         header_menu_open: args.header_menu,
         labels_menu_open: args.labels_menu,
         qa_row_menu: if args.row_menu {

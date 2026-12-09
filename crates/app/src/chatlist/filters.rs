@@ -149,13 +149,13 @@ impl App {
             return roster_counts_and_unread(&self.chatlist.chats);
         };
         let key = (session.roster_generation, self.chatlist.chats.len());
-        if let Some(memo) = self.chatlist.counts_memo.borrow().as_ref() {
+        if let Some(memo) = self.chatlist.filter_memo.borrow().counts {
             if memo.key == key {
                 return (memo.counts, memo.total_unread);
             }
         }
         let (counts, total_unread) = roster_counts_and_unread(&self.chatlist.chats);
-        *self.chatlist.counts_memo.borrow_mut() =
+        self.chatlist.filter_memo.borrow_mut().counts =
             Some(CountsMemo { key, counts, total_unread });
         (counts, total_unread)
     }
@@ -974,6 +974,15 @@ pub(crate) struct VisibleChatsKey {
 /// it can move without the key moving, and the fold is what
 /// catches it.
 #[derive(Clone)]
+/// The chat list's memo cell: the filter ordering memo and
+/// the roster counts memo share the one state field, each
+/// keyed on the roster generation it answers for.
+#[derive(Default)]
+pub(crate) struct ChatListMemos {
+    pub(crate) filter: Option<FilterMemo>,
+    pub(crate) counts: Option<CountsMemo>,
+}
+
 pub(crate) struct FilterMemo {
     key: VisibleChatsKey,
     pub(crate) indices: std::sync::Arc<Vec<usize>>,
@@ -1008,6 +1017,7 @@ impl App {
         let fold = self.parent_line_fold(&indices);
         let memo = self.chatlist.filter_memo.borrow();
         if memo
+            .filter
             .as_ref()
             .is_some_and(|memo| memo.parent_fold == fold && memo.heights.len() == indices.len())
         {
@@ -1025,7 +1035,7 @@ impl App {
             })
             .collect();
         let heights = std::sync::Arc::new(heights);
-        if let Some(memo) = self.chatlist.filter_memo.borrow_mut().as_mut() {
+        if let Some(memo) = self.chatlist.filter_memo.borrow_mut().filter.as_mut() {
             memo.heights = heights.clone();
             memo.parent_fold = fold;
         }
@@ -1065,7 +1075,7 @@ impl App {
         };
         {
             let memo = self.chatlist.filter_memo.borrow();
-            if let Some(memo) = memo.as_ref() {
+            if let Some(memo) = memo.filter.as_ref() {
                 let key = &memo.key;
                 if key.roster_generation == roster_generation
                     && key.demo_fingerprint == demo_fingerprint
@@ -1121,7 +1131,7 @@ impl App {
         // empty table) and the fold check keeps them honest
         // from there.
         let heights = std::sync::Arc::new(Vec::new());
-        *self.chatlist.filter_memo.borrow_mut() = Some(FilterMemo {
+        self.chatlist.filter_memo.borrow_mut().filter = Some(FilterMemo {
             key,
             indices: indices.clone(),
             heights: heights.clone(),

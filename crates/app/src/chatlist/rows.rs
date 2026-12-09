@@ -248,10 +248,8 @@ impl App {
         self.own_display_name_ref().to_owned()
     }
 
-    /// [`Self::own_display_name`] borrowed: the row painter
-    /// resolves the own identity for every painted row, and
-    /// the owned form allocated the name (and, through
-    /// `own_jids`, both address forms) per row per frame.
+    /// [`Self::own_display_name`] borrowed, for the row
+    /// painter's per-row identity check.
     pub(crate) fn own_display_name_ref(&self) -> &str {
         if let Some(account) = &self.panels.my_profile.account {
             if !account.name.trim().is_empty() {
@@ -321,10 +319,7 @@ impl App {
     }
 
     /// [`Self::own_jids`] borrowed: the two address slots
-    /// (phone-number JID, then LID) and how many of them are
-    /// filled, packed at the front. A fixed array, so the
-    /// row painter's per-row identity check allocates
-    /// nothing.
+    /// and how many are filled, packed at the front.
     pub(crate) fn own_jid_refs(&self) -> ([&str; 2], usize) {
         let mut jids = ["", ""];
         let mut len = 0;
