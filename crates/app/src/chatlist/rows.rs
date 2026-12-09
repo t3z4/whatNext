@@ -400,17 +400,6 @@ pub(crate) fn chat_has_parent_line(chat: &Chat) -> bool {
         && chat.community.as_deref().is_some_and(|name| !name.trim().is_empty())
 }
 
-/// The y offset of the line the unread and mention badges
-/// sit on: the title line on a parent-line row (the native
-/// three-line arrangement), the snippet line otherwise.
-pub(crate) fn badge_line_dy(has_parent: bool) -> f32 {
-    if has_parent {
-        PARENT_TITLE_DY
-    } else {
-        SNIPPET_DY
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn chat_row_impl(
     ui: &mut egui::Ui,
@@ -529,13 +518,14 @@ pub(crate) fn chat_row_impl(
     let badges_w = if chat.verified { 20.0 } else { 0.0 };
     // The badge stack's width on the line it sits on: the
     // mention badge's reserve plus the unread count's.
-    let stack_w = (if chat.mentions > 0 { 50.0 } else { 0.0 })
-        + if chat.unread > 0 {
-            let count_label = core::filter::format_count(u64::from(chat.unread));
-            crate::widgets::badge_size(ui, &count_label, 1.0).x + 6.0
-        } else {
-            0.0
-        };
+    let unread_w = if chat.unread > 0 {
+        let count_label = core::filter::format_count(u64::from(chat.unread));
+        crate::widgets::badge_size(ui, &count_label, 1.0).x
+    } else {
+        0.0
+    };
+    let stack = badge_stack(unread_w, chat.mentions > 0);
+    let stack_w = if stack.width > 0.0 { stack.width + BADGE_GAP } else { 0.0 };
     let title_font = crate::theme::medium(tokens::chatlist::TITLE_SIZE);
     let title_budget = if parent.is_some() {
         (rect.right() - 6.0 - stack_w - badges_w - text_left).max(0.0)
@@ -634,14 +624,19 @@ pub(crate) fn chat_row_impl(
     let snippet_font = FontId::proportional(tokens::TEXT_BODY2);
     let line_y = rect.top() + snippet_dy;
     let badge_y = rect.top() + badge_dy;
-    let mut right_limit = rect.right() - 6.0;
-    if parent.is_none() && chat.mentions > 0 {
-        right_limit = right_limit.min(rect.right() - 56.0);
+    let mut right_limit = rect.right() - BADGE_RIGHT_INSET;
+    if parent.is_none() && stack.width > 0.0 {
+        right_limit = right_limit.min(rect.right() - BADGE_RIGHT_INSET - stack.width - BADGE_GAP);
     }
-    if parent.is_none() && chat.unread > 0 {
-        let count_label = core::filter::format_count(u64::from(chat.unread));
-        let count_w = crate::widgets::badge_size(ui, &count_label, 1.0).x;
-        right_limit = right_limit.min(rect.right() - 6.0 - count_w - 6.0);
+    // The hover chevron stands at the snippet line's right
+    // end: while it stands, the snippet ellipsizes short of
+    // it instead of running under its filled square and
+    // losing a glyph mid-stroke. The badges and pin under
+    // the chevron rest covered, as in the reference; only
+    // the text keeps clear.
+    let chevron_standing = menu_chevron && (force_hover || row.response.hovered());
+    if chevron_standing {
+        right_limit = right_limit.min(hover_menu_rect(rect, snippet_dy).left() - BADGE_GAP);
     }
     // A transient row state replaces the snippet outright:
     // typing and draft lines carry no ticks or media labels.
@@ -758,9 +753,6 @@ pub(crate) fn chat_row_impl(
             search_query,
         );
     }
-    // The unread badge's width, kept for the pin indicator
-    // below, which steps left past it.
-    let mut unread_w = 0.0;
     if chat.unread > 0 {
         // The unread badge, painted by the shared badge
         // component. Muted chats wear the component's grey variant:
@@ -770,14 +762,14 @@ pub(crate) fn chat_row_impl(
         let scale = 1.0;
         let label = core::filter::format_count(u64::from(chat.unread));
         let size = crate::widgets::badge_size(ui, &label, scale);
-        unread_w = size.x;
-        let center = Pos2::new(rect.right() - 6.0 - size.x / 2.0, badge_y);
+        let center = Pos2::new(rect.right() - BADGE_RIGHT_INSET - size.x / 2.0, badge_y);
         crate::widgets::paint_badge(painter, center, &label, size, t, chat.muted, scale);
     }
-    if chat.mentions > 0 {
-        // The mention badge beside it, the badge component's
-        // circle form at the same diameter.
-        let mcenter = Pos2::new(rect.right() - 40.0, badge_y);
+    if let Some(from_right) = stack.mention_center_from_right {
+        // The mention badge beside the count pill, the badge
+        // component's circle form at the same diameter,
+        // stepped left past the pill by the shared layout.
+        let mcenter = Pos2::new(rect.right() - from_right, badge_y);
         crate::widgets::paint_mention_badge(painter, mcenter, t);
     }
     if chat.pinned {
@@ -788,12 +780,9 @@ pub(crate) fn chat_row_impl(
         // moved to the top, but nothing on it said why. On a
         // parent-line row the badges sit on the title line, so
         // the pin keeps the snippet line's right end.
-        let mut pin_right = rect.right() - 6.0;
-        if parent.is_none() && chat.unread > 0 {
-            pin_right -= unread_w + 6.0;
-        }
-        if parent.is_none() && chat.mentions > 0 {
-            pin_right -= 50.0;
+        let mut pin_right = rect.right() - BADGE_RIGHT_INSET;
+        if parent.is_none() && stack.width > 0.0 {
+            pin_right -= stack.width + BADGE_GAP;
         }
         crate::icons::draw(
             painter,
@@ -812,7 +801,7 @@ pub(crate) fn chat_row_impl(
     // badges under it rest covered while hovered, as in the
     // reference. Only the hovered row paints it.
     let mut menu_anchor = None;
-    if menu_chevron && (force_hover || row.response.hovered()) {
+    if chevron_standing {
         let chevron_rect = hover_menu_rect(rect, snippet_dy);
         let chevron = ui.interact(
             chevron_rect,
@@ -835,18 +824,6 @@ pub(crate) fn chat_row_impl(
     // The row keeps the default arrow cursor, like native
     // no pointing hand on list rows.
     ChatRowOutcome { response: row.response, menu_anchor }
-}
-
-#[cfg(test)]
-mod badge_line_tests {
-    use super::badge_line_dy;
-    use crate::widgets::{PARENT_TITLE_DY, SNIPPET_DY};
-
-    #[test]
-    fn badge_line_rises_to_title_on_parent_rows() {
-        assert_eq!(badge_line_dy(true), PARENT_TITLE_DY);
-        assert_eq!(badge_line_dy(false), SNIPPET_DY);
-    }
 }
 
 #[cfg(test)]

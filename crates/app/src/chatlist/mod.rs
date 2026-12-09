@@ -20,6 +20,7 @@ pub(crate) use crate::widgets::{
     SNIPPET_DY, TEXT_X, TITLE_DY,
 };
 
+mod badge_stack;
 mod filters;
 mod header;
 mod kebab;
@@ -43,6 +44,7 @@ pub(crate) use rows::{
     preview_sender_for_label, self_chat_title, strip_device_part, window_visible,
 };
 
+use badge_stack::{badge_line_dy, badge_stack, BADGE_GAP, BADGE_RIGHT_INSET};
 pub(crate) use row_hover::chat_row;
 use row_hover::{hover_menu_rect, ChatRowOutcome};
 use rows::{chat_row_impl, RowPick};
@@ -213,7 +215,7 @@ mod search_tests {
         app.chatlist.filter = ChatFilter::Favorites;
         let painted = drive_chat_list(&mut app, &ctx);
         assert!(
-            painted.iter().any(|text| text == "No chats in Favourites"),
+            painted.iter().any(|text| text == "No chats in Favorites"),
             "the empty state names the filter: {painted:?}"
         );
         assert!(

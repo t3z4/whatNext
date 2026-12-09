@@ -441,6 +441,27 @@ pub(crate) fn draw_chat_list_filter_chips(
     }
 }
 
+/// Whether the archived entry row stands: only on the plain,
+/// unnarrowed list. A label filter narrows the list just as
+/// a filter chip or a search does, so the global archived
+/// count above a narrowed list would name chats the list is
+/// not showing; and while Select chats stands, a navigation
+/// row above the toggling rows would leave the mode behind
+/// on a panel it was not made in.
+pub(crate) fn archived_entry_shown(
+    on_archived_panel: bool,
+    filter: ChatFilter,
+    search: &str,
+    label_filter_active: bool,
+    selection_active: bool,
+) -> bool {
+    !on_archived_panel
+        && filter == ChatFilter::All
+        && search.trim().is_empty()
+        && !label_filter_active
+        && !selection_active
+}
+
 pub(crate) fn draw_chat_list_archived_row(
     app: &mut App,
     ui: &mut egui::Ui,
@@ -455,14 +476,14 @@ pub(crate) fn draw_chat_list_archived_row(
     // no rail destination for it). Shown on the
     // unfiltered, unsearched list while archived
     // chats exist, and it carries the archived
-    // count at its right edge. A custom list is a
-    // filter like the chips, so the row steps aside
-    // while one narrows the list.
-    if app.shell.screen != crate::state::Screen::Archived
-        && app.chatlist.filter == ChatFilter::All
-        && app.panels.business.label_filter.is_none()
-        && app.chatlist.search.trim().is_empty()
-    {
+    // count at its right edge.
+    if archived_entry_shown(
+        app.shell.screen == crate::state::Screen::Archived,
+        app.chatlist.filter,
+        &app.chatlist.search,
+        app.panels.business.label_filter.is_some(),
+        super::select::chat_selection_active(ui.ctx()),
+    ) {
         let archived_count = counts.archived;
         if archived_count > 0 {
             ui.add_space(SP_1);
@@ -565,4 +586,22 @@ pub(crate) fn draw_chat_list_search_prep(
         ui.ctx().data_mut(|d| d.insert_temp(badge_id, std::sync::Arc::new(memo)));
     }
     (photos, searching)
+}
+
+#[cfg(test)]
+mod archived_entry_tests {
+    use super::archived_entry_shown;
+    use core::filter::ChatFilter;
+
+    #[test]
+    fn entry_stands_only_on_the_plain_list() {
+        assert!(archived_entry_shown(false, ChatFilter::All, "", false, false));
+        assert!(archived_entry_shown(false, ChatFilter::All, "  ", false, false));
+        // Each narrowing or mode hides it on its own.
+        assert!(!archived_entry_shown(true, ChatFilter::All, "", false, false));
+        assert!(!archived_entry_shown(false, ChatFilter::Unread, "", false, false));
+        assert!(!archived_entry_shown(false, ChatFilter::All, "emma", false, false));
+        assert!(!archived_entry_shown(false, ChatFilter::All, "", true, false));
+        assert!(!archived_entry_shown(false, ChatFilter::All, "", false, true));
+    }
 }

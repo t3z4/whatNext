@@ -3,6 +3,7 @@
 
 use crate::state::{layout_mode_for_content, App, LayoutMode, Screen};
 use crate::theme::{apply_visuals, rgb};
+use crate::tokens;
 use eframe::egui::{self};
 
 mod layout;
@@ -108,13 +109,13 @@ impl App {
             ui.add_space(120.0);
             ui.label(
                 egui::RichText::new(crate::i18n::t("shell.frame_failed_title"))
-                    .size(20.0)
+                    .size(tokens::shell::TITLE_SIZE)
                     .color(rgb(self.shell.tokens.text_primary)),
             );
             ui.add_space(8.0);
             ui.label(
                 egui::RichText::new(crate::i18n::t("shell.frame_failed_body"))
-                    .size(14.0)
+                    .size(tokens::TEXT_BODY2)
                     .color(rgb(self.shell.tokens.text_secondary)),
             );
             ui.add_space(16.0);
@@ -480,7 +481,7 @@ impl App {
             // run past the window edge (owner, 9 Dec 2026).
             let rect = ui.max_rect();
             let exit_label = crate::i18n::t("account.exit_demo");
-            let exit_font = crate::theme::medium(13.0);
+            let exit_font = crate::theme::medium(tokens::shell::META_SIZE);
             let exit_text_w = ui.ctx().fonts_mut(|f| {
                 f.layout_no_wrap(exit_label.clone(), exit_font.clone(), egui::Color32::WHITE)
                     .size()
@@ -507,7 +508,7 @@ impl App {
                 exit = true;
             }
             let title = crate::i18n::t("account.demo_session");
-            let title_font = crate::theme::semibold(13.0);
+            let title_font = crate::theme::semibold(tokens::shell::META_SIZE);
             let title_w = ui.ctx().fonts_mut(|f| {
                 f.layout_no_wrap(title.clone(), title_font.clone(), egui::Color32::WHITE).size().x
             });
@@ -526,14 +527,14 @@ impl App {
                 let body = crate::widgets::ellipsize(
                     ui,
                     &crate::i18n::t("account.demo_banner_body"),
-                    egui::FontId::proportional(13.0),
+                    egui::FontId::proportional(tokens::shell::META_SIZE),
                     body_budget,
                 );
                 ui.painter().text(
                     egui::Pos2::new(body_x, cy),
                     egui::Align2::LEFT_CENTER,
                     body,
-                    egui::FontId::proportional(13.0),
+                    egui::FontId::proportional(tokens::shell::META_SIZE),
                     rgb(t.text_secondary),
                 );
             }
