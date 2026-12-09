@@ -4,7 +4,9 @@
 //! fence ceiling. Geometry stays in media.rs; this module
 //! owns the caption choice, the meta message and the paint.
 
-use super::media::{album_grid, album_grid_capped, cover_uv, ALBUM_CAPTION_INSET, ALBUM_GAP};
+use super::media::{
+    album_grid, album_grid_capped, cover_uv, ALBUM_CAPTION_INSET, ALBUM_GAP, ALBUM_MAX_TILES,
+};
 use super::*;
 use crate::theme::rgb;
 use core::model::{Message, MessageKind};

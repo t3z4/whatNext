@@ -63,11 +63,11 @@ use voice::{
     voice_show_unplayed_dot, voice_wave_rect, VOICE_DL, VOICE_H, VOICE_PILL_W,
 };
 
+pub(crate) use album::message_album;
 #[cfg(test)]
 use album::{album_caption, album_meta_message};
-use media::{album_grid, human_size, ALBUM_GAP, ALBUM_TILE_H, ALBUM_TILE_W};
-pub(crate) use album::message_album;
 pub(crate) use media::MediaCtx;
+use media::{album_grid, human_size, ALBUM_GAP, ALBUM_TILE_H, ALBUM_TILE_W};
 #[cfg(test)]
 use text::{is_placeholder_time, META_GLYPH_SIZE};
 pub(crate) use text::{paint_clock, paint_ticks, tick_count, tick_span};
