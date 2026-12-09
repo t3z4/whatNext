@@ -444,3 +444,61 @@ fn filter_parse_names_the_chip_and_destination_filters() {
     assert_eq!(ChatFilter::parse("starred"), None);
     assert_eq!(ChatFilter::parse(""), None);
 }
+
+/// Owner report 9 Dec 2026: archives written before the
+/// backend stopped filing phantom history conversations
+/// still hold DM rows previewing only the encryption
+/// notice. The list hides those rows without deleting
+/// data; real rows and real-signal rows stay.
+#[test]
+fn phantom_dm_rows_are_hidden_from_the_list() {
+    let chats = demo_chats();
+    let dm = chats.iter().find(|c| c.kind == ChatKind::Dm).unwrap().clone();
+
+    let mut phantom = dm.clone();
+    phantom.preview = "Messages and calls are end-to-end encrypted.".to_owned();
+    phantom.unread = 0;
+    phantom.pinned = false;
+    phantom.favorite = false;
+    phantom.meta_ai = false;
+    phantom.archived = false;
+    phantom.locked = false;
+    for filter in [ChatFilter::All, ChatFilter::Private, ChatFilter::Unread, ChatFilter::Favorites]
+    {
+        assert!(!filter.matches(&phantom), "{filter:?} must hide a phantom DM row");
+    }
+    // The empty-preview shape is the same phantom.
+    let mut empty = phantom.clone();
+    empty.preview = String::new();
+    assert!(!ChatFilter::All.matches(&empty));
+
+    // Real signals keep the row.
+    let mut unread = phantom.clone();
+    unread.unread = 1;
+    assert!(ChatFilter::All.matches(&unread));
+    let mut pinned = phantom.clone();
+    pinned.pinned = true;
+    assert!(ChatFilter::All.matches(&pinned));
+    let mut favorite = phantom.clone();
+    favorite.favorite = true;
+    assert!(ChatFilter::All.matches(&favorite));
+    let mut meta_ai = phantom.clone();
+    meta_ai.meta_ai = true;
+    assert!(ChatFilter::All.matches(&meta_ai));
+    // The state folders still own their rows.
+    let mut archived = phantom.clone();
+    archived.archived = true;
+    assert!(ChatFilter::Archived.matches(&archived));
+    let mut locked = phantom.clone();
+    locked.locked = true;
+    assert!(ChatFilter::Locked.matches(&locked));
+    // A real preview is untouched, and groups never take
+    // the phantom exit.
+    let mut real = phantom.clone();
+    real.preview = "halo".to_owned();
+    assert!(ChatFilter::All.matches(&real));
+    let mut group = phantom.clone();
+    group.kind = ChatKind::Group;
+    assert!(ChatFilter::All.matches(&group));
+    assert!(ChatFilter::Groups.matches(&group));
+}

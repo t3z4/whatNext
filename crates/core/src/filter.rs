@@ -62,6 +62,31 @@ impl ChatFilter {
             Self::Archived => chat.archived,
             // Archived chats leave every other list until unarchived.
             _ if chat.archived => false,
+            // Phantom direct rows: a DM whose preview is only
+            // the encryption notice (or empty) is a history
+            // record for someone never messaged, not a real
+            // conversation (owner report 9 Dec 2026). The
+            // backend no longer files these, but archives
+            // written before that fix still hold them, so the
+            // list hides them here without deleting any data:
+            // a real message moves the preview and the row
+            // returns on its own. Unread, pinned, favorite and
+            // Meta AI rows are real by those signals; archived
+            // and locked rows already settled above keep their
+            // folders.
+            _ if chat.kind == ChatKind::Dm
+                && !chat.meta_ai
+                && chat.unread == 0
+                && !chat.pinned
+                && !chat.favorite
+                && matches!(
+                    chat.preview.trim(),
+                    "" | "Messages and calls are end-to-end encrypted."
+                        | "Messages and calls are now end-to-end encrypted."
+                ) =>
+            {
+                false
+            }
             // Channels live in the Channels list, not in the
             // chat lists: a channel chat passes only the
             // Channels preset (the archived and locked states

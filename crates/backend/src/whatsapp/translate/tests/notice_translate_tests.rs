@@ -249,3 +249,117 @@ fn history_boundary_fires_only_when_the_phone_holds_more() {
         "an absent marker emits no boundary: {events:?}"
     );
 }
+
+/// One history entry carrying a real text message.
+fn text_entry(id: &str, ts: u64, body: &str) -> wa::HistorySyncMsg {
+    let mut text = wa::Message::default();
+    text.conversation = Some(body.to_owned());
+    let mut key = wa::MessageKey::default();
+    key.id = Some(id.to_owned());
+    key.from_me = Some(false);
+    let mut info = wa::WebMessageInfo::default();
+    info.key = MessageField::some(key);
+    info.message = MessageField::some(text);
+    info.message_timestamp = Some(ts);
+    let mut entry = wa::HistorySyncMsg::default();
+    entry.message = MessageField::some(info);
+    entry
+}
+
+fn stub_entry(id: &str, ts: u64) -> wa::HistorySyncMsg {
+    let mut entry = wa::HistorySyncMsg::default();
+    entry.message = MessageField::some(stub_info(id, ts, Stub::E2eEncrypted));
+    entry
+}
+
+fn dm_conv(id: &str, messages: Vec<wa::HistorySyncMsg>) -> wa::Conversation {
+    let mut conv = wa::Conversation::default();
+    conv.id = id.to_owned();
+    conv.messages = messages;
+    conv
+}
+
+fn chat_jids(events: &[BackendEvent]) -> Vec<&str> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            BackendEvent::ChatUpsert(c) => Some(c.jid.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Owner report 9 Dec 2026: the chat list was polluted with
+/// people never messaged, every row previewing the
+/// encryption notice. A DM history conversation carrying
+/// only encryption stubs (or nothing) and no real signal
+/// files no chat and no orphan notices; real conversations
+/// in the same payload are kept whole.
+#[test]
+fn phantom_dm_conversations_file_no_chat() {
+    let mut sync = wa::HistorySync::default();
+    sync.conversations = vec![
+        // Phantom: unsaved number, encryption stub only.
+        dm_conv("628999888777@s.whatsapp.net", vec![stub_entry("p1", 100)]),
+        // Phantom: named, no carried entries at all.
+        dm_conv("628111222333@s.whatsapp.net", vec![]),
+        // Real: stub plus a real message.
+        dm_conv(
+            "628123456789@s.whatsapp.net",
+            vec![stub_entry("r1", 100), text_entry("r2", 200, "halo")],
+        ),
+        // Real by unread signal despite stub-only entries.
+        {
+            let mut conv = dm_conv("628555666777@s.whatsapp.net", vec![stub_entry("u1", 100)]);
+            conv.unread_count = Some(2);
+            conv
+        },
+        // Real by the more-on-phone marker: older real
+        // messages exist beyond the carried stub.
+        {
+            let mut conv = dm_conv("628444333222@s.whatsapp.net", vec![stub_entry("m1", 100)]);
+            conv.end_of_history_transfer_type = Some(
+                wa::conversation::EndOfHistoryTransferType::CompleteButMoreMessagesRemainOnPrimary,
+            );
+            conv
+        },
+        // A group is real by membership, stub-only or not.
+        dm_conv("120363000000000000@g.us", vec![stub_entry("g1", 100)]),
+    ];
+    let (tx, rx) = std::sync::mpsc::sync_channel(64);
+    let sink = EventSink { tx, wake: std::sync::Arc::new(|| {}) };
+    translate_history_sync(&sync, &sink, &mut super::IdentityBook::default());
+    let events: Vec<BackendEvent> = rx.try_iter().collect();
+
+    assert_eq!(
+        chat_jids(&events),
+        vec![
+            "628123456789@s.whatsapp.net",
+            "628555666777@s.whatsapp.net",
+            "628444333222@s.whatsapp.net",
+            "120363000000000000@g.us",
+        ],
+        "phantom DMs file no chat, real chats kept: {events:?}"
+    );
+    // No orphan notice messages for the phantom chats.
+    for e in &events {
+        if let BackendEvent::MessageUpsert(m) = e {
+            assert!(
+                m.chat_jid != "628999888777@s.whatsapp.net"
+                    && m.chat_jid != "628111222333@s.whatsapp.net",
+                "phantom notice leaked: {m:?}"
+            );
+        }
+    }
+    // The real chat keeps its stub notice and its message.
+    let real_bodies: Vec<&str> = events
+        .iter()
+        .filter_map(|e| match e {
+            BackendEvent::MessageUpsert(m) if m.chat_jid == "628123456789@s.whatsapp.net" => {
+                Some(m.body.as_str())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(real_bodies, vec!["Messages and calls are end-to-end encrypted.", "halo"]);
+}

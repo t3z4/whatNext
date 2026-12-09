@@ -487,6 +487,10 @@ pub(super) fn translate_history_conversation(
         ));
     }
     messages.sort_by_key(|m| m.timestamp);
+    // Phantom DM rows never file (see `phantom_history_dm`).
+    if phantom_history_dm(conv, kind, &messages) {
+        return None;
+    }
     let last = messages.last();
     // Title resolution, in order of preference: the
     // conversation's own name (a group subject or a saved contact

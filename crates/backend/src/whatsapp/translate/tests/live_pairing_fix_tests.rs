@@ -62,6 +62,30 @@ fn history_info(id: &str, from_me: bool, ts: u64, message: wa::Message) -> wa::W
     info
 }
 
+fn pushname(id: &str, name: &str) -> wa::Pushname {
+    let mut p = wa::Pushname::default();
+    p.id = Some(id.to_owned());
+    p.pushname = Some(name.to_owned());
+    p
+}
+
+fn pn_lid(pn: &str, lid: &str) -> wa::PhoneNumberToLIDMapping {
+    let mut m = wa::PhoneNumberToLIDMapping::default();
+    m.pn_jid = Some(pn.to_owned());
+    m.lid_jid = Some(lid.to_owned());
+    m
+}
+
+/// One history entry carrying a real text message, the seed
+/// that makes a fixture conversation a real chat.
+fn text_entry(id: &str) -> wa::HistorySyncMsg {
+    let mut text = wa::Message::default();
+    text.conversation = Some("halo".to_owned());
+    let mut entry = wa::HistorySyncMsg::default();
+    entry.message = MessageField::some(history_info(id, false, 100, text));
+    entry
+}
+
 /// The roster path that was missing entirely: a history sync
 /// payload must become a titled, unread-carrying chat upsert
 /// plus typed message upserts, with no placeholder body
@@ -381,45 +405,22 @@ fn history_sync_resolves_identities_from_every_payload_source() {
 
     let mut lid_dm = wa::Conversation::default();
     lid_dm.id = "128815045062660@lid".to_owned();
+    lid_dm.messages = vec![text_entry("lid1")];
 
     let mut push_dm = wa::Conversation::default();
     push_dm.id = "21750217740322@lid".to_owned();
+    push_dm.messages = vec![text_entry("push1")];
 
     let mut sync = wa::HistorySync::default();
     sync.conversations = vec![group, lid_dm, push_dm];
     sync.pushnames = vec![
-        {
-            let mut p = wa::Pushname::default();
-            p.id = Some("6281234567890@s.whatsapp.net".to_owned());
-            p.pushname = Some("Bima".to_owned());
-            p
-        },
-        {
-            let mut p = wa::Pushname::default();
-            p.id = Some("628111222333@s.whatsapp.net".to_owned());
-            p.pushname = Some("Sari".to_owned());
-            p
-        },
+        pushname("6281234567890@s.whatsapp.net", "Bima"),
+        pushname("628111222333@s.whatsapp.net", "Sari"),
     ];
     sync.phone_number_to_lid_mappings = vec![
-        {
-            let mut m = wa::PhoneNumberToLIDMapping::default();
-            m.pn_jid = Some("6281234567890@s.whatsapp.net".to_owned());
-            m.lid_jid = Some("57243458396358@lid".to_owned());
-            m
-        },
-        {
-            let mut m = wa::PhoneNumberToLIDMapping::default();
-            m.pn_jid = Some("6289876543210@s.whatsapp.net".to_owned());
-            m.lid_jid = Some("128815045062660@lid".to_owned());
-            m
-        },
-        {
-            let mut m = wa::PhoneNumberToLIDMapping::default();
-            m.pn_jid = Some("628111222333@s.whatsapp.net".to_owned());
-            m.lid_jid = Some("21750217740322@lid".to_owned());
-            m
-        },
+        pn_lid("6281234567890@s.whatsapp.net", "57243458396358@lid"),
+        pn_lid("6289876543210@s.whatsapp.net", "128815045062660@lid"),
+        pn_lid("628111222333@s.whatsapp.net", "21750217740322@lid"),
     ];
     sync.inline_contacts = vec![{
         let mut c = wa::InlineContact::default();
@@ -508,12 +509,7 @@ fn history_dm_messages_name_the_peer_as_author() {
     ];
     let mut sync = wa::HistorySync::default();
     sync.conversations = vec![conv];
-    sync.pushnames = vec![{
-        let mut p = wa::Pushname::default();
-        p.id = Some("62812345@s.whatsapp.net".to_owned());
-        p.pushname = Some("Peer Name".to_owned());
-        p
-    }];
+    sync.pushnames = vec![pushname("62812345@s.whatsapp.net", "Peer Name")];
 
     let (tx, rx) = std::sync::mpsc::sync_channel(16);
     let sink = EventSink { tx, wake: std::sync::Arc::new(|| {}) };
@@ -584,9 +580,11 @@ fn history_dm_author_falls_back_to_the_formatted_number() {
 fn history_number_titled_dm_stays_unresolved() {
     let mut number_only = wa::Conversation::default();
     number_only.id = "62812345@s.whatsapp.net".to_owned();
+    number_only.messages = vec![text_entry("n1")];
     let mut named = wa::Conversation::default();
     named.id = "62899999@s.whatsapp.net".to_owned();
     named.name = Some("Named Friend".to_owned());
+    named.messages = vec![text_entry("n2")];
     let mut sync = wa::HistorySync::default();
     sync.conversations = vec![number_only, named];
 
@@ -672,6 +670,7 @@ fn history_server_masked_dm_title_is_not_a_name() {
         let mut conv = wa::Conversation::default();
         conv.id = "6281234567849@s.whatsapp.net".to_owned();
         conv.name = Some(masked.to_owned());
+        conv.messages = vec![text_entry("mask1")];
         let mut sync = wa::HistorySync::default();
         sync.conversations = vec![conv];
         let (tx, rx) = std::sync::mpsc::sync_channel(16);
@@ -2118,12 +2117,7 @@ fn device_suffixed_history_identities_resolve_like_the_bare_jid() {
         c.full_name = Some("Saved Sarah".to_owned());
         c
     }];
-    sync.pushnames = vec![{
-        let mut p = wa::Pushname::default();
-        p.id = Some("6289998887777:4@s.whatsapp.net".to_owned());
-        p.pushname = Some("Push Pete".to_owned());
-        p
-    }];
+    sync.pushnames = vec![pushname("6289998887777:4@s.whatsapp.net", "Push Pete")];
     let book = super::IdentityBook::from_sync(&sync);
     assert_eq!(book.author_label("6281234567890@s.whatsapp.net"), "Saved Sarah");
     assert_eq!(book.author_label("6289998887777@s.whatsapp.net"), "Push Pete");
