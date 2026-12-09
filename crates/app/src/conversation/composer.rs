@@ -1947,8 +1947,9 @@ fn fade(color: Color32, f: f32) -> Color32 {
 /// waveform and cancel, in place of the composer input.
 fn draw_recording_bar(app: &mut App, ui: &mut egui::Ui, t: Tokens, now: f64) {
     // Live state (timer, levels, pulse): wake on cadence while mounted.
-    ui.ctx()
-        .request_repaint_after(std::time::Duration::from_millis(crate::motion::RECORDING_REPAINT_MS));
+    ui.ctx().request_repaint_after(std::time::Duration::from_millis(
+        crate::motion::RECORDING_REPAINT_MS,
+    ));
     let secs = app.media.recorder.as_ref().map_or(0, |r| r.elapsed_secs());
     let levels = app.media.recorder.as_ref().map_or(Vec::new(), |r| r.levels(24));
     let mut cancel = false;
