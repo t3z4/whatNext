@@ -310,23 +310,50 @@ impl App {
         // click from a raw hyperlink.
         let mut open: Option<&'static str> = None;
         settings_card(ui, t, |ui| {
-            row_with(ui, t, &crate::i18n::t("help_page.help_center"), "", |ui| {
-                if ui.link("faq.whatsapp.com").clicked() {
-                    open = Some(HELP_CENTER_URL);
-                }
-            });
+            if link_row(ui, t, &crate::i18n::t("help_page.help_center"), "faq.whatsapp.com") {
+                open = Some(HELP_CENTER_URL);
+            }
             divider(ui, t);
-            row_with(ui, t, &crate::i18n::t("help_page.privacy_policy"), "", |ui| {
-                if ui.link("whatsapp.com/legal/privacy-policy").clicked() {
-                    open = Some(PRIVACY_POLICY_URL);
-                }
-            });
+            if link_row(
+                ui,
+                t,
+                &crate::i18n::t("help_page.privacy_policy"),
+                "whatsapp.com/legal/privacy-policy",
+            ) {
+                open = Some(PRIVACY_POLICY_URL);
+            }
         });
         if let Some(url) = open {
             crate::crash_ui::open_or_copy(self, ui, url);
         }
     }
+}
 
+/// One external-link row: the title with the address as
+/// its link, stacked under the title where the two would
+/// meet, the GitHub and Releases rows' rule. The privacy
+/// policy address is wider than its title at the minimum
+/// window, so there the link takes its own line instead
+/// of painting over the title. Returns whether the link
+/// was clicked; the caller opens it.
+fn link_row(ui: &mut egui::Ui, t: core::theme::Tokens, title: &str, link_text: &str) -> bool {
+    let title_w = text_w(ui, title, 15.0);
+    let link_w = text_w(ui, link_text, 15.0);
+    let mut clicked = false;
+    let control = |ui: &mut egui::Ui| {
+        if ui.link(link_text).clicked() {
+            clicked = true;
+        }
+    };
+    if super::single_control_row_stacks(ui.available_width(), title_w, link_w) {
+        super::row_stacked(ui, t, title, "", control);
+    } else {
+        row_with(ui, t, title, "", control);
+    }
+    clicked
+}
+
+impl App {
     /// The GitHub row: the GitHub mark beside the repository
     /// link. The mark and the link together are wider than
     /// the title at narrow widths, so there the control
