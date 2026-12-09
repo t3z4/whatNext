@@ -737,7 +737,7 @@ mod tests {
                 // Shifting back by the same count, reduced the
                 // same way, returns the start of the day cycle.
                 let back =
-                    shift_event_time(&shifted, minutes.rem_euclid(1_440) * -1).expect("shift back");
+                    shift_event_time(&shifted, -minutes.rem_euclid(1_440)).expect("shift back");
                 assert_eq!(back, start, "{start} by {minutes}");
             }
         }
