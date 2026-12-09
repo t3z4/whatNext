@@ -282,10 +282,16 @@ fn doodle_card(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
         rgb(t.text_secondary),
         rgb(t.bg_search),
     );
+    let doodle_label = crate::widgets::ellipsize(
+        ui,
+        &crate::i18n::t("custom_theme.doodle"),
+        FontId::proportional(16.0),
+        (width - 56.0 - crate::widgets::SWITCH_W - 24.0).max(0.0),
+    );
     painter.text(
         Pos2::new(rect.left() + 56.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
-        crate::i18n::t("custom_theme.doodle"),
+        doodle_label,
         FontId::proportional(16.0),
         rgb(t.text_primary),
     );
@@ -399,10 +405,16 @@ fn customize_row(
         rgb(t.text_secondary),
         rgb(t.bg_panel),
     );
+    let shown = crate::widgets::ellipsize(
+        ui,
+        label,
+        FontId::proportional(16.0),
+        (width - 48.0 - 64.0).max(0.0),
+    );
     painter.text(
         Pos2::new(rect.left() + 48.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
-        label,
+        shown,
         FontId::proportional(16.0),
         rgb(t.text_primary),
     );
@@ -429,7 +441,7 @@ fn custom_theme_radius(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens)
     group_label(ui, t, &crate::i18n::t("custom_theme.radius"));
     settings_card(ui, t, |ui| {
         let mut scale = app.settings.custom_theme.radius_scale();
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             for (label_key, preset) in [
                 ("custom_theme.radius_sharp", 0.5_f32),
                 ("custom_theme.radius_native", 1.0),
