@@ -8,6 +8,14 @@ versioning.
 
 ### Added
 
+- Complete Indonesian interface language at parity with
+  English (1,192 strings each), using WhatsApp's own
+  Indonesian wording, plus an App language choice in
+  Advanced settings (System default, English, Bahasa
+  Indonesia) that applies live
+- Arch Linux packaging: a `PKGBUILD` under
+  `packaging/arch` builds and installs whatNext with
+  makepkg and pacman; Arch is not a release asset yet
 - Advanced settings for whatNext itself, separate from
   the WhatsApp settings: renderer choice (OpenGL or
   Wgpu, applies on restart), render scale, frame rate
@@ -20,7 +28,12 @@ versioning.
   WhatsApp, a pink-purple to blue-purple gradient in both
   the resting and selected states, instead of monochrome
   gray
-
+- README gained a technical reference (architecture,
+  workspace layout, platform packages, settings split,
+  diagnostics) and credits ZapZap as its inspiration and
+  whatsapp-rust as the protocol library; the
+  whatsapp-rust integration choices are recorded in
+  docs/WHATSAPP-RUST.md
 - The bug center is a popup over the current screen instead
   of a list panel replacing the chat list, with the complete
   bug surface inside it
@@ -356,9 +369,9 @@ across the app.
 
 ### Fixed
 
-- Continued parity slicing across the shell, chat list,
+- Continued parity work across the shell, chat list,
   conversation, menus, panels, dock, media, and settings
-  surfaces, tracked in the slicing audit
+  surfaces
 - Settings: removed the pinned Log out row and the Remove
   photo button, matching native
 - The ended-call summary card is gone
