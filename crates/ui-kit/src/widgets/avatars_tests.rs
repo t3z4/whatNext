@@ -2,9 +2,10 @@
 #[allow(clippy::module_inception)]
 mod tests {
     use super::super::{
-        avatar_initial, avatar_pair, avatar_pair_light, avatar_pair_themed, center_crop_uv_for,
-        own_avatar_pair, paint_avatar, paint_avatar_state, paint_community_tile,
-        paint_community_tile_state, AvatarPhoto,
+        avatar_color, avatar_initial, avatar_pair, avatar_pair_light, avatar_pair_themed,
+        center_crop_uv_for, own_avatar_pair, paint_avatar, paint_avatar_state,
+        paint_community_tile, paint_community_tile_state, sender_color, sender_palette,
+        AvatarPhoto,
     };
     use core::theme::Tokens;
     use egui::{Pos2, Shape, Vec2};
@@ -414,5 +415,113 @@ mod tests {
         let shapes: Vec<Shape> = out.shapes.into_iter().map(|c| c.shape).collect();
         assert!(text_runs(&shapes).is_empty(), "loadings carry no text: {:?}", text_runs(&shapes));
         assert!(disc_fills(&shapes).is_empty(), "no fake row discs");
+    }
+
+    /// Every default-avatar pair keeps its glyph readable on
+    /// its disc in both registers: the WCAG contrast ratio
+    /// stays at or above the 3:1 floor for large marks, so a
+    /// palette edit cannot wash an initial or silhouette out
+    /// in either theme.
+    #[test]
+    fn avatar_pairs_keep_glyph_contrast_in_both_registers() {
+        fn luminance(c: egui::Color32) -> f32 {
+            fn channel(v: u8) -> f32 {
+                let v = f32::from(v) / 255.0;
+                if v <= 0.03928 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            }
+            0.2126 * channel(c.r()) + 0.7152 * channel(c.g()) + 0.0722 * channel(c.b())
+        }
+        fn ratio(a: egui::Color32, b: egui::Color32) -> f32 {
+            let (hi, lo) = (luminance(a).max(luminance(b)), luminance(a).min(luminance(b)));
+            (hi + 0.05) / (lo + 0.05)
+        }
+        for seed in 0..8u8 {
+            for pair in [avatar_pair(seed), avatar_pair_light(seed)] {
+                assert!(
+                    ratio(pair.disc, pair.glyph) >= 3.0,
+                    "seed {seed} pair {pair:?} ratio {}",
+                    ratio(pair.disc, pair.glyph)
+                );
+            }
+        }
+        let own = own_avatar_pair();
+        assert!(ratio(own.disc, own.glyph) >= 3.0, "own pair ratio {}", ratio(own.disc, own.glyph));
+    }
+
+    /// Initials for names outside plain ASCII: accented and
+    /// multi-character uppercase forms yield their first
+    /// uppercase letter, while emoji, punctuation and
+    /// whitespace-only names yield none (the silhouette).
+    #[test]
+    fn initials_cover_unicode_and_symbol_led_names() {
+        assert_eq!(avatar_initial("\u{00e9}lodie"), Some('\u{00c9}'));
+        assert_eq!(avatar_initial("\u{00df}eta"), Some('S'));
+        assert_eq!(avatar_initial("\t\n  mira"), Some('M'));
+        assert_eq!(avatar_initial("\u{1f600} Happy"), None);
+        assert_eq!(avatar_initial("~wave"), None);
+        assert_eq!(avatar_initial("   "), None);
+        assert_eq!(avatar_initial("-"), None);
+    }
+
+    /// A degenerate source or target size has no aspect to
+    /// match: the crop falls back to the full frame instead
+    /// of a NaN or zero-area uv rect.
+    #[test]
+    fn center_crop_tolerates_degenerate_sizes() {
+        let full = egui::Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+        for (source, target) in [
+            (Vec2::ZERO, Vec2::splat(48.0)),
+            (Vec2::new(600.0, 0.0), Vec2::splat(48.0)),
+            (Vec2::new(-600.0, 400.0), Vec2::splat(48.0)),
+            (Vec2::new(f32::NAN, 400.0), Vec2::splat(48.0)),
+            (Vec2::new(600.0, 400.0), Vec2::ZERO),
+            (Vec2::new(600.0, 400.0), Vec2::new(48.0, f32::INFINITY)),
+        ] {
+            assert_eq!(center_crop_uv_for(source, target), full, "{source:?} into {target:?}");
+        }
+        // Extreme but real aspects still crop inside the frame.
+        let uv = center_crop_uv_for(Vec2::new(4000.0, 100.0), Vec2::splat(48.0));
+        assert!(uv.min.x > 0.48 && uv.max.x < 0.52, "{uv:?}");
+        assert_eq!((uv.min.y, uv.max.y), (0.0, 1.0));
+    }
+
+    /// The three photo states stay distinct through the
+    /// accessors every surface uses, and the option conversion
+    /// never invents a loading state.
+    #[test]
+    fn avatar_photo_states_are_distinct() {
+        let tex = egui::TextureId::default();
+        assert_eq!(AvatarPhoto::Photo(tex).photo(), Some(tex));
+        assert!(!AvatarPhoto::Photo(tex).is_loading());
+        assert_eq!(AvatarPhoto::Loading.photo(), None);
+        assert!(AvatarPhoto::Loading.is_loading());
+        assert_eq!(AvatarPhoto::Absent.photo(), None);
+        assert!(!AvatarPhoto::Absent.is_loading());
+        assert_eq!(AvatarPhoto::from(Some(tex)), AvatarPhoto::Photo(tex));
+        assert_eq!(AvatarPhoto::from(None), AvatarPhoto::Absent);
+        assert_eq!(AvatarPhoto::default(), AvatarPhoto::Absent);
+    }
+
+    /// Seed colors wrap over the full byte range, and sender
+    /// colors are deterministic members of the scheme palette.
+    #[test]
+    fn seed_and_sender_colors_wrap_and_stay_in_palette() {
+        assert_eq!(avatar_color(255), avatar_color(7));
+        assert_eq!(avatar_pair(255), avatar_pair(7));
+        for tokens in [Tokens::dark(), Tokens::light()] {
+            let palette = sender_palette(tokens);
+            for name in ["", "Ana", "Bima Prasetyo", "\u{00e9}lodie"] {
+                let color = sender_color(name, tokens);
+                assert_eq!(color, sender_color(name, tokens), "deterministic for {name:?}");
+                assert!(
+                    palette.iter().any(|c| crate::theme::rgb(*c) == color),
+                    "{name:?} color outside the palette"
+                );
+            }
+        }
     }
 }

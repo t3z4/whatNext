@@ -315,6 +315,11 @@ impl Store {
         self.note_revision();
         let tx = self.conn.unchecked_transaction()?;
         let messages = tx.execute("DELETE FROM messages WHERE chat_jid = ?1", params![chat_jid])?;
+        // Label associations name this chat and its messages;
+        // they go in the same transaction, or the archive
+        // keeps pointing at rows it no longer holds.
+        tx.execute("DELETE FROM chat_labels WHERE chat_jid = ?1", params![chat_jid])?;
+        tx.execute("DELETE FROM message_labels WHERE chat_jid = ?1", params![chat_jid])?;
         let changed = tx.execute("DELETE FROM chats WHERE jid = ?1", params![chat_jid])?;
         tx.commit()?;
         if messages + changed > 0 {
@@ -330,7 +335,7 @@ impl Store {
     pub fn chats(&self) -> Result<Vec<LiveChat>, StoreError> {
         let mut stmt = self.conn.prepare(
         "SELECT jid, title, kind, preview, preview_sender, timestamp, unread, archived, pinned, ephemeral_secs, muted, mute_until, locked
-             FROM chats ORDER BY timestamp DESC",
+             FROM chats ORDER BY timestamp DESC, jid ASC",
     )?;
         let rows = stmt.query_map([], |row| {
             Ok(LiveChat {
@@ -673,9 +678,30 @@ impl Store {
     /// [`StoreError`] on SQLite failures.
     pub fn export_json(&self) -> Result<String, StoreError> {
         let mut chats_json = Vec::new();
-        for chat in self.chats()? {
+        // Messages can exist without a chat row (history
+        // sync landing before the chat, a late upsert racing
+        // a chat delete). The export is the whole archive,
+        // so those chats export too, with no title invented
+        // for them, instead of their messages vanishing
+        // from the one portable copy.
+        let mut orphan_jids: Vec<String> = Vec::new();
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT DISTINCT chat_jid FROM messages
+                 WHERE chat_jid NOT IN (SELECT jid FROM chats)
+                 ORDER BY chat_jid",
+            )?;
+            let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+            for row in rows {
+                orphan_jids.push(row?);
+            }
+        }
+        let mut export_chats: Vec<(String, String)> =
+            self.chats()?.into_iter().map(|chat| (chat.jid, chat.title)).collect();
+        export_chats.extend(orphan_jids.into_iter().map(|jid| (jid, String::new())));
+        for (chat_jid, chat_title) in export_chats {
             let mut messages_json = Vec::new();
-            for (msg, flags) in self.messages(&chat.jid)? {
+            for (msg, flags) in self.messages(&chat_jid)? {
                 messages_json.push(serde_json::json!({
                     "id": msg.id,
                     "sender": msg.sender,
@@ -686,8 +712,8 @@ impl Store {
                 }));
             }
             chats_json.push(serde_json::json!({
-                "jid": chat.jid,
-                "title": chat.title,
+                "jid": chat_jid,
+                "title": chat_title,
                 "messages": messages_json,
             }));
         }
@@ -831,5 +857,69 @@ fn kind_of(s: &str) -> LiveChatKind {
         "channel" => LiveChatKind::Channel,
         "broadcast" => LiveChatKind::Broadcast,
         _ => LiveChatKind::Dm,
+    }
+}
+
+#[cfg(test)]
+mod pure_tests {
+    use super::*;
+
+    #[test]
+    fn chat_kind_spelling_round_trips_and_unknown_reads_as_dm() {
+        assert_eq!(kind_str(LiveChatKind::Dm), "dm");
+        assert_eq!(kind_str(LiveChatKind::Group), "group");
+        assert_eq!(kind_str(LiveChatKind::Channel), "channel");
+        assert_eq!(kind_str(LiveChatKind::Broadcast), "broadcast");
+        assert_eq!(kind_of("group"), LiveChatKind::Group);
+        assert_eq!(kind_of("channel"), LiveChatKind::Channel);
+        assert_eq!(kind_of("broadcast"), LiveChatKind::Broadcast);
+        assert_eq!(kind_of("dm"), LiveChatKind::Dm);
+        assert_eq!(kind_of(""), LiveChatKind::Dm);
+        assert_eq!(kind_of("GROUP"), LiveChatKind::Dm, "stored spellings are lowercase");
+    }
+
+    #[test]
+    fn masked_identifier_masks_only_long_digit_users() {
+        assert_eq!(masked_identifier("6281234567890@s.whatsapp.net"), "+628 ••• 7890");
+        assert_eq!(masked_identifier("120363012345678@g.us"), "120 ••• 5678");
+        assert_eq!(masked_identifier("123456@s.whatsapp.net"), "123456");
+        assert_eq!(masked_identifier("1234567@s.whatsapp.net"), "+123 ••• 4567");
+        assert_eq!(masked_identifier("sarah@s.whatsapp.net"), "sarah");
+        assert_eq!(masked_identifier("6281234567890"), "628 ••• 7890");
+    }
+
+    #[test]
+    fn server_masked_candidates_cover_every_glyph_spelling() {
+        let candidates = server_masked_candidates("6281234");
+        assert_eq!(
+            candidates,
+            ["+62•••34", "+62∙∙∙34", "+62․․․34", "+62███34", "+62···34", "+62●●●34", "+62∗∗∗34",]
+        );
+        for candidate in &candidates {
+            assert!(candidate.starts_with("+62"), "{candidate}");
+            assert!(candidate.ends_with("34"), "{candidate}");
+            assert!(is_server_masked_phone(candidate), "{candidate}");
+            assert!(is_unresolved_title(candidate), "{candidate}");
+        }
+        let mut distinct = candidates.clone();
+        distinct.sort();
+        distinct.dedup();
+        assert_eq!(distinct.len(), candidates.len(), "glyph spellings stay distinct");
+        assert!(server_masked_candidates("628123").is_empty(), "too short to mask");
+        assert!(server_masked_candidates("62812a4").is_empty(), "not all digits");
+    }
+
+    #[test]
+    fn unresolved_titles_are_exactly_the_placeholder_shapes() {
+        assert!(is_unresolved_title("628123456"), "nine raw digits");
+        assert!(!is_unresolved_title("62812345"), "eight digits can be a name");
+        assert!(is_unresolved_title("+0"));
+        assert!(is_unresolved_title("+123456"));
+        assert!(!is_unresolved_title("+1234567"), "seven digits is a real short number");
+        assert!(is_unresolved_title("+628 ••• 7890"));
+        assert!(is_unresolved_title("628 ••• 7890"));
+        assert!(!is_unresolved_title("+62 ••• 789"), "mask tail is four digits");
+        assert!(!is_unresolved_title("Sarah 628123456"));
+        assert!(!is_unresolved_title(""));
     }
 }

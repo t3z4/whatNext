@@ -1,4 +1,4 @@
-use super::calls_favorites::favorite_chats;
+use super::calls_favorites::{favorite_chats, title_matches_query};
 use super::{
     call_back_icon, call_log_source, day_time_line, format_duration_label, group_calls,
     missed_date_label, picker_call_actions, picker_targets, relative_day,
@@ -635,6 +635,18 @@ fn favorites_section_honors_search_lock_and_channel_rules() {
 }
 
 #[test]
+fn title_matches_query_keeps_case_insensitive_semantics() {
+    assert!(title_matches_query("Liam Walker", "liam"));
+    assert!(title_matches_query("Liam Walker", "WALK".to_lowercase().as_str()));
+    assert!(!title_matches_query("Liam Walker", "nobody"));
+    assert!(title_matches_query("Liam Walker", ""));
+    assert!(!title_matches_query("Li", "liam"));
+    // Non-ASCII titles keep Unicode lowercase matching.
+    assert!(title_matches_query("Søren Åse", "søren"));
+    assert!(title_matches_query("Søren Åse", "åse"));
+}
+
+#[test]
 fn missed_date_label_uses_the_native_day_month_year_form() {
     assert_eq!(missed_date_label(crate::live::unix_from_local_wall(0)), "01/01/1970");
 }
@@ -898,7 +910,7 @@ fn portrait_favorites_render_when_the_call_log_is_empty() {
     app.calls.entries = Vec::new();
     let shapes = drive_calls_panel_portrait(&mut app, &ctx);
     assert!(
-        frame_carries_text(&shapes, "Favourites"),
+        frame_carries_text(&shapes, "Favorites"),
         "the section header paints over an empty log"
     );
     // No See all assertion here: the pill paints whenever
@@ -925,7 +937,7 @@ fn portrait_favorites_render_when_search_matches_no_recent_row() {
     app.calls.search = "lake".to_owned();
     let shapes = drive_calls_panel_portrait(&mut app, &ctx);
     assert!(
-        frame_carries_text(&shapes, "Favourites"),
+        frame_carries_text(&shapes, "Favorites"),
         "the section header paints when search matches no log row"
     );
     // No See all assertion here: the pill paints whenever
@@ -946,7 +958,7 @@ fn portrait_missed_filter_still_hides_the_favorites_section() {
     app.calls.entries = Vec::new();
     app.calls.missed_only = true;
     let shapes = drive_calls_panel_portrait(&mut app, &ctx);
-    assert!(!frame_carries_text(&shapes, "Favourites"), "the Missed filter hides the section");
+    assert!(!frame_carries_text(&shapes, "Favorites"), "the Missed filter hides the section");
 }
 
 /// The desktop Calls panel carries no chip row and no Call

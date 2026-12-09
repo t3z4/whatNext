@@ -260,7 +260,7 @@ pub(crate) struct SessionState {
     pub(crate) receipt_log_order: std::collections::VecDeque<u64>,
     /// Live mode: chats whose peer is currently typing, mapped to
     /// the local time the last typing event arrived (the header
-    /// shows "typing..." for a few seconds after it).
+    /// shows "typing…" for a few seconds after it).
     pub(crate) live_typing: std::collections::HashMap<u64, std::time::Instant>,
     /// Live mode: the watched DM contact's presence, as last
     /// reported by the backend. The presence watch subscribes to

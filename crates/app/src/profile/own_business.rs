@@ -48,6 +48,7 @@ pub struct OwnBusinessIntents {
     pub commit_field: Option<OwnBusinessField>,
     pub cancel_field: bool,
     pub fetch_categories: bool,
+    pub retry_profile: bool,
 }
 
 /// Width of the leading icon column: the native panel
@@ -57,16 +58,28 @@ const ICON_COL: f32 = 36.0;
 const INPUT_H: f32 = 38.0;
 
 /// The wire day name's locale key (same mapping as the
-/// business profile dock's `day_key`).
-fn day_key(day: &str) -> &'static str {
-    match day {
+/// business profile dock's `day_key`), or `None` for a
+/// day name this client does not know.
+fn day_key(day: &str) -> Option<&'static str> {
+    Some(match day {
         "mon" => "business.day_mon",
         "tue" => "business.day_tue",
         "wed" => "business.day_wed",
         "thu" => "business.day_thu",
         "fri" => "business.day_fri",
         "sat" => "business.day_sat",
-        _ => "business.day_sun",
+        "sun" => "business.day_sun",
+        _ => return None,
+    })
+}
+
+/// A day row's label: the localized day name, or the
+/// wire name verbatim when this client cannot name it
+/// (never relabelled Sunday).
+fn day_label(day: &str) -> String {
+    match day_key(day) {
+        Some(key) => crate::i18n::t(key),
+        None => day.to_owned(),
     }
 }
 
@@ -329,6 +342,17 @@ pub fn draw_own_business_section(
         );
         ui.add_space(SP_1);
         ui.label(RichText::new(message.clone()).size(12.0).color(rgb(t.text_secondary)));
+        ui.add_space(SP_2_5);
+        if crate::widgets::button(
+            ui,
+            t,
+            &crate::i18n::t("business.retry"),
+            crate::widgets::Btn::Secondary,
+        )
+        .clicked()
+        {
+            intents.retry_profile = true;
+        }
         return intents;
     }
     if business.own_profile_fetching || business.own_profile.is_none() {
@@ -532,7 +556,7 @@ fn hours_block(
                         ui.painter().text(
                             egui::pos2(rect.left(), rect.center().y),
                             egui::Align2::LEFT_CENTER,
-                            crate::i18n::t(day_key(&day.day)),
+                            day_label(&day.day),
                             egui::FontId::proportional(14.0),
                             rgb(t.text_primary),
                         );
@@ -685,10 +709,25 @@ fn categories_editor(
     let kept = form.categories.iter().filter(|c| c.keep).count();
     if kept < 3 {
         ui.add_space(SP_1_5);
-        if fetching {
+        if directory.is_none() && fetching {
             crate::widgets::loading_rows(ui, t, 3, 48.0, 18.0);
-        } else if let Some(message) = &failed {
-            ui.label(RichText::new(message.clone()).size(12.0).color(rgb(t.danger)));
+        } else if directory.is_none() {
+            // No directory to pick from: say why and offer
+            // the retry in place, never a blank editor.
+            if let Some(message) = &failed {
+                ui.label(RichText::new(message.clone()).size(12.0).color(rgb(t.danger)));
+                ui.add_space(SP_1_5);
+            }
+            if crate::widgets::button(
+                ui,
+                t,
+                &crate::i18n::t("business.retry"),
+                crate::widgets::Btn::Secondary,
+            )
+            .clicked()
+            {
+                intents.fetch_categories = true;
+            }
         } else if let Some(directory) = &directory {
             let offered: Vec<backend::LiveBusinessCategory> = directory
                 .iter()
@@ -834,7 +873,8 @@ fn hours_editor(ui: &mut egui::Ui, t: Tokens, form: &mut OwnBusinessForm) -> boo
         "wed" => 3,
         "thu" => 4,
         "fri" => 5,
-        _ => 6,
+        "sat" => 6,
+        _ => 7,
     });
     for index in order {
         let day = &mut form.days[index];
@@ -847,7 +887,7 @@ fn hours_editor(ui: &mut egui::Ui, t: Tokens, form: &mut OwnBusinessForm) -> boo
             ui.painter().text(
                 egui::pos2(rect.left(), rect.center().y),
                 egui::Align2::LEFT_CENTER,
-                crate::i18n::t(day_key(&day.day)),
+                day_label(&day.day),
                 egui::FontId::proportional(14.0),
                 rgb(t.text_primary),
             );

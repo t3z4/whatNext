@@ -115,9 +115,15 @@ pub(super) fn paint_tail(
         // bubble tone, incoming the panel tone.
         painter.rect_filled(pill, CornerRadius::same(9), pill_color);
     }
+    // The bare sticker pill carries the direction tone
+    // (outgoing bubble green, incoming panel), and the
+    // faint ink that reads on a bubble interior all but
+    // vanishes on the dark outgoing pill: the pill's meta
+    // steps up to the secondary ink in both directions.
+    let meta_ink = if bare { t.text_secondary } else { t.text_faint };
     let tick_color =
-        if msg.delivery == Some(Delivery::Read) { rgb(t.tick_read) } else { rgb(t.text_faint) };
-    let meta_color = if failed { rgb(t.danger) } else { rgb(t.text_faint) };
+        if msg.delivery == Some(Delivery::Read) { rgb(t.tick_read) } else { rgb(meta_ink) };
+    let meta_color = if failed { rgb(t.danger) } else { rgb(meta_ink) };
     let mut mx = rect.right() - if bare { 7.0 } else { pad_x } - meta_w;
     if let Some(label) = views_label(msg) {
         // The channel admin's view counter: eye glyph and
@@ -128,7 +134,7 @@ pub(super) fn paint_tail(
             crate::icons::Icon::Eye,
             Pos2::new(mx + 6.0, meta_y + 6.0),
             crate::icons::SIZE_BADGE,
-            rgb(t.text_faint),
+            rgb(meta_ink),
             bubble_color,
         );
         let g = layout_text(ui, &label, small_font.clone(), meta_color, meta_w + 4.0);
@@ -141,7 +147,7 @@ pub(super) fn paint_tail(
             crate::icons::Icon::Star,
             Pos2::new(mx + 5.5, meta_y + 6.0),
             crate::icons::SIZE_BADGE,
-            rgb(t.text_faint),
+            rgb(meta_ink),
             bubble_color,
         );
         mx += 15.0;
@@ -152,7 +158,7 @@ pub(super) fn paint_tail(
     if ticks > 0 {
         paint_ticks(painter, mx, meta_y + 3.0, ticks, tick_color);
     } else if sending {
-        paint_clock(painter, Pos2::new(mx + clock_span() / 2.0, meta_y + 6.0), rgb(t.text_faint));
+        paint_clock(painter, Pos2::new(mx + clock_span() / 2.0, meta_y + 6.0), rgb(meta_ink));
     }
 
     if !msg.reactions.is_empty() {

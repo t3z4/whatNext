@@ -1,87 +1,102 @@
-//! The chat row's badge stack geometry: the unread count
-//! badge and the mention badge as one stack anchored to
-//! the row's right edge, split out of `rows` so the layout
-//! and its tests sit beside the row that paints them.
+//! The chat row's badge stack layout: where the unread
+//! count pill and the mention circle stand at the row's
+//! right edge, and which line they sit on. Split out of
+//! rows.rs so that file stays under its size ceiling; the
+//! row painter reads this one layout for painting, text
+//! reserves and the pin step.
 
-/// The badge stack's right inset and the gap between its
-/// badges (and between the stack and the text or pin that
-/// steps left of it): the row's standing 6 px meta rhythm.
-pub(crate) const BADGE_STACK_INSET: f32 = 6.0;
-pub(crate) const BADGE_STACK_GAP: f32 = 6.0;
+use super::{PARENT_TITLE_DY, SNIPPET_DY};
 
-/// One row's badge stack, laid out from the row's right
-/// edge: the unread count badge anchored at the inset, the
-/// mention badge beside it across one gap, each centre as
-/// an offset left from the right edge. `reserve` is the
-/// whole stack's width measured from that edge, inset
-/// included, so the title, snippet and pin budgets all
-/// step left of the same number the paint pass uses.
-///
-/// The mention badge used to sit at a fixed offset from
-/// the edge whatever the count badge measured: alone it
-/// floated a badge-width short of the edge, and beside a
-/// wide count ("99+") it painted over the count's left
-/// half. Anchoring it to the count's actual width keeps
-/// the pair one stack at every count.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct BadgeStack {
-    pub(crate) reserve: f32,
-    pub(crate) unread_center_dx: Option<f32>,
-    pub(crate) mention_center_dx: Option<f32>,
-}
-
-pub(crate) fn badge_stack_layout(unread_w: Option<f32>, mention: bool) -> BadgeStack {
-    let mention_d = crate::widgets::BADGE_HEIGHT;
-    let mut cursor = BADGE_STACK_INSET;
-    let unread_center_dx = unread_w.map(|w| {
-        let center = cursor + w / 2.0;
-        cursor += w;
-        center
-    });
-    let mention_center_dx = mention.then(|| {
-        if unread_w.is_some() {
-            cursor += BADGE_STACK_GAP;
-        }
-        let center = cursor + mention_d / 2.0;
-        cursor += mention_d;
-        center
-    });
-    BadgeStack {
-        reserve: if unread_w.is_some() || mention { cursor } else { 0.0 },
-        unread_center_dx,
-        mention_center_dx,
+/// The y offset of the line the unread and mention badges
+/// sit on: the title line on a parent-line row (the native
+/// three-line arrangement), the snippet line otherwise.
+pub(crate) fn badge_line_dy(has_parent: bool) -> f32 {
+    if has_parent {
+        PARENT_TITLE_DY
+    } else {
+        SNIPPET_DY
     }
 }
 
+/// The badge stack at a row's right edge: the unread count
+/// pill anchored 6 pt in from the edge, the mention circle
+/// stepped left past it by one 6 pt gap. Anchoring the
+/// mention circle at a fixed offset instead let a wide count
+/// pill (a capped "99+" and wider) paint over it, and left a
+/// stray gap when no count stood beside it. Every reserve
+/// the row makes for the stack (title budget, snippet limit,
+/// pin step) reads this one layout, so the painted badges
+/// and the space kept for them cannot disagree.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) struct BadgeStack {
+    /// Total width the stack claims, right inset excluded:
+    /// the count pill, the gap and the mention circle,
+    /// whichever of them stand.
+    pub(crate) width: f32,
+    /// The mention circle's centre, as an offset left from
+    /// the row's right edge, when a mention stands.
+    pub(crate) mention_center_from_right: Option<f32>,
+}
+
+/// The gap between the count pill and the mention circle,
+/// and between the stack and the text or pin beside it.
+pub(crate) const BADGE_GAP: f32 = 6.0;
+/// The stack's inset from the row's right edge.
+pub(crate) const BADGE_RIGHT_INSET: f32 = 6.0;
+
+pub(crate) fn badge_stack(unread_w: f32, mentions: bool) -> BadgeStack {
+    let mention_d = crate::widgets::BADGE_HEIGHT;
+    let width = unread_w
+        + if mentions { mention_d + if unread_w > 0.0 { BADGE_GAP } else { 0.0 } } else { 0.0 };
+    let mention_center_from_right = mentions.then(|| {
+        BADGE_RIGHT_INSET
+            + unread_w
+            + if unread_w > 0.0 { BADGE_GAP } else { 0.0 }
+            + mention_d / 2.0
+    });
+    BadgeStack { width, mention_center_from_right }
+}
+
 #[cfg(test)]
-mod tests {
-    use super::badge_stack_layout;
+mod badge_line_tests {
+    use super::{badge_line_dy, badge_stack, BADGE_GAP, BADGE_RIGHT_INSET};
+    use crate::widgets::{BADGE_HEIGHT, PARENT_TITLE_DY, SNIPPET_DY};
 
     #[test]
-    fn badge_stack_anchors_mention_to_the_count_width() {
-        // No badges: no reserve, nothing paints.
-        let empty = badge_stack_layout(None, false);
-        assert_eq!(empty.reserve, 0.0);
-        assert_eq!(empty.unread_center_dx, None);
-        assert_eq!(empty.mention_center_dx, None);
-        // Mention alone sits at the right inset, not a
-        // badge-width short of the edge.
-        let mention = badge_stack_layout(None, true);
-        assert_eq!(mention.mention_center_dx, Some(16.0));
-        assert_eq!(mention.reserve, 26.0);
-        // A one-digit count alone: the historical anchor.
-        let count = badge_stack_layout(Some(20.0), false);
-        assert_eq!(count.unread_center_dx, Some(16.0));
-        assert_eq!(count.reserve, 26.0);
-        // A wide count ("99+", about 34 px) plus mention:
-        // the mention clears the count's left edge by the
-        // stack gap instead of painting over it.
-        let both = badge_stack_layout(Some(34.0), true);
-        assert_eq!(both.unread_center_dx, Some(23.0));
-        assert_eq!(both.mention_center_dx, Some(56.0));
-        assert_eq!(both.reserve, 66.0);
-        let count_left_dx = 6.0 + 34.0;
-        let mention_right_dx = both.mention_center_dx.unwrap() - 10.0;
-        assert_eq!(mention_right_dx - count_left_dx, 6.0);
+    fn badge_line_rises_to_title_on_parent_rows() {
+        assert_eq!(badge_line_dy(true), PARENT_TITLE_DY);
+        assert_eq!(badge_line_dy(false), SNIPPET_DY);
+    }
+
+    #[test]
+    fn mention_circle_steps_past_a_wide_count_pill() {
+        // A capped count pill wider than one badge diameter:
+        // the mention circle's right edge must clear the
+        // pill's left edge by the shared gap, never paint
+        // under it the way the old fixed offset did.
+        let unread_w = 34.0;
+        let stack = badge_stack(unread_w, true);
+        let center = stack.mention_center_from_right.expect("mention stands");
+        let mention_right_from_edge = center - BADGE_HEIGHT / 2.0;
+        assert_eq!(mention_right_from_edge, BADGE_RIGHT_INSET + unread_w + BADGE_GAP);
+        assert_eq!(stack.width, unread_w + BADGE_GAP + BADGE_HEIGHT);
+    }
+
+    #[test]
+    fn mention_circle_takes_the_right_edge_without_a_count() {
+        let stack = badge_stack(0.0, true);
+        let center = stack.mention_center_from_right.expect("mention stands");
+        assert_eq!(center - BADGE_HEIGHT / 2.0, BADGE_RIGHT_INSET);
+        assert_eq!(stack.width, BADGE_HEIGHT);
+    }
+
+    #[test]
+    fn empty_stack_claims_no_width() {
+        let stack = badge_stack(0.0, false);
+        assert_eq!(stack.width, 0.0);
+        assert_eq!(stack.mention_center_from_right, None);
+        let count_only = badge_stack(20.0, false);
+        assert_eq!(count_only.width, 20.0);
+        assert_eq!(count_only.mention_center_from_right, None);
     }
 }

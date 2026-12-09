@@ -123,6 +123,10 @@ pub struct CommunityAdmin<'a> {
     /// management control; the member list itself is visible to
     /// members, with no menus, when this is false.
     pub own_admin: bool,
+    /// The account's own addresses, so the self row reads
+    /// "You" and carries no admin menu against itself, the
+    /// same anatomy as the group dock's member list.
+    pub own_addresses: Vec<String>,
     /// The community invite link, once fetched.
     pub invite_link: Option<&'a str>,
     /// Groups that could be linked into this community: my
@@ -135,6 +139,36 @@ pub struct CommunityAdmin<'a> {
     pub add_group_open: bool,
     /// The create-subgroup form's name draft.
     pub subgroup_name: &'a mut String,
+}
+
+impl<'a> CommunityAdmin<'a> {
+    /// Assembles the live sections' data from the resolved
+    /// stores; split out of the home draw so that function
+    /// stays inside its module fence.
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        members: &'a [crate::state::MemberRow],
+        member_photos: Vec<crate::widgets::AvatarPhoto>,
+        own_admin: bool,
+        own_addresses: Vec<String>,
+        invite_link: Option<&'a str>,
+        link_candidates: Vec<&'a Chat>,
+        link_picker_open: bool,
+        add_group_open: bool,
+        subgroup_name: &'a mut String,
+    ) -> Self {
+        Self {
+            members,
+            member_photos,
+            own_admin,
+            own_addresses,
+            invite_link,
+            link_candidates,
+            link_picker_open,
+            add_group_open,
+            subgroup_name,
+        }
+    }
 }
 
 /// Characters of description shown while collapsed (about two
@@ -233,7 +267,24 @@ fn other_group_row(
         egui::Stroke::new(1.0, rgb(t.accent)),
         egui::StrokeKind::Inside,
     );
-    painter.text(pill.center(), egui::Align2::CENTER_CENTER, join_label, join_font, rgb(t.accent));
+    painter.text(
+        pill.center(),
+        egui::Align2::CENTER_CENTER,
+        join_label.clone(),
+        join_font,
+        rgb(t.accent),
+    );
+    pill_resp.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{join_label}: {}", chat.title))
+    });
+    if pill_resp.has_focus() {
+        painter.rect_stroke(
+            pill.expand(2.0),
+            CornerRadius::same(((pill.height() / 2.0).round() as u8).saturating_add(2)),
+            egui::Stroke::new(1.5, rgb(t.accent)),
+            egui::StrokeKind::Outside,
+        );
+    }
     pill_resp.clicked()
 }
 
@@ -325,6 +376,8 @@ fn joinable_group_row(
             rgb(t.text_secondary),
         );
     }
+    row.response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, chat.title.clone()));
     row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -408,15 +461,34 @@ fn managed_group_row(
         );
     }
     let open_rect = egui::Rect::from_min_max(rect.min, Pos2::new(kebab_rect.left(), rect.bottom()));
-    if ui
-        .interact(open_rect, egui::Id::unique(("managed_group_open", chat.id)), Sense::click())
-        .clicked()
-    {
+    let open_resp =
+        ui.interact(open_rect, egui::Id::unique(("managed_group_open", chat.id)), Sense::click());
+    open_resp
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, chat.title.clone()));
+    if open_resp.has_focus() {
+        painter.rect_stroke(
+            open_rect.shrink(0.75),
+            CornerRadius::same(t.radius.small),
+            egui::Stroke::new(1.5, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    if open_resp.clicked() {
         action = ManagedGroupAction::Open;
     }
     let kebab = ui
         .interact(kebab_rect, egui::Id::unique(("managed_group_kebab", chat.id)), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
+    kebab.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::Button,
+            true,
+            format!("{}: {}", crate::i18n::t("conversation.more_options"), chat.title),
+        )
+    });
+    if kebab.has_focus() {
+        painter.circle_stroke(kebab_rect.center(), 14.25, egui::Stroke::new(1.5, rgb(t.accent)));
+    }
     crate::icons::draw(
         painter,
         crate::icons::Icon::MoreVert,
@@ -470,13 +542,19 @@ fn draw_community_admin_sections(
         const MEMBER_LIST_CAP: usize = 200;
         let shown = admin.members.len().min(MEMBER_LIST_CAP);
         for (row, photo) in admin.members.iter().take(shown).zip(admin.member_photos.iter()) {
+            let is_self = admin.own_addresses.iter().any(|j| {
+                j == &row.address
+                    || j.split(['@', ':']).next() == row.address.split(['@', ':']).next()
+            });
+            let display_name =
+                if is_self { crate::i18n::t("profile.you") } else { row.label.clone() };
             let (kebab, _) = crate::profile::dock::dock_member_row_labeled(
                 ui,
                 t,
-                &row.label,
+                &display_name,
                 row.detail.as_deref(),
                 row.admin,
-                admin.own_admin,
+                admin.own_admin && !is_self,
                 *photo,
                 row.member_label.as_deref(),
                 false,
@@ -524,9 +602,13 @@ fn draw_community_admin_sections(
         }
         if admin.members.len() > shown {
             ui.label(
-                RichText::new(format!("... and {} more", admin.members.len() - shown))
-                    .size(tokens::TEXT_LABEL)
-                    .color(rgb(t.text_faint)),
+                RichText::new(crate::i18n::tf(
+                    "profile.and_more",
+                    "count",
+                    &(admin.members.len() - shown).to_string(),
+                ))
+                .size(tokens::TEXT_LABEL)
+                .color(rgb(t.text_faint)),
             );
         }
     }
@@ -1271,7 +1353,9 @@ impl App {
         }
         let groups_owned: Vec<Chat> = your_ids
             .iter()
-            .filter_map(|id| self.chatlist.chats.iter().find(|c| c.id == *id).cloned())
+            .filter_map(|id| {
+                self.chatlist.chats.iter().find(|c| c.id == *id).map(Chat::identity_clone)
+            })
             .collect();
         let groups: Vec<&Chat> = groups_owned.iter().filter(|c| !c.archived).collect();
         let archived_groups: Vec<&Chat> = groups_owned.iter().filter(|c| c.archived).collect();
@@ -1288,7 +1372,7 @@ impl App {
                 .other_group_ids
                 .iter()
                 .filter(|id| !self.panels.joined_community_groups.contains(id))
-                .filter_map(|id| all.iter().find(|c| c.id == *id).cloned())
+                .filter_map(|id| all.iter().find(|c| c.id == *id).map(Chat::identity_clone))
                 .collect()
         };
         let other_groups: Vec<&Chat> = other_owned.iter().collect();
@@ -1414,17 +1498,17 @@ impl App {
                     community_photo,
                     &group_photos,
                     if self.session.live_mode {
-                        Some(CommunityAdmin {
-                            members: &members_owned,
-                            member_photos: member_photos.clone(),
+                        Some(CommunityAdmin::new(
+                            &members_owned,
+                            member_photos.clone(),
                             own_admin,
-                            invite_link: invite_owned.as_deref(),
-                            link_candidates: candidates_owned.iter().collect(),
-                            link_picker_open: self.panels.community_link_picker_open,
-                            add_group_open: self.panels.community_add_group_open
-                                == Some(community.id),
-                            subgroup_name: &mut self.panels.community_subgroup_name,
-                        })
+                            self.own_jids(),
+                            invite_owned.as_deref(),
+                            candidates_owned.iter().collect(),
+                            self.panels.community_link_picker_open,
+                            self.panels.community_add_group_open == Some(community.id),
+                            &mut self.panels.community_subgroup_name,
+                        ))
                     } else {
                         None
                     },
@@ -1548,7 +1632,9 @@ impl App {
         }
         your_ids
             .iter()
-            .filter_map(|id| self.chatlist.chats.iter().find(|c| c.id == *id).cloned())
+            .filter_map(|id| {
+                self.chatlist.chats.iter().find(|c| c.id == *id).map(Chat::identity_clone)
+            })
             .collect()
     }
 
@@ -1644,6 +1730,21 @@ impl App {
             y += body_line_h;
         }
         y += 16.0;
+        Self::communities_examples_link(ui, t, &painter, cx, y, link_galley);
+    }
+
+    /// The empty state's see-examples link: the accent
+    /// label, underlined on hover or keyboard focus, with
+    /// the shared focus ring. Opens the About communities
+    /// help page, as native does.
+    fn communities_examples_link(
+        ui: &mut egui::Ui,
+        t: Tokens,
+        painter: &egui::Painter,
+        cx: f32,
+        y: f32,
+        link_galley: std::sync::Arc<egui::Galley>,
+    ) {
         let link_rect = egui::Rect::from_min_size(
             Pos2::new(cx - link_galley.size().x / 2.0, y),
             link_galley.size(),
@@ -1651,10 +1752,25 @@ impl App {
         let resp =
             ui.interact(link_rect, egui::Id::unique("communities_see_examples"), Sense::click());
         painter.galley(link_rect.min, link_galley, rgb(t.accent));
-        if resp.hovered() {
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Link,
+                true,
+                crate::i18n::t("communities.see_examples"),
+            )
+        });
+        if resp.hovered() || resp.has_focus() {
             painter.line_segment(
                 [link_rect.left_bottom(), link_rect.right_bottom()],
                 egui::Stroke::new(1.0, rgb(t.accent)),
+            );
+        }
+        if resp.has_focus() {
+            painter.rect_stroke(
+                link_rect.expand(3.0),
+                egui::CornerRadius::same(t.radius.micro),
+                egui::Stroke::new(1.5, rgb(t.accent)),
+                egui::StrokeKind::Outside,
             );
         }
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
@@ -1867,6 +1983,13 @@ impl App {
                                 crate::theme::medium(tokens::community::TITLE_SIZE),
                                 rgb(t.text_primary),
                             );
+                            resp.widget_info(|| {
+                                egui::WidgetInfo::labeled(
+                                    egui::Role::Button,
+                                    true,
+                                    crate::i18n::t("community.new"),
+                                )
+                            });
                             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                                 create_new = true;
                             }
@@ -1932,6 +2055,13 @@ impl App {
                             // surface, not a plain group, and
                             // the home is where its groups,
                             // archive and management live.
+                            resp.widget_info(|| {
+                                egui::WidgetInfo::labeled(
+                                    egui::Role::Button,
+                                    true,
+                                    community.name.clone(),
+                                )
+                            });
                             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                                 open_home = Some(community.id);
                             }
