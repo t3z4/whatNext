@@ -341,7 +341,10 @@ mod tests {
         let card_start = src.find("fn settings_card").expect("settings_card exists");
         let card_end = card_start + src[card_start..].find("\n}\n").expect("the card fn closes");
         let label_body = &src[label_start..card_start];
-        assert!(label_body.contains("semibold(crate::tokens::TEXT_BODY2)"), "the section label is semibold 14");
+        assert!(
+            label_body.contains("semibold(crate::tokens::TEXT_BODY2)"),
+            "the section label is semibold 14"
+        );
         let card_body = &src[card_start..card_end];
         assert_eq!(card_body.matches("add_space(SP_4)").count(), 2, "the close is SP_4 twice");
         assert!(!card_body.contains("border"), "the group close paints no hairline");
