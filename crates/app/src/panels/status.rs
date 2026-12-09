@@ -3453,7 +3453,11 @@ impl App {
             return;
         }
         let width = (screen.width() - 32.0).clamp(280.0, 460.0);
-        let sheet = egui::Rect::from_center_size(screen.center(), Vec2::new(width, 520.0));
+        // The sheet never outgrows the window: on a short
+        // screen it clamps and its rows scroll, instead of
+        // painting the cross-post toggle off screen.
+        let height = 520.0_f32.min((screen.height() - 32.0).max(240.0));
+        let sheet = egui::Rect::from_center_size(screen.center(), Vec2::new(width, height));
         ui.painter().rect_filled(sheet, CornerRadius::same(tokens::RADIUS_PANEL), rgb(t.bg_panel));
         let mut child = ui.new_child(
             egui::UiBuilder::new()
@@ -3488,19 +3492,26 @@ impl App {
                 .color(rgb(t.text_secondary)),
         );
         child.add_space(8.0);
-        self.composer_privacy_rows(&mut child, t);
-        child.add_space(10.0);
-        child.label(
-            RichText::new(crate::i18n::t("privacy.status_cross_post_caption"))
-                .size(tokens::TEXT_BODY2)
-                .color(rgb(t.text_secondary)),
-        );
-        self.composer_instagram_row(&mut child, t);
-        child.add_space(8.0);
-        child.label(
-            RichText::new(crate::i18n::t("privacy.status_privacy_footnote"))
-                .size(tokens::TEXT_BODY2)
-                .color(rgb(t.text_secondary)),
+        crate::widgets::show_scroll_area(
+            &mut child,
+            "status_composer_privacy_rows",
+            egui::ScrollArea::vertical().auto_shrink([false, false]),
+            |ui| {
+                self.composer_privacy_rows(ui, t);
+                ui.add_space(10.0);
+                ui.label(
+                    RichText::new(crate::i18n::t("privacy.status_cross_post_caption"))
+                        .size(tokens::TEXT_BODY2)
+                        .color(rgb(t.text_secondary)),
+                );
+                self.composer_instagram_row(ui, t);
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new(crate::i18n::t("privacy.status_privacy_footnote"))
+                        .size(tokens::TEXT_BODY2)
+                        .color(rgb(t.text_secondary)),
+                );
+            },
         );
     }
 
