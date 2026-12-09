@@ -725,7 +725,6 @@ pub(crate) fn initial_media(args: &Args) -> MediaState {
         video_fetch: std::collections::HashMap::new(),
         poster_fetch: std::collections::HashMap::new(),
         video_files: std::collections::HashMap::new(),
-        video_file_sizes: std::collections::HashMap::new(),
         video_bytes: std::collections::HashMap::new(),
         video_player: None,
         video_presented: None,
