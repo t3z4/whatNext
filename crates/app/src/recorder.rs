@@ -867,10 +867,10 @@ mod tests {
     fn a_callback_past_the_cap_is_truncated_to_it() {
         let cap_len = MAX_SECS as usize * TARGET_RATE as usize;
         let mut cap = Capture { samples: vec![0; cap_len - 10], ..Capture::default() };
-        push_samples(&vec![7; 100], &mut cap);
+        push_samples(&[7; 100], &mut cap);
         assert_eq!(cap.samples.len(), cap_len, "the take stops at the cap");
         assert!(cap.capped);
-        push_samples(&vec![7; 100], &mut cap);
+        push_samples(&[7; 100], &mut cap);
         assert_eq!(cap.samples.len(), cap_len, "nothing files after the cap");
     }
 
@@ -887,11 +887,11 @@ mod tests {
     #[test]
     fn a_paused_take_files_nothing_until_resumed() {
         let mut cap = Capture { paused: true, ..Capture::default() };
-        push_samples(&vec![7; 4_800], &mut cap);
+        push_samples(&[7; 4_800], &mut cap);
         assert!(cap.samples.is_empty(), "paused callbacks are discarded");
         assert!(cap.levels.is_empty(), "the waveform freezes with the take");
         cap.paused = false;
-        push_samples(&vec![7; 4_800], &mut cap);
+        push_samples(&[7; 4_800], &mut cap);
         assert_eq!(cap.samples.len(), 4_800, "resuming files audio again");
     }
 
