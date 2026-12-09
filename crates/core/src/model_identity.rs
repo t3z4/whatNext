@@ -66,4 +66,62 @@ mod tests {
         assert!(clone.messages.is_empty(), "row clones carry no history");
         assert_eq!(chat.messages.len(), 1, "the source keeps its history");
     }
+    #[test]
+    fn identity_clone_preserves_every_list_field_of_every_demo_chat() {
+        for mut chat in demo_chats() {
+            // Flip every flag the row surfaces read, so a
+            // field dropped from the copy cannot hide behind
+            // a default value.
+            chat.pinned = !chat.pinned;
+            chat.muted = !chat.muted;
+            chat.favorite = !chat.favorite;
+            chat.verified = !chat.verified;
+            chat.meta_ai = !chat.meta_ai;
+            chat.archived = !chat.archived;
+            chat.locked = !chat.locked;
+            chat.preview_mine = !chat.preview_mine;
+            chat.unread += 7;
+            chat.mentions += 3;
+            chat.mute_until += 3600;
+            chat.ephemeral_secs += 86400;
+            let clone = chat.identity_clone();
+            let mut expected = chat.clone();
+            expected.messages.clear();
+            assert_eq!(clone, expected, "chat {}", chat.id);
+            // Cloning the clone is stable.
+            assert_eq!(clone.identity_clone(), clone);
+        }
+    }
+
+    #[test]
+    fn older_archives_load_with_defaulted_newer_fields() {
+        // A chat and message serialized before the newer
+        // fields existed: removing those keys must load
+        // with defaults, not fail the whole archive.
+        let chat = demo_chats().into_iter().next().expect("a demo chat");
+        let mut value = serde_json::to_value(&chat).unwrap();
+        let object = value.as_object_mut().unwrap();
+        for key in ["preview_mine", "preview_delivery", "preview_media"] {
+            object.remove(key);
+        }
+        if let Some(messages) = object.get_mut("messages").and_then(|m| m.as_array_mut()) {
+            for message in messages {
+                let message = message.as_object_mut().unwrap();
+                for key in ["day", "quoted_id", "kept"] {
+                    message.remove(key);
+                }
+            }
+        }
+        let loaded: Chat = serde_json::from_value(value).unwrap();
+        assert_eq!(loaded.id, chat.id);
+        assert!(!loaded.preview_mine);
+        assert_eq!(loaded.preview_delivery, None);
+        assert!(loaded.messages.iter().all(|m| m.day.is_empty()));
+        assert!(loaded.messages.iter().all(|m| m.quoted_id.is_none()));
+        assert!(loaded.messages.iter().all(|m| !m.kept));
+        // A full round trip is exact.
+        let json = serde_json::to_string(&chat).unwrap();
+        let back: Chat = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, chat);
+    }
 }
