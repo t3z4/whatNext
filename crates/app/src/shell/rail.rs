@@ -99,9 +99,9 @@ impl App {
                         ui.add_space(SP_1);
                         self.rail_bug_center_entry(ui, t);
                         ui.add_space(SP_1);
-                        // The update entry, above bug center: a
-                        // click opens the update dialog; the dot
-                        // is the standing offer or staged restart.
+                        // The update entry: a click checks in the
+                        // background and answers by toast; only a
+                        // standing offer opens the dialog.
                         {
                             let dot = self.update_available();
                             let label = crate::i18n::ts("nav.update");
