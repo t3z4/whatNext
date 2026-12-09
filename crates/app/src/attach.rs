@@ -39,9 +39,13 @@ pub(crate) const MAX_SEND_BYTES: u64 = 512 * 1024 * 1024;
 /// grow, between staging and sending).
 fn staged_size_problem(size: u64) -> Option<String> {
     if size == 0 {
-        Some("the file is empty".to_owned())
+        Some(crate::i18n::t("attach.file_empty"))
     } else if size > MAX_SEND_BYTES {
-        Some(format!("the file is larger than the {} MB send limit", MAX_SEND_BYTES / 1024 / 1024))
+        Some(crate::i18n::tf(
+            "attach.file_too_large",
+            "limit",
+            &(MAX_SEND_BYTES / 1024 / 1024).to_string(),
+        ))
     } else {
         None
     }
@@ -185,18 +189,20 @@ fn standard_photo_bytes(bytes: &[u8]) -> Option<Vec<u8>> {
 /// (without the file name, which the matching send descriptor
 /// carries).
 fn read_staged_file(job: &StagedReadJob) -> StagedReadResult {
-    let meta = std::fs::metadata(&job.path).map_err(|e| format!("could not be read: {e}"))?;
+    let meta = std::fs::metadata(&job.path)
+        .map_err(|e| crate::i18n::tf("attach.file_unreadable", "error", &e.to_string()))?;
     if !meta.is_file() {
-        return Err("not a file".to_owned());
+        return Err(crate::i18n::t("attach.file_not_file"));
     }
     if let Some(problem) = staged_size_problem(meta.len()) {
         return Err(problem);
     }
-    let file = std::fs::File::open(&job.path).map_err(|e| format!("could not be read: {e}"))?;
+    let file = std::fs::File::open(&job.path)
+        .map_err(|e| crate::i18n::tf("attach.file_unreadable", "error", &e.to_string()))?;
     let mut bytes = Vec::new();
     file.take(MAX_SEND_BYTES + 1)
         .read_to_end(&mut bytes)
-        .map_err(|e| format!("could not be read: {e}"))?;
+        .map_err(|e| crate::i18n::tf("attach.file_unreadable", "error", &e.to_string()))?;
     if let Some(problem) = staged_size_problem(bytes.len() as u64) {
         return Err(problem);
     }
@@ -248,9 +254,13 @@ fn staged_send_summary(sent: usize, failed: &[(String, String)]) -> Option<Strin
         .collect::<Vec<_>>()
         .join(", ");
     if sent == 0 {
-        Some(format!("Nothing was sent. Could not send: {list}."))
+        Some(crate::i18n::tf("attach.send_none", "list", &list))
     } else {
-        Some(format!("Sent {sent} of {} files. Could not send: {list}.", sent + failed.len()))
+        Some(
+            crate::i18n::tf("attach.send_partial", "sent", &sent.to_string())
+                .replace("{total}", &(sent + failed.len()).to_string())
+                .replace("{list}", &list),
+        )
     }
 }
 
@@ -342,7 +352,7 @@ impl App {
             last_frame: None,
         };
         if !spawned {
-            capture.error = Some("could not start the capture thread".to_owned());
+            capture.error = Some(crate::i18n::t("attach.camera_capture_failed"));
         }
         self.conversation.composer.camera_capture = Some(capture);
     }
@@ -366,7 +376,7 @@ impl App {
         let _ = std::fs::create_dir_all(&dir);
         let path = pasted_image_path_in(&dir);
         if image.save(&path).is_err() {
-            self.shell.notice = Some(Notice::error("Could not save the photo.".to_owned()));
+            self.shell.notice = Some(Notice::error(crate::i18n::t("attach.photo_save_failed")));
             return;
         }
         self.conversation.composer.camera_capture = None;
@@ -401,7 +411,11 @@ impl App {
         }
         if !refused.is_empty() {
             self.shell.notice =
-                Some(Notice::error(format!("Not attached: {}.", refused.join(", "))));
+                Some(Notice::error(crate::i18n::tf(
+                    "attach.not_attached",
+                    "list",
+                    &refused.join(", "),
+                )));
         }
         // The stage belongs to the chat it was attached in;
         // `send_staged` refuses to send it anywhere else.
@@ -437,8 +451,7 @@ impl App {
         // stay in place for the user to resolve.
         if self.conversation.composer.comment_to.is_some() {
             self.shell.notice = Some(Notice::info(
-                "Files cannot be sent while a comment target is set. Remove the comment target or the files first."
-                    .to_owned(),
+                crate::i18n::t("attach.comment_target_files"),
             ));
             return;
         }
@@ -458,7 +471,7 @@ impl App {
             self.conversation.composer.staged_chat = None;
             self.conversation.composer.doc_preview = None;
             self.shell.notice = Some(Notice::info(
-                "Those files were attached in a different chat and were not sent.".to_owned(),
+                crate::i18n::t("attach.different_chat_files"),
             ));
             return;
         }
@@ -647,7 +660,7 @@ impl App {
                     if let Some(send) = &mut self.conversation.staged_send {
                         send.failed.push((
                             entry.item.name.clone(),
-                            "the connection closed before it could be sent".to_owned(),
+                            crate::i18n::t("attach.connection_closed_before_send"),
                         ));
                     }
                 }
@@ -662,7 +675,10 @@ impl App {
         if disconnected {
             if let Some(mut send) = self.conversation.staged_send.take() {
                 while let Some(entry) = send.pending.pop_front() {
-                    send.failed.push((entry.item.name.clone(), "could not be read".to_owned()));
+                    send.failed.push((
+                        entry.item.name.clone(),
+                        crate::i18n::t("attach.file_could_not_be_read"),
+                    ));
                     // The channel is disconnected, so the
                     // worker is gone: no read of this file is
                     // in flight, and its temp file can go.
@@ -818,7 +834,11 @@ impl App {
         let path = pasted_image_path_in(&dir);
         if let Err(e) = rgba.save(&path) {
             self.shell.notice =
-                Some(Notice::error(format!("Could not save the pasted image: {e}")));
+                Some(Notice::error(crate::i18n::tf(
+                    "attach.pasted_image_save_failed",
+                    "error",
+                    &e.to_string(),
+                )));
             return;
         }
         self.stage_files(ctx, vec![path.clone()]);
@@ -844,8 +864,7 @@ impl App {
         // front, the same refusal send_staged makes.
         if self.conversation.composer.comment_to.is_some() {
             self.shell.notice = Some(Notice::info(
-                "Voice notes cannot be sent while a comment target is set. Remove the comment target first."
-                    .to_owned(),
+                crate::i18n::t("attach.comment_target_voice"),
             ));
             return;
         }
@@ -880,8 +899,7 @@ impl App {
         // remove the target and finish, or cancel.
         if self.conversation.composer.comment_to.is_some() {
             self.shell.notice = Some(Notice::info(
-                "Voice notes cannot be sent while a comment target is set. Remove the comment target first."
-                    .to_owned(),
+                crate::i18n::t("attach.comment_target_voice"),
             ));
             return;
         }
