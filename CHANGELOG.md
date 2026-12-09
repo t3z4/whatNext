@@ -11,6 +11,8 @@ versioning.
 - Update checks run in the background with toast results;
   the dialog is reserved for the update offer and restart
 - Avatar glyphs are centred on their ink in the disc
+- Attachment, call, link, error, and media notices now follow
+  the app language in English and Indonesian
 
 ## [0.1.0] - 2026-12-09
 
