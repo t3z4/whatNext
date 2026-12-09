@@ -2076,8 +2076,9 @@ impl App {
                 .clone()
                 .filter(|name| !name.trim().is_empty())
                 .unwrap_or_else(|| crate::i18n::t("notifications.status_title"));
-            let body = if settings.preview && !status.body.trim().is_empty() {
-                status.body.clone()
+            let body = if settings.preview {
+                crate::notify::preview_text(&status.body)
+                    .unwrap_or_else(|| crate::i18n::t("notifications.status_body"))
             } else {
                 crate::i18n::t("notifications.status_body")
             };
