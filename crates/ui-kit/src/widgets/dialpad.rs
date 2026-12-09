@@ -5,6 +5,7 @@
 //! the number, the lookup state and what confirming means.
 
 use crate::theme::{rgb, SP_1, SP_2};
+use crate::tokens::{widgets, TEXT_CAPTION, TEXT_HEADLINE1};
 use core::theme::Tokens;
 use egui::{self, Align2, CornerRadius, FontId, RichText, Sense, Stroke, Vec2};
 
@@ -57,14 +58,14 @@ pub fn dialpad_body(
     let width = ui.available_width();
     let frame = egui::Frame::new()
         .stroke(Stroke::new(1.5, rgb(t.accent)))
-        .corner_radius(CornerRadius::same(10))
+        .corner_radius(CornerRadius::same(widgets::DIALPAD_FIELD_RADIUS))
         .inner_margin(egui::Margin::symmetric(12, 10));
     frame.show(ui, |ui| {
         ui.add(
             egui::TextEdit::singleline(phone)
                 .id(egui::Id::unique((id_salt, "input")))
                 .hint_text(labels.hint)
-                .font(FontId::proportional(15.0))
+                .font(FontId::proportional(widgets::BODY_SIZE))
                 .frame(egui::Frame::NONE)
                 .desired_width(width - 24.0),
         )
@@ -76,7 +77,7 @@ pub fn dialpad_body(
     }
     ui.add_space(SP_2);
     ui.vertical_centered(|ui| {
-        ui.label(RichText::new(labels.subtitle).size(13.0).color(rgb(t.text_secondary)));
+        ui.label(RichText::new(labels.subtitle).size(widgets::DIALPAD_SUBTITLE_SIZE).color(rgb(t.text_secondary)));
     });
     // The lookup state's reserved slot: one line tall whether
     // or not a state is showing, so the keypad below holds
@@ -87,9 +88,9 @@ pub fn dialpad_body(
         if checking {
             super::loading_row(ui, labels.checking, 14.0, t.text_secondary);
         } else if let Some(text) = labels.not_found {
-            ui.label(RichText::new(text).size(12.0).color(rgb(t.text_secondary)));
+            ui.label(RichText::new(text).size(TEXT_CAPTION).color(rgb(t.text_secondary)));
         } else if let Some(error) = labels.error {
-            ui.label(RichText::new(error).size(12.0).color(rgb(t.danger)));
+            ui.label(RichText::new(error).size(TEXT_CAPTION).color(rgb(t.danger)));
         }
     });
     ui.add_space(SP_2);
@@ -168,7 +169,7 @@ fn dialpad_keypad(ui: &mut egui::Ui, t: Tokens, id_salt: &'static str) -> Option
                         egui::pos2(center.x, center.y - 6.0),
                         Align2::CENTER_CENTER,
                         main,
-                        FontId::proportional(24.0),
+                        FontId::proportional(TEXT_HEADLINE1),
                         rgb(t.text_primary),
                     );
                     if !sub.is_empty() {
@@ -176,7 +177,7 @@ fn dialpad_keypad(ui: &mut egui::Ui, t: Tokens, id_salt: &'static str) -> Option
                             egui::pos2(center.x, center.y + 14.0),
                             Align2::CENTER_CENTER,
                             sub,
-                            FontId::proportional(11.0),
+                            FontId::proportional(widgets::KEY_SUB_SIZE),
                             rgb(t.text_secondary),
                         );
                     }

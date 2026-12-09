@@ -2,6 +2,7 @@
 //! text truncation and the panel edge seam.
 
 use crate::theme::{rgb, SP_1_5, SP_4, SP_6};
+use crate::tokens::widgets;
 use core::theme::{Rgb, Tokens};
 use egui::{self, Color32, CornerRadius, FontId, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 use unicode_segmentation::UnicodeSegmentation;
@@ -292,7 +293,7 @@ fn loading_spinner_block(ui: &mut egui::Ui, height: f32) {
 pub fn empty_state(ui: &mut egui::Ui, t: Tokens, text: &str) {
     ui.add_space(SP_6);
     ui.vertical_centered(|ui| {
-        centered_empty_label(ui, text, FontId::proportional(15.0), rgb(t.text_secondary));
+        centered_empty_label(ui, text, FontId::proportional(widgets::BODY_SIZE), rgb(t.text_secondary));
     });
     ui.add_space(SP_4);
 }

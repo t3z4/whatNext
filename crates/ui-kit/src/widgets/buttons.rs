@@ -2,6 +2,7 @@
 //! icon buttons and chips.
 
 use crate::theme::rgb;
+use crate::tokens::{TEXT_HEADING, TEXT_LABEL};
 use core::theme::{Rgb, Tokens};
 use egui::{self, Color32, CornerRadius, FontId, Pos2, Sense, Stroke, Vec2};
 
@@ -12,7 +13,7 @@ use egui::{self, Color32, CornerRadius, FontId, Pos2, Sense, Stroke, Vec2};
 /// drift apart.
 pub fn panel_title(ui: &mut egui::Ui, t: Tokens, text: &str) {
     ui.label(
-        egui::RichText::new(text).font(crate::theme::semibold(22.0)).color(rgb(t.text_primary)),
+        egui::RichText::new(text).font(crate::theme::semibold(TEXT_HEADING)).color(rgb(t.text_primary)),
     );
 }
 
@@ -139,7 +140,7 @@ pub fn button(ui: &mut egui::Ui, t: Tokens, label: &str, kind: Btn) -> egui::Res
 /// decide whether a button control fits beside their label
 /// measure with this instead of guessing.
 pub fn button_width(ui: &egui::Ui, label: &str) -> f32 {
-    let font = crate::theme::medium(12.0);
+    let font = crate::theme::medium(TEXT_LABEL);
     ui.ctx().fonts_mut(|f| f.layout_no_wrap(label.to_owned(), font, Color32::WHITE).size().x) + 28.0
 }
 
@@ -301,7 +302,7 @@ fn button_impl(
         Btn::Danger => "danger",
         Btn::Quiet => "quiet",
     };
-    let font = crate::theme::medium(12.0);
+    let font = crate::theme::medium(TEXT_LABEL);
     let text_w = ui
         .ctx()
         .fonts_mut(|f| f.layout_no_wrap(label.to_owned(), font.clone(), Color32::WHITE).size().x);
@@ -365,7 +366,7 @@ fn button_impl(
         label_center,
         egui::Align2::CENTER_CENTER,
         label,
-        crate::theme::medium(12.0 * scale),
+        crate::theme::medium(TEXT_LABEL * scale),
         rgb(text),
     );
     if loading {

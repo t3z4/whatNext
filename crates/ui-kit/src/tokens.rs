@@ -44,6 +44,35 @@ pub use core::theme::{
 /// UNVERIFIED. Do not use for new text; prefer [`TEXT_CAPTION`].
 pub const TEXT_MICRO: f32 = 10.0;
 
+/// Widget surfaces (`widgets/*`): the shipped off-ladder
+/// steps and fixed fills the component library paints with.
+/// Ladder steps stay on the shared `TEXT_*` tokens; these
+/// pin the values between rungs, literal-for-literal.
+pub mod widgets {
+    use egui::Color32;
+
+    /// Field text, dialog body and empty-state labels
+    /// (15 pt, shipped; off the WDS ladder).
+    pub const BODY_SIZE: f32 = 15.0;
+    /// Stacked menu row titles (13 pt, shipped; off-ladder).
+    pub const MENU_TITLE_SIZE: f32 = 13.0;
+    /// Dialog title (20 pt, shipped; off-ladder).
+    pub const DIALOG_TITLE_SIZE: f32 = 20.0;
+    /// Dialpad subtitle (13 pt, shipped; off-ladder).
+    pub const DIALPAD_SUBTITLE_SIZE: f32 = 13.0;
+    /// Dialpad key letter sub-labels (11 pt, shipped;
+    /// off-ladder).
+    pub const KEY_SUB_SIZE: f32 = 11.0;
+    /// Search pill radius (20 pt; the pill is 40 pt tall).
+    pub const SEARCH_PILL_RADIUS: u8 = 20;
+    /// Dialpad number field radius (10 pt, shipped).
+    pub const DIALPAD_FIELD_RADIUS: u8 = 10;
+    /// Switch thumb shadow, outer disc (black at 26).
+    pub const SWITCH_SHADOW_OUTER: Color32 = Color32::from_black_alpha(26);
+    /// Switch thumb shadow, inner disc (black at 36).
+    pub const SWITCH_SHADOW_INNER: Color32 = Color32::from_black_alpha(36);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -52,6 +81,15 @@ mod tests {
     fn new_tokens_pin_their_shipped_values() {
         assert_eq!(RADIUS_HAIRLINE, 2);
         assert_eq!(TEXT_MICRO, 10.0);
+        assert_eq!(widgets::BODY_SIZE, 15.0);
+        assert_eq!(widgets::MENU_TITLE_SIZE, 13.0);
+        assert_eq!(widgets::DIALOG_TITLE_SIZE, 20.0);
+        assert_eq!(widgets::DIALPAD_SUBTITLE_SIZE, 13.0);
+        assert_eq!(widgets::KEY_SUB_SIZE, 11.0);
+        assert_eq!(widgets::SEARCH_PILL_RADIUS, 20);
+        assert_eq!(widgets::DIALPAD_FIELD_RADIUS, 10);
+        assert_eq!(widgets::SWITCH_SHADOW_OUTER.a(), 26);
+        assert_eq!(widgets::SWITCH_SHADOW_INNER.a(), 36);
     }
 
     #[test]

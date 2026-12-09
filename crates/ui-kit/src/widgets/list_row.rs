@@ -16,6 +16,7 @@
 //! any row this component paints.
 
 use crate::theme::rgb;
+use crate::tokens::{TEXT_BODY, TEXT_CAPTION};
 use core::theme::Tokens;
 use egui::{self, CornerRadius, FontId, Pos2, Sense, Stroke, Vec2};
 
@@ -251,14 +252,14 @@ pub fn entry_row(
         Pos2::new(row.text_left(), row.rect.center().y),
         egui::Align2::LEFT_CENTER,
         label,
-        crate::theme::medium(16.0),
+        crate::theme::medium(TEXT_BODY),
         rgb(t.text_primary),
     );
     ui.painter().text(
         Pos2::new(row.rect.right() - 6.0, row.rect.center().y),
         egui::Align2::RIGHT_CENTER,
         count,
-        FontId::proportional(12.0),
+        FontId::proportional(TEXT_CAPTION),
         rgb(t.text_faint),
     );
     row.response

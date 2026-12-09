@@ -104,6 +104,13 @@ MIGRATED = [
     "crates/app/src/conversation/bubble/measure.rs",
     "crates/app/src/conversation/bubble/media.rs",
     "crates/app/src/debug_ui.rs",
+    "crates/ui-kit/src/widgets/menus.rs",
+    "crates/ui-kit/src/widgets/inputs.rs",
+    "crates/ui-kit/src/widgets/dialpad.rs",
+    "crates/ui-kit/src/widgets/buttons.rs",
+    "crates/ui-kit/src/widgets/dialog.rs",
+    "crates/ui-kit/src/widgets/list_row.rs",
+    "crates/ui-kit/src/widgets/indicators.rs",
 ]
 
 PATTERNS = [

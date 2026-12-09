@@ -13,6 +13,7 @@
 //! when the action itself is destructive).
 
 use core::theme::Tokens;
+use crate::tokens::widgets;
 
 use crate::theme::{
     dialog_frame as theme_dialog_frame, modal_backdrop, modal_shadow, popup_fill, rgb, SP_6,
@@ -100,13 +101,13 @@ pub fn dialog_content_width(ctx: &egui::Context) -> f32 {
 /// strong, primary text), the same step the confirmation
 /// modal's title wears.
 pub fn dialog_title(ui: &mut egui::Ui, text: &str) {
-    ui.label(egui::RichText::new(text).size(20.0).strong());
+    ui.label(egui::RichText::new(text).size(widgets::DIALOG_TITLE_SIZE).strong());
 }
 
 /// The dialog body: 15 pt in the secondary text color, the
 /// confirmation modal's body step.
 pub fn dialog_body(ui: &mut egui::Ui, t: Tokens, text: &str) {
-    ui.label(egui::RichText::new(text).size(15.0).color(rgb(t.text_secondary)));
+    ui.label(egui::RichText::new(text).size(widgets::BODY_SIZE).color(rgb(t.text_secondary)));
 }
 
 /// The plain two-action dialog row: Cancel first (left) as
