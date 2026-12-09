@@ -669,8 +669,12 @@ impl App {
             None => self.shell.anim.settings_key = Some(key),
             Some(prev) if prev != key => {
                 self.shell.anim.settings_key = Some(key);
+                // Rapid tab switches retarget the running fade
+                // instead of dropping the page back to
+                // transparent on every click.
+                let slot = self.shell.anim.settings_fade;
                 self.shell.anim.settings_fade =
-                    Some(self.fresh_anim(crate::motion::dur::SWITCH, ui.ctx()));
+                    Some(self.retarget_or_fresh(slot, crate::motion::dur::SWITCH, ui.ctx()));
             }
             _ => {}
         }
