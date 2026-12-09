@@ -48,36 +48,38 @@ fn button_and_chip_labels_stay_inside_a_narrow_row() {
 }
 
 #[test]
-fn rail_badge_center_keeps_a_one_digit_pill_on_the_anchor() {
-    // The historical anchor: 7 px in from the button's
-    // top-right corner. A 20 px pill ends at 55, inside the
-    // rail, so the clamp must not move it at all.
+fn rail_badge_center_hangs_the_pill_off_the_corner() {
+    // The pill's edges sit 6 px past the button's top and
+    // right edges: a 20 px pill on the 40 px button at
+    // (12, 14) ends at x 58 and starts at y 8.
     let center = rail_badge_center(rail_button_rect(), Vec2::new(20.0, 20.0), 64.0);
-    assert_eq!(center, Pos2::new(45.0, 21.0));
+    assert_eq!(center, Pos2::new(48.0, 18.0));
+    // The presence dot sits flush with the corner instead.
+    let dot = rail_dot_center(rail_button_rect(), Vec2::splat(10.0));
+    assert_eq!(dot, Pos2::new(47.0, 19.0));
 }
 
 #[test]
-fn rail_badge_center_pulls_a_wide_pill_inside_the_rail() {
+fn rail_badge_center_grows_a_wide_pill_leftward() {
     for width in [25.0, 33.0, 40.0, 52.0] {
         let size = Vec2::new(width, BADGE_HEIGHT);
         let center = rail_badge_center(rail_button_rect(), size, 64.0);
         assert!(
-            center.x + size.x / 2.0 <= 62.0 + f32::EPSILON,
-            "a {width} px pill ends at {}",
+            (center.x + size.x / 2.0 - 58.0).abs() < f32::EPSILON,
+            "a {width} px pill ends at {}, not on the 6 px offset",
             center.x + size.x / 2.0
         );
     }
-    // The "2K+" case at its measured width, against a
-    // narrower 60 px rail: pulled left from the 45 px
-    // anchor so the pill ends exactly at the 2 px inset.
-    let center = rail_badge_center(rail_button_rect(), Vec2::new(33.0, BADGE_HEIGHT), 60.0);
-    assert!((center.x - 41.5).abs() < f32::EPSILON);
+    // Against a rail too narrow for the offset, the clamp
+    // stops the right edge 2 px short of the rail's edge.
+    let center = rail_badge_center(rail_button_rect(), Vec2::new(33.0, BADGE_HEIGHT), 56.0);
+    assert!((center.x + 33.0 / 2.0 - 54.0).abs() < f32::EPSILON);
 }
 
 /// With the production fonts installed, the widest
 /// realistic badge labels must end inside the rail, and
 /// the one-digit control must sit exactly on the
-/// historical anchor (the clamp is a no-op for it).
+/// corner offsets (the clamp is a no-op for it).
 #[test]
 fn rail_badge_fits_the_rail_at_real_font_metrics() {
     let ctx = egui::Context::default();
@@ -107,9 +109,9 @@ fn rail_badge_fits_the_rail_at_real_font_metrics() {
             RAIL_WIDTH
         );
     }
-    // The one-digit control never moved.
+    // The one-digit control sits on the corner offsets.
     let (_, _, center) = &measured[0];
-    assert_eq!(*center, rail_button_rect().right_top() + Vec2::new(-7.0, 7.0));
+    assert_eq!(*center, Pos2::new(48.0, 18.0));
 }
 
 /// The quiet outline rests on the dialog surface and
@@ -166,7 +168,10 @@ fn same_label_chips_hover_independently() {
             .shapes
             .iter()
             .filter_map(|clipped| match &clipped.shape {
-                egui::Shape::Rect(rect) if (rect.rect.height() - CHIP_HEIGHT).abs() < 0.5 => {
+                egui::Shape::Rect(rect)
+                    if (rect.rect.height() - CHIP_HEIGHT).abs() < 0.5
+                        && rect.fill != egui::Color32::TRANSPARENT =>
+                {
                     Some(rect.fill)
                 }
                 _ => None,
@@ -175,7 +180,7 @@ fn same_label_chips_hover_independently() {
     }
     assert_eq!(fills.len(), 2, "both chips paint a pill: {fills:?}");
     assert_ne!(fills[0], fills[1], "hovering one same-label chip washed both");
-    assert_eq!(fills[1], rgb(t.bg_search), "the unhovered chip rests on its fill");
+    assert_eq!(fills[1], rgb(t.bg_panel), "the unhovered chip rests on its fill");
 }
 
 /// The button label sits at the native 14 pt with 16 pt

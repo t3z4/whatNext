@@ -330,6 +330,36 @@ fn state_steps_and_raised_edge_move_visibly() {
     }
 }
 
+/// The active surface wash composites to the measured native
+/// values on the shipped schemes: the dark rail disc and the
+/// dark selected row, and the light wash over the white panel
+/// and the warm rail rung.
+#[test]
+fn active_surface_step_lands_on_the_native_values() {
+    let dark = Tokens::dark();
+    assert_eq!(
+        active_surface_step(dark.bg_app, dark.text_primary),
+        Rgb(0x34, 0x35, 0x35),
+        "dark rail disc over the rail rung"
+    );
+    assert_eq!(
+        active_surface_step(dark.bg_panel, dark.text_primary),
+        Rgb(0x2D, 0x2E, 0x2E),
+        "dark selected row over the panel"
+    );
+    let light = Tokens::light();
+    assert_eq!(
+        active_surface_step(light.bg_panel, light.text_primary),
+        Rgb(0xF6, 0xF5, 0xF4),
+        "light selected row over the white panel"
+    );
+    assert_eq!(
+        active_surface_step(light.bg_app, light.text_primary),
+        Rgb(0xEF, 0xED, 0xEA),
+        "light rail disc over the warm rail rung"
+    );
+}
+
 #[test]
 fn adjust_is_identity_at_defaults() {
     let t = Tokens::dark();
