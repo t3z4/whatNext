@@ -44,14 +44,17 @@ fn index_sql(tx: &rusqlite::Transaction<'_>, name: &str) -> Result<Option<String
 /// Whether `table` has `column`. The probe reads zero rows
 /// for a missing table, so it covers that case too: a
 /// migration step whose table or column never arrived can
-/// skip its DDL instead of failing the open.
+/// skip its DDL instead of failing the open. table_xinfo,
+/// not table_info: the latter hides generated columns, so
+/// the sender_jid probe would read a present column as
+/// missing and skip its index forever.
 pub(crate) fn column_exists(
     tx: &rusqlite::Transaction<'_>,
     table: &str,
     column: &str,
 ) -> Result<bool, StoreError> {
     Ok(tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)",
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_xinfo(?1) WHERE name = ?2)",
         params![table, column],
         |row| row.get(0),
     )?)
