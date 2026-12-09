@@ -2468,11 +2468,8 @@ mod tests {
             "the note and the picture both arrive"
         );
         let note = player.audio_note.clone().expect("a note is stated");
-        assert_eq!(
-            note,
-            crate::i18n::tf("video.audio_codec_unsupported", "codec", "MP3"),
-            "the note is the localized audio-codec line"
-        );
+        // The note is the localized audio-codec line, naming MP3.
+        assert_eq!(note, crate::i18n::tf("video.audio_codec_unsupported", "codec", "MP3"));
         assert!(player.audio_position().is_none(), "no sound engine pretends to play");
     }
 
