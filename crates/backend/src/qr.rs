@@ -108,7 +108,11 @@ mod tests {
                 for dx in 0..7 {
                     let ring = dx == 0 || dx == 6 || dy == 0 || dy == 6;
                     let core = (2..=4).contains(&dx) && (2..=4).contains(&dy);
-                    assert_eq!(m.dark(ox + dx, oy + dy), ring || core, "finder at {ox},{oy} +{dx},{dy}");
+                    assert_eq!(
+                        m.dark(ox + dx, oy + dy),
+                        ring || core,
+                        "finder at {ox},{oy} +{dx},{dy}"
+                    );
                 }
             }
         }
@@ -118,5 +122,4 @@ mod tests {
             assert_eq!(m.dark(x, 6), x % 2 == 0, "timing module {x}");
         }
     }
-
 }
