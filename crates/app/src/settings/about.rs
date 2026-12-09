@@ -133,7 +133,7 @@ impl App {
             switch_row_with(ui, t, &crate::i18n::t("about_page.auto_check"), "", &mut auto);
             if auto != self.services.update.auto_check {
                 self.services.update.auto_check = auto;
-                let _ = self.persist_settings();
+                self.persist_settings_or_notice();
             }
             self.update_offer_rows(ui, t, install_kind, &ctx);
         });
@@ -249,7 +249,7 @@ impl App {
     /// to match on the next frame with no further wiring.
     pub(crate) fn apply_tray_residence(&mut self, v: bool) {
         self.services.tray_residence = v;
-        let _ = self.persist_settings();
+        self.persist_settings_or_notice();
     }
 
     pub(crate) fn page_about(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
