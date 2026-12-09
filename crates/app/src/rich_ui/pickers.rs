@@ -345,11 +345,18 @@ impl App {
                     self.conversation.picker.synced_sticker_textures.get(hash).map(|h| h.id());
                 let clicked = match texture_id {
                     Some(id) => tile_add(ui, t, |ui| {
-                        ui.add(egui::Button::image(egui::load::SizedTexture::new(
+                        let resp = ui.add(egui::Button::image(egui::load::SizedTexture::new(
                             id,
                             Vec2::new(52.0, 52.0),
-                        )))
-                        .clicked()
+                        )));
+                        resp.widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::Role::Button,
+                                true,
+                                crate::i18n::t("stickers.sticker"),
+                            )
+                        });
+                        resp.on_hover_text(crate::i18n::t("stickers.sticker")).clicked()
                     }),
                     None => tile_add(ui, t, |ui| {
                         // Two no-texture states share this
@@ -400,9 +407,19 @@ impl App {
                             ui.painter().rect_stroke(
                                 rect,
                                 CornerRadius::same(12),
-                                egui::Stroke::new(1.0_f32, rgb(t.border)),
+                                egui::Stroke::new(
+                                    1.0_f32,
+                                    rgb(core::theme::mix(t.border, t.text_faint, 0.45)),
+                                ),
                                 egui::StrokeKind::Inside,
                             );
+                            resp.widget_info(|| {
+                                egui::WidgetInfo::labeled(
+                                    egui::Role::Button,
+                                    true,
+                                    crate::i18n::t("stickers.sticker"),
+                                )
+                            });
                         }
                         resp.clicked()
                     }),
@@ -554,6 +571,9 @@ impl App {
                         rgb(core::theme::mix(t.text_faint, t.text_secondary, head_hov)),
                         rgb(t.bg_panel),
                     );
+                    head_resp.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, pack.name.clone())
+                    });
                     if head_resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                         self.open_sticker_pack(pack);
                     }
@@ -577,12 +597,19 @@ impl App {
                             }
                             let clicked = match texture_id {
                                 Some(id) => tile_add(ui, t, |ui| {
-                                    ui.add(egui::Button::image(egui::load::SizedTexture::new(
-                                        id,
-                                        Vec2::new(52.0, 52.0),
-                                    )))
-                                    .on_hover_text(&name)
-                                    .clicked()
+                                    let resp =
+                                        ui.add(egui::Button::image(egui::load::SizedTexture::new(
+                                            id,
+                                            Vec2::new(52.0, 52.0),
+                                        )));
+                                    resp.widget_info(|| {
+                                        egui::WidgetInfo::labeled(
+                                            egui::Role::Button,
+                                            true,
+                                            name.clone(),
+                                        )
+                                    });
+                                    resp.on_hover_text(&name).clicked()
                                 }),
                                 None => tile_add(ui, t, |ui| {
                                     // No art yet: the tile speaks the
@@ -617,12 +644,27 @@ impl App {
                                             ui.new_child(egui::UiBuilder::new().max_rect(spin));
                                         crate::widgets::spinner(&mut slot, 16.0);
                                     }
+                                    // The stroke follows the fill's
+                                    // 12 pt radius (the micro radius
+                                    // poked past the corners) in the
+                                    // stepped edge tone tile_add
+                                    // gives the textured tiles.
                                     ui.painter().rect_stroke(
                                         rect,
-                                        CornerRadius::same(t.radius.micro),
-                                        egui::Stroke::new(1.0_f32, rgb(t.border)),
+                                        CornerRadius::same(12),
+                                        egui::Stroke::new(
+                                            1.0_f32,
+                                            rgb(core::theme::mix(t.border, t.text_faint, 0.45)),
+                                        ),
                                         egui::StrokeKind::Inside,
                                     );
+                                    resp.widget_info(|| {
+                                        egui::WidgetInfo::labeled(
+                                            egui::Role::Button,
+                                            true,
+                                            name.clone(),
+                                        )
+                                    });
                                     resp.on_hover_text(&name).clicked()
                                 }),
                             };

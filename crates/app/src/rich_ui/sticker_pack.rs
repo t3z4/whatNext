@@ -350,7 +350,7 @@ impl App {
                                                         );
                                                         ui.painter().rect_filled(
                                                             rect,
-                                                            CornerRadius::same(t.radius.micro),
+                                                            CornerRadius::same(12),
                                                             rgb(t.bg_panel_alt),
                                                         );
                                                         ui.painter().text(
