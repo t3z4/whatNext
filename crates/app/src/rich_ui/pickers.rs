@@ -471,7 +471,10 @@ impl App {
                                 ),
                                 egui::StrokeKind::Inside,
                             );
-                            super::picker_cells::tile_label(&resp, crate::i18n::t("stickers.sticker"));
+                            super::picker_cells::tile_label(
+                                &resp,
+                                crate::i18n::t("stickers.sticker"),
+                            );
                         }
                         resp.clicked()
                     }),

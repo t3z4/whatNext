@@ -612,12 +612,7 @@ fn draw_search_layer(
             .desired_width(field_w),
     );
     if field.has_focus() {
-        painter.rect_stroke(
-            search_rect.shrink(0.75),
-            egui::CornerRadius::same(23),
-            Stroke::new(1.5_f32, rgb(t.accent)),
-            egui::StrokeKind::Inside,
-        );
+        super::picker_cells::focus_ring(&painter, search_rect, 23, t);
     }
     if field.lost_focus() && layer.input(|i| i.key_pressed(egui::Key::Enter)) && has_query {
         start_search = true;
@@ -640,7 +635,10 @@ fn draw_search_layer(
             rgb(t.text_secondary),
             rgb(t.bg_panel),
         );
-        super::picker_cells::tile_label(&clear_resp, crate::i18n::t("attach.location_search_clear"));
+        super::picker_cells::tile_label(
+            &clear_resp,
+            crate::i18n::t("attach.location_search_clear"),
+        );
         if clear_resp.has_focus() {
             painter.circle_stroke(clear_rect.center(), 13.0, Stroke::new(1.5_f32, rgb(t.accent)));
         }
@@ -677,12 +675,7 @@ fn draw_search_layer(
         );
         super::picker_cells::tile_label_enabled(&action_resp, !searching, label.clone());
         if !searching && action_resp.has_focus() {
-            painter.rect_stroke(
-                action_rect.shrink(0.75),
-                egui::CornerRadius::same(17),
-                Stroke::new(1.5_f32, rgb(t.accent)),
-                egui::StrokeKind::Inside,
-            );
+            super::picker_cells::focus_ring(&painter, action_rect, 17, t);
         }
         if !searching && action_resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             start_search = true;
@@ -769,12 +762,7 @@ fn draw_search_layer(
             rgb(t.chip_active),
         );
         if resp.has_focus() {
-            painter.rect_stroke(
-                row.shrink(0.75),
-                egui::CornerRadius::same(t.radius.small),
-                Stroke::new(1.5_f32, rgb(t.accent)),
-                egui::StrokeKind::Inside,
-            );
+            super::picker_cells::focus_ring(&painter, row, t.radius.small, t);
         }
         super::picker_cells::tile_label(&resp, hit.name.clone());
         // Ellipsized to the row, not clipped mid-glyph.

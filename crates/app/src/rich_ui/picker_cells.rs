@@ -303,7 +303,23 @@ pub(super) fn tile_label(resp: &egui::Response, label: String) {
 /// the picker controls that rest inert (a zoom bound, a
 /// search already running).
 pub(super) fn tile_label_enabled(resp: &egui::Response, enabled: bool, label: String) {
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label.clone()));
+}
+
+/// The accent focus ring a picker control paints inside
+/// `rect` at `radius` while it holds keyboard focus.
+pub(super) fn focus_ring(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    radius: u8,
+    t: core::theme::Tokens,
+) {
+    painter.rect_stroke(
+        rect.shrink(0.75),
+        CornerRadius::same(radius),
+        egui::Stroke::new(1.5_f32, rgb(t.accent)),
+        egui::StrokeKind::Inside,
+    );
 }
 
 /// Whether a contact-picker row answers `query`: the name
