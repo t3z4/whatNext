@@ -499,4 +499,3 @@ mod call_popup_tests {
         );
     }
 }
-
