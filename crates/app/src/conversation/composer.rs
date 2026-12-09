@@ -862,19 +862,6 @@ impl App {
                                     |ui| {
                                         if composer_icon(
                                             ui,
-                                            crate::icons::Icon::Attach,
-                                            t,
-                                            &crate::i18n::t("attach.menu"),
-                                        ) {
-                                            if self.conversation.composer.rich_menu_open {
-                                                self.conversation.composer.rich_menu_open = false;
-                                            } else {
-                                                self.close_composer_surfaces();
-                                                self.conversation.composer.rich_menu_open = true;
-                                            }
-                                        }
-                                        if composer_icon(
-                                            ui,
                                             crate::icons::Icon::Smile,
                                             t,
                                             &crate::i18n::t("picker.title"),
@@ -884,6 +871,19 @@ impl App {
                                             } else {
                                                 self.close_composer_surfaces();
                                                 self.conversation.picker.open = true;
+                                            }
+                                        }
+                                        if composer_icon(
+                                            ui,
+                                            crate::icons::Icon::Attach,
+                                            t,
+                                            &crate::i18n::t("attach.menu"),
+                                        ) {
+                                            if self.conversation.composer.rich_menu_open {
+                                                self.conversation.composer.rich_menu_open = false;
+                                            } else {
+                                                self.close_composer_surfaces();
+                                                self.conversation.composer.rich_menu_open = true;
                                             }
                                         }
                                         if rec_p > 0.001 {
