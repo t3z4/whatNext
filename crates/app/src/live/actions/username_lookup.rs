@@ -69,4 +69,3 @@ pub(crate) fn picker_username(
         })
         .unwrap_or_default()
 }
-

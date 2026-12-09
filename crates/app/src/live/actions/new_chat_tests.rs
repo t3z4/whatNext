@@ -420,10 +420,7 @@ fn picker_search_matches_a_known_username() {
         },
     );
     let contacts = app.new_chat_contacts();
-    let emma = contacts
-        .iter()
-        .find(|c| c.name == "Emma Wilson")
-        .expect("the saved contact lists");
+    let emma = contacts.iter().find(|c| c.name == "Emma Wilson").expect("the saved contact lists");
     assert_eq!(emma.username, "emma.wilson", "the known handle reaches the row");
     for query in ["@emma.wilson", "emma.wilson", "@EMMA"] {
         let found = filter_new_chat_contacts(&contacts, query);

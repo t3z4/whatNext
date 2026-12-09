@@ -1396,10 +1396,7 @@ fn join_preview_fetch_is_claimed_by_its_link() {
     }
     assert_eq!(fetches, 1, "one preview fetch dispatched");
     assert!(!app.do_join_group(), "a second press waits for the outcome");
-    assert!(
-        cmd_rx.try_recv().is_err(),
-        "no duplicate preview fetch for the same link"
-    );
+    assert!(cmd_rx.try_recv().is_err(), "no duplicate preview fetch for the same link");
     // The user replaces the link and previews that instead;
     // the first link's late failure is stale.
     app.panels.groups.join_link_input = "https://chat.whatsapp.com/secondcode".to_owned();
@@ -1443,22 +1440,13 @@ fn join_preview_fetch_is_claimed_by_its_link() {
 fn invite_link_reset_drops_the_old_link_at_once() {
     let (mut app, _tx, _ctx, cmd_rx) = live_app();
     let chat_id = jid_id("120363000000000002@g.us");
-    app.session
-        .live
-        .as_mut()
-        .unwrap()
-        .jids
-        .insert(chat_id, "120363000000000002@g.us".to_owned());
-    app.panels.groups.invite_link =
-        Some((chat_id, "https://chat.whatsapp.com/oldcode".to_owned()));
+    app.session.live.as_mut().unwrap().jids.insert(chat_id, "120363000000000002@g.us".to_owned());
+    app.panels.groups.invite_link = Some((chat_id, "https://chat.whatsapp.com/oldcode".to_owned()));
     assert!(crate::rich_ui::group_join::fetch_invite_link(&mut app, chat_id, false));
     assert!(app.panels.groups.invite_link.is_some(), "a fetch keeps the shown link");
     let _ = cmd_rx.try_recv();
     assert!(crate::rich_ui::group_join::fetch_invite_link(&mut app, chat_id, true));
-    assert!(
-        app.panels.groups.invite_link.is_none(),
-        "a dispatched reset drops the revoked link"
-    );
+    assert!(app.panels.groups.invite_link.is_none(), "a dispatched reset drops the revoked link");
     match cmd_rx.try_recv() {
         Ok(BackendCommand::FetchGroupInviteLink { reset, .. }) => assert!(reset),
         other => panic!("expected the reset fetch, got {other:?}"),

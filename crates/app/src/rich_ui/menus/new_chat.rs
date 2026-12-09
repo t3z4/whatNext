@@ -72,9 +72,7 @@ pub(super) fn username_lookup_block(
 /// identity (the server reports its own spelling, which
 /// may carry neither).
 pub(crate) fn same_username(a: &str, b: &str) -> bool {
-    a.trim()
-        .trim_start_matches('@')
-        .eq_ignore_ascii_case(b.trim().trim_start_matches('@'))
+    a.trim().trim_start_matches('@').eq_ignore_ascii_case(b.trim().trim_start_matches('@'))
 }
 
 /// Drops the username outcomes that answer a handle other

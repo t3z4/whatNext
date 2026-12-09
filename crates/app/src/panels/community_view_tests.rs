@@ -403,12 +403,8 @@ mod community_view_tests {
             "3000000002@g.us",
             "Harbor Lights",
         );
-        let same_name: Vec<_> = app
-            .session
-            .session_communities
-            .iter()
-            .filter(|c| c.name == "Harbor Lights")
-            .collect();
+        let same_name: Vec<_> =
+            app.session.session_communities.iter().filter(|c| c.name == "Harbor Lights").collect();
         assert_eq!(same_name.len(), 2, "both same-name communities register");
         assert!(
             same_name.iter().any(|c| c.description.as_deref() == Some("The second harbor.")),
@@ -429,11 +425,7 @@ mod community_view_tests {
             "Harbor Lights",
         );
         assert_eq!(
-            app.session
-                .session_communities
-                .iter()
-                .filter(|c| c.name == "Harbor Lights")
-                .count(),
+            app.session.session_communities.iter().filter(|c| c.name == "Harbor Lights").count(),
             2,
             "a repeated report of one community registers once"
         );
@@ -470,10 +462,7 @@ mod community_view_tests {
             .find(|c| c.name == "First Harbor")
             .expect("the earlier community registers");
         assert!(first.description.is_none(), "it does not claim the second payload");
-        assert!(
-            app.panels.pending_community_create.is_some(),
-            "the second payload stays pending"
-        );
+        assert!(app.panels.pending_community_create.is_some(), "the second payload stays pending");
         assert!(cmd_rx.try_recv().is_err(), "no picture is sent for the wrong community");
         crate::community::community_create::register_created_community(
             &mut app,

@@ -77,14 +77,7 @@ pub(crate) fn fetch_invite_link(app: &mut crate::state::App, chat_id: u64, reset
     }) {
         return false;
     }
-    if reset
-        && app
-            .panels
-            .groups
-            .invite_link
-            .as_ref()
-            .is_some_and(|(id, _)| *id == chat_id)
-    {
+    if reset && app.panels.groups.invite_link.as_ref().is_some_and(|(id, _)| *id == chat_id) {
         app.panels.groups.invite_link = None;
     }
     true
@@ -98,7 +91,11 @@ pub(crate) fn join_preview_pending(app: &crate::state::App) -> bool {
 
 /// The join dialog's checking line while the typed link's
 /// preview fetch is in flight.
-pub(crate) fn draw_join_pending(app: &crate::state::App, t: core::theme::Tokens, ui: &mut egui::Ui) {
+pub(crate) fn draw_join_pending(
+    app: &crate::state::App,
+    t: core::theme::Tokens,
+    ui: &mut egui::Ui,
+) {
     if join_preview_pending(app) {
         ui.add_space(SP_1);
         crate::widgets::loading_row(

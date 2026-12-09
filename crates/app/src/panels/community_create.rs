@@ -105,11 +105,7 @@ pub(crate) fn register_created_community(app: &mut App, jid: &str, name: &str) {
     // and picture. Only the same community reported twice
     // (its announcement chat already registered) is a
     // duplicate, and even then the Busy card clears.
-    let already = app
-        .session
-        .session_communities
-        .iter()
-        .any(|c| c.announcement_chat_id == chat_id);
+    let already = app.session.session_communities.iter().any(|c| c.announcement_chat_id == chat_id);
     if !already {
         add_session_community(app, name.to_owned(), chat_id, pending.description);
         if let Some(picture) = pending.picture {
