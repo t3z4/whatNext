@@ -287,7 +287,6 @@ fn popup_for(settings: NotifySettings, rep: &NotifyRequest, count: usize) -> (St
     } else {
         (rep.title.trim().to_owned(), new_messages_summary(count))
     }
-    }
 }
 
 /// Hands one popup to the single notification worker: a lazily
