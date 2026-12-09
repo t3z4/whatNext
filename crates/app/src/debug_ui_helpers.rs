@@ -125,6 +125,16 @@ pub(super) fn parse_vmrss(status: &str) -> Option<u64> {
     None
 }
 
+/// Section heading with an honest count: a capped list says
+/// how much of the whole it shows instead of looking complete.
+pub(super) fn count_heading(title: &str, shown: usize, total: usize) -> String {
+    if shown < total {
+        format!("{title} (showing {shown} of {total})")
+    } else {
+        format!("{title} ({total})")
+    }
+}
+
 /// Trace summary for a sync progress report.
 pub(super) fn sync_progress_summary(percent: &Option<u32>) -> String {
     match percent {

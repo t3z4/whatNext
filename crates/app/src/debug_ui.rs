@@ -413,8 +413,15 @@ impl App {
                     ));
                 }
                 ui.label(
-                    RichText::new(format!("frame p95 {p95:.1} ms · {fps:.0} fps · budget 16.7 ms"))
-                        .size(11.0),
+                    RichText::new(if frames.is_empty() {
+                        "frame: no frames measured yet".to_owned()
+                    } else {
+                        format!(
+                            "frame p95 {p95:.1} ms · {fps:.0} fps over {} frames · budget 16.7 ms",
+                            frames.len()
+                        )
+                    })
+                    .size(11.0),
                 );
                 ui.label(
                     RichText::new(format!(
@@ -485,7 +492,20 @@ impl App {
     /// Newest first, capped, monospace; empty state says so.
     fn draw_log_viewer(&mut self, ui: &mut egui::Ui) {
         ui.add_space(SP_2_5);
-        ui.label(RichText::new("Live logs").size(12.0).strong());
+        // Every match in the ring, so the heading can say how
+        // much of it the capped list below actually shows.
+        let matching = core::debug::log_ring()
+            .lock()
+            .map(|ring| {
+                ring.filtered(self.shell.debug.log_max_rank, &self.shell.debug.log_filter, usize::MAX)
+            })
+            .unwrap_or_default();
+        let shown = matching.len().min(100);
+        ui.label(
+            RichText::new(count_heading("Live logs", shown, matching.len()))
+                .size(12.0)
+                .strong(),
+        );
         ui.horizontal(|ui| {
             for (label, rank) in [
                 ("All", None),
@@ -505,16 +525,10 @@ impl App {
                     .desired_width(180.0),
             );
         });
-        let entries = core::debug::log_ring()
-            .lock()
-            .map(|ring| {
-                ring.filtered(self.shell.debug.log_max_rank, &self.shell.debug.log_filter, 100)
-            })
-            .unwrap_or_default();
-        if entries.is_empty() {
+        if matching.is_empty() {
             ui.label(RichText::new("(no log entries match)").size(10.0));
         }
-        for entry in entries.iter().rev() {
+        for entry in matching.iter().rev().take(shown) {
             ui.label(
                 RichText::new(format!(
                     "#{} {:<5} {} {}",
@@ -527,9 +541,15 @@ impl App {
     }
 
     fn trace_section(&self, ui: &mut egui::Ui, title: &str, stages: &[&str]) {
-        ui.label(RichText::new(title).size(12.0).strong());
+        let entries = self.shell.debug.trace.entries();
+        let total = entries.iter().filter(|e| stages.contains(&e.stage.as_str())).count();
+        ui.label(
+            RichText::new(count_heading(title, total.min(30), total))
+                .size(12.0)
+                .strong(),
+        );
         let mut shown = 0;
-        for entry in self.shell.debug.trace.entries().iter().rev() {
+        for entry in entries.iter().rev() {
             if stages.contains(&entry.stage.as_str()) {
                 shown += 1;
                 if shown > 30 {
@@ -563,6 +583,9 @@ impl App {
         let t = self.shell.tokens;
         let mut close = false;
         let mut do_export = false;
+        let trace_entries = self.shell.debug.trace.entries();
+        let trace_total = trace_entries.len();
+        let trace_bodies = trace_entries.iter().filter(|e| e.body.is_some()).count();
         egui::Window::new("Export debug bundle")
             .collapsible(false)
             .resizable(false)
@@ -576,6 +599,14 @@ impl App {
                      report if one exists. It is written to the app data \
                      dir under debug/, nothing is uploaded anywhere; attach \
                      it to a GitHub issue yourself if you want to share it.",
+                );
+                ui.add_space(SP_1_5);
+                ui.label(
+                    RichText::new(format!(
+                        "Timeline right now: {trace_total} entries, {trace_bodies} carrying a \
+                         message body. Bodies are left out unless you opt in below."
+                    ))
+                    .size(12.0),
                 );
                 ui.add_space(SP_1_5);
                 let mut include = self.shell.debug.include_bodies;

@@ -361,7 +361,10 @@ their account again on first run.
 logs under `<data dir>/debug/` in every build. The pinned
 DEBUG banner, the inspector screen (with a live log viewer:
 structured tracing records, filterable by severity and
-module/text) and the live performance overlay (F9 or the
+module/text; capped sections and the log list state how many
+of the matching entries they show, and the bundle dialog
+states the timeline entry and body counts before export) and
+the live performance overlay (F9 or the
 banner button: frame-time graph against the 16.7 ms budget,
 FPS, p95, resident memory, archive size, backend event
 rate, queued events; unmeasurable values read "n/a")

@@ -29,6 +29,12 @@ fn frame_stats_and_byte_formatting_are_measured_not_invented() {
     assert_eq!(format_bytes(5 * 1024 * 1024), "5.0 MiB");
     assert_eq!(parse_vmrss("Name:\tx\nVmRSS:\t  2048 kB\n"), Some(2048 * 1024));
     assert_eq!(parse_vmrss("Name:\tx\n"), None);
+    assert_eq!(count_heading("Live logs", 0, 0), "Live logs (0)");
+    assert_eq!(count_heading("Live logs", 12, 12), "Live logs (12)");
+    assert_eq!(
+        count_heading("Live logs", 100, 342),
+        "Live logs (showing 100 of 342)"
+    );
 }
 
 #[test]
