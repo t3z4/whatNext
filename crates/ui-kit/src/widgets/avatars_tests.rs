@@ -412,4 +412,35 @@ mod tests {
         assert!(text_runs(&shapes).is_empty(), "loadings carry no text: {:?}", text_runs(&shapes));
         assert!(disc_fills(&shapes).is_empty(), "no fake row discs");
     }
+
+    /// Every default-avatar pair keeps its glyph readable on
+    /// its disc in both registers: the WCAG contrast ratio
+    /// stays at or above the 3:1 floor for large marks, so a
+    /// palette edit cannot wash an initial or silhouette out
+    /// in either theme.
+    #[test]
+    fn avatar_pairs_keep_glyph_contrast_in_both_registers() {
+        fn luminance(c: egui::Color32) -> f32 {
+            fn channel(v: u8) -> f32 {
+                let v = f32::from(v) / 255.0;
+                if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+            }
+            0.2126 * channel(c.r()) + 0.7152 * channel(c.g()) + 0.0722 * channel(c.b())
+        }
+        fn ratio(a: egui::Color32, b: egui::Color32) -> f32 {
+            let (hi, lo) = (luminance(a).max(luminance(b)), luminance(a).min(luminance(b)));
+            (hi + 0.05) / (lo + 0.05)
+        }
+        for seed in 0..8u8 {
+            for pair in [avatar_pair(seed), avatar_pair_light(seed)] {
+                assert!(
+                    ratio(pair.disc, pair.glyph) >= 3.0,
+                    "seed {seed} pair {pair:?} ratio {}",
+                    ratio(pair.disc, pair.glyph)
+                );
+            }
+        }
+        let own = own_avatar_pair();
+        assert!(ratio(own.disc, own.glyph) >= 3.0, "own pair ratio {}", ratio(own.disc, own.glyph));
+    }
 }
