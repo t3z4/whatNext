@@ -2137,7 +2137,9 @@ mod tests {
         // the add-another line has no plus prefix, and the
         // phone readout follows the email.
         assert!(!texts.iter().any(|t| t.contains("Asia/Makassar") || t.contains("+ Add")));
-        assert!(texts.iter().any(|t| t == "Add another website") && email < at("+62 858-2242-1144"));
+        assert!(
+            texts.iter().any(|t| t == "Add another website") && email < at("+62 858-2242-1144")
+        );
     }
 
     /// A save failure lands in the editor and keeps it
