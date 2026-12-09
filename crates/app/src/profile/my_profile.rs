@@ -1232,13 +1232,18 @@ fn draw_about_dialog(
                 if text.chars().count() > 50 {
                     text = text.chars().take(50).collect();
                 }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(
-                        RichText::new(format!("{}/50", text.chars().count()))
-                            .size(12.0)
-                            .color(rgb(t.text_secondary)),
+                {
+                    let width = ui.available_width();
+                    let (rect, _) =
+                        ui.allocate_exact_size(Vec2::new(width, 16.0), egui::Sense::hover());
+                    ui.painter().text(
+                        egui::Pos2::new(rect.right(), rect.center().y),
+                        egui::Align2::RIGHT_CENTER,
+                        format!("{}/50", text.chars().count()),
+                        egui::FontId::proportional(12.0),
+                        rgb(t.text_secondary),
                     );
-                });
+                }
                 if emoji_open {
                     ui.add_space(SP_1);
                     egui::ScrollArea::vertical()
@@ -1427,9 +1432,15 @@ fn draw_about_dialog(
                     }
                 }
                 ui.add_space(SP_2_5);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let (rect, resp) =
-                        ui.allocate_exact_size(Vec2::splat(52.0), egui::Sense::click());
+                {
+                    let width = ui.available_width();
+                    let (row, _) =
+                        ui.allocate_exact_size(Vec2::new(width, 52.0), egui::Sense::hover());
+                    let rect = egui::Rect::from_min_size(
+                        egui::Pos2::new(row.right() - 52.0, row.top()),
+                        Vec2::splat(52.0),
+                    );
+                    let resp = ui.interact(rect, egui::Id::unique("about_confirm"), egui::Sense::click());
                     ui.painter().circle_filled(rect.center(), 26.0, rgb(t.accent));
                     crate::icons::draw(
                         ui.painter(),
@@ -1442,7 +1453,7 @@ fn draw_about_dialog(
                     if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                         confirm = true;
                     }
-                });
+                }
             });
         });
     about_dlg_set(ui, "about_dlg_text", text.clone());
