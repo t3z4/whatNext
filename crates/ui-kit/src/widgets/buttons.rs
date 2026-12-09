@@ -347,7 +347,16 @@ pub fn badge_size(ui: &egui::Ui, label: &str, scale: f32) -> Vec2 {
     let font = FontId::proportional(BADGE_FONT * scale);
     let text_w =
         ui.ctx().fonts_mut(|f| f.layout_no_wrap(label.to_owned(), font, Color32::WHITE).size().x);
-    Vec2::new((text_w + 2.0 * BADGE_PAD_X).max(BADGE_HEIGHT) * scale, BADGE_HEIGHT * scale)
+    badge_size_for_text_w(text_w, scale)
+}
+
+/// The badge size for an already-measured label width: the
+/// padding and the height floor scale once, with the text.
+/// (The text arrives measured at the scaled font, so scaling
+/// the summed width again would charge the padding twice and
+/// widen a scaled badge past the label it paints.)
+pub fn badge_size_for_text_w(text_w: f32, scale: f32) -> Vec2 {
+    Vec2::new((text_w + 2.0 * BADGE_PAD_X * scale).max(BADGE_HEIGHT * scale), BADGE_HEIGHT * scale)
 }
 
 /// Paints one count badge centred at `center`, in the badge
@@ -695,6 +704,20 @@ mod tests {
     /// rail. Kept as a literal so ui-kit never reaches into app state.
     const RAIL_WIDTH: f32 = 64.0;
     use std::cell::RefCell;
+
+    #[test]
+    fn badge_size_scales_padding_and_floor_once() {
+        // One digit at rest: the height floor, a circle.
+        assert_eq!(badge_size_for_text_w(7.0, 1.0), Vec2::new(20.0, 20.0));
+        // A wide label at rest: text plus both pads.
+        assert_eq!(badge_size_for_text_w(22.0, 1.0), Vec2::new(34.0, 20.0));
+        // Scaled: the text arrives already measured at the
+        // scaled font (44 for the same label at 2x), so the
+        // pads scale once beside it, never a second time
+        // through the summed width.
+        assert_eq!(badge_size_for_text_w(44.0, 2.0), Vec2::new(68.0, 40.0));
+        assert_eq!(badge_size_for_text_w(14.0, 2.0), Vec2::new(40.0, 40.0));
+    }
 
     /// The rail geometry the badge math is stated against: a
     /// 40 px button centred in the 64 px rail, so its rect
