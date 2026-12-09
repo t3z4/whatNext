@@ -221,9 +221,9 @@ crate. Without them, a broken standalone combination (for example
 the backend without its `calls` feature) could pass unnoticed, and
 the `store` crate would never be resolved on its own.
 
-The full test suite can run on a separate build machine:
-`scripts/box-gate.sh` resumes a box, syncs the branch, runs this
-section's gate plus the module fences there, and collects the results.
+The full test suite can also run on a separate build machine:
+`scripts/box-gate.sh` syncs the branch there, runs this
+section's checks plus the module fences, and collects the results.
 
 Changes land one pull request at a time into `staging`,
 gated by the CI matrix above, and collect there until a
@@ -476,8 +476,8 @@ are the long-lived branches. There is no automatic promotion.
   the GitHub Release with the staged assets and signed
   checksums. The same workflow can be run manually from the
   Actions tab with an existing tag as input, for example to
-  rebuild a failed release. The next release is a big one; its
-  version is decided at release time by scope.
+  rebuild a failed release. The version of each release is
+  decided at release time by the scope of its changes.
 - That is the whole flow: branch off `staging`, pull request
   to `staging`, required CI green, review, merge, delete the
   branch; promote `staging` to `main` by pull request; tag
@@ -552,11 +552,11 @@ connection events as they arrive.
 ## Translations
 
 User-facing strings live in locale files. English is the source
-locale; Indonesian is complete at 1,314 keys, at parity with
-English in every domain (the coverage list is in
-`docs/I18N.md`). There is no add-a-language path in
-Settings: the UI language follows the system locale or a stored
-override. Adding a language means adding a
-`crates/app/locales/<code>/` directory and registering its files
-in the loader lists in `crates/app/src/i18n.rs`; see
+locale; Indonesian is complete at 1,315 keys, at parity with
+English in every domain (the coverage details are in
+`docs/I18N.md`). The UI language follows the system locale by
+default, and Settings, Advanced, App language can override it
+to English or Bahasa Indonesia. Adding a new language means
+adding a `crates/app/locales/<code>/` directory and registering
+its files in the loader lists in `crates/app/src/i18n.rs`; see
 `docs/I18N.md` for the layout and the key rules.
