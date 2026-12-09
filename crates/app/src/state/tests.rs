@@ -1607,7 +1607,6 @@ fn density_factor_steps_down_in_small_modes() {
     assert_eq!(LayoutMode::SinglePane.density_factor(), 0.97);
     assert_eq!(LayoutMode::Portrait.density_factor(), 0.94);
 }
-}
 
 /// Single-pane chrome: the bottom navigation bar shows on
 /// the tab screens and hides under full-screen content and
