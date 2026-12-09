@@ -254,6 +254,19 @@ impl App {
                         "channels.empty_title",
                         "channels.empty_caption",
                     );
+                } else if rows.is_empty() {
+                    // A search that matches none of the
+                    // account's own channels says so, the
+                    // same no-match state the other list
+                    // panels carry; it never offers a
+                    // directory the surface does not have.
+                    crate::empty_states::composed(
+                        ui,
+                        t,
+                        crate::icons::Icon::Search,
+                        "channels.no_match",
+                        "chats.no_match_caption",
+                    );
                 }
                 let mut clicked: Option<u64> = None;
                 let mut row_pick: Option<(u64, ChannelPick)> = None;
@@ -313,6 +326,14 @@ impl App {
             .collect();
         let (clicked, row_pick) = self.channels_row_list(ui, &rows);
         self.apply_channel_row_pick(clicked, row_pick);
+        if rows.is_empty() && !query.is_empty() {
+            crate::empty_states::inline(
+                ui,
+                t,
+                crate::empty_states::Pictogram::Search,
+                &crate::i18n::t("channels.no_match"),
+            );
+        }
         if query.is_empty() {
             ui.add_space(SP_4);
             if Self::channel_outline_button(
@@ -1406,6 +1427,10 @@ mod tests {
                 "a no-match search offers no directory surface: {painted:?}"
             );
         }
+        assert!(
+            painted.iter().any(|text| text.contains("No channels match this search")),
+            "a no-match search says so instead of painting a blank panel: {painted:?}"
+        );
     }
 
     /// While a channel create is in flight the Create

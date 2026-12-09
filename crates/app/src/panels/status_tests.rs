@@ -727,6 +727,29 @@ fn portrait_updates_surface_composes_cards() {
     );
 }
 
+/// A portrait Updates search that matches no status
+/// author says so under the card row instead of leaving
+/// the section looking merely short.
+#[test]
+fn portrait_updates_search_no_match_says_so() {
+    let ctx = egui::Context::default();
+    let mut app = updates_app(&ctx);
+    app.shell.single_pane = true;
+    app.shell.portrait = true;
+    app.apply_status_received(status("s1", SARAH, "Sarah", "hello status", 1_700_000_000, false));
+    app.panels.updates.portrait_search_open = true;
+    app.panels.updates.portrait_search = "zzz-no-match".to_owned();
+    let texts = drive_portrait(&ctx, &mut app);
+    assert!(
+        texts.iter().any(|x| {
+            x.contains("No status updates match this search")
+                || x.contains("Tidak ada pembaruan status yang cocok")
+        }),
+        "the no-match note paints: {texts:?}"
+    );
+    assert!(!texts.iter().any(|x| x == "Sarah"), "the filtered author card is gone: {texts:?}");
+}
+
 /// A text status's card cover is the status's own
 /// background colour at card size: the cover is the
 /// status itself, never stock imagery.
