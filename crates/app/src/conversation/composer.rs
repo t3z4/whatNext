@@ -588,8 +588,8 @@ impl App {
                                                         .color(qs_color),
                                                 );
                                                 ui.label(
-                                                    RichText::new(crate::widgets::truncate_chars(
-                                                        &qbody, 64,
+                                                    RichText::new(core::bidi::display(
+                                                        &crate::widgets::truncate_chars(&qbody, 64),
                                                     ))
                                                     .size(crate::bubble::INNER_BODY_SIZE)
                                                     .color(rgb(t.text_secondary)),
@@ -655,8 +655,8 @@ impl App {
                                                     .color(cs_color),
                                                 );
                                                 ui.label(
-                                                    RichText::new(crate::widgets::truncate_chars(
-                                                        &cbody, 64,
+                                                    RichText::new(core::bidi::display(
+                                                        &crate::widgets::truncate_chars(&cbody, 64),
                                                     ))
                                                     .size(crate::bubble::INNER_BODY_SIZE)
                                                     .color(rgb(t.text_secondary)),
@@ -862,19 +862,6 @@ impl App {
                                     |ui| {
                                         if composer_icon(
                                             ui,
-                                            crate::icons::Icon::Attach,
-                                            t,
-                                            &crate::i18n::t("attach.menu"),
-                                        ) {
-                                            if self.conversation.composer.rich_menu_open {
-                                                self.conversation.composer.rich_menu_open = false;
-                                            } else {
-                                                self.close_composer_surfaces();
-                                                self.conversation.composer.rich_menu_open = true;
-                                            }
-                                        }
-                                        if composer_icon(
-                                            ui,
                                             crate::icons::Icon::Smile,
                                             t,
                                             &crate::i18n::t("picker.title"),
@@ -884,6 +871,19 @@ impl App {
                                             } else {
                                                 self.close_composer_surfaces();
                                                 self.conversation.picker.open = true;
+                                            }
+                                        }
+                                        if composer_icon(
+                                            ui,
+                                            crate::icons::Icon::Attach,
+                                            t,
+                                            &crate::i18n::t("attach.menu"),
+                                        ) {
+                                            if self.conversation.composer.rich_menu_open {
+                                                self.conversation.composer.rich_menu_open = false;
+                                            } else {
+                                                self.close_composer_surfaces();
+                                                self.conversation.composer.rich_menu_open = true;
                                             }
                                         }
                                         if rec_p > 0.001 {
@@ -899,7 +899,9 @@ impl App {
                                                 if rec_p < 0.999 {
                                                     ui.set_opacity(rec_p);
                                                 }
-                                                draw_recording_bar(self, ui, t, now);
+                                                super::composer_recording::draw_recording_bar(
+                                                    self, ui, t, now,
+                                                );
                                             });
                                             has_text = true;
                                         } else {
@@ -1112,6 +1114,25 @@ impl App {
                                             );
                                             let sresp = sresp
                                                 .on_hover_cursor(egui::CursorIcon::PointingHand);
+                                            // The slot is one button
+                                            // with two faces: the
+                                            // microphone on an empty
+                                            // draft, send once there
+                                            // is a take or a draft to
+                                            // send. Its spoken label
+                                            // follows the face.
+                                            let slot_label = if has_text {
+                                                crate::i18n::t("composer.send")
+                                            } else {
+                                                crate::i18n::t("voice.record_label")
+                                            };
+                                            sresp.widget_info(|| {
+                                                egui::WidgetInfo::labeled(
+                                                    egui::Role::Button,
+                                                    true,
+                                                    slot_label.clone(),
+                                                )
+                                            });
                                             let sc = srect.center();
                                             let pulse_r = slot_r;
                                             // The microphone and the send
@@ -1577,7 +1598,7 @@ impl App {
                     ui.ctx(),
                     egui::Id::unique("qr_popup"),
                     egui::Order::Foreground,
-                    (full_rect.width() - fmargin * 2.0 - 90.0).max(200.0) + 24.0,
+                    super::composer_popup_width(full_rect.width(), fmargin) + 24.0,
                 );
                 egui::Area::new(egui::Id::unique("qr_popup"))
                     .fixed_pos(Pos2::new(
@@ -1591,7 +1612,7 @@ impl App {
                     .order(egui::Order::Foreground)
                     .show(ui.ctx(), |ui| {
                         crate::theme::popup_frame(t).show(ui, |ui| {
-                            ui.set_width((full_rect.width() - fmargin * 2.0 - 90.0).max(200.0));
+                            ui.set_width(super::composer_popup_width(full_rect.width(), fmargin));
                             for (idx, reply) in matches.iter().enumerate() {
                                 let preview = if reply.message.chars().count() <= 48 {
                                     reply.message.clone()
@@ -1938,224 +1959,11 @@ fn composer_card(ui: &mut egui::Ui, t: Tokens, content: impl FnOnce(&mut egui::U
 /// states of one control (the composer's microphone/send morph).
 /// Callers pass opaque colors, so scaling the alpha channel is
 /// the whole fade.
-fn fade(color: Color32, f: f32) -> Color32 {
+pub(super) fn fade(color: Color32, f: f32) -> Color32 {
     let a = (f32::from(color.a()) * f.clamp(0.0, 1.0)) as u8;
     Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), a)
 }
 
-/// The live recording bar: pulsing dot, running timer, level
-/// waveform and cancel, in place of the composer input.
-fn draw_recording_bar(app: &mut App, ui: &mut egui::Ui, t: Tokens, now: f64) {
-    // Live state (timer, levels, pulse): wake on cadence while mounted.
-    ui.ctx().request_repaint_after(std::time::Duration::from_millis(
-        crate::motion::RECORDING_REPAINT_MS,
-    ));
-    let secs = app.media.recorder.as_ref().map_or(0, |r| r.elapsed_secs());
-    let levels = app.media.recorder.as_ref().map_or(Vec::new(), |r| r.levels(24));
-    let mut cancel = false;
-    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-        // The pulsing red dot, a soft breathing alpha.
-        let (dot, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
-        // Animations off: the dot rests at full alpha; the
-        // running timer still carries the live state.
-        let pulse = if crate::motion::enabled(ui.ctx()) {
-            0.55 + 0.45 * f32::sin((now * crate::motion::RECORDING_PULSE_RATE) as f32)
-        } else {
-            1.0
-        };
-        let red = rgb(t.danger);
-        ui.painter().circle_filled(dot.center(), 5.5, fade(red, pulse));
-        let label = format!("{:02}:{:02}", secs / 60, secs % 60);
-        ui.label(
-            RichText::new(label).font(crate::theme::semibold(12.0)).color(rgb(t.text_primary)),
-        );
-        // The level waveform grows across whatever width the row
-        // still has, leaving room for the cancel control.
-        let wave_w = (ui.available_width() - 42.0).max(60.0);
-        let (wave, _) = ui.allocate_exact_size(Vec2::new(wave_w, 22.0), Sense::hover());
-        let bars = levels.len().max(1);
-        let bw = wave.width() / bars as f32;
-        for (i, level) in levels.iter().enumerate() {
-            let h = (wave.height() * level.clamp(0.04, 1.0)).max(2.0);
-            let x = wave.left() + i as f32 * bw;
-            let rect = egui::Rect::from_min_size(
-                Pos2::new(x + 0.5, wave.center().y - h / 2.0),
-                Vec2::new((bw - 1.5).max(1.0), h),
-            );
-            // Neutral waveform, like native: the green accent
-            // belongs to sent voice notes, not the live bar.
-            ui.painter().rect_filled(
-                rect,
-                CornerRadius::same(crate::theme::RADIUS_HAIRLINE),
-                rgb(t.text_secondary),
-            );
-        }
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            // Discard wears the delete glyph, not the generic
-            // close glyph: the control throws the recording
-            // away, and the X stays with the non-destructive
-            // dismissals (the reply and edit bars) whose state
-            // survives being closed.
-            if crate::widgets::icon_button(
-                ui,
-                t,
-                crate::icons::Icon::Delete,
-                30.0,
-                &crate::i18n::t("attach.recording_cancel"),
-                None,
-            )
-            .clicked()
-            {
-                cancel = true;
-            }
-        });
-    });
-    if cancel {
-        app.cancel_recording();
-    }
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    // The line height the shipped theme produces for the
-    // Body font (14 px Inter): the value the layout probe
-    // measured in the running app, where a one-line field is
-    // 29 px tall including its 12 px of frame margins.
-    const LINE_H: f32 = 17.0;
-
-    #[test]
-    fn empty_draft_is_the_one_line_pill() {
-        assert_eq!(composer_field_height(1, LINE_H), 29.0);
-        // The row is floored at the 36 px icon buttons, so a
-        // one-line (or degenerate zero-row) draft yields
-        // exactly the one-line row the shipped pill has.
-        assert_eq!(composer_row_height(1, LINE_H), 36.0);
-        assert_eq!(composer_row_height(0, LINE_H), 36.0);
-    }
-
-    #[test]
-    fn multiline_draft_grows_one_line_at_a_time() {
-        assert_eq!(composer_field_height(2, LINE_H), 46.0);
-        assert_eq!(composer_row_height(2, LINE_H), 46.0);
-        assert_eq!(composer_row_height(3, LINE_H), 63.0);
-    }
-
-    #[test]
-    fn growth_is_capped_at_the_max_rows() {
-        assert_eq!(composer_row_height(12, LINE_H), composer_row_height(COMPOSER_MAX_ROWS, LINE_H));
-        assert_eq!(composer_field_height(12, LINE_H), 97.0);
-    }
-
-    #[test]
-    fn autofocus_fires_only_on_an_unblocked_open_transition() {
-        // The open frame itself, nothing in the way: focus.
-        assert!(composer_autofocus(true, None));
-        // Any later repaint of the same open chat: never.
-        assert!(!composer_autofocus(false, None));
-        // A blocked open is refused outright; the transition is
-        // consumed by the caller either way, so a block can
-        // never become a delayed steal once it lifts.
-        for block in
-            [ComposerFocusBlock::Modal, ComposerFocusBlock::Surface, ComposerFocusBlock::OtherField]
-        {
-            assert!(!composer_autofocus(true, Some(block)), "{block:?} must block");
-            assert!(!composer_autofocus(false, Some(block)));
-        }
-    }
-
-    #[test]
-    fn open_transition_is_a_switch_or_a_reappearance() {
-        // First draw ever: the pane opens.
-        assert!(composer_open_transition(None, 7, 100));
-        // Same chat, consecutive frame: a repaint, no transition.
-        assert!(!composer_open_transition(Some((7, 99)), 7, 100));
-        // A different chat on the next frame: the switch.
-        assert!(composer_open_transition(Some((7, 99)), 8, 100));
-        // Same chat after a gap (the pane was not drawn in
-        // between): the pane appearing again is an open.
-        assert!(composer_open_transition(Some((7, 90)), 7, 100));
-    }
-
-    #[test]
-    fn caret_prefix_bounds_the_quick_reply_fragment() {
-        // No known caret: the whole draft is the prefix.
-        assert_eq!(draft_prefix_at_caret("hi /h", None), "hi /h");
-        // The caret ends the prefix, counting characters.
-        assert_eq!(draft_prefix_at_caret("hi /h there", Some(5)), "hi /h");
-        assert_eq!(draft_prefix_at_caret("héllo /h", Some(8)), "héllo /h");
-        // A caret past the end clamps to the whole draft.
-        assert_eq!(draft_prefix_at_caret("hi", Some(99)), "hi");
-        assert_eq!(draft_prefix_at_caret("hi", Some(0)), "");
-    }
-
-    #[test]
-    fn emoticons_convert_as_whole_tokens() {
-        assert_eq!(replace_emoticons("hello :)"), "hello 🙂");
-        assert_eq!(replace_emoticons(":-) :-( :D ;)"), "🙂 🙁 😀 😉");
-        assert_eq!(replace_emoticons("<3"), "❤️");
-        assert_eq!(replace_emoticons("great :P!"), "great 😛!");
-        // Sentence punctuation stays behind the emoji.
-        assert_eq!(replace_emoticons("ok :)."), "ok 🙂.");
-        // Fused spellings never convert: not inside a word,
-        // a path, a URL or a time.
-        assert_eq!(replace_emoticons("a:)b"), "a:)b");
-        assert_eq!(replace_emoticons("see http://x.id/a:) now"), "see http://x.id/a:) now");
-        assert_eq!(replace_emoticons("jam 12:30 :)"), "jam 12:30 🙂");
-        // Plain text and real emoji pass through untouched.
-        assert_eq!(replace_emoticons("no faces here"), "no faces here");
-        assert_eq!(replace_emoticons("already 🙂 done"), "already 🙂 done");
-    }
-
-    #[test]
-    fn cleared_draft_returns_to_one_line() {
-        // The height functions are stateless: whatever the
-        // draft grew to while typing, one visual row always
-        // maps back to the one-line height, so clearing the
-        // draft (or sending it) shrinks the pill on the same
-        // frame.
-        assert_eq!(composer_row_height(5, LINE_H), 97.0);
-        assert_eq!(composer_row_height(1, LINE_H), 36.0);
-    }
-
-    #[test]
-    fn text_bottom_line_is_centred_on_the_icons_at_every_row_count() {
-        // The invariant pins: the bottom text line's
-        // centre sits on the icon buttons' centre (the row's
-        // bottom 18 px) for a one-line draft and for every
-        // multi-line draft. egui's `Margin` stores `i8`, so
-        // the split rounds down and the line lands at most
-        // 0.5 px above exact centre. The old symmetric 6/6
-        // split missed it by 3.5 px in opposite directions:
-        // 3.5 above for one line (the scroll area anchors the
-        // short field at the row top), 3.5 below once the
-        // field fills the row.
-        for rows in 1..=COMPOSER_MAX_ROWS {
-            let (top, bottom) = composer_field_margins(rows, LINE_H);
-            assert_eq!(top + bottom, COMPOSER_FIELD_MARGIN_Y);
-            let row_h = composer_row_height(rows, LINE_H);
-            let bottom_line_centre = top + (rows - 1) as f32 * LINE_H + LINE_H / 2.0;
-            let icon_centre = row_h - COMPOSER_ROW_MIN_H / 2.0;
-            assert!(
-                (bottom_line_centre - icon_centre).abs() <= 0.5,
-                "rows={rows}: bottom line centre {bottom_line_centre} vs icons {icon_centre}"
-            );
-        }
-    }
-
-    #[test]
-    fn field_margin_split_follows_the_row_count() {
-        // One line at the shipped size: the field is 29 px in
-        // a 36 px row, so the text block moves to the field's
-        // bottom (9 top, 3 bottom) to meet the icons' centre.
-        assert_eq!(composer_field_margins(1, LINE_H), (9.0, 3.0));
-        // Once the field fills the row the split flips: 2 top,
-        // 10 bottom, so the bottom line meets the icons.
-        assert_eq!(composer_field_margins(2, LINE_H), (2.0, 10.0));
-        assert_eq!(composer_field_margins(5, LINE_H), (2.0, 10.0));
-        // At a line height that fills the row exactly the
-        // split is symmetric again.
-        assert_eq!(composer_field_margins(1, 24.0), (6.0, 6.0));
-    }
-}
+#[path = "composer_tests.rs"]
+mod tests;

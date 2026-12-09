@@ -1097,7 +1097,11 @@ impl App {
                             });
                             ui.add_space(SP_2);
                             egui::ScrollArea::vertical()
-                                .max_height((screen.height() * 0.6).max(160.0))
+                                .max_height(
+                                    (screen.height() * 0.6)
+                                        .max(160.0)
+                                        .min((screen.height() - 96.0).max(0.0)),
+                                )
                                 .auto_shrink([false, true])
                                 .show(ui, |ui| {
                                     for section in sections {
@@ -1190,9 +1194,8 @@ impl App {
         let expanded = ctx
             .data(|d| d.get_temp::<bool>(egui::Id::unique("reaction_expanded_snap")))
             .unwrap_or(false);
-        let mut picked: Option<String> = None;
-        let mut close = false;
-        let mut expand = false;
+        let (mut picked, mut close, mut expand): (Option<String>, bool, bool) =
+            (None, false, false);
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             close = true;
         }
@@ -1267,7 +1270,9 @@ impl App {
                             },
                         );
                     } else {
-                        ui.horizontal(|ui| {
+                        // Wrap instead of overflowing both edges at a raised scale.
+                        ui.set_max_width((ui.ctx().content_rect().width() - 40.0).max(0.0));
+                        ui.horizontal_wrapped(|ui| {
                             for emoji in QUICK_REACTIONS {
                                 if ui
                                     .add(
@@ -1391,13 +1396,24 @@ impl App {
                 }
                 let frame = crate::widgets::dialog_frame(t);
                 show_popup(frame, t, ui, |ui| {
-                    ui.set_width(272.0);
+                    // The 272 pt preference yields to a
+                    // narrow point width (a raised render
+                    // scale shrinks it under the window
+                    // minimum): the dialog frame's padding
+                    // plus both edge margins come off first,
+                    // like every other centered dialog.
+                    ui.set_width(crate::widgets::dialog_content_width_for(
+                        ui.ctx().content_rect().width(),
+                        272.0,
+                    ));
                     ui.add_enabled_ui(!exiting, |ui| {
                         message_info_header(ui, t, &msg, &mut close);
                         crate::widgets::show_scroll_area(
                             ui,
                             "message_info_scroll",
-                            egui::ScrollArea::vertical().max_height(300.0),
+                            egui::ScrollArea::vertical().max_height(
+                                300.0_f32.min((ui.ctx().content_rect().height() - 180.0).max(0.0)),
+                            ),
                             |ui| {
                                 let any_section = message_info_receipt_sections(ui, t, &sections);
                                 if !any_section {
@@ -1662,13 +1678,7 @@ impl App {
                                     .color(rgb(t.text_faint)),
                             );
                         }
-                        super::group_join::draw_join_preview(self, t, ui);
-                        if let Some(error) = &self.panels.groups.join_link_error {
-                            ui.add_space(SP_1);
-                            ui.label(
-                                RichText::new(error.clone()).size(CAPTION).color(rgb(t.danger)),
-                            );
-                        }
+                        super::group_join::draw_join_status(self, t, ui);
                         ui.add_space(SP_6);
                         ui.horizontal(|ui| {
                             if crate::widgets::button(
@@ -1685,7 +1695,9 @@ impl App {
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
-                                        if crate::widgets::button(
+                                        let preview_pending =
+                                            super::group_join::join_preview_pending(self);
+                                        if crate::widgets::button_enabled(
                                             ui,
                                             t,
                                             &crate::i18n::t(
@@ -1696,6 +1708,7 @@ impl App {
                                                 },
                                             ),
                                             crate::widgets::Btn::Primary,
+                                            !preview_pending,
                                         )
                                         .clicked()
                                         {
@@ -1726,6 +1739,7 @@ impl App {
             self.panels.groups.join_link_open = false;
             self.panels.groups.join_link_error = None;
             self.panels.groups.join_preview = None;
+            self.panels.groups.join_preview_pending = None;
         }
     }
 
@@ -1948,6 +1962,10 @@ impl App {
             if digits.len() >= 7 {
                 self.panels.new_chat.phone = self.panels.new_chat.search.trim().to_owned();
             }
+            // Leaving the picker abandons its lookups, the
+            // group flow's rule: a late outcome must not
+            // open a chat over the form being filled in.
+            self.panels.new_chat.clear_lookup_state();
             // A fresh entry re-seeds the form's country and
             // national split from the number it was handed.
             self.panels.new_chat.form_dirty = false;
@@ -1970,6 +1988,10 @@ impl App {
             self.panels.community_create_open = true;
         }
         if open_dialpad {
+            // Leaving the picker abandons its lookups, the
+            // group flow's rule: a late outcome must not
+            // open a chat over the dialpad.
+            self.panels.new_chat.clear_lookup_state();
             self.panels.new_chat.step = crate::state::NewChatStep::Dialpad;
         }
         if open_self {

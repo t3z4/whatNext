@@ -935,17 +935,17 @@ impl App {
     /// The Invite friends action: copies the account's own
     /// click-to-chat link to the clipboard and confirms it in a
     /// notice. The link is built from the account's phone JID
-    /// (the first of [`App::own_jids`]): `wa.me/<number>` is the
+    /// (the phone form in [`App::own_jids`]): `wa.me/<number>` is the
     /// invite artifact WhatsApp itself issues for an account.
     /// Before the own profile has been read back there is no
     /// number to invite to, and the notice says so instead of
     /// copying a dead link.
     fn copy_invite_link(&mut self, ctx: &egui::Context) {
-        let number: String = self
-            .own_jids()
-            .first()
-            .map(|jid| jid.chars().take_while(|c| c.is_ascii_digit()).collect())
-            .unwrap_or_default();
+        // The phone form only: wa.me/<lid> is a dead link.
+        let own = self.own_jids();
+        let phone = own.iter().find(|jid| jid.ends_with("@s.whatsapp.net"));
+        let digits = |j: &String| j.chars().take_while(|c| c.is_ascii_digit()).collect();
+        let number: String = phone.map(digits).unwrap_or_default();
         if number.is_empty() {
             self.shell.notice =
                 Some(crate::state::Notice::info(crate::i18n::t("empty.invite_unavailable")));
@@ -961,48 +961,9 @@ impl App {
     }
 }
 
-/// The empty state for a call history with no calls at
-/// all: the shared illustration anatomy (the generated
-/// call illustration, title, hint), centred in the space
-/// the panel hands it. The search and filter no-match
-/// case takes the search illustration through `composed`.
-pub(crate) fn calls_empty_state(ui: &mut egui::Ui, t: core::theme::Tokens) {
-    let height = ui.available_height().max(220.0);
-    // Centre the block: illustration, gaps, title, hint.
-    let block_h = Pictogram::Call.display_size().y + 76.0;
-    ui.add_space(((height - block_h) / 2.0).max(0.0));
-    illustrated(
-        ui,
-        t,
-        Pictogram::Call,
-        &crate::i18n::t("calls.empty"),
-        &crate::i18n::t("calls.empty_hint"),
-    );
-}
+mod calls;
 
-/// The calls search/filter no-match state. In portrait the
-/// caller passes the bottom-bar inset and the block rides the
-/// same inset scroll area as the Recent rows, so its caption
-/// stays reachable above the bar however many favorites sit
-/// above it; the wide panel passes `None`.
-pub(crate) fn calls_no_match(ui: &mut egui::Ui, t: Tokens, nav_inset: Option<f32>) {
-    let draw = |ui: &mut egui::Ui| {
-        composed(ui, t, crate::icons::Icon::Search, "calls.no_match", "chats.no_match_caption");
-    };
-    match nav_inset {
-        Some(inset) => {
-            crate::widgets::show_scroll_area_at_panel_edge(
-                ui,
-                "calls_no_match_page",
-                egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .content_margin(egui::Margin { bottom: inset as i8, ..Default::default() }),
-                draw,
-            );
-        }
-        None => draw(ui),
-    }
-}
+pub(crate) use calls::{calls_empty_state, calls_no_match};
 
 #[cfg(test)]
 #[path = "empty_states_tests.rs"]

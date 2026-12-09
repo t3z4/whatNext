@@ -33,15 +33,17 @@ pub(crate) fn first_staged_item(staged: &[StagedMedia], base: usize) -> Option<u
 
 /// A byte count the way the document preview's meta line
 /// states it, mirroring the document bubble's own format:
-/// bytes under 1 KiB, whole KiB below 1 MiB, then MiB with
-/// one decimal.
+/// bytes under 1 KiB, whole KiB below 1 MiB, then MiB and
+/// GiB with one decimal.
 fn doc_size_label(size_bytes: u64) -> String {
     if size_bytes < 1024 {
         format!("{size_bytes} B")
     } else if size_bytes < 1024 * 1024 {
         format!("{} KB", size_bytes / 1024)
-    } else {
+    } else if size_bytes < 1024 * 1024 * 1024 {
         format!("{:.1} MB", size_bytes as f64 / (1024.0 * 1024.0))
+    } else {
+        format!("{:.1} GB", size_bytes as f64 / (1024.0 * 1024.0 * 1024.0))
     }
 }
 
@@ -258,7 +260,11 @@ impl App {
         let rect = egui::Rect::from_min_size(panel.min + Vec2::new(12.0, 12.0), Vec2::splat(40.0));
         let resp = ui
             .interact(rect, egui::Id::unique("doc_preview_close"), Sense::click())
-            .on_hover_cursor(egui::CursorIcon::PointingHand);
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(crate::i18n::t("common.close"));
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::t("common.close"))
+        });
         stage_disc_wash(ui, "close", rect, &resp, t, None);
         crate::icons::draw(
             ui.painter(),
@@ -366,17 +372,23 @@ impl App {
     /// decoded) shows the document card: glyph and extension
     /// on a panel card, the name under it, and the size read
     /// from disk under the name.
-    fn draw_doc_stage(&mut self, ui: &mut egui::Ui, panel: egui::Rect, t: Tokens) {
+    /// The staged item the stage shows: its kind, name, path,
+    /// and thumbnail handle when one decoded.
+    fn doc_stage_item(
+        &self,
+    ) -> (StagedKind, String, std::path::PathBuf, Option<(egui::TextureId, Vec2)>) {
         let index = self.conversation.composer.doc_preview.unwrap_or(0);
-        let (kind, name, path, thumb) = {
-            let staged_item = &self.conversation.composer.staged[index];
-            (
-                staged_item.kind,
-                staged_item.name.clone(),
-                staged_item.path.clone(),
-                staged_item.thumb.as_ref().map(|tex| (tex.id(), tex.size_vec2())),
-            )
-        };
+        let staged_item = &self.conversation.composer.staged[index];
+        (
+            staged_item.kind,
+            staged_item.name.clone(),
+            staged_item.path.clone(),
+            staged_item.thumb.as_ref().map(|tex| (tex.id(), tex.size_vec2())),
+        )
+    }
+
+    fn draw_doc_stage(&mut self, ui: &mut egui::Ui, panel: egui::Rect, t: Tokens) {
+        let (kind, name, path, thumb) = self.doc_stage_item();
         let stage = egui::Rect::from_min_max(
             egui::pos2(panel.left(), panel.top() + 64.0),
             egui::pos2(panel.right(), panel.bottom() - 168.0),
@@ -508,7 +520,16 @@ impl App {
             let rect = egui::Rect::from_min_size(egui::pos2(x, y), Vec2::splat(tile));
             let resp = ui
                 .interact(rect, egui::Id::unique(("doc_preview_tile", i)), Sense::click())
-                .on_hover_cursor(egui::CursorIcon::PointingHand);
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(&staged_item.name);
+            resp.widget_info(|| {
+                egui::WidgetInfo::selected(
+                    egui::Role::Button,
+                    true,
+                    i == selected,
+                    staged_item.name.clone(),
+                )
+            });
             let tile_hov = crate::anim::hover_factor(ui, ("doc_stage_tile", i), resp.hovered());
             if let Some(tex) = &staged_item.thumb {
                 crate::widgets::paint_rounded_image(
@@ -568,13 +589,24 @@ impl App {
                 select = Some(i);
             }
             let badge_c = egui::pos2(rect.right() - 2.0, rect.top() + 2.0);
+            // The badge paints at 16 across but takes a
+            // 24-wide hit zone: removing one file from a
+            // strip is a precision tap the painted disc
+            // alone makes needlessly hard.
             let badge = ui
                 .interact(
-                    egui::Rect::from_center_size(badge_c, Vec2::splat(16.0)),
+                    egui::Rect::from_center_size(badge_c, Vec2::splat(24.0)),
                     egui::Id::unique(("doc_preview_remove", i)),
                     Sense::click(),
                 )
-                .on_hover_cursor(egui::CursorIcon::PointingHand);
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(crate::i18n::t("common.remove"));
+            badge.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::t("common.remove"))
+            });
+            if badge.has_focus() {
+                ui.painter().circle_stroke(badge_c, 11.0, Stroke::new(1.5, rgb(t.accent)));
+            }
             ui.painter().circle_filled(badge_c, 8.0, rgb(t.bg_panel));
             crate::icons::draw(
                 ui.painter(),
@@ -592,7 +624,11 @@ impl App {
         let add_rect = egui::Rect::from_min_size(egui::pos2(x, y), Vec2::splat(tile));
         let add_resp = ui
             .interact(add_rect, egui::Id::unique("doc_preview_add"), Sense::click())
-            .on_hover_cursor(egui::CursorIcon::PointingHand);
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(crate::i18n::t("common.add"));
+        add_resp.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::t("common.add"))
+        });
         let add_hov = crate::anim::hover_factor(ui, ("doc_stage_add",), add_resp.hovered());
         if add_hov > 0.001 {
             ui.painter().rect_filled(
@@ -851,6 +887,7 @@ mod tests {
         assert_eq!(doc_size_label(512), "512 B");
         assert_eq!(doc_size_label(24 * 1024), "24 KB");
         assert_eq!(doc_size_label(3 * 1024 * 1024 / 2), "1.5 MB");
+        assert_eq!(doc_size_label(3 * 1024 * 1024 * 1024 / 2), "1.5 GB");
     }
     /// The strip centres while it fits and carousels once
     /// it outgrows the panel, keeping the selected tile in

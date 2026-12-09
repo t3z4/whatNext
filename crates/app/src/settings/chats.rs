@@ -116,7 +116,7 @@ impl App {
             );
             if v != self.settings.replace_emoticons {
                 self.settings.replace_emoticons = v;
-                let _ = self.persist_settings();
+                self.persist_settings_or_notice();
             }
             divider(ui, t);
             let mut v = self.settings.enter_sends;
@@ -129,7 +129,7 @@ impl App {
             );
             if v != self.settings.enter_sends {
                 self.settings.enter_sends = v;
-                let _ = self.persist_settings();
+                self.persist_settings_or_notice();
             }
             divider(ui, t);
             let mut v = self.settings.animated_autoplay;
@@ -142,7 +142,7 @@ impl App {
             );
             if v != self.settings.animated_autoplay {
                 self.settings.animated_autoplay = v;
-                let _ = self.persist_settings();
+                self.persist_settings_or_notice();
             }
         });
     }
@@ -180,7 +180,7 @@ impl App {
             );
             if doodle != self.settings.chat_doodle {
                 self.settings.chat_doodle = doodle;
-                let _ = self.persist_settings();
+                self.persist_settings_or_notice();
             }
         });
         ui.add_space(SP_4);
@@ -209,7 +209,7 @@ impl App {
         );
         if v != self.settings.spell_check {
             self.settings.spell_check = v;
-            let _ = self.persist_settings();
+            self.persist_settings_or_notice();
         }
         if self.settings.spell_check {
             divider(ui, t);
@@ -258,7 +258,7 @@ impl App {
                 if let Some(checker) = &mut self.settings.spell_checker {
                     checker.set_personal(&self.settings.spell_personal);
                 }
-                let _ = self.persist_settings();
+                self.persist_settings_or_notice();
             }
         }
     }

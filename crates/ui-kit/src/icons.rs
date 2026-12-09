@@ -30,7 +30,7 @@
 //! font's own codepoints file; only this font can render them, and
 //! the build script verifies every one survives subsetting.
 
-use egui::{self, Align2, Color32, FontFamily, FontId, Pos2};
+use egui::{self, Align2, Color32, FontId, Pos2};
 
 mod generated;
 
@@ -335,13 +335,13 @@ fn text_glyph(
     center: Pos2,
     size: f32,
     color: Color32,
-    family: &str,
+    family: &'static str,
 ) {
     painter.text(
         center,
         Align2::CENTER_CENTER,
         glyph(icon),
-        FontId::new(size * optical(icon), FontFamily::Name(family.into())),
+        FontId::new(size * optical(icon), crate::theme::named_family(family)),
         color,
     );
 }
@@ -353,18 +353,18 @@ fn text_glyph_wds(
     center: Pos2,
     size: f32,
     color: Color32,
-    family: &str,
+    family: &'static str,
 ) {
     painter.text(
         center,
         Align2::CENTER_CENTER,
         ch,
-        FontId::new(size, FontFamily::Name(family.into())),
+        FontId::new(size, crate::theme::named_family(family)),
         color,
     );
 }
 
-/// Draws `icon` centred in a `size` by `size` box at `center` by
+/// Draws `icon` centered in a `size` by `size` box at `center` by
 /// painting its glyph from the bundled icon font. `_bg` is kept so
 /// call sites written for the old stroke renderer (which knocked
 /// hollow details out against the background) compile unchanged;
@@ -389,12 +389,15 @@ pub fn draw(
     text_glyph(painter, icon, center, size, color, "whatNext-material");
 }
 
-/// Draws `icon` with its ink centred exactly on `center`:
-/// font metrics centre the em box, and glyphs whose ink
-/// sits off that box (the channel bubble and its tail,
-/// the group trio, the Meta AI flower) read off-centre
-/// inside a disc. Avatar painters use this so the mark is
-/// pixel-symmetric in its disc; layout icons keep [`draw`].
+/// Draws `icon` with its ink centered exactly on `center`:
+/// font metrics center the em box, and glyphs whose ink
+/// sits off that box read off-center inside a disc. The
+/// communities trio is the measured case: its ink center
+/// sits 20 font units above the em-box center, two thirds
+/// of a point high at disc scale. Avatar painters use
+/// this so the mark is pixel-symmetric in its disc;
+/// layout icons keep [`draw`], where the design grid's
+/// em-box placement is the reference client's own.
 pub fn draw_centered_ink(
     painter: &egui::Painter,
     icon: Icon,
@@ -408,18 +411,30 @@ pub fn draw_centered_ink(
     } else {
         (glyph(icon), "whatNext-material", size * optical(icon))
     };
-    let font = FontId::new(font_size, FontFamily::Name(family.into()));
-    let galley = painter.ctx().fonts_mut(|f| f.layout_no_wrap(ch.to_string(), font, color));
     if icon == Icon::MetaAi {
+        // The flower's ink already centers on its em box
+        // (measured bounds symmetric on both axes), and
+        // the gradient bands are laid out around `center`.
         let _ = bg;
         return draw_meta_ai(painter, center, size, "whatNext-wds");
     }
-    // The galley rect is the advance-by-line-height box;
-    // placing its centre on `center` centres the em box,
-    // and avatar glyphs carry centred ink inside that box
-    // (their font bearings place the ink, verified by the
-    // centred-ink test below).
-    painter.galley(center - galley.rect.center().to_vec2(), galley, color);
+    let font = FontId::new(font_size, crate::theme::named_family(family));
+    let galley = painter.ctx().fonts_mut(|f| f.layout_no_wrap(ch.to_string(), font, color));
+    painter.galley(center - ink_center(&galley).to_vec2(), galley, color);
+}
+
+/// The center of a laid-out glyph's ink, relative to the
+/// galley origin. The mesh bounds are the tight box
+/// around the rendered glyph; the galley rect is the
+/// advance-by-line-height em box, which is the fallback
+/// for a glyph with no ink to bound.
+pub(crate) fn ink_center(galley: &egui::Galley) -> Pos2 {
+    let ink = galley.mesh_bounds;
+    if ink.is_finite() && ink.width() > 0.0 && ink.height() > 0.0 {
+        ink.center()
+    } else {
+        galley.rect.center()
+    }
 }
 
 /// The selected state of [`draw`]: Material glyphs
@@ -461,7 +476,7 @@ fn meta_ai_ramp(t: f32) -> Color32 {
     Color32::from_rgb(mix(0), mix(1), mix(2))
 }
 
-fn draw_meta_ai(painter: &egui::Painter, center: Pos2, size: f32, family: &str) {
+fn draw_meta_ai(painter: &egui::Painter, center: Pos2, size: f32, family: &'static str) {
     let Some(ch) = wds_glyph(Icon::MetaAi) else { return };
     let top = center.y - size / 2.0;
     let bands = (size.ceil() as i32).max(1);
@@ -512,39 +527,57 @@ mod tests {
         assert_eq!(meta_ai_ramp(-1.0), meta_ai_ramp(0.0));
         assert_eq!(meta_ai_ramp(2.0), meta_ai_ramp(1.0));
     }
-    /// Every glyph an avatar disc can carry paints its ink centred on the requested centre
-    /// within half a point at disc scale. The channel mark
-    /// measured 3 px left of its disc centre before the
-    /// bearing double-count was removed.
+    /// Every glyph an avatar disc can carry paints its ink
+    /// centered on the requested center at every scale the
+    /// discs use, from a badge check to a header avatar.
+    /// The painted shape's origin plus the galley's tight
+    /// ink bounds is the ink box on screen; the layout
+    /// rect alone would only prove the em box centered,
+    /// which is how the communities trio sat two thirds
+    /// of a point high at disc scale unnoticed.
     #[test]
-    fn centered_ink_glyphs_paint_on_centre() {
+    fn centered_ink_glyphs_paint_on_center() {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
         let center = Pos2::new(100.0, 100.0);
         for icon in
             [Icon::Person, Icon::Group, Icon::Channel, Icon::Communities, Icon::Check, Icon::MetaAi]
         {
-            let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
-                let painter = ctx.layer_painter(egui::LayerId::background());
-                draw_centered_ink(&painter, icon, center, 32.0, Color32::WHITE, Color32::BLACK);
-            });
-            out.textures_delta.clear();
-            let ink = out
-                .shapes
-                .iter()
-                .map(|clipped| clipped.shape.visual_bounding_rect())
-                .reduce(|a, b| a.union(b))
-                .expect("the glyph paints");
-            assert!(
-                (ink.center().x - center.x).abs() <= 0.51,
-                "{icon:?} ink centre x {} vs {center:?}",
-                ink.center().x
-            );
-            assert!(
-                (ink.center().y - center.y).abs() <= 0.51,
-                "{icon:?} ink centre y {} vs {center:?}",
-                ink.center().y
-            );
+            for size in [12.0, 20.0, 32.0, 40.0, 53.6] {
+                let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
+                    let painter = ctx.layer_painter(egui::LayerId::background());
+                    draw_centered_ink(&painter, icon, center, size, Color32::WHITE, Color32::BLACK);
+                });
+                out.textures_delta.clear();
+                let ink = out
+                    .shapes
+                    .iter()
+                    .filter_map(|clipped| match &clipped.shape {
+                        egui::Shape::Text(text) => {
+                            Some(text.galley.mesh_bounds.translate(text.pos.to_vec2()))
+                        }
+                        _ => None,
+                    })
+                    .reduce(|a, b| a.union(b))
+                    .expect("the glyph paints");
+                // The Meta AI flower paints in clipped
+                // gradient bands, so its mesh bounds carry
+                // band padding the single-glyph marks do
+                // not; its font ink is symmetric and the
+                // bound stays at the half-point the disc
+                // can show.
+                let tolerance = if icon == Icon::MetaAi { 0.51 } else { 0.01 };
+                assert!(
+                    (ink.center().x - center.x).abs() <= tolerance,
+                    "{icon:?} at {size} ink center x {} vs {center:?}",
+                    ink.center().x
+                );
+                assert!(
+                    (ink.center().y - center.y).abs() <= tolerance,
+                    "{icon:?} at {size} ink center y {} vs {center:?}",
+                    ink.center().y
+                );
+            }
         }
     }
     #[test]

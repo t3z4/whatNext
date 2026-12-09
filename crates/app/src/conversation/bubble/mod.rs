@@ -13,9 +13,10 @@ use crate::widgets::sender_color;
 use core::model::{Chat, ChatKind, Delivery, Message, MessageKind};
 use core::theme::Tokens;
 use eframe::egui::{
-    self, Align, Color32, CornerRadius, FontFamily, FontId, Layout, Pos2, Rect, Sense, Stroke, Vec2,
+    self, Align, Color32, CornerRadius, FontId, Layout, Pos2, Rect, Sense, Stroke, Vec2,
 };
 
+mod album;
 mod avatar;
 #[cfg(test)]
 mod clamp_tests;
@@ -37,16 +38,16 @@ mod text;
 mod voice;
 
 use media::{
-    card_display_name, carousel_block_h, carousel_card_h, cover_uv, doc_card_h, doc_dl_rect,
-    doc_dl_w, paint_opened_receipt, paint_tile_badge, paint_view_once_row,
-    paint_view_once_special_row, photo_tile_size, sticker_dims, video_tile_controls,
+    card_display_name, carousel_block_h, carousel_card_h, carousel_card_w, cover_uv, doc_card_h,
+    doc_dl_rect, doc_dl_w, paint_opened_receipt, paint_tile_badge, paint_view_once_row,
+    paint_view_once_special_row, photo_tile_size, sticker_dims_capped, video_tile_controls,
     view_once_special_size, CAROUSEL_CARDS_PER_ROW, CAROUSEL_MAX_BUTTONS_PER_CARD,
     CAROUSEL_MAX_CARDS, DOC_CARD_PAD_X, DOC_CARD_PAD_Y, DOC_DISC, DOC_DL, DOC_GAP, DOC_ROW_H,
     DOC_THUMB_H, VIEW_ONCE_THUMB,
 };
 use poll::{
-    paint_poll_option_mark, poll_option_row_h, poll_votes_block_h, quiz_reveal, POLL_VOTER_ROW_H,
-    POLL_VOTES_ROW_H,
+    paint_poll_option_mark, poll_option_row_h, poll_select_hint, poll_votes_block_h, quiz_reveal,
+    POLL_HINT_GAP_BOTTOM, POLL_HINT_GAP_TOP, POLL_VOTER_ROW_H, POLL_VOTES_ROW_H,
 };
 use system::{
     buttons_block_h, event_card_h, event_desc_h, event_head_h, event_row_h, event_show_guests,
@@ -54,20 +55,22 @@ use system::{
     CONTACT_ACTION_H, EVENT_GUESTS_H, EVENT_LINE_H, EVENT_RSVP_H, EVENT_TILE,
 };
 use text::{
-    clock_span, layout_text, measure_text, meta_display_text, meta_glyph_reserve,
-    paint_caption_galley,
+    layout_text, measure_text, meta_display_text, meta_glyph_reserve, paint_caption_galley,
 };
 use voice::{
     speed_label, voice_dl_rect, voice_paint_progress, voice_pill_rect, voice_seek_fraction,
-    voice_show_unplayed_dot, voice_wave_rect, VOICE_DL, VOICE_H, VOICE_PILL_W,
+    voice_show_unplayed_dot, voice_shown_secs, voice_wave_rect, VOICE_DL, VOICE_H, VOICE_PILL_W,
 };
 
+pub(crate) use album::message_album;
+#[cfg(test)]
+use album::{album_caption, album_meta_message};
+pub(crate) use media::MediaCtx;
 #[cfg(test)]
 use media::{album_grid, human_size, ALBUM_GAP, ALBUM_TILE_H, ALBUM_TILE_W};
-pub(crate) use media::{message_album, MediaCtx};
+pub(crate) use text::{clock_span, paint_clock, paint_ticks, tick_count, tick_span};
 #[cfg(test)]
 use text::{is_placeholder_time, META_GLYPH_SIZE};
-pub(crate) use text::{paint_clock, paint_ticks, tick_count, tick_span};
 pub(crate) use voice::{next_voice_speed, prev_voice_speed, VoiceSnap};
 
 /// What a click on a bubble asked the app to do.
@@ -264,7 +267,7 @@ const FORWARDED_GAP: f32 = 4.0;
 /// The forwarded line's font: 12 px oblique, the small italic
 /// label of the native head stack.
 pub(crate) fn forwarded_font() -> FontId {
-    FontId::new(12.0, FontFamily::Name("oblique".into()))
+    crate::theme::oblique(12.0)
 }
 
 /// The forwarded line a message carries at the top of its
@@ -273,14 +276,14 @@ pub(crate) fn forwarded_font() -> FontId {
 /// for a forwarded message and the many-times label once
 /// the forwarding score reaches the backend threshold.
 /// `None` when the message was not forwarded.
-pub(crate) fn forwarded_label(msg: &Message) -> Option<(&'static str, bool)> {
+pub(crate) fn forwarded_label(msg: &Message) -> Option<(String, bool)> {
     if !msg.forwarded {
         return None;
     }
     if msg.forwarding_score >= backend::FORWARDED_MANY_TIMES_THRESHOLD {
-        Some(("Forwarded many times", true))
+        Some((crate::i18n::t("message.forwarded_many"), true))
     } else {
-        Some(("Forwarded", false))
+        Some((crate::i18n::t("message.forwarded"), false))
     }
 }
 
@@ -719,6 +722,26 @@ const REACTION_PILL_H: f32 = 18.0;
 const REACTION_PILL_GAP: f32 = 5.0;
 const REACTION_STRIP_INSET: f32 = 8.0;
 const REACTION_ROW_PITCH: f32 = 22.0;
+/// Horizontal padding inside one reaction pill, per side:
+/// the label centres in the pill, so the measured width is
+/// the label plus both pads and nothing else.
+const REACTION_PILL_PAD_X: f32 = 6.5;
+
+/// One reaction pill's label: native suppresses the count
+/// for a single reaction, so the pill is the emoji alone;
+/// a counted reaction carries its count beside the emoji.
+fn reaction_pill_label(emoji: &str, count: u32) -> String {
+    if count == 1 {
+        emoji.to_owned()
+    } else {
+        format!("{emoji} {count}")
+    }
+}
+
+/// One reaction pill's width for an already-measured label.
+fn reaction_pill_width(label_w: f32) -> f32 {
+    label_w + 2.0 * REACTION_PILL_PAD_X
+}
 
 /// Lays reaction pills out along the strip: each pill's row
 /// and its x offset from the strip's left edge, in order.
@@ -1000,7 +1023,7 @@ pub(crate) fn message_bubble(
 
     let sender_h = if show_sender { 20.0 } else { 0.0 };
     let fwd_h = forwarded_label(msg).map_or(0.0, |(label, _)| {
-        layout_text(ui, label, forwarded_font(), secondary, inner_max).size().y + FORWARDED_GAP
+        layout_text(ui, &label, forwarded_font(), secondary, inner_max).size().y + FORWARDED_GAP
     });
     let frame = BubbleFrame {
         msg,

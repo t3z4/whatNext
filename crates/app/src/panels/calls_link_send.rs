@@ -151,7 +151,7 @@ fn link_send_rows(
                     painter.rect_filled(
                         rect,
                         CornerRadius::same(t.radius.micro),
-                        rgb(t.bg_panel_alt),
+                        crate::theme::panel_step_fill(t),
                     );
                 }
                 let avatar_center = Pos2::new(rect.left() + 20.0, rect.center().y);

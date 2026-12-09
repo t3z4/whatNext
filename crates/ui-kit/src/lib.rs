@@ -11,7 +11,9 @@
 //! Modules: [`widgets`] (the component library), [`icons`] (the
 //! icon registry and glyph drawing), [`doodle`] (the chat
 //! wallpaper pattern), [`emoji_font`] (device color-emoji
-//! registration), [`frames`] (the floating-surface frame and shadow family), [`anim`] and [`motion`] (animation primitives
+//! registration), [`font_family`] (interned bundled font
+//! family names), [`frames`] (the floating-surface frame and
+//! shadow family), [`anim`] and [`motion`] (animation primitives
 //! and the motion setting), [`theme`] (the egui-facing theme
 //! helpers and font registration over the core tokens), and
 //! [`tokens`] (the single entry point for all design tokens).
@@ -19,6 +21,7 @@
 pub mod anim;
 pub mod doodle;
 pub mod emoji_font;
+pub mod font_family;
 pub mod frames;
 pub mod icons;
 pub mod motion;

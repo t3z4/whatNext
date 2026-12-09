@@ -578,6 +578,13 @@ pub(super) fn try_apply(
             description,
             creator_jid,
         } => {
+            // Only the outstanding preview fetch moves the
+            // dialog: a stale answer for a replaced link is
+            // ignored, like the username outcomes.
+            if app.panels.groups.join_preview_pending.as_deref() != Some(link.as_str()) {
+                return None;
+            }
+            app.panels.groups.join_preview_pending = None;
             // The creator resolves by name, masking when unknown.
             let names: std::collections::HashMap<String, String> =
                 app.session.live.as_ref().map(|session| session.names.clone()).unwrap_or_default();
@@ -595,7 +602,11 @@ pub(super) fn try_apply(
             });
             app.panels.groups.join_link_error = None;
         }
-        BackendEvent::GroupInviteInfoFailed { message, .. } => {
+        BackendEvent::GroupInviteInfoFailed { link, message } => {
+            if app.panels.groups.join_preview_pending.as_deref() != Some(link.as_str()) {
+                return None;
+            }
+            app.panels.groups.join_preview_pending = None;
             app.panels.groups.join_preview = None;
             app.panels.groups.join_link_error = Some(message);
         }

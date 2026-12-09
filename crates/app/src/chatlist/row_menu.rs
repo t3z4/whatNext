@@ -158,7 +158,30 @@ pub(super) fn draw_row_menu_popup(
     let fly_rect = Rect::from_min_size(Pos2::new(fly_x, fly_y), Vec2::new(fly_w, fly_h));
     let frame_nr = ctx.cumulative_frame_nr();
     if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        // Escape steps out one layer at a time: with focus
+        // in the Mute flyout it closes the flyout and
+        // returns focus to the Mute row, and only a bare
+        // menu closes outright.
+        let flyout_focused = ctx
+            .data(|d| d.get_temp::<bool>(egui::Id::unique("chat_row_mute_flyout_focused")))
+            .unwrap_or(false);
+        if open.mute_submenu && flyout_focused {
+            ctx.input_mut(|i| {
+                i.consume_key(egui::Modifiers::NONE, egui::Key::Escape);
+            });
+            if let Some(state) = menu {
+                state.mute_submenu = false;
+            }
+            if let Some(mute_row) =
+                ctx.data(|d| d.get_temp::<egui::Id>(egui::Id::unique("chat_row_mute_row")))
+            {
+                ctx.memory_mut(|m| m.request_focus(mute_row));
+            }
+            return;
+        }
         *menu = None;
+        crate::widgets::menu_scope_close(ctx, "chat_row_menu", None);
+        crate::widgets::menu_scope_close(ctx, "chat_row_mute_submenu", None);
         return;
     }
     if open.opened_frame != frame_nr
@@ -168,12 +191,17 @@ pub(super) fn draw_row_menu_popup(
             .is_some_and(|p| !rect.contains(p) && !(open.mute_submenu && fly_rect.contains(p)))
     {
         *menu = None;
+        crate::widgets::menu_scope_close(ctx, "chat_row_menu", None);
+        crate::widgets::menu_scope_close(ctx, "chat_row_mute_submenu", None);
         return;
     }
     let Some(phase) = crate::anim::popup_phase(ctx, "chat_row_menu", true) else {
         return;
     };
     let mute_open = std::cell::Cell::new(open.mute_submenu);
+    let menu_anchor =
+        ctx.data(|d| d.get_temp::<egui::Id>(egui::Id::unique("chat_row_menu_anchor_id")));
+    crate::widgets::menu_scope_begin(ctx, "chat_row_menu", menu_anchor);
     egui::Area::new(egui::Id::unique("chat_row_menu"))
         .order(egui::Order::Foreground)
         .fixed_pos(pos)
@@ -190,8 +218,11 @@ pub(super) fn draw_row_menu_popup(
                     row_context_menu(ui, chat, blocked, has_list, rect, &mute_open, row_action, t);
                 });
         });
+    crate::widgets::menu_scope_end(ctx, "chat_row_menu");
     crate::anim::menu_transform(ctx, egui::Id::unique("chat_row_menu"), open.anchor, phase);
     if mute_open.get() && !chat.muted {
+        let mute_row = ctx.data(|d| d.get_temp::<egui::Id>(egui::Id::unique("chat_row_mute_row")));
+        crate::widgets::menu_scope_begin(ctx, "chat_row_mute_submenu", mute_row);
         egui::Area::new(egui::Id::unique("chat_row_mute_submenu"))
             .order(egui::Order::Foreground)
             .fixed_pos(fly_rect.min)
@@ -202,6 +233,7 @@ pub(super) fn draw_row_menu_popup(
                     .show(ui, |ui| {
                         ui.set_width(fly_w);
                         ui.spacing_mut().item_spacing.y = 0.0;
+                        let mut flyout_focused = false;
                         for (label, choice) in [
                             (
                                 crate::i18n::t("conversation.mute_8_hours"),
@@ -216,26 +248,69 @@ pub(super) fn draw_row_menu_popup(
                                 crate::live::MuteChoice::Always,
                             ),
                         ] {
-                            if crate::widgets::menu_item_context(
+                            let resp = crate::widgets::menu_item_context(
                                 ui,
                                 t,
                                 crate::icons::Icon::BellOff,
                                 &label,
                                 false,
-                            )
-                            .clicked()
-                            {
+                            );
+                            // ArrowRight on the Mute row asked
+                            // to enter the flyout: its first
+                            // row takes focus as it paints.
+                            let enter = ui.ctx().data_mut(|d| {
+                                let id = egui::Id::unique("chat_row_mute_enter");
+                                let enter = d.get_temp::<bool>(id).unwrap_or(false);
+                                if enter {
+                                    d.insert_temp(id, false);
+                                }
+                                enter
+                            });
+                            if enter {
+                                resp.request_focus();
+                            }
+                            if resp.has_focus() {
+                                flyout_focused = true;
+                                // ArrowLeft steps back to the
+                                // Mute row and drops the flyout,
+                                // the native submenu exit.
+                                if ui.ctx().input(|i| i.key_pressed(egui::Key::ArrowLeft)) {
+                                    ui.ctx().input_mut(|i| {
+                                        i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft);
+                                    });
+                                    mute_open.set(false);
+                                    if let Some(mute_row) = ui.ctx().data(|d| {
+                                        d.get_temp::<egui::Id>(egui::Id::unique(
+                                            "chat_row_mute_row",
+                                        ))
+                                    }) {
+                                        ui.ctx().memory_mut(|m| m.request_focus(mute_row));
+                                    }
+                                }
+                            }
+                            if resp.clicked() {
                                 row_action.set(Some((chat.id, RowPick::Mute(choice))));
                             }
                         }
+                        ui.ctx().data_mut(|d| {
+                            d.insert_temp(
+                                egui::Id::unique("chat_row_mute_flyout_focused"),
+                                flyout_focused,
+                            );
+                        });
                     });
             });
+    }
+    if mute_open.get() && !chat.muted {
+        crate::widgets::menu_scope_end(ctx, "chat_row_mute_submenu");
     }
     if let Some(state) = menu {
         state.mute_submenu = mute_open.get();
     }
     if row_action.get().is_some() {
         *menu = None;
+        crate::widgets::menu_scope_close(ctx, "chat_row_menu", None);
+        crate::widgets::menu_scope_close(ctx, "chat_row_mute_submenu", None);
     }
 }
 
@@ -299,8 +374,20 @@ fn row_context_menu(
             Icon::BellOff,
             &crate::i18n::t("chats.mute_chat"),
         );
+        ui.ctx().data_mut(|d| {
+            d.insert_temp(egui::Id::unique("chat_row_mute_row"), resp.id);
+        });
         if resp.hovered() || resp.clicked() {
             mute_open.set(true);
+        }
+        // ArrowRight on the focused submenu row opens the
+        // flyout and enters it, the native submenu step;
+        // the flyout's first row takes focus as it paints.
+        if resp.has_focus() && ui.ctx().input(|i| i.key_pressed(egui::Key::ArrowRight)) {
+            mute_open.set(true);
+            ui.ctx().data_mut(|d| {
+                d.insert_temp(egui::Id::unique("chat_row_mute_enter"), true);
+            });
         }
     }
     let pin_label =
@@ -330,7 +417,11 @@ fn row_context_menu(
     if list_resp.hovered() {
         mute_open.set(false);
     }
-    if list_resp.clicked() {
+    // ArrowRight steps into the list submenu the same way
+    // a click opens it.
+    let list_step =
+        list_resp.has_focus() && ui.ctx().input(|i| i.key_pressed(egui::Key::ArrowRight));
+    if list_resp.clicked() || list_step {
         row_action.set(Some((
             chat.id,
             RowPick::LabelPicker(Pos2::new(menu_rect.right() + 4.0, list_resp.rect.top())),

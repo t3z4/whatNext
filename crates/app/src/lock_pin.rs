@@ -440,14 +440,14 @@ pub(crate) fn mode_toggle(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str
     let shown = crate::widgets::ellipsize(
         ui,
         label,
-        crate::theme::medium(13.0),
+        crate::theme::medium(tokens::lock::META_SIZE),
         (rect.width() - 24.0).max(0.0),
     );
     ui.painter().text(
         rect.center(),
         Align2::CENTER_CENTER,
         shown,
-        crate::theme::medium(13.0),
+        crate::theme::medium(tokens::lock::META_SIZE),
         rgb(t.text_secondary),
     );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
