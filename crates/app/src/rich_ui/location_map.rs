@@ -45,6 +45,7 @@ pub(crate) fn lat_lon_at_pixel(x: f64, y: f64, zoom: u8) -> (f64, f64) {
 }
 
 /// The tile containing a point at a zoom level.
+#[cfg(test)]
 pub(crate) fn tile_at(latitude: f64, longitude: f64, zoom: u8) -> (u32, u32) {
     let (x, y) = world_pixel(latitude, longitude, zoom);
     let max = (1u32 << zoom) - 1;
