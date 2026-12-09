@@ -88,7 +88,7 @@ fn draw_label_row(
     ui.painter().text(
         Pos2::new(rect.left() + crate::widgets::TEXT_X, rect.top() + crate::widgets::TITLE_DY),
         egui::Align2::LEFT_CENTER,
-        shown_name,
+        &shown_name,
         crate::theme::medium(15.0),
         rgb(t.text_primary),
     );
