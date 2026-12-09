@@ -48,7 +48,12 @@ and drifts against vsync, which steps the motion visibly;
 the previous system did exactly that (50 ms wakes on panel
 slides, 16 ms on popups), and
 that pacing, more than any easing curve, was the stiffness.
-When nothing is moving, nothing requests repaints.
+When nothing is moving, nothing requests repaints. A run
+counts as settled once its remaining travel is under a
+tenth of a percent of its span, so a pixel-scale glide (the
+dock width, a card width) stops repainting when the rest of
+its travel is sub-point instead of chasing an absolute
+thousandth-of-a-point error.
 
 The Advanced Animations switch governs everything: off lands
 every surface in its end state on the same frame, app-wide,

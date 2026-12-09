@@ -417,9 +417,14 @@ impl Anim {
 
     /// Whether the spring has settled at `now`: close enough
     /// to the target and slow enough that the remaining travel
-    /// is invisible (under a tenth of a percent of a 0..1 run,
-    /// under a tenth of a point of a width glide), with a hard
-    /// cap so a pathological run still terminates.
+    /// is invisible, with a hard cap so a pathological run
+    /// still terminates. The thresholds scale with the run's
+    /// travel: a tenth of a percent of the span (and two
+    /// percent of the span per second of remaining velocity),
+    /// floored at the 0..1 values. A fixed absolute threshold
+    /// kept a 440 pt dock glide requesting repaints long after
+    /// its remaining travel dropped under half a point, which
+    /// is repaint work nobody can see.
     #[must_use]
     pub fn done(&self, now: f64) -> bool {
         if self.instant {
@@ -428,8 +433,10 @@ impl Anim {
         if now - self.start > 2.0 {
             return true;
         }
+        let span = (self.from - self.target).abs();
         let (value, velocity) = self.state_at(now);
-        (value - self.target).abs() < 0.001 && velocity.abs() < 0.02
+        (value - self.target).abs() < (span * 0.001).max(0.001)
+            && velocity.abs() < (span * 0.02).max(0.02)
     }
 
     /// Whether the animation still needs repaints at `now`. This
@@ -623,6 +630,23 @@ mod tests {
         let turned = dock.retarget(0.1, 0.0, Spring::EXIT);
         assert!((turned.state_at(0.1).0 - dock.state_at(0.1).0).abs() < 1e-9);
         assert!(turned.done(1.0));
+    }
+
+    #[test]
+    fn pixel_scale_runs_settle_without_invisible_repaint_tail() {
+        // A dock-width glide: still travelling at a third of a
+        // second, settled once the remaining travel is under
+        // half a point, instead of repainting until the error
+        // reaches a thousandth of a point.
+        let dock = Anim::spring_to(0.0, 0.0, 0.0, 440.0, Spring::GENTLE);
+        assert!(!dock.done(0.35), "mid-glide at {}", dock.progress(0.35));
+        assert!(dock.done(0.6), "settled at {}", dock.progress(0.6));
+        assert!((dock.progress(0.6) - 440.0).abs() < 0.5, "snap is sub-point");
+        assert!(!dock.needs_repaint(0.6));
+        // The 0..1 thresholds are unchanged by the scaling.
+        let fade = Anim::spring_to(0.0, 0.0, 0.0, 1.0, Spring::SNAPPY);
+        assert!(!fade.done(0.1));
+        assert!(fade.done(0.6));
     }
 
     #[test]
