@@ -730,11 +730,20 @@ impl App {
         ctx: &egui::Context,
     ) -> std::collections::HashMap<u64, crate::widgets::AvatarPhoto> {
         let current = self.chatlist.selected_chat;
-        let chats: Vec<core::model::Chat> =
-            self.chatlist.chats.iter().filter(|c| c.id != current).cloned().collect();
-        let mut photos = std::collections::HashMap::new();
-        for chat in &chats {
-            photos.insert(chat.id, self.chat_avatar_state(ctx, chat));
+        // Identity tuples only: cloning every chat (message
+        // history included) to resolve avatars was the
+        // forward picker's per-frame cost, and the funnel
+        // reads nothing but id, kind and title.
+        let targets: Vec<(u64, core::model::ChatKind, String)> = self
+            .chatlist
+            .chats
+            .iter()
+            .filter(|c| c.id != current)
+            .map(|c| (c.id, c.kind, c.title.clone()))
+            .collect();
+        let mut photos = std::collections::HashMap::with_capacity(targets.len());
+        for (id, kind, title) in &targets {
+            photos.insert(*id, self.chat_avatar_state_for(ctx, *id, *kind, title));
         }
         photos
     }
