@@ -813,7 +813,7 @@ notes = "The Custom Theme page in light: theme cards, WhatsApp doodle toggle, Cu
 name = "settings-custom-theme-gradient"
 group = "settings"
 mode = "demo"
-args = ["--screen", "settings", "--tab", "custom-theme", "--demo-session", "--custom-theme", "gradient"]
+args = ["--screen", "settings", "--tab", "custom-theme", "--custom-theme", "gradient"]
 notes = "The Custom Theme page with the gradient example enabled: gradient theme card selected, preview bubbles and send disc wear the gradient, radius at the soft scale."
 
 [[scenario]]
