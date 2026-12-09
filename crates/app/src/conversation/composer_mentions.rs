@@ -106,7 +106,16 @@ fn mention_row(
         seed,
         photo,
     );
-    let name = crate::widgets::ellipsize_fit(&row.label, |p| p.chars().count() <= 42);
+    // Truncate by measured width, not character count: a
+    // wide-glyph name at the old 42-character cap painted
+    // past the popup edge on a narrow window.
+    let text_budget = (rect.width() - 54.0 - 12.0).max(0.0);
+    let name = crate::widgets::ellipsize(
+        ui,
+        &row.label,
+        crate::theme::medium(crate::theme::TEXT_BODY),
+        text_budget,
+    );
     let name_y = if row.detail.is_some() {
         rect.top() + 8.0
     } else {
@@ -120,7 +129,12 @@ fn mention_row(
         rgb(t.text_primary),
     );
     if let Some(detail) = &row.detail {
-        let detail = crate::widgets::ellipsize_fit(detail, |p| p.chars().count() <= 42);
+        let detail = crate::widgets::ellipsize(
+            ui,
+            detail,
+            egui::FontId::proportional(crate::theme::TEXT_LABEL),
+            text_budget,
+        );
         ui.painter().text(
             egui::pos2(rect.left() + 54.0, rect.top() + 29.0),
             egui::Align2::LEFT_TOP,

@@ -281,7 +281,7 @@ impl App {
             };
             // The dial fills the modal's content width
             // without crowding its padding.
-            let dial_d = (content_w - 64.0).clamp(240.0, 288.0);
+            let dial_d = (content_w - 64.0).clamp(0.0, 288.0);
             if confirm_stage {
                 draw_pin_dial(
                     ui,
@@ -599,7 +599,7 @@ impl App {
         // The dial shrinks on a short or narrow window
         // instead of pushing Unlock off it; the column is
         // the dial's width so every row aligns to it.
-        let dial_d = (avail_w - 64.0).min(avail_h - 400.0).clamp(232.0, 312.0);
+        let dial_d = (avail_w - 64.0).min(avail_h - 400.0).clamp(0.0, 312.0);
         let column_w = dial_d.max(280.0);
         let content_h = if *password_mode {
             52.0 + SP_3
