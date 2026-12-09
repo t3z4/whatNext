@@ -69,3 +69,119 @@ fn migration_to_v19_failure_rolls_back_and_retries() {
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].message_id, "m1");
 }
+
+/// The v20 step adds the partial indexes behind the
+/// starred and sticker reads and extends the per-chat
+/// index with the row id, on an archive that already holds
+/// rows: the rows stay readable and each read's plan is
+/// served by its index instead of a table scan.
+#[test]
+fn migration_to_v20_adds_read_indexes() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE messages (
+            chat_jid TEXT NOT NULL,
+            id TEXT NOT NULL,
+            sender TEXT,
+            body TEXT NOT NULL,
+            timestamp INTEGER NOT NULL,
+            from_me INTEGER NOT NULL DEFAULT 0,
+            data TEXT,
+            flags INTEGER NOT NULL DEFAULT 0,
+            expires_at INTEGER NOT NULL DEFAULT 0,
+            search_text TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY (chat_jid, id)
+        );
+        CREATE INDEX idx_messages_chat_time ON messages (chat_jid, timestamp);
+        INSERT INTO messages (chat_jid, id, body, timestamp, data, flags)
+            VALUES ('111@s.whatsapp.net', 'm1', 'plain', 100, NULL, 0),
+                   ('111@s.whatsapp.net', 'm2', 'starred', 200, NULL, 8),
+                   ('111@s.whatsapp.net', 'm3', '', 300, '{\"sticker_ref\":{}}', 0);
+        PRAGMA user_version = 19;",
+    )
+    .unwrap();
+    let store = Store {
+        conn,
+        write_commits: std::sync::atomic::AtomicU64::new(0),
+        revision: std::sync::atomic::AtomicU64::new(0),
+    };
+    store.migrate().unwrap();
+    assert_eq!(store.schema_version().unwrap(), SCHEMA_VERSION);
+    let plan = |sql: &str| -> String {
+        let mut stmt = store.conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        let rows = stmt.query_map([], |row| row.get::<_, String>(3)).unwrap();
+        rows.collect::<Result<Vec<_>, _>>().unwrap().join(" | ")
+    };
+    assert!(
+        plan("SELECT id FROM messages WHERE flags & 8 != 0 ORDER BY timestamp DESC, id DESC")
+            .contains("idx_messages_starred"),
+        "the starred read is served by its partial index"
+    );
+    assert!(
+        plan(
+            "SELECT data, timestamp FROM messages \
+              WHERE data LIKE '%\"sticker_ref\"%' ORDER BY timestamp DESC"
+        )
+        .contains("idx_messages_sticker"),
+        "the sticker read is served by its partial index"
+    );
+    let chat_plan = plan(
+        "SELECT id FROM messages WHERE chat_jid = '111@s.whatsapp.net' \
+         ORDER BY timestamp DESC, id DESC",
+    );
+    assert!(chat_plan.contains("idx_messages_chat_time"), "chat read uses its index: {chat_plan}");
+    assert!(!chat_plan.contains("TEMP B-TREE"), "chat read needs no sort: {chat_plan}");
+    let starred = store.starred_messages().unwrap();
+    assert_eq!(starred.len(), 1);
+    assert_eq!(starred[0].0.id, "m2");
+}
+
+/// The v21 step indexes the label associations by the row
+/// they name, so the deletion and rekey cleanup seeks
+/// instead of scanning every association in the archive.
+#[test]
+fn migration_to_v21_adds_label_cleanup_indexes() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE chat_labels (
+            label_id TEXT NOT NULL,
+            chat_jid TEXT NOT NULL,
+            PRIMARY KEY (label_id, chat_jid)
+        );
+        CREATE TABLE message_labels (
+            label_id TEXT NOT NULL,
+            chat_jid TEXT NOT NULL,
+            message_id TEXT NOT NULL,
+            PRIMARY KEY (label_id, chat_jid, message_id)
+        );
+        INSERT INTO chat_labels VALUES ('7', '111@s.whatsapp.net');
+        INSERT INTO message_labels VALUES ('7', '111@s.whatsapp.net', 'm1');
+        PRAGMA user_version = 20;",
+    )
+    .unwrap();
+    let store = Store {
+        conn,
+        write_commits: std::sync::atomic::AtomicU64::new(0),
+        revision: std::sync::atomic::AtomicU64::new(0),
+    };
+    store.migrate().unwrap();
+    assert_eq!(store.schema_version().unwrap(), SCHEMA_VERSION);
+    let plan = |sql: &str| -> String {
+        let mut stmt = store.conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        let rows = stmt.query_map([], |row| row.get::<_, String>(3)).unwrap();
+        rows.collect::<Result<Vec<_>, _>>().unwrap().join(" | ")
+    };
+    let message_plan = plan(
+        "DELETE FROM message_labels \
+         WHERE chat_jid = '111@s.whatsapp.net' AND message_id = 'm1'",
+    );
+    assert!(
+        message_plan.contains("idx_message_labels_chat_message"),
+        "message cleanup seeks its index: {message_plan}"
+    );
+    let chat_plan = plan("DELETE FROM chat_labels WHERE chat_jid = '111@s.whatsapp.net'");
+    assert!(
+        chat_plan.contains("idx_chat_labels_chat"),
+        "chat cleanup seeks its index: {chat_plan}"
+    );
+}

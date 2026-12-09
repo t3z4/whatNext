@@ -74,14 +74,22 @@ pub fn text_field_password_reveal(
         ui.horizontal(|ui| {
             // The toggle slot rides inside the frame's total
             // width, the same convention as the plain field:
-            // side margins (10 + 10), the toggle (22) and the
-            // gap before it (6) come off the editor's share.
+            // side margins (10 + 10), the toggle (24, the
+            // WCAG 2.5.8 AA floor) and the gap
+            // before it (6) come off the editor's share.
             let edit = egui::TextEdit::singleline(value)
                 .password(!*revealed)
                 .hint_text(hint)
-                .desired_width((width - 48.0).max(0.0));
+                .desired_width((width - 50.0).max(0.0));
             let resp = ui.add(edit.frame(egui::Frame::NONE));
-            let (irect, iresp) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
+            let (irect, iresp) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+            if iresp.has_focus() {
+                ui.painter().circle_stroke(
+                    irect.center(),
+                    11.25,
+                    Stroke::new(1.5_f32, rgb(t.accent)),
+                );
+            }
             crate::icons::draw(
                 ui.painter(),
                 if *revealed { crate::icons::Icon::EyeOff } else { crate::icons::Icon::Eye },
@@ -90,6 +98,9 @@ pub fn text_field_password_reveal(
                 rgb(t.text_secondary),
                 field_fill(t),
             );
+            iresp.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Button, true, toggle_hint.to_owned())
+            });
             if iresp
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .on_hover_text(toggle_hint)
@@ -285,6 +296,16 @@ pub fn radio_row(
             rgb(t.text_faint),
         );
     }
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            rect,
+            t.radius.micro,
+            Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::RadioButton, true, label.to_owned()));
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -477,6 +498,16 @@ pub fn checkbox_row(ui: &mut egui::Ui, t: Tokens, checked: bool, label: &str) ->
     let galley = ui.painter().layout_job(job);
     let origin = Pos2::new(label_x, cy - galley.size().y / 2.0);
     ui.painter().galley(origin, galley, rgb(t.text_primary));
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            rect,
+            t.radius.micro,
+            Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::CheckBox, true, label.to_owned()));
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -565,6 +596,16 @@ pub fn search_pill(
                         rgb(core::theme::mix(t.text_secondary, t.text_primary, hov)),
                         crate::theme::glass_tint(t, t.bg_search),
                     );
+                    if x_resp.has_focus() {
+                        ui.painter().circle_stroke(
+                            x_rect.center(),
+                            11.25,
+                            Stroke::new(1.5_f32, rgb(t.accent)),
+                        );
+                    }
+                    x_resp.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, clear_label.to_owned())
+                    });
                     let x_resp = x_resp
                         .on_hover_cursor(egui::CursorIcon::PointingHand)
                         .on_hover_text(clear_label);

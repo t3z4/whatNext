@@ -75,6 +75,10 @@ pub mod dur {
     pub const PRESS: f64 = 120.0;
     /// The scroll-to-bottom button fading in or out.
     pub const REVEAL: f64 = 180.0;
+    /// The segmented control's seat glide between detents.
+    /// No WA source yet; the value the control already used,
+    /// named here so the call site invents no span.
+    pub const SEAT: f64 = 280.0;
 }
 
 /// Scale and distance tokens. Durations live in `dur` above;
@@ -104,18 +108,86 @@ pub const MODAL_RISE_PX: f32 = 20.0;
 /// The recording bar's live dot: a soft two-beat breathing pace
 /// that reads as recording without a hard blink.
 pub const RECORDING_PULSE_RATE: f64 = 2.4;
+/// The recording bar's repaint cadence while it is mounted:
+/// the pulse, the running timer and the level waveform all
+/// read live state, so the bar wakes on this pace instead of
+/// freezing after its entrance (or spinning at display
+/// rate). Animations off rests the pulse; the timer and
+/// levels still wake on the same cadence.
+pub const RECORDING_REPAINT_MS: u64 = 50;
+/// The ringing call's accept-disc ring: one breathing cycle
+/// on this span, repainted on the spinner's cadence rather
+/// than every display frame.
+pub const CALL_RING_CYCLE_SECS: f64 = 1.6;
+/// The shared spinner's turn period and repaint cadence: a
+/// 50 ms wake keeps the arc turning smoothly at a fifth of
+/// the frame cost of an immediate repaint.
+pub const SPINNER_PERIOD_SECS: f64 = 0.9;
+pub const SPINNER_REPAINT_MS: u64 = 50;
 /// Typing-indicator wave rate (radians per second) and its
 /// repaint cadence: a pulse rate is a motion parameter
 /// (design standard section 14), so draw code carries no
 /// local tempo literals.
 pub const TYPING_WAVE_RATE: f64 = 3.2;
 pub const TYPING_REPAINT_MS: u64 = 33;
+/// The status viewer's progress segment repaint cadence: a
+/// segment a few hundred points wide over a five-second item
+/// grows about a point per wake at this pace, so the fill
+/// reads as continuous without repainting at display rate
+/// for the item's whole span.
+pub const STATUS_PROGRESS_REPAINT_MS: u64 = 50;
+
+/// The locate highlight (search and starred jumps): an accent
+/// wash over the target message that fades across this span,
+/// long enough to survive the scroll travel to it. With
+/// animation off the wash rests at a steady alpha for the
+/// same span instead of fading, and the caller wakes once
+/// for its end rather than repainting every frame.
+pub const LOCATE_HIGHLIGHT_SECS: f64 = 1.8;
+
+/// The wash alpha for a locate highlight `elapsed` seconds
+/// in, or `None` once the span is over.
+#[must_use]
+pub fn locate_highlight_alpha(elapsed: f64, animated: bool) -> Option<u8> {
+    if !(0.0..LOCATE_HIGHLIGHT_SECS).contains(&elapsed) {
+        return None;
+    }
+    if animated {
+        Some(((1.0 - elapsed / LOCATE_HIGHLIGHT_SECS) * 70.0) as u8)
+    } else {
+        Some(40)
+    }
+}
+
+/// The scroll travel for a locate jump and the
+/// scroll-to-bottom request: one speed and duration clamp
+/// for both, so every programmed scroll in the stream moves
+/// alike. `None` with animation off: the caller cuts
+/// straight to the target, the end state the travel would
+/// have landed on.
+#[must_use]
+pub fn scroll_animation(ctx: &egui::Context) -> Option<egui::style::ScrollAnimation> {
+    enabled(ctx)
+        .then(|| egui::style::ScrollAnimation::new(2600.0, egui::emath::Rangef::new(0.18, 0.22)))
+}
+
+/// The shared easing input rule: `t` clamps to [0, 1], and a
+/// non-finite `t` (a clock that has not produced a real frame
+/// time yet) reads as the start of the run, never as NaN
+/// geometry downstream.
+fn clamp_t(t: f64) -> f64 {
+    if t.is_nan() {
+        0.0
+    } else {
+        t.clamp(0.0, 1.0)
+    }
+}
 
 /// Ease-out cubic: fast start, gentle landing. `t` is clamped to
 /// [0, 1]; the endpoints are exact.
 #[must_use]
 pub fn ease_out_cubic(t: f64) -> f64 {
-    let t = t.clamp(0.0, 1.0);
+    let t = clamp_t(t);
     1.0 - (1.0 - t).powi(3)
 }
 
@@ -124,7 +196,7 @@ pub fn ease_out_cubic(t: f64) -> f64 {
 /// they spring from their trigger and settle, never drift.
 #[must_use]
 pub fn ease_out_circ(t: f64) -> f64 {
-    let t = t.clamp(0.0, 1.0);
+    let t = clamp_t(t);
     (1.0 - (t - 1.0).powi(2)).sqrt()
 }
 
@@ -135,7 +207,13 @@ pub fn ease_out_circ(t: f64) -> f64 {
 /// easing in this module.
 #[must_use]
 pub fn cubic_bezier_ease(x1: f64, y1: f64, x2: f64, y2: f64, t: f64) -> f64 {
-    let t = t.clamp(0.0, 1.0);
+    let t = clamp_t(t);
+    if ![x1, y1, x2, y2].iter().all(|v| v.is_finite()) {
+        // A curve with a non-finite control point has no
+        // shape to solve; linear progress is the honest
+        // fallback and keeps the endpoints exact.
+        return t;
+    }
     if t <= 0.0 {
         return 0.0;
     }
@@ -280,6 +358,7 @@ impl Morph {
     /// This morph travelled `p` of the way toward `to`.
     #[must_use]
     pub fn toward(self, to: Morph, p: f32) -> Morph {
+        let p = if p.is_nan() { 0.0 } else { p };
         let lerp = |a: f32, b: f32| a + (b - a) * p;
         Morph {
             rect: egui::Rect::from_min_max(
@@ -293,7 +372,14 @@ impl Morph {
                 ),
             ),
             radius: lerp(self.radius, to.radius).max(0.0),
-            opacity: lerp(self.opacity, to.opacity).clamp(0.0, 1.0),
+            opacity: {
+                let opacity = lerp(self.opacity, to.opacity);
+                if opacity.is_nan() {
+                    0.0
+                } else {
+                    opacity.clamp(0.0, 1.0)
+                }
+            },
         }
     }
 }
@@ -337,6 +423,33 @@ impl Anim {
     /// retarget and every scalar glide.
     #[must_use]
     pub fn spring_to(now: f64, from: f64, velocity: f64, target: f64, spring: Spring) -> Self {
+        // A run built from non-finite inputs (a geometry read
+        // before first layout, a clock that has not started)
+        // must still settle somewhere real instead of painting
+        // NaN forever: the target falls back to the start
+        // value, the start and velocity to rest at the target,
+        // and the spring to the snappy preset's shape.
+        let target = if target.is_finite() {
+            target
+        } else if from.is_finite() {
+            from
+        } else {
+            0.0
+        };
+        let from = if from.is_finite() { from } else { target };
+        let velocity = if velocity.is_finite() { velocity } else { 0.0 };
+        let spring = Spring {
+            stiffness: if spring.stiffness.is_finite() && spring.stiffness > 0.0 {
+                spring.stiffness
+            } else {
+                Spring::SNAPPY.stiffness
+            },
+            zeta: if spring.zeta.is_finite() {
+                spring.zeta.clamp(0.5, 2.0)
+            } else {
+                Spring::SNAPPY.zeta
+            },
+        };
         Self { start: now, from, velocity, target, spring, instant: false }
     }
 
@@ -361,6 +474,13 @@ impl Anim {
             return (self.target, 0.0);
         }
         let t = (now - self.start).max(0.0);
+        if t >= 30.0 {
+            // Long past any settle (and the only finite answer
+            // for an infinite clock): the closed form would
+            // multiply an underflowed exponential by an
+            // unbounded polynomial and return NaN.
+            return (self.target, 0.0);
+        }
         let omega = self.spring.stiffness.sqrt();
         let zeta = self.spring.zeta;
         let a = self.from - self.target;
@@ -417,9 +537,14 @@ impl Anim {
 
     /// Whether the spring has settled at `now`: close enough
     /// to the target and slow enough that the remaining travel
-    /// is invisible (under a tenth of a percent of a 0..1 run,
-    /// under a tenth of a point of a width glide), with a hard
-    /// cap so a pathological run still terminates.
+    /// is invisible, with a hard cap so a pathological run
+    /// still terminates. The thresholds scale with the run's
+    /// travel: a tenth of a percent of the span (and two
+    /// percent of the span per second of remaining velocity),
+    /// floored at the 0..1 values. A fixed absolute threshold
+    /// kept a 440 pt dock glide requesting repaints long after
+    /// its remaining travel dropped under half a point, which
+    /// is repaint work nobody can see.
     #[must_use]
     pub fn done(&self, now: f64) -> bool {
         if self.instant {
@@ -428,8 +553,10 @@ impl Anim {
         if now - self.start > 2.0 {
             return true;
         }
+        let span = (self.from - self.target).abs();
         let (value, velocity) = self.state_at(now);
-        (value - self.target).abs() < 0.001 && velocity.abs() < 0.02
+        (value - self.target).abs() < (span * 0.001).max(0.001)
+            && velocity.abs() < (span * 0.02).max(0.02)
     }
 
     /// Whether the animation still needs repaints at `now`. This
@@ -626,6 +753,40 @@ mod tests {
     }
 
     #[test]
+    fn pixel_scale_runs_settle_without_invisible_repaint_tail() {
+        // A dock-width glide: still travelling at a third of a
+        // second, settled once the remaining travel is under
+        // half a point, instead of repainting until the error
+        // reaches a thousandth of a point.
+        let dock = Anim::spring_to(0.0, 0.0, 0.0, 440.0, Spring::GENTLE);
+        assert!(!dock.done(0.35), "mid-glide at {}", dock.progress(0.35));
+        assert!(dock.done(0.6), "settled at {}", dock.progress(0.6));
+        assert!((dock.progress(0.6) - 440.0).abs() < 0.5, "snap is sub-point");
+        assert!(!dock.needs_repaint(0.6));
+        // The 0..1 thresholds are unchanged by the scaling.
+        let fade = Anim::spring_to(0.0, 0.0, 0.0, 1.0, Spring::SNAPPY);
+        assert!(!fade.done(0.1));
+        assert!(fade.done(0.6));
+    }
+
+    #[test]
+    fn locate_highlight_rests_steady_with_animation_off() {
+        assert_eq!(locate_highlight_alpha(0.0, true), Some(70));
+        assert_eq!(locate_highlight_alpha(0.9, true), Some(35));
+        assert_eq!(locate_highlight_alpha(0.0, false), Some(40));
+        assert_eq!(locate_highlight_alpha(1.7, false), Some(40), "steady, not fading");
+        assert_eq!(locate_highlight_alpha(1.8, true), None);
+        assert_eq!(locate_highlight_alpha(1.8, false), None);
+        assert_eq!(locate_highlight_alpha(-0.1, true), None);
+        // The programmed scroll exists only with animation on.
+        let ctx = egui::Context::default();
+        assert!(scroll_animation(&ctx).is_some());
+        set_enabled(&ctx, false);
+        assert!(scroll_animation(&ctx).is_none());
+        set_enabled(&ctx, true);
+    }
+
+    #[test]
     fn morph_travels_geometry_radius_and_opacity_together() {
         let from = Morph::new(
             egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(40.0, 40.0)),
@@ -648,6 +809,75 @@ mod tests {
         assert!(over.rect.min.x > 100.0);
         assert_eq!(over.opacity, 1.0);
         assert!(over.radius >= 0.0);
+    }
+
+    #[test]
+    fn non_finite_inputs_settle_instead_of_painting_nan() {
+        // Easing inputs: NaN reads as the start, infinities
+        // clamp to the endpoints, and a bezier with a
+        // non-finite control point falls back to linear.
+        assert_eq!(ease_out_cubic(f64::NAN), 0.0);
+        assert_eq!(ease_out_circ(f64::NAN), 0.0);
+        assert_eq!(ease_wa_signature(f64::NAN), 0.0);
+        assert_eq!(ease_out_cubic(f64::INFINITY), 1.0);
+        assert_eq!(ease_out_cubic(f64::NEG_INFINITY), 0.0);
+        assert_eq!(cubic_bezier_ease(f64::NAN, 0.0, 1.0, 1.0, 0.25), 0.25);
+        assert_eq!(cubic_bezier_ease(0.0, f64::INFINITY, 1.0, 1.0, 0.75), 0.75);
+
+        // A spring run built from non-finite values still
+        // settles on a real number and stops repainting.
+        let run = Anim::spring_to(0.0, f64::NAN, f64::INFINITY, 1.0, Spring::SNAPPY);
+        assert!(run.progress(0.1).is_finite());
+        assert!(run.done(1.0));
+        let targetless = Anim::spring_to(0.0, 5.0, 0.0, f64::NAN, Spring::SNAPPY);
+        assert_eq!(targetless.target(), 5.0);
+        assert!(targetless.done(0.0), "already home");
+        let shapeless =
+            Anim::spring_to(0.0, 0.0, 0.0, 1.0, Spring { stiffness: f64::NAN, zeta: -3.0 });
+        assert!(shapeless.progress(0.1).is_finite());
+        assert!(shapeless.done(1.0));
+
+        // An infinite or far-future clock reads as settled,
+        // not as NaN from an underflowed exponential.
+        let run = Anim::spring_to(0.0, 0.0, 0.0, 440.0, Spring::GENTLE);
+        assert_eq!(run.state_at(f64::INFINITY), (440.0, 0.0));
+        assert_eq!(run.state_at(1e9), (440.0, 0.0));
+        assert!(run.done(f64::INFINITY));
+        assert_eq!(run.remaining_ms(f64::INFINITY), 0);
+        // A clock before the start holds the start state.
+        assert_eq!(run.state_at(-5.0), (0.0, 0.0));
+
+        // Duration tokens at the extremes stay in the preset
+        // stiffness range.
+        for duration in [f64::NAN, f64::INFINITY, -50.0, 0.0, 1e9] {
+            let spring = Spring::for_duration_ms(duration);
+            assert!(spring.stiffness.is_finite(), "{duration}");
+            assert!((196.0..=1444.0).contains(&spring.stiffness), "{duration}");
+        }
+        assert!(Anim::start(0.0, f64::NAN).progress(0.1).is_finite());
+    }
+
+    #[test]
+    fn morph_with_a_nan_progress_rests_at_the_start_seat() {
+        let from = Morph::new(
+            egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(40.0, 40.0)),
+            20.0,
+            0.25,
+        );
+        let to = Morph::new(
+            egui::Rect::from_min_size(egui::pos2(100.0, 50.0), egui::vec2(320.0, 200.0)),
+            16.0,
+            1.0,
+        );
+        let rested = from.toward(to, f32::NAN);
+        assert_eq!(rested.rect, from.rect);
+        assert_eq!(rested.opacity, 0.25);
+        // Negative progress extrapolates geometry but opacity
+        // and radius stay in range.
+        let under = from.toward(to, -1.0);
+        assert!(under.rect.min.x < 0.0);
+        assert_eq!(under.opacity, 0.0);
+        assert!(under.radius >= 0.0);
     }
 
     /// Frame-cost probe, run on demand on a worker box:

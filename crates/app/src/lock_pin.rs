@@ -457,7 +457,9 @@ pub(crate) fn shake_offset(ctx: &egui::Context, id_salt: &'static str, nonce: u3
         start
     };
     let elapsed = now - start;
-    if start == 0.0 || elapsed > 0.45 {
+    // Animations off: no shake. The wrong-code state is
+    // already carried by the cleared dots and the message.
+    if start == 0.0 || elapsed > 0.45 || !crate::motion::enabled(ctx) {
         return 0.0;
     }
     ctx.request_repaint();

@@ -30,5 +30,16 @@ pub mod rich;
 pub mod theme;
 pub mod update;
 
+/// Current unix time in seconds, clamped to the `i64` range
+/// report timestamps use. A clock set before the epoch reads
+/// as 0 rather than failing report capture. Shared by the
+/// crash and error report modules so their timestamps follow
+/// one rule.
+pub(crate) fn unix_now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+}
+
 #[cfg(test)]
 mod props_tests;

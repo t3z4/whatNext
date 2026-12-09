@@ -138,6 +138,7 @@
 # ---- settings: notifications ----
 "notifications.groups_caption" = "Termasuk sebutan @ dan balasan"
 "notifications.sound" = "Suara notifikasi"
+"notifications.sound_caption" = "Putar suara untuk semua kategori notifikasi"
 "notifications.preview" = "Tampilkan pratinjau"
 "notifications.preview_caption" = "Tampilkan teks pesan di notifikasi"
 "notifications.messages_row" = "Pesan"
@@ -269,6 +270,10 @@
 "custom_theme.pair_text_on_bubble_out" = "teks di gelembung keluar"
 "custom_theme.pair_badge" = "teks lencana"
 "custom_theme.pair_on_accent" = "teks di aksen"
+"custom_theme.pair_secondary_on_surface" = "teks sekunder di permukaan"
+"custom_theme.pair_text_on_chip" = "teks di chip terpilih"
+"custom_theme.pair_text_on_gradient_from" = "teks di awal gradien"
+"custom_theme.pair_text_on_gradient_to" = "teks di akhir gradien"
 "custom_theme.reset" = "Reset ke native"
 "custom_theme.theme" = "Tema"
 "custom_theme.theme_sub" = "Warna dan wallpaper obrolan akan berubah."

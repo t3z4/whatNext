@@ -65,9 +65,15 @@ struct FactorState {
 fn spring_factor(ui: &egui::Ui, id: Id, target: f64, spring: crate::motion::Spring) -> f32 {
     let ctx = ui.ctx();
     if !crate::motion::enabled(ctx) {
-        ctx.data_mut(|d| {
-            d.insert_temp(id, FactorState { run: crate::motion::Anim::resting(target), target })
-        });
+        // Land on the target, writing only when the stored
+        // state is not already resting there: this runs for
+        // every hover and press factor on every frame, and a
+        // temp-data insert per factor per frame is pure churn
+        // when nothing is moving.
+        let resting = FactorState { run: crate::motion::Anim::resting(target), target };
+        if ctx.data(|d| d.get_temp::<FactorState>(id)) != Some(resting) {
+            ctx.data_mut(|d| d.insert_temp(id, resting));
+        }
         return target as f32;
     }
     let now = ctx.input(|i| i.time);
@@ -77,11 +83,8 @@ fn spring_factor(ui: &egui::Ui, id: Id, target: f64, spring: crate::motion::Spri
             target,
         })
     });
-    let run = if (state.target - target).abs() > f64::EPSILON {
-        state.run.retarget(now, target, spring)
-    } else {
-        state.run
-    };
+    let flipped = (state.target - target).abs() > f64::EPSILON;
+    let run = if flipped { state.run.retarget(now, target, spring) } else { state.run };
     if run.done(now) {
         if state.run != run || state.target != target {
             ctx.data_mut(|d| {
@@ -90,7 +93,12 @@ fn spring_factor(ui: &egui::Ui, id: Id, target: f64, spring: crate::motion::Spri
         }
         return target as f32;
     }
-    ctx.data_mut(|d| d.insert_temp(id, FactorState { run, target }));
+    // The stored run only changes on a retarget; progress is
+    // a function of absolute time, so re-storing the same run
+    // every frame while it travels is wasted work.
+    if flipped {
+        ctx.data_mut(|d| d.insert_temp(id, FactorState { run, target }));
+    }
     ctx.request_repaint();
     run.progress(now)
 }
@@ -306,12 +314,14 @@ fn phase_run(
     enter: crate::motion::Spring,
 ) -> Option<f32> {
     let id = Id::unique(key);
+    let state = ctx.data_mut(|d| *d.get_temp_mut_or_default::<Option<PopupAnim>>(id));
     if !crate::motion::enabled(ctx) {
-        ctx.data_mut(|d| d.insert_temp(id, Option::<PopupAnim>::None));
+        if state.is_some() {
+            ctx.data_mut(|d| d.insert_temp(id, Option::<PopupAnim>::None));
+        }
         return if open { Some(1.0) } else { None };
     }
     let now = ctx.input(|i| i.time);
-    let state = ctx.data_mut(|d| *d.get_temp_mut_or_default::<Option<PopupAnim>>(id));
     let next = match (open, state) {
         (true, None) => Some(PopupAnim {
             run: crate::motion::Anim::spring_to(now, 0.0, 0.0, 1.0, enter),
@@ -460,7 +470,7 @@ pub fn stock_popup_enter(ctx: &egui::Context, popup_id: Id, anchor: Pos2) {
 /// staggered wave. Paints into a small strip the caller allocates
 /// inline (for example next to the header's "typing" label).
 /// Unlike the other helpers this one repaints on a 33 ms timer
-/// for as long as it is mounted (50 ms visibly stepped the
+/// for as long as it is mounted and animation is on (50 ms visibly stepped the
 /// bounce); mount it only while a typing state is actually
 /// showing. The wave runs a full cycle in about two seconds,
 /// with each dot a fifth of a cycle behind the last, which is
@@ -468,11 +478,20 @@ pub fn stock_popup_enter(ctx: &egui::Context, popup_id: Id, anchor: Pos2) {
 /// to read as alive, slow enough to never feel frantic.
 pub fn typing_dots(ui: &mut egui::Ui, color: Color32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(30.0, 12.0), Sense::hover());
+    // Reduced motion (Animations off): the dots rest level at a
+    // steady alpha and ask for no repaint, like the spinner.
+    // The typing label beside them still carries the state.
+    let animated = crate::motion::enabled(ui.ctx());
     let time = ui.input(|i| i.time);
     let painter = ui.painter();
     for i in 0..3 {
-        let wave = (time * crate::motion::TYPING_WAVE_RATE + f64::from(i) * 0.65).sin() * 0.5 + 0.5;
-        let lift = (wave as f32).powf(1.5);
+        let lift = if animated {
+            let wave =
+                (time * crate::motion::TYPING_WAVE_RATE + f64::from(i) * 0.65).sin() * 0.5 + 0.5;
+            (wave as f32).powf(1.5)
+        } else {
+            0.5
+        };
         let center = Pos2::new(rect.left() + 4.0 + i as f32 * 10.0, rect.center().y - 2.2 * lift);
         let alpha = (110.0 + 130.0 * lift) as u8;
         painter.circle_filled(
@@ -481,7 +500,9 @@ pub fn typing_dots(ui: &mut egui::Ui, color: Color32) {
             Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), alpha),
         );
     }
-    ui.ctx().request_repaint_after(Duration::from_millis(crate::motion::TYPING_REPAINT_MS));
+    if animated {
+        ui.ctx().request_repaint_after(Duration::from_millis(crate::motion::TYPING_REPAINT_MS));
+    }
 }
 
 #[cfg(test)]
