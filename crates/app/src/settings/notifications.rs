@@ -161,8 +161,7 @@ impl App {
                 .size()
                 .x
         });
-        let button_w =
-            crate::widgets::button_width(ui, &crate::i18n::t("notifications.test_send"));
+        let button_w = crate::widgets::button_width(ui, &crate::i18n::t("notifications.test_send"));
         let control = |ui: &mut egui::Ui| {
             if crate::widgets::button(
                 ui,

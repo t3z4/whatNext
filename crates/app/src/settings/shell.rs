@@ -856,7 +856,6 @@ impl App {
         self.settings.settings_search.clear();
     }
 
-
     /// Persists the settings document after a settings
     /// surface changed it, surfacing a failed save as an
     /// error notice. A settings change that cannot be
