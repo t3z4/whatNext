@@ -471,10 +471,8 @@ impl App {
                         &[false; 24],
                         false,
                     );
-                    let inner = egui::Rect::from_center_size(
-                        glyph_rect.center(),
-                        Vec2::new(72.0, 68.0),
-                    );
+                    let inner =
+                        egui::Rect::from_center_size(glyph_rect.center(), Vec2::new(72.0, 68.0));
                     crate::empty_states::paint_pictogram(
                         ui,
                         crate::empty_states::Pictogram::Status,
@@ -2277,20 +2275,24 @@ impl App {
             // clear it here: no answer can ever arrive for
             // a command that never left, and the composer
             // would stay disabled for the session.
-            self.panels.updates.pending_bg_argb = crate::status_composer::composer_bg_argb(self.panels.updates.composer_bg);
+            self.panels.updates.pending_bg_argb =
+                crate::status_composer::composer_bg_argb(self.panels.updates.composer_bg);
             let dispatched = self.send_backend_outcome(backend::BackendCommand::PostTextStatus {
                 text,
                 recipients,
                 privacy: self.status_post_privacy(),
                 background_argb: self.panels.updates.pending_bg_argb,
-                font: crate::status_composer::composer_font_value(self.panels.updates.composer_font),
+                font: crate::status_composer::composer_font_value(
+                    self.panels.updates.composer_font,
+                ),
             });
             if !dispatched {
                 self.panels.updates.posting = false;
             }
             return;
         }
-        self.panels.updates.pending_bg_argb = crate::status_composer::composer_bg_argb(self.panels.updates.composer_bg);
+        self.panels.updates.pending_bg_argb =
+            crate::status_composer::composer_bg_argb(self.panels.updates.composer_bg);
         self.panels.updates.local_seq += 1;
         let id = format!("local-status-{}", self.panels.updates.local_seq);
         self.apply_status_posted(text, id);
@@ -2832,7 +2834,6 @@ impl App {
             Some(StagedStatusMedia { kind, name, data, mime, thumbnail, seconds });
         StatusPickOutcome::Staged
     }
-
 }
 impl App {
     /// The status viewer overlay: a full-screen dark stage in

@@ -263,7 +263,6 @@ async fn warm_lid_mapping(client: &whatsapp_rust::Client, jid: &Jid) {
     }
 }
 
-
 /// Posts a text status through the library's status API. The
 /// recipients are the post's audience (a status is a sender-key
 /// fan-out, not a single-address send); `privacy` sets the

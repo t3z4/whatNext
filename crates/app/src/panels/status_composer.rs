@@ -24,7 +24,13 @@ use eframe::egui::{self, Align2, CornerRadius, FontId, Pos2, RichText, Sense, Ve
 /// first (the colour a text status wore before the palette
 /// existed), then the WA Web family.
 pub(crate) const COMPOSER_BG_ARGB: [u32; 8] = [
-    0xFF00_A884, 0xFF02_7EB5, 0xFF8E_24AA, 0xFFE6_5100, 0xFFC2_185B, 0xFFB7_1C1C, 0xFF00_695C,
+    0xFF00_A884,
+    0xFF02_7EB5,
+    0xFF8E_24AA,
+    0xFFE6_5100,
+    0xFFC2_185B,
+    0xFFB7_1C1C,
+    0xFF00_695C,
     0xFF37_474F,
 ];
 
@@ -339,11 +345,7 @@ impl App {
             Some(backend::MediaKind::Video)
         ) {
             let painter = ui.painter();
-            painter.circle_filled(
-                screen.center(),
-                34.0,
-                egui::Color32::from_black_alpha(140),
-            );
+            painter.circle_filled(screen.center(), 34.0, egui::Color32::from_black_alpha(140));
             crate::icons::draw(
                 painter,
                 crate::icons::Icon::Play,
@@ -410,11 +412,8 @@ impl App {
         // top bar at the left.
         let mut unstage = false;
         if let Some(staged) = self.panels.updates.staged.as_ref() {
-            let label = format!(
-                "{} · {}",
-                staged.name,
-                crate::shell::video_size(staged.data.len() as u64)
-            );
+            let label =
+                format!("{} · {}", staged.name, crate::shell::video_size(staged.data.len() as u64));
             let galley = ui.painter().layout_no_wrap(
                 label,
                 FontId::proportional(tokens::TEXT_LABEL),
@@ -458,20 +457,13 @@ impl App {
             &self.panels.updates.status_privacy_mode,
             self.panels.updates.status_privacy_list.len(),
         );
-        let galley = ui.painter().layout_no_wrap(
-            label,
-            FontId::proportional(14.0),
-            egui::Color32::WHITE,
-        );
+        let galley =
+            ui.painter().layout_no_wrap(label, FontId::proportional(14.0), egui::Color32::WHITE);
         let pill = egui::Rect::from_min_size(
             Pos2::new(screen.left() + 20.0, screen.bottom() - 64.0),
             Vec2::new(galley.size().x + 64.0, 40.0),
         );
-        let resp = ui.interact(
-            pill,
-            egui::Id::unique("status_composer_audience"),
-            Sense::click(),
-        );
+        let resp = ui.interact(pill, egui::Id::unique("status_composer_audience"), Sense::click());
         let wash = if resp.hovered() { 190 } else { 150 };
         ui.painter().rect_filled(
             pill,
@@ -505,8 +497,8 @@ impl App {
             self.panels.updates.composer_emoji_open = false;
         }
         // The send FAB.
-        let ready = self.panels.updates.staged.is_some()
-            || !self.panels.updates.draft.trim().is_empty();
+        let ready =
+            self.panels.updates.staged.is_some() || !self.panels.updates.draft.trim().is_empty();
         let center = Pos2::new(screen.right() - 48.0, screen.bottom() - 52.0);
         let rect = egui::Rect::from_center_size(center, Vec2::splat(56.0));
         let resp = ui.interact(rect, egui::Id::unique("status_composer_send"), Sense::click());
@@ -610,9 +602,7 @@ impl App {
                             continue;
                         }
                         for entry in group.emoji {
-                            if !query.is_empty()
-                                && !crate::rich_ui::emoji::matches(entry, &query)
-                            {
+                            if !query.is_empty() && !crate::rich_ui::emoji::matches(entry, &query) {
                                 continue;
                             }
                             if emoji_cell(ui, entry.0) {
@@ -624,10 +614,7 @@ impl App {
             },
         );
         if let Some(emoji) = picked {
-            crate::rich_ui::emoji::note_used(
-                &mut self.conversation.picker.emoji_recents,
-                &emoji,
-            );
+            crate::rich_ui::emoji::note_used(&mut self.conversation.picker.emoji_recents, &emoji);
             self.panels.updates.draft.push_str(&emoji);
         }
     }
@@ -640,13 +627,9 @@ impl App {
     fn composer_privacy_sheet(&mut self, ui: &mut egui::Ui, screen: egui::Rect) {
         let t = self.tokens();
         // The dim behind the sheet; a click on it closes.
-        let dim = ui.interact(
-            screen,
-            egui::Id::unique("status_composer_privacy_dim"),
-            Sense::click(),
-        );
-        ui.painter()
-            .rect_filled(screen, 0.0, egui::Color32::from_black_alpha(120));
+        let dim =
+            ui.interact(screen, egui::Id::unique("status_composer_privacy_dim"), Sense::click());
+        ui.painter().rect_filled(screen, 0.0, egui::Color32::from_black_alpha(120));
         if dim.clicked() {
             self.panels.updates.composer_privacy_open = false;
             return;
@@ -801,9 +784,7 @@ impl App {
                 back = true;
             }
             ui.label(
-                RichText::new(title)
-                    .font(crate::theme::semibold(19.0))
-                    .color(rgb(t.text_primary)),
+                RichText::new(title).font(crate::theme::semibold(19.0)).color(rgb(t.text_primary)),
             );
         });
         child.add_space(10.0);
@@ -874,8 +855,7 @@ impl App {
         let list_h = (child.available_height() - footer_h).max(80.0);
         if contacts.is_empty() {
             child.label(
-                RichText::new(crate::i18n::t("updates.privacy_none"))
-                    .color(rgb(t.text_secondary)),
+                RichText::new(crate::i18n::t("updates.privacy_none")).color(rgb(t.text_secondary)),
             );
         } else {
             crate::widgets::show_scroll_area(
@@ -890,10 +870,7 @@ impl App {
                         let checked = self.panels.updates.privacy_picker_draft.contains(jid);
                         if picker_contact_row(self, ui, t, jid, name, checked) {
                             if checked {
-                                self.panels
-                                    .updates
-                                    .privacy_picker_draft
-                                    .retain(|j| j != jid);
+                                self.panels.updates.privacy_picker_draft.retain(|j| j != jid);
                             } else {
                                 self.panels.updates.privacy_picker_draft.push(jid.clone());
                             }
@@ -921,7 +898,8 @@ impl App {
         );
         let center = Pos2::new(footer.right() - 28.0, footer.center().y);
         let rect = egui::Rect::from_center_size(center, Vec2::splat(56.0));
-        let resp = ui.interact(rect, egui::Id::unique("status_composer_picker_done"), Sense::click());
+        let resp =
+            ui.interact(rect, egui::Id::unique("status_composer_picker_done"), Sense::click());
         ui.painter().circle_filled(center, 28.0, rgb(t.accent));
         crate::icons::draw(
             ui.painter(),

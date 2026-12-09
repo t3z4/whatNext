@@ -93,12 +93,10 @@ pub(super) fn try_handle_status(
     match cmd {
         BackendCommand::PostTextStatus { text, recipients, privacy, background_argb, font } => {
             if let Some(log) = &ctx.command_log {
-                log.lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .push(format!(
-                        "post_text_status:{text}:{}:{privacy}:{background_argb:08X}:{font}",
-                        recipients.len()
-                    ));
+                log.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(format!(
+                    "post_text_status:{text}:{}:{privacy}:{background_argb:08X}:{font}",
+                    recipients.len()
+                ));
             }
             // The recorded success is deterministic, but
             // the refusals are the real backend's too: an

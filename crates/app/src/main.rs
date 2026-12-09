@@ -127,6 +127,8 @@ mod spell;
 #[path = "panels/starred.rs"]
 mod starred;
 mod state;
+#[path = "panels/status_composer.rs"]
+mod status_composer;
 #[cfg(test)]
 mod stream_profile;
 #[cfg(test)]
@@ -137,8 +139,6 @@ mod tray;
 mod update;
 #[path = "panels/status.rs"]
 mod updates;
-#[path = "panels/status_composer.rs"]
-mod status_composer;
 mod video;
 mod widgets;
 
