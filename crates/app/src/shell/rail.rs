@@ -106,37 +106,7 @@ impl App {
                         ui.add_space(SP_1);
                         self.rail_bug_center_entry(ui, t);
                         ui.add_space(SP_1);
-                        // The update entry, above the bug center
-                        // entry: a click opens the update
-                        // dialog (and starts a manual check when
-                        // nothing stands); the dot is the standing
-                        // offer or staged restart, the same signal
-                        // the Settings > About row carries.
-                        {
-                            let dot = self.update_available();
-                            let label = crate::i18n::t("nav.update");
-                            // The tooltip stays the plain entry
-                            // name; the accessible name says
-                            // when an update is standing.
-                            let a11y = if dot {
-                                crate::i18n::t("about_page.dialog_title_available")
-                            } else {
-                                label.clone()
-                            };
-                            if rail_button(
-                                ui,
-                                crate::icons::Icon::Update,
-                                &label,
-                                &a11y,
-                                None,
-                                0,
-                                dot,
-                                t,
-                            ) {
-                                let ctx = ui.ctx().clone();
-                                self.open_update_dialog(&ctx);
-                            }
-                        }
+                        self.rail_update_entry(ui, t);
                     });
                 });
             });
@@ -158,6 +128,28 @@ impl App {
         if rail_button(ui, crate::icons::Icon::MetaAi, &label, &label, Some(selected), 0, false, t)
         {
             self.open_meta_ai_chat();
+        }
+    }
+
+    /// The update entry in the rail's lower set, above the
+    /// bug center entry: a click opens the update dialog
+    /// (and starts a manual check when nothing stands, so
+    /// the check itself never blocks); the dot is the
+    /// standing offer or staged restart, the same signal
+    /// the Settings > About row carries. The tooltip stays
+    /// the plain entry name; the accessible name says when
+    /// an update is standing.
+    fn rail_update_entry(&mut self, ui: &mut egui::Ui, t: Tokens) {
+        let dot = self.update_available();
+        let label = crate::i18n::t("nav.update");
+        let a11y = if dot {
+            crate::i18n::t("about_page.dialog_title_available")
+        } else {
+            label.clone()
+        };
+        if rail_button(ui, crate::icons::Icon::Update, &label, &a11y, None, 0, dot, t) {
+            let ctx = ui.ctx().clone();
+            self.open_update_dialog(&ctx);
         }
     }
 
