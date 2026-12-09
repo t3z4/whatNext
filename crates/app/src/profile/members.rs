@@ -222,7 +222,7 @@ pub(crate) fn dock_member_row(
     address: Option<&str>,
     admin: bool,
     kebab: bool,
-    photo: Option<egui::TextureId>,
+    photo: crate::widgets::AvatarPhoto,
 ) -> Option<egui::Response> {
     dock_member_row_labeled(ui, t, name, address, admin, kebab, photo, None, false).0
 }
@@ -240,7 +240,7 @@ pub(crate) fn dock_member_row_labeled(
     address: Option<&str>,
     admin: bool,
     kebab: bool,
-    photo: Option<egui::TextureId>,
+    photo: crate::widgets::AvatarPhoto,
     member_label: Option<&str>,
     self_tag: bool,
 ) -> (Option<egui::Response>, bool) {
@@ -259,10 +259,14 @@ pub(crate) fn dock_member_row_labeled(
             let (r, _) =
                 ui.allocate_exact_size(egui::vec2(DOCK_LABEL_X, DOCK_ROW_H), egui::Sense::hover());
             let center = egui::pos2(r.left() + DOCK_ICON_X, r.center().y);
-            match photo {
-                Some(tex) => crate::widgets::paint_photo_avatar(ui.painter(), center, 15.0, tex),
-                None => crate::widgets::paint_person_avatar(ui.painter(), center, 15.0, name, seed),
-            }
+            crate::widgets::paint_person_avatar_state(
+                ui.painter(),
+                center,
+                15.0,
+                name,
+                seed,
+                photo,
+            );
             // The text column's budget: the row
             // width minus the avatar reserve, the layout
             // spacings around the column, the member label's

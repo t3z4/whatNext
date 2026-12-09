@@ -445,7 +445,11 @@ impl App {
         let mut row_pick: Option<(u64, ChannelPick)> = None;
         for chat in rows {
             let state = self.row_state_for(chat);
-            let photo = if live { self.channel_row_photo(ui.ctx(), chat.id) } else { None };
+            let photo = if live {
+                self.channel_row_photo(ui.ctx(), chat.id)
+            } else {
+                crate::widgets::AvatarPhoto::Absent
+            };
             let resp = crate::chat_list::chat_row(
                 ui,
                 chat,
@@ -753,25 +757,20 @@ impl App {
             Vec2::splat(48.0),
         );
         self.ensure_avatar(ui.ctx(), &channel.jid);
-        match self.live_avatar(&channel.jid) {
-            Some(tex) => {
+        match self.avatar_state(&channel.jid) {
+            crate::widgets::AvatarPhoto::Photo(tex) => {
                 ui.painter().image(
-                    tex.id(),
+                    tex,
                     avatar,
                     egui::Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0)),
                     egui::Color32::WHITE,
                 );
             }
-            None => {
-                ui.painter().circle_filled(avatar.center(), 24.0, rgb(t.bg_panel_alt));
-                crate::icons::draw(
-                    ui.painter(),
-                    crate::icons::Icon::Channel,
-                    avatar.center(),
-                    24.0,
-                    rgb(t.text_secondary),
-                    rgb(t.bg_panel_alt),
-                );
+            crate::widgets::AvatarPhoto::Loading => {
+                crate::widgets::paint_skeleton_disc(ui.painter(), avatar.center(), 24.0);
+            }
+            crate::widgets::AvatarPhoto::Absent => {
+                crate::widgets::paint_channel_avatar(ui.painter(), avatar.center(), 24.0);
             }
         }
         let text_x = avatar.right() + 12.0;
@@ -1123,48 +1122,26 @@ impl App {
     /// and two bars each), a second section bar, two more
     /// rows, all in the panel's alt surface tone.
     fn draw_channel_find_skeleton(ui: &mut egui::Ui, t: Tokens) {
-        let bar = rgb(t.bg_panel_alt);
-        let w = ui.available_width();
-        let section = |ui: &mut egui::Ui| {
-            let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 14.0), Sense::hover());
-            ui.painter().rect_filled(
+        // The shared skeleton anatomy (disc and two bars per
+        // row) under section bars, all in the glimmer fill:
+        // the same loading language every panel paints.
+        let section = |ui: &mut egui::Ui, stagger: usize| {
+            let (rect, _) =
+                ui.allocate_exact_size(Vec2::new(ui.available_width(), 14.0), Sense::hover());
+            crate::widgets::paint_skeleton_block(
+                ui.painter(),
                 rect,
-                egui::CornerRadius::same(tokens::channels::SKELETON_SECTION_RADIUS),
-                bar,
+                tokens::channels::SKELETON_SECTION_RADIUS,
+                t,
+                stagger,
             );
             ui.add_space(10.0);
         };
-        let row = |ui: &mut egui::Ui| {
-            let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 64.0), Sense::hover());
-            ui.painter().circle_filled(Pos2::new(rect.left() + 28.0, rect.center().y), 24.0, bar);
-            let bar1 = egui::Rect::from_min_size(
-                Pos2::new(rect.left() + 68.0, rect.center().y - 14.0),
-                Vec2::new((w - 68.0) * 0.62, 12.0),
-            );
-            ui.painter().rect_filled(
-                bar1,
-                egui::CornerRadius::same(tokens::channels::SKELETON_ROW_RADIUS),
-                bar,
-            );
-            let bar2 = egui::Rect::from_min_size(
-                Pos2::new(rect.left() + 68.0, rect.center().y + 4.0),
-                Vec2::new((w - 68.0) * 0.38, 12.0),
-            );
-            ui.painter().rect_filled(
-                bar2,
-                egui::CornerRadius::same(tokens::channels::SKELETON_ROW_RADIUS),
-                bar,
-            );
-        };
-        section(ui);
-        for _ in 0..3 {
-            row(ui);
-        }
+        section(ui, 0);
+        crate::widgets::skeleton_rows(ui, t, 3, 64.0, 24.0);
         ui.add_space(6.0);
-        section(ui);
-        for _ in 0..2 {
-            row(ui);
-        }
+        section(ui, 3);
+        crate::widgets::skeleton_rows(ui, t, 2, 64.0, 24.0);
     }
 
     /// The create channel page: a dedicated page in the
@@ -1621,10 +1598,13 @@ impl crate::state::App {
         &mut self,
         ctx: &egui::Context,
         chat_id: u64,
-    ) -> Option<egui::TextureId> {
-        let jid = self.session.live.as_ref().and_then(|s| s.jids.get(&chat_id)).cloned()?;
+    ) -> crate::widgets::AvatarPhoto {
+        let Some(jid) = self.session.live.as_ref().and_then(|s| s.jids.get(&chat_id)).cloned()
+        else {
+            return crate::widgets::AvatarPhoto::Loading;
+        };
         self.ensure_avatar(ctx, &jid);
-        self.live_avatar(&jid).map(|tex| tex.id())
+        self.avatar_state(&jid)
     }
 
     /// Whether the open conversation is a channel whose role

@@ -73,7 +73,7 @@ fn mention_row(
     ui: &mut egui::Ui,
     t: Tokens,
     row: &crate::state::MemberRow,
-    photo: Option<egui::TextureId>,
+    photo: crate::widgets::AvatarPhoto,
     selected: bool,
 ) -> bool {
     let (rect, resp) =
@@ -86,13 +86,8 @@ fn mention_row(
         );
     }
     let center = egui::pos2(rect.left() + 27.0, rect.center().y);
-    match photo {
-        Some(tex) => crate::widgets::paint_photo_avatar(ui.painter(), center, 18.0, tex),
-        None => {
-            let seed = (row.label.bytes().map(u32::from).sum::<u32>() % 8) as u8;
-            crate::widgets::paint_person_avatar(ui.painter(), center, 18.0, &row.label, seed);
-        }
-    }
+    let seed = (row.label.bytes().map(u32::from).sum::<u32>() % 8) as u8;
+    crate::widgets::paint_person_avatar_state(ui.painter(), center, 18.0, &row.label, seed, photo);
     let name = crate::widgets::ellipsize_fit(&row.label, |p| p.chars().count() <= 42);
     let name_y = if row.detail.is_some() {
         rect.top() + 8.0
@@ -196,9 +191,9 @@ pub(crate) fn draw_mention_chooser(
     let Some((prefix, at, matches)) = mention_chooser_state(app, ui.ctx()) else {
         return;
     };
-    let photos: Vec<Option<egui::TextureId>> = matches
+    let photos: Vec<crate::widgets::AvatarPhoto> = matches
         .iter()
-        .map(|row| app.member_avatar_photo(ui.ctx(), &row.address, &row.label))
+        .map(|row| app.member_avatar_state(ui.ctx(), &row.address, &row.label))
         .collect();
     let mut selected = {
         let stored = ui.ctx().data(|d| d.get_temp::<(String, usize)>(mention_selected_id()));

@@ -195,7 +195,6 @@ pub mod channels {
     /// Skeleton section bar radius (7 pt; the bar is 14 pt tall).
     pub const SKELETON_SECTION_RADIUS: u8 = 7;
     /// Skeleton row bar radius (6 pt; the bars are 12 pt tall).
-    pub const SKELETON_ROW_RADIUS: u8 = 6;
     /// Follow pill label (13.5 pt, shipped; off-ladder).
     pub const FOLLOW_LABEL_SIZE: f32 = 13.5;
     /// Channel name (15.5 pt, shipped; off-ladder).

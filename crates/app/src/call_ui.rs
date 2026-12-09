@@ -22,6 +22,7 @@ use call_overlay_parts::*;
 
 mod call_overlay_parts;
 use crate::theme::{rgb, SP_2, SP_3, SP_SECTION};
+use crate::widgets::{paint_chat_avatar_state, paint_person_avatar_state};
 
 /// Phases the overlay renders.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1738,22 +1739,15 @@ impl App {
                 .cloned()
             {
                 Some(chat) => {
-                    let photo = self.chat_avatar_photo(ui.ctx(), &chat);
-                    crate::widgets::paint_chat_avatar_photo(
-                        ui.painter(),
-                        center,
-                        12.0,
-                        &chat,
-                        photo,
-                    );
+                    let photo = self.chat_avatar_state(ui.ctx(), &chat);
+                    paint_chat_avatar_state(ui.painter(), center, 12.0, &chat, photo);
                 }
-                None => crate::widgets::paint_person_avatar(
-                    ui.painter(),
-                    center,
-                    12.0,
-                    &participant_name,
-                    (crate::live::jid_id(&participant.jid) % 251) as u8,
-                ),
+                None => {
+                    let (jid, name) = (&participant.jid, &participant_name);
+                    let photo = self.member_avatar_state(ui.ctx(), jid, name);
+                    let seed = (crate::live::jid_id(jid) % 251) as u8;
+                    paint_person_avatar_state(ui.painter(), center, 12.0, name, seed, photo);
+                }
             }
             ui.add_space(SP_2);
             ui.label(RichText::new(participant_name).size(15.0).color(rgb(t.text_primary)));
@@ -1845,7 +1839,7 @@ impl App {
                     label: member.label.clone(),
                     detail: member.detail.clone(),
                     chat,
-                    photo: None,
+                    photo: crate::widgets::AvatarPhoto::Absent,
                 });
             }
         } else {
@@ -1865,7 +1859,7 @@ impl App {
                     label: chat.title.clone(),
                     detail,
                     chat: Some(chat.clone()),
-                    photo: None,
+                    photo: crate::widgets::AvatarPhoto::Absent,
                 });
             }
         }
@@ -1875,9 +1869,10 @@ impl App {
         let ids: Vec<u64> = rows.iter().filter_map(|row| row.chat.as_ref().map(|c| c.id)).collect();
         let photos = self.call_photos(ctx, &ids);
         for row in &mut rows {
-            if let Some(chat) = &row.chat {
-                row.photo = photos.get(&chat.id).copied();
-            }
+            row.photo = match &row.chat {
+                Some(chat) => photos.get(&chat.id).copied().unwrap_or_default(),
+                None => self.member_avatar_state(ctx, &row.jid.clone(), &row.label.clone()),
+            };
         }
         rows
     }
@@ -1982,7 +1977,7 @@ struct InviteCandidate {
     label: String,
     detail: Option<String>,
     chat: Option<core::model::Chat>,
-    photo: Option<egui::TextureId>,
+    photo: crate::widgets::AvatarPhoto,
 }
 
 /// Narrows the invite candidates by the search query, by
@@ -2035,14 +2030,15 @@ fn invite_picker_row(
     let center = egui::pos2(rect.min.x + 26.0, rect.center().y);
     match &row.chat {
         Some(chat) => {
-            crate::widgets::paint_chat_avatar_photo(ui.painter(), center, 18.0, chat, row.photo);
+            crate::widgets::paint_chat_avatar_state(ui.painter(), center, 18.0, chat, row.photo);
         }
-        None => crate::widgets::paint_person_avatar(
+        None => crate::widgets::paint_person_avatar_state(
             ui.painter(),
             center,
             18.0,
             &row.label,
             (crate::live::jid_id(&row.jid) % 251) as u8,
+            row.photo,
         ),
     }
     ui.painter().text(
@@ -2433,10 +2429,8 @@ mod tests {
         }
     }
 
-    /// With no stage texture, the
-    /// placeholder Videocam glyph must stay inside the
-    /// stage even when the roster cap shrinks the stage to
-    /// zero height.
+    /// With no stage texture, no placeholder glyph paints
+    /// even when the stage shrinks to zero height.
     #[test]
     fn the_stage_placeholder_glyph_stays_inside_a_shrunken_stage() {
         let ctx = eframe::egui::Context::default();
@@ -2612,7 +2606,7 @@ mod tests {
             label: label.to_owned(),
             detail: Some(detail.to_owned()),
             chat: None,
-            photo: None,
+            photo: crate::widgets::AvatarPhoto::Absent,
         }
     }
 

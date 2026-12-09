@@ -99,7 +99,7 @@ impl App {
     pub(crate) fn demo_photos(
         &mut self,
         ctx: &egui::Context,
-    ) -> std::collections::HashMap<u64, egui::TextureId> {
+    ) -> std::collections::HashMap<u64, crate::widgets::AvatarPhoto> {
         let names: Vec<(u64, String)> = self
             .chatlist
             .chats
@@ -110,7 +110,7 @@ impl App {
         let mut out = std::collections::HashMap::new();
         for (id, name) in names {
             if let Some(tex) = self.demo_avatar(ctx, &name) {
-                out.insert(id, tex);
+                out.insert(id, crate::widgets::AvatarPhoto::Photo(tex));
             }
         }
         out
@@ -342,7 +342,7 @@ impl crate::state::App {
     pub(crate) fn demo_photos(
         &mut self,
         _ctx: &egui::Context,
-    ) -> std::collections::HashMap<u64, egui::TextureId> {
+    ) -> std::collections::HashMap<u64, crate::widgets::AvatarPhoto> {
         std::collections::HashMap::new()
     }
 }

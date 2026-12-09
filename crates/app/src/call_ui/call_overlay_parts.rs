@@ -148,23 +148,10 @@ pub(crate) fn draw_call_stage(
             egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
             egui::Color32::WHITE,
         );
-    } else if rect.width() >= icons::SIZE_DISPLAY && rect.height() >= icons::SIZE_DISPLAY {
-        // The placeholder glyph
-        // paints only when the
-        // stage can contain it:
-        // centered on a stage the
-        // cap shrank below
-        // its fixed size, it would
-        // paint above the stage,
-        // over the stage itself.
-        icons::draw(
-            ui.painter(),
-            Icon::Videocam,
-            rect.center(),
-            icons::SIZE_DISPLAY,
-            rgb(t.text_faint),
-            rgb(t.bg_panel_alt),
-        );
+    } else {
+        // No remote frame yet: the stage is a skeleton
+        // block, never a placeholder glyph.
+        crate::widgets::paint_skeleton_block(ui.painter(), rect, 12, t, 0);
     }
     // The local preview tile. It
     // paints only when the stage
@@ -174,6 +161,15 @@ pub(crate) fn draw_call_stage(
     // and an unguarded tile would
     // paint above the stage, over
     // the stage and window edge.
+    if rect.width() >= 96.0 && rect.height() >= 70.0 {
+        let tile = egui::Rect::from_min_size(
+            egui::pos2(rect.max.x - 96.0, rect.max.y - 70.0),
+            Vec2::new(88.0, 62.0),
+        );
+        if media_preview.is_none() && call.video {
+            crate::widgets::paint_skeleton_block(ui.painter(), tile, 8, t, 1);
+        }
+    }
     if let Some(ref tex) = media_preview {
         if rect.width() >= 96.0 && rect.height() >= 70.0 {
             let tile = egui::Rect::from_min_size(
@@ -218,15 +214,16 @@ pub(crate) fn draw_call_identity(ui: &mut egui::Ui, app: &mut App, call: &CallUi
         let center = rect.center();
         match app.chatlist.chats.iter().find(|c| c.id == call.chat_id).cloned() {
             Some(chat) => {
-                let photo = app.chat_avatar_photo(ui.ctx(), &chat);
-                crate::widgets::paint_chat_avatar_photo(ui.painter(), center, radius, &chat, photo);
+                let photo = app.chat_avatar_state(ui.ctx(), &chat);
+                crate::widgets::paint_chat_avatar_state(ui.painter(), center, radius, &chat, photo);
             }
-            None => crate::widgets::paint_avatar_unnamed(
+            None => crate::widgets::paint_avatar_unnamed_state(
                 ui.painter(),
                 center,
                 radius,
                 call.group,
                 (call.chat_id % 251) as u8,
+                crate::widgets::AvatarPhoto::Loading,
             ),
         }
     }

@@ -378,13 +378,12 @@ pub(crate) fn media_cell(
                     // No pixels yet: the photo glyph, and the
                     // display fetch starts (the stream's rule:
                     // fetch on render while the tile is idle).
-                    crate::icons::draw(
+                    crate::widgets::paint_skeleton_block(
                         painter,
-                        Icon::Image,
-                        rect.center(),
-                        crate::icons::SIZE_CONTROL,
-                        rgb(t.text_faint),
-                        rgb(t.bg_panel_alt),
+                        rect,
+                        crate::theme::RADIUS_MICRO,
+                        t,
+                        (msg.id % 10) as usize,
                     );
                     if !media.textures.contains_key(&msg.id)
                         && !media.photo_fetch.contains_key(&msg.id)
@@ -405,13 +404,12 @@ pub(crate) fn media_cell(
                 // cell crops it like a photo.
                 paint_cover(painter, id, rect, aspect);
             } else {
-                crate::icons::draw(
+                crate::widgets::paint_skeleton_block(
                     painter,
-                    Icon::Video,
-                    rect.center(),
-                    crate::icons::SIZE_CONTROL,
-                    rgb(t.text_faint),
-                    rgb(t.bg_panel_alt),
+                    rect,
+                    crate::theme::RADIUS_MICRO,
+                    t,
+                    (msg.id % 10) as usize,
                 );
             }
             // Play marker and duration: the cell leads to the
@@ -450,13 +448,12 @@ pub(crate) fn media_cell(
                     );
                 }
                 None => {
-                    crate::icons::draw(
+                    crate::widgets::paint_skeleton_block(
                         painter,
-                        Icon::Smile,
-                        rect.center(),
-                        crate::icons::SIZE_CONTROL,
-                        rgb(t.text_faint),
-                        rgb(t.bg_panel_alt),
+                        rect,
+                        crate::theme::RADIUS_MICRO,
+                        t,
+                        (msg.id % 10) as usize,
                     );
                     if !media.sticker_fetch.contains_key(&msg.id) {
                         actions.fetch_stickers.push(msg.id);

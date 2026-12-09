@@ -216,7 +216,7 @@ pub(crate) struct MediaCtx {
     pub(crate) voice_played: bool,
     /// The group sender's profile photo, when the sender is a demo
     /// persona with a bundled portrait.
-    pub(crate) sender_photo: Option<egui::TextureId>,
+    pub(crate) sender_photo: crate::widgets::AvatarPhoto,
     /// The sender-name color assigned for this conversation (the
     /// stream assigns palette colors without replacement per
     /// conversation, so adjacent senders never collide); falls

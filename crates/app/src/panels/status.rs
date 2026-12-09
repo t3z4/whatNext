@@ -892,7 +892,9 @@ impl App {
                     }
                 });
             });
-        if rows.is_empty() {
+        if rows.is_empty() && self.session.live.as_ref().is_some_and(|s| s.syncing) {
+            crate::widgets::skeleton_rows(ui, t, 4, 64.0, 24.0);
+        } else if rows.is_empty() {
             crate::widgets::empty_state(ui, t, &crate::i18n::t("updates.empty"));
         }
         self.open_status_create(create_media, create_text);
@@ -935,6 +937,8 @@ impl App {
                 false
             }
         };
+        let author_photo =
+            self.member_avatar_state(ui.ctx(), &row.author_jid.clone(), &row.name.clone());
         let painter = ui.painter().with_clip_rect(rect);
         let center = Pos2::new(rect.center().x, rect.top() + 44.0);
         paint_status_ring(
@@ -946,13 +950,14 @@ impl App {
             &row.segments,
             row.muted,
         );
-        crate::widgets::paint_avatar(
+        crate::widgets::paint_avatar_state(
             &painter,
             center,
             STATUS_CARD_AVATAR_R,
             &row.name,
             false,
             (crate::live::jid_id(&row.author_jid) & 0xff) as u8,
+            author_photo,
         );
         let name_color = if dark_cover { egui::Color32::WHITE } else { rgb(t.text_primary) };
         let galley = painter.layout(
@@ -1261,6 +1266,8 @@ impl App {
             Sense::click(),
         );
         let rect = lrow.rect;
+        let author_photo =
+            self.member_avatar_state(ui.ctx(), &row.author_jid.clone(), &row.name.clone());
         let painter = ui.painter();
         let avatar_center = lrow.avatar_center();
         // The ring: one arc per status in the author's run,
@@ -1276,12 +1283,13 @@ impl App {
             &row.segments,
             row.muted,
         );
-        crate::widgets::paint_person_avatar(
+        crate::widgets::paint_person_avatar_state(
             painter,
             avatar_center,
             crate::widgets::AVATAR_R,
             &row.name,
             (crate::live::jid_id(&row.author_jid) & 0xff) as u8,
+            author_photo,
         );
         let text_left = lrow.text_left();
         painter.text(
@@ -2973,6 +2981,22 @@ impl App {
     /// and the bottom bar carries the run's actions: reply and
     /// quick reactions for someone else's status, delete for
     /// my own. Drawn from the shell.
+    fn status_author_photo(
+        &mut self,
+        ctx: &egui::Context,
+        viewer: &StatusViewer,
+        status: &backend::LiveStatus,
+    ) -> crate::widgets::AvatarPhoto {
+        if viewer.mine {
+            return crate::widgets::AvatarPhoto::Absent;
+        }
+        let name = status
+            .author_name
+            .clone()
+            .unwrap_or_else(|| crate::live::fallback_person_label(&status.author_jid));
+        self.member_avatar_state(ctx, &status.author_jid.clone(), &name)
+    }
+
     pub(crate) fn draw_status_viewer(&mut self, ctx: &egui::Context) {
         // Snapshot the viewer state while open, like the other
         // popups: the exit animation outlives the state.
@@ -3161,6 +3185,7 @@ impl App {
             Pos2::new(stage_x + stage_w, screen.bottom() - bottom_h - 10.0),
         );
 
+        let author_photo = self.status_author_photo(ctx, &viewer, &status);
         let mut close = false;
         let mut step: i32 = 0;
         let mut retry_photo = false;
@@ -3236,12 +3261,13 @@ impl App {
                         self.tokens(),
                     );
                 } else {
-                    crate::widgets::paint_person_avatar(
+                    crate::widgets::paint_person_avatar_state(
                         &painter,
                         avatar_center,
                         18.0,
                         &name,
                         (crate::live::jid_id(&status.author_jid) & 0xff) as u8,
+                        author_photo,
                     );
                 }
                 painter.text(
@@ -3766,8 +3792,8 @@ impl App {
     }
 
     /// Paints a photo status's stage: the photo fitted to the
-    /// stage once its bytes are here, the spinner while they
-    /// travel, and the honest failure line when they could not
+    /// stage once its bytes are here, a skeleton block while
+    /// they travel, and the honest failure line when they could not
     /// be fetched (clicking the stage retries).
     fn paint_status_photo(&mut self, ui: &mut egui::Ui, stage_rect: egui::Rect, vid: u64) {
         let painter = ui.painter().clone();
@@ -3804,14 +3830,14 @@ impl App {
                 );
             }
             _ => {
-                let spinner_rect =
-                    egui::Rect::from_center_size(stage_rect.center(), Vec2::splat(36.0));
-                let mut slot = ui.new_child(
-                    egui::UiBuilder::new()
-                        .max_rect(spinner_rect)
-                        .layout(egui::Layout::top_down(egui::Align::Center)),
+                let t = self.tokens();
+                crate::widgets::paint_skeleton_block(
+                    &painter,
+                    stage_rect,
+                    tokens::RADIUS_SMALL,
+                    t,
+                    (vid % 10) as usize,
                 );
-                crate::widgets::spinner(&mut slot, 28.0);
             }
         }
     }

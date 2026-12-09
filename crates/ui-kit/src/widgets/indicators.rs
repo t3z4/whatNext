@@ -4,7 +4,7 @@
 use crate::icons::{self, Icon};
 use crate::theme::{rgb, semibold, SP_1, SP_1_5, SP_2, SP_4, SP_6};
 use core::theme::{Rgb, Tokens};
-use egui::{self, Color32, FontId, Pos2, RichText, Sense, Stroke, Vec2};
+use egui::{self, Color32, CornerRadius, FontId, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 use unicode_segmentation::UnicodeSegmentation;
 
 /// Shortens `text` to fit `max_w` at `font`, cutting on a char
@@ -180,6 +180,166 @@ pub fn truncate_chars(text: &str, max_chars: usize) -> String {
         end += c.len_utf8();
     }
     text[..floor_grapheme_boundary(text, end)].to_owned()
+}
+
+/// The skeleton (lazy-load) fill: WhatsApp Web's glimmer over
+/// the tile tone. The vendored WA stylesheet animates the
+/// glimmer at 1s ease-in-out alternate (see
+/// `crate::motion::glimmer_factor`); the sticker tiles already
+/// map that factor onto the tile tone's alpha as
+/// `0.25 + 0.60 * glimmer`, staggered by -.1s steps, and every
+/// skeleton surface shares that exact mapping so loading reads
+/// the same everywhere. The tone is `bg_tile`, the rung that
+/// stays visible on both schemes (the panel-alt rung is white
+/// on the light scheme, where a skeleton in it would vanish).
+/// Painting a skeleton asks for the next glimmer frame itself;
+/// a surface that is not loading never calls this, so an idle
+/// app never repaints for it. `stagger` is the element's index
+/// in its surface, shifted by WA's -.1s steps.
+pub fn skeleton_fill(painter: &egui::Painter, t: Tokens, stagger: usize) -> Color32 {
+    let ctx = painter.ctx();
+    ctx.request_repaint_after(std::time::Duration::from_millis(50));
+    let now = ctx.input(|i| i.time);
+    let g = crate::motion::glimmer_factor(now, -0.1 * (stagger % 10) as f64);
+    let base = rgb(t.bg_tile);
+    Color32::from_rgba_unmultiplied(base.r(), base.g(), base.b(), (255.0 * (0.25 + 0.60 * g)) as u8)
+}
+
+/// The skeleton fill for painters that carry no tokens (the
+/// avatar dispatch): the same tile tone the active scheme
+/// paints, read from the visuals' dark-mode flag the way the
+/// avatar tint pairs already read it.
+pub fn skeleton_fill_painter(painter: &egui::Painter, stagger: usize) -> Color32 {
+    let t = if painter.ctx().global_style().visuals.dark_mode {
+        Tokens::dark()
+    } else {
+        Tokens::light()
+    };
+    skeleton_fill(painter, t, stagger)
+}
+
+/// One skeleton disc: an avatar-sized circle in the glimmer
+/// fill, with no initial, silhouette or glyph over it. This is
+/// what a profile picture paints while its fetch is in flight;
+/// the default avatar (initial or silhouette) is only for an
+/// identity known to have no picture.
+pub fn paint_skeleton_disc(painter: &egui::Painter, center: Pos2, radius: f32) {
+    let fill = skeleton_fill_painter(painter, 0);
+    painter.circle_filled(center, radius, fill);
+}
+
+/// One skeleton block: a rounded rect in the glimmer fill, for
+/// media tiles, covers and cards whose content is still
+/// loading. No glyph and no label ride on it.
+pub fn paint_skeleton_block(
+    painter: &egui::Painter,
+    rect: Rect,
+    radius: u8,
+    t: Tokens,
+    stagger: usize,
+) {
+    let fill = skeleton_fill(painter, t, stagger);
+    painter.rect_filled(rect, CornerRadius::same(radius), fill);
+}
+
+/// One skeleton text bar: the line-shaped block a loading row
+/// or profile field paints where its text will land. The bar
+/// height and corner follow the channel directory skeleton
+/// already in the app (12 pt bars, radius 6).
+pub fn paint_skeleton_bar(painter: &egui::Painter, rect: Rect, t: Tokens, stagger: usize) {
+    paint_skeleton_block(painter, rect, 6, t, stagger);
+}
+
+/// Skeleton list rows in the native anatomy the channel
+/// directory skeleton established: each row is a disc and two
+/// bars (the title and preview lines) in the glimmer fill,
+/// staggered row by row. `row_h` and `disc_r` let a surface
+/// match its own row geometry (chat rows, contact rows, call
+/// rows); the bar offsets scale from the disc.
+pub fn skeleton_rows(ui: &mut egui::Ui, t: Tokens, count: usize, row_h: f32, disc_r: f32) {
+    let w = ui.available_width();
+    for i in 0..count {
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(w, row_h), Sense::hover());
+        let painter = ui.painter();
+        let fill = skeleton_fill(painter, t, i);
+        let disc_cx = rect.left() + 4.0 + disc_r;
+        painter.circle_filled(Pos2::new(disc_cx, rect.center().y), disc_r, fill);
+        let bar_x = disc_cx + disc_r + 16.0;
+        let bar_w = (rect.right() - bar_x).max(0.0);
+        let bar1 = Rect::from_min_size(
+            Pos2::new(bar_x, rect.center().y - 14.0),
+            Vec2::new(bar_w * 0.62, 12.0),
+        );
+        painter.rect_filled(bar1, CornerRadius::same(6), fill);
+        let bar2 = Rect::from_min_size(
+            Pos2::new(bar_x, rect.center().y + 4.0),
+            Vec2::new(bar_w * 0.38, 12.0),
+        );
+        painter.rect_filled(bar2, CornerRadius::same(6), fill);
+    }
+}
+
+/// Skeleton message bubbles for a conversation whose history
+/// page is still loading: alternating left/right bubble blocks
+/// with a text bar inside, in the glimmer fill. No spinner and
+/// no placeholder text: the messages are not known yet.
+pub fn skeleton_bubbles(ui: &mut egui::Ui, t: Tokens, count: usize) {
+    let w = ui.available_width();
+    for i in 0..count {
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 56.0), Sense::hover());
+        let painter = ui.painter();
+        let fill = skeleton_fill(painter, t, i);
+        let bw = (w * if i % 2 == 0 { 0.52 } else { 0.42 }).min(420.0);
+        let x = if i % 2 == 0 { rect.left() } else { rect.right() - bw };
+        let bubble = Rect::from_min_size(Pos2::new(x, rect.top() + 6.0), Vec2::new(bw, 40.0));
+        painter.rect_filled(bubble, CornerRadius::same(8), fill);
+        let bar = Rect::from_min_size(
+            Pos2::new(bubble.left() + 12.0, bubble.top() + 14.0),
+            Vec2::new((bw - 24.0).max(0.0) * 0.72, 12.0),
+        );
+        painter.rect_filled(bar, CornerRadius::same(6), fill);
+    }
+}
+
+/// Skeleton field rows for a profile or business panel whose
+/// fields are still loading: a label bar over a value bar,
+/// repeated, in the glimmer fill. No field icon and no
+/// placeholder text: the fields themselves are not known yet.
+pub fn skeleton_fields(ui: &mut egui::Ui, t: Tokens, count: usize) {
+    let w = ui.available_width();
+    for i in 0..count {
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 52.0), Sense::hover());
+        let painter = ui.painter();
+        let fill = skeleton_fill(painter, t, i);
+        let label = Rect::from_min_size(rect.min, Vec2::new(w * 0.28, 10.0));
+        painter.rect_filled(label, CornerRadius::same(5), fill);
+        let value = Rect::from_min_size(
+            Pos2::new(rect.left(), rect.top() + 18.0),
+            Vec2::new(w * 0.62, 12.0),
+        );
+        painter.rect_filled(value, CornerRadius::same(6), fill);
+    }
+}
+
+/// A centred skeleton profile head: the avatar disc over two
+/// centred bars (name and about lines), for a profile panel
+/// whose identity is still loading.
+pub fn skeleton_profile_head(ui: &mut egui::Ui, t: Tokens, disc_r: f32) {
+    let w = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, disc_r * 2.0 + 56.0), Sense::hover());
+    let painter = ui.painter();
+    let fill = skeleton_fill(painter, t, 0);
+    painter.circle_filled(Pos2::new(rect.center().x, rect.top() + disc_r), disc_r, fill);
+    let name = Rect::from_center_size(
+        Pos2::new(rect.center().x, rect.top() + disc_r * 2.0 + 18.0),
+        Vec2::new((w * 0.42).min(180.0), 12.0),
+    );
+    painter.rect_filled(name, CornerRadius::same(6), fill);
+    let about = Rect::from_center_size(
+        Pos2::new(rect.center().x, rect.top() + disc_r * 2.0 + 40.0),
+        Vec2::new((w * 0.30).min(130.0), 12.0),
+    );
+    painter.rect_filled(about, CornerRadius::same(6), fill);
 }
 
 /// The plain empty state: a quiet secondary label centered in

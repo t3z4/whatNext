@@ -66,7 +66,6 @@
 "empty.communities_title" = "Buat komunitas"
 "empty.communities_sub" = "Kumpulkan anggota dalam grup berbasis topik dan kirim pengumuman admin dengan mudah."
 "profile.invite_link_caption" = "Siapa pun dengan tautan ini bisa bergabung ke grup ini. Atur ulang tautan agar tautan lama tidak bisa dipakai."
-"profile.invite_link_loading" = "Memuat tautan undangan..."
 "profile.everyone" = "Semua orang"
 "profile.only_admins" = "Hanya admin"
 "profile.send_messages_permission" = "Siapa yang bisa mengirim pesan"

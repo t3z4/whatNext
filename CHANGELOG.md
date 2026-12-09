@@ -6,6 +6,16 @@ versioning.
 
 ## [Unreleased]
 
+### Changed
+
+- Loading content now shows a lazy-load skeleton everywhere
+  (avatars, chat list and panels while syncing, media tiles
+  and viewers, profile and business fields, catalog and
+  order details, sticker tiles, the restore screen and the
+  pairing wait) instead of placeholder glyphs, labels or
+  spinners; the default avatar and genuine empty states stay
+  for content that is really absent
+
 ### Fixed
 
 - Opening Calls no longer hangs on accounts with a long

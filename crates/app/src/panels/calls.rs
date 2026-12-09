@@ -239,7 +239,7 @@ pub(super) fn draw_call_row(
     entry: &CallEntry,
     count: usize,
     chat: Option<&Chat>,
-    photo: Option<egui::TextureId>,
+    photo: crate::widgets::AvatarPhoto,
 ) -> bool {
     // A call row is a shared list row: same slots and the
     // one opaque step wash as every other panel row.
@@ -249,7 +249,7 @@ pub(super) fn draw_call_row(
     let avatar_center = row.avatar_center();
     match chat {
         Some(chat) => {
-            crate::widgets::paint_chat_avatar_photo(
+            crate::widgets::paint_chat_avatar_state(
                 painter,
                 avatar_center,
                 crate::chat_list::AVATAR_R,
@@ -258,12 +258,13 @@ pub(super) fn draw_call_row(
             );
         }
         None => {
-            crate::widgets::paint_avatar_unnamed(
+            crate::widgets::paint_avatar_unnamed_state(
                 painter,
                 avatar_center,
                 crate::chat_list::AVATAR_R,
                 false,
                 (entry.chat_id % 251) as u8,
+                crate::widgets::AvatarPhoto::Loading,
             );
         }
     }
@@ -501,7 +502,7 @@ impl App {
 
     /// Profile photos for the chats the Calls surfaces are
     /// about to paint, keyed by chat id and resolved through
-    /// the shared funnel ([`App::chat_avatar_photo`]): in a
+    /// the shared funnel ([`App::chat_avatar_state`]): in a
     /// live session the chat JID's real picture through the
     /// avatar pipeline, in demo mode the bundled portrait for
     /// a DM persona. Resolved up front because the rows paint
@@ -519,7 +520,7 @@ impl App {
         &mut self,
         ctx: &egui::Context,
         chat_ids: &[u64],
-    ) -> std::collections::HashMap<u64, egui::TextureId> {
+    ) -> std::collections::HashMap<u64, crate::widgets::AvatarPhoto> {
         let mut seen = std::collections::HashSet::new();
         let mut identities: Vec<(u64, core::model::ChatKind, String)> = Vec::new();
         for id in chat_ids {
@@ -532,9 +533,7 @@ impl App {
         }
         let mut out = std::collections::HashMap::new();
         for (id, kind, title) in &identities {
-            if let Some(tex) = self.chat_avatar_photo_for(ctx, *id, *kind, title) {
-                out.insert(*id, tex);
-            }
+            out.insert(*id, self.chat_avatar_state_for(ctx, *id, *kind, title));
         }
         out
     }
@@ -708,7 +707,10 @@ impl App {
                     Vec2::new(width, content_h),
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
-                        if source_empty {
+                        if source_empty && self.session.live.as_ref().is_some_and(|s| s.syncing) {
+                            crate::widgets::skeleton_rows(ui, t, 6, 64.0, 24.0);
+                            content_bottom = Some(ui.cursor().bottom());
+                        } else if source_empty {
                             crate::empty_states::calls_empty_state(ui, t);
                             content_bottom = Some(ui.cursor().bottom());
                         } else if rows.is_empty() {
@@ -847,7 +849,7 @@ impl App {
                                 ui,
                                 t,
                                 chat,
-                                photos.get(&chat.id).copied(),
+                                photos.get(&chat.id).copied().unwrap_or_default(),
                             ));
                         }
                     },
@@ -994,7 +996,9 @@ impl App {
                     fav_actions.absorb(section);
                     ui.add_space(SP_3_5);
                 }
-                if source_empty {
+                if source_empty && self.session.live.as_ref().is_some_and(|s| s.syncing) {
+                    crate::widgets::skeleton_rows(ui, t, 6, 64.0, 24.0);
+                } else if source_empty {
                     crate::empty_states::calls_empty_state(ui, t);
                 } else if rows.is_empty() {
                     crate::empty_states::calls_no_match(ui, t, Some(nav_inset));
@@ -1241,12 +1245,12 @@ impl App {
                                     );
                                 }
                                 let avatar_center = Pos2::new(rect.left() + 20.0, rect.center().y);
-                                crate::widgets::paint_chat_avatar_photo(
+                                crate::widgets::paint_chat_avatar_state(
                                     painter,
                                     avatar_center,
                                     13.0,
                                     chat,
-                                    photos.get(&chat.id).copied(),
+                                    photos.get(&chat.id).copied().unwrap_or_default(),
                                 );
                                 let name_budget =
                                     (rect.right() - 76.0 - (rect.left() + 44.0)).max(0.0);

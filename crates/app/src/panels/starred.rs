@@ -358,7 +358,7 @@ impl App {
     /// The profile photos for the chats the Starred panel's
     /// visible rows belong to, keyed by chat id and resolved
     /// through the same funnel the chat list paints from
-    /// ([`App::chat_avatar_photo`]): a chat that wears its
+    /// ([`App::chat_avatar_state`]): a chat that wears its
     /// photo in the list wears it here too, and a chat with
     /// no photo resolves to no entry, so its row keeps the
     /// painted fallback. The resolution runs up front, before
@@ -369,7 +369,7 @@ impl App {
     pub(crate) fn starred_photos(
         &mut self,
         ctx: &egui::Context,
-    ) -> std::collections::HashMap<u64, egui::TextureId> {
+    ) -> std::collections::HashMap<u64, crate::widgets::AvatarPhoto> {
         let chats: Vec<Chat> = {
             let memo = self.starred_view();
             let mut seen = std::collections::HashSet::new();
@@ -386,9 +386,7 @@ impl App {
         };
         let mut photos = std::collections::HashMap::new();
         for chat in &chats {
-            if let Some(tex) = self.chat_avatar_photo(ctx, chat) {
-                photos.insert(chat.id, tex);
-            }
+            photos.insert(chat.id, self.chat_avatar_state(ctx, chat));
         }
         photos
     }
@@ -436,6 +434,10 @@ impl App {
                     crate::widgets::panel_title(ui, t, &crate::i18n::t("nav.starred"));
                 });
                 ui.add_space(SP_2);
+                if none_starred && self.session.live.as_ref().is_some_and(|s| s.syncing) {
+                    crate::widgets::skeleton_rows(ui, t, 6, 64.0, 24.0);
+                    return;
+                }
                 if none_starred {
                     crate::widgets::empty_state_composed(
                         ui,
@@ -482,12 +484,12 @@ impl App {
                                 memo.chats_by_id.get(chat_id).map(|&index| &memo.view[index])
                             {
                                 let center = row.avatar_center();
-                                crate::widgets::paint_chat_avatar_photo(
+                                crate::widgets::paint_chat_avatar_state(
                                     painter,
                                     center,
                                     crate::chat_list::AVATAR_R,
                                     chat,
-                                    photos.get(chat_id).copied(),
+                                    photos.get(chat_id).copied().unwrap_or_default(),
                                 );
                             }
                             let text_left = rect.left() + crate::chat_list::TEXT_X;
@@ -677,12 +679,12 @@ mod tests {
             .find(|c| c.title == "Sarah Miller")
             .expect("the demo set has Sarah Miller")
             .clone();
-        let list_photo = app.chat_avatar_photo(&ctx, &sarah);
-        assert!(list_photo.is_some(), "the chat list paints Sarah's portrait");
+        let list_photo = app.chat_avatar_state(&ctx, &sarah);
+        assert!(list_photo.photo().is_some(), "the chat list paints Sarah's portrait");
         let photos = app.starred_photos(&ctx);
         assert_eq!(
             photos.get(&sarah.id),
-            list_photo.as_ref(),
+            Some(&list_photo),
             "the starred row resolves the same photo as the chat list"
         );
     }
@@ -702,9 +704,9 @@ mod tests {
             .find(|c| c.title == "Lake House Christmas")
             .expect("the demo set has the showcase group")
             .clone();
-        assert!(app.chat_avatar_photo(&ctx, &group).is_none());
+        assert_eq!(app.chat_avatar_state(&ctx, &group), crate::widgets::AvatarPhoto::Absent);
         let photos = app.starred_photos(&ctx);
-        assert!(!photos.contains_key(&group.id));
+        assert_eq!(photos.get(&group.id).copied(), Some(crate::widgets::AvatarPhoto::Absent));
     }
 
     #[test]

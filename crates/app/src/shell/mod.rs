@@ -279,7 +279,7 @@ impl App {
         }
         if self.session.restore_gate.is_some() {
             // The restore gate holds the paint: the restoring
-            // spinner is the whole frame until the gate yields
+            // skeleton is the whole frame until the gate yields
             // (see step_restore_gate).
             self.draw_restoring(ui);
             return;
@@ -409,21 +409,34 @@ impl App {
 }
 
 impl App {
-    /// The session-restore view: while a
-    /// stored session restores, the first paint is this and
-    /// only this: the shared spinner at the viewer size (design
-    /// standard section 14's loading language) on the plain app
-    /// background. No pairing composition, no QR, no chat-list
-    /// skeleton: this device linked before, and the screen says
-    /// nothing until the backend's outcome is known.
+    /// The session-restore view: while a stored session
+    /// restores, the first paint is the lazy-load skeleton of
+    /// the shell it is restoring into (chat-list rows beside
+    /// conversation bubbles), never a spinner or placeholder
+    /// art. No pairing composition and no QR: this device
+    /// linked before, and the screen says nothing until the
+    /// backend's outcome is known.
     fn draw_restoring(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
         egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_app))).show(
             root,
             |ui| {
-                ui.centered_and_justified(|ui| {
-                    crate::widgets::spinner(ui, 28.0);
-                });
+                let rect = ui.max_rect();
+                let panel_w = (rect.width() * 0.38).clamp(280.0, 440.0);
+                let mut panel =
+                    ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
+                        rect.min + egui::vec2(16.0, 16.0),
+                        egui::vec2(panel_w - 32.0, rect.height() - 32.0),
+                    )));
+                crate::widgets::skeleton_rows(&mut panel, t, 8, 72.0, 26.0);
+                if rect.width() > panel_w + 240.0 {
+                    let mut convo =
+                        ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
+                            rect.min + egui::vec2(panel_w + 24.0, 24.0),
+                            egui::vec2(rect.width() - panel_w - 48.0, rect.height() - 48.0),
+                        )));
+                    crate::widgets::skeleton_bubbles(&mut convo, t, 6);
+                }
             },
         );
     }

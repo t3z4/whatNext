@@ -3,7 +3,6 @@
 # Keys are dotted paths; values may contain named placeholders
 # like {name} or {count}. See docs/I18N.md.
 
-"chat.loading_older" = "Loading older messages..."
 "chat.you_suffix" = "(You)"
 
 # ---- conversation ----

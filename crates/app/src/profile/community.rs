@@ -34,11 +34,11 @@ pub(super) fn profile_community_header(
     avatar_seed: u8,
     title: &str,
     subtitle: &str,
-    photo: Option<egui::TextureId>,
+    photo: crate::widgets::AvatarPhoto,
 ) {
     ui.vertical_centered(|ui| {
         let (rect, _) = ui.allocate_exact_size(egui::vec2(96.0, 96.0), egui::Sense::hover());
-        crate::widgets::paint_community_tile(ui, rect, avatar_seed, photo);
+        crate::widgets::paint_community_tile_state(ui, rect, avatar_seed, photo);
     });
     profile_title_block(ui, t, chat, title, subtitle);
 }
