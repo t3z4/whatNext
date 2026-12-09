@@ -117,11 +117,14 @@ fn common_group_row(ui: &mut egui::Ui, t: Tokens, group: &CommonGroup) -> bool {
         ("common_group", group.chat.id),
         resp.is_pointer_button_down_on(),
     );
-    if press > 0.001 {
-        let fill = core::theme::mix(base, core::theme::pressed_step(base), press);
-        ui.painter().rect_filled(rect, egui::CornerRadius::same(t.radius.small), rgb(fill));
-    } else if hov > 0.001 {
-        let fill = core::theme::mix(base, core::theme::hover_step(base), hov);
+    if hov > 0.001 || press > 0.001 {
+        let fill = crate::widgets::wash_fill(
+            base,
+            core::theme::hover_step(base),
+            core::theme::pressed_step(base),
+            hov,
+            press,
+        );
         ui.painter().rect_filled(rect, egui::CornerRadius::same(t.radius.small), rgb(fill));
     }
     let center = egui::pos2(rect.left() + 26.0, rect.center().y);

@@ -211,7 +211,7 @@ not cover the WhatsApp connection.
   the process or lose the original panic, and the default
   hook is not chained because it would print the raw,
   unredacted payload to stderr. There is no crash banner or
-  crash details modal, the native behaviour: the bug center
+  crash details modal, the native behavior: the bug center
   (below) is the sole crash surface, listing the pending
   report on the next start, and dismissing or reporting it
   there records the dismissal so it does not return. The
