@@ -363,17 +363,41 @@ impl App {
 
 /// The round accent send disc at the builder's bottom
 /// right, muted until the draft can send. True on a click
-/// that may send.
+/// that may send. While the draft cannot send the disc is
+/// hover-only: it must not wear the pointing hand, take
+/// keyboard focus or swallow a click that does nothing.
 fn poll_send_disc(ui: &mut egui::Ui, t: core::theme::Tokens, valid: bool) -> bool {
     let mut clicked = false;
     ui.horizontal(|ui| {
         ui.add_space((ui.available_width() - 48.0).max(0.0));
-        let (rect, resp) = ui.allocate_exact_size(Vec2::splat(48.0), egui::Sense::click());
-        let resp = resp
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text(crate::i18n::t("poll.send"));
-        let fill = if valid { rgb(t.accent) } else { rgb(t.bg_panel_alt) };
-        ui.painter().circle_filled(rect.center(), 24.0, fill);
+        let sense = if valid { egui::Sense::click() } else { egui::Sense::hover() };
+        let (rect, resp) = ui.allocate_exact_size(Vec2::splat(48.0), sense);
+        let hov = crate::anim::hover_factor(ui, "poll_send_disc", valid && resp.hovered());
+        let press = crate::anim::press_scale_factor(
+            ui,
+            "poll_send_disc",
+            valid && resp.is_pointer_button_down_on(),
+        );
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, valid, crate::i18n::t("poll.send"))
+        });
+        let resp = resp.on_hover_text(crate::i18n::t("poll.send"));
+        let resp = if valid {
+            resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+        } else {
+            resp
+        };
+        let base = if valid { t.accent } else { t.bg_panel_alt };
+        let fill = rgb(core::theme::mix(base, core::theme::hover_step(base), hov));
+        ui.painter()
+            .circle_filled(rect.center(), 24.0 * (1.0 - 0.04 * press), fill);
+        if valid && resp.has_focus() {
+            ui.painter().circle_stroke(
+                rect.center(),
+                22.5,
+                egui::Stroke::new(1.5_f32, rgb(t.text_primary)),
+            );
+        }
         crate::icons::draw(
             ui.painter(),
             crate::icons::Icon::Send,
@@ -536,14 +560,44 @@ fn poll_option_grip(
     i: usize,
     len: usize,
 ) -> Option<(usize, usize)> {
-    let (grip, grip_resp) = ui.allocate_exact_size(Vec2::new(20.0, 36.0), egui::Sense::drag());
-    let grip_resp = grip_resp.on_hover_cursor(egui::CursorIcon::Grab);
+    let (grip, grip_resp) =
+        ui.allocate_exact_size(Vec2::new(20.0, 36.0), egui::Sense::click_and_drag());
+    grip_resp.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::Button,
+            true,
+            crate::i18n::t("poll.reorder_option"),
+        )
+    });
+    let grip_resp = grip_resp
+        .on_hover_cursor(egui::CursorIcon::Grab)
+        .on_hover_text(crate::i18n::t("poll.reorder_option"));
+    if grip_resp.has_focus() {
+        ui.painter().rect_stroke(
+            grip.shrink(0.75),
+            CornerRadius::same(t.radius.micro),
+            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+        // The keyboard path beside the drag: arrows move
+        // the focused row one place, clamped like the drag.
+        if ui.input(|input| input.key_pressed(egui::Key::ArrowUp)) && i > 0 {
+            return Some((i, i - 1));
+        }
+        if ui.input(|input| input.key_pressed(egui::Key::ArrowDown)) && i + 1 < len {
+            return Some((i, i + 1));
+        }
+    }
     for row in 0..3 {
         for col in 0..2 {
             ui.painter().circle_filled(
                 grip.center() + Vec2::new((col as f32 - 0.5) * 7.0, (row as f32 - 1.0) * 7.0),
                 1.8,
-                rgb(t.text_faint),
+                rgb(if grip_resp.hovered() || grip_resp.has_focus() {
+                    t.text_secondary
+                } else {
+                    t.text_faint
+                }),
             );
         }
     }
