@@ -31,6 +31,14 @@ impl App {
             // scan: stickers received since the last opening
             // join the synced sections' resolution table.
             self.conversation.picker.synced_sticker_refs = None;
+            // A fresh opening starts unfiltered, like the
+            // contact picker: last time's query must not
+            // greet the user as an empty grid.
+            self.conversation.picker.emoji_search.clear();
+            self.conversation.picker.sticker_search.clear();
+            ctx.data_mut(|d| {
+                d.insert_temp(egui::Id::unique("emoji_category_active"), 0usize)
+            });
             // The local pack list is re-read here, once per
             // opening (and after a pack changes), not on
             // every frame the picker is drawn.
@@ -156,7 +164,9 @@ impl App {
         // First need of the color-emoji font: drive its lazy install.
         crate::emoji_font::poll_lazy_install(ui.ctx());
         // The shared search pill; filtering lowercases the query.
-        let search = crate::widgets::search_pill(
+        // The query keeps the case the user typed; matching
+        // folds case itself (emoji::matches).
+        crate::widgets::search_pill(
             ui,
             t,
             egui::Id::unique("emoji_search"),
@@ -164,10 +174,6 @@ impl App {
             &crate::i18n::t("search.clear"),
             &mut self.conversation.picker.emoji_search,
         );
-        if search.changed() {
-            self.conversation.picker.emoji_search =
-                self.conversation.picker.emoji_search.to_lowercase();
-        }
         super::picker_cells::picker_skin_tone_row(self, ui);
         ui.add_space(SP_1);
         let query = self.conversation.picker.emoji_search.trim().to_owned();

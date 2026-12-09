@@ -407,12 +407,18 @@ pub(crate) const GROUPS: &[EmojiGroup] = &[
     },
 ];
 
-/// True when `emoji`'s keywords (or the character itself) match the
-/// lowercased `query`.
+/// True when `emoji`'s keywords (or the character itself)
+/// match `query`, case-insensitively. Every word of a
+/// multi-word query must land somewhere in the keywords:
+/// "smiling face" finds the smiling face, where matching
+/// the whole phrase against single keywords found nothing.
 pub(crate) fn matches(emoji: &(&'static str, &'static str), query: &str) -> bool {
+    let query = query.trim().to_lowercase();
     query.is_empty()
-        || emoji.0.contains(query)
-        || emoji.1.split_whitespace().any(|k| k.contains(query))
+        || emoji.0.contains(&query)
+        || query
+            .split_whitespace()
+            .all(|word| emoji.1.split_whitespace().any(|k| k.contains(word)))
 }
 
 /// The five Fitzpatrick skin-tone modifiers, lightest first.
@@ -450,8 +456,10 @@ pub(crate) fn apply_skin_tone(emoji: &str, tone: u8) -> String {
 /// only their file and pack names, so those are what the
 /// search honestly covers.
 pub(crate) fn sticker_name_matches(name: &str, query: &str) -> bool {
-    let query = query.trim();
-    query.is_empty() || name.to_lowercase().contains(&query.to_lowercase())
+    let name = name.to_lowercase();
+    query
+        .split_whitespace()
+        .all(|word| name.contains(&word.to_lowercase()))
 }
 
 /// Loads the recent-emoji list from disk (empty on first run).
@@ -513,6 +521,9 @@ mod tests {
         assert!(matches(thumbs, "bagus"));
         assert!(matches(thumbs, "👍"));
         assert!(!matches(thumbs, "cat"));
+        assert!(matches(thumbs, "Thumbs Up"), "multi-word, any case");
+        assert!(matches(thumbs, "up thumbs"), "word order is free");
+        assert!(!matches(thumbs, "thumbs cat"), "every word must land");
         let cat = GROUPS[1].emoji.iter().find(|e| e.0 == "🐱").expect("cat");
         assert!(matches(cat, "kuc"));
     }
@@ -529,6 +540,8 @@ mod tests {
     #[test]
     fn sticker_search_matches_names_case_insensitively() {
         assert!(sticker_name_matches("Happy Cat", "cat"));
+        assert!(sticker_name_matches("Happy Cat", "cat happy"));
+        assert!(!sticker_name_matches("Happy Cat", "happy dog"));
         assert!(sticker_name_matches("Happy Cat", "HAPPY"));
         assert!(sticker_name_matches("anything", "  "));
         assert!(!sticker_name_matches("Happy Cat", "dog"));
