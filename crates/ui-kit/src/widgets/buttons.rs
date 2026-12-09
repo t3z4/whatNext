@@ -82,8 +82,11 @@ pub fn outline_plus_circle_response(
     let base = core::theme::mix(hovered, core::theme::pressed_step(t.bg_search), press);
     let dip = press_dip(ui, ("outline_plus", key), resp.is_pointer_button_down_on());
     ui.painter().circle_filled(rect.center(), 20.0 * dip, rgb(base));
-    ui.painter()
-        .circle_stroke(rect.center(), 20.0 * dip, Stroke::new(1.0, crate::theme::hairline(t)));
+    ui.painter().circle_stroke(
+        rect.center(),
+        20.0 * dip,
+        Stroke::new(1.0, crate::theme::hairline(t)),
+    );
     if resp.has_focus() {
         ui.painter().circle_stroke(rect.center(), 19.25 * dip, Stroke::new(1.5_f32, rgb(t.accent)));
     }
