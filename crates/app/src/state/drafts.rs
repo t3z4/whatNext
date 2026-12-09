@@ -152,6 +152,10 @@ pub(crate) struct LocationDraft {
     pub(crate) results: Vec<LocationSearchHit>,
     pub(crate) search_state: LocationSearchState,
     pub(crate) tiles: std::collections::HashMap<(u8, u32, u32), LocationTile>,
+    /// The scheme the cached tiles were fetched for
+    /// (dark tiles are darkened on the client); a theme
+    /// switch clears the cache and refetches.
+    pub(crate) tiles_dark: Option<bool>,
     pub(crate) fetch_tx: std::sync::mpsc::Sender<LocationFetch>,
     pub(crate) fetch_rx: std::sync::mpsc::Receiver<LocationFetch>,
 }
@@ -174,6 +178,7 @@ impl LocationDraft {
             results: Vec::new(),
             search_state: LocationSearchState::Idle,
             tiles: std::collections::HashMap::new(),
+            tiles_dark: None,
             fetch_tx,
             fetch_rx,
         }

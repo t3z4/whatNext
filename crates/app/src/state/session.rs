@@ -320,6 +320,9 @@ pub(crate) struct SessionState {
     /// Failed lock-screen submits this lock session,
     /// shown honestly after a failure.
     pub(crate) app_lock_attempts: u32,
+    /// QA seed (--app-lock-state password): open the lock
+    /// screen in password mode for screenshots.
+    pub(crate) app_lock_password_qa: bool,
     /// Sticker filehashes the account's other devices marked
     /// favorite (app-state sync), and the recent-sticker
     /// removals the sync reported. Both sets persist in the

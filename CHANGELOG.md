@@ -8,19 +8,25 @@ versioning.
 
 ### Changed
 
-- Location picker redesigned as a wide landscape dialog:
-  the OpenStreetMap map fills the dialog with place search
-  floating over it, a floating zoom capsule, and one
-  footer bar carrying the pin coordinates, the optional
-  place name, and Cancel / Send location. Narrow windows
-  stack the footer instead of squeezing it
-- App lock redesigned as a quiet PIN gate: brand mark,
-  PIN dots, and a numeric dial with keyboard entry,
-  wrong-code shake and attempt count, plus a password
-  fallback for alphanumeric codes. Creating the code
-  uses the same dial in choose and confirm stages, and
-  the locked-chats prompt shares the dial
-- Custom Theme page now follows the native chat-theme
++ Location picker is a wide landscape dialog: the
+  OpenStreetMap map fills it (tiles darkened on the
+  client in the dark scheme, attribution unchanged),
+  place search floats over the map with results,
+  searching and empty states, a zoom capsule floats at
+  the edge, and the footer carries the place name field,
+  muted pin coordinates, and Cancel / Send location
+  with the primary action rightmost at every width
++ App lock is a rotary PIN dial: digits ring a ticked
+  circle around the brand mark, PIN progress is an arc
+  that grows past the four-digit minimum, keyboard
+  entry, wrong-code shake and attempt count, plus a
+  password fallback for alphanumeric codes. Creating
+  the code uses the same dial in choose and confirm
+  stages, and the locked-chats prompt shares it
++ Dialogs separate properly in the light scheme: the
+  modal scrim actually dims and the modal shadow is
+  deeper than the float tier
++ Custom Theme page now follows the native chat-theme
   layout: theme cards previewing wallpaper and bubbles
   per accent and gradient with a See all disclosure, a
   WhatsApp doodle toggle card wired to the chat doodle,

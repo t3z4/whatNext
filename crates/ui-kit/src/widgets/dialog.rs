@@ -14,14 +14,16 @@
 
 use core::theme::Tokens;
 
-use crate::theme::{dialog_frame as theme_dialog_frame, modal_backdrop, popup_fill, rgb, SP_6};
+use crate::theme::{
+    dialog_frame as theme_dialog_frame, modal_backdrop, modal_shadow, popup_fill, rgb, SP_6,
+};
 use crate::widgets::buttons::{button, Btn};
 
 /// The centered-dialog card frame: the WDS dialog radius and
 /// padding over the shared popup fill. Centered dialogs frame
 /// through here; menus and popovers keep `popup_frame`.
 pub fn dialog_frame(t: Tokens) -> egui::Frame {
-    theme_dialog_frame(t).fill(popup_fill(t))
+    theme_dialog_frame(t).fill(popup_fill(t)).shadow(modal_shadow(t))
 }
 
 /// Paints the dialog backdrop: a full-window foreground area

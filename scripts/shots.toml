@@ -32,11 +32,11 @@ flags = [
     "--screen", "--theme", "--select-chat", "--scroll-to", "--scroll-top",
     "--search", "--chat-search", "--settings-search", "--account-menu",
     "--header-menu", "--labels-menu", "--row-menu", "--hover-row", "--list-menu", "--reaction-picker", "--message-info", "--message-menu", "--failed-message", "--failed-menu", "--new-chat", "--new-chat-scroll", "--new-contact", "--new-group", "--new-group-info", "--lock-prompt",
-    "--lock-create", "--lock-create-mismatch", "--app-lock", "--confirm", "--delete-forms",
+    "--lock-create", "--lock-create-mismatch", "--app-lock", "--app-lock-state", "--confirm", "--delete-forms",
     "--locked-open", "--error-notice", "--info-notice", "--frame-fallback", "--empty-communities", "--community",
     "--community-scroll", "--create-community", "--calls-filter", "--filter", "--calls-picker", "--calls-join-link",
     "--calls-join-link-preview", "--profile",
-    "--call-link-create", "--poll-builder", "--event-builder", "--location-dialog",
+    "--call-link-create", "--poll-builder", "--event-builder", "--location-dialog", "--location-state",
     "--forward-picker", "--menu-choice", "--join-group", "--contact-picker", "--lists-intro",
     "--attach-menu",
     "--channel-info", "--channel-poll",
@@ -347,28 +347,66 @@ name = "lock-create"
 group = "chatlist"
 mode = "demo"
 args = ["--screen", "chats", "--lock-create"]
-notes = "The create-a-lock-code prompt (no code set) over the chat list: PIN dial choose stage with dots, requirement line, Continue, and the password fallback."
+notes = "The create-a-lock-code prompt (no code set) over the chat list: rotary PIN dial choose stage, Continue, and the password fallback."
 
 [[scenario]]
 name = "lock-create-mismatch"
 group = "chatlist"
 mode = "demo"
 args = ["--screen", "chats", "--lock-create-mismatch"]
-notes = "The create flow mismatch state: confirm stage on the PIN dial, the mismatch stated under the dots."
+notes = "The create flow mismatch state: confirm stage on the PIN dial, the mismatch stated over the dial."
 
 [[scenario]]
 name = "app-lock"
 group = "chatlist"
 mode = "demo"
 args = ["--screen", "chats", "--app-lock"]
-notes = "The app lock screen gating the whole window: brand mark, PIN dots, numeric dial, Unlock, password fallback, honest note."
+notes = "The app lock screen gating the whole window: rotary PIN dial with the brand mark at its centre and arc progress, Unlock, password fallback, honest note."
 
 [[scenario]]
 name = "app-lock-light"
 group = "chatlist"
 mode = "demo"
 args = ["--screen", "chats", "--app-lock", "--theme", "light"]
-notes = "The app lock PIN gate in the light scheme: brand mark, PIN dots, numeric dial on the light ground."
+notes = "The app lock PIN gate in the light scheme: rotary dial on the white WA light panel, key discs visible with hairlines."
+
+[[scenario]]
+name = "app-lock-filled"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--app-lock-state", "filled"]
+notes = "The app lock dial with a full PIN entered: arc progress filled, Unlock armed in the accent (seeded)."
+
+[[scenario]]
+name = "app-lock-wrong"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--app-lock-state", "wrong"]
+notes = "The app lock after a wrong PIN: the failure line with its attempt count over the dial (seeded)."
+
+[[scenario]]
+name = "app-lock-password"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--app-lock-state", "password"]
+notes = "The app lock in password mode: brand mark, masked field with show/hide, Unlock, PIN fallback (seeded)."
+
+[[scenario]]
+name = "app-lock-narrow"
+group = "chatlist"
+mode = "demo"
+width = 560
+height = 800
+args = ["--screen", "chats", "--app-lock"]
+notes = "The app lock dial on a narrow window: the dial shrinks, Unlock and the note stay on screen."
+
+[[scenario]]
+name = "lock-create-light"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--lock-create", "--theme", "light"]
+notes = "The create-a-lock-code prompt in the light scheme: rotary dial on the white dialog, stronger scrim behind it."
+
 
 [[scenario]]
 name = "locked-open"
@@ -1290,7 +1328,7 @@ name = "modal-location"
 group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--location-dialog"]
-notes = "The location picker as a wide landscape dialog: OpenStreetMap map filling it, search floating over the map, zoom capsule, footer bar with coordinates, place name, Cancel and Send location. Tiles load only while the dialog is open."
+notes = "The location picker as a wide landscape dialog: OpenStreetMap map filling it (tiles darkened in the dark scheme), search floating over the map, zoom capsule, footer with place name field, muted coordinates, Cancel and Send location primary rightmost. Tiles load only while the dialog is open."
 
 [[scenario]]
 name = "modal-location-light"
@@ -1306,7 +1344,36 @@ mode = "demo"
 width = 560
 height = 800
 args = ["--screen", "chats", "--select-chat", "1", "--location-dialog"]
-notes = "The location picker on a narrow window: the dialog clamps to the window and the footer stacks (place name full width, coordinates and actions below)."
+notes = "The location picker on a narrow window: the dialog clamps to the window and keeps the same footer anatomy (place name field, hint, Cancel and Send location primary rightmost)."
+
+[[scenario]]
+name = "modal-location-results"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--location-state", "results"]
+notes = "The location picker with place search results open under the floating search pill (seeded, no network)."
+
+[[scenario]]
+name = "modal-location-searching"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--location-state", "searching"]
+notes = "The location picker while a place search runs: spinner and Searching row in the results panel (seeded)."
+
+[[scenario]]
+name = "modal-location-empty"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--location-state", "empty"]
+notes = "The location picker after a place search found nothing: the honest empty row (seeded)."
+
+[[scenario]]
+name = "modal-location-tiles-failed"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--location-state", "tiles-failed"]
+notes = "The location picker when no map tile loaded: the failure chip over the skeleton ground, pin still working (seeded)."
+
 
 [[scenario]]
 name = "modal-forward-picker"

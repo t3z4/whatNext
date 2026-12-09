@@ -7,7 +7,13 @@
 //! fetched for a received location card; that stays the
 //! payload's own snapshot. Requests carry a whatNext
 //! User-Agent, as the OSM tile and Nominatim policies require,
-//! and the map paints the OpenStreetMap attribution.
+//! and the map paints the OpenStreetMap attribution. In the
+//! dark scheme the standard tiles are darkened on the client
+//! (invert, hue-rotate back, desaturate) so the map sits in
+//! the dark dialog instead of glaring out of it; the tile
+//! source and attribution are unchanged. There is no
+//! current-location button: the app has no geolocation
+//! source, and a button that guessed would be a fake.
 
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 
@@ -64,9 +70,39 @@ fn http_agent() -> ureq::Agent {
         .into()
 }
 
+/// Darkens one tile's RGBA pixels for the dark scheme: the
+/// standard client-side dark-map treatment (invert, then
+/// hue-rotate 180 degrees so greens stay green and roads
+/// stay warm, then desaturate and dim a step). Pure and
+/// unit-tested; alpha is untouched.
+pub(crate) fn darken_tile_pixels(rgba: &mut [u8]) {
+    for px in rgba.chunks_exact_mut(4) {
+        let (r, g, b) = (
+            255.0 - f32::from(px[0]),
+            255.0 - f32::from(px[1]),
+            255.0 - f32::from(px[2]),
+        );
+        // Hue-rotate 180 degrees (the CSS filter matrix).
+        let (r, g, b) = (
+            -0.574 * r + 1.430 * g + 0.144 * b,
+            0.426 * r + 0.430 * g + 0.144 * b,
+            0.426 * r + 1.430 * g - 0.856 * b,
+        );
+        // Desaturate toward luma and dim, so the map reads
+        // as a dark surface under the dialog, not a photo.
+        let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        let mix = |c: f32| ((luma + (c - luma) * 0.82) * 0.92).clamp(0.0, 255.0) as u8;
+        px[0] = mix(r);
+        px[1] = mix(g);
+        px[2] = mix(b);
+    }
+}
+
 /// Fetches one tile's pixels on a worker thread. Failure is a
-/// `None` result, never a panic and never a fake tile.
-fn spawn_tile_fetch(draft: &LocationDraft, key: (u8, u32, u32)) {
+/// `None` result, never a panic and never a fake tile. In
+/// the dark scheme the pixels are darkened before they
+/// reach the texture (see `darken_tile_pixels`).
+fn spawn_tile_fetch(draft: &LocationDraft, key: (u8, u32, u32), dark: bool) {
     let tx = draft.fetch_tx.clone();
     std::thread::spawn(move || {
         let (zoom, x, y) = key;
@@ -80,7 +116,11 @@ fn spawn_tile_fetch(draft: &LocationDraft, key: (u8, u32, u32)) {
             .map(|image| {
                 let rgba = image.to_rgba8();
                 let (width, height) = rgba.dimensions();
-                (rgba.into_raw(), width, height)
+                let mut raw = rgba.into_raw();
+                if dark {
+                    darken_tile_pixels(&mut raw);
+                }
+                (raw, width, height)
             });
         let _ = tx.send(LocationFetch::Tile { key, pixels });
     });
@@ -180,7 +220,7 @@ pub(crate) fn location_dialog_content_width(screen_width: f32) -> f32 {
 /// never a postage stamp on a narrow window.
 pub(crate) fn location_map_height(content_width: f32, screen_height: f32) -> f32 {
     let target = (content_width * 0.54).clamp(260.0, 452.0);
-    target.min((screen_height - 292.0).max(220.0))
+    target.min((screen_height - 372.0).max(200.0))
 }
 
 /// Draws the map surface into the dialog: the tiles and pin
@@ -216,29 +256,28 @@ pub(crate) fn draw_location_map(ui: &mut egui::Ui, t: Tokens, draft: &mut Locati
             rect.center(),
             Vec2::new(galley.size().x + 28.0, galley.size().y + 16.0),
         );
+        painter.rect_filled(
+            chip.translate(Vec2::new(0.0, 3.0)),
+            egui::CornerRadius::same(t.radius.panel),
+            Color32::from_black_alpha(48),
+        );
         painter.rect_filled(chip, egui::CornerRadius::same(t.radius.panel), rgb(t.bg_panel));
+        painter.rect_stroke(
+            chip,
+            egui::CornerRadius::same(t.radius.panel),
+            Stroke::new(1.0_f32, layer_stroke(t)),
+            egui::StrokeKind::Inside,
+        );
         painter.galley(chip.center() - galley.size() / 2.0, galley, rgb(t.text_secondary));
     }
 
-    // Pin at its coordinates, tip on the point: a filled
-    // marker large enough to read at map scale, with a
-    // ground shadow at the tip and a surface-coloured halo
-    // so it separates from busy streets in both themes.
+    // Pin at its coordinates, tip on the point. Drawn by
+    // hand (head disc, tapered tip, white centre, ground
+    // shadow) at one fixed geometry, so it renders
+    // identically at every dialog width and theme instead
+    // of depending on an icon glyph's hole alignment.
     if rect.contains(pin_pos) {
-        painter.circle_filled(
-            Pos2::new(pin_pos.x, pin_pos.y + 2.0),
-            7.0,
-            Color32::from_black_alpha(72),
-        );
-        crate::icons::draw_filled(
-            &painter,
-            crate::icons::Icon::LocationOn,
-            Pos2::new(pin_pos.x, pin_pos.y - 22.0),
-            52.0,
-            rgb(t.danger),
-            Color32::TRANSPARENT,
-        );
-        painter.circle_filled(Pos2::new(pin_pos.x, pin_pos.y - 30.0), 5.5, Color32::WHITE);
+        draw_pin(&painter, t, pin_pos);
     }
 
     // Attribution, as the OSM tile policy requires: legible,
@@ -283,6 +322,36 @@ pub(crate) fn draw_location_map(ui: &mut egui::Ui, t: Tokens, draft: &mut Locati
     draw_zoom_capsule(ui, t, draft, zoom_rect);
 }
 
+/// The map pin at `tip`: a danger-red head with a white
+/// centre and ring, a tapered tip landing on the point,
+/// and a soft ground shadow. One geometry everywhere.
+fn draw_pin(painter: &egui::Painter, t: Tokens, tip: Pos2) {
+    let head = Pos2::new(tip.x, tip.y - 30.0);
+    painter.circle_filled(Pos2::new(tip.x, tip.y + 2.0), 7.0, Color32::from_black_alpha(72));
+    // Tapered tip from the head's lower flanks to the point.
+    painter.add(egui::Shape::convex_polygon(
+        vec![
+            Pos2::new(head.x - 11.0, head.y + 10.0),
+            Pos2::new(head.x + 11.0, head.y + 10.0),
+            tip,
+        ],
+        rgb(t.danger),
+        Stroke::NONE,
+    ));
+    painter.circle_filled(head, 16.0, rgb(t.danger));
+    painter.circle_stroke(head, 16.0, Stroke::new(2.0_f32, Color32::WHITE));
+    painter.circle_filled(head, 6.0, Color32::WHITE);
+}
+
+/// The hairline that separates a floating layer (search
+/// pill, zoom capsule, results panel, failure chip) from
+/// the tiles under it: the border rung stepped toward the
+/// faint ink, visible on light tiles where the plain
+/// border rung vanishes.
+fn layer_stroke(t: Tokens) -> Color32 {
+    rgb(core::theme::mix(t.border, t.text_faint, 0.45))
+}
+
 /// Paints the visible tiles (spawning fetches for the
 /// missing ones; the cache lives and dies with the draft)
 /// and rounds the map corners. Returns (any tile ready,
@@ -305,6 +374,15 @@ fn paint_map_tiles(
     let tiles_down = (f64::from(rect.height()) / TILE_PX).ceil() as i64 + 1;
     let max_tile = i64::from((1u32 << zoom) - 1);
 
+    // Tiles carry the scheme they were fetched for; a
+    // theme switch while the dialog is open refetches
+    // instead of leaving bright tiles in a dark dialog
+    // (or darkened ones in a light dialog).
+    let dark = !t.is_light();
+    if draft.tiles_dark.is_some_and(|fetched_dark| fetched_dark != dark) {
+        draft.tiles.clear();
+    }
+    draft.tiles_dark = Some(dark);
     let mut missing: Vec<(u8, u32, u32)> = Vec::new();
     let mut any_ready = false;
     let mut any_failed = false;
@@ -339,7 +417,7 @@ fn paint_map_tiles(
     }
     for key in missing {
         draft.tiles.insert(key, LocationTile::Loading);
-        spawn_tile_fetch(draft, key);
+        spawn_tile_fetch(draft, key, dark);
     }
     if draft.tiles.values().any(|tile| matches!(tile, LocationTile::Loading))
         || draft.search_state == LocationSearchState::Searching
@@ -456,11 +534,16 @@ fn draw_search_layer(
     );
     layer.set_clip_rect(search_rect);
     let painter = layer.painter().clone();
+    painter.rect_filled(
+        search_rect.translate(Vec2::new(0.0, 3.0)),
+        egui::CornerRadius::same(23),
+        Color32::from_black_alpha(40),
+    );
     painter.add(egui::Shape::Rect(egui::epaint::RectShape::new(
         search_rect,
         egui::CornerRadius::same(23),
         rgb(t.bg_panel),
-        Stroke::NONE,
+        Stroke::new(1.0_f32, layer_stroke(t)),
         egui::StrokeKind::Inside,
     )));
     layer.add_space(14.0);
@@ -548,11 +631,16 @@ fn draw_search_layer(
 
     let Some(panel) = panel_rect else { return };
     let painter = ui.painter_at(panel);
+    painter.rect_filled(
+        panel.translate(Vec2::new(0.0, 3.0)),
+        egui::CornerRadius::same(t.radius.panel),
+        Color32::from_black_alpha(40),
+    );
     painter.add(egui::Shape::Rect(egui::epaint::RectShape::new(
         panel,
         egui::CornerRadius::same(t.radius.panel),
         rgb(t.bg_panel),
-        Stroke::NONE,
+        Stroke::new(1.0_f32, layer_stroke(t)),
         egui::StrokeKind::Inside,
     )));
     if draft.results.is_empty() {
@@ -565,8 +653,26 @@ fn draw_search_layer(
             }
             _ => (crate::i18n::t("attach.location_search_empty"), t.text_secondary),
         };
+        if draft.search_state == LocationSearchState::Searching {
+            let mut slot = ui.new_child(
+                egui::UiBuilder::new().max_rect(Rect::from_center_size(
+                    Pos2::new(panel.min.x + 24.0, panel.center().y),
+                    Vec2::splat(18.0),
+                )),
+            );
+            crate::widgets::spinner(&mut slot, 18.0);
+        } else {
+            crate::icons::draw(
+                &painter,
+                crate::icons::Icon::Search,
+                Pos2::new(panel.min.x + 24.0, panel.center().y),
+                18.0,
+                rgb(color),
+                rgb(t.bg_panel),
+            );
+        }
         painter.text(
-            Pos2::new(panel.min.x + 16.0, panel.center().y),
+            Pos2::new(panel.min.x + 44.0, panel.center().y),
             Align2::LEFT_CENTER,
             text,
             FontId::proportional(13.0),
@@ -632,7 +738,18 @@ fn draw_search_layer(
 /// the stock buttons that used to sit under the map.
 fn draw_zoom_capsule(ui: &mut egui::Ui, t: Tokens, draft: &mut LocationDraft, rect: Rect) {
     let painter = ui.painter_at(rect);
+    painter.rect_filled(
+        rect.translate(Vec2::new(0.0, 3.0)),
+        egui::CornerRadius::same(20),
+        Color32::from_black_alpha(40),
+    );
     painter.rect_filled(rect, egui::CornerRadius::same(20), rgb(t.bg_panel));
+    painter.rect_stroke(
+        rect,
+        egui::CornerRadius::same(20),
+        Stroke::new(1.0_f32, layer_stroke(t)),
+        egui::StrokeKind::Inside,
+    );
     let half = rect.height() / 2.0;
     let divider = Rect::from_min_size(
         Pos2::new(rect.min.x + 10.0, rect.min.y + half - 0.5),
@@ -706,12 +823,14 @@ fn paint_map_corners(painter: &egui::Painter, rect: Rect, radius: f32, fill: Col
     }
 }
 
-/// The location dialog's footer bar: the pin readout
-/// (coordinates over the move-the-pin hint) on the left,
-/// the optional place name field, then Cancel and the
-/// accent Send location. Wide windows keep one row;
-/// narrow ones stack the name above the readout/actions
-/// row so nothing truncates. Returns (cancel, send).
+/// The location dialog's footer, the same anatomy at
+/// every width so nothing reorders between themes or
+/// window sizes: the place name label with the pin
+/// coordinates demoted to small muted text on the same
+/// baseline, the place name field full width with a
+/// visible fill and hairline, then the move-the-pin hint
+/// on the left and Cancel / Send location on the right,
+/// primary rightmost. Returns (cancel, send).
 pub(crate) fn location_footer(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
@@ -720,91 +839,93 @@ pub(crate) fn location_footer(
 ) -> (bool, bool) {
     let mut cancel = false;
     let mut send = false;
-    let readout = |ui: &mut egui::Ui| {
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 1.0;
-            ui.label(
-                RichText::new(format!("{:.5}, {:.5}", draft.pin_latitude, draft.pin_longitude))
-                    .font(crate::theme::medium(13.0))
-                    .color(rgb(t.text_primary)),
-            );
-            ui.label(
-                RichText::new(crate::i18n::t("attach.location_map_hint"))
-                    .size(12.0)
-                    .color(rgb(t.text_secondary)),
-            );
-        });
-    };
-    // Both footer layouts place actions right-to-left, so
-    // Send is added first (rightmost) and Cancel lands to
-    // its left: the dialog action order.
-    let actions = |ui: &mut egui::Ui, cancel: &mut bool, send: &mut bool| {
-        if crate::widgets::button(
-            ui,
-            t,
-            &crate::i18n::t("attach.location_send"),
-            crate::widgets::Btn::Primary,
-        )
-        .clicked()
-        {
-            *send = true;
-        }
-        ui.add_space(SP_2);
-        if crate::widgets::button(
-            ui,
-            t,
-            &crate::i18n::t("common.cancel"),
-            crate::widgets::Btn::Quiet,
-        )
-        .clicked()
-        {
-            *cancel = true;
-        }
-    };
-    if content_w >= 640.0 {
-        ui.horizontal(|ui| {
-            readout(ui);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                actions(ui, &mut cancel, &mut send);
-                ui.add_space(SP_3);
-                crate::widgets::text_field(
-                    ui,
-                    t,
-                    &mut draft.name,
-                    &crate::i18n::t("attach.location_name_hint"),
-                    248.0,
-                );
-                ui.add_space(SP_2);
-                ui.label(
-                    RichText::new(crate::i18n::t("attach.location_name"))
-                        .font(crate::theme::medium(12.5))
-                        .color(rgb(t.text_secondary)),
-                );
-            });
-        });
-    } else {
+    ui.horizontal(|ui| {
         ui.label(
             RichText::new(crate::i18n::t("attach.location_name"))
-                .font(crate::theme::medium(12.5))
+                .font(crate::theme::medium(13.0))
+                .color(rgb(t.text_primary)),
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(
+                RichText::new(format!("{:.5}, {:.5}", draft.pin_latitude, draft.pin_longitude))
+                    .size(11.5)
+                    .color(rgb(t.text_faint)),
+            );
+        });
+    });
+    ui.add_space(SP_1);
+    place_name_field(ui, t, draft, content_w);
+    ui.add_space(SP_3);
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(crate::i18n::t("attach.location_map_hint"))
+                .size(12.5)
                 .color(rgb(t.text_secondary)),
         );
-        ui.add_space(SP_1);
-        crate::widgets::text_field(
-            ui,
-            t,
-            &mut draft.name,
-            &crate::i18n::t("attach.location_name_hint"),
-            ui.available_width(),
-        );
-        ui.add_space(SP_3);
-        ui.horizontal(|ui| {
-            readout(ui);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                actions(ui, &mut cancel, &mut send);
-            });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            // Right-to-left: Send is added first so it
+            // lands rightmost, Cancel to its left, in
+            // every theme and at every width.
+            if crate::widgets::button(
+                ui,
+                t,
+                &crate::i18n::t("attach.location_send"),
+                crate::widgets::Btn::Primary,
+            )
+            .clicked()
+            {
+                send = true;
+            }
+            ui.add_space(SP_2);
+            if crate::widgets::button(
+                ui,
+                t,
+                &crate::i18n::t("common.cancel"),
+                crate::widgets::Btn::Quiet,
+            )
+            .clicked()
+            {
+                cancel = true;
+            }
         });
-    }
+    });
     (cancel, send)
+}
+
+/// The place name field: a full-width recessed field with
+/// a visible tile-rung fill and hairline in both schemes
+/// (the shared field fill all but vanishes on the dialog
+/// surface), an accent ring while focused, and the hint
+/// naming what belongs in it.
+fn place_name_field(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    draft: &mut crate::state::LocationDraft,
+    width: f32,
+) {
+    let fill = if t.is_light() { t.bg_tile } else { t.bg_panel_alt };
+    let frame = egui::Frame::new()
+        .fill(rgb(fill))
+        .corner_radius(egui::CornerRadius::same(t.radius.small))
+        .stroke(Stroke::new(1.0_f32, layer_stroke(t)))
+        .inner_margin(egui::Margin::symmetric(14, 11));
+    let shown = frame.show(ui, |ui| {
+        ui.add(
+            egui::TextEdit::singleline(&mut draft.name)
+                .hint_text(crate::i18n::t("attach.location_name_hint"))
+                .font(FontId::proportional(14.5))
+                .frame(egui::Frame::NONE)
+                .desired_width((width - 28.0).max(60.0)),
+        )
+    });
+    if shown.inner.has_focus() {
+        ui.painter().rect_stroke(
+            shown.response.rect,
+            egui::CornerRadius::same(t.radius.small),
+            Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
 }
 
 #[cfg(test)]
@@ -852,6 +973,24 @@ mod tests {
         assert!(parse_search_results("{}").is_err());
     }
     #[test]
+    fn dark_tiles_darken_without_flipping_hues() {
+        // White map ground becomes a dark surface.
+        let mut white = vec![255, 255, 255, 255];
+        darken_tile_pixels(&mut white);
+        assert!(white[0] < 40 && white[1] < 40 && white[2] < 40, "{white:?}");
+        assert_eq!(white[3], 255, "alpha untouched");
+        // A park green stays green-dominant, only darker.
+        let mut green = vec![180, 220, 180, 255];
+        darken_tile_pixels(&mut green);
+        assert!(green[1] > green[0] && green[1] > green[2], "{green:?}");
+        assert!(green[1] < 140, "{green:?}");
+        // A motorway orange stays warm-dominant.
+        let mut orange = vec![240, 180, 120, 255];
+        darken_tile_pixels(&mut orange);
+        assert!(orange[0] > orange[2], "{orange:?}");
+    }
+
+    #[test]
     fn dialog_is_wide_landscape_and_clamps_narrow() {
         // Full window: the 880 pt landscape class.
         assert_eq!(location_dialog_content_width(1440.0), 832.0);
@@ -862,7 +1001,7 @@ mod tests {
         let h = location_map_height(832.0, 900.0);
         assert!(832.0 / h > 1.7, "map aspect {}", 832.0 / h);
         // A short window shrinks the map, not the footer.
-        assert!(location_map_height(832.0, 640.0) <= 348.0);
+        assert!(location_map_height(832.0, 640.0) <= 268.0);
         assert!(location_map_height(384.0, 800.0) >= 220.0);
     }
 }

@@ -242,7 +242,20 @@ pub fn bubble_shadow(_t: Tokens) -> egui::Shadow {
 /// the card shadow; the dim does the separating and the shadow
 /// grounds the sheet.
 pub fn modal_shadow(t: Tokens) -> egui::Shadow {
-    overlay_shadow(t)
+    // Deeper than the float tier: a modal must separate
+    // from the dimmed app at a glance, above all in the
+    // light scheme where the card and the app behind it
+    // are both near white.
+    if t.is_light() {
+        egui::Shadow {
+            offset: [0, 8],
+            blur: 28,
+            spread: 0,
+            color: Color32::from_rgba_unmultiplied(17, 27, 33, 72),
+        }
+    } else {
+        egui::Shadow { offset: [0, 8], blur: 28, spread: 0, color: Color32::from_black_alpha(110) }
+    }
 }
 
 /// The one backdrop dim for modal surfaces (account modal,
@@ -257,16 +270,17 @@ pub fn modal_dim(p: f32) -> Color32 {
 }
 
 /// The confirmation dialog's backdrop: the tinted WDS
-/// `--modal-backdrop-solid` family instead of the flat black
-/// dim. Dark wears #111B21, light a pale #F0F2F5 wash, each at
-/// a modal opacity scaled by the surface's popup phase
-/// progress `p`, so the dim behind a dialog reads as the
-/// native tinted scrim in both schemes (the flat black 55
-/// percent dim was far heavier than native in light mode).
+/// `--modal-backdrop-solid` family. Both schemes dim with
+/// the same deep tint (#111B21): dark at modal opacity,
+/// light at a lighter step of the same tint, scaled by
+/// the surface's popup phase progress `p`. A pale wash in
+/// the light scheme left the white dialog floating on a
+/// near-white app with no separation; the dim is what
+/// makes the dialog the foreground.
 pub fn modal_backdrop(t: Tokens, p: f32) -> Color32 {
     let p = p.clamp(0.0, 1.0);
     if t.is_light() {
-        Color32::from_rgba_unmultiplied(0xF0, 0xF2, 0xF5, (178.0 * p) as u8)
+        Color32::from_rgba_unmultiplied(0x11, 0x1B, 0x21, (128.0 * p) as u8)
     } else {
         Color32::from_rgba_unmultiplied(0x11, 0x1B, 0x21, (217.0 * p) as u8)
     }
@@ -927,8 +941,9 @@ mod tests {
 
     #[test]
     fn modal_backdrop_is_the_tinted_wds_family_per_scheme() {
-        // Dark: #111B21 at the modal opacity. Light: the pale
-        // #F0F2F5 wash, never the old flat black dim. Color32
+        // Both schemes: the #111B21 tint, dark deeper than
+        // light, and the light step still a real dim over a
+        // near-white app. Color32
         // stores premultiplied channels, so the assertions
         // read the unmultiplied form back.
         // (Channels are asserted within one step: the
@@ -939,9 +954,11 @@ mod tests {
         }
         assert!(dark[3] > 140, "the tinted dark scrim is deeper than the old dim");
         let light = modal_backdrop(Tokens::light(), 1.0).to_srgba_unmultiplied();
-        for (got, want) in light[..3].iter().zip([0xF0, 0xF2, 0xF5]) {
+        for (got, want) in light[..3].iter().zip([0x11, 0x1B, 0x21]) {
             assert!((*got as i16 - want as i16).abs() <= 1, "light channel {got} vs {want}");
         }
+        assert!(light[3] >= 110, "the light scrim actually dims");
+        assert!(light[3] < dark[3], "light stays a step under dark");
         // The phase scales the alpha, so the scrim fades with
         // the modal it belongs to.
         assert_eq!(modal_backdrop(Tokens::dark(), 0.0).a(), 0);

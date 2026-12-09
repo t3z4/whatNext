@@ -4,11 +4,11 @@
 //!
 //! Design (owner direction, 9 Dec 2026): the gate is a
 //! quiet, centred column, not a form card floating in a
-//! void. The brand mark names whose door this is, PIN dots
-//! show progress without showing the code, and a numeric
-//! dial (1-9, clear, 0, backspace) is the primary entry,
-//! the way a lock behaves on every other device the user
-//! owns. Codes may still be alphanumeric passphrases, so
+//! void. Entry is a rotary dial, not a keypad grid: the
+//! digits ring a ticked circle, the brand mark sits at
+//! its centre naming whose door this is, and PIN progress
+//! is an arc around the mark that grows past the minimum
+//! length. Codes may still be alphanumeric passphrases, so
 //! "Use password instead" swaps the dial for the masked
 //! field with show/hide; creation uses the same dial in
 //! two stages (choose, confirm) with the same fallback.
@@ -20,8 +20,8 @@
 //! See core::lockcode for the stored form.
 
 use crate::lock_pin::{
-    brand_mark, centered_label, draw_pin_dots, draw_pin_pad, lock_badge, lock_error_slot,
-    mode_toggle, pin_keyboard, shake_offset,
+    brand_mark, centered_label, draw_pin_dial, lock_error_slot, lock_primary_button, mode_toggle,
+    pin_keyboard, shake_offset,
 };
 use crate::state::{App, CodeError, CodePrompt};
 use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_3, SP_4, SP_6};
@@ -171,9 +171,25 @@ impl App {
         let confirm_stage = create && view.stage == 1;
         let content_w = ui.available_width();
         ui.vertical_centered(|ui| {
-            lock_badge(ui, t);
-            ui.add_space(SP_2);
-            centered_label(ui, title, crate::theme::semibold(20.0), rgb(t.text_primary), content_w);
+            // No badge row: the brand mark lives at the
+            // dial's centre, the same identity the unlock
+            // screen wears, and the modal keeps no void
+            // above its title.
+            // Title centred, close at the right edge: the
+            // same exit the location dialog wears, present
+            // in every stage.
+            let (header, _) =
+                ui.allocate_exact_size(Vec2::new(content_w, 36.0), egui::Sense::hover());
+            ui.painter().text(
+                header.center(),
+                Align2::CENTER_CENTER,
+                title,
+                crate::theme::semibold(20.0),
+                rgb(t.text_primary),
+            );
+            if close_button(ui, t, egui::Pos2::new(header.max.x - 18.0, header.center().y)) {
+                cancel = true;
+            }
             ui.add_space(SP_1);
             centered_label(
                 ui,
@@ -196,8 +212,6 @@ impl App {
             };
             let error = self.session.code_error;
             let shake = shake_offset(ctx, "code_prompt", u32::from(error.is_some()));
-            draw_pin_dots(ui, t, entry_len, shake, "code_prompt");
-            ui.add_space(SP_1);
             // Reserved error slot: the dial never jumps when
             // a state arrives.
             let (slot, _) =
@@ -227,30 +241,54 @@ impl App {
                     egui::FontId::proportional(12.5),
                     rgb(t.danger),
                 );
-            } else if create && !confirm_stage {
+            } else if entry_len > 0 && entry_len < core::lockcode::MIN_CODE_LEN {
+                // The length hint appears only once typing
+                // has started, in the dial's own unit
+                // (digits), and never as an error-looking
+                // line before any input.
                 ui.painter().text(
                     slot.center(),
                     Align2::CENTER_CENTER,
-                    crate::i18n::t("locked.too_short"),
+                    crate::i18n::t("app_lock.pin_too_short"),
                     egui::FontId::proportional(12.5),
-                    rgb(t.text_faint),
+                    rgb(t.text_secondary),
                 );
             }
-            ui.add_space(SP_2);
+            ui.add_space(SP_1);
             let enter = if confirm_stage {
                 pin_keyboard(ctx, &mut self.session.code_entry_repeat)
             } else {
                 pin_keyboard(ctx, &mut self.session.code_entry)
             };
+            // The dial fills the modal's content width
+            // without crowding its padding.
+            let dial_d = (content_w - 64.0).clamp(240.0, 288.0);
             if confirm_stage {
-                draw_pin_pad(ui, t, &mut self.session.code_entry_repeat, 60.0, "code_prompt");
+                draw_pin_dial(ui, t, &mut self.session.code_entry_repeat, dial_d, shake, "code_prompt");
             } else {
-                draw_pin_pad(ui, t, &mut self.session.code_entry, 60.0, "code_prompt");
+                draw_pin_dial(ui, t, &mut self.session.code_entry, dial_d, shake, "code_prompt");
             }
-            ui.add_space(SP_4);
+            ui.add_space(SP_3);
             let ready = entry_len >= core::lockcode::MIN_CODE_LEN;
             ui.horizontal(|ui| {
-                if crate::widgets::button(
+                // One exit on the left in every stage:
+                // Cancel, or Back while confirming (the
+                // modal's close, Escape and the backdrop
+                // still cancel from there).
+                if confirm_stage {
+                    if crate::widgets::button(
+                        ui,
+                        t,
+                        &crate::i18n::t("common.back"),
+                        crate::widgets::Btn::Quiet,
+                    )
+                    .clicked()
+                    {
+                        view.stage = 0;
+                        self.session.code_entry_repeat.clear();
+                        self.session.code_error = None;
+                    }
+                } else if crate::widgets::button(
                     ui,
                     t,
                     &crate::i18n::t("common.cancel"),
@@ -270,14 +308,7 @@ impl App {
                     } else {
                         crate::i18n::t("locked.unlock")
                     };
-                    let clicked = crate::widgets::button_enabled(
-                        ui,
-                        t,
-                        &label,
-                        crate::widgets::Btn::Primary,
-                        ready,
-                    )
-                    .clicked();
+                    let clicked = lock_primary_button(ui, t, &label, ready, 148.0);
                     if clicked || (enter && ready) {
                         if create && !confirm_stage {
                             view.stage = 1;
@@ -294,11 +325,6 @@ impl App {
                 });
             });
             ui.add_space(SP_2);
-            if confirm_stage && mode_toggle(ui, t, &crate::i18n::t("common.back")) {
-                view.stage = 0;
-                self.session.code_entry_repeat.clear();
-                self.session.code_error = None;
-            }
             if mode_toggle(ui, t, &crate::i18n::t("app_lock.use_password")) {
                 view.password_mode = true;
             }
@@ -323,7 +349,9 @@ impl App {
     ) -> (bool, bool) {
         let mut cancel = false;
         let mut submit = false;
-        code_prompt_header(ui, t, title);
+        if code_prompt_header(ui, t, title) {
+            cancel = true;
+        }
         ui.add_space(SP_2);
         ui.label(RichText::new(body).size(12.0).color(rgb(t.text_secondary)));
         ui.add_space(SP_2_5);
@@ -353,7 +381,7 @@ impl App {
                         &self.session.code_entry_repeat,
                     )
                     .is_ok();
-                if crate::widgets::button_enabled(
+                if lock_primary_button(
                     ui,
                     t,
                     &crate::i18n::t(match prompt {
@@ -361,11 +389,9 @@ impl App {
                         _ if create => "locked.create_code",
                         _ => "locked.unlock",
                     }),
-                    crate::widgets::Btn::Primary,
                     enabled,
-                )
-                .clicked()
-                {
+                    148.0,
+                ) {
                     submit = true;
                 }
             });
@@ -504,10 +530,12 @@ impl App {
         let t = self.shell.tokens;
         let ctx = root.ctx().clone();
         let view_id = egui::Id::unique("app_lock_view");
-        let mut view = ctx.data(|d| d.get_temp::<(bool, bool)>(view_id)).unwrap_or_default();
+        let mut view = ctx
+            .data(|d| d.get_temp::<(bool, bool)>(view_id))
+            .unwrap_or((self.session.app_lock_password_qa, false));
         let (mut password_mode, mut reveal) = view;
         let mut submit = false;
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_app))).show(
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_panel))).show(
             root,
             |ui| {
                 submit = self.app_lock_column(ui, t, &ctx, &mut password_mode, &mut reveal);
@@ -535,28 +563,18 @@ impl App {
         let mut submit = false;
         let avail_h = ui.available_height();
         let avail_w = ui.available_width();
-        // The dial shrinks on a short or narrow
-        // window instead of pushing Unlock off it.
-        let key_d = ((avail_h - 430.0) / 4.0).min((avail_w - 96.0) / 3.0).clamp(50.0, 68.0);
-        let column_w = (key_d * 3.0 + 32.0).max(264.0);
-        let content_h = 56.0
-            + SP_3
-            + 34.0
-            + SP_1
-            + 20.0
-            + SP_6
-            + 18.0
-            + SP_1
-            + 18.0
-            + SP_3
-            + key_d * 4.0
-            + 42.0
-            + SP_4
-            + 40.0
-            + SP_2
-            + 20.0
-            + SP_6
-            + 36.0;
+        // The dial shrinks on a short or narrow window
+        // instead of pushing Unlock off it; the column is
+        // the dial's width so every row aligns to it.
+        let dial_d = (avail_w - 64.0).min(avail_h - 400.0).clamp(232.0, 312.0);
+        let column_w = dial_d.max(280.0);
+        let content_h = if *password_mode {
+            52.0 + SP_3 + 34.0 + SP_1 + 20.0 + SP_6 + 44.0 + SP_1 + 18.0 + SP_3 + 44.0 + SP_2
+                + 30.0 + SP_4 + 40.0
+        } else {
+            34.0 + SP_1 + 20.0 + SP_3 + 18.0 + SP_1 + dial_d + 10.0 + 40.0 + SP_3 + 44.0 + SP_2
+                + 30.0 + SP_4 + 40.0
+        };
         let top = ((avail_h - content_h) / 2.0).max(16.0);
         ui.vertical_centered(|ui| {
             ui.add_space(top);
@@ -564,8 +582,13 @@ impl App {
                 Vec2::new(column_w, 0.0),
                 egui::Layout::top_down(egui::Align::Center),
                 |ui| {
-                    brand_mark(ui, t, 56.0);
-                    ui.add_space(SP_3);
+                    if *password_mode {
+                        // The dial carries the brand at its
+                        // centre; the password form heads
+                        // with the same mark.
+                        brand_mark(ui, t, 52.0);
+                        ui.add_space(SP_3);
+                    }
                     centered_label(
                         ui,
                         &crate::i18n::t("app_lock.title"),
@@ -581,8 +604,8 @@ impl App {
                         rgb(t.text_secondary),
                         column_w,
                     );
-                    ui.add_space(SP_6);
                     if *password_mode {
+                        ui.add_space(SP_6);
                         let shown = *reveal;
                         let field = crate::widgets::text_field_password_reveal(
                             ui,
@@ -618,15 +641,7 @@ impl App {
                         );
                         ui.add_space(SP_3);
                     } else {
-                        let shake = shake_offset(ctx, "app_lock", self.session.app_lock_attempts);
-                        draw_pin_dots(
-                            ui,
-                            t,
-                            self.session.app_lock_entry.chars().count(),
-                            shake,
-                            "app_lock",
-                        );
-                        ui.add_space(SP_1);
+                        ui.add_space(SP_3);
                         lock_error_slot(
                             ui,
                             t,
@@ -638,28 +653,26 @@ impl App {
                                 )
                             }),
                         );
-                        ui.add_space(SP_3);
+                        ui.add_space(SP_1);
                         if pin_keyboard(ctx, &mut self.session.app_lock_entry)
                             && self.session.app_lock_entry.chars().count()
                                 >= core::lockcode::MIN_CODE_LEN
                         {
                             submit = true;
                         }
-                        draw_pin_pad(ui, t, &mut self.session.app_lock_entry, key_d, "app_lock");
-                        ui.add_space(SP_4);
+                        let shake = shake_offset(ctx, "app_lock", self.session.app_lock_attempts);
+                        draw_pin_dial(ui, t, &mut self.session.app_lock_entry, dial_d, shake, "app_lock");
+                        ui.add_space(SP_3);
                     }
                     let ready =
                         self.session.app_lock_entry.chars().count() >= core::lockcode::MIN_CODE_LEN;
-                    if crate::widgets::button_wide(
+                    if lock_primary_button(
                         ui,
                         t,
                         &crate::i18n::t("locked.unlock"),
-                        crate::widgets::Btn::Primary,
                         ready || *password_mode,
                         column_w,
-                    )
-                    .clicked()
-                    {
+                    ) {
                         submit = true;
                     }
                     ui.add_space(SP_2);
@@ -676,12 +689,12 @@ impl App {
                         self.session.app_lock_entry.clear();
                         self.session.app_lock_error = false;
                     }
-                    ui.add_space(SP_6);
+                    ui.add_space(SP_4);
                     centered_label(
                         ui,
                         &crate::i18n::t("app_lock.body"),
                         egui::FontId::proportional(12.0),
-                        rgb(t.text_faint),
+                        rgb(t.text_secondary),
                         column_w,
                     );
                 },
@@ -691,24 +704,45 @@ impl App {
     }
 }
 
-/// The password form's header: the lock badge beside the
-/// title.
-fn code_prompt_header(ui: &mut egui::Ui, t: core::theme::Tokens, title: &str) {
+/// The password form's header: the shared brand mark
+/// beside the title, the same identity the dial carries
+/// at its centre.
+fn code_prompt_header(ui: &mut egui::Ui, t: core::theme::Tokens, title: &str) -> bool {
+    let mut cancel = false;
     ui.horizontal(|ui| {
-        let (rect, _) = ui.allocate_exact_size(Vec2::splat(34.0), egui::Sense::hover());
-        let tint = core::theme::mix(t.accent, t.bg_panel, 0.82);
-        ui.painter().rect_filled(rect, 10.0, rgb(tint));
-        crate::icons::draw(
-            ui.painter(),
-            crate::icons::Icon::Lock,
-            rect.center(),
-            19.0,
-            rgb(t.accent),
-            rgb(tint),
-        );
+        brand_mark(ui, t, 34.0);
         ui.add_space(SP_1_5);
         ui.label(RichText::new(title).size(15.0).strong());
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let (rect, _) = ui.allocate_exact_size(Vec2::splat(36.0), egui::Sense::hover());
+            if close_button(ui, t, rect.center()) {
+                cancel = true;
+            }
+        });
     });
+    cancel
+}
+
+/// The modal close disc at `center`: hover wash, X glyph,
+/// labelled for assistive tech. Returns whether clicked.
+fn close_button(ui: &mut egui::Ui, t: core::theme::Tokens, center: egui::Pos2) -> bool {
+    let rect = egui::Rect::from_center_size(center, Vec2::splat(36.0));
+    let resp = ui.interact(rect, egui::Id::unique(("lock_close", center.x as i32)), egui::Sense::click());
+    let label = crate::i18n::t("common.close");
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
+    let hov = crate::anim::hover_factor(ui, "lock_close", resp.hovered());
+    if hov > 0.001 {
+        ui.painter().circle_filled(
+            center,
+            18.0,
+            crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 160.0) as u8),
+        );
+    }
+    if resp.has_focus() {
+        ui.painter().circle_stroke(center, 18.0, egui::Stroke::new(2.0_f32, rgb(t.accent)));
+    }
+    crate::icons::draw(ui.painter(), crate::icons::Icon::X, center, 18.0, rgb(t.text_secondary), rgb(t.bg_panel));
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label).clicked()
 }
 
 /// A code field's label, set above its field.
@@ -852,7 +886,7 @@ mod tests {
                 "common.cancel",
                 "locked.unlock",
             ],
-            540.0..=860.0,
+            480.0..=780.0,
         );
     }
 
@@ -902,12 +936,11 @@ mod tests {
             &[
                 "locked.create_title",
                 "app_lock.create_pin",
-                "locked.too_short",
                 "app_lock.continue",
                 "common.cancel",
                 "app_lock.use_password",
             ],
-            540.0..=860.0,
+            480.0..=780.0,
         );
     }
 }

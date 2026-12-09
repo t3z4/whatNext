@@ -607,9 +607,14 @@ pub(crate) fn initial_session(args: &Args) -> SessionState {
         code_entry_repeat: crate::state::qa_code_repeat(args),
         code_error: None,
         app_locked: args.app_lock,
-        app_lock_entry: String::new(),
-        app_lock_error: false,
-        app_lock_attempts: 0,
+        app_lock_entry: if args.app_lock_state == Some("filled") {
+            "2468".to_owned()
+        } else {
+            String::new()
+        },
+        app_lock_error: args.app_lock_state == Some("wrong"),
+        app_lock_attempts: u32::from(args.app_lock_state == Some("wrong")),
+        app_lock_password_qa: args.app_lock_state == Some("password"),
         synced_sticker_favorites: std::collections::HashSet::new(),
         synced_recent_sticker_removals: std::collections::HashMap::new(),
         session_communities: Vec::new(),

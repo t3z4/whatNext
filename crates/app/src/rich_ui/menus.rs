@@ -2533,7 +2533,15 @@ impl App {
                 if p < 0.999 {
                     ui.set_opacity(p);
                 }
-                show_popup(self.dialog_frame(), t, ui, |ui| {
+                // The map dialog wears the WDS panel radius
+                // (16), not the form-dialog step: it is a
+                // wide surface carrying a map, and its
+                // corners match the map's own.
+                let frame = self
+                    .dialog_frame()
+                    .corner_radius(egui::CornerRadius::same(t.radius.panel))
+                    .shadow(crate::theme::modal_shadow(t));
+                show_popup(frame, t, ui, |ui| {
                     let content_w = super::location_map::location_dialog_content_width(
                         ctx.content_rect().width(),
                     );

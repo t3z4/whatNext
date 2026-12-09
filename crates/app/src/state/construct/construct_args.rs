@@ -344,6 +344,53 @@ pub(crate) fn apply_dialog_args(app: &mut App, args: &Args) {
             app.conversation.composer.location_draft = Some({
                 let mut draft = crate::state::LocationDraft::new();
                 draft.name = "Office".to_owned();
+                // QA state seeds: the dialog's search and
+                // tile states, staged without the network.
+                match args.location_state {
+                    Some("results") => {
+                        draft.search = "Monas".to_owned();
+                        draft.results = vec![
+                            crate::state::LocationSearchHit {
+                                name: "Monas, Gambir, Jakarta".to_owned(),
+                                latitude: -6.1754,
+                                longitude: 106.8272,
+                            },
+                            crate::state::LocationSearchHit {
+                                name: "Monas Park, Central Jakarta".to_owned(),
+                                latitude: -6.175,
+                                longitude: 106.827,
+                            },
+                            crate::state::LocationSearchHit {
+                                name: "National Monument Museum".to_owned(),
+                                latitude: -6.176,
+                                longitude: 106.828,
+                            },
+                        ];
+                    }
+                    Some("searching") => {
+                        draft.search = "Monas".to_owned();
+                        draft.search_state = crate::state::LocationSearchState::Searching;
+                    }
+                    Some("empty") => {
+                        draft.search = "Nowhereville".to_owned();
+                        draft.search_state = crate::state::LocationSearchState::Empty;
+                    }
+                    Some("tiles-failed") => {
+                        // Every tile the dialog could ask for
+                        // at its opening zoom, already failed,
+                        // so the failure chip is what paints.
+                        for x in 6518..=6538 {
+                            for y in 4228..=4248 {
+                                draft.tiles.insert(
+                                    (draft.zoom, x, y),
+                                    crate::state::LocationTile::Failed,
+                                );
+                            }
+                        }
+                        draft.tiles_dark = None;
+                    }
+                    _ => {}
+                }
                 draft
             });
         }

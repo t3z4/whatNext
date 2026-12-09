@@ -259,6 +259,11 @@ pub(crate) struct Args {
     /// over the selected chat with a seeded draft
     /// (screenshots).
     pub(crate) location_dialog: bool,
+    /// QA hook (--location-state <word>): seed the location
+    /// dialog in one of its states (results, searching,
+    /// empty, tiles-failed) for screenshots. Implies
+    /// --location-dialog.
+    pub(crate) location_state: Option<&'static str>,
     /// QA hook (--forward-picker): open the forward picker
     /// over the selected chat's first message (screenshots).
     pub(crate) forward_picker: bool,
@@ -302,6 +307,10 @@ pub(crate) struct Args {
     /// QA hook (--app-lock): start on the app lock
     /// screen (screenshots).
     pub(crate) app_lock: bool,
+    /// QA hook (--app-lock-state <word>): seed the app lock
+    /// screen in one of its states (filled, wrong,
+    /// password) for screenshots. Implies --app-lock.
+    pub(crate) app_lock_state: Option<&'static str>,
     /// QA hook (--blocked): open Settings on the
     /// blocked-contacts page (screenshots).
     pub(crate) blocked_page: bool,
@@ -496,6 +505,21 @@ impl Args {
                     args.profile = true;
                 }
                 "--location-dialog" => args.location_dialog = true,
+                "--location-state" => {
+                    if let Some(v) = argv.get(i + 1) {
+                        args.location_state = match v.as_str() {
+                            "results" => Some("results"),
+                            "searching" => Some("searching"),
+                            "empty" => Some("empty"),
+                            "tiles-failed" => Some("tiles-failed"),
+                            _ => None,
+                        };
+                        if args.location_state.is_some() {
+                            args.location_dialog = true;
+                        }
+                        i += 1;
+                    }
+                }
                 "--forward-picker" => args.forward_picker = true,
                 "--attach-menu" => args.attach_menu = true,
                 "--menu-choice" => args.menu_choice = true,
@@ -509,6 +533,20 @@ impl Args {
                 "--lock-create-mismatch" => args.lock_create_mismatch = true,
                 "--locked-open" => args.locked_open = true,
                 "--app-lock" => args.app_lock = true,
+                "--app-lock-state" => {
+                    if let Some(v) = argv.get(i + 1) {
+                        args.app_lock_state = match v.as_str() {
+                            "filled" => Some("filled"),
+                            "wrong" => Some("wrong"),
+                            "password" => Some("password"),
+                            _ => None,
+                        };
+                        if args.app_lock_state.is_some() {
+                            args.app_lock = true;
+                        }
+                        i += 1;
+                    }
+                }
                 "--blocked" => {
                     args.blocked_page = true;
                 }
