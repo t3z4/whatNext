@@ -34,7 +34,11 @@ pub fn green_circle_button(
     let hovered = core::theme::mix(t.accent, core::theme::hover_step(t.accent), hov);
     let fill = rgb(core::theme::mix(hovered, core::theme::pressed_step(t.accent), press));
     ui.painter().circle_filled(rect.center(), 20.0, fill);
+    if resp.has_focus() {
+        ui.painter().circle_stroke(rect.center(), 19.25, Stroke::new(1.5_f32, rgb(t.on_accent())));
+    }
     crate::icons::draw(ui.painter(), icon, rect.center(), 22.0, rgb(t.on_accent()), fill);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tooltip.to_owned()));
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tooltip).clicked()
 }
 
@@ -57,9 +61,15 @@ pub fn outline_plus_circle_response(
 ) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
     let hov = crate::anim::hover_factor(ui, ("outline_plus", key), resp.hovered());
-    let base = core::theme::mix(t.bg_search, core::theme::hover_step(t.bg_search), hov);
+    let press =
+        crate::anim::press_factor(ui, ("outline_plus", key), resp.is_pointer_button_down_on());
+    let hovered = core::theme::mix(t.bg_search, core::theme::hover_step(t.bg_search), hov);
+    let base = core::theme::mix(hovered, core::theme::pressed_step(t.bg_search), press);
     ui.painter().circle_filled(rect.center(), 20.0, rgb(base));
     ui.painter().circle_stroke(rect.center(), 20.0, Stroke::new(1.0, rgb(t.border)));
+    if resp.has_focus() {
+        ui.painter().circle_stroke(rect.center(), 19.25, Stroke::new(1.5_f32, rgb(t.accent)));
+    }
     crate::icons::draw(
         ui.painter(),
         crate::icons::Icon::Plus,
@@ -68,6 +78,8 @@ pub fn outline_plus_circle_response(
         rgb(t.text_primary),
         rgb(base),
     );
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tooltip.to_owned()));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tooltip.to_owned()));
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tooltip)
 }
 
@@ -298,6 +310,8 @@ fn button_impl(
         let mut slot = ui.new_child(egui::UiBuilder::new().max_rect(spinner_rect));
         super::spinner(&mut slot, 14.0);
     }
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label.to_owned()));
     if enabled {
         response.on_hover_cursor(egui::CursorIcon::PointingHand)
     } else {
@@ -500,6 +514,10 @@ pub fn rail_button(
         let center = rail_badge_center(rect, size, ui.max_rect().right());
         ui.painter().circle_filled(center, 5.0, accent);
     }
+    if response.has_focus() {
+        ui.painter().circle_stroke(rect.center(), 19.25, Stroke::new(1.5_f32, rgb(t.accent)));
+    }
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
     response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label).clicked()
 }
 
@@ -558,6 +576,7 @@ pub fn chip(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) -> egui::
     let text =
         if selected { core::theme::mix(t.accent, t.text_primary, 0.3) } else { t.text_secondary };
     ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, label, font, rgb(text));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
