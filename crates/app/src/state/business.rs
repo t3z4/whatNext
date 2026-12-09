@@ -164,9 +164,9 @@ fn valid_website(site: &str) -> bool {
     let host = host.rsplit('@').next().unwrap_or("");
     let host = host.split(':').next().unwrap_or("");
     host.contains('.')
-        && host
-            .split('.')
-            .all(|label| !label.is_empty() && label.chars().all(|c| c.is_alphanumeric() || c == '-'))
+        && host.split('.').all(|label| {
+            !label.is_empty() && label.chars().all(|c| c.is_alphanumeric() || c == '-')
+        })
 }
 
 impl OwnBusinessForm {
@@ -352,8 +352,7 @@ impl OwnBusinessForm {
             }
             OwnBusinessField::Websites => {
                 let mut websites: Vec<String> = Vec::new();
-                for site in self.websites.iter().map(|site| site.trim()).filter(|s| !s.is_empty())
-                {
+                for site in self.websites.iter().map(|site| site.trim()).filter(|s| !s.is_empty()) {
                     if !valid_website(site) {
                         return Err(OwnBusinessInvalid::Websites);
                     }
@@ -862,5 +861,4 @@ mod own_business_form_tests {
             Err(OwnBusinessInvalid::Hours)
         );
     }
-
 }

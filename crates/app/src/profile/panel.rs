@@ -242,8 +242,7 @@ impl App {
                         // cleared flag alone left the view
                         // reading as loading forever, with
                         // no failure to retry from.
-                        state.collections_failed =
-                            Some(crate::i18n::t("notice.dispatch_failed"));
+                        state.collections_failed = Some(crate::i18n::t("notice.dispatch_failed"));
                     }
                 } else {
                     // The fetch is in flight from here: the

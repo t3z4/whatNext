@@ -55,10 +55,7 @@ fn day_key(day: &str) -> Option<&'static str> {
 /// Sunday-first position of a wire day name, for the week
 /// list's order; unknown names sort after the week.
 fn day_order(day: &str) -> usize {
-    ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
-        .iter()
-        .position(|d| *d == day)
-        .unwrap_or(7)
+    ["sun", "mon", "tue", "wed", "thu", "fri", "sat"].iter().position(|d| *d == day).unwrap_or(7)
 }
 
 /// A specific-hours interval the wire can actually mean:
@@ -130,9 +127,7 @@ pub(super) fn open_status(profile: &LiveBusinessProfile, now_unix: i64) -> Optio
     let yesterday = DAYS[(today_index + 6) % 7];
     // Open around the clock only when every day of the
     // week states it; seven copies of one day do not.
-    if DAYS.iter().all(|day| {
-        stated.iter().any(|d| d.day == *day && d.mode == "open_24h")
-    }) {
+    if DAYS.iter().all(|day| stated.iter().any(|d| d.day == *day && d.mode == "open_24h")) {
         return Some((true, crate::i18n::t("business.open_24h_short")));
     }
     let todays: Vec<&&backend::LiveBusinessDayHours> =
@@ -148,7 +143,11 @@ pub(super) fn open_status(profile: &LiveBusinessProfile, now_unix: i64) -> Optio
         let open = match day.mode.as_str() {
             "open_24h" => true,
             "specific_hours" => valid_interval(day).is_some_and(|(o, c)| {
-                if c > o { minute >= o && minute < c } else { minute >= o }
+                if c > o {
+                    minute >= o && minute < c
+                } else {
+                    minute >= o
+                }
             }),
             _ => false,
         };
@@ -211,12 +210,8 @@ pub(super) fn business_identity_lines(
     share_text: &str,
 ) -> BusinessIdentityActions {
     let mut actions = BusinessIdentityActions::default();
-    let names: Vec<&str> = profile
-        .categories
-        .iter()
-        .map(|c| c.name.trim())
-        .filter(|name| !name.is_empty())
-        .collect();
+    let names: Vec<&str> =
+        profile.categories.iter().map(|c| c.name.trim()).filter(|name| !name.is_empty()).collect();
     if !names.is_empty() {
         ui.vertical_centered(|ui| {
             ui.label(RichText::new(names.join(" • ")).size(12.0).color(rgb(t.text_secondary)));
@@ -304,8 +299,7 @@ pub(super) fn business_section(
     let Some(profile) = business_profile(business, jid) else {
         if business.profile_fetching.contains(jid) {
             crate::widgets::loading_fields(ui, t, 3);
-        } else if business.profiles_failed.contains_key(jid)
-            && !business.profiles.contains_key(jid)
+        } else if business.profiles_failed.contains_key(jid) && !business.profiles.contains_key(jid)
         {
             // The fetch failed: say so in place instead of
             // presenting the contact as a plain non-business
@@ -382,9 +376,7 @@ pub(super) fn business_section(
         if !profile.description.trim().is_empty() {
             dock_prose(ui, |ui| {
                 ui.label(
-                    RichText::new(profile.description.trim())
-                        .size(15.0)
-                        .color(rgb(t.text_primary)),
+                    RichText::new(profile.description.trim()).size(15.0).color(rgb(t.text_primary)),
                 );
             });
             ui.add_space(SP_1);
@@ -401,9 +393,7 @@ pub(super) fn business_section(
                 None => info_line(ui, t, site),
             }
         }
-        if let Some(address) =
-            profile.address.as_deref().map(str::trim).filter(|a| !a.is_empty())
-        {
+        if let Some(address) = profile.address.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
             info_line(ui, t, address);
         }
         ui.add_space(SP_2);
@@ -471,9 +461,7 @@ fn hours_list(ui: &mut egui::Ui, t: Tokens, profile: &LiveBusinessProfile) {
         let Some(key) = day_key(&day.day) else { continue };
         ui.horizontal(|ui| {
             ui.add_space(super::dock::DOCK_LABEL_X);
-            ui.label(
-                RichText::new(crate::i18n::t(key)).size(12.0).color(rgb(t.text_secondary)),
-            );
+            ui.label(RichText::new(crate::i18n::t(key)).size(12.0).color(rgb(t.text_secondary)));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.add_space(SP_3);
                 ui.label(RichText::new(day_hours_text(day)).size(12.0).color(rgb(t.text_primary)));
@@ -655,13 +643,7 @@ fn product_row(
     // a long name must not wrap over the price line.
     let name = product.name.as_deref().unwrap_or("").trim();
     let name = crate::widgets::ellipsize(ui, name, crate::theme::semibold(15.0), text_w);
-    let name_g = layout_text(
-        ui,
-        &name,
-        crate::theme::semibold(15.0),
-        rgb(t.text_primary),
-        text_w,
-    );
+    let name_g = layout_text(ui, &name, crate::theme::semibold(15.0), rgb(t.text_primary), text_w);
     painter.galley(egui::pos2(text_x, rect.top() + 8.0), name_g, rgb(t.text_primary));
     // The price line as segments: sale price first (it is
     // the price that applies), the regular price struck
@@ -698,11 +680,7 @@ fn product_row(
         let y = rect.top() + 30.0;
         painter.galley(egui::pos2(x, y), galley, rgb(t.text_secondary));
         if struck {
-            painter.hline(
-                x..=(x + w),
-                y + 8.0,
-                egui::Stroke::new(1.0_f32, rgb(t.text_secondary)),
-            );
+            painter.hline(x..=(x + w), y + 8.0, egui::Stroke::new(1.0_f32, rgb(t.text_secondary)));
         }
         x += w + 8.0;
     }
@@ -851,7 +829,8 @@ pub(super) fn product_detail_body(
         ui.add_space(SP_1);
         dock_prose(ui, |ui| {
             ui.horizontal(|ui| {
-                let (rect, _) = ui.allocate_exact_size(egui::vec2(20.0, 20.0), egui::Sense::hover());
+                let (rect, _) =
+                    ui.allocate_exact_size(egui::vec2(20.0, 20.0), egui::Sense::hover());
                 crate::icons::draw(
                     ui.painter(),
                     Icon::Storefront,
@@ -1037,9 +1016,7 @@ pub(crate) fn catalog_body(
                         state.collections_loading = true;
                         state.collections_failed = None;
                     }
-                    commands.push(BackendCommand::FetchCollections {
-                        chat_jid: jid.to_owned(),
-                    });
+                    commands.push(BackendCommand::FetchCollections { chat_jid: jid.to_owned() });
                 }
                 ui.add_space(SP_2);
             } else if catalog_failed && after.is_none() {
@@ -1064,10 +1041,8 @@ pub(crate) fn catalog_body(
     // empty collection leaves no orphan header, and a
     // nameless one paints its products without a blank
     // title line.
-    let visible_collections: Vec<&backend::LiveCollection> = collections
-        .iter()
-        .filter(|c| c.products.iter().any(|p| !p.hidden))
-        .collect();
+    let visible_collections: Vec<&backend::LiveCollection> =
+        collections.iter().filter(|c| c.products.iter().any(|p| !p.hidden)).collect();
     if !visible_collections.is_empty() {
         for collection in visible_collections {
             if let Some(name) = collection.name.as_deref().map(str::trim).filter(|n| !n.is_empty())
@@ -1121,11 +1096,7 @@ pub(crate) fn catalog_body(
 /// Re-asks whichever catalog legs the fetch plan owes:
 /// the failed view's retry, in place, without a back and
 /// reopen round trip.
-fn retry_catalog(
-    business: &mut BusinessState,
-    jid: &str,
-    commands: &mut Vec<BackendCommand>,
-) {
+fn retry_catalog(business: &mut BusinessState, jid: &str, commands: &mut Vec<BackendCommand>) {
     let Some(state) = business.catalogs.get_mut(jid) else {
         return;
     };

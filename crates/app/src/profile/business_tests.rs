@@ -79,7 +79,9 @@ mod open_status_tests {
 
     #[test]
     fn unusable_specific_hours_never_read_as_open_24_hours() {
-        for (open_m, close_m) in [(None, None), (Some(9 * 60), Some(9 * 60)), (Some(1500), Some(1600))] {
+        for (open_m, close_m) in
+            [(None, None), (Some(9 * 60), Some(9 * 60)), (Some(1500), Some(1600))]
+        {
             let p = profile(vec![day("tue", "specific_hours", open_m, close_m)]);
             let (open, summary) = open_status(&p, TUE_10_UTC).expect("hours stated");
             assert!(!open, "no usable interval is not open");
@@ -105,7 +107,8 @@ mod open_status_tests {
 
     #[test]
     fn unknown_days_and_modes_are_not_relabelled() {
-        assert!(open_status(&profile(vec![day("funday", "open_24h", None, None)]), TUE_10_UTC).is_none());
+        assert!(open_status(&profile(vec![day("funday", "open_24h", None, None)]), TUE_10_UTC)
+            .is_none());
         let p = profile(vec![day("tue", "by_request", None, None)]);
         let (open, summary) = open_status(&p, TUE_10_UTC).expect("hours stated");
         assert!(!open);
