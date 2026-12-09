@@ -667,7 +667,7 @@ impl App {
                     for (icon, text) in texts {
                         egui::Frame::new()
                             .fill(rgb(t.bg_panel_alt))
-                            .corner_radius(CornerRadius::same(8))
+                            .corner_radius(CornerRadius::same(t.radius.micro))
                             .inner_margin(Margin::symmetric(8, 4))
                             .show(ui, |ui| {
                                 ui.horizontal(|ui| {

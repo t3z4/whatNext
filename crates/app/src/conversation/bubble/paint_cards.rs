@@ -67,7 +67,7 @@ pub(super) fn paint_cards(
                 Pos2::new(row_x, row_y + (DOC_ROW_H - DOC_DISC) / 2.0),
                 Vec2::splat(DOC_DISC),
             );
-            painter.rect_filled(disc, CornerRadius::same(12), on_card_fill(t, mine));
+            painter.rect_filled(disc, CornerRadius::same(t.radius.small), on_card_fill(t, mine));
             crate::icons::draw(
                 painter,
                 crate::icons::Icon::Document,
@@ -181,7 +181,7 @@ pub(super) fn paint_cards(
                 Pos2::new(row_x, row_y + (DOC_ROW_H - DOC_DISC) / 2.0),
                 Vec2::splat(DOC_DISC),
             );
-            painter.rect_filled(disc, CornerRadius::same(12), on_card_fill(t, mine));
+            painter.rect_filled(disc, CornerRadius::same(t.radius.small), on_card_fill(t, mine));
             crate::icons::draw(
                 painter,
                 crate::icons::Icon::VolumeUp,
@@ -274,7 +274,7 @@ pub(super) fn paint_cards(
             for (opt_idx, (label, votes)) in options.iter().enumerate() {
                 painter.rect_stroke(
                     Rect::from_min_size(Pos2::new(x, oy + 2.0), Vec2::splat(13.0)),
-                    CornerRadius::same(4),
+                    CornerRadius::same(crate::theme::RADIUS_TINY),
                     Stroke::new(1.2_f32, secondary),
                     egui::StrokeKind::Inside,
                 );
@@ -309,10 +309,18 @@ pub(super) fn paint_cards(
                     Pos2::new(x + 21.0, oy + label_h + 5.0),
                     Vec2::new(inner_w - 21.0, 4.0),
                 );
-                painter.rect_filled(bar, CornerRadius::same(2), inner_card_fill(t, mine));
+                painter.rect_filled(
+                    bar,
+                    CornerRadius::same(crate::theme::RADIUS_HAIRLINE),
+                    inner_card_fill(t, mine),
+                );
                 let mut fill = bar;
                 fill.set_width(bar.width() * (*votes as f32 / total as f32));
-                painter.rect_filled(fill, CornerRadius::same(2), rgb(t.accent));
+                painter.rect_filled(
+                    fill,
+                    CornerRadius::same(crate::theme::RADIUS_HAIRLINE),
+                    rgb(t.accent),
+                );
                 oy += poll_option_row_h(label_h);
             }
             if total > 1 || options.iter().any(|o| o.1 > 0) {
@@ -415,7 +423,7 @@ pub(super) fn paint_cards(
             // an inner-card tile) at the left, the name over
             // the when line in the column beside it.
             let tile = Rect::from_min_size(Pos2::new(x, y), Vec2::splat(EVENT_TILE));
-            painter.rect_filled(tile, CornerRadius::same(8), inner_card_fill(t, mine));
+            painter.rect_filled(tile, CornerRadius::same(t.radius.micro), inner_card_fill(t, mine));
             if let Some((month, day)) = &frame.derived.event_tile {
                 let g = layout_text(ui, month, FontId::proportional(10.0), secondary, EVENT_TILE);
                 painter.galley(

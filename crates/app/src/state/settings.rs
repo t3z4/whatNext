@@ -124,4 +124,9 @@ pub(crate) struct SettingsState {
     pub(crate) advanced_debug: bool,
     /// Last frame start, for the frame rate cap throttle.
     pub(crate) advanced_last_frame: Option<std::time::Instant>,
+    /// The opt-in Custom Theme choice (whatNext settings,
+    /// separate from the WhatsApp settings rows). Default
+    /// off: the native tables paint exactly. Persisted in
+    /// settings.json under `custom_theme`.
+    pub(crate) custom_theme: core::theme::CustomTheme,
 }

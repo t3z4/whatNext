@@ -29,6 +29,16 @@ versioning.
   Wgpu, applies on restart), render scale, frame rate
   cap, animations on or off, media quality, cache
   size, and debug logging
+- Custom Theme inside Advanced settings (whatNext's own
+  settings, separate from the WhatsApp settings rows): five accent
+  colors, a two-stop hex gradient, a corner radius scale,
+  and advanced surface overrides, with a live conversation
+  preview and contrast warnings. It is opt-in and off by
+  default, so the native colors and corners stay exact
+  until the user turns it on, and Reset returns to native
+- Design tokens are centralized: color and radius literals
+  moved into the token homes, and the radius ladder is a
+  runtime token the whole app reads
 
 ### Changed
 

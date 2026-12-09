@@ -65,6 +65,7 @@ pub(crate) fn initial_settings(args: &Args, tab_arg: &Option<String>) -> Setting
             Some("help") => "Help",
             Some("about") => "About",
             Some("advanced") => "Advanced",
+            Some("custom-theme") => "Custom Theme",
             // The Appearance page is gone; its tab
             // name (and the no-flag default, which
             // used to land there) now lands on the
@@ -87,6 +88,7 @@ pub(crate) fn initial_settings(args: &Args, tab_arg: &Option<String>) -> Setting
         link_previews: true,
         link_previews_synced: None,
         notify_snapshot: None,
+        custom_theme: args.custom_theme_seed.clone().unwrap_or_default(),
     }
 }
 
@@ -103,6 +105,7 @@ pub(crate) fn initial_shell(args: &Args, tab_opens_shortcuts: bool) -> ShellStat
             args.saturation,
             args.contrast,
             args.treatment_override,
+            &core::theme::CustomTheme::default(),
         ),
         single_pane: false,
         portrait: false,

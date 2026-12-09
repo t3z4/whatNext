@@ -405,7 +405,7 @@ pub(super) fn paint_media(
                 let g = layout_text(ui, &dur, FontId::proportional(10.0), Color32::WHITE, 60.0);
                 let controls = video_tile_controls(img_rect, g.size().x + 10.0);
                 let c = img_rect.center();
-                let disc_fill = Color32::from_rgba_unmultiplied(0, 0, 0, 150);
+                let disc_fill = crate::tokens::media::DISC_SCRIM;
                 painter.circle_filled(c, controls.disc_r, disc_fill);
                 crate::icons::draw(
                     painter,
@@ -418,8 +418,8 @@ pub(super) fn paint_media(
                 let chip = controls.chip;
                 painter.rect_filled(
                     chip,
-                    CornerRadius::same(4),
-                    Color32::from_rgba_unmultiplied(0, 0, 0, 160),
+                    CornerRadius::same(crate::theme::RADIUS_TINY),
+                    crate::tokens::media::DISC_SCRIM_STRONG,
                 );
                 painter.galley(
                     Pos2::new(chip.left() + 5.0, chip.top() + (chip.height() - g.size().y) / 2.0),

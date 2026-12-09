@@ -138,10 +138,10 @@ fn menu_wash(ui: &mut egui::Ui, t: Tokens, rect: egui::Rect, resp: &egui::Respon
     if press > 0.001 {
         let pressed = core::theme::pressed_step(t.bg_panel_alt);
         let fill = core::theme::mix(t.bg_panel_alt, pressed, press);
-        ui.painter().rect_filled(rect, egui::CornerRadius::same(8), rgb(fill));
+        ui.painter().rect_filled(rect, egui::CornerRadius::same(t.radius.micro), rgb(fill));
     } else if hov > 0.001 {
         let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
-        ui.painter().rect_filled(rect, egui::CornerRadius::same(8), rgb(fill));
+        ui.painter().rect_filled(rect, egui::CornerRadius::same(t.radius.micro), rgb(fill));
     }
 }
 
@@ -274,11 +274,11 @@ fn context_wash(ui: &mut egui::Ui, t: Tokens, rect: egui::Rect, resp: &egui::Res
     if press > 0.001 {
         let target = if t.is_light() { t.bg_panel_alt } else { Rgb(0xFF, 0xFF, 0xFF) };
         let fill_now = core::theme::mix(fill, target, 0.14 * press);
-        ui.painter().rect_filled(wash, egui::CornerRadius::same(8), rgb(fill_now));
+        ui.painter().rect_filled(wash, egui::CornerRadius::same(t.radius.micro), rgb(fill_now));
     } else if hov > 0.001 {
         let target = if t.is_light() { t.bg_panel_alt } else { Rgb(0xFF, 0xFF, 0xFF) };
         let fill_now = core::theme::mix(fill, target, 0.08 * hov);
-        ui.painter().rect_filled(wash, egui::CornerRadius::same(8), rgb(fill_now));
+        ui.painter().rect_filled(wash, egui::CornerRadius::same(t.radius.micro), rgb(fill_now));
     }
 }
 
@@ -632,7 +632,7 @@ pub fn stock_menu_popup_forced<R>(
 /// the variant exists.
 fn stock_menu_frame(t: Tokens, frame: StockMenuFrame) -> egui::Frame {
     match frame {
-        StockMenuFrame::Menu => crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL),
+        StockMenuFrame::Menu => crate::theme::glass_panel_frame(t, t.radius.panel),
         StockMenuFrame::Padded => crate::theme::popup_frame(t),
     }
 }

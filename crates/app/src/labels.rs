@@ -512,7 +512,7 @@ impl App {
                     if hov > 0.001 {
                         ui.painter().rect_filled(
                             rect,
-                            CornerRadius::same(crate::theme::RADIUS_MICRO),
+                            CornerRadius::same(t.radius.micro),
                             crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 115.0) as u8),
                         );
                     }

@@ -795,14 +795,14 @@ fn avatar_block(
                 rgb(t.accent),
             );
         } else {
-            let disc = egui::Color32::from_rgb(0x09, 0x2D, 0x2F);
+            let disc = crate::theme::rgb(crate::theme::OWN_AVATAR_PAIR_NEW_CHAT.0);
             ui.painter().circle_filled(rect.center(), radius, disc);
             crate::icons::draw(
                 ui.painter(),
                 Icon::AddPhoto,
                 rect.center(),
                 radius * 0.95,
-                egui::Color32::from_rgb(0x42, 0xC7, 0xB8),
+                crate::theme::rgb(crate::theme::OWN_AVATAR_PAIR_NEW_CHAT.1),
                 disc,
             );
         }
@@ -946,7 +946,7 @@ fn profile_row(
     if hov > 0.001 {
         ui.painter().rect_filled(
             rect,
-            egui::CornerRadius::same(crate::theme::RADIUS_SMALL),
+            egui::CornerRadius::same(t.radius.small),
             crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 115.0) as u8),
         );
     }
@@ -958,7 +958,7 @@ fn profile_row(
     if press > 0.001 {
         ui.painter().rect_filled(
             rect,
-            egui::CornerRadius::same(crate::theme::RADIUS_SMALL),
+            egui::CornerRadius::same(t.radius.small),
             crate::theme::glass_wash(t, t.bg_panel_alt, (press * 170.0) as u8),
         );
     }

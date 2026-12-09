@@ -33,10 +33,12 @@ checker owns the reference integrity the fences cannot see:
      English string without its Indonesian translation fails
      here instead of shipping mixed. See docs/I18N.md.
 
-Dynamic keys: the only keys the code builds at run time are
+Dynamic keys: the keys the code builds at run time are
 `time.month_<n>` (n = 1..12) and `time.weekday_<n>` (n = 0..6),
-via `month_name` / `weekday_name` in i18n.rs and one direct
-`time.weekday_{n}` format in the conversation search panel.
+via `month_name` / `weekday_name` in i18n.rs, one direct
+`time.weekday_{n}` format in the conversation search panel,
+and `custom_theme.pair_<pair>` for the contrast-warning pair
+names in the Custom Theme page.
 They are enumerated in DYNAMIC_KEYS below; adding another
 dynamic construction means extending that list in the same
 change, reviewed like a manifest change.
@@ -65,9 +67,17 @@ LOCALES = ROOT / "crates" / "app" / "locales"
 I18N_RS = APP_SRC / "i18n.rs"
 
 # Keys built by format! at run time (see the module docstring).
-DYNAMIC_KEYS = {f"time.month_{n}" for n in range(1, 13)} | {
-    f"time.weekday_{n}" for n in range(7)
-}
+DYNAMIC_KEYS = (
+    {f"time.month_{n}" for n in range(1, 13)}
+    | {f"time.weekday_{n}" for n in range(7)}
+    | {
+        "custom_theme.pair_text_on_surface",
+        "custom_theme.pair_text_on_bubble_in",
+        "custom_theme.pair_text_on_bubble_out",
+        "custom_theme.pair_badge",
+        "custom_theme.pair_on_accent",
+    }
+)
 
 # Literals that look like lookups but are not keys (see above).
 KNOWN_NON_KEYS = {"no.such.key"}
