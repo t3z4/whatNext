@@ -26,8 +26,8 @@ pub fn set_debug(on: bool) {
 }
 
 /// Masks a phone-like digit run, keeping only the last 2 digits:
-/// `+1 555-013-4472` → `+**72`. Runs shorter than 7 digits are
-/// returned unchanged (they are not phone numbers).
+/// `+1 555-013-4472` and `+62.812.3456.7890` both mask.
+/// Runs shorter than 7 digits are returned unchanged (they are not phone numbers).
 #[must_use]
 pub(crate) fn mask_phones(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -42,7 +42,10 @@ pub(crate) fn mask_phones(text: &str) -> String {
         }
     };
     for ch in text.chars() {
-        if ch.is_ascii_digit() || matches!(ch, '+' | '-' | ' ') && !run.is_empty() {
+        if ch.is_ascii_digit()
+            || matches!(ch, '+' | '(') && run.is_empty()
+            || matches!(ch, '-' | ' ' | '.' | '(' | ')') && !run.is_empty()
+        {
             run.push(ch);
             if ch.is_ascii_digit() {
                 digits.push(ch);
@@ -133,8 +136,12 @@ pub fn redact(text: &str) -> String {
     let mut masked = out.clone();
     for key in ["pair_code=", "api_key=", "apikey=", "token=", "password="] {
         let mut search_from = 0;
-        while let Some(pos) = masked[search_from..].to_lowercase().find(key) {
-            let value_start = search_from + pos + key.len();
+        // ASCII case-insensitive search on the original string:
+        // offsets from a to_lowercase() copy shift when a
+        // character lowercases to a different byte length, which
+        // would mask the wrong span or slice off a char boundary.
+        while let Some(pos) = crate::rich::find_ci(&masked, key, search_from) {
+            let value_start = pos + key.len();
             let value_end = masked[value_start..]
                 .find(|c: char| {
                     !(c.is_ascii_alphanumeric()
@@ -145,7 +152,85 @@ pub fn redact(text: &str) -> String {
             search_from = value_start + 3;
         }
     }
-    mask_phones(&masked)
+    mask_phones(&redact_url_credentials(&redact_jids(&masked)))
+}
+
+/// Removes WhatsApp JID shapes whole, local part and domain:
+/// masking only the digits would leave `@s.whatsapp.net` or
+/// `@g.us` behind, and a shared log or bundle must not carry a
+/// chat identifier in any form. The domain must end at a
+/// boundary, so an ordinary word that merely starts with a
+/// domain spelling is left alone.
+fn redact_jids(text: &str) -> String {
+    const DOMAINS: &[&str] = &[
+        "s.whatsapp.net",
+        "hosted.lid",
+        "newsletter",
+        "broadcast",
+        "c.us",
+        "g.us",
+        "lid",
+        "bot",
+    ];
+    let mut out = String::with_capacity(text.len());
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'@' {
+            let rest = &text[i + 1..];
+            let domain = DOMAINS.iter().find(|d| {
+                rest.starts_with(**d)
+                    && rest[d.len()..]
+                        .chars()
+                        .next()
+                        .is_none_or(|c| !c.is_ascii_alphanumeric() && !matches!(c, '.' | '-' | '_'))
+            });
+            if let Some(domain) = domain {
+                while out.ends_with(|c: char| {
+                    c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':' | '+')
+                }) {
+                    out.pop();
+                }
+                out.push_str("***");
+                i += 1 + domain.len();
+                continue;
+            }
+        }
+        let ch_len = text[i..].chars().next().map_or(1, char::len_utf8);
+        out.push_str(&text[i..i + ch_len]);
+        i += ch_len;
+    }
+    out
+}
+
+/// Masks the password in a URL authority
+/// (`scheme://user:password@host`): download and media URLs in
+/// backend errors can carry credentials, and the host alone is
+/// the useful diagnostic.
+fn redact_url_credentials(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(idx) = rest.find("://") {
+        let authority_start = idx + 3;
+        let tail = &rest[authority_start..];
+        let authority_end = tail
+            .find(|c: char| matches!(c, '/' | '?' | '#' | ' ' | '\t' | '\n' | '"' | '\''))
+            .unwrap_or(tail.len());
+        let authority = &tail[..authority_end];
+        out.push_str(&rest[..authority_start]);
+        match authority.rfind('@') {
+            Some(at) if authority[..at].contains(':') => {
+                let colon = authority[..at].find(':').unwrap_or(at);
+                out.push_str(&authority[..=colon]);
+                out.push_str("***");
+                out.push_str(&authority[at..]);
+            }
+            _ => out.push_str(authority),
+        }
+        rest = &tail[authority_end..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Longest byte run buffered while waiting for a line's newline
@@ -843,6 +928,32 @@ mod tests {
         let out = sink.text();
         assert!(!out.contains("/home/rifan"), "home path leaked: {out}");
         assert!(out.contains("~/whatNext/archive.db"), "{out}");
+    }
+
+    #[test]
+    fn redact_removes_jids_dotted_phones_and_url_passwords() {
+        let out = redact(
+            "chat 6281234567890@s.whatsapp.net group 120207123456789@g.us \
+             channel 120363123456789@newsletter call +62.812.3456.7890 \
+             via https://user:hunter2secret@example.com/path end",
+        );
+        assert!(!out.contains("6281234567890"), "{out}");
+        assert!(!out.contains("whatsapp"), "JID domain leaked: {out}");
+        assert!(!out.contains("@g.us"), "group JID leaked: {out}");
+        assert!(!out.contains("newsletter"), "channel JID leaked: {out}");
+        assert!(!out.contains("812.3456"), "dotted phone leaked: {out}");
+        assert!(!out.contains("hunter2secret"), "URL password leaked: {out}");
+        assert!(out.contains("example.com/path"), "host kept: {out}");
+    }
+
+    #[test]
+    fn redact_assignment_mask_survives_length_changing_lowercase() {
+        // The dotted capital I lowercases to a longer byte
+        // sequence; offsets taken from a lowercased copy would
+        // land past the value and leak or panic.
+        let out = redact("user \u{130}rem token=zzz999888 done");
+        assert!(!out.contains("zzz999888"), "{out}");
+        assert!(out.contains("token=***"), "{out}");
     }
 
     #[test]
