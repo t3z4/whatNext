@@ -141,6 +141,14 @@ pub const TEXT_BODY: f32 = 16.0;
 pub const TEXT_HEADING: f32 = 22.0;
 pub const TEXT_HEADLINE1: f32 = 24.0;
 pub const TEXT_TITLE: f32 = 28.0;
+/// The centered dialog's headline step (20 pt strong): the
+/// WDS dialog title size the confirmation modal wears, off
+/// the body ladder by design and named so dialog titles
+/// cannot drift per surface.
+pub const TEXT_DIALOG_TITLE: f32 = 20.0;
+/// The centered dialog's body step (15 pt): the WDS dialog
+/// body size, named beside its title step.
+pub const TEXT_DIALOG_BODY: f32 = 15.0;
 /// WDS LargeTitle1, the top of the ladder.
 pub const TEXT_LARGE_TITLE: f32 = 32.0;
 

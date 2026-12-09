@@ -163,7 +163,7 @@ pub(super) async fn try_handle_status_privacy(
 use super::privacy::emit_privacy_state_with_status;
 #[cfg(test)]
 mod tests {
-    use super::status_privacy_write;
+    use super::{status_privacy_setting, status_privacy_write};
 
     use whatsapp_rust::prelude::wa;
 
@@ -344,5 +344,52 @@ mod tests {
         let back = whatsapp_rust::waproto::codec::status_privacy_action_decode(&bytes)
             .expect("the written action decodes");
         assert_eq!(back, written, "the written action round-trips through the inbound codec");
+    }
+
+    /// The post-command spelling map: the two list spellings
+    /// select their settings, and anything else, including
+    /// the contacts spelling itself and unknown labels, falls
+    /// back to contacts rather than refusing the post.
+    #[test]
+    fn status_privacy_setting_spellings() {
+        use whatsapp_rust::StatusPrivacySetting as Setting;
+        assert!(matches!(status_privacy_setting("allowlist"), Setting::AllowList));
+        assert!(matches!(status_privacy_setting("denylist"), Setting::DenyList));
+        for spelling in ["contacts", "", "everyone", "AllowList", "close_friends"] {
+            assert!(
+                matches!(status_privacy_setting(spelling), Setting::Contacts),
+                "{spelling:?} falls back to contacts"
+            );
+        }
+    }
+
+    /// A cross-posting edit alone changes only its flag: the
+    /// mode and list ride through, and a contacts write
+    /// ignores any list it is handed.
+    #[test]
+    fn status_privacy_write_cross_post_and_contacts_list_rules() {
+        let current = synced_status_privacy();
+        let written = status_privacy_write(
+            Some(&current),
+            "except",
+            &current.user_jid,
+            Some(false),
+            Some(true),
+        )
+        .expect("except is a known mode");
+        assert_eq!(written.share_to_fb, Some(false));
+        assert_eq!(written.share_to_ig, Some(true));
+        assert_eq!(written.user_jid, current.user_jid);
+        let contacts = status_privacy_write(
+            Some(&current),
+            "contacts",
+            &["6289999999999@s.whatsapp.net".to_owned()],
+            None,
+            None,
+        )
+        .expect("contacts is a known mode");
+        assert_eq!(contacts.user_jid, current.user_jid, "contacts keeps the stored list");
+        assert!(status_privacy_write(Some(&current), "CONTACTS", &[], None, None).is_none());
+        assert!(status_privacy_write(None, "", &[], None, None).is_none());
     }
 }

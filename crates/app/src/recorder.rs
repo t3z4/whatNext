@@ -111,12 +111,12 @@ impl Recorder {
     /// Starts capturing the default input device. Fails honestly
     /// when there is no microphone or the host refuses the stream.
     pub(crate) fn start() -> Result<Self, String> {
+        use crate::i18n::t;
         let host = cpal::default_host();
-        let device =
-            host.default_input_device().ok_or_else(|| crate::i18n::t("voice.mic_not_found"))?;
+        let device = host.default_input_device().ok_or_else(|| t("voice.no_microphone"))?;
         let supported = device.default_input_config().map_err(|e| {
             tracing::warn!("microphone config unavailable: {e}");
-            crate::i18n::t("voice.mic_unavailable")
+            t("voice.microphone_unavailable")
         })?;
         let capture = Arc::new(Mutex::new(Capture::default()));
         let stop = Arc::new(AtomicBool::new(false));
@@ -126,9 +126,8 @@ impl Recorder {
             tracing::warn!("microphone stream error: {err}");
         };
 
-        // The stream lives inside the worker thread (cpal streams
-        // are platform-bound); the stop flag ends the thread and
-        // drops the stream with it.
+        // The stream lives in the worker thread (cpal streams are
+        // platform-bound); the stop flag ends it and drops it.
         let thread_capture = Arc::clone(&capture);
         let thread_stop = Arc::clone(&stop);
         let sample_format = supported.sample_format();
@@ -282,12 +281,12 @@ impl Recorder {
                     ready_tx,
                 ),
                 _ => {
-                    let _ = ready_tx.send(Err(crate::i18n::t("voice.mic_unsupported")));
+                    let _ = ready_tx.send(Err(t("voice.microphone_format_unsupported")));
                 }
             })
             .map_err(|e| {
                 tracing::warn!("recorder thread did not start: {e}");
-                crate::i18n::t("voice.record_start_failed")
+                t("voice.recorder_start_failed")
             })?;
         // The capture thread reports its stream startup over
         // the ready channel: a stream that will not open fails
@@ -308,7 +307,7 @@ impl Recorder {
             }
             Err(_) => {
                 stop.store(true, Ordering::SeqCst);
-                Err(crate::i18n::t("voice.record_start_failed"))
+                Err(t("voice.recorder_start_failed"))
             }
         }
     }
@@ -399,7 +398,7 @@ impl Recorder {
             }
         };
         if capture.samples.is_empty() {
-            return Err(crate::i18n::t("voice.record_empty"));
+            return Err(crate::i18n::t("voice.nothing_recorded"));
         }
         let secs = recorded_secs(capture.samples.len());
         let bytes = encode_ogg_opus(&capture.samples)?;
@@ -514,12 +513,12 @@ fn run_stream<T, F>(
             }
             Err(e) => {
                 tracing::warn!("microphone stream did not start: {e}");
-                let _ = ready.send(Err(crate::i18n::t("voice.record_start_failed")));
+                let _ = ready.send(Err(crate::i18n::t("voice.recorder_start_failed")));
             }
         },
         Err(e) => {
             tracing::warn!("microphone stream unavailable: {e}");
-            let _ = ready.send(Err(crate::i18n::t("voice.mic_unavailable")));
+            let _ = ready.send(Err(crate::i18n::t("voice.microphone_unavailable")));
         }
     }
 }
@@ -556,7 +555,7 @@ pub(crate) fn encode_ogg_opus(pcm: &[i16]) -> Result<Vec<u8>, String> {
         .unwrap_or_else(|| Err("Opus encoder thread did not run".to_owned()));
     encoded.map_err(|e| {
         tracing::error!("voice note encode failed: {e}");
-        crate::i18n::t("voice.record_finish_failed")
+        crate::i18n::t("voice.encode_failed")
     })
 }
 
@@ -907,9 +906,6 @@ mod tests {
 
     #[test]
     fn the_waveform_compresses_the_whole_take() {
-        // The loud moment is at the very end: a waveform
-        // built from only the opening taps would normalize
-        // the quiet opening to full height.
         let mut levels = vec![0.01_f32; 280];
         levels[279] = 1.0;
         let bars = waveform_from_levels(&levels);

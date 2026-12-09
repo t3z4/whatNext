@@ -11,6 +11,8 @@ versioning.
 - Update checks run in the background with toast results;
   the dialog is reserved for the update offer and restart
 - Avatar glyphs are centered on their ink in the disc
+- Attachment, call, link, error, and media notices now follow
+  the app language in English and Indonesian
 - Dialogs, menus and the toast share one scrim, hairline
   and pill anatomy that reads in both color schemes
 - The location picker stacks its footer hint above the

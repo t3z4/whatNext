@@ -147,7 +147,7 @@ fn decode_voice_inner(bytes: &[u8]) -> Result<Vec<i16>, String> {
 /// note" shape: the note may be a music file in another codec, or
 /// its bytes may be damaged.
 fn not_playable() -> String {
-    crate::i18n::t("voice.not_playable")
+    crate::i18n::t("voice.not_playable_format")
 }
 
 /// Which output a player runs against.
