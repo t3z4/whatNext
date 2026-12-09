@@ -329,9 +329,10 @@ fn scrub_jids(text: &str) -> String {
             // the bot JID domain and is not a JID.
             let matched = DOMAINS.iter().find(|d| {
                 rest.strip_prefix(**d).is_some_and(|tail| {
-                    !tail.chars().next().is_some_and(|c| {
-                        c.is_ascii_alphanumeric() || matches!(c, '.' | '-')
-                    })
+                    !tail
+                        .chars()
+                        .next()
+                        .is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'))
                 })
             });
             if let Some(domain) = matched {
