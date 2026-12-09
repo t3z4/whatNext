@@ -215,9 +215,7 @@ impl App {
     fn picker_emoji_tab(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         // First need of the color-emoji font: drive its lazy install.
         crate::emoji_font::poll_lazy_install(ui.ctx());
-        // The shared search pill; filtering lowercases the query.
-        // The query keeps the case the user typed; matching
-        // folds case itself (emoji::matches).
+        // The shared search pill; matching folds case itself.
         crate::widgets::search_pill(
             ui,
             t,
