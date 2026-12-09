@@ -161,11 +161,7 @@ pub(crate) fn compose(settings: NotifySettings, req: &NotifyRequest) -> (String,
     let title = req.title.trim();
     let summary = match (&req.sender, req.kind) {
         (Some(sender), ChatKind::Group) if !sender.trim().is_empty() && !title.is_empty() => {
-            crate::i18n::tf2(
-                "notice.group_sender",
-                ("sender", sender.trim()),
-                ("title", title),
-            )
+            crate::i18n::tf2("notice.group_sender", ("sender", sender.trim()), ("title", title))
         }
         _ if !title.is_empty() => title.to_owned(),
         // A chat whose title has not resolved yet still gets
