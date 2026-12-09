@@ -296,7 +296,7 @@ pub(super) fn measure_kind(
             kind_h = doc_card_h(false)
                 + (DOC_ROW_H.max(name_g.size().y + size_g.size().y + 4.0) - DOC_ROW_H);
         }
-        MessageKind::Poll { question, options, .. } => {
+        MessageKind::Poll { question, options, multiple, .. } => {
             body_galley = layout_text(
                 ui,
                 &core::bidi::display(question),
@@ -304,7 +304,14 @@ pub(super) fn measure_kind(
                 text_color,
                 inner_max,
             );
-            let mut w = body_galley.size().x;
+            let hint_g = layout_text(
+                ui,
+                &poll_select_hint(*multiple),
+                FontId::proportional(13.0),
+                secondary,
+                inner_max,
+            );
+            let mut w = body_galley.size().x.max(hint_g.size().x);
             let mut rows_h = 0.0;
             for (opt_idx, (label, _votes)) in options.iter().enumerate() {
                 let votes_w = measure_text(
@@ -336,7 +343,9 @@ pub(super) fn measure_kind(
             content_w = content_w.max(w.max(250.0).min(inner_max));
             let total_votes: u64 = options.iter().map(|o| u64::from(o.1)).sum();
             kind_h = body_galley.size().y
-                + 8.0
+                + POLL_HINT_GAP_TOP
+                + hint_g.size().y
+                + POLL_HINT_GAP_BOTTOM
                 + rows_h
                 + poll_votes_block_h(total_votes, media.poll_voters.len(), media.poll_votes_open);
         }
