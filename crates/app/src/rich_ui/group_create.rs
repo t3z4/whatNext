@@ -14,6 +14,7 @@
 //! call in here.
 
 use eframe::egui::{self, RichText, Vec2};
+use crate::tokens;
 
 use crate::theme::{rgb, SP_1, SP_2, SP_3};
 
@@ -234,7 +235,7 @@ fn draw_participant_list(app: &mut crate::state::App, ui: &mut egui::Ui, t: core
             if section != Some(key) {
                 section = Some(key);
                 ui.add_space(SP_2);
-                ui.label(RichText::new(key.to_string()).size(13.0).color(rgb(t.text_secondary)));
+                ui.label(RichText::new(key.to_string()).size(tokens::rich::BODY_SIZE).color(rgb(t.text_secondary)));
                 ui.add_space(SP_1);
             }
             let selected =
@@ -315,7 +316,7 @@ fn contact_row(
         ui,
         &row,
         &contact.name,
-        crate::theme::medium(17.0),
+        crate::theme::medium(tokens::rich::TITLE_SIZE),
         rgb(t.text_primary),
         row.rect.width() - 86.0,
     );
@@ -324,7 +325,7 @@ fn contact_row(
             ui,
             &row,
             &contact.about,
-            egui::FontId::proportional(14.0),
+            egui::FontId::proportional(tokens::TEXT_BODY2),
             rgb(t.text_secondary),
             row.rect.right() - 52.0,
         );
@@ -357,7 +358,7 @@ fn participant_chip(
     let mut remove = false;
     egui::Frame::new()
         .fill(rgb(t.bg_panel_alt))
-        .corner_radius(egui::CornerRadius::same(14))
+        .corner_radius(egui::CornerRadius::same(tokens::rich::CHIP_RADIUS))
         .inner_margin(egui::Margin::symmetric(10, 4))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -371,7 +372,7 @@ fn participant_chip(
                     super::menus::new_chat_seed(&contact.name, &contact.phone),
                     photo,
                 );
-                ui.label(RichText::new(&contact.name).size(13.0).color(rgb(t.text_primary)));
+                ui.label(RichText::new(&contact.name).size(tokens::rich::BODY_SIZE).color(rgb(t.text_primary)));
                 let (rect, resp) = ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::click());
                 crate::icons::draw(
                     ui.painter(),
@@ -443,7 +444,7 @@ fn subject_field(ui: &mut egui::Ui, t: core::theme::Tokens, value: &mut String, 
             egui::pos2(rect.right() - 2.0, rect.center().y),
             egui::Align2::RIGHT_CENTER,
             subject_remaining(value).to_string(),
-            egui::FontId::proportional(12.0),
+            egui::FontId::proportional(tokens::TEXT_CAPTION),
             rgb(t.text_secondary),
         );
     }
@@ -523,7 +524,7 @@ fn draw_info_content(app: &mut crate::state::App, ui: &mut egui::Ui, t: core::th
     subject_field(ui, t, &mut app.panels.groups.create_name, &crate::i18n::t("groups.name_label"));
     if let Some(error) = &app.panels.groups.create_error {
         ui.add_space(SP_1);
-        ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
+        ui.label(RichText::new(error.clone()).size(tokens::TEXT_CAPTION).color(rgb(t.danger)));
     }
 }
 

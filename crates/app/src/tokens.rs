@@ -416,6 +416,33 @@ pub mod profile {
     pub const CHIP_RADIUS: u8 = 9;
 }
 
+/// Rich menus and pickers (`rich_ui/*`): shipped
+/// off-ladder steps.
+pub mod rich {
+    /// Meta text (11 pt, shipped; off-ladder).
+    pub const META_SIZE: f32 = 11.0;
+    /// Body text (13 pt, shipped; off-ladder).
+    pub const BODY_SIZE: f32 = 13.0;
+    /// Row titles (15 pt, shipped; off-ladder).
+    pub const ROW_SIZE: f32 = 15.0;
+    /// Menu titles (17 pt, shipped; off-ladder).
+    pub const TITLE_SIZE: f32 = 17.0;
+    /// Section headings (19 pt, shipped; off-ladder).
+    pub const HEADING_SIZE: f32 = 19.0;
+    /// Display titles (20 pt, shipped; off-ladder).
+    pub const DISPLAY_SIZE: f32 = 20.0;
+    /// Selected-chip frame radius (14 pt, shipped).
+    pub const CHIP_RADIUS: u8 = 14;
+    /// Sticker highlight radius (10 pt, shipped).
+    pub const STICKER_RADIUS: u8 = 10;
+    /// Location footer caption (11.5 pt, shipped).
+    pub const LOCATION_CAPTION_SIZE: f32 = 11.5;
+    /// Location footer label (12.5 pt, shipped).
+    pub const LOCATION_LABEL_SIZE: f32 = 12.5;
+    /// Location footer body (14.5 pt, shipped).
+    pub const LOCATION_BODY_SIZE: f32 = 14.5;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -471,6 +498,10 @@ mod tests {
         assert_eq!(profile::NAME_SIZE, 19.0);
         assert_eq!(profile::BODY_SIZE, 13.0);
         assert_eq!(profile::CHIP_RADIUS, 9);
+        assert_eq!(rich::ROW_SIZE, 15.0);
+        assert_eq!(rich::TITLE_SIZE, 17.0);
+        assert_eq!(rich::CHIP_RADIUS, 14);
+        assert_eq!(rich::LOCATION_BODY_SIZE, 14.5);
         assert_eq!(RADIUS_PANEL, 16);
         assert_eq!(TEXT_BODY2, 14.0);
         assert_eq!(TEXT_MICRO, 10.0);

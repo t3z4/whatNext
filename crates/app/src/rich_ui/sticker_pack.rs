@@ -25,6 +25,7 @@
 //! session), that pack, with the matched file highlighted.
 
 use super::*;
+use crate::tokens;
 
 /// Finds the local pack file whose decoded texture is
 /// `target`: the one honest link between a sticker bubble and
@@ -202,7 +203,7 @@ impl App {
                                             .clone()
                                             .unwrap_or_else(|| crate::i18n::t("stickers.sticker")),
                                     )
-                                    .font(crate::theme::semibold(15.0)),
+                                    .font(crate::theme::semibold(tokens::rich::ROW_SIZE)),
                                 );
                                 if view.pack_name.is_some() {
                                     ui.label(
@@ -211,7 +212,7 @@ impl App {
                                             "count",
                                             &view.stickers.len().to_string(),
                                         ))
-                                        .size(12.0)
+                                        .size(tokens::TEXT_CAPTION)
                                         .color(rgb(t.text_secondary)),
                                     );
                                 }
@@ -268,7 +269,7 @@ impl App {
                                 );
                                 ui.label(
                                     RichText::new(crate::i18n::t("stickers.in_favorites"))
-                                        .size(12.0)
+                                        .size(tokens::TEXT_CAPTION)
                                         .color(rgb(t.text_secondary)),
                                 );
                             });
@@ -357,7 +358,7 @@ impl App {
                                                             rect.center(),
                                                             egui::Align2::CENTER_CENTER,
                                                             crate::i18n::t("stickers.sticker"),
-                                                            egui::FontId::proportional(10.0),
+                                                            egui::FontId::proportional(tokens::TEXT_MICRO),
                                                             rgb(t.text_faint),
                                                         );
                                                         resp
@@ -366,7 +367,7 @@ impl App {
                                                             if highlighted {
                                                                 ui.painter().rect_stroke(
                                                                     resp.rect.expand(2.0),
-                                                                    CornerRadius::same(10),
+                                                                    CornerRadius::same(tokens::rich::STICKER_RADIUS),
                                                                     egui::Stroke::new(
                                                                         2.0,
                                                                         rgb(t.accent),

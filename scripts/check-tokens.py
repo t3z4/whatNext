@@ -78,6 +78,14 @@ MIGRATED = [
     "crates/app/src/profile/channel_dock.rs",
     "crates/app/src/profile/contact.rs",
     "crates/app/src/profile/members.rs",
+    "crates/app/src/rich_ui/menus.rs",
+    "crates/app/src/rich_ui/pickers.rs",
+    "crates/app/src/rich_ui/mod.rs",
+    "crates/app/src/rich_ui/group_create.rs",
+    "crates/app/src/rich_ui/group_join.rs",
+    "crates/app/src/rich_ui/menus/new_chat.rs",
+    "crates/app/src/rich_ui/sticker_pack.rs",
+    "crates/app/src/rich_ui/location_footer.rs",
 ]
 
 PATTERNS = [

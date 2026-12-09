@@ -385,7 +385,7 @@ impl App {
                         // 9 Dec 2026).
                         ui.painter().rect_filled(
                             rect,
-                            CornerRadius::same(12),
+                            CornerRadius::same(tokens::RADIUS_SMALL),
                             rgb(core::theme::mix(t.bg_panel_alt, t.border, 0.35)),
                         );
                         if !landed {
@@ -397,7 +397,7 @@ impl App {
                         if landed {
                             ui.painter().rect_stroke(
                                 rect,
-                                CornerRadius::same(12),
+                                CornerRadius::same(tokens::RADIUS_SMALL),
                                 egui::Stroke::new(1.0_f32, rgb(t.border)),
                                 egui::StrokeKind::Inside,
                             );
@@ -603,7 +603,7 @@ impl App {
                                     // preview rests static.
                                     ui.painter().rect_filled(
                                         rect,
-                                        CornerRadius::same(12),
+                                        CornerRadius::same(tokens::RADIUS_SMALL),
                                         rgb(core::theme::mix(t.bg_panel_alt, t.border, 0.35)),
                                     );
                                     if !failed {
@@ -1171,7 +1171,7 @@ fn forward_target_chip(
     let mut remove = false;
     egui::Frame::new()
         .fill(rgb(t.bg_panel_alt))
-        .corner_radius(egui::CornerRadius::same(14))
+        .corner_radius(egui::CornerRadius::same(tokens::rich::CHIP_RADIUS))
         .inner_margin(egui::Margin::symmetric(10, 4))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -1185,7 +1185,7 @@ fn forward_target_chip(
                     seed,
                     photo,
                 );
-                ui.label(RichText::new(title).size(13.0).color(rgb(t.text_primary)));
+                ui.label(RichText::new(title).size(tokens::rich::BODY_SIZE).color(rgb(t.text_primary)));
                 let (rect, resp) = ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::click());
                 crate::icons::draw(
                     ui.painter(),
@@ -1263,10 +1263,10 @@ fn forward_target_row(
         crate::widgets::ellipsize(
             ui,
             title,
-            crate::theme::medium(12.0),
+            crate::theme::medium(tokens::TEXT_CAPTION),
             (row.rect.right() - 52.0 - (row.rect.left() + 36.0)).max(0.0),
         ),
-        crate::theme::medium(12.0),
+        crate::theme::medium(tokens::TEXT_CAPTION),
         rgb(t.text_primary),
     );
     // WhatsApp paints the accent disc with its check on a
@@ -1340,7 +1340,7 @@ fn forward_target_list(
                 ui.add_space(SP_2);
                 ui.label(
                     RichText::new(crate::i18n::t("forward.recent_chats"))
-                        .size(13.0)
+                        .size(tokens::rich::BODY_SIZE)
                         .color(rgb(t.text_secondary)),
                 );
                 ui.add_space(SP_1);

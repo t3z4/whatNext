@@ -4,6 +4,7 @@
 //! link.
 
 use eframe::egui::{self, RichText};
+use crate::tokens;
 
 use crate::theme::{rgb, SP_1, SP_2};
 
@@ -93,7 +94,7 @@ pub(crate) fn draw_join_preview(
                 ui.vertical(|ui| {
                     ui.label(
                         RichText::new(preview.title.clone())
-                            .size(14.0)
+                            .size(tokens::TEXT_BODY2)
                             .strong()
                             .color(rgb(t.text_primary)),
                     );
@@ -103,7 +104,7 @@ pub(crate) fn draw_join_preview(
                             "count",
                             &preview.member_count.to_string(),
                         ))
-                        .size(11.0)
+                        .size(tokens::rich::META_SIZE)
                         .color(rgb(t.text_secondary)),
                     );
                 });
@@ -111,14 +112,14 @@ pub(crate) fn draw_join_preview(
             if let Some(description) = &preview.description {
                 ui.add_space(SP_1);
                 ui.label(
-                    RichText::new(description.clone()).size(12.0).color(rgb(t.text_secondary)),
+                    RichText::new(description.clone()).size(tokens::TEXT_CAPTION).color(rgb(t.text_secondary)),
                 );
             }
             if let Some(creator) = &preview.creator_label {
                 ui.add_space(SP_1);
                 ui.label(
                     RichText::new(crate::i18n::tf("groups.join_preview_creator", "name", creator))
-                        .size(11.0)
+                        .size(tokens::rich::META_SIZE)
                         .color(rgb(t.text_faint)),
                 );
             }
