@@ -156,6 +156,18 @@ enum LazyEmoji {
 
 static LAZY_EMOJI: std::sync::Mutex<LazyEmoji> = std::sync::Mutex::new(LazyEmoji::NotStarted);
 
+/// Bumped when the lazy install replaces the font
+/// definitions, so caches of laid-out text can key on the
+/// fonts they were laid out with: a galley measured before
+/// the color face landed carries monochrome fallback
+/// glyphs and must not be served after it.
+static FONT_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The current font-definitions epoch (see [`FONT_EPOCH`]).
+pub fn font_epoch() -> u64 {
+    FONT_EPOCH.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Drives the lazy color-emoji install. Called every frame
 /// from the shell, and by the emoji picker when it opens (the
 /// first-need surface: if the read has somehow not started by
@@ -186,6 +198,7 @@ pub fn poll_lazy_install(ctx: &egui::Context) {
         LazyEmoji::Loading(rx) => match rx.try_recv() {
             Ok(Some(bytes)) => {
                 ctx.set_fonts(crate::theme::font_definitions(Some(bytes)));
+                FONT_EPOCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 *state = LazyEmoji::Done;
             }
             Ok(None) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {

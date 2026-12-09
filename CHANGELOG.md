@@ -17,6 +17,9 @@ versioning.
 - Bubble labels (forwarded, edited, not sent, view-once
   receipts, pinned and kept strips) and the scroll to
   bottom button follow the interface language
+- Rendering does less repeated work per frame: the chat
+  list, message stream, selection, theme and label paths
+  reuse shared tables instead of copying them each frame
 - Attachment, call, link, error, and media notices now follow
   the app language in English and Indonesian
 - Dialogs, menus and the toast share one scrim, hairline

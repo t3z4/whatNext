@@ -568,11 +568,17 @@ pub(crate) fn insert_decode_negative<K: std::hash::Hash + Eq>(
     set.insert(key);
 }
 
-/// Inserts or replaces a status in one list, by protocol ID:
-/// a re-delivered status replaces the held one, keeping the
-/// local bytes of an own post when the replacement has none.
+/// Inserts or replaces a status in one list, by author and
+/// protocol ID: the ID is stable within one author's
+/// broadcast, not across authors, so two authors can carry
+/// the same ID without replacing each other. A re-delivered
+/// status replaces the held one, keeping the local bytes of
+/// an own post when the replacement has none.
 pub(crate) fn upsert_status(list: &mut Vec<StatusEntry>, entry: StatusEntry) {
-    if let Some(existing) = list.iter_mut().find(|e| e.status.id == entry.status.id) {
+    if let Some(existing) = list
+        .iter_mut()
+        .find(|e| e.status.id == entry.status.id && e.status.author_jid == entry.status.author_jid)
+    {
         let local = existing.local_bytes.take();
         *existing = entry;
         if existing.local_bytes.is_none() {

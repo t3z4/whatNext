@@ -782,7 +782,8 @@ fn resend_of_a_failed_comment_goes_out_as_a_comment() {
     let post = Message::theirs(parent_app_id, "Alice", "the announcement", "09:00");
     app.session.live.as_mut().unwrap().push_message(chat_id, 1_700_000_000, post, None);
     app.session.protocol_ids.insert(parent_app_id, "post-1".to_owned());
-    app.session.sender_jids.insert(parent_app_id, ALICE_JID.to_owned());
+    std::sync::Arc::make_mut(&mut app.session.sender_jids)
+        .insert(parent_app_id, ALICE_JID.to_owned());
     let echo_app_id = message_id(GROUP_JID, "minted-c1");
     let mut echo = Message::mine(echo_app_id, "a comment", "\u{2026}");
     echo.delivery = Some(Delivery::Failed);
