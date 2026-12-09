@@ -400,7 +400,7 @@ fn parse_avcc(avcc: &[u8]) -> Option<(Vec<u8>, Vec<u8>, usize)> {
 /// A user-facing sentence when the bytes are not an MP4 with an
 /// H.264 video track this demuxer understands.
 pub(crate) fn demux(data: &[u8]) -> Result<DemuxedVideo, String> {
-    let not_video = || "That file is not a playable video.".to_owned();
+    let not_video = || crate::i18n::t("video.not_playable");
     let moov = find_child(data, fourcc("moov")).ok_or_else(not_video)?;
     let movie_timescale = mvhd_timescale(moov);
     let mut video: Option<DemuxedVideo> = None;
@@ -428,7 +428,7 @@ pub(crate) fn demux(data: &[u8]) -> Result<DemuxedVideo, String> {
     }
     match video_error {
         Some(e) => Err(e.unwrap_or_else(not_video)),
-        None => Err("That video has no video track to play.".to_owned()),
+        None => Err(crate::i18n::t("video.no_track")),
     }
 }
 
@@ -515,9 +515,7 @@ fn demux_track(data: &[u8], mdia: &[u8]) -> Result<DemuxedVideo, Option<String>>
     let entry = box_at(stsd, 8).ok_or(None)?;
     if entry.kind != fourcc("avc1") {
         let name = String::from_utf8_lossy(&entry.kind.to_be_bytes()).into_owned();
-        return Err(Some(format!(
-            "This video uses the {name} codec, which whatNext cannot play yet."
-        )));
+        return Err(Some(crate::i18n::tf("video.codec_unsupported", "name", &name)));
     }
     let entry_payload = &stsd[entry.payload.clone()];
     // VisualSampleEntry: width and height sit at fixed offsets
@@ -912,7 +910,7 @@ impl DecodeSession {
     /// A user-facing sentence when the decoder cannot start.
     pub(crate) fn new(demuxed: &DemuxedVideo) -> Result<Self, String> {
         let decoder = Decoder::with_api_config(OpenH264API::from_source(), DecoderConfig::new())
-            .map_err(|_| "The video decoder could not start on this device.".to_owned())?;
+            .map_err(|_| crate::i18n::t("video.decoder_start_failed"))?;
         Ok(Self {
             decoder,
             nal_length_size: demuxed.nal_length_size,
@@ -994,7 +992,7 @@ impl DecodeSession {
                     out.push(label_frame(pts, yuv));
                 }
                 if !self.decoded_any {
-                    return Err("That video could not be decoded.".to_owned());
+                    return Err(crate::i18n::t("video.decode_failed"));
                 }
                 Ok(out)
             }
@@ -1002,7 +1000,7 @@ impl DecodeSession {
                 if self.decoded_any {
                     Ok(Vec::new())
                 } else {
-                    Err("That video could not be decoded.".to_owned())
+                    Err(crate::i18n::t("video.decode_failed"))
                 }
             }
         }
@@ -1112,7 +1110,7 @@ pub(crate) fn decode_audio(audio: &DemuxedAudio) -> Result<DecodedAudio, String>
     use symphonia_core::codecs::{CodecParameters, Decoder as _, DecoderOptions, CODEC_TYPE_AAC};
     use symphonia_core::formats::Packet;
 
-    let failed = || "This video's audio track could not be decoded.".to_owned();
+    let failed = || crate::i18n::t("video.audio_decode_failed");
     let mut params = CodecParameters::new();
     params
         .for_codec(CODEC_TYPE_AAC)
@@ -1146,7 +1144,7 @@ pub(crate) fn decode_audio(audio: &DemuxedAudio) -> Result<DecodedAudio, String>
         samples_buf.copy_interleaved_ref(decoded);
         append_folded(&mut pcm, samples_buf.samples(), src_channels, target);
         if pcm.len() > max_samples {
-            return Err("This video's audio track is too long to play.".to_owned());
+            return Err(crate::i18n::t("video.audio_too_long"));
         }
     }
     let channels = out_channels.ok_or_else(failed)?;
@@ -1231,7 +1229,7 @@ impl VideoAudioPlayer {
                 }
                 AudioSink::Device => run_audio_device(thread_state, thread_stop, rate, ready_tx),
             })
-            .map_err(|e| format!("Could not start playback: {e}"))?;
+            .map_err(|e| crate::i18n::tf("viewer.playback_start_failed", "error", &e.to_string()))?;
         match ready_rx.recv() {
             Ok(Ok(())) => Ok(Self { state, stop, thread: Some(thread), sample_rate: rate }),
             Ok(Err(message)) => {
@@ -1242,7 +1240,7 @@ impl VideoAudioPlayer {
             Err(_) => {
                 stop.store(true, Ordering::SeqCst);
                 let _ = thread.join();
-                Err("Playback stopped before it started.".to_owned())
+                Err(crate::i18n::t("viewer.playback_stopped"))
             }
         }
     }
@@ -1330,13 +1328,17 @@ fn run_audio_device(
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     let host = cpal::default_host();
     let Some(device) = host.default_output_device() else {
-        let _ = ready.send(Err("No audio output device found.".to_owned()));
+        let _ = ready.send(Err(crate::i18n::t("viewer.no_audio_output")));
         return;
     };
     let supported = match device.default_output_config() {
         Ok(config) => config,
         Err(e) => {
-            let _ = ready.send(Err(format!("Audio output unavailable: {e}")));
+            let _ = ready.send(Err(crate::i18n::tf(
+                "viewer.audio_output_unavailable",
+                "error",
+                &e.to_string(),
+            )));
             return;
         }
     };
@@ -1356,7 +1358,11 @@ fn run_audio_device(
                 ((s.clamp(-1.0, 1.0) * 0.5 + 0.5) * 65535.0) as u16
             })
         }
-        other => Err(format!("The audio output format {other:?} is not supported.")),
+        other => Err(crate::i18n::tf(
+            "viewer.audio_format_unsupported",
+            "format",
+            &format!("{other:?}"),
+        )),
     };
     let stream = match stream {
         Ok(stream) => stream,
@@ -1366,7 +1372,11 @@ fn run_audio_device(
         }
     };
     if let Err(e) = stream.play() {
-        let _ = ready.send(Err(format!("Could not start the audio output: {e}")));
+        let _ = ready.send(Err(crate::i18n::tf(
+            "viewer.audio_output_start_failed",
+            "error",
+            &e.to_string(),
+        )));
         return;
     }
     let _ = ready.send(Ok(()));
@@ -1408,7 +1418,7 @@ where
             |err| tracing::warn!("video audio output stream error: {err}"),
             None,
         )
-        .map_err(|e| format!("Could not open the audio output: {e}"))
+        .map_err(|e| crate::i18n::tf("viewer.audio_output_open_failed", "error", &e.to_string()))
 }
 
 // Player

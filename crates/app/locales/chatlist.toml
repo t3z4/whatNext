@@ -103,3 +103,5 @@
 "lists.includes" = "Included"
 "lists.add_people" = "Add people or groups"
 "lists.create_action" = "Create list"
+"labels.chat_one" = "1 chat"
+"labels.chats" = "{count} chats"

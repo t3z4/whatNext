@@ -132,3 +132,5 @@
 "error.no_call_in_progress" = "There is no call in progress."
 "error.group_admin_needed" = "That action needs a group admin."
 "error.group_not_found" = "That group could not be found. It may have been deleted or the link revoked."
+"notice.new_message" = "New message"
+"notice.group_sender" = "{sender} in {title}"

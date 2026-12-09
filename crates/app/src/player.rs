@@ -95,7 +95,7 @@ fn decode_voice_inner(bytes: &[u8]) -> Result<Vec<i16>, String> {
         let packet = match reader.read_packet() {
             Ok(Some(packet)) => packet,
             Ok(None) => break,
-            Err(_) => return Err("That voice note could not be decoded.".to_owned()),
+            Err(_) => return Err(crate::i18n::t("voice.decode_failed")),
         };
         // Pages that complete no packet carry the all-ones granule
         // sentinel; it is not a position and must not win the max.
@@ -108,7 +108,7 @@ fn decode_voice_inner(bytes: &[u8]) -> Result<Vec<i16>, String> {
         }
         let decoded = decoder
             .decode(&packet.data, &mut frame, false)
-            .map_err(|_| "That voice note could not be decoded.".to_owned())?;
+            .map_err(|_| crate::i18n::t("voice.decode_failed"))?;
         if stereo {
             pcm.extend(
                 frame[..decoded * 2]
@@ -121,7 +121,7 @@ fn decode_voice_inner(bytes: &[u8]) -> Result<Vec<i16>, String> {
             pcm.extend_from_slice(&frame[..decoded]);
         }
         if pcm.len() > MAX_PCM_SAMPLES {
-            return Err("That voice note is too long to play.".to_owned());
+            return Err(crate::i18n::t("voice.too_long"));
         }
     }
     // The granule clock counts from the start of the stream,
@@ -138,7 +138,7 @@ fn decode_voice_inner(bytes: &[u8]) -> Result<Vec<i16>, String> {
         }
     }
     if pcm.is_empty() {
-        return Err("That voice note has no audio.".to_owned());
+        return Err(crate::i18n::t("voice.no_audio"));
     }
     Ok(pcm)
 }
@@ -147,7 +147,7 @@ fn decode_voice_inner(bytes: &[u8]) -> Result<Vec<i16>, String> {
 /// note" shape: the note may be a music file in another codec, or
 /// its bytes may be damaged.
 fn not_playable() -> String {
-    "That voice note is not in a format whatNext can play.".to_owned()
+    crate::i18n::t("voice.not_playable_format")
 }
 
 /// Which output a player runs against.
@@ -265,7 +265,7 @@ impl VoicePlayer {
                 }
                 VoiceSink::Device => run_device(thread_state, thread_stop, ready_tx),
             })
-            .map_err(|e| format!("Could not start playback: {e}"))?;
+            .map_err(|e| crate::i18n::tf("viewer.playback_start_failed", "error", &e.to_string()))?;
         match ready_rx.recv() {
             Ok(Ok(())) => Ok(Self { id, state, stop, thread: Some(thread) }),
             Ok(Err(message)) => {
@@ -276,7 +276,7 @@ impl VoicePlayer {
             Err(_) => {
                 stop.store(true, Ordering::SeqCst);
                 let _ = thread.join();
-                Err("Playback stopped before it started.".to_owned())
+                Err(crate::i18n::t("viewer.playback_stopped"))
             }
         }
     }
@@ -387,13 +387,17 @@ fn run_device(
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     let host = cpal::default_host();
     let Some(device) = host.default_output_device() else {
-        let _ = ready.send(Err("No audio output device found.".to_owned()));
+        let _ = ready.send(Err(crate::i18n::t("viewer.no_audio_output")));
         return;
     };
     let supported = match device.default_output_config() {
         Ok(config) => config,
         Err(e) => {
-            let _ = ready.send(Err(format!("Audio output unavailable: {e}")));
+            let _ = ready.send(Err(crate::i18n::tf(
+                "viewer.audio_output_unavailable",
+                "error",
+                &e.to_string(),
+            )));
             return;
         }
     };
@@ -407,7 +411,11 @@ fn run_device(
         cpal::SampleFormat::U16 => build_output::<u16>(&device, &config, Arc::clone(&state), |s| {
             ((s.clamp(-1.0, 1.0) * 0.5 + 0.5) * 65535.0) as u16
         }),
-        other => Err(format!("The audio output format {other:?} is not supported.")),
+        other => Err(crate::i18n::tf(
+            "viewer.audio_format_unsupported",
+            "format",
+            &format!("{other:?}"),
+        )),
     };
     let stream = match stream {
         Ok(stream) => stream,
@@ -417,7 +425,11 @@ fn run_device(
         }
     };
     if let Err(e) = stream.play() {
-        let _ = ready.send(Err(format!("Could not start the audio output: {e}")));
+        let _ = ready.send(Err(crate::i18n::tf(
+            "viewer.audio_output_start_failed",
+            "error",
+            &e.to_string(),
+        )));
         return;
     }
     let _ = ready.send(Ok(()));
@@ -460,7 +472,7 @@ where
             |err| tracing::warn!("audio output stream error: {err}"),
             None,
         )
-        .map_err(|e| format!("Could not open the audio output: {e}"))
+        .map_err(|e| crate::i18n::tf("viewer.audio_output_open_failed", "error", &e.to_string()))
 }
 
 #[cfg(test)]

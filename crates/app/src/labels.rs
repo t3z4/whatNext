@@ -88,7 +88,11 @@ fn draw_label_row(
         rgb(t.text_primary),
     );
 
-    let count_text = if count == 1 { "1 chat".to_owned() } else { format!("{count} chats") };
+    let count_text = if count == 1 {
+        crate::i18n::t("labels.chat_one")
+    } else {
+        crate::i18n::tf("labels.chats", "count", &count.to_string())
+    };
     ui.painter().text(
         Pos2::new(rect.left() + crate::widgets::TEXT_X, rect.top() + crate::widgets::SNIPPET_DY),
         egui::Align2::LEFT_CENTER,

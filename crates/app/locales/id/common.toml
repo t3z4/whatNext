@@ -128,3 +128,5 @@
 "error.no_call_in_progress" = "Tidak ada panggilan yang sedang berlangsung."
 "error.group_admin_needed" = "Tindakan tersebut memerlukan admin grup."
 "error.group_not_found" = "Grup tersebut tidak dapat ditemukan. Grup mungkin telah dihapus atau tautannya dicabut."
+"notice.new_message" = "Pesan baru"
+"notice.group_sender" = "{sender} di {title}"

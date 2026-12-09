@@ -119,16 +119,19 @@ pub(crate) fn compose(settings: NotifySettings, req: &NotifyRequest) -> (String,
     if req.locked {
         // A locked chat notifies without identifying itself:
         // the app name and the plain body, nothing else.
-        return ("whatNext".to_owned(), "New message".to_owned());
+        return ("whatNext".to_owned(), crate::i18n::t("notice.new_message"));
     }
     let summary = match (&req.sender, req.kind) {
-        (Some(sender), ChatKind::Group) => format!("{sender} in {}", req.title),
+        (Some(sender), ChatKind::Group) => {
+            crate::i18n::tf("notice.group_sender", "sender", sender)
+                .replace("{title}", &req.title)
+        }
         _ => req.title.clone(),
     };
     let body = if settings.preview && !req.body.is_empty() {
         req.body.clone()
     } else {
-        "New message".to_owned()
+        crate::i18n::t("notice.new_message")
     };
     (summary, body)
 }

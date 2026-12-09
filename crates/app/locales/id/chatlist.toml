@@ -105,3 +105,5 @@
 "lists.includes" = "Termasuk"
 "lists.add_people" = "Tambah orang atau grup"
 "lists.create_action" = "Buat daftar"
+"labels.chat_one" = "1 chat"
+"labels.chats" = "{count} chat"

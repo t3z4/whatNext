@@ -99,9 +99,15 @@ impl Recorder {
     /// when there is no microphone or the host refuses the stream.
     pub(crate) fn start() -> Result<Self, String> {
         let host = cpal::default_host();
-        let device = host.default_input_device().ok_or("No microphone found.")?;
+        let device = host
+            .default_input_device()
+            .ok_or_else(|| crate::i18n::t("voice.no_microphone"))?;
         let supported =
-            device.default_input_config().map_err(|e| format!("Microphone unavailable: {e}"))?;
+            device.default_input_config().map_err(|e| crate::i18n::tf(
+                "voice.microphone_unavailable",
+                "error",
+                &e.to_string(),
+            ))?;
         let capture = Arc::new(Mutex::new(Capture::default()));
         let stop = Arc::new(AtomicBool::new(false));
         let err_fn = |err: cpal::Error| {
@@ -267,10 +273,14 @@ impl Recorder {
                 ),
                 _ => {
                     let _ = ready_tx
-                        .send(Err("That microphone's audio format is not supported.".to_owned()));
+                        .send(Err(crate::i18n::t("voice.microphone_format_unsupported")));
                 }
             })
-            .map_err(|e| format!("Could not start the recorder: {e}"))?;
+            .map_err(|e| crate::i18n::tf(
+                "voice.recorder_start_failed_detail",
+                "error",
+                &e.to_string(),
+            ))?;
         // The capture thread reports its stream startup over
         // the ready channel: a stream that will not open fails
         // the start honestly here instead of leaving a
@@ -284,7 +294,7 @@ impl Recorder {
             }
             Err(_) => {
                 stop.store(true, Ordering::SeqCst);
-                Err("Could not start the recorder.".to_owned())
+                Err(crate::i18n::t("voice.recorder_start_failed"))
             }
         }
     }
@@ -345,7 +355,7 @@ impl Recorder {
         };
         let secs = u32::try_from(capture.samples.len() / TARGET_RATE as usize).unwrap_or(0);
         if capture.samples.is_empty() {
-            return Err("Nothing was recorded.".to_owned());
+            return Err(crate::i18n::t("voice.nothing_recorded"));
         }
         let bytes = encode_ogg_opus(&capture.samples)?;
         Ok((bytes, secs))
@@ -453,11 +463,19 @@ fn run_stream<T, F>(
                 }
             }
             Err(e) => {
-                let _ = ready.send(Err(format!("Could not start the recorder: {e}")));
+                let _ = ready.send(Err(crate::i18n::tf(
+                    "voice.recorder_start_failed_detail",
+                    "error",
+                    &e.to_string(),
+                )));
             }
         },
         Err(e) => {
-            let _ = ready.send(Err(format!("Microphone unavailable: {e}")));
+            let _ = ready.send(Err(crate::i18n::tf(
+                "voice.microphone_unavailable",
+                "error",
+                &e.to_string(),
+            )));
         }
     }
 }
