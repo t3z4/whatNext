@@ -1245,10 +1245,8 @@ fn forward_target_chip(
                     seed,
                     photo,
                 );
-                // A long name truncates inside the chip
-                // instead of pushing the remove target past
-                // the dialog edge; the full name stays on
-                // hover and in the remove label below.
+                // Long names truncate in the chip; the full
+                // name stays on hover and in the label below.
                 ui.scope(|ui| {
                     ui.set_max_width(180.0);
                     ui.add(
@@ -1259,9 +1257,7 @@ fn forward_target_chip(
                     )
                     .on_hover_text(title);
                 });
-                // 24 pt hit target, the WCAG 2.5.8 AA floor;
-                // the glyph keeps its native size and the
-                // chip keeps its native height.
+                // 24 pt hit target, the WCAG 2.5.8 AA floor.
                 let (rect, resp) = ui.allocate_exact_size(Vec2::splat(24.0), egui::Sense::click());
                 if resp.has_focus() {
                     ui.painter().circle_stroke(
