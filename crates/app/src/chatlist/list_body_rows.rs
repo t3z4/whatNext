@@ -469,12 +469,23 @@ pub(crate) fn draw_chat_list_empty(app: &mut App, ui: &mut egui::Ui, t: Tokens, 
         // The composed native anatomy: glyph disc,
         // title, caption. A search names the search
         // glyph; an empty roster the chat glyph.
+        // Each cause names itself: an empty roster has
+        // nothing to search yet, so the search caption would
+        // mislead there; a search that found nothing is not
+        // a filter mismatch and must not say it is.
+        let (title_key, caption_key) = if roster_empty {
+            ("chats.none_yet", "chats.none_yet_caption")
+        } else if searching {
+            ("chats.no_search_match", "chats.no_search_match_caption")
+        } else {
+            ("chats.no_match", "chats.no_match_caption")
+        };
         crate::empty_states::composed_icon(
             ui,
             t,
             if searching { crate::icons::Icon::Search } else { crate::icons::Icon::Chat },
-            &crate::i18n::t(if roster_empty { "chats.none_yet" } else { "chats.no_match" }),
-            &crate::i18n::t("chats.no_match_caption"),
+            &crate::i18n::t(title_key),
+            &crate::i18n::t(caption_key),
         );
     } else {
         // The native filter empty state: the

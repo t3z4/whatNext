@@ -247,9 +247,11 @@ impl App {
                 |ui| {
                     ui.set_width(340.0);
                     let mut used: Option<String> = None;
-                    let any_hit = crate::rich_ui::emoji::GROUPS
-                        .iter()
-                        .any(|g| g.emoji.iter().any(|e| emoji::matches(e, &query)));
+                    // Folded into the paint loop below: a
+                    // separate any-hit scan plus a collected
+                    // hit list per group walked the whole
+                    // table twice more per frame.
+                    let mut any_hit = false;
                     if query.is_empty() && !recents.is_empty() {
                         section_label(ui, t, &crate::i18n::t("emoji.recent"));
                         ui.horizontal_wrapped(|ui| {
@@ -262,11 +264,6 @@ impl App {
                         ui.add_space(SP_1_5);
                     }
                     for (idx, group) in crate::rich_ui::emoji::GROUPS.iter().enumerate() {
-                        let hits: Vec<&(&str, &str)> =
-                            group.emoji.iter().filter(|e| emoji::matches(e, &query)).collect();
-                        if hits.is_empty() {
-                            continue;
-                        }
                         if query.is_empty() {
                             let label = ui.label(
                                 RichText::new(crate::i18n::t(group.label_key))
@@ -279,15 +276,20 @@ impl App {
                                 jumped = true;
                             }
                         }
+                        let mut painted = false;
                         ui.horizontal_wrapped(|ui| {
-                            for emoji in hits {
+                            for emoji in group.emoji.iter().filter(|e| emoji::matches(e, &query)) {
+                                painted = true;
+                                any_hit = true;
                                 let shown = crate::rich_ui::emoji::apply_skin_tone(emoji.0, tone);
                                 if emoji_button(ui, t, &shown) {
-                                    used = Some(shown);
+                                    used = Some(shown.into_owned());
                                 }
                             }
                         });
-                        ui.add_space(SP_1_5);
+                        if painted {
+                            ui.add_space(SP_1_5);
+                        }
                     }
                     if !query.is_empty() && !any_hit {
                         super::picker_cells::picker_empty_search(ui, t);
@@ -512,8 +514,18 @@ impl App {
         );
         ui.add_space(SP_1);
         let query = self.conversation.picker.sticker_search.trim().to_owned();
-        let mut packs = self.conversation.picker.sticker_packs.clone();
-        if !query.is_empty() {
+        // Without a search the packs move out for the draw
+        // and back after it: cloning every pack and sticker
+        // path per frame was the tab's standing cost. A
+        // search filters a clone, because retaining must not
+        // destroy the unfiltered list.
+        let searching = !query.is_empty();
+        let mut packs = if searching {
+            self.conversation.picker.sticker_packs.clone()
+        } else {
+            std::mem::take(&mut self.conversation.picker.sticker_packs)
+        };
+        if searching {
             packs.retain_mut(|pack| {
                 if crate::rich_ui::emoji::sticker_name_matches(&pack.name, &query) {
                     return true;
@@ -699,6 +711,9 @@ impl App {
             },
         )
         .inner;
+        if !searching {
+            self.conversation.picker.sticker_packs = packs;
+        }
         self.request_sticker_previews(missing);
     }
 
@@ -715,11 +730,20 @@ impl App {
         ctx: &egui::Context,
     ) -> std::collections::HashMap<u64, crate::widgets::AvatarPhoto> {
         let current = self.chatlist.selected_chat;
-        let chats: Vec<core::model::Chat> =
-            self.chatlist.chats.iter().filter(|c| c.id != current).cloned().collect();
-        let mut photos = std::collections::HashMap::new();
-        for chat in &chats {
-            photos.insert(chat.id, self.chat_avatar_state(ctx, chat));
+        // Identity tuples only: cloning every chat (message
+        // history included) to resolve avatars was the
+        // forward picker's per-frame cost, and the funnel
+        // reads nothing but id, kind and title.
+        let targets: Vec<(u64, core::model::ChatKind, String)> = self
+            .chatlist
+            .chats
+            .iter()
+            .filter(|c| c.id != current)
+            .map(|c| (c.id, c.kind, c.title.clone()))
+            .collect();
+        let mut photos = std::collections::HashMap::with_capacity(targets.len());
+        for (id, kind, title) in &targets {
+            photos.insert(*id, self.chat_avatar_state_for(ctx, *id, *kind, title));
         }
         photos
     }
