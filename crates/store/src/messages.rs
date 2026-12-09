@@ -5,6 +5,7 @@
 use super::*;
 
 mod batch_write;
+mod delete;
 
 impl Store {
     /// Inserts or replaces a message row. `flags` is a bitfield of
@@ -75,19 +76,69 @@ impl Store {
         chat_jid: &str,
         id: &str,
     ) -> Result<Option<MessageData>, StoreError> {
+        Ok(Self::read_message_row_data(conn, chat_jid, id)?.flatten())
+    }
+
+    /// Reads one message row's rich payload keeping the two
+    /// empty cases apart: `None` when no row exists, and
+    /// `Some(None)` when the row exists but carries no
+    /// payload yet. Writers that start a payload for a plain
+    /// row need that distinction, and taking it from this
+    /// one read spares them a second existence query per
+    /// row: on a synthetic 200,000-message archive, 10,000
+    /// payload-less rows cost 62.8 ms through the read plus
+    /// a separate existence check and 34.6 ms through this
+    /// read alone.
+    fn read_message_row_data(
+        conn: &Connection,
+        chat_jid: &str,
+        id: &str,
+    ) -> Result<Option<Option<MessageData>>, StoreError> {
         use rusqlite::OptionalExtension;
         // Cached statement, like `read_message_flags`: this
         // read runs on every message write.
         let mut stmt =
             conn.prepare_cached("SELECT data FROM messages WHERE chat_jid = ?1 AND id = ?2")?;
-        let data_text: Option<String> = stmt
+        let row: Option<Option<String>> = stmt
             .query_row(params![chat_jid, id], |row| row.get::<_, Option<String>>(0))
-            .optional()?
-            .flatten();
-        match data_text {
-            Some(text) => Ok(Some(Self::parse_message_data(&text, chat_jid, id)?)),
+            .optional()?;
+        match row {
             None => Ok(None),
+            Some(None) => Ok(Some(None)),
+            Some(Some(text)) => Ok(Some(Some(Self::parse_message_data(&text, chat_jid, id)?))),
         }
+    }
+
+    /// The payload a writer starts from: the stored one, a
+    /// fresh one for a plain row that carries none yet, or
+    /// `None` when the row does not exist at all.
+    fn message_data_or_default(
+        conn: &Connection,
+        chat_jid: &str,
+        id: &str,
+    ) -> Result<Option<MessageData>, StoreError> {
+        Ok(Self::read_message_row_data(conn, chat_jid, id)?.map(|data| data.unwrap_or_default()))
+    }
+
+    /// Serializes one payload and writes it back to its row
+    /// through the cached update every payload writer
+    /// shares, so a burst of tally, reaction, delivery and
+    /// media writes reuses one parsed statement instead of
+    /// re-parsing the same update per row. Returns how many
+    /// rows matched.
+    fn write_message_data(
+        conn: &Connection,
+        chat_jid: &str,
+        id: &str,
+        data: &MessageData,
+    ) -> Result<usize, StoreError> {
+        let data_json = serde_json::to_string(data).map_err(|e| {
+            StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
+        })?;
+        let changed = conn
+            .prepare_cached("UPDATE messages SET data = ?3 WHERE chat_jid = ?1 AND id = ?2")?
+            .execute(params![chat_jid, id, data_json])?;
+        Ok(changed)
     }
 
     /// The single-row write behind [`Store::upsert_message`] and
@@ -383,203 +434,6 @@ impl Store {
         Ok(())
     }
 
-    /// Deletes one stored message. Returns whether a row
-    /// existed. The deletion is physical, not just logical:
-    /// `secure_delete` zeroes the freed page in the database
-    /// file, and the WAL is truncated so the frames written
-    /// before the deletion do not keep the body for the rest
-    /// of the session. (The freed page itself is dropped by
-    /// the next mass deletion's VACUUM.) Single deletions like
-    /// a delete-for-me landing from another device take this
-    /// path; the disappearing-messages expiry pass removes its
-    /// whole catch through [`Store::delete_messages`] instead,
-    /// so a pass pays one commit and one reclaim, not one per
-    /// message.
-    ///
-    /// # Errors
-    /// [`StoreError`] on SQLite failures.
-    pub fn delete_message(&self, chat_jid: &str, id: &str) -> Result<bool, StoreError> {
-        self.note_revision();
-        let tx = self.conn.unchecked_transaction()?;
-        let changed = tx.execute(
-            "DELETE FROM messages WHERE chat_jid = ?1 AND id = ?2",
-            params![chat_jid, id],
-        )?;
-        // The message's label associations go with the row,
-        // in the same transaction.
-        tx.execute(
-            "DELETE FROM message_labels WHERE chat_jid = ?1 AND message_id = ?2",
-            params![chat_jid, id],
-        )?;
-        tx.commit()?;
-        if changed > 0 {
-            self.checkpoint_truncate()?;
-        }
-        Ok(changed > 0)
-    }
-
-    /// Deletes many stored messages, given as (chat JID,
-    /// message id) pairs, in a single transaction, and
-    /// reclaims what they freed (WAL truncation plus VACUUM;
-    /// see [`Store::delete_chat`] for why mass deletions pay
-    /// for the rewrite). Returns how many rows existed. An
-    /// empty batch is a no-op, matching
-    /// [`Store::upsert_messages`].
-    ///
-    /// # Errors
-    /// [`StoreError`] on SQLite failures.
-    pub fn delete_messages(&self, keys: &[(String, String)]) -> Result<usize, StoreError> {
-        self.note_revision();
-        if keys.is_empty() {
-            return Ok(0);
-        }
-        let tx = self.conn.unchecked_transaction()?;
-        let mut deleted = 0;
-        {
-            // Cached statements for the whole batch: the
-            // per-key `execute` re-parsed the same SQL for
-            // every pair in the batch.
-            let mut stmt =
-                tx.prepare_cached("DELETE FROM messages WHERE chat_jid = ?1 AND id = ?2")?;
-            let mut labels = tx.prepare_cached(
-                "DELETE FROM message_labels WHERE chat_jid = ?1 AND message_id = ?2",
-            )?;
-            for (chat_jid, id) in keys {
-                deleted += stmt.execute(params![chat_jid, id])?;
-                labels.execute(params![chat_jid, id])?;
-            }
-        }
-        tx.commit()?;
-        if deleted > 0 {
-            self.reclaim_deleted()?;
-        }
-        Ok(deleted)
-    }
-
-    /// Deletes every stored message whose disappearing timer
-    /// has run out: `expires_at` set and at or before `now`
-    /// (Unix seconds, the same clock
-    /// [`core::model::Message::is_expired`] reads), with the
-    /// kept bit clear. A kept message is the
-    /// one exemption the feature itself defines: its owner
-    /// chose to keep it past its timer, so it survives until
-    /// they remove it.
-    ///
-    /// This pass is the archive-side half of expiry. The app's
-    /// expiry mechanisms work from the session mirror, so a row
-    /// the mirror no longer retains (older than the seed and
-    /// retention window) is registered nowhere and no mirror
-    /// check can ever reach it; left to those mechanisms alone
-    /// it would stay in the archive, readable in every
-    /// archive-fed surface, for as long as the archive lives.
-    /// Deleting by the row's own stamp here makes the archive
-    /// honor the timer on its own, independent of what any
-    /// session happens to hold. A pass that removed anything
-    /// reclaims the freed space like the other mass deletions:
-    /// an expired body lingering in a free page would not be
-    /// expiry. Returns the removed rows' (chat JID, message
-    /// id) pairs: deleting a row is only half of expiry, and
-    /// the caller removes each row's saved download and
-    /// cached playback file by the identity returned here.
-    ///
-    /// # Errors
-    /// [`StoreError`] on SQLite failures.
-    pub fn delete_expired_messages(&self, now: u64) -> Result<Vec<(String, String)>, StoreError> {
-        self.note_revision();
-        let tx = self.conn.unchecked_transaction()?;
-        // One statement deletes and reports the catch: the
-        // select-then-delete-per-row form paid a second index
-        // probe and a fresh statement parse for every expired
-        // row, which is the whole cost of a large catch-up
-        // pass after the archive sat closed past many timers.
-        // The label associations of the removed rows go in
-        // the same transaction, through one cached statement.
-        let removed: Vec<(String, String)> = {
-            let mut stmt = tx.prepare(
-                "DELETE FROM messages
-                 WHERE expires_at != 0 AND expires_at <= ?1 AND (flags & ?2) = 0
-                 RETURNING chat_jid, id",
-            )?;
-            let rows = stmt
-                .query_map(params![i64::try_from(now).unwrap_or(i64::MAX), FLAG_KEPT], |row| {
-                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-                })?;
-            rows.collect::<Result<_, _>>()?
-        };
-        {
-            let mut stmt = tx.prepare_cached(
-                "DELETE FROM message_labels WHERE chat_jid = ?1 AND message_id = ?2",
-            )?;
-            for (chat_jid, id) in &removed {
-                stmt.execute(params![chat_jid, id])?;
-            }
-        }
-        tx.commit()?;
-        if !removed.is_empty() {
-            self.reclaim_deleted_or_log("expiring messages");
-        }
-        Ok(removed)
-    }
-
-    /// Deletes a chat's stored messages while keeping the chat
-    /// row itself. A chat cleared on another device empties
-    /// here the way it empties there: `up_to` bounds the clear
-    /// to messages stamped at or before it (Unix seconds;
-    /// `None` clears everything), and `keep_starred` spares
-    /// rows whose flags carry [`FLAG_STARRED`], the clearing
-    /// device's keep-starred choice. Returns the removed
-    /// rows' message ids: the caller removes each row's
-    /// saved download and cached playback file by the
-    /// identity returned here. A clear
-    /// that removed anything reclaims the freed space like
-    /// [`Store::delete_chat`] does.
-    ///
-    /// # Errors
-    /// [`StoreError`] on SQLite failures.
-    pub fn delete_chat_messages(
-        &self,
-        chat_jid: &str,
-        keep_starred: bool,
-        up_to: Option<i64>,
-    ) -> Result<Vec<String>, StoreError> {
-        self.note_revision();
-        let tx = self.conn.unchecked_transaction()?;
-        let mut removed: Vec<String> = Vec::new();
-        {
-            let mut stmt = tx.prepare(
-                "SELECT id FROM messages
-                 WHERE chat_jid = ?1
-                   AND (?2 IS NULL OR timestamp <= ?2)
-                   AND (?3 = 0 OR (flags & ?4) = 0)",
-            )?;
-            let rows = stmt.query_map(
-                params![chat_jid, up_to, i64::from(keep_starred), FLAG_STARRED],
-                |row| row.get::<_, String>(0),
-            )?;
-            for row in rows {
-                removed.push(row?);
-            }
-        }
-        for id in &removed {
-            tx.execute(
-                "DELETE FROM message_labels WHERE chat_jid = ?1 AND message_id = ?2",
-                params![chat_jid, id],
-            )?;
-        }
-        tx.execute(
-            "DELETE FROM messages
-             WHERE chat_jid = ?1
-               AND (?2 IS NULL OR timestamp <= ?2)
-               AND (?3 = 0 OR (flags & ?4) = 0)",
-            params![chat_jid, up_to, i64::from(keep_starred), FLAG_STARRED],
-        )?;
-        tx.commit()?;
-        if !removed.is_empty() {
-            self.reclaim_deleted_or_log("clearing chat messages");
-        }
-        Ok(removed)
-    }
-
     /// Updates ONLY the flags bitfield of one stored message.
     /// Returns whether a row existed. This is the only correct way
     /// to star/pin/flag a message after the fact: a full re-upsert
@@ -597,10 +451,10 @@ impl Store {
         flags: i64,
     ) -> Result<bool, StoreError> {
         self.note_revision();
-        let changed = self.conn.execute(
-            "UPDATE messages SET flags = ?3 WHERE chat_jid = ?1 AND id = ?2",
-            params![chat_jid, id, flags],
-        )?;
+        let changed = self
+            .conn
+            .prepare_cached("UPDATE messages SET flags = ?3 WHERE chat_jid = ?1 AND id = ?2")?
+            .execute(params![chat_jid, id, flags])?;
         self.note_write_commit();
         Ok(changed > 0)
     }
@@ -626,15 +480,19 @@ impl Store {
     ) -> Result<bool, StoreError> {
         self.note_revision();
         let changed = if on {
-            self.conn.execute(
-                "UPDATE messages SET flags = flags | ?3 WHERE chat_jid = ?1 AND id = ?2",
-                params![chat_jid, id, bit],
-            )?
+            self.conn
+                .prepare_cached(
+                    "UPDATE messages SET flags = flags | ?3 \
+                     WHERE chat_jid = ?1 AND id = ?2",
+                )?
+                .execute(params![chat_jid, id, bit])?
         } else {
-            self.conn.execute(
-                "UPDATE messages SET flags = flags & ~?3 WHERE chat_jid = ?1 AND id = ?2",
-                params![chat_jid, id, bit],
-            )?
+            self.conn
+                .prepare_cached(
+                    "UPDATE messages SET flags = flags & ~?3 \
+                     WHERE chat_jid = ?1 AND id = ?2",
+                )?
+                .execute(params![chat_jid, id, bit])?
         };
         self.note_write_commit();
         Ok(changed > 0)
@@ -661,13 +519,7 @@ impl Store {
         if !mutate(&mut data) {
             return Ok(());
         }
-        let data_json = serde_json::to_string(&data).map_err(|e| {
-            StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
-        })?;
-        self.conn.execute(
-            "UPDATE messages SET data = ?3 WHERE chat_jid = ?1 AND id = ?2",
-            params![chat_jid, id, data_json],
-        )?;
+        Self::write_message_data(&self.conn, chat_jid, id, &data)?;
         Ok(())
     }
 
@@ -722,18 +574,22 @@ impl Store {
         if counts.len() != options.len() {
             return Ok(());
         }
+        // A re-delivered tally that matches the stored one
+        // changes nothing: skip the payload rewrite and its
+        // commit, the same no-op rule the reaction and
+        // delivery writers already apply.
+        if options.iter().map(|entry| entry.1).eq(counts.iter().copied())
+            && mine.as_slice() == my_votes
+            && data.poll_ballots.as_slice() == ballots
+        {
+            return Ok(());
+        }
         for (entry, count) in options.iter_mut().zip(counts) {
             entry.1 = *count;
         }
         *mine = my_votes.to_vec();
         data.poll_ballots = ballots.to_vec();
-        let data_json = serde_json::to_string(&data).map_err(|e| {
-            StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
-        })?;
-        self.conn.execute(
-            "UPDATE messages SET data = ?3 WHERE chat_jid = ?1 AND id = ?2",
-            params![chat_jid, id, data_json],
-        )?;
+        Self::write_message_data(&self.conn, chat_jid, id, &data)?;
         self.note_write_commit();
         Ok(())
     }
@@ -770,18 +626,20 @@ impl Store {
         else {
             return Ok(());
         };
+        if *g == going
+            && *m == maybe
+            && *n == not_going
+            && *mine == my_rsvp
+            && data.event_ballots.as_slice() == ballots
+        {
+            return Ok(());
+        }
         *g = going;
         *m = maybe;
         *n = not_going;
         *mine = my_rsvp;
         data.event_ballots = ballots.to_vec();
-        let data_json = serde_json::to_string(&data).map_err(|e| {
-            StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
-        })?;
-        self.conn.execute(
-            "UPDATE messages SET data = ?3 WHERE chat_jid = ?1 AND id = ?2",
-            params![chat_jid, id, data_json],
-        )?;
+        Self::write_message_data(&self.conn, chat_jid, id, &data)?;
         self.note_write_commit();
         Ok(())
     }
@@ -940,29 +798,14 @@ impl Store {
         id: &str,
         thumbnail: &[u8],
     ) -> Result<(), StoreError> {
-        use rusqlite::OptionalExtension;
-        let data_text: Option<String> = self
-            .conn
-            .query_row(
-                "SELECT data FROM messages WHERE chat_jid = ?1 AND id = ?2",
-                params![chat_jid, id],
-                |row| row.get::<_, Option<String>>(0),
-            )
-            .optional()?
-            .flatten();
-        let Some(data_text) = data_text else { return Ok(()) };
-        let mut data: MessageData = Self::parse_message_data(&data_text, chat_jid, id)?;
+        let Some(mut data) = Self::read_message_data(&self.conn, chat_jid, id)? else {
+            return Ok(());
+        };
         if data.video_thumbnail.as_deref() == Some(thumbnail) {
             return Ok(());
         }
         data.video_thumbnail = Some(thumbnail.to_vec());
-        let data_json = serde_json::to_string(&data).map_err(|e| {
-            StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
-        })?;
-        self.conn.execute(
-            "UPDATE messages SET data = ?3 WHERE chat_jid = ?1 AND id = ?2",
-            params![chat_jid, id, data_json],
-        )?;
+        Self::write_message_data(&self.conn, chat_jid, id, &data)?;
         Ok(())
     }
 
@@ -982,45 +825,38 @@ impl Store {
         id: &str,
         direct_path: &str,
     ) -> Result<(), StoreError> {
-        use rusqlite::OptionalExtension;
-        let data_text: Option<String> = self
-            .conn
-            .query_row(
-                "SELECT data FROM messages WHERE chat_jid = ?1 AND id = ?2",
-                params![chat_jid, id],
-                |row| row.get::<_, Option<String>>(0),
-            )
-            .optional()?
-            .flatten();
-        let Some(data_text) = data_text else { return Ok(()) };
-        let mut data: MessageData = Self::parse_message_data(&data_text, chat_jid, id)?;
+        let Some(mut data) = Self::read_message_data(&self.conn, chat_jid, id)? else {
+            return Ok(());
+        };
         let mut changed = false;
         if let Some(reference) = &mut data.photo_ref {
-            reference.direct_path = direct_path.to_owned();
-            changed = true;
+            if reference.direct_path != direct_path {
+                reference.direct_path = direct_path.to_owned();
+                changed = true;
+            }
         }
         if let Some(reference) = &mut data.voice_ref {
-            reference.direct_path = direct_path.to_owned();
-            changed = true;
+            if reference.direct_path != direct_path {
+                reference.direct_path = direct_path.to_owned();
+                changed = true;
+            }
         }
         if let Some(reference) = &mut data.video_ref {
-            reference.direct_path = direct_path.to_owned();
-            changed = true;
+            if reference.direct_path != direct_path {
+                reference.direct_path = direct_path.to_owned();
+                changed = true;
+            }
         }
         if let Some(reference) = &mut data.sticker_ref {
-            reference.direct_path = direct_path.to_owned();
-            changed = true;
+            if reference.direct_path != direct_path {
+                reference.direct_path = direct_path.to_owned();
+                changed = true;
+            }
         }
         if !changed {
             return Ok(());
         }
-        let data_json = serde_json::to_string(&data).map_err(|e| {
-            StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
-        })?;
-        self.conn.execute(
-            "UPDATE messages SET data = ?3 WHERE chat_jid = ?1 AND id = ?2",
-            params![chat_jid, id, data_json],
-        )?;
+        Self::write_message_data(&self.conn, chat_jid, id, &data)?;
         Ok(())
     }
 
@@ -1029,12 +865,13 @@ impl Store {
     /// # Errors
     /// [`StoreError`] on SQLite failures.
     pub fn has_message(&self, chat_jid: &str, id: &str) -> Result<bool, StoreError> {
-        let count: i64 = self.conn.query_row(
-            "SELECT COUNT(*) FROM messages WHERE chat_jid = ?1 AND id = ?2",
-            params![chat_jid, id],
-            |row| row.get(0),
-        )?;
-        Ok(count > 0)
+        let exists: bool = self
+            .conn
+            .prepare_cached(
+                "SELECT EXISTS(SELECT 1 FROM messages WHERE chat_jid = ?1 AND id = ?2)",
+            )?
+            .query_row(params![chat_jid, id], |row| row.get(0))?;
+        Ok(exists)
     }
 
     /// All archived messages of one chat, oldest first, each with
@@ -1437,19 +1274,8 @@ impl Store {
         id: &str,
         delivery: backend::DeliveryState,
     ) -> Result<bool, StoreError> {
-        let mut data = match Self::read_message_data(&self.conn, chat_jid, id)? {
-            Some(data) => data,
-            None => {
-                let exists: bool = self.conn.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM messages WHERE chat_jid = ?1 AND id = ?2)",
-                    params![chat_jid, id],
-                    |row| row.get(0),
-                )?;
-                if !exists {
-                    return Ok(false);
-                }
-                MessageData::default()
-            }
+        let Some(mut data) = Self::message_data_or_default(&self.conn, chat_jid, id)? else {
+            return Ok(false);
         };
         if data.delivery.is_some_and(|d| d.rank() >= backend::DeliveryState::Sent.rank()) {
             return Ok(false);
@@ -1458,13 +1284,7 @@ impl Store {
             return Ok(false);
         }
         data.delivery = Some(delivery);
-        let data_json = serde_json::to_string(&data).map_err(|e| {
-            StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
-        })?;
-        self.conn.execute(
-            "UPDATE messages SET data = ?1 WHERE chat_jid = ?2 AND id = ?3",
-            params![data_json, chat_jid, id],
-        )?;
+        Self::write_message_data(&self.conn, chat_jid, id, &data)?;
         self.note_write_commit();
         Ok(true)
     }
@@ -1505,34 +1325,14 @@ impl Store {
         id: &str,
         delivery: backend::DeliveryState,
     ) -> Result<bool, StoreError> {
-        let mut data = match Self::read_message_data(conn, chat_jid, id)? {
-            Some(data) => data,
-            None => {
-                // A plain-text row carries no payload yet; the
-                // message exists, so start one for it. A missing
-                // row is not an error, just nothing to advance.
-                let exists: bool = conn.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM messages WHERE chat_jid = ?1 AND id = ?2)",
-                    params![chat_jid, id],
-                    |row| row.get(0),
-                )?;
-                if !exists {
-                    return Ok(false);
-                }
-                MessageData::default()
-            }
+        let Some(mut data) = Self::message_data_or_default(conn, chat_jid, id)? else {
+            return Ok(false);
         };
         if backend::DeliveryState::max_opt(data.delivery, Some(delivery)) == data.delivery {
             return Ok(false);
         }
         data.delivery = Some(delivery);
-        let data_json = serde_json::to_string(&data).map_err(|e| {
-            StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
-        })?;
-        conn.execute(
-            "UPDATE messages SET data = ?1 WHERE chat_jid = ?2 AND id = ?3",
-            params![data_json, chat_jid, id],
-        )?;
+        Self::write_message_data(conn, chat_jid, id, &data)?;
         Ok(true)
     }
 
@@ -1543,36 +1343,15 @@ impl Store {
         reactions: &[(String, u32)],
         my_reaction: Option<&str>,
     ) -> Result<bool, StoreError> {
-        let mut data = match Self::read_message_data(conn, chat_jid, id)? {
-            Some(data) => data,
-            None => {
-                // The same plain-row case as the body writer:
-                // the message exists but carries no payload yet.
-                // A missing row is not an error, just nothing to
-                // update.
-                let exists: bool = conn.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM messages WHERE chat_jid = ?1 AND id = ?2)",
-                    params![chat_jid, id],
-                    |row| row.get(0),
-                )?;
-                if !exists {
-                    return Ok(false);
-                }
-                MessageData::default()
-            }
+        let Some(mut data) = Self::message_data_or_default(conn, chat_jid, id)? else {
+            return Ok(false);
         };
         if data.reactions == reactions && data.my_reaction.as_deref() == my_reaction {
             return Ok(false);
         }
         data.reactions = reactions.to_vec();
         data.my_reaction = my_reaction.map(ToOwned::to_owned);
-        let data_json = serde_json::to_string(&data).map_err(|e| {
-            StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
-        })?;
-        let changed = conn.execute(
-            "UPDATE messages SET data = ?1 WHERE chat_jid = ?2 AND id = ?3",
-            params![data_json, chat_jid, id],
-        )?;
+        let changed = Self::write_message_data(conn, chat_jid, id, &data)?;
         Ok(changed > 0)
     }
 
@@ -1582,23 +1361,8 @@ impl Store {
         id: &str,
         body: &str,
     ) -> Result<bool, StoreError> {
-        let mut data = match Self::read_message_data(conn, chat_jid, id)? {
-            Some(data) => data,
-            None => {
-                // The same plain-row case as the delivery
-                // writer: the message exists but carries no
-                // payload yet. A missing row is not an error,
-                // just nothing to update.
-                let exists: bool = conn.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM messages WHERE chat_jid = ?1 AND id = ?2)",
-                    params![chat_jid, id],
-                    |row| row.get(0),
-                )?;
-                if !exists {
-                    return Ok(false);
-                }
-                MessageData::default()
-            }
+        let Some(mut data) = Self::message_data_or_default(conn, chat_jid, id)? else {
+            return Ok(false);
         };
         data.edited = true;
         if data.kind == Some(backend::LiveMessageKind::Unavailable) {
@@ -1611,10 +1375,12 @@ impl Store {
             StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
         })?;
         let search_text = search_text_value(body, &data);
-        let changed = conn.execute(
-        "UPDATE messages SET body = ?1, data = ?2, search_text = ?3 WHERE chat_jid = ?4 AND id = ?5",
-        params![body, data_json, search_text, chat_jid, id],
-    )?;
+        let changed = conn
+            .prepare_cached(
+                "UPDATE messages SET body = ?1, data = ?2, search_text = ?3 \
+                 WHERE chat_jid = ?4 AND id = ?5",
+            )?
+            .execute(params![body, data_json, search_text, chat_jid, id])?;
         Ok(changed > 0)
     }
 

@@ -26,9 +26,11 @@ pub(crate) fn start_username_lookup(app: &mut App, username: String) {
         // own outcome lands.
         return;
     }
-    app.panels.new_chat.username_not_found = None;
-    app.panels.new_chat.username_error = None;
-    app.panels.new_chat.username_key_required = None;
+    // The latest lookup is the standing intent: a number
+    // check still in flight loses its claim, so its late
+    // success cannot open that chat over this handle.
+    app.panels.new_chat.clear_number_lookup();
+    app.panels.new_chat.clear_username_lookup();
     if app.send_backend_outcome(BackendCommand::LookupUsername {
         username: username.clone(),
         username_key: None,
@@ -36,4 +38,34 @@ pub(crate) fn start_username_lookup(app: &mut App, username: String) {
         app.session.username_lookup_in_flight = Some(username.clone());
         app.panels.new_chat.username_checking = Some(username);
     }
+}
+
+/// The known @username for one picker contact, from the
+/// session's contact-info cache: the contact's own address
+/// first, then its canonical saved-contact form, then a
+/// phone form mapping to it, the same identity walk the
+/// About line takes. Empty when no fetched identity has
+/// named one yet; the picker search matches it whenever
+/// it is known, so searching a saved person's handle
+/// finds their row instead of only offering a fresh
+/// lookup for someone already in the list.
+pub(crate) fn picker_username(
+    app: &crate::state::App,
+    session: Option<&crate::live::LiveSession>,
+    jid: Option<&str>,
+    phone_forms: &std::collections::HashMap<&str, &str>,
+) -> String {
+    let canonical = jid.and_then(|j| session.and_then(|s| s.saved_contact_forms.get(j)));
+    let phone_form = jid.and_then(|j| phone_forms.get(j).copied());
+    [jid, canonical.map(String::as_str), phone_form]
+        .into_iter()
+        .flatten()
+        .find_map(|form| {
+            app.session
+                .contact_info
+                .get(form)
+                .and_then(|info| info.username.clone())
+                .filter(|username| !username.trim().is_empty())
+        })
+        .unwrap_or_default()
 }

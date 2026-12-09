@@ -23,14 +23,28 @@ ArrowUp enter from the trigger and wrap at both ends, Home
 and End jump to the first and last row, Tab and Shift+Tab
 cycle inside the open menu, Enter and Space activate the
 focused row, and Escape closes the menu and returns focus
-to the widget that held it when the menu opened. In the
+to the widget that held it when the menu opened. The chat
+row menu answers the same keys and opens from the
+focused chat row with the Menu key or Shift+F10;
+ArrowRight on its Mute row opens the submenu flyout and
+enters it, ArrowLeft or
+Escape inside the flyout steps back to the Mute row, and
+ArrowRight on the list row opens the list picker. In the
 chat list, ArrowDown and ArrowUp walk the rows from a
 focused row (ArrowDown also enters from the search field),
 Home and End jump to the first and last chat, PageDown and
 PageUp move a viewport at a time, and Enter or Space opens
 the focused chat; walking past the painted rows scrolls
-the target row into view. Escape closes one layer per
-press: a menu, picker or dialog standing over the
+the target row into view. The Calls panel walks the same
+way over its Favorites section and Recent log as one
+list, entering from its search field, and the full
+Favorites list answers the same keys. The Status feed
+(My Status, Recent, Viewed and the Hidden row), the
+Communities overview (the New community row, each
+community header and its inline groups) and the Settings
+panel (the avatar block and the menu rows, entering from
+its search field) walk the same way. Escape closes one
+layer per press: a menu, picker or dialog standing over the
 conversation takes the press, and only a bare conversation
 closes. The confirmation dialog opens with focus on its
 safe action and returns focus to the widget that opened it
@@ -103,5 +117,9 @@ build, so the widget-info labels above are implemented
 and unit-visible but not yet confirmed end to end with
 NVDA, VoiceOver or Orca. Tab order follows egui's widget
 order per surface; arrow-key navigation exists in the
-composer mention list, in popup menus and in the chat
-list; other panels keep Tab order.
+composer mention list, in popup menus, in the chat list
+and in the Calls, Status, Communities and Settings
+panels; other surfaces keep Tab order. In the emoji and
+sticker pickers, ArrowDown from the search field enters
+the grid at its first cell and the arrows then walk the
+grid by column, clamping at its ends.
