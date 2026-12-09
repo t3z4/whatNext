@@ -211,21 +211,27 @@ impl App {
     /// the demo account's name in demo mode. No fetch is made
     /// for display purposes. Empty when nothing is known.
     pub(crate) fn own_display_name(&self) -> String {
+        self.own_display_name_ref().to_owned()
+    }
+
+    /// [`Self::own_display_name`] borrowed, for the row
+    /// painter's per-row identity check.
+    pub(crate) fn own_display_name_ref(&self) -> &str {
         if let Some(account) = &self.panels.my_profile.account {
             if !account.name.trim().is_empty() {
-                return account.name.trim().to_owned();
+                return account.name.trim();
             }
         }
         if !self.panels.my_profile.name.trim().is_empty() {
-            return self.panels.my_profile.name.trim().to_owned();
+            return self.panels.my_profile.name.trim();
         }
         // Demo mode has no read-back and no persisted name yet:
         // the demo dataset's own account is the identity, so the
         // account surfaces still have a self to show.
         if self.demo_account().is_some() {
-            return core::model::demo_account().name.to_owned();
+            return core::model::demo_account().name;
         }
-        String::new()
+        ""
     }
 }
 
@@ -274,30 +280,39 @@ impl App {
     /// constants; a real session knows nothing yet and the set
     /// is empty.
     pub(crate) fn own_jids(&self) -> Vec<String> {
-        let mut jids = Vec::new();
+        let (jids, len) = self.own_jid_refs();
+        jids[..len].iter().map(|jid| (*jid).to_owned()).collect()
+    }
+
+    /// [`Self::own_jids`] borrowed: the two address slots
+    /// and how many are filled, packed at the front.
+    pub(crate) fn own_jid_refs(&self) -> ([&str; 2], usize) {
+        let mut jids = ["", ""];
+        let mut len = 0;
         if let Some(account) = &self.panels.my_profile.account {
             for candidate in [&account.jid, &account.lid] {
                 let candidate = candidate.trim();
                 if !candidate.is_empty() {
-                    jids.push(candidate.to_owned());
+                    jids[len] = candidate;
+                    len += 1;
                 }
             }
         }
-        if jids.is_empty() {
+        if len == 0 {
             if let Some(session) = &self.session.live {
                 if session.fake {
-                    jids.push(backend::fake::FAKE_OWN_JID.to_owned());
-                    jids.push(backend::fake::FAKE_OWN_LID.to_owned());
+                    jids = [backend::fake::FAKE_OWN_JID, backend::fake::FAKE_OWN_LID];
+                    len = 2;
                 }
             }
         }
-        if jids.is_empty() {
+        if len == 0 {
             if let Some(demo) = self.demo_account() {
-                jids.push(demo.jid.to_owned());
-                jids.push(demo.lid.to_owned());
+                jids = [demo.jid, demo.lid];
+                len = 2;
             }
         }
-        jids
+        (jids, len)
     }
 }
 
@@ -309,16 +324,19 @@ impl App {
     /// conversation header, the global search results and the
     /// forward picker all share, so the self chat reads the
     /// same everywhere and no surface renames the stored data.
-    pub(crate) fn display_chat_title(&self, chat: &Chat) -> String {
-        let own_name = self.own_display_name();
-        let own_jids = self.own_jids();
-        let own_jids: Vec<&str> = own_jids.iter().map(String::as_str).collect();
+    pub(crate) fn display_chat_title<'a>(&'a self, chat: &'a Chat) -> std::borrow::Cow<'a, str> {
+        let own_name = self.own_display_name_ref();
+        let (own_jids, own_len) = self.own_jid_refs();
         let chat_jid =
             self.session.live.as_ref().and_then(|s| s.jids.get(&chat.id)).map(String::as_str);
-        if is_self_chat(chat, &own_jids, chat_jid, &own_name) {
-            self_chat_title(&chat.title, &own_name, &crate::i18n::t("chat.you_suffix"))
+        if is_self_chat(chat, &own_jids[..own_len], chat_jid, own_name) {
+            std::borrow::Cow::Owned(self_chat_title(
+                &chat.title,
+                own_name,
+                crate::i18n::ts("chat.you_suffix"),
+            ))
         } else {
-            chat.title.clone()
+            std::borrow::Cow::Borrowed(chat.title.as_str())
         }
     }
 }
@@ -330,12 +348,11 @@ impl App {
     /// chat wears the own account's neutral gray default avatar
     /// rather than a contact tint pair.
     pub(crate) fn is_own_chat(&self, chat: &Chat) -> bool {
-        let own_name = self.own_display_name();
-        let own_jids = self.own_jids();
-        let own_jids: Vec<&str> = own_jids.iter().map(String::as_str).collect();
+        let own_name = self.own_display_name_ref();
+        let (own_jids, own_len) = self.own_jid_refs();
         let chat_jid =
             self.session.live.as_ref().and_then(|s| s.jids.get(&chat.id)).map(String::as_str);
-        is_self_chat(chat, &own_jids, chat_jid, &own_name)
+        is_self_chat(chat, &own_jids[..own_len], chat_jid, own_name)
     }
 }
 

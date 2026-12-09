@@ -4,7 +4,7 @@
 
 use crate::theme::rgb;
 use crate::tokens::empty::TILE_RADIUS;
-use core::theme::{Rgb, Tokens};
+use core::theme::Tokens;
 use eframe::egui::{self, Align2, FontId, Pos2, Sense, Vec2};
 
 /// One shortcut circle: a filled disc on the top ladder rung
@@ -56,7 +56,7 @@ pub(crate) struct TileSpec<'a> {
     pub(crate) id: &'a str,
     pub(crate) icon: crate::icons::Icon,
     pub(crate) label: &'a str,
-    pub(crate) rung: Rgb,
+    pub(crate) step: f32,
 }
 
 pub(crate) fn shortcut_tile(
@@ -65,17 +65,16 @@ pub(crate) fn shortcut_tile(
     spec: TileSpec<'_>,
     left: f32,
     top: f32,
+    tile: f32,
 ) -> bool {
-    const W: f32 = 120.0;
-    const H: f32 = 120.0;
-    let rect = egui::Rect::from_min_size(Pos2::new(left, top), Vec2::new(W, H));
+    let rect = egui::Rect::from_min_size(Pos2::new(left, top), Vec2::splat(tile));
     let resp = ui.interact(rect, egui::Id::unique(("empty_tile", spec.id)), Sense::click());
     let hov = crate::anim::hover_factor(ui, ("empty_tile_hov", spec.id), resp.hovered());
-    let fill = rgb(core::theme::mix(spec.rung, t.text_primary, 0.07 * hov));
+    let fill = crate::theme::ground_step_fill(t, spec.step, hov);
     ui.painter().rect_filled(rect, egui::CornerRadius::same(TILE_RADIUS), fill);
     crate::icons::draw(ui.painter(), spec.icon, rect.center(), 26.0, rgb(t.text_primary), fill);
     ui.painter().text(
-        Pos2::new(rect.center().x, top + H + 25.0),
+        Pos2::new(rect.center().x, top + tile + 25.0),
         Align2::CENTER_CENTER,
         spec.label,
         FontId::proportional(12.5),

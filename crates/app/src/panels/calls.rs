@@ -415,6 +415,34 @@ fn call_log_source<'a>(
     }
 }
 
+/// Whether a chat matches the Calls search: the name,
+/// case-insensitively (a leading @ is the username form
+/// the hint names, and matches the same name), or the
+/// phone number by its digits, so a number typed with
+/// spaces, dashes or a leading + still finds the chat
+/// whose title or address carries it. The address is
+/// the live JID when the caller has one; a saved
+/// contact's title is a name, so without the address
+/// its number could never match the hint's promise.
+pub(super) fn call_search_matches(chat: &Chat, address: Option<&str>, query: &str) -> bool {
+    let query = query.trim().to_lowercase();
+    let query = query.strip_prefix('@').unwrap_or(&query);
+    if query.is_empty() {
+        return true;
+    }
+    if chat.title.to_lowercase().contains(query) {
+        return true;
+    }
+    let digits: String = query.chars().filter(char::is_ascii_digit).collect();
+    if digits.len() < 3 {
+        return false;
+    }
+    let carries = |text: &str| {
+        text.chars().filter(char::is_ascii_digit).collect::<String>().contains(&digits)
+    };
+    carries(&chat.title) || address.is_some_and(carries)
+}
+
 impl App {
     /// The call log's display rows under the panel's current
     /// filters (Missed, search),
@@ -434,7 +462,7 @@ impl App {
                 self.chatlist
                     .chats
                     .iter()
-                    .filter(|c| calls_favorites::title_matches_query(&c.title, &query))
+                    .filter(|c| call_search_matches(c, self.live_jid(c.id).as_deref(), &query))
                     .map(|c| c.id)
                     .collect(),
             )
@@ -1578,7 +1606,8 @@ impl App {
     }
 }
 /// The picker targets: the DM and group chats, narrowed
-/// by the search query (name, case-insensitive). The
+/// by the search query (name or number digits, the
+/// panel search's own rule). The
 /// new-call picker and the Send link picker share this
 /// list, so they agree on who can be called or sent to.
 fn picker_targets(chats: &[Chat], query: &str) -> Vec<Chat> {
@@ -1586,7 +1615,7 @@ fn picker_targets(chats: &[Chat], query: &str) -> Vec<Chat> {
     chats
         .iter()
         .filter(|c| c.kind == ChatKind::Dm || c.kind == ChatKind::Group)
-        .filter(|c| query.is_empty() || c.title.to_lowercase().contains(&query))
+        .filter(|c| call_search_matches(c, None, &query))
         .map(Chat::identity_clone)
         .collect()
 }

@@ -383,7 +383,6 @@ impl App {
     /// hidden window back when the hosting it hid into
     /// disappears.
     pub(crate) fn tray_frame(&mut self, ctx: &egui::Context) {
-        use core::filter::total_unread;
         // Tests never create a real tray: the frame step
         // runs on test threads, and the macOS menu panics
         // off the main thread (muda requires it), while
@@ -396,9 +395,9 @@ impl App {
                 ctx,
                 self.services.quit_requested.clone(),
                 &session,
-                total_unread(&self.chatlist.chats),
+                self.total_unread_cached(),
             ) {
-                self.services.tray_last_unread = total_unread(&self.chatlist.chats);
+                self.services.tray_last_unread = self.total_unread_cached();
                 self.services.tray = Some(TrayRuntime { backend, session });
             }
         }
@@ -413,11 +412,11 @@ impl App {
         // the backend or the session; a close decision made
         // inside it is applied after it ends, because
         // applying it reads the notice flags on App.
+        let unread = self.total_unread_cached();
         let outcome = {
             let Some(runtime) = &mut self.services.tray else {
                 return;
             };
-            let unread = total_unread(&self.chatlist.chats);
             if unread != self.services.tray_last_unread {
                 self.services.tray_last_unread = unread;
                 runtime.backend.set_unread(unread);

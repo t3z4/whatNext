@@ -17,6 +17,7 @@
 //! any row this component paints.
 
 use crate::theme::rgb;
+use crate::tokens::{TEXT_BODY, TEXT_CAPTION};
 use core::theme::Tokens;
 use egui::{self, CornerRadius, FontId, Pos2, Sense, Stroke, Vec2};
 
@@ -277,24 +278,28 @@ pub fn entry_row(
     let count_w = ui
         .ctx()
         .fonts_mut(|f| {
-            f.layout_no_wrap(count.to_owned(), FontId::proportional(12.0), rgb(t.text_faint))
+            f.layout_no_wrap(
+                count.to_owned(),
+                FontId::proportional(TEXT_CAPTION),
+                rgb(t.text_faint),
+            )
         })
         .size()
         .x;
     let budget = (row.rect.right() - 6.0 - count_w - 8.0 - row.text_left()).max(0.0);
-    let shown = crate::widgets::ellipsize(ui, label, crate::theme::medium(16.0), budget);
+    let shown = crate::widgets::ellipsize(ui, label, crate::theme::medium(TEXT_BODY), budget);
     ui.painter().text(
         Pos2::new(row.text_left(), row.rect.center().y),
         egui::Align2::LEFT_CENTER,
         shown,
-        crate::theme::medium(16.0),
+        crate::theme::medium(TEXT_BODY),
         rgb(t.text_primary),
     );
     ui.painter().text(
         Pos2::new(row.rect.right() - 6.0, row.rect.center().y),
         egui::Align2::RIGHT_CENTER,
         count,
-        FontId::proportional(12.0),
+        FontId::proportional(TEXT_CAPTION),
         rgb(t.text_faint),
     );
     let row_label = if count.is_empty() { label.to_owned() } else { format!("{label}, {count}") };

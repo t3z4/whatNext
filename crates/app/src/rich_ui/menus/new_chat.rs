@@ -360,7 +360,8 @@ pub(super) fn new_chat_action_row(
         rgb(t.text_primary),
     );
     let row_label = label.to_owned();
-    row.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label));
+    row.response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
     row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -416,6 +417,7 @@ pub(super) fn new_chat_contact_row(
         true => contact.name.clone(),
         false => format!("{}, {}", contact.name, contact.about),
     };
-    row.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label));
+    row.response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
     row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }

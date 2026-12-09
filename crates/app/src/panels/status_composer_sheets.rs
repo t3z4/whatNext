@@ -234,19 +234,9 @@ pub(crate) fn composer_instagram_row(app: &mut App, child: &mut egui::Ui, t: cor
         switch_rect,
         t,
         on,
-        resp.id,
-        resp.hovered(),
-        resp.is_pointer_button_down_on(),
-        resp.has_focus(),
+        &resp,
+        &crate::i18n::t("updates.instagram_story"),
     );
-    resp.widget_info(|| {
-        egui::WidgetInfo::selected(
-            egui::Role::Switch,
-            true,
-            on,
-            crate::i18n::t("updates.instagram_story"),
-        )
-    });
     if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
         app.set_status_cross_post(None, Some(!on));
     }

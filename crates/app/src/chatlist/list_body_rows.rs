@@ -7,8 +7,8 @@ use super::*;
 
 /// What the visible-rows preparation hands to the row strip.
 pub(crate) struct ChatListRows {
-    pub(crate) visible_idx: Vec<usize>,
-    pub(crate) row_heights: Vec<f32>,
+    pub(crate) visible_idx: std::sync::Arc<Vec<usize>>,
+    pub(crate) row_heights: std::sync::Arc<Vec<f32>>,
     pub(crate) scroll: egui::ScrollArea,
     pub(crate) no_visible: bool,
     pub(crate) community_avatars:
@@ -20,25 +20,39 @@ pub(crate) fn chat_list_community_avatars(
     ui: &mut egui::Ui,
     visible_idx: &[usize],
 ) -> std::collections::HashMap<String, (u8, crate::widgets::AvatarPhoto)> {
-    let community_avatars: std::collections::HashMap<String, (u8, crate::widgets::AvatarPhoto)> =
-        if visible_idx.iter().any(|&i| app.chatlist.chats.get(i).is_some_and(chat_has_parent_line))
-        {
-            app.communities()
-                .into_iter()
-                .map(|c| {
-                    let photo = app.chat_avatar_state_for(
-                        ui.ctx(),
-                        c.announcement_chat_id,
-                        ChatKind::Group,
-                        &c.name,
-                    );
-                    (c.name, (c.avatar_seed, photo))
-                })
-                .collect()
-        } else {
-            std::collections::HashMap::new()
-        };
-    community_avatars
+    // Only the communities named on a visible parent line
+    // can be looked up by the row strip, so only those get
+    // their avatar resolved: resolving every community the
+    // account belongs to, every frame, paid the avatar
+    // funnel for rows that are not on screen.
+    let mut needed: Vec<String> = Vec::new();
+    for &i in visible_idx {
+        if let Some(chat) = app.chatlist.chats.get(i) {
+            if chat_has_parent_line(chat) {
+                if let Some(name) = chat.community.as_deref() {
+                    if !needed.iter().any(|n| n == name) {
+                        needed.push(name.to_owned());
+                    }
+                }
+            }
+        }
+    }
+    if needed.is_empty() {
+        return std::collections::HashMap::new();
+    }
+    app.communities()
+        .into_iter()
+        .filter(|c| needed.iter().any(|n| n == &c.name))
+        .map(|c| {
+            let photo = app.chat_avatar_state_for(
+                ui.ctx(),
+                c.announcement_chat_id,
+                ChatKind::Group,
+                &c.name,
+            );
+            (c.name, (c.avatar_seed, photo))
+        })
+        .collect()
 }
 
 pub(crate) fn draw_chat_list_visible(
@@ -46,24 +60,17 @@ pub(crate) fn draw_chat_list_visible(
     ui: &mut egui::Ui,
     _searching: bool,
 ) -> ChatListRows {
-    let visible = app.visible_chats();
-    // Per-row heights: a row carrying a community
-    // parent line stands taller than the standard
-    // row (PARENT_ROW_H), so the scroll code below
-    // works from this table instead of one shared
-    // height. The row painter and this table read
-    // the same condition (`chat_has_parent_line`),
-    // so they cannot disagree about a row's height.
-    let row_heights: Vec<f32> = visible
-        .iter()
-        .map(|&i| {
-            if app.chatlist.chats.get(i).is_some_and(chat_has_parent_line) {
-                PARENT_ROW_H
-            } else {
-                ROW_H
-            }
-        })
-        .collect();
+    // The visible ordering and its per-row heights, shared
+    // from the filter memo: a row carrying a community
+    // parent line stands taller than the standard row
+    // (PARENT_ROW_H), so the scroll code below works from
+    // this table instead of one shared height. The row
+    // painter and this table read the same condition
+    // (`chat_has_parent_line`), so they cannot disagree
+    // about a row's height; the memo rebuilds the table
+    // when that condition's fold moves.
+    let (visible_idx, row_heights) = app.visible_rows();
+    let visible = &visible_idx;
     // The bottom content margin is the portrait nav
     // inset plus an end runway (SP_6, 24pt): empty
     // scroll extent after the last row, so at full
@@ -88,15 +95,10 @@ pub(crate) fn draw_chat_list_visible(
         scroll = scroll.auto_shrink([false, true]).max_height(0.0);
     }
     let no_visible = visible.is_empty();
-    // Row indices into the roster, copied out
-    // before the row closure so the closure can
-    // hold the app mutably (its avatar pass ensures
-    // pictures) while it paints: the memo's own
-    // indices, cloned once, instead of a vector of
-    // chat references that would keep the roster
-    // borrowed for the whole call.
-    let visible_idx: Vec<usize> = visible.iter().copied().collect();
-    drop(visible);
+    // The indices ride in the memo's `Arc`, so the row
+    // closure can hold the app mutably (its avatar pass
+    // ensures pictures) while it paints without a fresh
+    // roster-sized copy of the ordering every frame.
     // The community avatar inputs for parent-line
     // rows, resolved once per frame from the
     // community entities themselves: each
@@ -242,7 +244,7 @@ pub(crate) fn draw_chat_list_row_strip(
         ui,
         "chat_rows",
         scroll,
-        &row_heights,
+        row_heights.as_slice(),
         |ui, range| {
             // The avatar pass runs for exactly the
             // rows about to be painted:

@@ -102,7 +102,7 @@ impl App {
             let ctx = ui.ctx().clone();
             let previous = ctx
                 .data(|d| {
-                    d.get_temp::<crate::conversation::selection::GalleyRegistry>(
+                    d.get_temp::<std::sync::Arc<crate::conversation::selection::GalleyRegistry>>(
                         crate::conversation::selection::registry_id(),
                     )
                 })
@@ -112,10 +112,13 @@ impl App {
                 self.conversation.text_selection,
             );
             ctx.data_mut(|d| {
-                d.insert_temp(crate::conversation::selection::highlights_id(), highlights);
+                d.insert_temp(
+                    crate::conversation::selection::highlights_id(),
+                    std::sync::Arc::new(highlights),
+                );
                 d.insert_temp(
                     crate::conversation::selection::registry_id(),
-                    crate::conversation::selection::GalleyRegistry::new(),
+                    std::sync::Arc::new(crate::conversation::selection::GalleyRegistry::new()),
                 );
             });
         }
@@ -325,13 +328,6 @@ impl App {
                 // as the user engages cannot move or
                 // remove it mid-view.
                 let divider = self.conversation.unread_divider;
-                // Whether sender identity keys resolve through
-                // the live sender directory (see `sender_key`).
-                // The key closure itself is defined after the
-                // pre-pass build below, so its borrow of the
-                // sender directory never spans that build's
-                // mutable borrow of the app.
-                let live_now = self.session.live.is_some();
                 // The pre-pass tables: the sender
                 // photos, the name-key map, the sender colors,
                 // the mention display bodies, the album
@@ -342,7 +338,12 @@ impl App {
                 // still matches reuses the memoized tables and
                 // pays only the fold. The memo lives in egui
                 // temp data, the pattern the selection registry
-                // above already uses.
+                // above already uses. The tables ride in an
+                // `Arc`: egui temp data hands values out by
+                // clone, so a plain struct here deep-cloned
+                // every table (hash maps, display bodies,
+                // iteration vectors) on every frame the memo
+                // hit, which is most of them.
                 let prepass_key = stream_prepass_key(self, chat.id, rect.width(), t);
                 let prepass = {
                     let ctx = ui.ctx().clone();
@@ -352,7 +353,7 @@ impl App {
                     match cached {
                         Some(memo) => memo.prepass,
                         None => {
-                            let built = self.build_stream_prepass(ui.ctx(), t);
+                            let built = std::sync::Arc::new(self.build_stream_prepass(ui.ctx(), t));
                             ctx.data_mut(|d| {
                                 d.insert_temp(
                                     stream_prepass_id(),
@@ -372,22 +373,14 @@ impl App {
                     iterations,
                     iter_of_msg,
                     msg_index_of_id,
-                } = prepass;
-                // The identity key of one message's sender,
-                // resolved per message in the loop below.
-                // Owned snapshot: the GIF pump inside the
-                // loop below starts fetches and players
-                // through &mut self, which a closure borrowing
-                // the live map would forbid.
-                let sender_jids_owned = self.session.sender_jids.clone();
-                let key_of = |m: &Message| sender_key(live_now, &sender_jids_owned, m);
-                // Owned id list for the same reason as the
-                // sender key snapshot above: the closure must
-                // not borrow self across the loop's &mut calls.
-                let convo_ids: Vec<u64> =
-                    self.conversation.conversation.iter().map(|m| m.id).collect();
-                let divider_before =
-                    |i: usize| divider.is_some_and(|d| d.first_unread_id == convo_ids[i]);
+                    sender_key_ids,
+                    sender_color_by_id,
+                } = &*prepass;
+                // The divider's first-unread message id: the
+                // loop compares it against each painted
+                // message's own id, so no per-frame copy of
+                // the conversation's id list is needed.
+                let divider_first_id = divider.map(|d| d.first_unread_id);
                 // Sender grouping (WhatsApp's rhythm):
                 // consecutive messages from the same sender
                 // pack tight (3 px) and share one sender
@@ -410,10 +403,7 @@ impl App {
                             })
                     })
                     .collect();
-                let table = crate::conversation::anchor::Heights::new(
-                    resolved.iter().map(|h| Some(*h)).collect(),
-                    0.0,
-                );
+                let table = crate::conversation::anchor::Heights::from_resolved(resolved);
                 let prefix_sums = table.prefix_sums();
                 let windowed = iterations.len() > STREAM_WINDOW_MIN;
                 let mut segments: Vec<(usize, usize)> = Vec::new();
@@ -714,17 +704,17 @@ impl App {
                         encryption_notice(ui, t);
                         ui.add_space(SP_2);
                     }
-                    if divider_before(idx) {
+                    if divider_first_id == Some(msg.id) {
                         if let Some(d) = divider {
                             unread_divider_row(ui, t, d.count);
                         }
                         ui.add_space(SP_2);
                     }
-                    let sep_break = day_break || divider_before(idx);
+                    let sep_break = day_break || divider_first_id == Some(msg.id);
                     // Album: two or more consecutive photos or videos
                     // from the same sender collapse into one grid
                     // card; the run is consumed in a single step.
-                    let run = album_run_len(&self.conversation.conversation, idx, &key_of);
+                    let run = album_run_len(&self.conversation.conversation, idx, sender_key_ids);
                     if run >= 2 {
                         // Photos in the run fetch their real bytes
                         // for display, like single photo bubbles.
@@ -744,14 +734,14 @@ impl App {
                         // same test the single-bubble path applies
                         // for group_first, so the card carries the
                         // tail exactly when a bubble would.
-                        let album_key = group_key(msg, key_of(msg));
+                        let album_key = group_key(msg, sender_key_ids[idx]);
                         let album_group_first = sep_break
                             || match (
                                 &album_key,
                                 idx.checked_sub(1).map(|i| &self.conversation.conversation[i]),
                             ) {
                                 (Some(k), Some(prev)) => {
-                                    group_key(prev, key_of(prev)).as_ref() != Some(k)
+                                    group_key(prev, sender_key_ids[idx - 1]).as_ref() != Some(k)
                                 }
                                 _ => true,
                             };
@@ -981,24 +971,25 @@ impl App {
                         idx += 1;
                         continue;
                     }
-                    let key = group_key(msg, key_of(msg));
+                    let key = group_key(msg, sender_key_ids[idx]);
                     let group_first = sep_break
                         || match (
                             &key,
                             idx.checked_sub(1).map(|i| &self.conversation.conversation[i]),
                         ) {
                             (Some(k), Some(prev)) => {
-                                group_key(prev, key_of(prev)).as_ref() != Some(k)
+                                group_key(prev, sender_key_ids[idx - 1]).as_ref() != Some(k)
                             }
                             _ => true,
                         };
                     let next_sep_break = idx + 1 < total
                         && (self.conversation.conversation[idx + 1].day_label() != msg.day_label()
-                            || divider_before(idx + 1));
+                            || divider_first_id
+                                == Some(self.conversation.conversation[idx + 1].id));
                     let group_last = next_sep_break
                         || match (&key, self.conversation.conversation.get(idx + 1)) {
                             (Some(k), Some(next)) => {
-                                group_key(next, key_of(next)).as_ref() != Some(k)
+                                group_key(next, sender_key_ids[idx + 1]).as_ref() != Some(k)
                             }
                             _ => true,
                         };
@@ -1370,7 +1361,8 @@ impl App {
                         } else {
                             crate::widgets::AvatarPhoto::Absent
                         },
-                        sender_color: key_of(msg).and_then(|key| sender_colors.get(&key).copied()),
+                        sender_color: sender_key_ids[idx]
+                            .and_then(|id| sender_color_by_id.get(id as usize).copied()),
                         quoted_color: msg.quoted_sender.as_deref().and_then(|name| {
                             let key = key_by_name.get(name).map(String::as_str).unwrap_or(name);
                             sender_colors.get(key).copied()
@@ -1768,7 +1760,7 @@ impl App {
             let ctx = ui.ctx().clone();
             let registry = ctx
                 .data(|d| {
-                    d.get_temp::<crate::conversation::selection::GalleyRegistry>(
+                    d.get_temp::<std::sync::Arc<crate::conversation::selection::GalleyRegistry>>(
                         crate::conversation::selection::registry_id(),
                     )
                 })
@@ -2176,7 +2168,6 @@ pub(crate) fn mention_display_spans(
 /// of them is a pure function of the inputs folded into
 /// [`StreamPrepassKey`]; nothing in here reads the scroll
 /// position or the measured heights, which stay per-frame.
-#[derive(Clone)]
 struct StreamPrepass {
     sender_photos: std::collections::HashMap<String, crate::widgets::AvatarPhoto>,
     key_by_name: std::collections::HashMap<String, String>,
@@ -2186,6 +2177,15 @@ struct StreamPrepass {
     iterations: Vec<(usize, usize)>,
     iter_of_msg: Vec<usize>,
     msg_index_of_id: std::collections::HashMap<u64, usize>,
+    /// Each message's sender identity key interned to a
+    /// small integer, aligned with the conversation: the
+    /// paint loop compares grouping identity and resolves
+    /// sender colors through these ids instead of cloning
+    /// the author JID (or display name) string for every
+    /// painted message, several times per bubble.
+    sender_key_ids: Vec<Option<u32>>,
+    /// The assigned sender color per interned key id.
+    sender_color_by_id: Vec<Color32>,
 }
 
 /// The version key a [`StreamPrepass`] was built under. The
@@ -2226,11 +2226,14 @@ struct StreamPrepassKey {
 }
 
 /// One memoized pre-pass and the key it belongs to, held in
-/// egui temp data under [`stream_prepass_id`].
+/// egui temp data under [`stream_prepass_id`]. The tables are
+/// shared behind an `Arc` so reading the memo back out of
+/// temp data (which clones) stays a refcount bump instead of
+/// a deep copy of every table.
 #[derive(Clone)]
 struct StreamPrepassMemo {
     key: StreamPrepassKey,
-    prepass: StreamPrepass,
+    prepass: std::sync::Arc<StreamPrepass>,
 }
 
 fn stream_prepass_id() -> egui::Id {
@@ -2238,20 +2241,23 @@ fn stream_prepass_id() -> egui::Id {
 }
 
 /// The identity key of one message's sender: the author JID in
-/// live mode, the display name in the demo. A free function over
-/// its two inputs rather than a closure over the app, so callers
-/// can resolve keys in scopes where the app is mutably borrowed.
-fn sender_key(
+/// live mode, the display name in the demo, borrowed from
+/// whichever map or message carries it. A free function over
+/// its two inputs rather than a closure over the app, so
+/// callers can resolve keys in scopes where the app is
+/// mutably borrowed. The pre-pass interns these keys to
+/// small integers for the paint loop.
+fn sender_key<'a>(
     live: bool,
-    sender_jids: &std::collections::HashMap<u64, String>,
-    m: &Message,
-) -> Option<String> {
+    sender_jids: &'a std::collections::HashMap<u64, String>,
+    m: &'a Message,
+) -> Option<&'a str> {
     if live {
         if let Some(jid) = sender_jids.get(&m.id) {
-            return Some(jid.clone());
+            return Some(jid.as_str());
         }
     }
-    m.sender.clone()
+    m.sender.as_deref()
 }
 
 /// The fold at the heart of [`StreamPrepassKey`]: every
@@ -2341,6 +2347,49 @@ fn stream_prepass_key(app: &App, chat_id: u64, width: f32, t: Tokens) -> StreamP
 }
 
 impl App {
+    /// Mention display bodies and spans for the prepass
+    /// (see the field docs), resolved up front because the
+    /// paint closure borrows the conversation throughout.
+    fn mention_display_tables(
+        &self,
+    ) -> (std::collections::HashMap<u64, String>, std::collections::HashMap<u64, Vec<String>>) {
+        // Mention display bodies, resolved up front for the
+        // same borrow reason: a message whose wire mentions are
+        // known gets a body whose `@<number>` spans carry the
+        // person's display name (the session's name directory),
+        // so a mention never renders as a raw LID or number the
+        // roster can name.
+        let mut bodies = std::collections::HashMap::new();
+        let mut spans = std::collections::HashMap::new();
+        {
+            if let Some(session) = &self.session.live {
+                // The name directory is fed under both JID
+                // forms by the backend's identity book, so a
+                // mention written against either form resolves
+                // here.
+                let names = &session.names;
+                for m in &self.conversation.conversation {
+                    if let Some(mentions) = session.message_mentions.get(&m.id) {
+                        let body = substitute_mentions(&m.body, mentions, names);
+                        if body != m.body {
+                            bodies.insert(m.id, body);
+                        }
+                        // The spans the substituted body
+                        // carries, for the paint layer's
+                        // longest match: without them a
+                        // multi-word name highlights only on
+                        // its first word.
+                        let msg_spans = mention_display_spans(mentions, names);
+                        if !msg_spans.is_empty() {
+                            spans.insert(m.id, msg_spans);
+                        }
+                    }
+                }
+            }
+        }
+        (bodies, spans)
+    }
+
     /// Builds the stream pre-pass tables from the current
     /// conversation: the tables `draw_stream` paints from.
     /// Sender identity is keyed by JID end to end in live mode
@@ -2382,8 +2431,7 @@ impl App {
         // Sender identity keys for the tables below, resolved
         // through the free helper: this build holds the app
         // mutably, so no closure over the app can span it.
-        let key_of =
-            |m: &Message| sender_key(self.session.live.is_some(), &self.session.sender_jids, m);
+        let live_keys = self.session.live.is_some();
         // A quoted sender's name resolved into the same key
         // space through this conversation's senders, so a quote
         // chip wears its author's color even though the quote
@@ -2392,63 +2440,39 @@ impl App {
             .conversation
             .conversation
             .iter()
-            .filter_map(|m| Some((m.sender.clone()?, key_of(m)?)))
+            .filter_map(|m| {
+                Some((
+                    m.sender.clone()?,
+                    sender_key(live_keys, &self.session.sender_jids, m)?.to_owned(),
+                ))
+            })
             .collect();
         // Sender colors for this conversation, assigned
         // without replacement (see assign_sender_colors) over
         // identity keys, resolved up front for the same borrow
         // reason as the photos above.
-        let color_keys: Vec<String> = {
-            let mut keys: Vec<String> = Vec::new();
+        let color_keys: Vec<&str> = {
+            let mut keys: Vec<&str> = Vec::new();
             for m in &self.conversation.conversation {
-                if let Some(key) = key_of(m) {
+                if let Some(key) = sender_key(live_keys, &self.session.sender_jids, m) {
                     keys.push(key);
                 }
                 if let Some(quoted) = &m.quoted_sender {
-                    keys.push(key_by_name.get(quoted).cloned().unwrap_or_else(|| quoted.clone()));
+                    keys.push(
+                        key_by_name.get(quoted).map(String::as_str).unwrap_or(quoted.as_str()),
+                    );
                 }
             }
             keys
         };
-        let sender_colors = assign_sender_colors(color_keys.iter().map(String::as_str), t);
-        // Mention display bodies, resolved up front for the
-        // same borrow reason: a message whose wire mentions are
-        // known gets a body whose `@<number>` spans carry the
-        // person's display name (the session's name directory),
-        // so a mention never renders as a raw LID or number the
-        // roster can name.
-        let (display_bodies, display_spans): (
-            std::collections::HashMap<u64, String>,
-            std::collections::HashMap<u64, Vec<String>>,
-        ) = {
-            let mut bodies = std::collections::HashMap::new();
-            let mut spans = std::collections::HashMap::new();
-            if let Some(session) = &self.session.live {
-                // The name directory is fed under both JID
-                // forms by the backend's identity book, so a
-                // mention written against either form resolves
-                // here.
-                let names = &session.names;
-                for m in &self.conversation.conversation {
-                    if let Some(mentions) = session.message_mentions.get(&m.id) {
-                        let body = substitute_mentions(&m.body, mentions, names);
-                        if body != m.body {
-                            bodies.insert(m.id, body);
-                        }
-                        // The spans the substituted body
-                        // carries, for the paint layer's
-                        // longest match: without them a
-                        // multi-word name highlights only on
-                        // its first word.
-                        let msg_spans = mention_display_spans(mentions, names);
-                        if !msg_spans.is_empty() {
-                            spans.insert(m.id, msg_spans);
-                        }
-                    }
-                }
-            }
-            (bodies, spans)
-        };
+        let sender_colors = assign_sender_colors(color_keys.iter().copied(), t);
+        let (sender_key_ids, sender_color_by_id) = intern_sender_keys(
+            &self.conversation.conversation,
+            live_keys,
+            &self.session.sender_jids,
+            &sender_colors,
+        );
+        let (display_bodies, display_spans) = self.mention_display_tables();
         // Windowing pre-pass: the paint loop's
         // iterations (one per message, an album run counting
         // once) are derived up front, with their settled
@@ -2460,7 +2484,7 @@ impl App {
         {
             let mut i = 0;
             while i < total {
-                let run = album_run_len(&self.conversation.conversation, i, &key_of);
+                let run = album_run_len(&self.conversation.conversation, i, &sender_key_ids);
                 let len = if run >= 2 { run } else { 1 };
                 let iter_idx = iterations.len();
                 for slot in &mut iter_of_msg[i..i + len] {
@@ -2481,8 +2505,37 @@ impl App {
             iterations,
             iter_of_msg,
             msg_index_of_id,
+            sender_key_ids,
+            sender_color_by_id,
         }
     }
+}
+
+/// Intern each message's sender key to a small integer for
+/// the paint loop (see the prepass field docs): grouping
+/// comparisons and color lookups then cost a copy of four
+/// bytes instead of a string clone and a hash of the JID,
+/// per painted bubble per frame. Every message key rode in
+/// the color assignment, so its color is present.
+fn intern_sender_keys(
+    conversation: &[Message],
+    live_keys: bool,
+    sender_jids: &std::collections::HashMap<u64, String>,
+    sender_colors: &std::collections::HashMap<String, Color32>,
+) -> (Vec<Option<u32>>, Vec<Color32>) {
+    let mut id_by_key: std::collections::HashMap<&str, u32> = std::collections::HashMap::new();
+    let mut colors: Vec<Color32> = Vec::new();
+    let mut ids: Vec<Option<u32>> = Vec::with_capacity(conversation.len());
+    for m in conversation {
+        let id = sender_key(live_keys, sender_jids, m).map(|key| {
+            *id_by_key.entry(key).or_insert_with(|| {
+                colors.push(sender_colors[key]);
+                (colors.len() - 1) as u32
+            })
+        });
+        ids.push(id);
+    }
+    (ids, colors)
 }
 
 fn assign_sender_colors<'a>(
@@ -2536,7 +2589,7 @@ fn time_chip_between(prev: &Message, msg: &Message) -> bool {
 /// sender's identity key (the author JID in live mode, the
 /// display name in the demo), so two group members who share
 /// a display name never pack into one run.
-fn group_key(m: &Message, key: Option<String>) -> Option<(bool, Option<String>)> {
+fn group_key(m: &Message, key: Option<u32>) -> Option<(bool, Option<u32>)> {
     // System rows and unsupported notices are not participant
     // messages: they break a sender group instead of joining
     // it, so the bubbles around them keep their own group
@@ -2613,22 +2666,18 @@ fn iter_estimate(conversation: &[Message], first: usize, len: usize) -> f32 {
     }
 }
 
-fn album_run_len(
-    msgs: &[Message],
-    start: usize,
-    key_of: &dyn Fn(&Message) -> Option<String>,
-) -> usize {
+fn album_run_len(msgs: &[Message], start: usize, sender_key_ids: &[Option<u32>]) -> usize {
     let first = &msgs[start];
     if !is_album_item(first) || first.quoted_body.is_some() {
         return 1;
     }
-    let first_key = group_key(first, key_of(first));
+    let first_key = group_key(first, sender_key_ids[start]);
     let mut n = 1;
     while start + n < msgs.len() {
         let next = &msgs[start + n];
         if !is_album_item(next)
             || next.quoted_body.is_some()
-            || group_key(next, key_of(next)) != first_key
+            || group_key(next, sender_key_ids[start + n]) != first_key
             || next.day_label() != first.day_label()
         {
             break;
@@ -2998,7 +3047,7 @@ fn notice_job(
             egui::text::TextFormat {
                 font_id: FontId::new(
                     SYSTEM_PILL_FONT,
-                    egui::FontFamily::Name("whatNext-material".into()),
+                    crate::theme::named_family("whatNext-material"),
                 ),
                 color: ink,
                 ..Default::default()
@@ -3023,7 +3072,7 @@ fn notice_job(
                 &body[at..],
                 0.0,
                 egui::text::TextFormat {
-                    font_id: FontId::new(SYSTEM_PILL_FONT, egui::FontFamily::Name("bold".into())),
+                    font_id: crate::theme::bold(SYSTEM_PILL_FONT),
                     color: ink,
                     ..Default::default()
                 },
@@ -3115,13 +3164,13 @@ fn otp_job(
         &crate::icons::glyph(crate::icons::Icon::Key).to_string(),
         0.0,
         egui::text::TextFormat {
-            font_id: FontId::new(15.0, egui::FontFamily::Name("whatNext-material".into())),
+            font_id: FontId::new(15.0, crate::theme::named_family("whatNext-material")),
             color: glyph_ink,
             ..Default::default()
         },
     );
     let italic = egui::text::TextFormat {
-        font_id: FontId::new(15.0, egui::FontFamily::Name("oblique".into())),
+        font_id: crate::theme::oblique(15.0),
         color: ink,
         ..Default::default()
     };
@@ -3132,7 +3181,7 @@ fn otp_job(
                 &body[at..],
                 0.0,
                 egui::text::TextFormat {
-                    font_id: FontId::new(15.0, egui::FontFamily::Name("bold".into())),
+                    font_id: crate::theme::bold(15.0),
                     color: link_ink,
                     ..Default::default()
                 },

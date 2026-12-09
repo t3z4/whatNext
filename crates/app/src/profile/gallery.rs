@@ -243,7 +243,7 @@ pub(crate) fn profile_gallery_body(
         let shown = crate::widgets::ellipsize(
             ui,
             label,
-            egui::FontId::proportional(14.0),
+            egui::FontId::proportional(tokens::TEXT_BODY2),
             (cell.width() - 16.0).max(0.0),
         );
         ui.painter().text(

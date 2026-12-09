@@ -18,11 +18,14 @@ pub(crate) fn dialpad_press(phone: &mut String, key: &str) {
                 phone.push('+');
             }
         }
-        digit => {
-            if phone.chars().filter(char::is_ascii_digit).count() < MAX_PHONE_DIGITS {
-                phone.push_str(digit);
-            }
+        digit
+            if digit.len() == 1
+                && digit.bytes().all(|b| b.is_ascii_digit())
+                && phone.chars().filter(char::is_ascii_digit).count() < MAX_PHONE_DIGITS =>
+        {
+            phone.push_str(digit);
         }
+        _ => {}
     }
 }
 

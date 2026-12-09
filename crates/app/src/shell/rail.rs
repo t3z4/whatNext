@@ -1,7 +1,6 @@
 use crate::state::{App, Screen, RAIL_WIDTH};
 use crate::theme::{rgb, SP_1, SP_2};
 use crate::widgets::rail_button;
-use core::filter::total_unread;
 use core::theme::Tokens;
 use eframe::egui::{self, Align, Layout, Sense, Vec2};
 
@@ -26,7 +25,7 @@ impl App {
     // bug center entry.
     pub(crate) fn draw_rail(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
-        let unread = total_unread(&self.chatlist.chats);
+        let unread = self.total_unread_cached();
         let status_unviewed = self.updates_has_unviewed();
         let panel = egui::Panel::left("rail")
             .exact_size(RAIL_WIDTH)
@@ -42,22 +41,26 @@ impl App {
                     // group filter live in the chat list's own
                     // surfaces, not on the rail.
                     let rail_labels = [
-                        (Screen::Chats, crate::icons::Icon::ChatLines, crate::i18n::t("nav.chats")),
-                        (Screen::Calls, crate::icons::Icon::Phone, crate::i18n::t("nav.calls")),
+                        (
+                            Screen::Chats,
+                            crate::icons::Icon::ChatLines,
+                            crate::i18n::ts("nav.chats"),
+                        ),
+                        (Screen::Calls, crate::icons::Icon::Phone, crate::i18n::ts("nav.calls")),
                         (
                             Screen::Updates,
                             crate::icons::Icon::Status,
-                            crate::i18n::t("nav.updates"),
+                            crate::i18n::ts("nav.updates"),
                         ),
                         (
                             Screen::Channels,
                             crate::icons::Icon::Channel,
-                            crate::i18n::t("nav.channels"),
+                            crate::i18n::ts("nav.channels"),
                         ),
                         (
                             Screen::Communities,
                             crate::icons::Icon::Communities,
-                            crate::i18n::t("nav.communities"),
+                            crate::i18n::ts("nav.communities"),
                         ),
                     ];
                     for (screen, icon, label) in &rail_labels {
@@ -105,8 +108,8 @@ impl App {
                         // the Settings > About row carries.
                         {
                             let dot = self.update_available();
-                            let label = crate::i18n::t("nav.update");
-                            if rail_button(ui, crate::icons::Icon::Update, &label, false, 0, dot, t)
+                            let label = crate::i18n::ts("nav.update");
+                            if rail_button(ui, crate::icons::Icon::Update, label, false, 0, dot, t)
                             {
                                 let ctx = ui.ctx().clone();
                                 self.open_update_dialog(&ctx);
@@ -129,8 +132,8 @@ impl App {
         let selected = self.meta_ai_chat_id().is_some_and(|meta_id| {
             self.shell.screen == Screen::Chats && self.chatlist.selected_chat == meta_id
         });
-        let label = crate::i18n::t("nav.meta_ai");
-        if rail_button(ui, crate::icons::Icon::MetaAi, &label, selected, 0, false, t) {
+        let label = crate::i18n::ts("nav.meta_ai");
+        if rail_button(ui, crate::icons::Icon::MetaAi, label, selected, 0, false, t) {
             self.open_meta_ai_chat();
         }
     }
@@ -142,9 +145,9 @@ impl App {
     /// carry; opening the panel clears it.
     fn rail_bug_center_entry(&mut self, ui: &mut egui::Ui, t: Tokens) {
         let dot = self.shell.bug_log.unseen_count() > 0;
-        let label = crate::i18n::t("nav.bug_center");
+        let label = crate::i18n::ts("nav.bug_center");
         let selected = self.shell.bug_log.open;
-        if rail_button(ui, crate::icons::Icon::BugReport, &label, selected, 0, dot, t) {
+        if rail_button(ui, crate::icons::Icon::BugReport, label, selected, 0, dot, t) {
             self.shell.bug_log.open = !self.shell.bug_log.open;
         }
     }
@@ -209,7 +212,7 @@ impl App {
             self.toggle_account_menu(ui.ctx());
         }
         resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text(crate::i18n::t("nav.account"));
+            .on_hover_text(crate::i18n::ts("nav.account"));
     }
 
     /// Toggles the account popup. The opening frame is recorded

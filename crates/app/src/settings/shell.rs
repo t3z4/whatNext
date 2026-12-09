@@ -24,10 +24,8 @@ impl App {
                     let icon: Option<crate::icons::Icon> = None;
                     let (rect, response) = ui
                         .allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
-                    // Selected is the steady panel-alt fill;
-                    // hover and press are the eased washes, so
-                    // the row under the pointer never reads as
-                    // the selected one.
+                    // Selected is the steady fill; hover/press
+                    // are eased washes, never the selected read.
                     if selected {
                         ui.painter().rect_filled(
                             rect,
@@ -83,7 +81,12 @@ impl App {
                     );
                     let row_label = tab_label(item);
                     response.widget_info(|| {
-                        egui::WidgetInfo::selected(egui::Role::Button, true, selected, row_label)
+                        egui::WidgetInfo::selected(
+                            egui::Role::Button,
+                            true,
+                            selected,
+                            row_label.clone(),
+                        )
                     });
                     if response.has_focus() {
                         crate::widgets::paint_row_focus_ring(ui, t, rect);
