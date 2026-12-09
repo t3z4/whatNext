@@ -6,8 +6,7 @@
 
 use crate::state::{App, OrderDialogState};
 use crate::theme::{rgb, SP_1, SP_3};
-use crate::tokens::rows::TITLE_SIZE;
-use crate::tokens::TEXT_CAPTION;
+use crate::tokens::{rows::TITLE_SIZE, TEXT_CAPTION as CAPTION};
 use eframe::egui::{self, RichText, Vec2};
 
 /// The order status's display word for a wire spelling.
@@ -73,7 +72,7 @@ impl App {
                         summary.push_str(word);
                     }
                     ui.label(
-                        RichText::new(summary).size(TEXT_CAPTION).color(rgb(t.text_secondary)),
+                        RichText::new(summary).size(CAPTION).color(rgb(t.text_secondary)),
                     );
                     ui.add_space(SP_3);
                     match &state {
@@ -82,7 +81,7 @@ impl App {
                         }
                         OrderDialogState::Failed(message) => {
                             ui.label(
-                                RichText::new(message).size(TEXT_CAPTION).color(rgb(t.danger)),
+                                RichText::new(message).size(CAPTION).color(rgb(t.danger)),
                             );
                             let (c, r) = crate::crash_ui::error_action_row(ui, rgb(t.accent));
                             copy_report |= c;
@@ -90,7 +89,7 @@ impl App {
                             if self.error_copied_fresh() {
                                 ui.label(
                                     RichText::new(crate::i18n::t("error.copied"))
-                                        .size(TEXT_CAPTION)
+                                        .size(CAPTION)
                                         .color(rgb(t.text_secondary)),
                                 );
                             }
@@ -132,7 +131,7 @@ impl App {
                                 for (vname, vvalue) in &item.variant {
                                     ui.label(
                                         RichText::new(format!("{vname}: {vvalue}"))
-                                            .size(TEXT_CAPTION)
+                                            .size(CAPTION)
                                             .color(rgb(t.text_faint)),
                                     );
                                 }

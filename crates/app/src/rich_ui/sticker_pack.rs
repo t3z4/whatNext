@@ -25,8 +25,7 @@
 //! session), that pack, with the matched file highlighted.
 
 use super::*;
-use crate::tokens::rich::{ROW_SIZE, STICKER_RADIUS};
-use crate::tokens::{TEXT_CAPTION, TEXT_MICRO};
+use crate::tokens::{rich::{ROW_SIZE, STICKER_RADIUS}, TEXT_CAPTION as CAPTION, TEXT_MICRO as MICRO};
 
 /// Finds the local pack file whose decoded texture is
 /// `target`: the one honest link between a sticker bubble and
@@ -213,7 +212,7 @@ impl App {
                                             "count",
                                             &view.stickers.len().to_string(),
                                         ))
-                                        .size(TEXT_CAPTION)
+                                        .size(CAPTION)
                                         .color(rgb(t.text_secondary)),
                                     );
                                 }
@@ -270,7 +269,7 @@ impl App {
                                 );
                                 ui.label(
                                     RichText::new(crate::i18n::t("stickers.in_favorites"))
-                                        .size(TEXT_CAPTION)
+                                        .size(CAPTION)
                                         .color(rgb(t.text_secondary)),
                                 );
                             });
@@ -366,7 +365,7 @@ impl App {
                                                                         "stickers.sticker",
                                                                     ),
                                                                     egui::FontId::proportional(
-                                                                        TEXT_MICRO,
+                                                                        MICRO,
                                                                     ),
                                                                     rgb(t.text_faint),
                                                                 );

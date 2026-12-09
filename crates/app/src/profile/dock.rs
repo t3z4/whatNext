@@ -5,9 +5,8 @@
 
 use super::ProfileIntents;
 use crate::icons::Icon;
-use crate::theme::{rgb, SP_1, SP_2, SP_3, SP_SECTION, TEXT_BODY};
-use crate::tokens::profile::*;
-use crate::tokens::TEXT_CAPTION;
+use crate::theme::{rgb, SP_1, SP_2, SP_3, SP_SECTION, BODY};
+use crate::tokens::{profile::*, TEXT_CAPTION as CAPTION};
 use crate::widgets::{chip, paint_chat_avatar_state, verified_badge};
 use core::model::Chat;
 use core::theme::Tokens;
@@ -143,7 +142,7 @@ pub(super) fn profile_title_block(
         );
     }
     ui.vertical_centered(|ui| {
-        ui.label(RichText::new(subtitle).size(TEXT_CAPTION).color(rgb(t.text_secondary)));
+        ui.label(RichText::new(subtitle).size(CAPTION).color(rgb(t.text_secondary)));
     });
 }
 /// The margin the header title keeps from the dock's edges:
@@ -210,7 +209,7 @@ pub(super) const DOCK_ICON_X: f32 = 19.0;
 pub(super) const DOCK_LABEL_X: f32 = 38.0;
 
 /// The least width a member row's name keeps, however long
-/// the member label beside it runs. At TEXT_BODY
+/// the member label beside it runs. At BODY
 /// (15 px) 72 px fits a short name, or the head of a longer
 /// one plus its ellipsis, so the name always reads as a name
 /// and never as nothing; the geometry leaves the
@@ -296,11 +295,11 @@ pub(super) fn dock_card_section<R>(
     dock_card(ui, t, |ui| {
         ui.horizontal(|ui| {
             ui.add_space(DOCK_LABEL_X);
-            ui.label(RichText::new(title).size(TEXT_CAPTION).strong().color(rgb(t.text_primary)));
+            ui.label(RichText::new(title).size(CAPTION).strong().color(rgb(t.text_primary)));
         });
         if let Some(caption) = caption {
             dock_prose(ui, |ui| {
-                ui.label(RichText::new(caption).size(TEXT_CAPTION).color(rgb(t.text_faint)));
+                ui.label(RichText::new(caption).size(CAPTION).color(rgb(t.text_faint)));
             });
         }
         ui.add_space(SP_1);
@@ -358,7 +357,7 @@ pub(super) fn dock_row(
     let mut job = egui::text::LayoutJob::single_section(
         label.to_owned(),
         egui::TextFormat {
-            font_id: crate::theme::medium(TEXT_BODY),
+            font_id: crate::theme::medium(BODY),
             color: rgb(label_color),
             ..Default::default()
         },
@@ -412,14 +411,14 @@ pub(super) fn dock_stat_row(
         egui::pos2(rect.left() + DOCK_LABEL_X, rect.center().y),
         egui::Align2::LEFT_CENTER,
         label,
-        crate::theme::medium(TEXT_BODY),
+        crate::theme::medium(BODY),
         rgb(t.text_primary),
     );
     ui.painter().text(
         egui::pos2(rect.right() - 26.0, rect.center().y),
         egui::Align2::RIGHT_CENTER,
         value,
-        crate::theme::medium(TEXT_BODY),
+        crate::theme::medium(BODY),
         rgb(t.text_secondary),
     );
     crate::icons::draw(
@@ -467,7 +466,7 @@ pub(super) fn dock_info_row(
         let mut job = egui::text::LayoutJob::single_section(
             text.to_owned(),
             egui::TextFormat {
-                font_id: egui::FontId::proportional(TEXT_CAPTION),
+                font_id: egui::FontId::proportional(CAPTION),
                 color: rgb(t.text_secondary),
                 ..Default::default()
             },
@@ -506,7 +505,7 @@ pub(super) fn dock_info_row(
     let mut job = egui::text::LayoutJob::single_section(
         label.to_owned(),
         egui::TextFormat {
-            font_id: crate::theme::medium(TEXT_BODY),
+            font_id: crate::theme::medium(BODY),
             color: rgb(label_color),
             ..Default::default()
         },
@@ -519,7 +518,7 @@ pub(super) fn dock_info_row(
         let mut job = egui::text::LayoutJob::single_section(
             subtitle.to_owned(),
             egui::TextFormat {
-                font_id: egui::FontId::proportional(TEXT_CAPTION),
+                font_id: egui::FontId::proportional(CAPTION),
                 color: rgb(t.text_secondary),
                 ..Default::default()
             },
@@ -534,7 +533,7 @@ pub(super) fn dock_info_row(
             egui::pos2(rect.right() - 26.0, rect.center().y),
             egui::Align2::RIGHT_CENTER,
             value,
-            crate::theme::medium(TEXT_BODY),
+            crate::theme::medium(BODY),
             rgb(t.text_secondary),
         );
         crate::icons::draw(
@@ -630,7 +629,7 @@ pub(crate) fn verify_body(
         (false, false) => crate::i18n::tf("profile.verify_other_pending", "name", chat_title),
     };
     dock_prose(ui, |ui| {
-        ui.label(RichText::new(text).size(TEXT_CAPTION).color(rgb(t.text_secondary)));
+        ui.label(RichText::new(text).size(CAPTION).color(rgb(t.text_secondary)));
     });
 }
 
@@ -929,7 +928,7 @@ pub(crate) fn profile_user_body(
     if let Some(about) = about {
         dock_card_section(ui, t, &crate::i18n::t("profile.about"), None, |ui| {
             dock_prose(ui, |ui| {
-                ui.label(RichText::new(about).size(TEXT_CAPTION).color(rgb(t.text_secondary)));
+                ui.label(RichText::new(about).size(CAPTION).color(rgb(t.text_secondary)));
             });
         });
     }
@@ -978,11 +977,11 @@ pub(crate) fn profile_ai_body(
     intents: &mut ProfileIntents,
 ) {
     ui.add_space(SP_2);
-    ui.label(RichText::new(description).size(TEXT_CAPTION).color(rgb(t.text_secondary)));
+    ui.label(RichText::new(description).size(CAPTION).color(rgb(t.text_secondary)));
     ui.add_space(SP_3);
     ui.label(
         RichText::new(crate::i18n::t("profile.ai_suggest_label"))
-            .size(TEXT_CAPTION)
+            .size(CAPTION)
             .strong()
             .color(rgb(t.text_primary)),
     );
