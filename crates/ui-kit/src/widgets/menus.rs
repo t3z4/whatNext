@@ -27,6 +27,32 @@ use egui::{self, FontId};
 mod nav;
 use nav::{menu_nav_begin, menu_nav_close, menu_nav_end, menu_nav_register};
 
+/// Opens the keyboard-navigation scope for a hand-rolled
+/// menu area (the chat row menu and its submenu flyout,
+/// which paint their own frames instead of riding
+/// [`menu_popup`]): rows painted until [`menu_scope_end`]
+/// register into it, and the arrows, Home, End and Tab
+/// answer against them exactly as in a shell menu.
+/// `anchor` is the trigger the arrows enter from; a
+/// submenu flyout anchors on its parent row, so ArrowRight
+/// from that row enters the flyout at its first row once
+/// the flyout stands open.
+pub fn menu_scope_begin(ctx: &egui::Context, key: &str, anchor: Option<egui::Id>) {
+    menu_nav_begin(ctx, egui::Id::unique(("menu_nav", key)), anchor, true);
+}
+
+/// Closes the scope [`menu_scope_begin`] pushed.
+pub fn menu_scope_end(ctx: &egui::Context, key: &str) {
+    menu_nav_end(ctx, egui::Id::unique(("menu_nav", key)));
+}
+
+/// The hand-rolled menu closed: focus returns to the
+/// widget that held it when the menu opened, the shell
+/// menus' rule.
+pub fn menu_scope_close(ctx: &egui::Context, key: &str, anchor: Option<egui::Id>) {
+    menu_nav_close(ctx, egui::Id::unique(("menu_nav", key)), anchor);
+}
+
 /// The narrowest a popup menu's inner width (inside the frame)
 /// may be. The native kebab is compact and vertical: it hugs
 /// its longest label (owner, 9 Dec 2026, the 200 pt floor read
