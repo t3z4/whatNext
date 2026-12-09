@@ -542,12 +542,13 @@ pub fn chip(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) -> egui::
         Vec2::new(text_size.x + 2.0 * CHIP_PAD_X, CHIP_HEIGHT),
         Sense::click(),
     );
-    let hov = crate::anim::hover_factor(ui, ("chip", label, selected), response.hovered());
-    let press = crate::anim::press_factor(
-        ui,
-        ("chip", label, selected),
-        response.is_pointer_button_down_on(),
-    );
+    // The factor keys name the chip, not its selection state:
+    // keying on `selected` seeded a fresh resting factor on
+    // every toggle, so the wash snapped instead of crossfading
+    // through the click that selected the chip.
+    let hov = crate::anim::hover_factor(ui, ("chip", label), response.hovered());
+    let press =
+        crate::anim::press_factor(ui, ("chip", label), response.is_pointer_button_down_on());
     let fill = if selected {
         let rest = t.chip_active;
         let base = core::theme::mix(rest, core::theme::hover_step(rest), hov);
@@ -659,10 +660,12 @@ pub fn icon_button_on(
         let fill = core::theme::mix(t.bg_panel, hover, hov);
         ui.painter().circle_filled(rect.center(), size / 2.0, rgb(fill));
     }
+    // The glyph tone crossfades on the same hover factor as
+    // the wash; snapping it on the hover edge while the wash
+    // eased read as two different controls.
     let color = match fg {
         Some(c) => rgb(c),
-        None if resp.hovered() => rgb(t.text_primary),
-        None => rgb(t.text_secondary),
+        None => rgb(core::theme::mix(t.text_secondary, t.text_primary, hov)),
     };
     if resp.has_focus() {
         // The keyboard focus ring: the text fields' 1.5 px accent
