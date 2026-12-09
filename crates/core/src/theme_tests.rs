@@ -473,17 +473,9 @@ fn mix_is_monotonic_and_symmetric() {
         let current = mix(a, b, t);
         // Each channel moves toward its target, never past
         // it and never backwards.
-        for (before, now, target) in [
-            (prev.0, current.0, b.0),
-            (prev.1, current.1, b.1),
-            (prev.2, current.2, b.2),
-        ] {
-            if target >= a.0 && now != prev.0 {
-                // Direction is per channel; checked below by
-                // the symmetry assertion instead.
-                let _ = (before, now);
-            }
-        }
+        assert!(prev.0 <= current.0 && current.0 <= b.0, "red at {t}");
+        assert!(prev.1 >= current.1 && current.1 >= b.1, "green at {t}");
+        assert!(prev.2 <= current.2 && current.2 <= b.2, "blue at {t}");
         assert_eq!(mix(a, b, t), mix(b, a, 1.0 - t), "symmetry at {t}");
         prev = current;
     }
