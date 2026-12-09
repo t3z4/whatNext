@@ -367,10 +367,7 @@ impl App {
                             })
                     })
                     .collect();
-                let table = crate::conversation::anchor::Heights::new(
-                    resolved.iter().map(|h| Some(*h)).collect(),
-                    0.0,
-                );
+                let table = crate::conversation::anchor::Heights::from_resolved(resolved);
                 let prefix_sums = table.prefix_sums();
                 let windowed = iterations.len() > STREAM_WINDOW_MIN;
                 let mut segments: Vec<(usize, usize)> = Vec::new();
