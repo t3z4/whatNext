@@ -499,6 +499,22 @@ fn map_interaction(
     // Interaction: drag pans the map, a click drops the pin,
     // dragging near the pin moves the pin, wheel zooms.
     let pointer = response.interact_pointer_pos();
+    // The map wears the drag cursor family every map wears:
+    // an open hand over the tiles, a closed hand while
+    // panning, and the pointing hand near the pin, where a
+    // drag moves the pin instead of the map. The floating
+    // layers keep their own cursors.
+    let hover = ui.input(|i| i.pointer.hover_pos());
+    if response.dragged() && !pointer.is_some_and(over_layer) {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+    } else if response.hovered() && !hover.is_some_and(over_layer) {
+        let near_pin = hover.is_some_and(|pos| pos.distance(pin_pos) < 40.0);
+        ui.ctx().set_cursor_icon(if near_pin {
+            egui::CursorIcon::PointingHand
+        } else {
+            egui::CursorIcon::Grab
+        });
+    }
     if response.dragged() && !pointer.is_some_and(over_layer) {
         let delta = response.drag_delta();
         let near_pin = pointer.is_some_and(|pos| pos.distance(pin_pos) < 40.0);
