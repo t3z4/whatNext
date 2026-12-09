@@ -790,11 +790,8 @@ fn draw_label_color_grid(ui: &mut egui::Ui, t: Tokens, current: Option<i32>) -> 
                     );
                 }
                 ui.add_space(10.0);
-                let label = crate::i18n::tf(
-                    "labels.color_number",
-                    "number",
-                    &(index + 1).to_string(),
-                );
+                let label =
+                    crate::i18n::tf("labels.color_number", "number", &(index + 1).to_string());
                 resp.widget_info(|| {
                     egui::WidgetInfo::selected(
                         egui::Role::RadioButton,

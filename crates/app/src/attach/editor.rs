@@ -541,9 +541,7 @@ impl App {
             resp.widget_info(|| {
                 egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, label.clone())
             });
-            let resp = resp
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text(label);
+            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label);
             ui.painter().circle_filled(
                 rect.center(),
                 10.0,

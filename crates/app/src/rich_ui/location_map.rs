@@ -583,11 +583,7 @@ fn draw_search_layer(
             rgb(t.bg_panel),
         );
         if clear_resp.has_focus() {
-            painter.circle_stroke(
-                clear_rect.center(),
-                14.25,
-                Stroke::new(1.5_f32, rgb(t.accent)),
-            );
+            painter.circle_stroke(clear_rect.center(), 14.25, Stroke::new(1.5_f32, rgb(t.accent)));
         }
         let clear_label = crate::i18n::t("attach.location_search_clear");
         clear_resp.widget_info(|| {
@@ -798,9 +794,7 @@ fn draw_zoom_capsule(ui: &mut egui::Ui, t: Tokens, draft: &mut LocationDraft, re
             );
         }
         let hint = crate::i18n::t(hint_key);
-        resp.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Button, enabled, hint.clone())
-        });
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, hint.clone()));
         painter.text(
             cell.center(),
             Align2::CENTER_CENTER,
@@ -809,10 +803,7 @@ fn draw_zoom_capsule(ui: &mut egui::Ui, t: Tokens, draft: &mut LocationDraft, re
             rgb(if enabled { t.text_primary } else { t.text_faint }),
         );
         if enabled
-            && resp
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text(hint)
-                .clicked()
+            && resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(hint).clicked()
         {
             if index == 0 {
                 draft.zoom += 1;

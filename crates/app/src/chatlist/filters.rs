@@ -212,19 +212,11 @@ pub(super) fn filter_labels_button(
 ) -> FilterLabelPick {
     let (rect, resp) = ui.allocate_exact_size(egui::Vec2::splat(28.0), egui::Sense::click());
     let label = crate::i18n::t("lists.filter_by_list");
-    resp.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone())
-    });
-    let resp = resp
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(label);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label);
     ui.painter().circle_filled(rect.center(), 14.0, rgb(t.bg_panel_alt));
     if resp.has_focus() {
-        ui.painter().circle_stroke(
-            rect.center(),
-            13.25,
-            egui::Stroke::new(1.5_f32, rgb(t.accent)),
-        );
+        ui.painter().circle_stroke(rect.center(), 13.25, egui::Stroke::new(1.5_f32, rgb(t.accent)));
     }
     crate::icons::draw(
         ui.painter(),

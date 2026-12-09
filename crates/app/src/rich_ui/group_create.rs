@@ -404,14 +404,9 @@ fn participant_chip(
                     rgb(t.text_secondary),
                     rgb(t.bg_panel_alt),
                 );
-                let remove_label =
-                    crate::i18n::tf("common.remove_named", "name", &contact.name);
+                let remove_label = crate::i18n::tf("common.remove_named", "name", &contact.name);
                 resp.widget_info(|| {
-                    egui::WidgetInfo::labeled(
-                        egui::Role::Button,
-                        true,
-                        remove_label.clone(),
-                    )
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, remove_label.clone())
                 });
                 if resp
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
