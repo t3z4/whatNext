@@ -127,7 +127,11 @@ fn native_light_table_is_the_wds_palette() {
     assert_eq!(t.bg_chat, Rgb(0xF5, 0xF1, 0xEB));
     assert_eq!(t.text_primary, Rgb(0x0A, 0x0A, 0x0A));
     assert_eq!(t.text_secondary, Rgb(0x66, 0x66, 0x66));
-    assert_eq!(t.accent, Rgb(0x1D, 0xAA, 0x61));
+    // The accent is the WDS light accent stepped to AA
+    // depth for small text (see the constructor note);
+    // faint text is the family secondary grey-blue.
+    assert_eq!(t.accent, Rgb(0x16, 0x81, 0x4A));
+    assert_eq!(t.text_faint, Rgb(0x66, 0x77, 0x81));
     assert_eq!(t.chip_active, Rgb(0xD9, 0xFD, 0xD3));
     assert_eq!(t.bubble_out, Rgb(0xD9, 0xFD, 0xD3));
     assert_eq!(t.bubble_in, t.bg_panel);

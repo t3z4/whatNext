@@ -656,18 +656,25 @@ impl Tokens {
     /// (#F7F5F3, shared with the chat tray), `bg_panel` the
     /// white default surface, `bg_panel_alt` the composer
     /// rung (#FFFFFF), `bg_chat` the chat wallpaper (#F5F1EB),
-    /// `chip_active` the selected filter surface (#D9FDD3),
-    /// `accent` the WDS light accent (#1DAA61) and `tick_read`
-    /// the read-content color (#007BFC). Two entries are
+    /// `chip_active` the selected filter surface (#D9FDD3)
+    /// and `tick_read` the read-content color (#007BFC). The
+    /// accent steps down from the WDS light accent (#1DAA61,
+    /// 3.0:1 on white, below AA for the small link and label
+    /// text it paints) to the same hue at AA depth (#16814A,
+    /// 4.9:1 on white); the badge keeps the native bright
+    /// green. Two entries are
     /// documented composites of alpha spec values: the
     /// deemphasized content color (black at 60 percent) stands
     /// as `text_secondary` #666666, its pixel-confirmed value
     /// on the white composer pill, and the divider line (black
     /// at 10 percent over the white panel) stands as `border`
-    /// #E6E6E6. `bg_search`, `bg_tile`, `bg_tile_alt` and
-    /// `text_faint` have no WDS counterpart and no native
-    /// light measurement: they keep the family values and
-    /// stay UNVERIFIED.
+    /// #E6E6E6. `bg_search`, `bg_tile` and `bg_tile_alt`
+    /// have no WDS counterpart and no native light
+    /// measurement: they keep the family values and stay
+    /// UNVERIFIED. `text_faint` takes the family's own
+    /// secondary grey-blue (#667781) instead of the paler
+    /// step it carried (#7A8891, 3.2:1 on the chat ground),
+    /// so faint text clears 4:1 on every light surface.
     #[must_use]
     pub fn native_light() -> Self {
         let badge = Rgb(0x25, 0xD3, 0x66);
@@ -684,8 +691,8 @@ impl Tokens {
             bg_chat: Rgb(0xF5, 0xF1, 0xEB),
             text_primary: Rgb(0x0A, 0x0A, 0x0A),
             text_secondary: Rgb(0x66, 0x66, 0x66),
-            text_faint: Rgb(0x7A, 0x88, 0x91),
-            accent: Rgb(0x1D, 0xAA, 0x61),
+            text_faint: Rgb(0x66, 0x77, 0x81),
+            accent: Rgb(0x16, 0x81, 0x4A),
             bubble_in: Rgb(0xFF, 0xFF, 0xFF),
             bubble_out: Rgb(0xD9, 0xFD, 0xD3),
             badge_bg: badge,

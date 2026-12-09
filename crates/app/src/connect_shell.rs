@@ -30,8 +30,11 @@ pub(crate) const CARD: Rgb = Rgb(0xFF, 0xFF, 0xFF);
 pub(crate) const INK: Rgb = Rgb(0x1C, 0x1E, 0x21);
 /// Secondary ink (captions, the footer lock line).
 pub(crate) const INK_SECONDARY: Rgb = Rgb(0x54, 0x65, 0x6F);
-/// Faint ink (the terms line, the lock glyph).
-pub(crate) const INK_FAINT: Rgb = Rgb(0x86, 0x96, 0xA0);
+/// Faint ink (the terms line, the lock glyph): the family
+/// secondary grey-blue. The paler step this
+/// carried (#8696A0) sat near 3:1 on the card, below AA
+/// for the terms line it paints.
+pub(crate) const INK_FAINT: Rgb = Rgb(0x66, 0x77, 0x81);
 /// Hairlines on the shell: field borders, step discs, the
 /// step connector.
 pub(crate) const HAIRLINE: Rgb = Rgb(0xD1, 0xD7, 0xDB);
