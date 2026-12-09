@@ -62,6 +62,22 @@ fn fit_text(painter: &egui::Painter, text: &str, font: egui::FontId, max_w: f32)
     format!("{out}…")
 }
 
+/// Where the thumbnail strip starts: centred while it
+/// fits the panel, and once it outgrows the panel (many
+/// files, or a narrow window) shifted like a carousel so
+/// the selected tile stays in view with its neighbours,
+/// clamped so neither end overshoots the panel edge.
+/// Without the shift the outer tiles painted off-panel
+/// and could never be selected or removed.
+fn strip_start_x(panel: egui::Rect, total: f32, selected_center: f32) -> f32 {
+    let margin = 12.0;
+    if total + margin * 2.0 <= panel.width() {
+        return panel.center().x - total / 2.0;
+    }
+    let centred = panel.center().x - selected_center;
+    centred.clamp(panel.right() - margin - total, panel.left() + margin)
+}
+
 /// The texture the stage paints for the selected file: a
 /// photo decodes at stage size (the 160 px strip thumbnail
 /// would smear across the screen), cached by path in the
@@ -461,8 +477,18 @@ impl App {
         let tile = 54.0;
         let gap = 8.0;
         let total = (len as f32 + 1.0) * tile + (len as f32) * gap;
-        let mut x = panel.center().x - total / 2.0;
+        let selected_center = selected as f32 * (tile + gap) + tile / 2.0;
+        let mut x = strip_start_x(panel, total, selected_center);
         let y = panel.bottom() - 148.0;
+        // Tiles shifted off either edge clip at the panel
+        // instead of painting over the conversation beside
+        // the stage.
+        let clip = egui::Rect::from_min_max(
+            egui::pos2(panel.left(), y - 6.0),
+            egui::pos2(panel.right(), y + tile + 6.0),
+        );
+        let saved_clip = ui.clip_rect();
+        ui.set_clip_rect(saved_clip.intersect(clip));
         let mut select: Option<usize> = None;
         let mut remove: Option<usize> = None;
         let mut add_more: Option<StagedKind> = None;
@@ -603,6 +629,7 @@ impl App {
                     Some(self.conversation.composer.staged.len() - 1);
             }
         }
+        ui.set_clip_rect(saved_clip);
         add_more
     }
 
@@ -770,7 +797,7 @@ fn draw_doc_send_disc(
 
 #[cfg(test)]
 mod tests {
-    use super::{doc_size_label, first_staged_item};
+    use super::{doc_size_label, first_staged_item, strip_start_x};
     use crate::state::{StagedKind, StagedMedia};
 
     fn staged_item(kind: StagedKind, name: &str) -> StagedMedia {
@@ -813,4 +840,22 @@ mod tests {
         assert_eq!(doc_size_label(24 * 1024), "24 KB");
         assert_eq!(doc_size_label(3 * 1024 * 1024 / 2), "1.5 MB");
     }
+    /// The strip centres while it fits and carousels once
+    /// it outgrows the panel, keeping the selected tile in
+    /// view without overshooting either edge.
+    #[test]
+    fn strip_carousels_when_it_outgrows_the_panel() {
+        let panel = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(400.0, 800.0));
+        // Three tiles plus add fit: centred.
+        assert_eq!(strip_start_x(panel, 240.0, 27.0), 80.0);
+        // Twelve tiles (736 wide) on a 400 panel: the first
+        // tile selected pins the strip to the left margin,
+        // the last pins it to the right, and a middle
+        // selection centres its tile.
+        assert_eq!(strip_start_x(panel, 736.0, 27.0), 12.0);
+        assert_eq!(strip_start_x(panel, 736.0, 709.0), 400.0 - 12.0 - 736.0);
+        let start = strip_start_x(panel, 736.0, 368.0);
+        assert_eq!(start + 368.0, 200.0, "selected tile centred");
+    }
 }
+
