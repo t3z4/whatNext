@@ -187,6 +187,24 @@ fn viewed_marks_advance_the_open_index() {
 }
 
 #[test]
+fn feed_rows_order_segments_by_timestamp_not_arrival() {
+    let ctx = egui::Context::default();
+    let mut app = updates_app(&ctx);
+    // Arrival order is newest first; the ring and the open
+    // index still read oldest first.
+    app.apply_status_received(status("s3", SARAH, "Sarah", "three", 3_000, false));
+    app.apply_status_received(status("s1", SARAH, "Sarah", "one", 1_000, false));
+    app.apply_status_received(status("s2", SARAH, "Sarah", "two", 2_000, false));
+    app.panels.updates.viewed.insert("s1".to_owned());
+    let rows = app.feed_rows();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].count, 3);
+    assert_eq!(rows[0].latest, 3_000);
+    assert_eq!(rows[0].segments, vec![true, false, false]);
+    assert_eq!(rows[0].open_index, 1);
+}
+
+#[test]
 fn posted_then_echo_keeps_one_entry() {
     let ctx = egui::Context::default();
     let mut app = updates_app(&ctx);
