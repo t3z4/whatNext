@@ -381,10 +381,11 @@ fn button_impl(
         label_budget,
     );
     let galley = painter.layout_job(job);
+    let shown_w = galley.size().x;
     painter.galley(label_center - galley.size() / 2.0, galley, rgb(text));
     if loading {
         let spinner_rect = egui::Rect::from_center_size(
-            Pos2::new(label_center.x - text_w / 2.0 - 11.0, prect.center().y),
+            Pos2::new(label_center.x - shown_w / 2.0 - 11.0, prect.center().y),
             Vec2::splat(14.0),
         );
         let mut slot = ui.new_child(egui::UiBuilder::new().max_rect(spinner_rect));
