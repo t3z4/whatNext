@@ -570,6 +570,24 @@ impl App {
         let dock_secs = (crate::motion::dur::SLIDE / 1000.0) as f32;
         let dock_w = crate::anim::scalar(root, "profile_dock_w", dock_target, dock_secs);
         let dock_exiting = !dock_open;
+        if self.shell.single_pane && dock_w > 0.5 {
+            // Single-pane: the dock is the only screen, at the
+            // zone's full width. Painting it as a right panel
+            // beside a central conversation left a sliver of
+            // the conversation and its floating composer
+            // bleeding past the dock's left edge at phone
+            // width; the phone anatomy is a screen swap, so
+            // the conversation is not drawn under it at all.
+            dock_overlay::paint_overlay_dock(
+                self,
+                root,
+                t,
+                zone_rect,
+                zone_rect.width(),
+                dock_exiting,
+            );
+            return;
+        }
         if dock_w > 0.5 && !dock_overlay {
             let panel = egui::Panel::right("profile_dock")
                 .exact_size(dock_w)
