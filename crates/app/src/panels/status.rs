@@ -3380,6 +3380,15 @@ impl App {
         let tab = self.panels.updates.composer_emoji_tab;
         let query = self.panels.updates.composer_emoji_query.trim().to_lowercase();
         let recents = self.conversation.picker.emoji_recents.clone();
+        let any_match = query.is_empty()
+            || crate::rich_ui::emoji::GROUPS
+                .iter()
+                .any(|group| group.emoji.iter().any(|entry| crate::rich_ui::emoji::matches(entry, &query)));
+        if !any_match {
+            child.label(
+                RichText::new(crate::i18n::t("search.no_results")).color(rgb(t.text_secondary)),
+            );
+        }
         crate::widgets::show_scroll_area(
             &mut child,
             "status_composer_emoji_grid",
@@ -3556,6 +3565,12 @@ impl App {
         if contacts.is_empty() {
             child.label(
                 RichText::new(crate::i18n::t("updates.privacy_none")).color(rgb(t.text_secondary)),
+            );
+        } else if !query.is_empty()
+            && !contacts.iter().any(|(_, name)| name.to_lowercase().contains(&query))
+        {
+            child.label(
+                RichText::new(crate::i18n::t("search.no_results")).color(rgb(t.text_secondary)),
             );
         } else {
             crate::widgets::show_scroll_area(
