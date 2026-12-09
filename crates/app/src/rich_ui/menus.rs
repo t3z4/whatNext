@@ -2470,7 +2470,12 @@ impl App {
                         t.text_secondary,
                     );
                 }
-                if self.panels.new_chat.checking.is_some() {
+                // One spinner per surface: saving and
+                // checking are the same wait in sequence,
+                // never two loading rows stacked.
+                if self.panels.new_chat.saving.is_none()
+                    && self.panels.new_chat.checking.is_some()
+                {
                     ui.add_space(SP_1);
                     crate::widgets::loading_row(
                         ui,
