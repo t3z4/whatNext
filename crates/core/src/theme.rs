@@ -1051,12 +1051,11 @@ impl Tokens {
                 return candidate;
             }
         }
-        let pole =
-            if relative_luminance(self.text_primary) > relative_luminance(self.bg_panel) {
-                WHITE
-            } else {
-                BLACK
-            };
+        let pole = if relative_luminance(self.text_primary) > relative_luminance(self.bg_panel) {
+            WHITE
+        } else {
+            BLACK
+        };
         for step in 1..=20 {
             let candidate = mix(self.text_primary, pole, step as f32 / 20.0);
             if clears(candidate) {
