@@ -68,10 +68,9 @@ pub(super) fn paint_overlay_dock(
     );
     let mut dock_ui = root.new_child(
         egui::UiBuilder::new()
-            .max_rect(dock_rect.shrink2(egui::vec2(
-                f32::from(DRAWER_INSET_X),
-                f32::from(DRAWER_INSET_Y),
-            )))
+            .max_rect(
+                dock_rect.shrink2(egui::vec2(f32::from(DRAWER_INSET_X), f32::from(DRAWER_INSET_Y))),
+            )
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
     app.draw_dock_content(&mut dock_ui, exiting);

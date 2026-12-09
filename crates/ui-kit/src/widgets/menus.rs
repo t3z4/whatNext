@@ -864,7 +864,10 @@ mod tests {
             assert_eq!(menu.inner_margin, egui::Margin::symmetric(0, crate::theme::MENU_PAD_Y));
             assert_eq!(
                 padded.inner_margin,
-                egui::Margin::symmetric(crate::theme::POPOVER_PADDING, crate::theme::POPOVER_PADDING)
+                egui::Margin::symmetric(
+                    crate::theme::POPOVER_PADDING,
+                    crate::theme::POPOVER_PADDING
+                )
             );
             assert_eq!(menu.shadow, padded.shadow);
             assert_eq!(menu.stroke, padded.stroke);
