@@ -357,7 +357,7 @@ pub(super) fn dock_row(
     let mut job = egui::text::LayoutJob::single_section(
         label.to_owned(),
         egui::TextFormat {
-            font_id: crate::theme::medium(BODY),
+            font_id: crate::theme::medium(TEXT_BODY),
             color: rgb(label_color),
             ..Default::default()
         },
@@ -411,14 +411,14 @@ pub(super) fn dock_stat_row(
         egui::pos2(rect.left() + DOCK_LABEL_X, rect.center().y),
         egui::Align2::LEFT_CENTER,
         label,
-        crate::theme::medium(BODY),
+        crate::theme::medium(TEXT_BODY),
         rgb(t.text_primary),
     );
     ui.painter().text(
         egui::pos2(rect.right() - 26.0, rect.center().y),
         egui::Align2::RIGHT_CENTER,
         value,
-        crate::theme::medium(BODY),
+        crate::theme::medium(TEXT_BODY),
         rgb(t.text_secondary),
     );
     crate::icons::draw(
@@ -505,7 +505,7 @@ pub(super) fn dock_info_row(
     let mut job = egui::text::LayoutJob::single_section(
         label.to_owned(),
         egui::TextFormat {
-            font_id: crate::theme::medium(BODY),
+            font_id: crate::theme::medium(TEXT_BODY),
             color: rgb(label_color),
             ..Default::default()
         },
@@ -533,7 +533,7 @@ pub(super) fn dock_info_row(
             egui::pos2(rect.right() - 26.0, rect.center().y),
             egui::Align2::RIGHT_CENTER,
             value,
-            crate::theme::medium(BODY),
+            crate::theme::medium(TEXT_BODY),
             rgb(t.text_secondary),
         );
         crate::icons::draw(
