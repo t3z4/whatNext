@@ -714,7 +714,7 @@ mod tests {
         let screen = egui::Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0));
         let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
         let mut out = ctx.run_ui(input, |ctx| {
-            let mut root = egui::Ui::new(
+            let root = egui::Ui::new(
                 ctx.clone(),
                 egui::Id::unique("bug_center_panel_test_root"),
                 egui::UiBuilder::new().max_rect(screen),
@@ -784,7 +784,7 @@ mod tests {
         for _ in 0..3 {
             let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
             let mut out = ctx.run_ui(input, |ctx| {
-                let mut root = egui::Ui::new(
+                let root = egui::Ui::new(
                     ctx.clone(),
                     egui::Id::unique("bug_center_empty_test_root"),
                     egui::UiBuilder::new().max_rect(screen),
