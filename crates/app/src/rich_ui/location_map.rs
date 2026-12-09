@@ -72,6 +72,24 @@ pub(crate) fn tile_at(latitude: f64, longitude: f64, zoom: u8) -> (u32, u32) {
     )
 }
 
+/// The OpenStreetMap link for a received location card, or
+/// `None` when the coordinates are not a real place. The
+/// values are sender-controlled payload, so a non-finite or
+/// out-of-range pair opens nothing instead of handing the
+/// system browser a malformed link.
+pub(crate) fn osm_map_url(latitude: f64, longitude: f64) -> Option<String> {
+    if !latitude.is_finite()
+        || !longitude.is_finite()
+        || !(-90.0..=90.0).contains(&latitude)
+        || !(-180.0..=180.0).contains(&longitude)
+    {
+        return None;
+    }
+    Some(format!(
+        "https://www.openstreetmap.org/?mlat={latitude}&mlon={longitude}#map=16/{latitude}/{longitude}"
+    ))
+}
+
 fn http_agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(std::time::Duration::from_secs(15)))
@@ -904,6 +922,16 @@ mod tests {
         let mut orange = vec![240, 180, 120, 255];
         darken_tile_pixels(&mut orange);
         assert!(orange[0] > orange[2], "{orange:?}");
+    }
+
+    #[test]
+    fn osm_map_url_refuses_coordinates_that_are_not_a_place() {
+        assert!(osm_map_url(-6.1754, 106.8272).is_some());
+        assert!(osm_map_url(90.0, 180.0).is_some());
+        assert!(osm_map_url(90.1, 0.0).is_none());
+        assert!(osm_map_url(0.0, -180.1).is_none());
+        assert!(osm_map_url(f64::NAN, 0.0).is_none());
+        assert!(osm_map_url(0.0, f64::INFINITY).is_none());
     }
 
     #[test]
