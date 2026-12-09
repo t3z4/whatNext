@@ -111,12 +111,10 @@ fn format_duration_label(secs: u32) -> String {
     }
 }
 
-/// The row's day: "Today"/"Yesterday", the weekday inside
-/// the past week, and the calendar date beyond it (a
-/// weekday alone cannot name a call from weeks ago), all
-/// in the active locale. Relative days are decided on the
-/// local day grid, never by matching the formatter's
-/// locale-following words.
+/// The row's day: "Today"/"Yesterday", weekday inside the
+/// past week, calendar date beyond it, in the active
+/// locale. Decided on the local day grid, never by
+/// matching the formatter's locale-following words.
 fn relative_day(timestamp: i64) -> String {
     let day = crate::live::local_day(timestamp);
     let today = crate::live::local_day(crate::state::now_unix() as i64);
@@ -137,9 +135,8 @@ fn missed_date_label(timestamp: i64) -> String {
     format!("{d:02}/{m:02}/{y}")
 }
 
-/// The direction glyph a row shows: the missed glyph for a
-/// missed call whatever its direction, the made / received
-/// glyphs for connected calls.
+/// Direction glyph: missed whatever its direction, else
+/// the made/received glyphs for connected calls.
 fn direction_icon(entry: &CallEntry) -> crate::icons::Icon {
     if entry.missed {
         crate::icons::Icon::CallMissed
@@ -172,9 +169,8 @@ fn day_time_line(entry: &CallEntry) -> String {
     line
 }
 
-/// The glyph a row's call-back action carries: the camera for
-/// a video entry, the handset for a voice one, so the action
-/// restarts the kind of call the entry records.
+/// Call-back glyph: camera for video, handset for voice,
+/// so the action restarts the recorded kind of call.
 fn call_back_icon(entry: &CallEntry) -> crate::icons::Icon {
     if entry.kind == CallKind::Video {
         crate::icons::Icon::Video
