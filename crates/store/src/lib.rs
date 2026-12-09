@@ -64,6 +64,10 @@ mod lock_tests;
 #[path = "edge_tests.rs"]
 mod edge_tests;
 
+#[cfg(test)]
+#[path = "pure_tests.rs"]
+mod pure_tests;
+
 pub use search::SearchHit;
 
 use backend::{LiveChat, LiveChatKind, LiveMessage};

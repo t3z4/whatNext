@@ -537,6 +537,20 @@ mod tests {
     }
 
     #[test]
+    fn dedupe_key_ignores_the_chain_but_not_the_origin() {
+        let a = ErrorOrigin::new("channels", "fetch", "refused", vec!["outer".into()]);
+        let chain = vec!["other".into(), "root".into()];
+        let b = ErrorOrigin::new("channels", "fetch", "refused", chain);
+        assert_eq!(a.dedupe_key(), b.dedupe_key(), "chain detail is not identity");
+        let c = ErrorOrigin::new("channels", "fetch", "timeout", vec!["outer".into()]);
+        assert_ne!(a.dedupe_key(), c.dedupe_key());
+        let d = ErrorOrigin::new("calls", "fetch", "refused", vec!["outer".into()]);
+        assert_ne!(a.dedupe_key(), d.dedupe_key());
+        let e = ErrorOrigin::new("channels", "send", "refused", vec!["outer".into()]);
+        assert_ne!(a.dedupe_key(), e.dedupe_key(), "operation is part of identity");
+    }
+
+    #[test]
     fn issue_url_stays_within_browser_limits_for_a_huge_report() {
         let huge = "attachment refused for a very long file name ".repeat(1_000);
         let report = ErrorReport::capture(

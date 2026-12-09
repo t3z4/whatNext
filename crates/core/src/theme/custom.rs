@@ -256,7 +256,7 @@ impl CustomTheme {
             // The badge derives from the accent only for
             // a directed choice: the native badge is not
             // the accent on the light table (#25D366
-            // against #1DAA61), so stamping it for the
+            // against #16814A), so stamping it for the
             // green choice recolored every badge while
             // the page promised the native theme.
             t.badge_bg = accent;
