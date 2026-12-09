@@ -328,8 +328,7 @@ fn seek_action_request(ui: &egui::Ui, position: f64, duration: f64) -> Option<f6
         if let Some(value) = set {
             return Some(seek_clamp(value, duration));
         }
-        let steps = input.num_accesskit_action_requests(seek_slider_id(), Action::Increment)
-            as f64
+        let steps = input.num_accesskit_action_requests(seek_slider_id(), Action::Increment) as f64
             - input.num_accesskit_action_requests(seek_slider_id(), Action::Decrement) as f64;
         (steps != 0.0).then(|| seek_clamp(position + steps * seek_step(duration), duration))
     })
@@ -914,10 +913,8 @@ mod tests {
     fn tab_sequence(mut draw: impl FnMut(&mut egui::Ui), tabs: usize) -> Vec<Option<egui::Id>> {
         let ctx = egui::Context::default();
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(800.0, 600.0));
-        let mut out = ctx.run_ui(
-            egui::RawInput { screen_rect: Some(screen), ..Default::default() },
-            &mut draw,
-        );
+        let mut out = ctx
+            .run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, &mut draw);
         out.textures_delta.clear();
         let mut focused = Vec::new();
         for _ in 0..tabs {
@@ -975,8 +972,7 @@ mod tests {
     fn top_bar_tabs_in_reading_order_with_the_overflow_rows_after_it() {
         let focused = tab_sequence(
             |ui| {
-                let bar =
-                    egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(800.0, 64.0));
+                let bar = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(800.0, 64.0));
                 let _ = viewer_top_bar(ui, bar, core::theme::Tokens::dark(), false, false, true);
             },
             7,
@@ -1003,18 +999,18 @@ mod tests {
         let mut draw = |ui: &mut egui::Ui, starred: bool| {
             let _ = viewer_top_bar(ui, bar, core::theme::Tokens::dark(), false, starred, false);
         };
-        let mut out = ctx.run_ui(
-            egui::RawInput { screen_rect: Some(screen), ..Default::default() },
-            |ui| draw(ui, false),
-        );
+        let mut out = ctx
+            .run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
+                draw(ui, false)
+            });
         out.textures_delta.clear();
         ctx.memory_mut(|m| m.request_focus(viewer_bar_id("star")));
         // The toggle flips the label to unstar; the seat's id
         // does not move, so the focus survives the frame.
-        let mut out = ctx.run_ui(
-            egui::RawInput { screen_rect: Some(screen), ..Default::default() },
-            |ui| draw(ui, true),
-        );
+        let mut out = ctx
+            .run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
+                draw(ui, true)
+            });
         out.textures_delta.clear();
         assert_eq!(ctx.memory(|m| m.focused()), Some(viewer_bar_id("star")));
     }

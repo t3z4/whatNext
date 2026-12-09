@@ -84,8 +84,7 @@ impl App {
                             dot,
                             dot_label.as_deref(),
                             t,
-                        )
-                        {
+                        ) {
                             self.shell.screen = screen;
                             // Rail navigation lands on the new
                             // screen's list; only in single-pane
