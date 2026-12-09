@@ -294,7 +294,7 @@ pub(super) fn paint_media(
             // A sticker paints at sticker size (its longest
             // side capped, its own aspect kept), never as a
             // photo card: no frame, no caption, no label.
-            let (w, h) = sticker_dims(media.photo_aspect);
+            let (w, h) = sticker_dims_capped(media.photo_aspect, frame.inner_max.max(0.0));
             let rect = Rect::from_min_size(Pos2::new(x, y), Vec2::new(w, h));
             if media.sticker_tile == crate::media::PhotoTile::Real {
                 if let Some(tex) = media.own_photo {
