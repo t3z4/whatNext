@@ -47,10 +47,9 @@ impl App {
         // backend is chosen before the window exists).
         group_label(ui, t, &crate::i18n::t("advanced_page.renderer"));
         settings_card(ui, t, |ui| {
-            for (value, key) in [
-                ("glow", "advanced_page.renderer_glow"),
-                ("wgpu", "advanced_page.renderer_wgpu"),
-            ] {
+            for (value, key) in
+                [("glow", "advanced_page.renderer_glow"), ("wgpu", "advanced_page.renderer_wgpu")]
+            {
                 let label = crate::i18n::t(key);
                 if radio_row(ui, t, self.settings.advanced_renderer == value, None, &label, "")
                     && self.settings.advanced_renderer != value
