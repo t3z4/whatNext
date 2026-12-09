@@ -443,9 +443,7 @@ fn popup_header(ui: &mut egui::Ui, t: core::theme::Tokens, view: &PopupView<'_>)
                     .replace("{total}", &total.to_string())
                     .replace("{new}", &new.to_string())
                     .replace("{critical}", &critical.to_string());
-                ui.label(
-                    RichText::new(summary).size(TEXT_CAPTION).color(rgb(t.text_secondary)),
-                );
+                ui.label(RichText::new(summary).size(TEXT_CAPTION).color(rgb(t.text_secondary)));
             }
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -508,7 +506,8 @@ fn pill_action(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str, primary: 
     let (rect, resp) =
         ui.allocate_exact_size(egui::Vec2::new(text_w + 28.0, 32.0), egui::Sense::click());
     let hov = crate::anim::hover_factor(ui, ("bug_pill_action", label), resp.hovered());
-    let press = crate::anim::press_factor(ui, ("bug_pill_action", label), resp.is_pointer_button_down_on());
+    let press =
+        crate::anim::press_factor(ui, ("bug_pill_action", label), resp.is_pointer_button_down_on());
     let base = if primary { t.accent } else { t.bg_search };
     let fill = rgb(core::theme::mix(base, t.text_primary, 0.08 * hov + 0.06 * press));
     ui.painter().rect_filled(rect, egui::CornerRadius::same(16), fill);
@@ -535,10 +534,9 @@ fn severity_chip(ui: &mut egui::Ui, t: core::theme::Tokens, severity: Severity) 
         Severity::Critical => (t.danger, t.on_accent()),
     };
     let font = egui::FontId::proportional(TEXT_CAPTION);
-    let text_w = ui
-        .ctx()
-        .fonts_mut(|f| f.layout_no_wrap(label.clone(), font, rgb(ink)).size().x);
-    let (rect, _) = ui.allocate_exact_size(egui::Vec2::new(text_w + 16.0, 20.0), egui::Sense::hover());
+    let text_w = ui.ctx().fonts_mut(|f| f.layout_no_wrap(label.clone(), font, rgb(ink)).size().x);
+    let (rect, _) =
+        ui.allocate_exact_size(egui::Vec2::new(text_w + 16.0, 20.0), egui::Sense::hover());
     ui.painter().rect_filled(rect, egui::CornerRadius::same(10), rgb(fill));
     ui.painter().text(
         rect.center(),
@@ -613,7 +611,11 @@ fn bug_entry_row(
             );
             ui.add_space(SP_1);
             let meta = if entry.kind == BugKind::Crash {
-                format!("{} \u{b7} {}", format_when(entry.at_unix), crate::i18n::t("bug_center.crash"))
+                format!(
+                    "{} \u{b7} {}",
+                    format_when(entry.at_unix),
+                    crate::i18n::t("bug_center.crash")
+                )
             } else if let Some(origin) = &entry.origin {
                 format!("{}/{} \u{b7} {}", origin.subsystem, origin.operation, origin.kind)
             } else {
