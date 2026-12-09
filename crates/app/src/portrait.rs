@@ -424,6 +424,7 @@ impl App {
                     rgb(t.on_accent()),
                     fill,
                 );
+                paint_fab_focus(ui, t, body, &resp);
                 if resp.clicked() {
                     clicked = true;
                 }
@@ -466,6 +467,7 @@ impl App {
                     rgb(t.on_accent()),
                     fill,
                 );
+                paint_fab_focus(ui, t, body, &resp);
                 if resp.clicked() {
                     clicked = true;
                 }
@@ -507,6 +509,7 @@ impl App {
                     rgb(t.on_accent()),
                     fill,
                 );
+                paint_fab_focus(ui, t, body, &resp);
                 let resp = resp
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
                     .on_hover_text(crate::i18n::t("updates.composer_title"));
@@ -526,6 +529,21 @@ fn paint_fab(painter: &egui::Painter, t: core::theme::Tokens, r: Rect, fill: egu
     let radius = r.width() / 2.0;
     painter.add(crate::theme::overlay_shadow(t).as_shape(r, CornerRadius::same(radius as u8)));
     painter.circle_filled(r.center(), radius, fill);
+}
+
+
+/// The FABs' keyboard focus ring: the shared 1.5 px ring in
+/// the on-accent tone just inside the disc, the header
+/// circle button's idiom. The FABs rested with no focus
+/// answer at all, so tabbing onto one was invisible.
+fn paint_fab_focus(ui: &egui::Ui, t: core::theme::Tokens, body: Rect, resp: &egui::Response) {
+    if resp.has_focus() {
+        ui.painter().circle_stroke(
+            body.center(),
+            body.width() / 2.0 - 1.5,
+            egui::Stroke::new(1.5_f32, rgb(t.on_accent())),
+        );
+    }
 }
 
 /// The FABs' shared fill: accent at rest, crossfading toward
@@ -564,31 +582,30 @@ fn paint_tab_pill(
     // instead of teleporting. Hover and press washes paint
     // under it on their own springs.
     let seat = crate::anim::selection_factor(ui, ("portrait_tab", key), selected);
-    if !selected {
-        let hov = crate::anim::hover_factor(ui, ("portrait_tab", key), response.hovered());
-        let press = crate::anim::press_factor(
-            ui,
-            ("portrait_tab", key),
-            response.is_pointer_button_down_on(),
+    // The factors run in both selection states: skipping
+    // them while selected left stale values behind, so the
+    // wash snapped when the tab lost selection under a
+    // parked pointer.
+    let hov = crate::anim::hover_factor(ui, ("portrait_tab", key), response.hovered());
+    let press = crate::anim::press_factor(
+        ui,
+        ("portrait_tab", key),
+        response.is_pointer_button_down_on(),
+    );
+    if !selected && (hov > 0.001 || press > 0.001) {
+        // Chained mixes, so releasing a press or dragging
+        // off a held tab crossfades instead of snapping.
+        let fill = core::theme::mix(
+            core::theme::mix(t.bg_panel, t.bg_panel_alt, hov),
+            core::theme::pressed_step(t.bg_panel_alt),
+            press,
         );
-        if press > 0.001 {
-            let pressed = core::theme::pressed_step(t.bg_panel_alt);
-            let fill = core::theme::mix(t.bg_panel_alt, pressed, press);
-            glyph_bg = rgb(fill);
-            ui.painter().rect_filled(
-                pill,
-                CornerRadius::same((pill.height() / 2.0).round() as u8),
-                rgb(fill),
-            );
-        } else if hov > 0.001 {
-            let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
-            glyph_bg = rgb(fill);
-            ui.painter().rect_filled(
-                pill,
-                CornerRadius::same((pill.height() / 2.0).round() as u8),
-                rgb(fill),
-            );
-        }
+        glyph_bg = rgb(fill);
+        ui.painter().rect_filled(
+            pill,
+            CornerRadius::same((pill.height() / 2.0).round() as u8),
+            rgb(fill),
+        );
     }
     if seat > 0.001 {
         // The selected pill: the native selected tint, the
@@ -599,10 +616,23 @@ fn paint_tab_pill(
         // phone bar's active tab wears). The glyph background
         // follows the same fill so knocked-out details open
         // onto the pill the user sees.
+        // The selected pill steps on hover and press like
+        // the selected chip it shares its fill with, so the
+        // current tab still answers the pointer.
+        let rest = t.chip_active;
+        let stepped = if selected {
+            core::theme::mix(
+                core::theme::mix(rest, core::theme::hover_step(rest), hov),
+                core::theme::pressed_step(rest),
+                press,
+            )
+        } else {
+            rest
+        };
         if seat > 0.5 {
-            glyph_bg = rgb(t.chip_active);
+            glyph_bg = rgb(stepped);
         }
-        let base = rgb(t.chip_active);
+        let base = rgb(stepped);
         let fill = egui::Color32::from_rgba_unmultiplied(
             base.r(),
             base.g(),
@@ -723,7 +753,19 @@ fn bottom_tab(ui: &mut egui::Ui, t: core::theme::Tokens, slot: Rect, tab: Bottom
         label_font,
         label_color,
     );
-    response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label);
+    if response.has_focus() {
+        // The keyboard focus ring around the pill, the
+        // shared 1.5 px accent idiom; tabbing the bar was
+        // invisible before. No tooltip: the label is already
+        // painted under the glyph, so a tooltip would only
+        // repeat it after a delay.
+        ui.painter().rect_stroke(
+            pill,
+            CornerRadius::same((pill.height() / 2.0).round() as u8),
+            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
     clicked
 }
 
