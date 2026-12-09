@@ -11,6 +11,14 @@ versioning.
 - Arch Linux packaging: a `PKGBUILD` under
   `packaging/arch` builds and installs whatNext with
   makepkg and pacman; Arch is not a release asset yet
+- Bug center issue management: every collected error is an
+  issue with a stable fingerprint, state (new, seen,
+  reported, fixed in a version) and severity, persisted
+  across restarts; issues group by subsystem, search and
+  filter by state, expand into developer detail (origin,
+  cause chain, fingerprint, state controls), and report in
+  one tap, singly or as a whole visible set, as
+  GitHub-ready markdown or an exported diagnostic bundle
 - Advanced settings for whatNext itself, separate from
   the WhatsApp settings: renderer choice (OpenGL or
   Wgpu, applies on restart), render scale, frame rate

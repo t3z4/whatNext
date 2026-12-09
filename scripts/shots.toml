@@ -389,7 +389,7 @@ name = "bug-center"
 group = "chatlist"
 mode = "demo"
 args = ["--screen", "bug-center", "--error-notice"]
-notes = "The bug center popup over the chat list: the seeded Error notice logged with its origin, count and first/last seen, plus Copy and Report actions. A seeded crash file adds the crash entry."
+notes = "The bug center popup over the chat list: the seeded Error notice as a managed issue with severity, state, origin, count and first/last seen, grouped by subsystem under search, state filter chips and Report all / Copy bundle / Export bundle actions. A seeded crash file adds the crash entry."
 
 [[scenario]]
 name = "bug-center-empty"
