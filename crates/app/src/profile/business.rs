@@ -386,7 +386,7 @@ fn hours_list(ui: &mut egui::Ui, t: Tokens, profile: &LiveBusinessProfile) {
 /// expansion is view state, not app state: it lives in the
 /// frame data under the business's own id, the way the
 /// composer keeps its per-frame marks there.
-pub(super) fn hours_expanded_id(jid: &str) -> egui::Id {
+fn hours_expanded_id(jid: &str) -> egui::Id {
     egui::Id::unique(("business_hours_expanded", jid))
 }
 
@@ -395,7 +395,7 @@ pub(super) fn hours_expanded_id(jid: &str) -> egui::Id {
 /// native form: the status row itself already carries
 /// today's state ("Open now" plus today's hours), so the
 /// week's list is revealed on demand, not stacked open.
-fn hours_expanded(ctx: &egui::Context, jid: &str) -> bool {
+pub(super) fn hours_expanded(ctx: &egui::Context, jid: &str) -> bool {
     ctx.data(|d| d.get_temp::<bool>(hours_expanded_id(jid))).unwrap_or(false)
 }
 
