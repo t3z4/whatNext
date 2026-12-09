@@ -42,6 +42,14 @@ pub(crate) fn initial_settings(args: &Args, tab_arg: &Option<String>) -> Setting
     SettingsState {
         settings_search: args.settings_search.clone().unwrap_or_default(),
         zoom_percent: 100,
+        advanced_renderer: "glow".to_owned(),
+        advanced_render_scale: 100,
+        advanced_frame_cap: 0,
+        advanced_animations: true,
+        advanced_media_cap: 1024,
+        advanced_cache_scale: 100,
+        advanced_debug: false,
+        advanced_last_frame: None,
         enter_sends: true,
         spell_check: true,
         spell_personal: Vec::new(),
@@ -56,6 +64,7 @@ pub(crate) fn initial_settings(args: &Args, tab_arg: &Option<String>) -> Setting
             Some("privacy") => "Privacy & Security",
             Some("help") => "Help",
             Some("about") => "About",
+            Some("advanced") => "Advanced",
             // The Appearance page is gone; its tab
             // name (and the no-flag default, which
             // used to land there) now lands on the

@@ -43,7 +43,7 @@ impl App {
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 let screen = ui.ctx().content_rect();
-                let width = (screen.width() - 48.0).clamp(320.0, 880.0);
+                let width = (screen.width() - 32.0).clamp(240.0, 880.0);
                 let height = (screen.height() - 48.0).clamp(280.0, 640.0);
                 egui::Frame::new()
                     .fill(rgb(t.bg_panel))

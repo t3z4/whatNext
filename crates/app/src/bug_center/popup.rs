@@ -53,7 +53,7 @@ pub(crate) fn draw_bug_center_popup(app: &mut App, ctx: &egui::Context) {
         .order(egui::Order::Foreground)
         .show(ctx, |ui| {
             crate::theme::dialog_frame(t).show(ui, |ui| {
-                let width = (ctx.content_rect().width() - 48.0).clamp(320.0, 560.0);
+                let width = (ctx.content_rect().width() - 32.0).clamp(240.0, 560.0);
                 ui.set_width(width);
                 let (want_close, want_clear) = popup_header(ui, t, !entries.is_empty());
                 close |= want_close;
@@ -64,7 +64,7 @@ pub(crate) fn draw_bug_center_popup(app: &mut App, ctx: &egui::Context) {
                         report_bug = true;
                     }
                 } else {
-                    let max_h = (ctx.content_rect().height() - 220.0).clamp(200.0, 560.0);
+                    let max_h = (ctx.content_rect().height() - 220.0).clamp(140.0, 560.0);
                     egui::ScrollArea::vertical().max_height(max_h).show(ui, |ui| {
                         for (i, entry) in entries.iter().enumerate() {
                             bug_entry_row(

@@ -96,7 +96,7 @@ impl App {
         });
         ui.add_space(SP_4);
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            let width = (ui.available_width() - 56.0).clamp(280.0, 720.0);
+            let width = (ui.available_width() - 32.0).clamp(220.0, 720.0);
             let offset = ((ui.available_width() - width) / 2.0).max(0.0);
             ui.horizontal(|ui| {
                 ui.add_space(offset);
