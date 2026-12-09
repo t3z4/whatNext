@@ -8,7 +8,7 @@ use super::dock::{dock_separator, DOCK_LABEL_X};
 use super::ProfileIntents;
 use crate::icons::Icon;
 use crate::theme::{rgb, SP_2, SP_SECTION, TEXT_BODY};
-use crate::widgets::paint_chat_avatar_photo;
+use crate::widgets::paint_chat_avatar_state;
 use core::model::{Chat, ChatKind};
 use core::theme::Tokens;
 use eframe::egui::{self, RichText};
@@ -27,7 +27,7 @@ pub(crate) struct CommonGroup {
     /// The member-names line under the group name.
     pub members_line: String,
     /// The group's resolved avatar photo, when one is loaded.
-    pub photo: Option<egui::TextureId>,
+    pub photo: crate::widgets::AvatarPhoto,
 }
 
 /// The circular Search action under a contact's identity
@@ -124,7 +124,7 @@ fn common_group_row(ui: &mut egui::Ui, t: Tokens, group: &CommonGroup) -> bool {
         ui.painter().rect_filled(rect, egui::CornerRadius::same(t.radius.small), rgb(fill));
     }
     let center = egui::pos2(rect.left() + 26.0, rect.center().y);
-    paint_chat_avatar_photo(ui.painter(), center, 22.0, &group.chat, group.photo);
+    paint_chat_avatar_state(ui.painter(), center, 22.0, &group.chat, group.photo);
     let text_x = rect.left() + 58.0;
     let text_max = (rect.right() - text_x).max(0.0);
     let mut y = rect.top() + if group.caption.is_some() { 6.0 } else { 10.0 };

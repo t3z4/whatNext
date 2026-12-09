@@ -6,6 +6,7 @@ use construct_parts::*;
 
 mod construct_args;
 mod construct_parts;
+pub(crate) use construct_parts::demo_seed_chats;
 
 impl App {
     pub(crate) fn new(args: Args, egui_ctx: &egui::Context) -> Self {
@@ -39,6 +40,7 @@ impl App {
         apply_early_args(&mut app, &args);
         apply_live_args(&mut app, &args, egui_ctx);
         apply_fake_backend(&mut app, &args);
+        apply_demo_session_arg(&mut app, &args);
         apply_status_args(&mut app, &args);
         apply_selection_args(&mut app, &args);
         apply_dialog_args(&mut app, &args);

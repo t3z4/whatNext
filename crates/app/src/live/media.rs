@@ -215,63 +215,35 @@ impl crate::state::App {
         self.media.live_avatar_textures.get(jid)
     }
 
-    /// The profile photo for one identity addressed by JID (a
-    /// group member, a message sender): the real picture through
-    /// the avatar pipeline in a live session, the bundled
-    /// portrait for the name in demo mode.
-    pub(crate) fn member_avatar_photo(
+    pub(crate) fn avatar_state(&self, jid: &str) -> crate::widgets::AvatarPhoto {
+        super::avatar_state::avatar_state(self, jid)
+    }
+
+    pub(crate) fn member_avatar_state(
         &mut self,
         ctx: &egui::Context,
         jid: &str,
         label: &str,
-    ) -> Option<egui::TextureId> {
-        if self.session.live.is_some() {
-            self.ensure_avatar(ctx, jid);
-            self.live_avatar(jid).map(|tex| tex.id())
-        } else {
-            self.demo_avatar(ctx, label)
-        }
+    ) -> crate::widgets::AvatarPhoto {
+        super::avatar_state::member_avatar_state(self, ctx, jid, label)
     }
 
-    /// The avatar photo for one chat, for every surface that
-    /// paints a chat's avatar (list row, conversation header,
-    /// call card): in a live session, the chat JID's real
-    /// profile picture through the avatar pipeline; otherwise
-    /// the demo portrait for a DM persona. `None` paints the
-    /// default avatar for the chat's kind.
-    pub(crate) fn chat_avatar_photo(
+    pub(crate) fn chat_avatar_state(
         &mut self,
         ctx: &egui::Context,
         chat: &core::model::Chat,
-    ) -> Option<egui::TextureId> {
-        self.chat_avatar_photo_for(ctx, chat.id, chat.kind, &chat.title)
+    ) -> crate::widgets::AvatarPhoto {
+        super::avatar_state::chat_avatar_state(self, ctx, chat)
     }
 
-    /// The same resolution as [`App::chat_avatar_photo`] for a
-    /// surface that holds only a chat's identity: the funnel
-    /// reads nothing beyond the id, the kind and the title, so
-    /// a caller with no `Chat` at hand (the global search rows)
-    /// resolves the identical photo without cloning the chat
-    /// and its message history.
-    pub(crate) fn chat_avatar_photo_for(
+    pub(crate) fn chat_avatar_state_for(
         &mut self,
         ctx: &egui::Context,
         id: u64,
         kind: core::model::ChatKind,
         title: &str,
-    ) -> Option<egui::TextureId> {
-        if self.session.live.is_some() {
-            let jid = self.session.live.as_ref().and_then(|s| s.jids.get(&id)).cloned();
-            if let Some(jid) = jid {
-                self.ensure_avatar(ctx, &jid);
-                return self.live_avatar(&jid).map(|tex| tex.id());
-            }
-            return None;
-        }
-        if kind == core::model::ChatKind::Dm {
-            return self.demo_avatar(ctx, title);
-        }
-        None
+    ) -> crate::widgets::AvatarPhoto {
+        super::avatar_state::chat_avatar_state_for(self, ctx, id, kind, title)
     }
 
     /// Ensures one sticker's bytes are on their way, mirroring

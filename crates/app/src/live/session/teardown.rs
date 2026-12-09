@@ -31,8 +31,11 @@ pub(super) fn clear_status_mirror(app: &mut crate::state::App) {
 /// linked a real account, so the caller gates on that.
 pub(super) fn clear_ended_session_store(app: &mut crate::state::App) {
     let data_dir = backend::data_dir();
+    // Only the ended slot's archive goes: other stored
+    // accounts keep theirs.
+    let archive = super::archive_path_for(&data_dir, &app.session.account_id);
     for suffix in ["", "-wal", "-shm"] {
-        let _ = std::fs::remove_file(data_dir.join(format!("archive.db{suffix}")));
+        let _ = std::fs::remove_file(format!("{}{suffix}", archive.display()));
     }
     app.session.blocked_chats.clear();
     app.session.archive_reopen = None;

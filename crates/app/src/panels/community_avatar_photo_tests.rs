@@ -2,7 +2,7 @@
 //! The community home's group rows must wear the same
 //! resolved photo the chat list paints for the same chat:
 //! in a live session a group's real picture comes through
-//! the shared funnel (`App::chat_avatar_photo`), and a row
+//! the shared funnel (`App::chat_avatar_state`), and a row
 //! that paints the fallback disc instead drops it. These
 //! tests stage a fake live session whose avatar pipeline
 //! has already decoded a distinct texture per group, then
@@ -235,9 +235,23 @@ fn the_funnel_resolves_the_group_photos_the_rows_display() {
         let find = |id: u64| proof.app.chatlist.chats.iter().find(|c| c.id == id).unwrap().clone();
         (find(GROUP_ID), find(CANDIDATE_ID), find(NO_PHOTO_ID))
     };
-    assert_eq!(proof.app.chat_avatar_photo(&proof.ctx, &group), Some(proof.group_tex));
-    assert_eq!(proof.app.chat_avatar_photo(&proof.ctx, &candidate), Some(proof.candidate_tex));
-    assert_eq!(proof.app.chat_avatar_photo(&proof.ctx, &no_photo), None);
+    assert_eq!(
+        proof.app.chat_avatar_state(&proof.ctx, &group),
+        crate::widgets::AvatarPhoto::Photo(proof.group_tex)
+    );
+    assert_eq!(
+        proof.app.chat_avatar_state(&proof.ctx, &candidate),
+        crate::widgets::AvatarPhoto::Photo(proof.candidate_tex)
+    );
+    // The staged channel's receiver is dropped, so the fetch
+    // cannot leave and the known-absent default stands; with
+    // the fetch in flight the same chat reads Loading.
+    proof.app.session.live.as_mut().unwrap().avatar_requested.insert(NO_PHOTO_JID.to_owned());
+    assert_eq!(
+        proof.app.chat_avatar_state(&proof.ctx, &no_photo),
+        crate::widgets::AvatarPhoto::Loading,
+        "a picture still in flight reads Loading, never the default"
+    );
 }
 
 #[test]

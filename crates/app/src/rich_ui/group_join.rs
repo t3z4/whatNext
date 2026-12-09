@@ -69,7 +69,7 @@ pub(crate) fn draw_join_preview(
         return;
     }
     app.ensure_avatar(ui.ctx(), &preview.group_jid);
-    let photo = app.live_avatar(&preview.group_jid).map(|tex| tex.id());
+    let photo = app.avatar_state(&preview.group_jid);
     ui.add_space(SP_2);
     egui::Frame::new()
         .fill(rgb(t.bg_panel_alt))
@@ -79,22 +79,16 @@ pub(crate) fn draw_join_preview(
             ui.horizontal(|ui| {
                 let (rect, _) =
                     ui.allocate_exact_size(egui::Vec2::splat(44.0), egui::Sense::hover());
-                match photo {
-                    Some(tex) => {
-                        crate::widgets::paint_photo_avatar(ui.painter(), rect.center(), 22.0, tex);
-                    }
-                    None => {
-                        let seed = preview.title.bytes().fold(0u8, |acc, b| acc.wrapping_add(b));
-                        crate::widgets::paint_avatar(
-                            ui.painter(),
-                            rect.center(),
-                            22.0,
-                            &preview.title,
-                            true,
-                            seed,
-                        );
-                    }
-                }
+                let seed = preview.title.bytes().fold(0u8, |acc, b| acc.wrapping_add(b));
+                crate::widgets::paint_avatar_state(
+                    ui.painter(),
+                    rect.center(),
+                    22.0,
+                    &preview.title,
+                    true,
+                    seed,
+                    photo,
+                );
                 ui.add_space(SP_1);
                 ui.vertical(|ui| {
                     ui.label(

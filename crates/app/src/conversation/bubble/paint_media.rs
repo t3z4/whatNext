@@ -219,49 +219,46 @@ pub(super) fn paint_media(
                     Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0)),
                     Color32::WHITE,
                 );
-            } else {
+            } else if media.photo_tile == crate::media::PhotoTile::Failed {
                 painter.rect_filled(
                     img_rect,
                     CornerRadius::same(INNER_CARD_RADIUS),
                     rgb(t.bg_panel_alt),
                 );
                 let center = img_rect.center();
-                if media.photo_tile == crate::media::PhotoTile::Loading {
-                    // A fetch in flight must read as waiting,
-                    // never as the idle placeholder: the shared
-                    // spinner sits in the tile instead of the
-                    // glyph the idle tile wears.
-                    let spinner_rect = Rect::from_center_size(center, Vec2::splat(20.0));
-                    let mut slot = ui.new_child(
-                        egui::UiBuilder::new()
-                            .max_rect(spinner_rect)
-                            .layout(Layout::centered_and_justified(egui::Direction::TopDown)),
-                    );
-                    crate::widgets::spinner(&mut slot, 20.0);
-                } else {
-                    crate::icons::draw(
-                        painter,
-                        crate::icons::Icon::Image,
-                        Pos2::new(center.x, center.y - 8.0),
-                        crate::icons::SIZE_LARGE,
-                        rgb(t.text_faint),
-                        rgb(t.bg_panel_alt),
-                    );
-                }
-                if media.photo_tile == crate::media::PhotoTile::Failed {
-                    let g = layout_text(
-                        ui,
-                        &crate::i18n::t("photo.unavailable"),
-                        FontId::proportional(10.0),
-                        rgb(t.text_faint),
-                        inner_w - 16.0,
-                    );
-                    painter.galley(
-                        Pos2::new(center.x - g.size().x / 2.0, center.y + 10.0),
-                        g,
-                        rgb(t.text_faint),
-                    );
-                }
+                crate::icons::draw(
+                    painter,
+                    crate::icons::Icon::Image,
+                    Pos2::new(center.x, center.y - 8.0),
+                    crate::icons::SIZE_LARGE,
+                    rgb(t.text_faint),
+                    rgb(t.bg_panel_alt),
+                );
+                let g = layout_text(
+                    ui,
+                    &crate::i18n::t("photo.unavailable"),
+                    FontId::proportional(10.0),
+                    rgb(t.text_faint),
+                    inner_w - 16.0,
+                );
+                painter.galley(
+                    Pos2::new(center.x - g.size().x / 2.0, center.y + 10.0),
+                    g,
+                    rgb(t.text_faint),
+                );
+            } else {
+                // Loading (or not yet requested): the tile is
+                // a skeleton block in the photo's own shape,
+                // never a glyph or spinner standing in for
+                // the picture. Only a failed fetch, above,
+                // wears the unavailable glyph and label.
+                crate::widgets::paint_skeleton_block(
+                    painter,
+                    img_rect,
+                    INNER_CARD_RADIUS,
+                    t,
+                    (msg.id % 10) as usize,
+                );
             }
             if !caption.is_empty() {
                 let caption_display = core::bidi::display(caption);
@@ -306,14 +303,16 @@ pub(super) fn paint_media(
                         Color32::WHITE,
                     );
                 }
-            } else if media.sticker_tile == crate::media::PhotoTile::Loading {
-                let spinner_rect = Rect::from_center_size(rect.center(), Vec2::splat(20.0));
-                let mut slot = ui.new_child(
-                    egui::UiBuilder::new()
-                        .max_rect(spinner_rect)
-                        .layout(Layout::centered_and_justified(egui::Direction::TopDown)),
+            } else if media.sticker_tile != crate::media::PhotoTile::Failed {
+                // Loading or not yet requested: a skeleton
+                // block in the sticker's shape, no glyph.
+                crate::widgets::paint_skeleton_block(
+                    painter,
+                    rect,
+                    INNER_CARD_RADIUS,
+                    t,
+                    (msg.id % 10) as usize,
                 );
-                crate::widgets::spinner(&mut slot, 20.0);
             } else {
                 painter.rect_filled(
                     rect,
@@ -374,11 +373,25 @@ pub(super) fn paint_media(
             } else {
                 let tile = photo_tile_size(media.video_aspect, inner_w);
                 let img_rect = Rect::from_min_size(Pos2::new(x, y), tile);
-                painter.rect_filled(
-                    img_rect,
-                    CornerRadius::same(INNER_CARD_RADIUS),
-                    rgb(t.bg_panel_alt),
-                );
+                if media.video_tile == crate::media::VideoTile::Thumb && media.video_thumb.is_some()
+                {
+                    painter.rect_filled(
+                        img_rect,
+                        CornerRadius::same(INNER_CARD_RADIUS),
+                        rgb(t.bg_panel_alt),
+                    );
+                } else {
+                    // No poster frame yet: the tile is a
+                    // skeleton block under the play control,
+                    // never a flat placeholder panel.
+                    crate::widgets::paint_skeleton_block(
+                        painter,
+                        img_rect,
+                        INNER_CARD_RADIUS,
+                        t,
+                        (msg.id % 10) as usize,
+                    );
+                }
                 // The video's own thumbnail paints when its
                 // bytes are here: a real frame of the video,
                 // never a generated picture. Without one the
@@ -541,18 +554,10 @@ pub(super) fn paint_media(
                     let fill = inner_card_fill(t, mine);
                     painter.circle_filled(disc, 19.0, fill);
                     if state == crate::state::VoiceFetchState::Loading {
-                        // The muted disc alone reads as
-                        // disabled, not as working: the shared
-                        // spinner rides on the disc while the
-                        // bytes are in flight, so the wait
-                        // reads as a wait.
-                        let disc_rect = Rect::from_center_size(disc, Vec2::splat(38.0));
-                        let mut slot = ui.new_child(
-                            egui::UiBuilder::new()
-                                .max_rect(disc_rect)
-                                .layout(Layout::centered_and_justified(egui::Direction::TopDown)),
-                        );
-                        crate::widgets::spinner(&mut slot, 17.0);
+                        // Bytes in flight: the play disc is a
+                        // skeleton disc, never a spinner or a
+                        // muted placeholder disc.
+                        crate::widgets::paint_skeleton_disc(painter, disc, 19.0);
                     } else {
                         // Failed is the only other fetch state:
                         // the glyph swap to Info is its signal,

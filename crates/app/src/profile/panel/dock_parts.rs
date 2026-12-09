@@ -21,7 +21,7 @@ pub(crate) struct ProfileDockCtx {
     pub kind: ProfileKind,
     pub community: Option<Community>,
     pub exiting: bool,
-    pub header_photo: Option<egui::TextureId>,
+    pub header_photo: crate::widgets::AvatarPhoto,
     pub live_members: Option<Vec<crate::state::MemberRow>>,
     pub close: bool,
     pub edit_pencil: bool,
@@ -323,7 +323,7 @@ pub(crate) fn profile_dock_common_groups(
             .into_iter()
             .filter_map(|(id, _, _, members_line)| {
                 let group = app.chatlist.chats.iter().find(|c| c.id == id).cloned()?;
-                let photo = app.chat_avatar_photo(ctx, &group);
+                let photo = app.chat_avatar_state(ctx, &group);
                 Some(super::super::contact::CommonGroup {
                     caption: group.community.clone(),
                     chat: group,
@@ -420,7 +420,7 @@ impl ProfileDockCtx {
     ) -> Self {
         let t = app.tokens();
         profile_dock_release_latch(app, &chat);
-        let header_photo = app.chat_avatar_photo(&egui_ctx, &chat);
+        let header_photo = app.chat_avatar_state(&egui_ctx, &chat);
         app.fetch_group_members_once(&chat, kind);
         profile_dock_fetch_business(app, &chat, kind);
         profile_dock_reset_form(app, &chat);

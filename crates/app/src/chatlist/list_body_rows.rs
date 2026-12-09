@@ -11,21 +11,22 @@ pub(crate) struct ChatListRows {
     pub(crate) row_heights: Vec<f32>,
     pub(crate) scroll: egui::ScrollArea,
     pub(crate) no_visible: bool,
-    pub(crate) community_avatars: std::collections::HashMap<String, (u8, Option<egui::TextureId>)>,
+    pub(crate) community_avatars:
+        std::collections::HashMap<String, (u8, crate::widgets::AvatarPhoto)>,
 }
 
 pub(crate) fn chat_list_community_avatars(
     app: &mut App,
     ui: &mut egui::Ui,
     visible_idx: &[usize],
-) -> std::collections::HashMap<String, (u8, Option<egui::TextureId>)> {
-    let community_avatars: std::collections::HashMap<String, (u8, Option<egui::TextureId>)> =
+) -> std::collections::HashMap<String, (u8, crate::widgets::AvatarPhoto)> {
+    let community_avatars: std::collections::HashMap<String, (u8, crate::widgets::AvatarPhoto)> =
         if visible_idx.iter().any(|&i| app.chatlist.chats.get(i).is_some_and(chat_has_parent_line))
         {
             app.communities()
                 .into_iter()
                 .map(|c| {
-                    let photo = app.chat_avatar_photo_for(
+                    let photo = app.chat_avatar_state_for(
                         ui.ctx(),
                         c.announcement_chat_id,
                         ChatKind::Group,
@@ -124,7 +125,7 @@ pub(crate) fn draw_chat_list_row_strip(
     ui: &mut egui::Ui,
     t: Tokens,
     rows: ChatListRows,
-    photos: &mut std::collections::HashMap<u64, egui::TextureId>,
+    photos: &mut std::collections::HashMap<u64, crate::widgets::AvatarPhoto>,
 ) -> ChatListRowStrip {
     let mut clicked: Option<u64> = None;
     // A row context-menu pick (chat id, what it asks
@@ -162,9 +163,8 @@ pub(crate) fn draw_chat_list_row_strip(
                     let jid = app.session.live.as_ref().and_then(|s| s.jids.get(&chat_id)).cloned();
                     if let Some(jid) = jid {
                         app.ensure_avatar(ui.ctx(), &jid);
-                        if let Some(tex) = app.live_avatar(&jid) {
-                            photos.insert(chat_id, tex.id());
-                        }
+                        let state = app.avatar_state(&jid);
+                        photos.insert(chat_id, state);
                     }
                 }
             }
@@ -183,7 +183,7 @@ pub(crate) fn draw_chat_list_row_strip(
                     t,
                     state,
                     None,
-                    photos.get(&chat.id).copied(),
+                    photos.get(&chat.id).copied().unwrap_or_default(),
                     app.is_own_chat(chat),
                     &tags,
                     true,
@@ -441,6 +441,13 @@ pub(crate) fn draw_chat_list_empty(app: &mut App, ui: &mut egui::Ui, t: Tokens, 
     // filter or search active gets its own
     // honest state: nothing was matched
     // against anything, so "no match" would lie.
+    // While the live session is still syncing and no roster
+    // has landed, the list is loading, not empty: skeleton
+    // chat rows, never the composed empty state.
+    if app.chatlist.chats.is_empty() && app.session.live.as_ref().is_some_and(|s| s.syncing) {
+        crate::widgets::skeleton_rows(ui, t, 8, 72.0, 26.0);
+        return;
+    }
     let roster_empty = app.chatlist.chats.is_empty() && !searching;
     // A search with no result and the plain All
     // list both take the composed empty state

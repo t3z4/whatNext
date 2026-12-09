@@ -569,6 +569,11 @@ statefield SessionState synced_sticker_favorites
 statefield SessionState typing_names
 statefield SessionState unread_live
 statefield SessionState username_lookup_in_flight
+statefield SessionState account_id
+statefield SessionState known_accounts
+statefield SessionState return_account
+statefield SessionState demo_active
+statefield SessionState demo_resume_account
 statefield SettingsState animated_autoplay
 statefield SettingsState chat_doodle
 statefield SettingsState contrast

@@ -330,7 +330,11 @@ impl App {
         let mut row_pick: Option<(u64, ChannelPick)> = None;
         for chat in rows {
             let state = self.row_state_for(chat);
-            let photo = if live { self.channel_row_photo(ui.ctx(), chat.id) } else { None };
+            let photo = if live {
+                self.channel_row_photo(ui.ctx(), chat.id)
+            } else {
+                crate::widgets::AvatarPhoto::Absent
+            };
             let resp = crate::chat_list::chat_row(
                 ui,
                 chat,
@@ -881,10 +885,13 @@ impl crate::state::App {
         &mut self,
         ctx: &egui::Context,
         chat_id: u64,
-    ) -> Option<egui::TextureId> {
-        let jid = self.session.live.as_ref().and_then(|s| s.jids.get(&chat_id)).cloned()?;
+    ) -> crate::widgets::AvatarPhoto {
+        let Some(jid) = self.session.live.as_ref().and_then(|s| s.jids.get(&chat_id)).cloned()
+        else {
+            return crate::widgets::AvatarPhoto::Loading;
+        };
         self.ensure_avatar(ctx, &jid);
-        self.live_avatar(&jid).map(|tex| tex.id())
+        self.avatar_state(&jid)
     }
 
     /// Whether the open conversation is a channel whose role

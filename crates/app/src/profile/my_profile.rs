@@ -145,6 +145,7 @@ pub struct MyProfileState {
     pub seeded: bool,
     /// The account's profile as last read back (live mode only).
     pub account: Option<AccountProfile>,
+    pub profile_loading: bool,
     /// Where the in-flight live save stands.
     pub save_phase: SavePhase,
     /// A photo picked in live mode, as the file's raw bytes,
@@ -317,6 +318,7 @@ enum PhotoData {
 /// surfaces, so the account menu and the rail show the same
 /// photo as the editor.
 pub fn my_profile_sync_photo(ctx: &egui::Context, state: &mut MyProfileState, mode: MyProfileMode) {
+    state.profile_loading = mode == MyProfileMode::Live && state.account.is_none();
     let source = photo_source(state, mode);
     let key = source.as_ref().map(|(k, _)| k.clone());
     if state.photo_key == key {
@@ -369,6 +371,8 @@ fn paint_my_avatar(
             egui::Color32::WHITE,
         );
         painter.circle_stroke(center, radius, Stroke::new(1.0_f32, rgb(t.border)));
+    } else if state.profile_loading {
+        crate::widgets::paint_skeleton_disc(painter, center, radius);
     } else {
         crate::widgets::paint_own_avatar(painter, center, radius);
     }
@@ -594,12 +598,8 @@ pub fn draw_my_profile_body(
                 );
             }
             MyProfileMode::Live if state.account.is_none() => {
-                crate::widgets::loading_row(
-                    ui,
-                    &crate::i18n::t("profile.my_loading"),
-                    14.0,
-                    t.text_secondary,
-                );
+                crate::widgets::skeleton_profile_head(ui, t, 48.0);
+                crate::widgets::skeleton_fields(ui, t, 4);
             }
             _ => {
                 draw_editor_form(ui, t, state, mode, rows, &mut intents);

@@ -47,7 +47,7 @@ flags = [
     "--update-badge", "--update-available", "--update-downloading", "--update-ready",
     "--pair-code", "--pair-form", "--country-picker", "--own-business-editor",
     "--status-privacy-page", "--status-privacy-picker", "--status-viewer",
-    "--status-feed", "--status-composer", "--tab", "--notify-page", "--about-dialog", "--custom-theme",
+    "--status-feed", "--status-composer", "--tab", "--notify-page", "--about-dialog", "--custom-theme", "--demo-session",
 ]
 
 # Treatment sweep flags: restamp the surface treatment for one run.
@@ -799,14 +799,14 @@ notes = "The whatNext Custom Theme page: opt-in switch, conversation preview, ac
 name = "settings-custom-theme-gradient"
 group = "settings"
 mode = "demo"
-args = ["--screen", "settings", "--tab", "custom-theme", "--custom-theme", "gradient"]
+args = ["--screen", "settings", "--tab", "custom-theme", "--custom-theme", "--demo-session", "gradient"]
 notes = "The Custom Theme page with the gradient example enabled: preview bubbles and send disc wear the gradient, radius at the soft scale."
 
 [[scenario]]
 name = "chats-custom-theme-blue"
 group = "settings"
 mode = "demo"
-args = ["--screen", "chats", "--custom-theme", "blue"]
+args = ["--screen", "chats", "--custom-theme", "--demo-session", "blue"]
 notes = "The chat list and conversation under the blue accent custom theme."
 
 [[scenario]]
@@ -964,7 +964,7 @@ notes = "Settings > Privacy on the default message timer sub-page."
 name = "connect"
 group = "connect"
 mode = "demo"
-args = ["--screen", "connect"]
+args = ["--screen", "connect", "--theme", "light"]
 notes = "The connect (link a device) screen in demo mode. Demo mode never links; the surface is the pre-link form."
 
 [[scenario]]
@@ -1021,6 +1021,46 @@ group = "connect"
 mode = "demo"
 args = ["--screen", "connect", "--pair-form", "--country-picker"]
 notes = "The connect form's country picker open."
+
+[[scenario]]
+name = "connect-dark"
+group = "connect"
+mode = "demo"
+args = ["--screen", "connect", "--theme", "dark"]
+notes = "The connect screen in the dark scheme, with the faded demo entry under the footer."
+
+[[scenario]]
+name = "demo-session"
+group = "connect"
+mode = "demo"
+args = ["--demo-session"]
+notes = "The in-app demo session entered from the connect screen: demo banner with its exit over the seeded December chats."
+
+[[scenario]]
+name = "account-switcher"
+group = "connect"
+mode = "demo"
+env = { WHATNEXT_QA_ACCOUNTS = "Alex Morgan,Sam Carter" }
+args = ["--account-menu"]
+notes = "The account switcher listing every stored account, with Add account below."
+
+[[scenario]]
+name = "connect-narrow"
+group = "connect"
+mode = "demo"
+width = 420
+height = 800
+args = ["--screen", "connect", "--theme", "light"]
+notes = "The connect screen at a narrow width: steps, QR slot and demo entry stack inside the card."
+
+[[scenario]]
+name = "connect-narrow-dark"
+group = "connect"
+mode = "demo"
+width = 420
+height = 800
+args = ["--screen", "connect", "--theme", "dark", "--pair-form"]
+notes = "The phone-number pairing form at a narrow width in the dark scheme."
 
 [[scenario]]
 name = "treatment-sweep"

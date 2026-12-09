@@ -24,8 +24,8 @@ impl App {
     /// The profile photos for the blocked page's rows, keyed
     /// by chat id and resolved through the same funnels the
     /// chat list and the conversation header paint from
-    /// ([`App::chat_avatar_photo`] for a roster chat,
-    /// [`App::member_avatar_photo`] for an address-book
+    /// ([`App::chat_avatar_state`] for a roster chat,
+    /// [`App::member_avatar_state`] for an address-book
     /// identity the roster has no chat for): a contact that
     /// wears its photo on those surfaces wears it here too,
     /// and a contact with no photo resolves to no entry, so
@@ -37,13 +37,11 @@ impl App {
     pub(crate) fn blocked_photos(
         &mut self,
         ctx: &egui::Context,
-    ) -> std::collections::HashMap<u64, egui::TextureId> {
+    ) -> std::collections::HashMap<u64, crate::widgets::AvatarPhoto> {
         let mut photos = std::collections::HashMap::new();
         for id in self.session.blocked_chats.iter().copied().collect::<Vec<u64>>() {
             if let Some(chat) = self.chatlist.chats.iter().find(|c| c.id == id).cloned() {
-                if let Some(tex) = self.chat_avatar_photo(ctx, &chat) {
-                    photos.insert(id, tex);
-                }
+                photos.insert(id, self.chat_avatar_state(ctx, &chat));
             } else {
                 let address = self.session.live.as_ref().and_then(|session| {
                     session.jids.get(&id).map(|jid| {
@@ -57,9 +55,7 @@ impl App {
                     })
                 });
                 if let Some((jid, name)) = address {
-                    if let Some(tex) = self.member_avatar_photo(ctx, &jid, &name) {
-                        photos.insert(id, tex);
-                    }
+                    photos.insert(id, self.member_avatar_state(ctx, &jid, &name));
                 }
             }
         }
@@ -75,7 +71,7 @@ impl App {
         ui: &mut egui::Ui,
         t: core::theme::Tokens,
         entries: &[(u64, String, String)],
-        photos: &std::collections::HashMap<u64, egui::TextureId>,
+        photos: &std::collections::HashMap<u64, crate::widgets::AvatarPhoto>,
     ) -> Option<u64> {
         let mut toggle = None;
         settings_card(ui, t, |ui| {
@@ -88,33 +84,24 @@ impl App {
                     let (rect, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
                     match chat {
                         Some(chat) => {
-                            crate::widgets::paint_chat_avatar_photo(
+                            crate::widgets::paint_chat_avatar_state(
                                 ui.painter(),
                                 rect.center(),
                                 20.0,
                                 chat,
-                                photos.get(id).copied(),
+                                photos.get(id).copied().unwrap_or_default(),
                             );
                         }
-                        None => match photos.get(id) {
-                            Some(tex) => {
-                                crate::widgets::paint_photo_avatar(
-                                    ui.painter(),
-                                    rect.center(),
-                                    20.0,
-                                    *tex,
-                                );
-                            }
-                            None => {
-                                crate::widgets::paint_person_avatar(
-                                    ui.painter(),
-                                    rect.center(),
-                                    20.0,
-                                    title,
-                                    (*id % 251) as u8,
-                                );
-                            }
-                        },
+                        None => {
+                            crate::widgets::paint_person_avatar_state(
+                                ui.painter(),
+                                rect.center(),
+                                20.0,
+                                title,
+                                (*id % 251) as u8,
+                                photos.get(id).copied().unwrap_or_default(),
+                            );
+                        }
                     }
                     ui.vertical(|ui| {
                         ui.label(
@@ -156,8 +143,6 @@ impl App {
     }
 
     pub(crate) fn page_blocked(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
-        // Header: a back chevron to Privacy & Security and
-        // the page's own title, the filtered-list pattern.
         let mut back = false;
         ui.horizontal(|ui| {
             if crate::widgets::icon_button(
@@ -275,18 +260,18 @@ impl App {
                 })
                 .map(|c| (c.id, c.title.clone()))
                 .collect();
-            let cand_photos: std::collections::HashMap<u64, egui::TextureId> = candidates
-                .iter()
-                .filter_map(|(id, _)| {
-                    self.chatlist
-                        .chats
-                        .iter()
-                        .find(|c| c.id == *id)
-                        .cloned()
-                        .and_then(|chat| self.chat_avatar_photo(ui.ctx(), &chat))
-                        .map(|tex| (*id, tex))
-                })
-                .collect();
+            let cand_photos: std::collections::HashMap<u64, crate::widgets::AvatarPhoto> =
+                candidates
+                    .iter()
+                    .filter_map(|(id, _)| {
+                        self.chatlist
+                            .chats
+                            .iter()
+                            .find(|c| c.id == *id)
+                            .cloned()
+                            .map(|chat| (*id, self.chat_avatar_state(ui.ctx(), &chat)))
+                    })
+                    .collect();
             settings_card(ui, t, |ui| {
                 if candidates.is_empty() {
                     crate::widgets::empty_state(
@@ -316,21 +301,22 @@ impl App {
                                     ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
                                 match chat {
                                     Some(chat) => {
-                                        crate::widgets::paint_chat_avatar_photo(
+                                        crate::widgets::paint_chat_avatar_state(
                                             ui.painter(),
                                             rect.center(),
                                             20.0,
                                             chat,
-                                            cand_photos.get(id).copied(),
+                                            cand_photos.get(id).copied().unwrap_or_default(),
                                         );
                                     }
                                     None => {
-                                        crate::widgets::paint_person_avatar(
+                                        crate::widgets::paint_person_avatar_state(
                                             ui.painter(),
                                             rect.center(),
                                             20.0,
                                             title,
                                             (*id % 251) as u8,
+                                            crate::widgets::AvatarPhoto::Loading,
                                         );
                                     }
                                 }
@@ -499,12 +485,12 @@ mod tests {
             .expect("the demo set has Sarah Miller")
             .clone();
         app.session.blocked_chats.insert(sarah.id);
-        let list_photo = app.chat_avatar_photo(&ctx, &sarah);
-        assert!(list_photo.is_some(), "the chat list paints Sarah's portrait");
+        let list_photo = app.chat_avatar_state(&ctx, &sarah);
+        assert!(list_photo.photo().is_some(), "the chat list paints Sarah's portrait");
         let photos = app.blocked_photos(&ctx);
         assert_eq!(
             photos.get(&sarah.id),
-            list_photo.as_ref(),
+            Some(&list_photo),
             "the blocked row resolves the same photo as the chat list"
         );
     }
@@ -524,9 +510,9 @@ mod tests {
             .expect("the demo set has the showcase group")
             .clone();
         app.session.blocked_chats.insert(group.id);
-        assert!(app.chat_avatar_photo(&ctx, &group).is_none());
+        assert_eq!(app.chat_avatar_state(&ctx, &group), crate::widgets::AvatarPhoto::Absent);
         let photos = app.blocked_photos(&ctx);
-        assert!(!photos.contains_key(&group.id));
+        assert_eq!(photos.get(&group.id).copied(), Some(crate::widgets::AvatarPhoto::Absent));
     }
 
     #[test]
@@ -556,12 +542,12 @@ mod tests {
         app.session.live = Some(session);
         app.session.blocked_chats.insert(id);
         assert!(app.chatlist.chats.iter().all(|c| c.id != id), "no roster chat carries this id");
-        let direct = app.member_avatar_photo(&ctx, jid, "Blocked Promo");
-        assert!(direct.is_some(), "the member funnel resolves the staged picture");
+        let direct = app.member_avatar_state(&ctx, jid, "Blocked Promo");
+        assert!(direct.photo().is_some(), "the member funnel resolves the staged picture");
         let photos = app.blocked_photos(&ctx);
         assert_eq!(
             photos.get(&id),
-            direct.as_ref(),
+            Some(&direct),
             "the blocked row resolves the same photo as the member funnel"
         );
     }

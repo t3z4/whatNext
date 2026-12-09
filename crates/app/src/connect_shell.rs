@@ -44,6 +44,56 @@ pub(crate) const LINK_GREEN: Rgb = Rgb(0x25, 0xD3, 0x66);
 /// (a deep teal-charcoal, not pure black).
 pub(crate) const QR_INK: Rgb = Rgb(0x19, 0x32, 0x34);
 
+/// The shell's palette in one scheme. Light is the native
+/// link page's own (above); dark follows the app's measured
+/// native dark ladder, so the add-connection screen matches
+/// the theme the user already chose instead of flashing a
+/// light page inside a dark app.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Palette {
+    pub(crate) wash: Rgb,
+    pub(crate) card: Rgb,
+    pub(crate) ink: Rgb,
+    pub(crate) ink_secondary: Rgb,
+    pub(crate) ink_faint: Rgb,
+    pub(crate) hairline: Rgb,
+    pub(crate) button_green: Rgb,
+    pub(crate) link_green: Rgb,
+    pub(crate) dark: bool,
+}
+
+pub(crate) const LIGHT: Palette = Palette {
+    wash: WASH,
+    card: CARD,
+    ink: INK,
+    ink_secondary: INK_SECONDARY,
+    ink_faint: INK_FAINT,
+    hairline: HAIRLINE,
+    button_green: BUTTON_GREEN,
+    link_green: LINK_GREEN,
+    dark: false,
+};
+
+pub(crate) const DARK: Palette = Palette {
+    wash: Rgb(0x16, 0x17, 0x17),
+    card: Rgb(0x24, 0x26, 0x26),
+    ink: Rgb(0xED, 0xED, 0xED),
+    ink_secondary: Rgb(0xA3, 0xA3, 0xA3),
+    ink_faint: Rgb(0x70, 0x70, 0x70),
+    hairline: Rgb(0x34, 0x36, 0x36),
+    button_green: Rgb(0x21, 0xC0, 0x63),
+    link_green: Rgb(0x21, 0xC0, 0x63),
+    dark: true,
+};
+
+pub(crate) fn palette(dark: bool) -> Palette {
+    if dark {
+        DARK
+    } else {
+        LIGHT
+    }
+}
+
 /// The card never grows past this, however wide the window:
 /// the native page's card is a fixed-max sheet centred on the
 /// wash.
@@ -76,8 +126,11 @@ pub(crate) fn two_column(card_w: f32) -> bool {
 /// brand texture, never improvised) beside the wordmark. The
 /// native page carries the WhatsApp logo here; the adaptation
 /// is the app's brand in the same seat, in ink.
-pub(crate) fn brand_row(ui: &mut egui::Ui) {
-    if let Some(tex) = crate::widgets::brand_texture(ui.ctx(), Tokens::native_light()) {
+pub(crate) fn brand_row(ui: &mut egui::Ui, pal: Palette) {
+    if let Some(tex) = crate::widgets::brand_texture(
+        ui.ctx(),
+        if pal.dark { Tokens::native_dark() } else { Tokens::native_light() },
+    ) {
         let size = Vec2::splat(30.0);
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         ui.painter().image(
@@ -91,7 +144,7 @@ pub(crate) fn brand_row(ui: &mut egui::Ui) {
     ui.label(
         RichText::new("whatNext")
             .font(crate::theme::semibold(tokens::connect::WORDMARK_SIZE))
-            .color(rgb(INK)),
+            .color(rgb(pal.ink)),
     );
 }
 
@@ -107,6 +160,7 @@ pub(crate) fn link(ui: &mut egui::Ui, text: &str, glyph: Option<Icon>) -> egui::
 
 fn link_impl(
     ui: &mut egui::Ui,
+    pal: Palette,
     text: &str,
     size: f32,
     glyph: Option<Icon>,
@@ -122,18 +176,18 @@ fn link_impl(
         if interactive { Sense::click() } else { Sense::hover() },
     );
     let painter = ui.painter();
-    let ink = if interactive && resp.hovered() { Color32::BLACK } else { rgb(INK) };
+    let ink = rgb(pal.ink);
     painter.text(Pos2::new(rect.left(), rect.center().y), Align2::LEFT_CENTER, text, font, ink);
     // The underline: 4pt under the text's baseline area, in
     // the family green, spanning the words only.
     let y = rect.bottom() - 2.0;
     painter.line_segment(
         [Pos2::new(rect.left(), y), Pos2::new(rect.left() + text_w, y)],
-        Stroke::new(2.0_f32, rgb(LINK_GREEN)),
+        Stroke::new(2.0_f32, rgb(pal.link_green)),
     );
     if let Some(icon) = glyph {
         let center = Pos2::new(rect.left() + text_w + 10.0, rect.center().y);
-        let bg = rgb(WASH);
+        let bg = rgb(pal.card);
         draw_icon(painter, icon, center, 15.0, ink, bg);
     }
     if interactive {
@@ -147,7 +201,7 @@ fn link_impl(
 /// medium label, sized to its text. Hand-painted (like the
 /// shared app button) so its fill is the measured green and
 /// its label the page's 15pt, not the app button's 12pt.
-pub(crate) fn primary_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
+pub(crate) fn primary_button(ui: &mut egui::Ui, pal: Palette, label: &str) -> egui::Response {
     let font = crate::theme::medium(tokens::connect::BUTTON_LABEL_SIZE);
     let text_w = ui
         .ctx()
@@ -156,9 +210,9 @@ pub(crate) fn primary_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
     let hov = crate::anim::hover_factor(ui, ("connect_primary", label), resp.hovered());
     let press =
         crate::anim::press_factor(ui, ("connect_primary", label), resp.is_pointer_button_down_on());
-    let hovered = core::theme::hover_step(BUTTON_GREEN);
-    let active = core::theme::pressed_step(BUTTON_GREEN);
-    let cur = core::theme::mix(core::theme::mix(BUTTON_GREEN, hovered, hov), active, press);
+    let hovered = core::theme::hover_step(pal.button_green);
+    let active = core::theme::pressed_step(pal.button_green);
+    let cur = core::theme::mix(core::theme::mix(pal.button_green, hovered, hov), active, press);
     let radius = CornerRadius::same((rect.height() / 2.0).round() as u8);
     ui.painter().rect_filled(rect, radius, rgb(cur));
     ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, font, Color32::WHITE);
@@ -192,7 +246,7 @@ fn step_marks(complete: bool) -> [StepMark; 3] {
 /// one row per step, a hairline connector running down the
 /// discs' axis. Row heights come from the laid-out labels, so
 /// a wrapped step grows its row instead of clipping.
-pub(crate) fn steps(ui: &mut egui::Ui, items: &[String], complete: bool) {
+pub(crate) fn steps(ui: &mut egui::Ui, pal: Palette, items: &[String], complete: bool) {
     let marks = step_marks(complete);
     let width = ui.available_width();
     let text_x = 44.0;
@@ -200,7 +254,8 @@ pub(crate) fn steps(ui: &mut egui::Ui, items: &[String], complete: bool) {
     let galleys: Vec<_> = items
         .iter()
         .map(|text| {
-            ui.ctx().fonts_mut(|f| f.layout(text.clone(), font.clone(), rgb(INK), width - text_x))
+            ui.ctx()
+                .fonts_mut(|f| f.layout(text.clone(), font.clone(), rgb(pal.ink), width - text_x))
         })
         .collect();
     let heights: Vec<f32> = galleys.iter().map(|g| (g.size().y + 22.0).max(54.0)).collect();
@@ -215,29 +270,29 @@ pub(crate) fn steps(ui: &mut egui::Ui, items: &[String], complete: bool) {
         if i > 0 {
             let from = Pos2::new(cx, centers[i - 1].y + 15.0);
             let to = Pos2::new(cx, centers[i].y - 15.0);
-            painter.line_segment([from, to], Stroke::new(1.0_f32, rgb(HAIRLINE)));
+            painter.line_segment([from, to], Stroke::new(1.0_f32, rgb(pal.hairline)));
         }
         y += h;
     }
     for (i, (center, galley)) in centers.iter().zip(galleys.iter()).enumerate() {
         if marks[i] == StepMark::Check {
-            painter.circle_filled(*center, 14.0, rgb(BUTTON_GREEN));
-            draw_icon(painter, Icon::Check, *center, 15.0, Color32::WHITE, rgb(BUTTON_GREEN));
+            painter.circle_filled(*center, 14.0, rgb(pal.button_green));
+            draw_icon(painter, Icon::Check, *center, 15.0, Color32::WHITE, rgb(pal.button_green));
         } else {
-            painter.circle_filled(*center, 14.0, Color32::WHITE);
-            painter.circle_stroke(*center, 14.0, Stroke::new(1.0_f32, rgb(HAIRLINE)));
+            painter.circle_filled(*center, 14.0, rgb(pal.card));
+            painter.circle_stroke(*center, 14.0, Stroke::new(1.0_f32, rgb(pal.hairline)));
             painter.text(
                 *center,
                 Align2::CENTER_CENTER,
                 format!("{}", i + 1),
                 FontId::proportional(tokens::connect::STEP_NUM_SIZE),
-                rgb(INK),
+                rgb(pal.ink),
             );
         }
         painter.galley(
             Pos2::new(rect.left() + text_x, center.y - galley.size().y / 2.0),
             galley.clone(),
-            rgb(INK),
+            rgb(pal.ink),
         );
     }
 }
@@ -249,7 +304,7 @@ pub(crate) fn steps(ui: &mut egui::Ui, items: &[String], complete: bool) {
 /// styled text, not click targets: their native
 /// destinations are not destinations this build can open
 /// (the gap is recorded with the connect screen's work).
-pub(crate) fn footer(ui: &mut egui::Ui) {
+pub(crate) fn footer(ui: &mut egui::Ui, pal: Palette) {
     // Each line is centred as a unit on the page axis: the
     // row is allocated at its measured content width (the
     // column's centre alignment then centres the row), and
@@ -263,9 +318,11 @@ pub(crate) fn footer(ui: &mut egui::Ui) {
             .max_rect(row1)
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
-    line1.label(RichText::new(no_account).size(tokens::connect::FOOTER_LINE_SIZE).color(rgb(INK)));
+    line1.label(
+        RichText::new(no_account).size(tokens::connect::FOOTER_LINE_SIZE).color(rgb(pal.ink)),
+    );
     line1.add_space(6.0);
-    if link(&mut line1, &get_started, None).clicked() {
+    if link(&mut line1, pal, &get_started, None).clicked() {
         let _ = open::that("https://www.whatsapp.com/download");
     }
     ui.add_space(16.0);
@@ -278,16 +335,23 @@ pub(crate) fn footer(ui: &mut egui::Ui) {
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
     let (icon_rect, _) = line2.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
-    draw_icon(line2.painter(), Icon::Lock, icon_rect.center(), 15.0, rgb(INK_SECONDARY), rgb(WASH));
+    draw_icon(
+        line2.painter(),
+        Icon::Lock,
+        icon_rect.center(),
+        15.0,
+        rgb(pal.ink_secondary),
+        rgb(pal.wash),
+    );
     line2.add_space(6.0);
-    line2.label(RichText::new(encrypted).size(tokens::TEXT_BODY2).color(rgb(INK_SECONDARY)));
+    line2.label(RichText::new(encrypted).size(tokens::TEXT_BODY2).color(rgb(pal.ink_secondary)));
     ui.add_space(12.0);
     if ui
         .add(
             egui::Label::new(
                 RichText::new(crate::i18n::t("connect.terms_privacy"))
                     .size(tokens::connect::TERMS_SIZE)
-                    .color(rgb(INK_FAINT)),
+                    .color(rgb(pal.ink_faint)),
             )
             .sense(Sense::click()),
         )
@@ -300,8 +364,21 @@ pub(crate) fn footer(ui: &mut egui::Ui) {
     ui.label(
         RichText::new(crate::i18n::t("connect.disclaimer"))
             .size(tokens::connect::FOOTNOTE_SIZE)
-            .color(rgb(Tokens::native_light().text_faint)),
+            .color(rgb(pal.ink_faint)),
     );
+}
+
+/// The demo entry under the card: deliberately faded, a
+/// quiet text action in the footer's voice, discoverable
+/// without competing with the pairing flow. It brightens
+/// on hover like the page's other quiet actions.
+pub(crate) fn demo_entry(ui: &mut egui::Ui, pal: Palette, label: &str) -> egui::Response {
+    let font = FontId::proportional(13.0);
+    let text_w = text_width(ui, label, 13.0);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(text_w + 16.0, 26.0), Sense::click());
+    let color = if resp.hovered() { pal.ink_secondary } else { pal.ink_faint };
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, font, rgb(color));
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// The laid-out width of one line of text in the given

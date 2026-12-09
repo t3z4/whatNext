@@ -8,6 +8,14 @@ versioning.
 
 ### Added
 
+- Multiple accounts: Add account pairs a fresh session
+  without touching the account already linked, and the
+  profile menu lists every stored account to switch
+  between
+- A demo session behind a quiet entry on the link
+  screen: sample December chats with no pairing, marked
+  as demo, with an exit back to the connection screen
+
 - Complete Indonesian interface language at parity with
   English (1,192 strings each), using WhatsApp's own
   Indonesian wording, plus an App language choice in
@@ -53,6 +61,13 @@ versioning.
   switches and a test-notification button, all wired to
   the real notification paths
 
+- Loading content now shows a lazy-load skeleton everywhere
+  (avatars, chat list and panels while syncing, media tiles
+  and viewers, profile and business fields, catalog and
+  order details, sticker tiles, the restore screen and the
+  pairing wait) instead of placeholder glyphs, labels or
+  spinners; the default avatar and genuine empty states stay
+  for content that is really absent
 - The Meta AI flower in the rail is colored like native
   WhatsApp, a pink-purple to blue-purple gradient in both
   the resting and selected states, instead of monochrome
@@ -86,6 +101,12 @@ versioning.
   chat's row menu offers Unmute instead of mute durations,
   and the connect screen's Get started and Terms links
   open their destinations
+- Adding an account while one is linked no longer shows
+  the linked state on the QR screen; it starts a fresh
+  pairing with its own QR code and phone-number flow
+- The link screen follows the app theme (light and dark)
+  and fits narrow windows
+
 - Small screens stay usable: the unknown-business safety
   card stacks its text over the Block and Continue pills
   instead of wrapping word per line, the conversation

@@ -50,6 +50,8 @@ See the full list of changes in [CHANGELOG.md](CHANGELOG.md).
 ## Features
 
 - Chats, groups, communities, and channels
+- Multiple accounts on one device, switched from the profile menu
+- A demo session from the link screen, no pairing needed
 - Voice notes
 - Voice and video calls
 - Polls, reactions, replies, and forwards

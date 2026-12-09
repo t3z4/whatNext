@@ -75,6 +75,10 @@ pub(crate) struct Args {
     /// (screenshots).
     pub(crate) pair_form: bool,
     pub(crate) account_menu: bool,
+    /// QA hook (--demo-session): enter the in-app demo
+    /// session as the connect screen's demo entry does
+    /// (screenshots).
+    pub(crate) demo_session: bool,
     /// QA hook (--labels-menu): hold the chat list filter
     /// row's labels dropdown open (screenshots).
     pub(crate) labels_menu: bool,
@@ -726,6 +730,7 @@ impl Args {
                     args.pair_form = true;
                 }
                 "--account-menu" => args.account_menu = true,
+                "--demo-session" => args.demo_session = true,
                 "--labels-menu" => args.labels_menu = true,
                 "--live" => args.live = true,
                 "--fake-backend" => {

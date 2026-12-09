@@ -68,20 +68,20 @@ impl crate::state::App {
                 return;
             }
         };
+        let archive_path = super::prepare_archive_path(&data_dir, &self.session.account_id);
         let archive = match &key_result {
-            Ok(key) => store::Store::open(&data_dir.join("archive.db"), key),
+            Ok(key) => store::Store::open(&archive_path, key),
             Err(e) => Err(store::StoreError::Io(std::io::Error::other(e.to_string()))),
         };
         if archive.is_ok() {
             crate::profiling::mark("live_store_open");
         }
-        // The archive holds the user's chat history; keep it
-        // owner-only.
+        // The archive holds chat history; keep it owner-only.
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             let _ = std::fs::set_permissions(
-                data_dir.join("archive.db"),
+                archive_path.clone(),
                 std::fs::Permissions::from_mode(0o600),
             );
         }
@@ -94,7 +94,7 @@ impl crate::state::App {
             // reopen coordinates so a load failure can open a fresh store on
             // the same file instead of leaving the session without one
             if let Ok(key) = &key_result {
-                self.session.archive_reopen = Some((data_dir.join("archive.db"), *key));
+                self.session.archive_reopen = Some((archive_path.clone(), *key));
             }
         }
         if let Some(store) = &store_opt {
@@ -140,7 +140,8 @@ impl crate::state::App {
                 repaint_ctx.request_repaint_after(std::time::Duration::from_secs(3));
             }
         });
-        let config = BackendConfig { data_dir, account_id: "default".to_owned(), db_key };
+        let config =
+            BackendConfig { data_dir, account_id: self.session.account_id.clone(), db_key };
         // The stored-session probe for the first paint: read
         // before the backend spawns, while the
         // answer still describes what the previous run left

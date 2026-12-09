@@ -6,6 +6,17 @@ pub(crate) fn initial_chats(args: &Args) -> (Vec<core::model::Chat>, Vec<core::m
     if args.live {
         (Vec::new(), Vec::new())
     } else {
+        demo_seed_chats()
+    }
+}
+
+/// The demo dataset as the shell presents it: ordinary
+/// December chats under foreign names, a few archived, a few
+/// starred. Shared by the `--demo` launch and the in-app
+/// demo session entered from the connect screen, so both
+/// show exactly the same demo.
+pub(crate) fn demo_seed_chats() -> (Vec<core::model::Chat>, Vec<core::model::Message>) {
+    {
         let mut chats = core::model::demo_chats();
         // Every demo chat carries its own consistent conversation
         // (see core::model::demo_messages_for and its invariants).
@@ -551,6 +562,11 @@ pub(crate) fn initial_session(args: &Args) -> SessionState {
         country_anchor: None,
         connect_card_rect: None,
         pair_code_shown: args.pair_code,
+        account_id: "default".to_owned(),
+        known_accounts: Vec::new(),
+        return_account: None,
+        demo_active: false,
+        demo_resume_account: None,
         live_mode: false,
         live: None,
         live_start_error: None,

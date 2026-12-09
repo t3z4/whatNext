@@ -501,7 +501,7 @@ pub(crate) fn draw_chat_list_archived_explainer(app: &mut App, ui: &mut egui::Ui
 pub(crate) fn draw_chat_list_search_prep(
     app: &mut App,
     ui: &mut egui::Ui,
-) -> (std::collections::HashMap<u64, egui::TextureId>, bool) {
+) -> (std::collections::HashMap<u64, crate::widgets::AvatarPhoto>, bool) {
     // Demo portraits are computed only where demo
     // fixtures may stand in as content: in
     // a real live session the map is empty by

@@ -45,6 +45,30 @@ pub(crate) fn apply_live_args(app: &mut App, args: &Args, egui_ctx: &egui::Conte
     }
 }
 
+pub(crate) fn apply_demo_session_arg(app: &mut App, args: &Args) {
+    // QA hook (--demo-session): the in-app demo exactly as
+    // the connect screen's faded entry opens it, banner and
+    // exit included, for screenshots. Demo and fake runs
+    // only: a real linked session is never replaced by it.
+    if args.demo_session && !args.live {
+        app.enter_demo_session();
+    }
+    // QA seed (WHATNEXT_QA_ACCOUNTS=Label One,Label Two):
+    // stored slots for the switcher capture, demo/fake only.
+    if !args.live {
+        if let Ok(labels) = std::env::var("WHATNEXT_QA_ACCOUNTS") {
+            app.session.known_accounts = labels
+                .split(',')
+                .enumerate()
+                .map(|(i, label)| crate::state::AccountSlot {
+                    id: if i == 0 { "default".to_owned() } else { format!("account-{}", i + 1) },
+                    label: label.trim().to_owned(),
+                })
+                .collect();
+        }
+    }
+}
+
 pub(crate) fn apply_fake_backend(app: &mut App, args: &Args) {
     if args.fake_backend {
         // QA seeds for the connect screen's failure and
