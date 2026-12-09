@@ -1,7 +1,7 @@
 use super::calls_favorites::favorite_chats;
 use super::{
-    call_back_icon, call_log_source, day_time_line, format_duration_label, group_calls,
-    call_search_matches, missed_date_label, picker_call_actions, picker_targets, relative_day,
+    call_back_icon, call_log_source, call_search_matches, day_time_line, format_duration_label,
+    group_calls, missed_date_label, picker_call_actions, picker_targets, relative_day,
 };
 use crate::state::{App, Args};
 use core::model::{CallDirection, CallEntry, CallKind, ChatKind};

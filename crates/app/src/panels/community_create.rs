@@ -255,8 +255,7 @@ fn pick_community_create_picture(app: &mut App, ctx: &egui::Context) {
                 app.panels.community_create_picture = Some((jpeg, tex));
             }
             Err(_) => {
-                app.shell.notice =
-                    Some(Notice::error(crate::i18n::t("profile.my_photo_error")));
+                app.shell.notice = Some(Notice::error(crate::i18n::t("profile.my_photo_error")));
             }
         },
         Err(e) => {
