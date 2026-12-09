@@ -113,22 +113,21 @@ fn format_duration_label(secs: u32) -> String {
     }
 }
 
-/// The row's right-aligned day: "Today" or "Yesterday" while
-/// the timestamp falls on those days, the weekday name after
-/// that, all in the active locale. The relative days are
-/// decided on the local day grid itself, never by matching
-/// the day formatter's words (those follow the locale, so an
-/// English-literal match sent today's calls to the weekday
-/// branch in every other language).
+/// The row's day: "Today"/"Yesterday", the weekday inside
+/// the past week, and the calendar date beyond it (a
+/// weekday alone cannot name a call from weeks ago), all
+/// in the active locale. Relative days are decided on the
+/// local day grid, never by matching the formatter's
+/// locale-following words.
 fn relative_day(timestamp: i64) -> String {
     let day = crate::live::local_day(timestamp);
     let today = crate::live::local_day(crate::state::now_unix() as i64);
     match day - today {
         0 => crate::i18n::t("time.today"),
         -1 => crate::i18n::t("time.yesterday"),
-        // Day 0 of the unix epoch was a Thursday; the weekday
-        // names are indexed from Sunday.
-        _ => crate::i18n::weekday_name(((day + 4).rem_euclid(7)) as u32),
+        // Epoch day 0 was a Thursday; names index from Sunday.
+        -6..=-2 => crate::i18n::weekday_name(((day + 4).rem_euclid(7)) as u32),
+        _ => missed_date_label(timestamp),
     }
 }
 
@@ -241,7 +240,8 @@ pub(super) fn draw_call_row(
         }
     }
     let text_left = rect.left() + crate::chat_list::TEXT_X;
-    let name = chat.map_or("", |c| c.title.as_str());
+    let unknown = crate::i18n::t("call.unknown_caller");
+    let name = chat.map_or(unknown.as_str(), |c| c.title.as_str());
     // The native row keeps the name in the primary color
     // even for a missed call: the red lives in the Missed
     // label under it, not in the name.
@@ -314,18 +314,32 @@ pub(super) fn draw_call_row(
         let label_w = ui.ctx().fonts_mut(|f| {
             f.layout_no_wrap(missed_label, missed_font.clone(), rgb(t.danger)).size().x
         });
+        let date_budget = (rect.right() - 52.0 - label_pos.x - label_w).max(0.0);
+        let date_text = crate::widgets::ellipsize(
+            ui,
+            &format!(" · {}", missed_date_label(entry.timestamp)),
+            missed_font.clone(),
+            date_budget,
+        );
         painter.text(
             Pos2::new(label_pos.x + label_w, status_y),
             egui::Align2::LEFT_CENTER,
-            format!(" · {}", missed_date_label(entry.timestamp)),
+            date_text,
             missed_font,
             rgb(t.text_secondary),
         );
     } else {
+        let subtitle_budget = (rect.right() - 52.0 - text_left - 18.0).max(0.0);
+        let subtitle = crate::widgets::ellipsize(
+            ui,
+            &day_time_line(entry),
+            FontId::proportional(12.0),
+            subtitle_budget,
+        );
         painter.text(
             Pos2::new(text_left + 18.0, status_y),
             egui::Align2::LEFT_CENTER,
-            day_time_line(entry),
+            subtitle,
             FontId::proportional(12.0),
             rgb(t.text_secondary),
         );
@@ -342,6 +356,12 @@ pub(super) fn draw_call_row(
     if back_resp.hovered() {
         painter.circle_filled(back_rect.center(), 17.0, rgb(t.bg_panel_alt));
     }
+    if back_resp.has_focus() {
+        painter.circle_stroke(back_rect.center(), 19.0, egui::Stroke::new(1.5, rgb(t.accent)));
+    }
+    back_resp.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::t("calls.call_back"))
+    });
     crate::icons::draw(
         painter,
         call_back_icon(entry),
@@ -358,7 +378,10 @@ pub(super) fn draw_call_row(
 }
 
 /// Folds a newest-first entry list into display rows, merging
-/// consecutive entries that share chat, direction and outcome.
+/// consecutive entries that share chat, kind, direction and
+/// outcome: a voice call and a video call are different calls
+/// with different call-back actions, so they never fold into
+/// one counted row.
 /// Entries for the same chat separated by another chat's entry
 /// stay separate rows, exactly like the reference log.
 fn group_calls(entries: &[&CallEntry]) -> Vec<CallRow> {
@@ -367,6 +390,7 @@ fn group_calls(entries: &[&CallEntry]) -> Vec<CallRow> {
         match rows.last_mut() {
             Some(last)
                 if last.entry.chat_id == entry.chat_id
+                    && last.entry.kind == entry.kind
                     && last.entry.direction == entry.direction
                     && last.entry.missed == entry.missed =>
             {

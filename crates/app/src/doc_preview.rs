@@ -260,7 +260,11 @@ impl App {
         let rect = egui::Rect::from_min_size(panel.min + Vec2::new(12.0, 12.0), Vec2::splat(40.0));
         let resp = ui
             .interact(rect, egui::Id::unique("doc_preview_close"), Sense::click())
-            .on_hover_cursor(egui::CursorIcon::PointingHand);
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(crate::i18n::t("common.close"));
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::t("common.close"))
+        });
         stage_disc_wash(ui, "close", rect, &resp, t, None);
         crate::icons::draw(
             ui.painter(),
@@ -516,7 +520,16 @@ impl App {
             let rect = egui::Rect::from_min_size(egui::pos2(x, y), Vec2::splat(tile));
             let resp = ui
                 .interact(rect, egui::Id::unique(("doc_preview_tile", i)), Sense::click())
-                .on_hover_cursor(egui::CursorIcon::PointingHand);
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(&staged_item.name);
+            resp.widget_info(|| {
+                egui::WidgetInfo::selected(
+                    egui::Role::Button,
+                    true,
+                    i == selected,
+                    staged_item.name.clone(),
+                )
+            });
             let tile_hov = crate::anim::hover_factor(ui, ("doc_stage_tile", i), resp.hovered());
             if let Some(tex) = &staged_item.thumb {
                 crate::widgets::paint_rounded_image(
@@ -576,13 +589,24 @@ impl App {
                 select = Some(i);
             }
             let badge_c = egui::pos2(rect.right() - 2.0, rect.top() + 2.0);
+            // The badge paints at 16 across but takes a
+            // 24-wide hit zone: removing one file from a
+            // strip is a precision tap the painted disc
+            // alone makes needlessly hard.
             let badge = ui
                 .interact(
-                    egui::Rect::from_center_size(badge_c, Vec2::splat(16.0)),
+                    egui::Rect::from_center_size(badge_c, Vec2::splat(24.0)),
                     egui::Id::unique(("doc_preview_remove", i)),
                     Sense::click(),
                 )
-                .on_hover_cursor(egui::CursorIcon::PointingHand);
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(crate::i18n::t("common.remove"));
+            badge.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::t("common.remove"))
+            });
+            if badge.has_focus() {
+                ui.painter().circle_stroke(badge_c, 11.0, Stroke::new(1.5, rgb(t.accent)));
+            }
             ui.painter().circle_filled(badge_c, 8.0, rgb(t.bg_panel));
             crate::icons::draw(
                 ui.painter(),
@@ -600,7 +624,11 @@ impl App {
         let add_rect = egui::Rect::from_min_size(egui::pos2(x, y), Vec2::splat(tile));
         let add_resp = ui
             .interact(add_rect, egui::Id::unique("doc_preview_add"), Sense::click())
-            .on_hover_cursor(egui::CursorIcon::PointingHand);
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(crate::i18n::t("common.add"));
+        add_resp.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::t("common.add"))
+        });
         let add_hov = crate::anim::hover_factor(ui, ("doc_stage_add",), add_resp.hovered());
         if add_hov > 0.001 {
             ui.painter().rect_filled(
