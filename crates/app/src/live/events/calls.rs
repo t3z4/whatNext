@@ -16,15 +16,23 @@ fn call_popup_text(locked: bool, preview: bool, title: String, video: bool) -> (
     if locked {
         (
             "whatNext".to_owned(),
-            if video { "Incoming video call".to_owned() } else { "Incoming voice call".to_owned() },
+            crate::i18n::t(if video {
+                "notifications.incoming_video_call"
+            } else {
+                "notifications.incoming_voice_call"
+            }),
         )
     } else if preview {
         (
             title,
-            if video { "Incoming video call".to_owned() } else { "Incoming voice call".to_owned() },
+            crate::i18n::t(if video {
+                "notifications.incoming_video_call"
+            } else {
+                "notifications.incoming_voice_call"
+            }),
         )
     } else {
-        ("whatNext".to_owned(), "Incoming call".to_owned())
+        ("whatNext".to_owned(), crate::i18n::t("notifications.incoming_call"))
     }
 }
 

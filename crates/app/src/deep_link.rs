@@ -526,8 +526,10 @@ fn apply_open_chat(app: &mut App, ctx: &egui::Context, raw: &str, jid: &str) {
         .as_ref()
         .and_then(|session| session.jids.iter().find(|(_, j)| *j == jid).map(|(id, _)| *id));
     let Some(chat_id) = found else {
-        app.shell.notice =
-            Some(Notice::error(crate::i18n::tf("shell.link_chat_missing", "jid", jid)));
+        // The notice names no JID: a chat link carries a
+        // phone number, and a notice is screenshot-visible
+        // chrome, not a place to echo it back.
+        app.shell.notice = Some(Notice::error(crate::i18n::t("shell.link_chat_missing")));
         return;
     };
     // A locked chat stays behind the locked folder's gate; a

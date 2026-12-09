@@ -29,7 +29,7 @@ use std::sync::Arc;
 
 use eframe::egui;
 
-use super::{tray_title, TrayAction, TrayBackend, TraySession};
+use super::{tray_menu_labels, tray_title, TrayAction, TrayBackend, TraySession};
 
 /// The Linux tray backend: the ksni handle for title
 /// updates and shutdown, plus the two hosting flags the
@@ -189,16 +189,19 @@ impl ksni::Tray for TrayState {
 
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
         use ksni::menu::{MenuItem, StandardItem};
+        // Read at menu-build time, so the host's next query
+        // after a language switch serves the new labels.
+        let (open_label, quit_label) = tray_menu_labels();
         vec![
             StandardItem {
-                label: "Open whatNext".to_owned(),
+                label: open_label,
                 activate: Box::new(|tray: &mut Self| tray.open()),
                 ..Default::default()
             }
             .into(),
             MenuItem::Separator,
             StandardItem {
-                label: "Quit".to_owned(),
+                label: quit_label,
                 activate: Box::new(|tray: &mut Self| tray.quit()),
                 ..Default::default()
             }

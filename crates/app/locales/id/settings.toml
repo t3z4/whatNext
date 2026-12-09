@@ -160,6 +160,9 @@
 "notifications.permission_note" = "Jika notifikasi tidak muncul, pastikan whatNext diizinkan mengirim notifikasi di pengaturan perangkat Anda."
 "notifications.status_title" = "Status"
 "notifications.status_body" = "Pembaruan status baru"
+"notifications.incoming_call" = "Panggilan masuk"
+"notifications.incoming_video_call" = "Panggilan video masuk"
+"notifications.incoming_voice_call" = "Panggilan suara masuk"
 
 # ---- settings: privacy ----
 "privacy.read_receipts" = "Laporan dibaca"

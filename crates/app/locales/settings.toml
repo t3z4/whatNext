@@ -159,6 +159,9 @@
 "notifications.permission_note" = "If notifications do not appear, check that whatNext is allowed to send notifications in your device settings."
 "notifications.status_title" = "Status"
 "notifications.status_body" = "New status update"
+"notifications.incoming_call" = "Incoming call"
+"notifications.incoming_video_call" = "Incoming video call"
+"notifications.incoming_voice_call" = "Incoming voice call"
 
 # ---- settings: privacy ----
 "privacy.read_receipts" = "Read receipts"
