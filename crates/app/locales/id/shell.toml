@@ -4,7 +4,7 @@
 # fall back to English for now.
 
 # ---- navigation ----
-"nav.chats" = "Obrolan"
+"nav.chats" = "Chat"
 "nav.channels" = "Saluran"
 "nav.groups" = "Grup"
 "nav.communities" = "Komunitas"
@@ -13,10 +13,10 @@
 "nav.locked" = "Chat terkunci"
 "nav.settings" = "Pengaturan"
 "nav.account" = "Akun"
-"nav.update" = "Pembaruan"
+"nav.update" = "Perbarui"
 "nav.bug_center" = "Pusat bug"
 "nav.calls" = "Panggilan"
-"nav.updates" = "Status"
+"nav.updates" = "Pembaruan"
 
 # ---- connect ----
 "connect.step_open_phone" = "Buka WhatsApp di telepon Anda"
@@ -39,14 +39,14 @@
 "shortcuts.title" = "Pintasan keyboard"
 "shortcuts.ok" = "OKE"
 "shortcuts.calls" = "Panggilan"
-"shortcuts.new_chat" = "Obrolan baru"
+"shortcuts.new_chat" = "Chat baru"
 "shortcuts.new_group" = "Grup baru"
 "shortcuts.next_chat" = "Chat berikutnya"
 "shortcuts.prev_chat" = "Chat sebelumnya"
 "shortcuts.close_chat" = "Tutup chat"
 "shortcuts.archive" = "Arsipkan chat"
 "shortcuts.pin" = "Sematkan chat"
-"shortcuts.mute" = "Senyapkan"
+"shortcuts.mute" = "Bisukan"
 "shortcuts.mark_unread" = "Tandai sebagai belum dibaca"
 "shortcuts.block" = "Blokir chat"
 "shortcuts.search_in_chat" = "Cari di chat"
@@ -63,7 +63,7 @@
 "shortcuts.send_ptt" = "Kirim PTT"
 "shortcuts.edit_last" = "Edit pesan terakhir"
 "shortcuts.call_camera" = "Alihkan kamera"
-"shortcuts.call_mute" = "Alihkan senyap"
+"shortcuts.call_mute" = "Bisukan/bunyikan"
 "shortcuts.call_hand" = "Angkat tangan"
 "shortcuts.call_end" = "Akhiri panggilan"
 
@@ -91,7 +91,7 @@
 "connect.waiting_code" = "Menyiapkan kode penautan Anda…"
 "connect.start_fresh" = "Mulai dari awal"
 "connect.start_fresh_title" = "Mulai dari awal?"
-"connect.start_fresh_body" = "Obrolan tersimpan Anda tidak dapat dibuka. Memulai dari awal akan menyisihkannya ke folder cadangan dan memulai ulang. Anda perlu menautkan telepon Anda lagi."
+"connect.start_fresh_body" = "Chat tersimpan Anda tidak dapat dibuka. Memulai dari awal akan menyisihkannya ke folder cadangan dan memulai ulang. Anda perlu menautkan telepon Anda lagi."
 "connect.link_with_number" = "Masuk dengan nomor telepon"
 "connect.link_with_qr" = "Masuk dengan kode QR"
 "connect.demo_title" = "Mode demo"
