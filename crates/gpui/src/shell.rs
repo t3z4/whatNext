@@ -1259,6 +1259,10 @@ enum ConfirmAction {
     /// Settings manage storage: clear the staged
     /// chat's media (`storage_clear_chat`).
     ClearChatMedia,
+    /// Account menu: log out, unlinking this device.
+    /// The confirm carries the native wording; nothing
+    /// dispatches before it.
+    LogOut,
 }
 
 /// One settings chat-history sweep over every chat.
@@ -2215,6 +2219,23 @@ impl Shell {
                 BackendEvent::Disconnected => {
                     self.connection = ConnectionState::Offline;
                     self.banner_dismissed = false;
+                }
+                BackendEvent::LoggedOut => {
+                    // The session ended for good, by the
+                    // confirmed log out or from the phone:
+                    // forwarded links for the old account
+                    // die unread, queued popups and a held
+                    // link die with it, and the connect
+                    // gate stands again.
+                    self.connection = ConnectionState::Offline;
+                    self.banner_dismissed = false;
+                    self.account_open = false;
+                    if self.mode == ShellMode::Live {
+                        desktop::discard_link_inbox(&desktop::gpui_slot_dir());
+                        self.deep_link_queue.clear();
+                        self.platform.on_logout();
+                        self.destination = Destination::Connect;
+                    }
                 }
                 BackendEvent::SettingsChanged(settings) => {
                     self.scheme = scheme_of(settings.theme);
@@ -4270,6 +4291,9 @@ impl Shell {
             | ConfirmAction::ClearChatMedia => {
                 unreachable!("storage confirm has its own path")
             }
+            ConfirmAction::LogOut => {
+                unreachable!("log out confirm has its own path")
+            }
         };
         self.open_confirm(&title, &body, label, true, action, cx);
     }
@@ -4404,6 +4428,26 @@ impl Shell {
                     cx.notify();
                 }
                 Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+            },
+            ConfirmAction::LogOut => match self.backend.log_out() {
+                Ok(()) => {
+                    // The log out plays out on the connect
+                    // screen: its status line names the
+                    // in-flight state, then the logged-out
+                    // state once the backend answers. The
+                    // teardown (link inbox, queue, platform
+                    // machines) waits for that answer, so a
+                    // deregistration failure the backend
+                    // reports is shown before anything is
+                    // dropped.
+                    self.account_open = false;
+                    self.platform.connect.logging_out();
+                    self.destination = Destination::Connect;
+                    cx.notify();
+                }
+                Err(error) => {
+                    self.toast(ToastKind::Info, error.to_string(), None, cx);
+                }
             },
             ConfirmAction::ExitGroup(id) => match self.backend.leave_group(id) {
                 Ok(()) => {
@@ -11668,6 +11712,22 @@ impl Shell {
             ConnectAction::LockNow => {
                 self.lock_app_now(cx);
             }
+            ConnectAction::LogOut => {
+                self.account_open = false;
+                if self.backend.can_log_out() {
+                    // The native confirm, worded as the
+                    // egui shell words it; the confirm
+                    // button is the accent primary, not
+                    // danger, because nothing is deleted,
+                    // only this linked session ends.
+                    let title = self.label("account.log_out_title", "Log out?");
+                    let body = self.label("account.log_out_body", "Do you want to log out?");
+                    let label = self.label("account.log_out", "Log out");
+                    self.open_confirm(title, body, label, false, ConfirmAction::LogOut, cx);
+                } else {
+                    self.unavailable("Log out", cx);
+                }
+            }
             ConnectAction::BannerRetry => {
                 self.banner_dismissed = false;
                 cx.notify();
@@ -11800,7 +11860,6 @@ impl Shell {
                     ConnectAction::ConfirmPasskey => "Passkey confirmation",
                     ConnectAction::SwitchAccount(_) => "Switch account",
                     ConnectAction::ExitDemo => "Exit demo",
-                    ConnectAction::LogOut => "Log out",
                     ConnectAction::Quit => "Quit",
                     ConnectAction::CrashRestart => "Restart",
                     ConnectAction::ReportBug(_) => "Report bug",
@@ -14929,7 +14988,7 @@ impl Shell {
         let view = connect::AccountSwitcherView {
             current: &current,
             others: &[],
-            can_log_out: false,
+            can_log_out: self.backend.can_log_out(),
             demo_active: self.mode == ShellMode::Demo,
             app_lock_enabled: self.settings_state.app_lock_enabled,
             window_width: self.platform.window.width,

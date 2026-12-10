@@ -2880,6 +2880,15 @@ impl ConnectState {
         self.phase = ConnectPhase::Linked;
     }
 
+    /// A confirmed log out is in flight: the connect
+    /// surface names the state while the backend
+    /// unlinks the device, and no pairing secret
+    /// survives into it.
+    pub fn logging_out(&mut self) {
+        self.clear_pairing_secrets();
+        self.phase = ConnectPhase::LoggingOut;
+    }
+
     /// The session ended logged out. Pairing may start
     /// again from here; nothing stale survives.
     pub fn logged_out(&mut self) {
@@ -3880,6 +3889,8 @@ mod tests {
         platform.notifications.queue(req(1));
         assert!(platform.pending_link.hold("whatNext://join/AbCdEfGh12345678"));
         platform.connect.linked();
+        platform.connect.logging_out();
+        assert_eq!(platform.connect.phase, ConnectPhase::LoggingOut);
         platform.on_logout();
         assert_eq!(platform.notifications.pending(), 0);
         assert!(!platform.pending_link.is_held());
