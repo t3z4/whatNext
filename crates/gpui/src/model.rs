@@ -311,6 +311,12 @@ pub struct StatusUpdate {
     pub posted_at: i64,
     pub seen: bool,
     pub author_muted: bool,
+    /// This account posted it. Own updates live apart
+    /// from the feed (`DemoModel::own_statuses`, the
+    /// native My status row), never inside it: they carry
+    /// no seen state of their own and never count toward
+    /// the unseen badge.
+    pub own: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -419,6 +425,7 @@ pub struct DemoModel {
     chats: Vec<Chat>,
     messages: Vec<Message>,
     statuses: Vec<StatusUpdate>,
+    own_statuses: Vec<StatusUpdate>,
     channels: Vec<Channel>,
     communities: Vec<Community>,
     calls: Vec<Call>,
@@ -582,6 +589,7 @@ impl DemoModel {
                 posted_at: at(3, 17, 50),
                 seen: false,
                 author_muted: false,
+                own: false,
             },
             StatusUpdate {
                 id: StatusId(2),
@@ -590,6 +598,7 @@ impl DemoModel {
                 posted_at: at(3, 15, 20),
                 seen: false,
                 author_muted: false,
+                own: false,
             },
             StatusUpdate {
                 id: StatusId(3),
@@ -598,6 +607,7 @@ impl DemoModel {
                 posted_at: at(3, 8, 5),
                 seen: true,
                 author_muted: false,
+                own: false,
             },
             StatusUpdate {
                 id: StatusId(4),
@@ -606,8 +616,23 @@ impl DemoModel {
                 posted_at: at(2, 19, 0),
                 seen: false,
                 author_muted: true,
+                own: false,
             },
         ];
+
+        // Labelled demo fixture for the My status row:
+        // one own update, apart from the feed above, in
+        // the same shape the live adapter files a
+        // `from_me` wire status under.
+        let own_statuses = vec![StatusUpdate {
+            id: StatusId(5),
+            author: "You".to_owned(),
+            caption: "GPUI vocabulary, one rung at a time".to_owned(),
+            posted_at: at(3, 16, 0),
+            seen: true,
+            author_muted: false,
+            own: true,
+        }];
 
         let channels = vec![
             Channel {
@@ -682,6 +707,7 @@ impl DemoModel {
             chats,
             messages,
             statuses,
+            own_statuses,
             channels,
             communities,
             calls,
@@ -709,6 +735,7 @@ impl DemoModel {
         chats: Vec<Chat>,
         messages: Vec<Message>,
         statuses: Vec<StatusUpdate>,
+        own_statuses: Vec<StatusUpdate>,
         channels: Vec<Channel>,
         communities: Vec<Community>,
         calls: Vec<Call>,
@@ -721,6 +748,7 @@ impl DemoModel {
             chats,
             messages,
             statuses,
+            own_statuses,
             channels,
             communities,
             calls,
@@ -1177,6 +1205,16 @@ impl DemoModel {
                 .then_with(|| a.id.cmp(&b.id))
         });
         statuses
+    }
+
+    /// This account's own status updates, newest first,
+    /// apart from the feed: the native My status surface
+    /// reads these, the feed never contains them.
+    #[must_use]
+    pub fn own_statuses(&self) -> Vec<&StatusUpdate> {
+        let mut own: Vec<&StatusUpdate> = self.own_statuses.iter().collect();
+        own.sort_by(|a, b| b.posted_at.cmp(&a.posted_at).then_with(|| a.id.cmp(&b.id)));
+        own
     }
 
     #[must_use]

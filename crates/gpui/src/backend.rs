@@ -148,6 +148,12 @@ pub enum BackendEvent {
     },
     /// A status update was marked seen.
     StatusSeen(StatusId),
+    /// An own status update landed or changed, apart
+    /// from the feed: the My status row repaints from
+    /// this, the feed never carries it.
+    OwnStatusChanged(StatusUpdate),
+    /// An own status update was deleted or revoked.
+    OwnStatusDeleted(StatusId),
     /// A channel's unread or mute state changed.
     ChannelUpdated(Channel),
     /// A community's unread state changed.
@@ -274,7 +280,18 @@ pub trait BackendPort {
 
     // -- status, channels, communities, calls ------------------------------
 
+    /// Other people's status updates, the feed. Own
+    /// updates are never in here.
     fn statuses(&self) -> Vec<StatusUpdate>;
+
+    /// This account's own status updates, newest first,
+    /// apart from the feed (the native My status row).
+    /// The default is empty; both shipped backends carry
+    /// the real list.
+    fn own_statuses(&self) -> Vec<StatusUpdate> {
+        Vec::new()
+    }
+
     fn unseen_status_count(&self) -> usize;
     fn mark_status_seen(&mut self, id: StatusId) -> BackendResult<()>;
 
@@ -413,6 +430,7 @@ pub(crate) fn assemble_snapshot<B: BackendPort + ?Sized>(
         chats,
         messages,
         statuses,
+        backend.own_statuses(),
         channels,
         communities,
         calls,
@@ -710,6 +728,10 @@ impl BackendPort for DemoBackend {
 
     fn statuses(&self) -> Vec<StatusUpdate> {
         self.model.statuses().into_iter().cloned().collect()
+    }
+
+    fn own_statuses(&self) -> Vec<StatusUpdate> {
+        self.model.own_statuses().into_iter().cloned().collect()
     }
 
     fn unseen_status_count(&self) -> usize {
@@ -1143,6 +1165,24 @@ mod tests {
         assert!(events.contains(&BackendEvent::StatusSeen(StatusId(1))));
         assert!(events.iter().any(|e| matches!(e, BackendEvent::ChannelUpdated(_))));
         assert!(events.iter().any(|e| matches!(e, BackendEvent::CommunityUpdated(_))));
+    }
+
+    #[test]
+    fn own_statuses_stand_apart_from_the_feed() {
+        let backend = DemoBackend::demo();
+        let feed = backend.statuses();
+        assert_eq!(feed.len(), 4);
+        assert!(feed.iter().all(|status| !status.own));
+        let own = backend.own_statuses();
+        assert_eq!(own.len(), 1);
+        assert!(own[0].own);
+        assert_eq!(own[0].author, "You");
+        // Own updates never inflate the unseen badge.
+        assert_eq!(backend.unseen_status_count(), 2);
+        let snapshot = backend.snapshot();
+        assert_eq!(snapshot.statuses().len(), 4);
+        assert_eq!(snapshot.own_statuses().len(), 1);
+        assert_eq!(snapshot.own_statuses()[0].id, own[0].id);
     }
 
     #[test]

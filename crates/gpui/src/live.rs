@@ -456,6 +456,11 @@ pub struct LiveBackend {
     /// the composer writes through.
     drafts: BTreeMap<String, String>,
     statuses: BTreeMap<String, StatusEntry>,
+    /// Own status updates by wire id, apart from the
+    /// feed map above: a `from_me` wire status files
+    /// here, never in the feed, and never counts toward
+    /// the unseen badge.
+    own_statuses: BTreeMap<String, StatusEntry>,
     muted_status_authors: HashSet<String>,
     channels: BTreeMap<String, ChannelEntry>,
     communities: BTreeMap<String, Community>,
@@ -491,6 +496,7 @@ impl LiveBackend {
             pending_reactions: BTreeMap::new(),
             drafts: BTreeMap::new(),
             statuses: BTreeMap::new(),
+            own_statuses: BTreeMap::new(),
             muted_status_authors: HashSet::new(),
             channels: BTreeMap::new(),
             communities: BTreeMap::new(),
@@ -809,6 +815,10 @@ impl LiveBackend {
             WireEvent::StatusReceived { status } => self.upsert_status(*status),
             WireEvent::StatusDeleted { message_id } => {
                 self.statuses.remove(&message_id);
+                if self.own_statuses.remove(&message_id).is_some() {
+                    let id = self.ids().status(&message_id);
+                    self.pending.push(PortEvent::OwnStatusDeleted(id));
+                }
             }
             WireEvent::StatusMuteChanged { author_jid, muted } => {
                 if muted {
@@ -1335,28 +1345,41 @@ impl LiveBackend {
     }
 
     fn upsert_status(&mut self, live: LiveStatus) {
-        // Own statuses belong to the My status surface, which
-        // the port does not model; the snapshot list is other
+        // Own statuses file apart from the feed, under
+        // the My status surface; the feed list stays other
         // people's updates, like the demo data.
-        if live.from_me {
-            return;
-        }
         let id = self.ids().status(&live.id);
-        let seen = self.statuses.get(&live.id).is_some_and(|entry| entry.status.seen);
+        let seen = live.from_me
+            || self.statuses.get(&live.id).is_some_and(|entry| entry.status.seen);
         let (kind, body) = status_kind_and_body(&live);
         let _ = kind;
         let entry = StatusEntry {
             status: StatusUpdate {
                 id,
-                author: live.author_name.unwrap_or_else(|| live.author_jid.clone()),
+                author: if live.from_me {
+                    // The wire names no author for an own
+                    // status (`author_name` is `None` by
+                    // contract); the row is this account.
+                    "You".to_owned()
+                } else {
+                    live.author_name.unwrap_or_else(|| live.author_jid.clone())
+                },
                 caption: body,
                 posted_at: minutes(live.timestamp),
                 seen,
-                author_muted: self.muted_status_authors.contains(&live.author_jid),
+                author_muted: !live.from_me
+                    && self.muted_status_authors.contains(&live.author_jid),
+                own: live.from_me,
             },
             author_jid: live.author_jid,
         };
-        self.statuses.insert(live.id, entry);
+        if live.from_me {
+            let snapshot = entry.status.clone();
+            self.own_statuses.insert(live.id, entry);
+            self.pending.push(PortEvent::OwnStatusChanged(snapshot));
+        } else {
+            self.statuses.insert(live.id, entry);
+        }
     }
 
     fn upsert_channel(&mut self, live: LiveChannel) {
@@ -2105,6 +2128,13 @@ impl BackendPort for LiveBackend {
                 .then_with(|| a.id.cmp(&b.id))
         });
         statuses
+    }
+
+    fn own_statuses(&self) -> Vec<StatusUpdate> {
+        let mut own: Vec<StatusUpdate> =
+            self.own_statuses.values().map(|entry| entry.status.clone()).collect();
+        own.sort_by(|a, b| b.posted_at.cmp(&a.posted_at).then_with(|| a.id.cmp(&b.id)));
+        own
     }
 
     fn unseen_status_count(&self) -> usize {
@@ -3081,7 +3111,7 @@ mod tests {
                 video_height: None,
             }),
         });
-        // Own status stays out of the snapshot list.
+        // Own status stays out of the feed list.
         live.apply_wire_event(WireEvent::StatusReceived {
             status: Box::new(LiveStatus {
                 id: "mine".to_owned(),
@@ -3211,6 +3241,59 @@ mod tests {
         assert_eq!(calls[1].kind, CallKind::Video);
         assert_eq!(calls[1].duration_seconds, Some(754));
         assert_eq!(live.missed_call_count(), 1);
+    }
+
+    #[test]
+    fn own_status_files_apart_from_the_feed() {
+        let (mut live, cmd_rx) = manual();
+        let own_status = |id: &str, body: &str, timestamp: i64| WireEvent::StatusReceived {
+            status: Box::new(LiveStatus {
+                id: id.to_owned(),
+                author_jid: "10000000000@s.whatsapp.net".to_owned(),
+                author_name: None,
+                body: body.to_owned(),
+                timestamp,
+                from_me: true,
+                kind: LiveMessageKind::Text,
+                background_argb: None,
+                reactions: Vec::new(),
+                my_reaction: None,
+                photo_ref: None,
+                photo_thumbnail: None,
+                video_ref: None,
+                video_thumbnail: None,
+                poster_ref: None,
+                video_width: None,
+                video_height: None,
+            }),
+        };
+        live.apply_wire_event(own_status("mine1", "first", 1_700_000_300));
+        live.apply_wire_event(own_status("mine2", "second", 1_700_000_400));
+
+        assert!(live.statuses().is_empty());
+        assert_eq!(live.unseen_status_count(), 0);
+        let own = live.own_statuses();
+        assert_eq!(own.len(), 2);
+        // Newest first, flagged own, authored by this account.
+        assert_eq!(own[0].caption, "second");
+        assert!(own.iter().all(|status| status.own && status.author == "You"));
+        assert!(live
+            .drain_events()
+            .iter()
+            .all(|event| matches!(event, PortEvent::OwnStatusChanged(_))));
+        // The snapshot carries own statuses beside the feed.
+        assert_eq!(live.snapshot().own_statuses().len(), 2);
+        assert!(live.snapshot().statuses().is_empty());
+        // Marking an own status seen is not a feed receipt.
+        assert_eq!(
+            live.mark_status_seen(own[0].id),
+            Err(BackendError::UnknownStatus(own[0].id))
+        );
+        assert!(cmd_rx.try_recv().is_err());
+        // Deleting an own status removes only it, with its event.
+        live.apply_wire_event(WireEvent::StatusDeleted { message_id: "mine2".to_owned() });
+        assert_eq!(live.own_statuses().len(), 1);
+        assert_eq!(live.drain_events(), vec![PortEvent::OwnStatusDeleted(own[0].id)]);
     }
 
     #[test]
