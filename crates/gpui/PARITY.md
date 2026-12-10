@@ -450,3 +450,19 @@ Main and staging are never touched. PR #624 stays draft.
   a live QR payload for connect, a color emoji font for
   the picker capture, shell light shots, and GPU-window
   proof for compositing and frame time.
+
+- Batch 8 merged into `gpui` (10 Dec 2026): shell renders from a
+  boxed backend port with a live constructor and public scheme
+  setter, all 116 icons paint as WDS and Material vector paths,
+  and the headless shot driver covers 46 shots (22 surfaces in
+  light and dark plus shell dark desktop and mobile). The critic
+  verdicts recorded above predate the icon merge; the combined
+  capture at the merge head re-ran all 46 shots painted (45 with
+  zero black pixels, one at 0.0001), 24 shots carrying icon
+  paths and 22 still at paths=0 (settings, media, business,
+  connect, info dock surfaces still draw unicode glyphs outside
+  the icon facade). Combined gate: fmt clean, 373 tests passed,
+  clippy clean with and without `headless-shots`. Known defect
+  carried into batch 9: new-chat section header ids overflow
+  `usize` in debug builds, so the capture still runs with
+  overflow checks off until that fold is fixed.
