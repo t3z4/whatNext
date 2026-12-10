@@ -42,8 +42,8 @@ fn summarize(event: &BackendEvent) -> String {
         BackendEvent::ReactionFailed { message, .. } => {
             "Failed".to_owned()
         }
-        BackendEvent::StarFailed { message, .. } => "Failed".to_owned(),
-        BackendEvent::PinFailed { message, .. } => "Failed".to_owned(),
+        BackendEvent::StarFailed { .. } => "Failed".to_owned(),
+        BackendEvent::PinFailed { .. } => "Failed".to_owned(),
         BackendEvent::StatusPosted { .. } => "StatusPosted".to_owned(),
         BackendEvent::CommunityCreated { .. } => "CommunityCreated".to_owned(),
         BackendEvent::StatusPostFailed { message, .. } => {
