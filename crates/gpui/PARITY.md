@@ -3122,3 +3122,51 @@ Main and staging are never touched. PR #624 stays draft.
   close-to-tray residence (gpui-ce 0.2.2 has no
   window hide API, closing quits), and GPU-window
   compositing.
+- Batch 22 voice lane (branch `feat/gpui-voice22-wire`,
+  base `2ddc8b4`): the batch 18 voice leftovers wired.
+  The waveform is the scrubber, the egui strip: a press
+  seeks to the pointer fraction of the painted bars and
+  a drag with the button held keeps seeking, a loaded
+  note moving its real playhead in the engine with its
+  playing or paused state kept, any other note beginning
+  at the sought position with the seek parked while its
+  bytes fetch and applied when its player is created.
+  The play disc, speed pill and waveform click no longer
+  fall through to the bubble message menu. Bug bundle
+  export writes the real file: the same scrubbed
+  markdown bundle the copy action now carries (header
+  counts, fingerprint, kind, severity, state,
+  occurrences and sighting window per issue, identifiers
+  and secrets masked) lands owner-only at
+  `bug-reports/whatnext-bug-bundle-{stamp}.md` under the
+  data dir, the egui directory and name, with the
+  exported file named in the toast or the failure stated.
+  View-once voice stays sealed, honestly: a linked
+  device is never served view-once content, so the
+  bubble paints the egui special row instead of a player
+  and no play, seek or fetch is offered; the shell
+  refuses the gesture with the specific phone wording
+  without dispatching or playing held bytes, and bytes
+  that arrive anyway are dropped unread at the live
+  adapter and again in the shell, never cached or
+  persisted. Gate on the lane box (folk-upstash-voice22,
+  literate-alien-37256, created for this lane, cloned at
+  `2ddc8b4`, patch gzip sha256 verified identical local
+  and box before applying, formatted files synced back
+  sha256 identical, pkg-config, fontconfig, xcb,
+  xkbcommon with x11, wayland, ssl, alsa, opus, cmake
+  and dbus dev packages installed): fmt clean, clippy
+  `--all-targets -D warnings` clean with and without
+  `headless-shots`, 538 tests passed in both
+  configurations (1 ignored capture with the feature,
+  2 ignored doc tests in both), two of them new (seek
+  fraction clamping, scrubbed bundle export to a real
+  owner-only file). Still UNVERIFIED: the waveform
+  press and drag, the nested disc and pill clicks and
+  the view-once special row in a real GPU window (no
+  voice scene stands in the headless shot harness, so
+  no before and after pair exists for this lane), real
+  microphone and speaker devices, a bug bundle export
+  from the running window, and every live wire path
+  against a real linked account (no QR scan in this
+  lane).
