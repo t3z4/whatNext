@@ -74,7 +74,7 @@
 //! | block / disappearing timer | wire `BlockContact` seeded by `Blocklist`, `SetDisappearingTimer` echoed by `DisappearingChanged`; optimistic with failure rollback |
 //! | channel reaction / follower mute / favorite / block | wire `ReactToChannelUpdate`, `SetChannelFollowerMuted`, the roster chat's favorite `ChatAction`, and the JID-generic `BlockContact` on the newsletter address; optimistic with failure rollback |
 //! | typing / presence | wire `SetTyping`, `SetOwnPresence`, `SetPresenceSubscription`, the egui change-only discipline |
-//! | sticker favorites | synced filehashes adopted from `StickerFavoriteChanged` and persisted in the slot document; device-local pack favorites persist beside them and never claim to sync |
+//! | sticker favorites | synced filehashes adopted from `StickerFavoriteChanged` and persisted in the encrypted archive where one stands; the set has no picker tile yet (queued with the sticker fetch seam); device-local pack favorites persist in the slot document and never claim to sync |
 //! | privacy audience | wire `SetPrivacy` / `SetPrivacyExceptions`, answered by `PrivacyState` with `{category}_exceptions` lists; dispatch first, mirror once the command left |
 //!
 //! Two deliberate differences from the real boundary. First, reads are
@@ -1007,6 +1007,23 @@ pub struct ContactCard {
     pub phone: String,
 }
 
+/// One blocked contact for the blocked-contacts pages:
+/// every direct address in the account's blocked set,
+/// including one with no roster chat row (blocked from
+/// the phone, never chatted with here), named from the
+/// roster or the saved contacts and falling back to the
+/// formatted number, the egui blocked page's rule.
+/// Channels never appear here; a blocked channel
+/// unblocks from its own dock. `chat_id` names the
+/// address for [`BackendPort::set_blocked`] whether or
+/// not a roster row stands behind it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BlockedContact {
+    pub chat_id: ChatId,
+    pub name: String,
+    pub detail: String,
+}
+
 /// One contact the status audience picker offers: a
 /// direct-chat partner or a saved contact, the egui
 /// picker's set. `id` is the address the audience list
@@ -1342,6 +1359,16 @@ pub trait BackendPort {
     /// value is a no-op. The default refuses.
     fn set_blocked(&mut self, _id: ChatId, _blocked: bool) -> BackendResult<()> {
         Err(BackendError::Unsupported("block contact"))
+    }
+
+    /// The blocked contacts, direct addresses only,
+    /// from the blocked set itself rather than the
+    /// roster: a contact blocked from the phone with no
+    /// chat row here still lists and unblocks. The demo
+    /// backend lists its blocked direct chats. The
+    /// default is empty.
+    fn blocked_contacts(&self) -> Vec<BlockedContact> {
+        Vec::new()
     }
 
     /// Sets a chat's disappearing-messages timer in
@@ -2028,10 +2055,12 @@ pub trait BackendPort {
 
     /// Mutes or unmutes a channel's follower-activity
     /// notifications (admins and owners). The live
-    /// adapter sends the wire `SetChannelFollowerMuted`
-    /// and settles on its answer pair, rolling back on
-    /// `ChannelFollowerMuteFailed`. The demo backend
-    /// applies locally. The default refuses.
+    /// adapter sends the wire `SetChannelFollowerMuted`,
+    /// flips optimistically (egui waits for the answer
+    /// before painting; the settled result is the same)
+    /// and rolls back on `ChannelFollowerMuteFailed`.
+    /// The demo backend applies locally. The default
+    /// refuses.
     fn set_channel_follower_muted(&mut self, _id: ChannelId, _muted: bool) -> BackendResult<()> {
         Err(BackendError::Unsupported("channel follower mute"))
     }
@@ -3762,6 +3791,19 @@ impl BackendPort for DemoBackend {
         Ok(())
     }
 
+    fn blocked_contacts(&self) -> Vec<BlockedContact> {
+        self.model
+            .chats()
+            .iter()
+            .filter(|chat| chat.blocked && chat.kind == crate::model::ChatKind::Direct)
+            .map(|chat| BlockedContact {
+                chat_id: chat.id,
+                name: chat.name.clone(),
+                detail: chat.subtitle.clone(),
+            })
+            .collect()
+    }
+
     fn set_disappearing_timer(&mut self, id: ChatId, secs: u32) -> BackendResult<()> {
         if self.require_chat(id)?.disappearing_secs == secs {
             return Ok(());
@@ -4604,7 +4646,15 @@ impl BackendPort for DemoBackend {
         let mut posts = self.model.channel_posts(id);
         for post in &mut posts {
             post.my_reaction = self.channel_reactions.get(&post.id).cloned();
-            post.reactions = post.my_reaction.iter().map(|emoji| (emoji.clone(), 1)).collect();
+            // The standing tally keeps every other
+            // reactor; my reaction folds into it instead
+            // of replacing it, the live accounting.
+            if let Some(mine) = &post.my_reaction {
+                match post.reactions.iter_mut().find(|(emoji, _)| emoji == mine) {
+                    Some((_, count)) => *count += 1,
+                    None => post.reactions.push((mine.clone(), 1)),
+                }
+            }
         }
         posts
     }

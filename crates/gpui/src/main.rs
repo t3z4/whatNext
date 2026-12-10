@@ -116,7 +116,9 @@ const ACCOUNT_ID: &str = "gpui";
 /// must not die because search lost its archive, and the
 /// shell never claims archive coverage it does not have.
 #[cfg(feature = "archive")]
-fn open_archive(data_dir: &std::path::Path) -> ([u8; 32], Option<gpui_app::live::ArchiveSearch>) {
+fn open_archive(
+    data_dir: &std::path::Path,
+) -> ([u8; 32], Option<gpui_app::live::ArchiveSearch>, Option<gpui_app::live::AccountSetsStore>) {
     let key = match store::load_or_create_key(data_dir) {
         Ok(key) => key,
         Err(error) => {
@@ -124,7 +126,7 @@ fn open_archive(data_dir: &std::path::Path) -> ([u8; 32], Option<gpui_app::live:
                 "whatNext-gpui: database key unavailable ({error}); archive search off, \
                  session-cache search only"
             );
-            return ([0; 32], None);
+            return ([0; 32], None, None);
         }
     };
     // The egui slot rule: a non-default account keeps its
@@ -142,14 +144,18 @@ fn open_archive(data_dir: &std::path::Path) -> ([u8; 32], Option<gpui_app::live:
                     std::fs::set_permissions(&archive_path, std::fs::Permissions::from_mode(0o600));
             }
             let shared = Arc::new(std::sync::Mutex::new(store));
-            (key, Some(gpui_app::live::store_search(shared)))
+            (
+                key,
+                Some(gpui_app::live::store_search(shared.clone())),
+                Some(gpui_app::live::store_account_sets(shared)),
+            )
         }
         Err(error) => {
             eprintln!(
                 "whatNext-gpui: chat archive unavailable ({error}); archive search off, \
                  session-cache search only"
             );
-            (key, None)
+            (key, None, None)
         }
     }
 }
@@ -177,7 +183,7 @@ fn spawn_live(fresh: bool) -> LiveBackend {
         gpui_app::storage::remove_archive_files(&slot_dir);
     }
     #[cfg(feature = "archive")]
-    let (db_key, archive_search) = open_archive(&data_dir);
+    let (db_key, archive_search, account_sets) = open_archive(&data_dir);
     #[cfg(not(feature = "archive"))]
     let db_key = [0; 32];
     let slot_dir = data_dir.join("accounts").join(ACCOUNT_ID);
@@ -221,6 +227,14 @@ fn spawn_live(fresh: bool) -> LiveBackend {
             eprintln!("whatNext-gpui: archive search attached to the gpui slot archive");
             live.with_search(search)
         }
+        None => live,
+    };
+    // The blocked and synced sticker sets persist in
+    // the encrypted archive, never the plaintext
+    // settings document, the egui rule.
+    #[cfg(feature = "archive")]
+    let live = match account_sets {
+        Some(sets) => live.with_account_sets(sets),
         None => live,
     };
     live

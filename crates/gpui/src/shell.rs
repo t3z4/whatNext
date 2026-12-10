@@ -118,11 +118,13 @@
 //! one-to-one (`minutes * 60`, zone offset zero) so the
 //! status and calls modules age their rows on the snapshot
 //! clock; the port carries no timezone offset yet, so live
-//! clock labels read UTC until that vocabulary lands. Shell-local overrides the port cannot write yet
-//! (channel favorites, follower mutes, blocks and post
-//! reactions, cleared call peers) live beside
-//! their module state and fold into the props mapping,
-//! exactly like the locked and blocked chat sets. The
+//! clock labels read UTC until that vocabulary lands. Channel
+//! favorites, follower mutes, blocks and post reactions
+//! settle on the wire through the port; the one
+//! shell-local override left is cleared call peers,
+//! because the contract carries no call-history delete
+//! yet, so that clear stands session-local and never
+//! claims to sync. The
 //! business pages read the port's business data (the demo
 //! backend's labelled fixtures in demo, the wire answers
 //! live) and payments paint their unavailable notice,
@@ -523,6 +525,15 @@ fn releases_url() -> String {
 /// run has ended, and only with a host factory. A run
 /// that ended without a logout (the supervisor gave up)
 /// never respawns here; its failure state stands.
+/// Whether a composer change states typing: only a
+/// user edit does, composing while the text stands
+/// non-empty. A programmatic refill (draft restore,
+/// edit start) and a bare selection move state
+/// nothing, so opening a chat never sends composing.
+fn typing_for_change(user_edit: bool, text: &str) -> Option<bool> {
+    user_edit.then(|| !text.trim().is_empty())
+}
+
 fn should_respawn(awaiting: bool, session_ended: bool, has_factory: bool) -> bool {
     awaiting && session_ended && has_factory
 }
@@ -2733,6 +2744,12 @@ impl Shell {
                 BackendEvent::Disconnected => {
                     self.connection = ConnectionState::Offline;
                     self.banner_dismissed = false;
+                    // The adapter forgot its typing marker
+                    // with the link; forget the shell's too,
+                    // or the first keystroke after a
+                    // reconnect dedupes against a composing
+                    // state the new link never received.
+                    self.typing_sent_for = None;
                 }
                 BackendEvent::LoggedOut => {
                     // The session ended for good, by the
@@ -2747,6 +2764,7 @@ impl Shell {
                     // still lands first, the egui order.
                     self.connection = ConnectionState::Offline;
                     self.banner_dismissed = false;
+                    self.typing_sent_for = None;
                     self.account_open = false;
                     if self.mode == ShellMode::Live {
                         desktop::discard_link_inbox(&desktop::gpui_slot_dir());
@@ -3737,6 +3755,11 @@ impl Shell {
         if self.mode != ShellMode::Live {
             return;
         }
+        // Deliberate deviation, stricter than egui: an
+        // absent `online` record never announces
+        // availability here, where egui allows it once
+        // the privacy state fetched without the key.
+        // The safe direction for presence privacy.
         let privacy_allows = self
             .backend
             .privacy_records()
@@ -7038,14 +7061,15 @@ impl Shell {
         self.toast(ToastKind::Info, reason.to_owned(), None, cx);
     }
 
-    /// Blocked chat ids in the order the settings page
-    /// lists them, so an index action resolves to the row
-    /// the user tapped.
+    /// Blocked contact ids in the order the settings
+    /// page lists them, so an index action resolves to
+    /// the row the user tapped. The port reads the
+    /// blocked set itself, so a contact blocked from
+    /// the phone with no roster row here still lists,
+    /// and a blocked channel never appears on the
+    /// contacts page.
     fn blocked_ids(&self) -> Vec<ChatId> {
-        let mut ids: Vec<ChatId> =
-            self.model().chats().iter().filter(|chat| chat.blocked).map(|chat| chat.id).collect();
-        ids.sort_by_key(|id| id.0);
-        ids
+        self.backend.blocked_contacts().iter().map(|contact| contact.chat_id).collect()
     }
 
     fn locked_ids(&self) -> Vec<ChatId> {
@@ -8072,21 +8096,27 @@ impl Shell {
     /// Blocked contacts for the search and new-chat blocked
     /// pages, keyed by the chat id the unblock echoes back.
     fn blocked_items(&self) -> Vec<search::BlockedItem> {
-        self.blocked_ids()
-            .iter()
-            .filter_map(|id| self.model().chat(*id))
-            .map(|chat| search::BlockedItem {
-                id: chat.id.0.to_string(),
-                name: chat.name.clone(),
-                detail: (!chat.subtitle.is_empty()).then(|| chat.subtitle.clone()),
+        self.backend
+            .blocked_contacts()
+            .into_iter()
+            .map(|contact| search::BlockedItem {
+                id: contact.chat_id.0.to_string(),
+                name: contact.name,
+                detail: (!contact.detail.is_empty()).then_some(contact.detail),
             })
             .collect()
     }
 
-    fn unblock_chat_id(&mut self, id: &str) {
+    fn unblock_chat_id(&mut self, id: &str, cx: &mut Context<Self>) {
         if let Some(chat_id) = parse_chat_id(id) {
-            let _ = self.backend.set_blocked(chat_id, false);
-            self.drain_backend_events();
+            match self.backend.set_blocked(chat_id, false) {
+                Ok(()) => {
+                    self.drain_backend_events();
+                }
+                Err(error) => {
+                    self.toast(ToastKind::Info, error.to_string(), None, cx);
+                }
+            }
         }
     }
 
@@ -9166,7 +9196,34 @@ impl Shell {
                 self.drain_backend_events();
                 cx.notify();
             }
-            Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+            Err(error) => {
+                let message = self.channel_error_words(&error.to_string());
+                self.toast(ToastKind::Info, message, None, cx);
+            }
+        }
+    }
+
+    /// The channel writes' refusal strings in the
+    /// standing locale: the port speaks English, the
+    /// shell owns the wording the user reads.
+    fn channel_error_words(&self, message: &str) -> String {
+        match message {
+            "Loading this channel's updates. Try the reaction again in a moment." => self
+                .label(
+                    "channels.reaction_loading",
+                    "Loading this channel's updates. Try the reaction again in a moment.",
+                )
+                .to_owned(),
+            "That channel is still loading. Try again in a moment." => self
+                .label(
+                    "channels.still_loading",
+                    "That channel is still loading. Try again in a moment.",
+                )
+                .to_owned(),
+            "That post is no longer available." => self
+                .label("channels.post_unavailable", "That post is no longer available.")
+                .to_owned(),
+            _ => message.to_owned(),
         }
     }
 
@@ -10098,7 +10155,7 @@ impl Shell {
                     cx.notify();
                 }
                 Some(new_chat::Confirm::Unblock { id, .. }) => {
-                    self.unblock_chat_id(&id);
+                    self.unblock_chat_id(&id, cx);
                     cx.notify();
                 }
                 Some(new_chat::Confirm::DeleteLabel { id, .. }) => self.delete_label(&id, cx),
@@ -10512,7 +10569,7 @@ impl Shell {
             }
             SearchAction::Confirm => match confirm {
                 Some(search::Confirm::Unblock { id, .. }) => {
-                    self.unblock_chat_id(&id);
+                    self.unblock_chat_id(&id, cx);
                     cx.notify();
                 }
                 Some(search::Confirm::DeleteLabel { id, .. }) => self.delete_label(&id, cx),
@@ -13830,12 +13887,28 @@ impl Shell {
                 let selection = platform::classify_attach_paths(platform::AttachPick::Drop, &paths);
                 self.stage_selection(selection, cx);
             }
-            ComposerEvent::Changed => {
+            ComposerEvent::Changed { user_edit } => {
                 self.text_target = TextTarget::None;
                 if let Some(id) = self.open_chat {
                     let text = composer.read(cx).text().to_owned();
-                    self.set_draft(id, &text);
-                    self.sync_typing(!text.trim().is_empty());
+                    if user_edit {
+                        self.set_draft(id, &text);
+                        if let Some(typing) = typing_for_change(user_edit, &text) {
+                            self.sync_typing(typing);
+                        }
+                    } else if self.editing.is_none() {
+                        // A programmatic refill (chat switch,
+                        // draft restore, theme change) parks
+                        // the standing draft and sends no
+                        // typing: opening a chat with a
+                        // parked draft is not composing, the
+                        // egui `input_changed` rule. While an
+                        // edit stands the composer holds the
+                        // message body, which is not a draft
+                        // and must not overwrite the parked
+                        // one.
+                        self.set_draft(id, &text);
+                    }
                 }
                 cx.notify();
             }
@@ -15256,11 +15329,15 @@ impl Shell {
         page: Option<SettingsPage>,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        let blocked: Vec<settings_deep::PersonRow<'_>> = self
-            .blocked_ids()
+        let blocked_owned: Vec<(String, String)> = self
+            .backend
+            .blocked_contacts()
+            .into_iter()
+            .map(|contact| (contact.name, contact.detail))
+            .collect();
+        let blocked: Vec<settings_deep::PersonRow<'_>> = blocked_owned
             .iter()
-            .filter_map(|id| self.model().chat(*id))
-            .map(|chat| settings_deep::PersonRow { name: &chat.name, subtitle: &chat.subtitle })
+            .map(|(name, detail)| settings_deep::PersonRow { name, subtitle: detail })
             .collect();
         let locked: Vec<settings_deep::PersonRow<'_>> = self
             .locked_ids()
@@ -17502,6 +17579,20 @@ mod tests {
         // No factory (demo): the logged-out screen names
         // the state instead of painting a dead QR slot.
         assert!(!should_respawn(true, true, false));
+    }
+
+    #[test]
+    fn programmatic_composer_change_never_states_typing() {
+        // Opening a chat with a parked draft, starting
+        // an edit, and moving the selection all refill
+        // the composer programmatically: no typing.
+        assert_eq!(typing_for_change(false, "parked draft"), None);
+        assert_eq!(typing_for_change(false, ""), None);
+        // The first real keystroke states composing
+        // once; clearing the text pauses.
+        assert_eq!(typing_for_change(true, "h"), Some(true));
+        assert_eq!(typing_for_change(true, "  "), Some(false));
+        assert_eq!(typing_for_change(true, ""), Some(false));
     }
 
     #[test]
