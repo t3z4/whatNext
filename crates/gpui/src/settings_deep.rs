@@ -3236,11 +3236,11 @@ pub fn render_about_dialog<T: 'static>(
             .into_any_element(),
     );
     if dialog.duration_open {
-        for (secs, label) in ABOUT_DURATIONS {
+        for (index, (secs, label)) in ABOUT_DURATIONS.into_iter().enumerate() {
             let selected = secs == dialog.expiry_secs;
             children.push(
                 div()
-                    .id(("settings-about-duration", label))
+                    .id(("settings-about-duration", index))
                     .role(gpui::Role::Button)
                     .aria_label(label)
                     .min_h(px(40.0))
@@ -3358,6 +3358,7 @@ pub fn render_about_dialog<T: 'static>(
         }));
     Some(
         div()
+            .id("settings-about-dialog-scrim")
             .absolute()
             .top(px(0.0))
             .left(px(0.0))
