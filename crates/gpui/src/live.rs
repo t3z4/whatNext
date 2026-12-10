@@ -619,6 +619,11 @@ struct ChatEntry {
     parent_jid: Option<String>,
     is_parent: bool,
     ephemeral_secs: u32,
+    /// The timed mute's end in unix seconds, 0 for an
+    /// indefinite mute or none: the wire sends no event
+    /// when a timed mute simply runs out, so the poll
+    /// lifts it locally at the end, the egui tick rule.
+    mute_until: i64,
     /// Presence line from the last presence event, empty until
     /// one arrives. The roster row carries no presence.
     presence: String,
@@ -762,6 +767,10 @@ type ReactionSnapshot = (Option<String>, Vec<(String, u32)>);
 /// the failed write's snapshot, because that write
 /// never landed, and the standing optimistic value
 /// (the last intent) stays painted.
+/// A chat's mute standing: the flag with its timed
+/// end in unix seconds, 0 for indefinite or none.
+type MuteStanding = (bool, i64);
+
 struct PendingQueue<P, I> {
     entries: std::collections::VecDeque<(P, I)>,
 }
@@ -872,13 +881,13 @@ fn queue_adopt<K: Ord, P, I: Clone + PartialEq>(
     }
 }
 
-/// The chat-action flags carrying a pending snapshot,
+/// The chat-action flags carrying a pending snapshot
+/// (mute carries its own, with the timed end),
 /// keyed beside the chat JID. Favorite rides its own
 /// map, seeded by `FavoritesSync`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum ChatFlag {
     Archived,
-    Muted,
     Pinned,
     Locked,
 }
@@ -1536,11 +1545,16 @@ pub struct LiveBackend {
     /// settlement, keyed by channel JID; a
     /// `ChannelMuteFailed` restores the snapshot.
     pending_channel_mutes: BTreeMap<String, PendingQueue<bool, bool>>,
-    /// Pre-write archive, mute, pin and lock flags
-    /// awaiting settlement, keyed by (chat JID, flag);
-    /// a `ChatActionFailed` restores the snapshot and
-    /// the flag's own change report confirms it.
+    /// Pre-write archive, pin and lock flags awaiting
+    /// settlement, keyed by (chat JID, flag); a
+    /// `ChatActionFailed` restores the snapshot and the
+    /// flag's own change report confirms it.
     pending_chat_flags: BTreeMap<(String, ChatFlag), PendingQueue<bool, bool>>,
+    /// Pre-write mute standings awaiting settlement,
+    /// keyed by chat JID: the flag with its timed end,
+    /// so a refused unmute restores the timed mute
+    /// whole, the egui snapshot rule.
+    pending_chat_mutes: BTreeMap<String, PendingQueue<MuteStanding, MuteStanding>>,
     /// Pre-write unread counts awaiting settlement,
     /// keyed by chat JID; a read or unread failure
     /// restores the count.
@@ -1678,6 +1692,7 @@ impl LiveBackend {
             pending_follower_mutes: BTreeMap::new(),
             pending_channel_mutes: BTreeMap::new(),
             pending_chat_flags: BTreeMap::new(),
+            pending_chat_mutes: BTreeMap::new(),
             pending_reads: BTreeMap::new(),
             typing_sent_for: None,
             own_presence_sent: None,
@@ -1996,6 +2011,25 @@ impl LiveBackend {
     /// events were applied. The shell calls this (or
     /// `drain_events`, which polls first) once per frame.
     pub fn poll(&mut self) -> usize {
+        // A timed mute whose end passed lifts locally:
+        // the wire sends no event for a mute simply
+        // running out, the egui tick rule.
+        let now = now_unix_seconds();
+        let due: Vec<String> = self
+            .chats
+            .iter()
+            .filter(|(_, entry)| {
+                entry.chat.muted && entry.mute_until != 0 && entry.mute_until <= now
+            })
+            .map(|(jid, _)| jid.clone())
+            .collect();
+        for jid in due {
+            if let Some(entry) = self.chats.get_mut(&jid) {
+                entry.chat.muted = false;
+                entry.mute_until = 0;
+            }
+            self.push_chat_upsert(&jid);
+        }
         let mut applied = 0;
         loop {
             match self.events_rx.try_recv() {
@@ -2752,8 +2786,8 @@ impl LiveBackend {
                 let chat_id = self.ids().chat(&chat_jid);
                 self.pending.push(PortEvent::MessageDeleted { chat_id, message_id: id });
             }
-            WireEvent::MuteChanged { chat_jid, muted, .. } => {
-                self.adopt_chat_flag(&chat_jid, ChatFlag::Muted, muted);
+            WireEvent::MuteChanged { chat_jid, muted, mute_until } => {
+                self.adopt_chat_mute(&chat_jid, muted, mute_until);
             }
             WireEvent::PinChanged { chat_jid, pinned } => {
                 self.adopt_chat_flag(&chat_jid, ChatFlag::Pinned, pinned);
@@ -2921,7 +2955,7 @@ impl LiveBackend {
                         self.restore_chat_flag(&chat_jid, ChatFlag::Archived);
                     }
                     ChatAction::Mute | ChatAction::MuteUntil(_) | ChatAction::Unmute => {
-                        self.restore_chat_flag(&chat_jid, ChatFlag::Muted);
+                        self.restore_chat_mute(&chat_jid);
                     }
                     ChatAction::Pin | ChatAction::Unpin => {
                         self.restore_chat_flag(&chat_jid, ChatFlag::Pinned);
@@ -4998,7 +5032,6 @@ impl LiveBackend {
         let painted = standing.unwrap_or(reported);
         self.update_chat(chat_jid, |chat| match flag {
             ChatFlag::Archived => chat.archived = painted,
-            ChatFlag::Muted => chat.muted = painted,
             ChatFlag::Pinned => chat.pinned = painted,
             ChatFlag::Locked => chat.locked = painted,
         });
@@ -5012,10 +5045,38 @@ impl LiveBackend {
         {
             self.update_chat(chat_jid, |chat| match flag {
                 ChatFlag::Archived => chat.archived = previous,
-                ChatFlag::Muted => chat.muted = previous,
                 ChatFlag::Pinned => chat.pinned = previous,
                 ChatFlag::Locked => chat.locked = previous,
             });
+        }
+    }
+
+    /// Adopts a mute change report against the queue:
+    /// the flag and its timed end settle together, and
+    /// the end counts only while muted, the egui
+    /// `apply_mute_changed` rule.
+    fn adopt_chat_mute(&mut self, chat_jid: &str, muted: bool, mute_until: i64) {
+        let reported = (muted, if muted && mute_until > 0 { mute_until } else { 0 });
+        let standing = queue_adopt(&mut self.pending_chat_mutes, &chat_jid.to_owned(), &reported);
+        let (painted, until) = standing.unwrap_or(reported);
+        if let Some(entry) = self.chats.get_mut(chat_jid) {
+            entry.chat.muted = painted;
+            entry.mute_until = until;
+        }
+        self.push_chat_upsert(chat_jid);
+    }
+
+    /// Restores the mute standing after its write
+    /// failed, flag and timed end together, when no
+    /// later write still stands behind it.
+    fn restore_chat_mute(&mut self, chat_jid: &str) {
+        if let Some((muted, until)) = queue_fail(&mut self.pending_chat_mutes, &chat_jid.to_owned())
+        {
+            if let Some(entry) = self.chats.get_mut(chat_jid) {
+                entry.chat.muted = muted;
+                entry.mute_until = until;
+            }
+            self.push_chat_upsert(chat_jid);
         }
     }
 
@@ -5085,6 +5146,7 @@ impl LiveBackend {
             parent_jid: live.parent_jid,
             is_parent: live.is_parent,
             ephemeral_secs: live.ephemeral_secs,
+            mute_until: live.mute_until,
             presence,
             typing,
             about_asked,
@@ -5144,6 +5206,7 @@ impl LiveBackend {
                 parent_jid: None,
                 is_parent: false,
                 ephemeral_secs: 0,
+                mute_until: 0,
                 presence: String::new(),
                 typing: false,
                 about_asked: false,
@@ -7026,15 +7089,18 @@ impl BackendPort for LiveBackend {
         if self.chat(id)?.muted == muted {
             return Ok(());
         }
-        let previous = self.chat(id)?.muted;
+        let previous = self
+            .chats
+            .get(&self.chat_jid(id)?)
+            .map_or((false, 0), |entry| (entry.chat.muted, entry.mute_until));
         let action = if muted { ChatAction::Mute } else { ChatAction::Unmute };
         let jid = self.chat_action(id, action)?;
-        self.pending_chat_flags
-            .entry((jid.clone(), ChatFlag::Muted))
-            .or_default()
-            .push(previous, muted);
+        self.pending_chat_mutes.entry(jid.clone()).or_default().push(previous, (muted, 0));
         if let Some(entry) = self.chats.get_mut(&jid) {
             entry.chat.muted = muted;
+            // This verb only sets an indefinite mute or
+            // an unmute; any previous timed end is spent.
+            entry.mute_until = 0;
         }
         self.push_chat_upsert(&jid);
         Ok(())
@@ -7046,25 +7112,30 @@ impl BackendPort for LiveBackend {
         choice: crate::rowmenu::MuteChoice,
     ) -> BackendResult<()> {
         self.poll();
-        let previous = self.chat(id)?.muted;
+        let previous = self
+            .chats
+            .get(&self.chat_jid(id)?)
+            .map_or((false, 0), |entry| (entry.chat.muted, entry.mute_until));
         // Dispatch first: the flip below is optimistic,
         // while the failure event that would roll it back
         // can only answer a command that left. A timed
         // choice carries its end on the wire exactly as
-        // the egui apply_mute_for computes it; the roster
-        // seed's muted flag is the local truth until the
-        // server report lifts it at the end.
-        let action = match choice.until_secs(now_unix_seconds()) {
+        // the egui apply_mute_for computes it; the end
+        // stands on the entry so the poll lifts the flag
+        // when it passes, the egui tick rule.
+        let until = choice.until_secs(now_unix_seconds());
+        let action = match until {
             Some(until) => ChatAction::MuteUntil(until.saturating_mul(1000)),
             None => ChatAction::Mute,
         };
         let jid = self.chat_action(id, action)?;
-        self.pending_chat_flags
-            .entry((jid.clone(), ChatFlag::Muted))
+        self.pending_chat_mutes
+            .entry(jid.clone())
             .or_default()
-            .push(previous, true);
+            .push(previous, (true, until.unwrap_or(0)));
         if let Some(entry) = self.chats.get_mut(&jid) {
             entry.chat.muted = true;
+            entry.mute_until = until.unwrap_or(0);
         }
         self.push_chat_upsert(&jid);
         Ok(())
@@ -11047,6 +11118,7 @@ impl BackendPort for LiveBackend {
                 parent_jid: None,
                 is_parent: false,
                 ephemeral_secs: 0,
+                mute_until: 0,
                 presence: String::new(),
                 typing: false,
                 about_asked: false,
@@ -12756,6 +12828,37 @@ mod tests {
             message: "mute refused".to_owned(),
         });
         assert!(!live.chat(chat_id).unwrap().muted);
+        assert_eq!(live.chats[DM].mute_until, 0, "the refused end clears with the flag");
+        // A refused unmute restores the timed mute whole:
+        // flag and end together, the egui snapshot rule.
+        live.mute_chat_for(chat_id, crate::rowmenu::MuteChoice::Hours8).unwrap();
+        let _ = cmd_rx.try_recv();
+        let end = live.chats[DM].mute_until;
+        assert!(end > now_unix_seconds());
+        live.apply_wire_event(WireEvent::MuteChanged {
+            chat_jid: DM.to_owned(),
+            muted: true,
+            mute_until: end,
+        });
+        live.set_muted(chat_id, false).unwrap();
+        let _ = cmd_rx.try_recv();
+        live.apply_wire_event(WireEvent::ChatActionFailed {
+            chat_jid: DM.to_owned(),
+            action: ChatAction::Unmute,
+            message: "unmute refused".to_owned(),
+        });
+        assert!(live.chat(chat_id).unwrap().muted);
+        assert_eq!(live.chats[DM].mute_until, end, "the timed end survives the refusal");
+        live.set_muted(chat_id, false).unwrap();
+        let _ = cmd_rx.try_recv();
+        // A timed mute whose end passed lifts on the poll,
+        // with no wire event and nothing sent.
+        live.mute_chat_for(chat_id, crate::rowmenu::MuteChoice::Hours8).unwrap();
+        let _ = cmd_rx.try_recv();
+        live.chats.get_mut(DM).unwrap().mute_until = now_unix_seconds() - 1;
+        live.poll();
+        assert!(!live.chat(chat_id).unwrap().muted, "the lapsed mute lifts locally");
+        assert!(cmd_rx.try_recv().is_err(), "the lift sends nothing");
         // Always rides the indefinite action.
         live.mute_chat_for(chat_id, crate::rowmenu::MuteChoice::Always).unwrap();
         assert!(matches!(

@@ -32,11 +32,11 @@
 
 use std::time::Duration;
 
-use gpui::{div, prelude::*, px, Context, Div};
+use gpui::{div, prelude::*, px, Context, Div, Stateful};
 
 use crate::a11y::{self, A11y, Axis, NumericValue};
 use crate::icons::{self, Icon};
-use crate::theme::Theme;
+use crate::theme::{Color, Theme};
 
 // ----------------------------------------------------------------
 // Shared keyboard vocabulary
@@ -116,6 +116,16 @@ pub struct MenuItem {
     pub separator: bool,
     /// Trailing chevron: a flyout opens beside this row.
     pub submenu: bool,
+    /// Whether the submenu flyout stands open now, for
+    /// the expanded state beside the chevron.
+    pub submenu_expanded: bool,
+    /// A label color dot in the gutter, the label
+    /// checklist row's identity seat.
+    pub dot: Option<Color>,
+    /// Checkable row state: the label checklist paints
+    /// its check at the right edge and carries the
+    /// checkbox node instead of a plain menu item.
+    pub checked: Option<bool>,
 }
 
 impl MenuItem {
@@ -131,6 +141,9 @@ impl MenuItem {
             disabled: false,
             separator: false,
             submenu: false,
+            submenu_expanded: false,
+            dot: None,
+            checked: None,
         }
     }
 
@@ -178,6 +191,27 @@ impl MenuItem {
     #[must_use]
     pub fn submenu(mut self) -> Self {
         self.submenu = true;
+        self
+    }
+
+    /// This submenu row with its flyout standing open.
+    #[must_use]
+    pub fn submenu_expanded(mut self, expanded: bool) -> Self {
+        self.submenu_expanded = expanded;
+        self
+    }
+
+    /// This row with a label color dot in the gutter.
+    #[must_use]
+    pub fn with_dot(mut self, dot: Color) -> Self {
+        self.dot = Some(dot);
+        self
+    }
+
+    /// This row as a checkable checklist row.
+    #[must_use]
+    pub fn checked(mut self, checked: bool) -> Self {
+        self.checked = Some(checked);
         self
     }
 
@@ -942,9 +976,16 @@ impl ToastState {
 /// shortcut hint becomes the description.
 #[must_use]
 pub fn menu_item_node(item: &MenuItem, highlighted: bool) -> A11y {
+    if let Some(checked) = item.checked {
+        return a11y::checkbox(
+            item.label.clone(),
+            if checked { a11y::TriState::On } else { a11y::TriState::Off },
+        )
+        .with_disabled(item.disabled);
+    }
     let mut node = a11y::menu_item(item.label.clone(), highlighted).with_disabled(item.disabled);
     if item.submenu {
-        node = node.with_expanded(false);
+        node = node.with_expanded(item.submenu_expanded);
     }
     if let Some(hint) = &item.hint {
         node = node.with_description(hint.clone());
@@ -1066,22 +1107,34 @@ fn menu_row<T: 'static>(
             .when(highlighted, |row| row.bg(wash.gpui()))
             .when(item.pickable(), |row| row.cursor_pointer()),
     );
-    let row = match (&item.glyph_icon, &item.icon) {
-        (Some(icon), _) => row.child(
+    let row = match (&item.dot, &item.glyph_icon, &item.icon) {
+        (Some(dot), _, _) => row.child(
+            div().w(px(label_inset - theme.spacing.s4)).flex().justify_center().child(
+                div()
+                    .size(px(24.0))
+                    .rounded_full()
+                    .bg(colors.context_menu.mix(*dot, 0.22).gpui())
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(div().size(px(12.0)).rounded_full().bg(dot.gpui())),
+            ),
+        ),
+        (None, Some(icon), _) => row.child(
             div()
                 .w(px(label_inset - theme.spacing.s4))
                 .flex()
                 .justify_center()
                 .child(icons::element_resting(*icon, icons::SIZE_MENU, ink)),
         ),
-        (None, Some(glyph)) => row.child(
+        (None, None, Some(glyph)) => row.child(
             div()
                 .w(px(label_inset - theme.spacing.s4))
                 .flex()
                 .justify_center()
                 .child(glyph.clone()),
         ),
-        (None, None) => row.child(div().w(px(label_inset - theme.spacing.s4))),
+        (None, None, None) => row.child(div().w(px(label_inset - theme.spacing.s4))),
     };
     let row = row.child(div().flex_1().child(item.label.clone()));
     let row = match &item.hint {
@@ -1095,6 +1148,13 @@ fn menu_row<T: 'static>(
     };
     let row = if item.submenu {
         row.child(div().text_color(colors.text_faint.gpui()).child("\u{203a}"))
+    } else {
+        row
+    };
+    let row = if item.checked == Some(true) {
+        row.child(icons::element_resting(Icon::Check, icons::SIZE_MENU, colors.accent))
+    } else if item.checked == Some(false) {
+        row.child(div().w(px(icons::SIZE_MENU)))
     } else {
         row
     };
@@ -1169,7 +1229,7 @@ pub fn context_menu<T: 'static>(
     id_prefix: &'static str,
     cx: &mut Context<T>,
     on_pick: PickHandler<T>,
-) -> Div {
+) -> Stateful<Div> {
     context_menu_with_header(theme, state, items, width, id_prefix, cx, on_pick, None)
 }
 
@@ -1187,7 +1247,7 @@ pub fn context_menu_with_header<T: 'static>(
     cx: &mut Context<T>,
     on_pick: PickHandler<T>,
     header: Option<Div>,
-) -> Div {
+) -> Stateful<Div> {
     context_menu_full(theme, state, items, width, id_prefix, cx, on_pick, None, header)
 }
 
@@ -1204,7 +1264,7 @@ pub fn context_menu_with_hover<T: 'static>(
     cx: &mut Context<T>,
     on_pick: PickHandler<T>,
     on_hover: PickHandler<T>,
-) -> Div {
+) -> Stateful<Div> {
     context_menu_full(theme, state, items, width, id_prefix, cx, on_pick, Some(on_hover), None)
 }
 
@@ -1219,7 +1279,7 @@ fn context_menu_full<T: 'static>(
     on_pick: PickHandler<T>,
     on_hover: Option<PickHandler<T>>,
     header: Option<Div>,
-) -> Div {
+) -> Stateful<Div> {
     let rows: Vec<gpui::Stateful<Div>> = items
         .iter()
         .enumerate()
@@ -1238,7 +1298,13 @@ fn context_menu_full<T: 'static>(
         })
         .collect();
     div()
+        .id(id_prefix)
         .w(px(width.clamp(MENU_MIN_W, MENU_MAX_W)))
+        // A long checklist scrolls inside the capped
+        // surface instead of running off the window foot,
+        // the egui label menu rule.
+        .max_h(px(520.0))
+        .overflow_y_scroll()
         .py(px(CONTEXT_PAD_Y))
         .flex()
         .flex_col()

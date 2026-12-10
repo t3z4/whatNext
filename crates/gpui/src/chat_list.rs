@@ -86,6 +86,9 @@ pub struct ChatListState {
     /// The row under the pointer, whose hover chevron
     /// stands (the native visible door to the row menu).
     pub hovered: Option<ChatId>,
+    /// The keyboard-focused row, whose focus ring stands
+    /// and whose menu the Menu key opens.
+    pub focused: Option<ChatId>,
 }
 
 impl ChatListState {
@@ -93,6 +96,21 @@ impl ChatListState {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Scroll the row at `index` into view with the
+    /// least movement, the keyboard walk's landing: a
+    /// row already fully visible does not move the list.
+    pub fn reveal(&self, index: usize) {
+        self.scroll.scroll_to_item(index, gpui::ScrollStrategy::Nearest);
+    }
+
+    /// The list's standing scroll offset in points, zero
+    /// at the top and negative as it scrolls down, from
+    /// the last painted frame.
+    #[must_use]
+    pub fn scroll_offset_y(&self) -> f32 {
+        f32::from(self.scroll.0.borrow().base_handle.offset().y)
     }
 }
 
@@ -161,7 +179,8 @@ pub fn render_localized<T: 'static>(
     on_action: ChatListHandler<T>,
 ) -> Div {
     let archived = model.filter() == ChatFilter::Archived;
-    let rows: Rc<[RowData]> = snapshot(model, locale, selection, state.hovered).into();
+    let rows: Rc<[RowData]> =
+        snapshot(model, locale, selection, state.hovered, state.focused).into();
     let mut panel = div()
         .w(px(theme.layout.chat_list))
         .h_full()
@@ -233,8 +252,7 @@ fn header<T: 'static>(
             theme,
             "chat-list-menu",
             Icon::MoreVert,
-            // No core i18n key for the overflow label yet.
-            "More options".to_owned(),
+            i18n::t("conversation.more_options", locale).to_owned(),
             theme.colors.text_secondary,
             None,
             cx,
@@ -540,6 +558,8 @@ struct RowData {
     /// The pointer stands on this row: its hover chevron
     /// paints at the snippet line's right end.
     hovered: bool,
+    /// Keyboard focus stands on this row.
+    focused: bool,
 }
 
 fn snapshot(
@@ -547,11 +567,12 @@ fn snapshot(
     locale: Locale,
     selection: Option<&ChatSelection>,
     hovered: Option<ChatId>,
+    focused: Option<ChatId>,
 ) -> Vec<RowData> {
     model
         .visible_chats()
         .into_iter()
-        .map(|chat| RowData::from_chat(model, chat, locale, selection, hovered))
+        .map(|chat| RowData::from_chat(model, chat, locale, selection, hovered, focused))
         .collect()
 }
 
@@ -562,6 +583,7 @@ impl RowData {
         locale: Locale,
         selection: Option<&ChatSelection>,
         hovered: Option<ChatId>,
+        focused: Option<ChatId>,
     ) -> Self {
         let last = model.last_message(chat.id);
         let preview = match last {
@@ -606,6 +628,7 @@ impl RowData {
             selecting: selection.is_some(),
             picked: selection.is_some_and(|selection| selection.contains(chat.id)),
             hovered: hovered == Some(chat.id),
+            focused: focused == Some(chat.id),
         }
     }
 }
@@ -704,6 +727,8 @@ fn chat_row<T: 'static>(
             .flex()
             .items_center()
             .rounded(px(theme.radius.small))
+            .border_1()
+            .border_color(if row.focused { colors.accent } else { colors.bg_panel }.gpui())
             .when(row.selected && !row.selecting, |row| row.bg(selected_fill.gpui()))
             .when(row.picked, |row| {
                 // The picked wash: accent at low alpha over
@@ -878,7 +903,7 @@ fn snippet_line<T: 'static>(
                 .apply(
                     div()
                         .id(("chat-list-row-menu", id.0 as usize))
-                        .size(px(24.0))
+                        .size(px(28.0))
                         .flex_none()
                         .rounded(px(theme.radius.micro))
                         .flex()
@@ -894,7 +919,7 @@ fn snippet_line<T: 'static>(
                 .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _window, cx| {
                     let position = event.position();
                     let (x, y) = (f32::from(position.x), f32::from(position.y));
-                    on_action(this, ChatListAction::RowMenu(id, x - 12.0, y + 12.0), cx);
+                    on_action(this, ChatListAction::RowMenu(id, x - 14.0, y + 14.0), cx);
                     cx.stop_propagation();
                 })),
         );
@@ -1216,7 +1241,7 @@ mod tests {
     #[test]
     fn snapshot_orders_pinned_first_and_hides_archived() {
         let model = DemoModel::demo();
-        let rows = snapshot(&model, Locale::En, None, None);
+        let rows = snapshot(&model, Locale::En, None, None, None);
         let ids: Vec<u32> = rows.iter().map(|row| row.id.0).collect();
         // The model's visible order: pinned Alya, Studio, then by
         // activity; archived Dimas stays behind the entry row.
@@ -1229,7 +1254,7 @@ mod tests {
     #[test]
     fn group_preview_names_the_sender_and_outgoing_wears_ticks() {
         let model = DemoModel::demo();
-        let rows = snapshot(&model, Locale::En, None, None);
+        let rows = snapshot(&model, Locale::En, None, None, None);
         let studio = rows.iter().find(|row| row.id == ChatId(2)).unwrap();
         assert_eq!(studio.preview, "Citra: Virtual list holds at ten thousand rows.");
         let bimo = rows.iter().find(|row| row.id == ChatId(3)).unwrap();
@@ -1241,7 +1266,7 @@ mod tests {
     fn draft_replaces_the_preview() {
         let mut model = DemoModel::demo();
         model.set_draft(ChatId(3), "half typed");
-        let rows = snapshot(&model, Locale::En, None, None);
+        let rows = snapshot(&model, Locale::En, None, None, None);
         let bimo = rows.iter().find(|row| row.id == ChatId(3)).unwrap();
         assert_eq!(bimo.draft.as_deref(), Some("half typed"));
     }
@@ -1285,7 +1310,7 @@ mod tests {
     #[test]
     fn snapshot_carries_the_avatar_kind_fact() {
         let model = DemoModel::demo();
-        let rows = snapshot(&model, Locale::En, None, None);
+        let rows = snapshot(&model, Locale::En, None, None, None);
         // Studio Slicing and Keluarga are the demo groups;
         // every other visible row is a direct chat, so the
         // facade paints the group glyph only where native

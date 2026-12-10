@@ -4993,26 +4993,44 @@ Main and staging are never touched. PR #624 stays draft.
   from the egui catalogs (21 keys, EN and ID identical).
   The capture grows 102 to 106 shots: the row menu and
   Select chats standing over the shell list in both
-  schemes. Named deviations: the kebab keeps the rows
-  this shell already carried beside the native Select
-  chats slot; a right-click on another row while the
-  menu stands closes it instead of re-anchoring in one
-  gesture; the label checklist rows carry a check hint
-  instead of the egui color dot; the timed mute's local
-  end is not painted or lifted locally, the roster
-  report owns the flag until the server lifts it.
+  schemes. Named deviations: the kebab keeps the extra
+  rows this shell already carried beside the native
+  Select chats slot; a right-click on another row while
+  the menu stands closes it instead of re-anchoring in
+  one gesture. The independent critic pass closed the
+  gaps it found against the egui shell: the keyboard
+  walk over the rows (arrows, Home, End and Page keys
+  with the focus ring and the focused row scrolled into
+  view, Enter opens or toggles, the Menu key or
+  Shift+F10 opens the focused row's menu under the row,
+  Down from search enters the list), the timed mute end
+  standing on the adapter entry, lifting locally at its
+  end with no wire event, and surviving a refused
+  unmute whole, the label
+  checklist rows carrying the egui color dot and accent
+  check with the checkbox node and a scroll-capped
+  surface, the empty checklist at the egui height with
+  the label glyph standing in for the raster pictogram
+  until the asset pipeline lands, the clear dialog
+  checkbox inside the keyboard
+  trap, Select chats in its native kebab slot, the
+  submenu expanded state following the flyout, hover
+  washing the row-menu highlight and dropping the
+  flyout from a sibling row, the dismissal catcher
+  owning its click, and the clearing and deleting
+  notices resolving through i18n (2 more keys).
   Gate once on the lane box (folk-upstash-localsettle27,
-  proud-boxer-80526, resumed and reset to base
-  `422bbba`, patch gzip sha256 verified identical local
-  and box, tree diff sha256 identical after the gate
-  fixes): fmt clean, clippy `-p gpui-app --all-targets
-  -D warnings` clean with and without `headless-shots`,
-  645 tests passed in both configurations (637 at batch
-  27, 8 new: the rowmenu seam 7 and the timed-mute wire
-  test 1; 1 ignored capture with the feature, 2 ignored
-  doc tests), the 106-shot capture green with
-  `missing_tiles=0` on the row-menu and Select chats
-  pairs, box paused after. Still UNVERIFIED: every wire
+  proud-boxer-80526, reset to the lane head, patch gzip
+  sha256 `32686faf` verified identical local and box,
+  the formatted tree pulled back byte-identical): fmt
+  clean, clippy `-p gpui-app --all-targets -D warnings`
+  clean with and without `headless-shots`, 646 tests
+  passed in both configurations (645 at the lane head,
+  the focus walk seam 1 new; 1 ignored capture with
+  the feature, 2 ignored doc tests), the 106-shot
+  capture green with `missing_tiles=0` on every shot
+  including the row-menu and Select chats pairs in
+  both schemes, box paused after. Still UNVERIFIED: every wire
   write against a real linked account (no QR scan in
   this lane), the menu, flyout, checklist and selection
   bar in a real GPU window, and hover chevron paint

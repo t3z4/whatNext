@@ -359,6 +359,31 @@ pub fn bulk_plan(action: BulkAction, selection: &ChatSelection, roster: &[Chat])
     BulkPlan { action, ids, archive_target }
 }
 
+/// Where keyboard focus lands in the visible row list:
+/// the egui list walk (Down from no focus enters at the
+/// first row, every step clamps at the ends, Home and End
+/// jump, Page keys step a viewport of rows).
+#[must_use]
+pub fn focus_target(
+    current: Option<usize>,
+    len: usize,
+    delta: isize,
+    page: usize,
+) -> Option<usize> {
+    if len == 0 {
+        return None;
+    }
+    let last = len - 1;
+    Some(match current {
+        None if delta > 0 => 0,
+        None => return None,
+        Some(index) => {
+            let step = if delta.abs() > 1 { delta.signum() * page.max(1) as isize } else { delta };
+            (index as isize + step).clamp(0, last as isize) as usize
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -454,6 +479,17 @@ mod tests {
         assert!(!selection.delete_armed());
         selection.arm_delete();
         assert!(!selection.delete_armed(), "an empty selection never arms");
+    }
+
+    #[test]
+    fn focus_walk_enters_clamps_and_pages() {
+        assert_eq!(focus_target(None, 5, 1, 3), Some(0));
+        assert_eq!(focus_target(None, 5, -1, 3), None);
+        assert_eq!(focus_target(Some(0), 5, -1, 3), Some(0));
+        assert_eq!(focus_target(Some(4), 5, 1, 3), Some(4));
+        assert_eq!(focus_target(Some(1), 5, 2, 3), Some(4));
+        assert_eq!(focus_target(Some(4), 5, -2, 3), Some(1));
+        assert_eq!(focus_target(Some(0), 0, 1, 3), None);
     }
 
     #[test]
