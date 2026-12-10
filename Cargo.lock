@@ -349,7 +349,6 @@ dependencies = [
  "notify-rust",
  "ogg",
  "open",
- "openh264",
  "opus",
  "opusic-sys",
  "puffin 0.17.0",
