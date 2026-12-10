@@ -1010,3 +1010,78 @@ Main and staging are never touched. PR #624 stays draft.
   compositing and frame time, a live QR payload, color
   emoji, profile photos end to end, and the Meta AI
   flower pixels.
+- Batch 11 platform and GPU proof lane (branch
+  `fix/gpui-platform-batch11`, REWRITE order 6 and 7):
+  audit of `platform.rs`, `main.rs`, `harness.rs`,
+  `virtual.rs` and `shots.rs` against what actually runs.
+  Real today: layout and drawer geometry, the shortcut
+  registry bound through `App::bind_keys`, notification
+  planning down to a `SystemNotification` value, deep-link
+  parsing, autostart entry text, update and bug-log and
+  connect state machines, the virtual geometry behind the
+  GPUI `uniform_list` and `ListState` surfaces, and the
+  headless CPU shot driver. State only, with no operating
+  system backend and no shell caller yet: tray rendering,
+  notification posting (`show_system_notification` is never
+  called), autostart registration, deep-link scheme
+  registration and `on_open_urls`, the update download,
+  camera and video. `harness.rs` is a pure registry,
+  metric and checklist model with no caller outside itself;
+  the shot driver does not feed it. `main.rs` still opens
+  the demo shell by default, `--live` is `FakeBackend`
+  without the `whatsapp` feature, and the pairing QR and
+  keyring key stay unwired.
+  Attach picker and drop, the cheap real stub in this
+  lane's files: the pinned gpui-ce 0.2.2 source carries
+  `App::prompt_for_paths(PathPromptOptions)` and element
+  `on_drop` delivery of `ExternalPaths`, and
+  gpui_ce_linux 0.1.0 backs the prompt with the
+  xdg-desktop-portal file chooser (ashpd) and drop on both
+  Wayland and X11. `platform::prompt_attach_files` and
+  `platform::dropped_files` now classify picks and drops
+  into staged files plus named refusals, with the egui
+  attach flow's extension sets, pick shapes (photo and
+  video as a set, one document, audio as a set) and
+  512 MiB cap; the prompt has no extension filter, so
+  wrong kinds are refused by name after the pick. Shell
+  adoption is one call from `on_attach_kind` plus an
+  `on_drop` on the conversation element, both in
+  `shell.rs` outside this lane, so the Photo, Document
+  and Audio rows still toast unavailable until that lane
+  wires it, and staged send stays unavailable there too.
+  Measurements on the aarch64 worker box
+  (folk-upstash-platform11), 10 Dec 2026. Gate: fmt clean,
+  390 tests passed, clippy clean with and without
+  `headless-shots`, 390 tests with `headless-shots`
+  (1 ignored capture). Release binary 17,180,040 bytes.
+  `--bench`, n=15, medians: process wall 31.4 ms, 10,000
+  chat model build 0.492 ms, search 100 by 10,000
+  24.417 ms, chat-list scroll window query over 10,000
+  uniform rows 3.8 ns (checksum 190413 rendered rows over
+  10,000 steps), conversation scroll over 10,000 variable
+  bubbles 80.8 ns (checksum 151649), over 100,000 bubbles
+  95.9 ns, bench RSS 7,999,488 bytes, peak child RSS
+  11,358,208 bytes. Headless shots, debug build, 3 runs of
+  48: CPU scene build (entity, layout, paint into the
+  headless renderer, before raster) median 112.1 ms over
+  all 144 captures, shell dark desktop about 187 ms,
+  conversation dark about 75 ms; CPU raster plus PNG
+  encode median about 1,593 ms, which is the software
+  rasterizer, not a frame time. Xvfb launch, n=5: process
+  to RSS-settled median 35.9 ms (a startup proxy, not a
+  first frame), RSS median 63,930,368 bytes at settle and
+  126,560 KiB in one sample after about 7 s, idle CPU
+  3.67 percent of one core over 3 s with the black window
+  up.
+  GPU probe, as found: no `/dev/dri` and no `/dev/kvm` on
+  the box; `vulkaninfo` lists one device, llvmpipe
+  (PHYSICAL_DEVICE_TYPE_CPU); a wgpu 29 adapter probe
+  returns 2 adapters, both llvmpipe Cpu (Vulkan and Gl);
+  the release binary under Xvfb stays alive but the root
+  window captures pure black, one color, mean 0, the same
+  black paint recorded in batch 6. There is no GPU on this
+  box, so GPU compositing, GPU frame time and
+  time-to-first-painted-frame stay UNVERIFIED until a real
+  GPU window runs them; the numbers above are CPU scene
+  build, virtual scroll geometry, startup proxy and
+  memory only, and claim nothing more.

@@ -31,7 +31,18 @@
 //!   `tag`, `title`, `body`, and `actions`; posting the same
 //!   tag replaces the earlier notification where the platform
 //!   supports it. This module only builds the value; the
-//!   caller posts it through the app context.
+//!   caller posts it through the app context;
+//! * file picking and drag and drop: `App::prompt_for_paths`
+//!   with [`PathPromptOptions`] opens the platform picker
+//!   (the xdg-desktop-portal file chooser on Linux, read in
+//!   gpui_ce_linux 0.1.0), and an element `on_drop` handler
+//!   receives [`ExternalPaths`] from the Wayland and X11
+//!   backends. [`prompt_attach_files`] and [`dropped_files`]
+//!   turn both into the staged-file selection the composer
+//!   attach flow consumes. The prompt options carry no
+//!   extension filter, so kind filtering happens after the
+//!   pick, with refused files named instead of dropped
+//!   silently.
 //!
 //! GPUI-CE has no system tray API in its documented surface,
 //! so the tray is modelled here as state plus a menu model,
@@ -47,11 +58,11 @@
 //! seconds, named per type), never read from a clock, so
 //! every transition is deterministic under test.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use gpui::{
-    actions, point, px, size, App, Bounds, KeyBinding, SystemNotification, WindowBounds,
-    WindowOptions,
+    actions, point, px, size, App, Bounds, ExternalPaths, KeyBinding, PathPromptOptions,
+    SystemNotification, WindowBounds, WindowOptions,
 };
 
 // ---------------------------------------------------------------------------
@@ -2556,6 +2567,223 @@ pub fn pair_code_tiles(code: Option<&str>) -> [Option<char>; 8] {
 }
 
 // ---------------------------------------------------------------------------
+// Attach file picker and drag and drop
+// ---------------------------------------------------------------------------
+
+/// Photo extensions the stager recognizes, the egui attach
+/// flow's settled set (`crates/app/src/attach.rs`).
+pub const PHOTO_EXTS: [&str; 4] = ["jpg", "jpeg", "png", "webp"];
+/// Video extensions recognized as staged videos, same source.
+pub const VIDEO_EXTS: [&str; 5] = ["mp4", "mkv", "webm", "mov", "avi"];
+/// Audio extensions the audio picker accepts, same source.
+pub const AUDIO_EXTS: [&str; 7] = ["mp3", "m4a", "ogg", "opus", "wav", "flac", "aac"];
+/// Hard cap on one staged file, the egui flow's rule: a send
+/// materializes the file in memory, so an oversized pick is
+/// refused at staging instead of read whole at send time.
+pub const MAX_ATTACH_BYTES: u64 = 512 * 1024 * 1024;
+
+/// What one staged file is, mirroring the media module's
+/// staged-kind vocabulary without importing it: this module
+/// stays below the surfaces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AttachFileKind {
+    Photo,
+    Video,
+    Gif,
+    Audio,
+    Document,
+}
+
+/// The staged kind for a path, by extension, case-insensitive.
+/// Anything unrecognized stages as a document, the egui rule.
+#[must_use]
+pub fn attach_file_kind(path: &Path) -> AttachFileKind {
+    let ext = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    if ext == "gif" {
+        AttachFileKind::Gif
+    } else if PHOTO_EXTS.contains(&ext.as_str()) {
+        AttachFileKind::Photo
+    } else if VIDEO_EXTS.contains(&ext.as_str()) {
+        AttachFileKind::Video
+    } else if AUDIO_EXTS.contains(&ext.as_str()) {
+        AttachFileKind::Audio
+    } else {
+        AttachFileKind::Document
+    }
+}
+
+/// Which attach row opened the picker, or a drop onto the
+/// conversation. Decides the prompt shape and which kinds
+/// may stage, matching the egui pickers: photos and videos
+/// as a set, one document, audio as a set, a drop anything.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AttachPick {
+    PhotoVideo,
+    Document,
+    Audio,
+    Drop,
+}
+
+impl AttachPick {
+    /// The platform prompt for this pick. GPUI's options have
+    /// no extension filter, so the dialog shows every file
+    /// and [`classify_attach_paths`] refuses wrong kinds by
+    /// name after the pick.
+    #[must_use]
+    pub fn prompt_options(self) -> PathPromptOptions {
+        PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: self != Self::Document,
+            prompt: None,
+        }
+    }
+
+    /// Whether a file of `kind` may stage from this pick.
+    #[must_use]
+    pub const fn accepts(self, kind: AttachFileKind) -> bool {
+        match self {
+            Self::PhotoVideo => {
+                matches!(kind, AttachFileKind::Photo | AttachFileKind::Video | AttachFileKind::Gif)
+            }
+            Self::Audio => matches!(kind, AttachFileKind::Audio),
+            Self::Document | Self::Drop => true,
+        }
+    }
+}
+
+/// One file cleared for staging above the composer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StagedFile {
+    pub path: PathBuf,
+    pub kind: AttachFileKind,
+    /// Size from metadata when readable; `None` keeps the
+    /// egui rule that a metadata error does not refuse the
+    /// file, the send worker reports it when it reads.
+    pub size_bytes: Option<u64>,
+}
+
+/// Why one picked or dropped file cannot stage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AttachRefusal {
+    /// The pick row does not take this kind.
+    WrongKind(AttachFileKind),
+    /// A directory or other non-file was dropped.
+    NotAFile,
+    /// Zero bytes: nothing to send.
+    Empty,
+    /// Past [`MAX_ATTACH_BYTES`].
+    TooLarge,
+}
+
+/// One refused file, named so the shell can say which file
+/// was not attached and why, never a silent drop.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefusedFile {
+    pub path: PathBuf,
+    pub refusal: AttachRefusal,
+}
+
+/// The outcome of one pick or drop: files to stage plus the
+/// refused remainder, in the order the user chose them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AttachSelection {
+    pub staged: Vec<StagedFile>,
+    pub refused: Vec<RefusedFile>,
+}
+
+/// Classify picked or dropped paths for staging. Pure apart
+/// from metadata reads, which follow the egui staging rule:
+/// a readable non-file, an empty file, and an oversized file
+/// are refused here; an unreadable path still stages and the
+/// send worker reports the read failure honestly.
+#[must_use]
+pub fn classify_attach_paths(pick: AttachPick, paths: &[PathBuf]) -> AttachSelection {
+    let mut selection = AttachSelection::default();
+    for path in paths {
+        let kind = attach_file_kind(path);
+        if !pick.accepts(kind) {
+            selection
+                .refused
+                .push(RefusedFile { path: path.clone(), refusal: AttachRefusal::WrongKind(kind) });
+            continue;
+        }
+        let mut size_bytes = None;
+        if let Ok(meta) = std::fs::metadata(path) {
+            if !meta.is_file() {
+                selection
+                    .refused
+                    .push(RefusedFile { path: path.clone(), refusal: AttachRefusal::NotAFile });
+                continue;
+            }
+            if meta.len() == 0 {
+                selection
+                    .refused
+                    .push(RefusedFile { path: path.clone(), refusal: AttachRefusal::Empty });
+                continue;
+            }
+            if meta.len() > MAX_ATTACH_BYTES {
+                selection
+                    .refused
+                    .push(RefusedFile { path: path.clone(), refusal: AttachRefusal::TooLarge });
+                continue;
+            }
+            size_bytes = Some(meta.len());
+        }
+        selection.staged.push(StagedFile { path: path.clone(), kind, size_bytes });
+    }
+    selection
+}
+
+/// Open the platform file picker for one attach row and
+/// classify the result. `Ok(None)` is a cancelled dialog.
+/// The shell adoption is one call from its attach handler,
+/// spawned on the app context:
+///
+/// ```ignore
+/// let pick = platform::prompt_attach_files(cx, AttachPick::PhotoVideo);
+/// cx.spawn(async move |shell, cx| {
+///     if let Ok(Some(selection)) = pick.await {
+///         // stage selection.staged, toast selection.refused
+///     }
+/// }).detach();
+/// ```
+pub fn prompt_attach_files(
+    cx: &App,
+    pick: AttachPick,
+) -> impl std::future::Future<Output = Result<Option<AttachSelection>, String>> {
+    let receiver = cx.prompt_for_paths(pick.prompt_options());
+    async move {
+        match receiver.await {
+            Ok(Ok(Some(paths))) => Ok(Some(classify_attach_paths(pick, &paths))),
+            // Cancelled, or the platform dropped the dialog.
+            Ok(Ok(None)) | Err(_) => Ok(None),
+            Ok(Err(err)) => Err(err.to_string()),
+        }
+    }
+}
+
+/// Classify files dropped onto the conversation. The shell
+/// wires this through the conversation element's `on_drop`
+/// handler, which GPUI delivers as [`ExternalPaths`] on the
+/// Wayland and X11 backends:
+///
+/// ```ignore
+/// div().on_drop(|paths: &ExternalPaths, _window, cx| {
+///     let selection = platform::dropped_files(paths);
+///     // stage selection.staged, toast selection.refused
+/// })
+/// ```
+#[must_use]
+pub fn dropped_files(paths: &ExternalPaths) -> AttachSelection {
+    classify_attach_paths(AttachPick::Drop, paths.paths())
+}
+
+// ---------------------------------------------------------------------------
 // Facade
 // ---------------------------------------------------------------------------
 
@@ -3211,5 +3439,75 @@ mod tests {
         assert_eq!(platform.notifications.pending(), 0);
         assert!(!platform.pending_link.is_held());
         assert_eq!(platform.connect.phase, ConnectPhase::LoggedOut);
+    }
+
+    // -- Attach picker and drop ----------------------------------------------
+
+    #[test]
+    fn attach_kinds_follow_the_egui_extension_sets() {
+        assert_eq!(attach_file_kind(Path::new("a.JPG")), AttachFileKind::Photo);
+        assert_eq!(attach_file_kind(Path::new("a.webp")), AttachFileKind::Photo);
+        assert_eq!(attach_file_kind(Path::new("a.gif")), AttachFileKind::Gif);
+        assert_eq!(attach_file_kind(Path::new("a.MP4")), AttachFileKind::Video);
+        assert_eq!(attach_file_kind(Path::new("a.opus")), AttachFileKind::Audio);
+        assert_eq!(attach_file_kind(Path::new("a.pdf")), AttachFileKind::Document);
+        assert_eq!(attach_file_kind(Path::new("noext")), AttachFileKind::Document);
+    }
+
+    #[test]
+    fn attach_pick_shapes_match_the_egui_pickers() {
+        assert!(AttachPick::PhotoVideo.prompt_options().multiple);
+        assert!(!AttachPick::Document.prompt_options().multiple);
+        assert!(AttachPick::Audio.prompt_options().multiple);
+        for pick in [AttachPick::PhotoVideo, AttachPick::Document, AttachPick::Audio] {
+            let options = pick.prompt_options();
+            assert!(options.files && !options.directories);
+        }
+        assert!(AttachPick::PhotoVideo.accepts(AttachFileKind::Gif));
+        assert!(!AttachPick::PhotoVideo.accepts(AttachFileKind::Document));
+        assert!(AttachPick::Audio.accepts(AttachFileKind::Audio));
+        assert!(!AttachPick::Audio.accepts(AttachFileKind::Photo));
+        assert!(AttachPick::Drop.accepts(AttachFileKind::Document));
+    }
+
+    #[test]
+    fn classify_stages_refuses_and_names_every_file() {
+        let dir = std::env::temp_dir().join(format!("gpui-attach-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let photo = dir.join("photo.png");
+        let empty = dir.join("empty.png");
+        let doc = dir.join("notes.pdf");
+        std::fs::write(&photo, [1, 2, 3]).expect("photo");
+        std::fs::write(&empty, []).expect("empty");
+        std::fs::write(&doc, [4]).expect("doc");
+        let missing = dir.join("gone.jpg");
+        let selection = classify_attach_paths(
+            AttachPick::PhotoVideo,
+            &[photo.clone(), empty.clone(), doc.clone(), dir.clone(), missing.clone()],
+        );
+        // The readable photo and the unreadable path stage;
+        // empty, wrong kind and the directory are refused by
+        // name, in pick order.
+        assert_eq!(selection.staged.len(), 2);
+        assert_eq!(selection.staged[0].path, photo);
+        assert_eq!(selection.staged[0].size_bytes, Some(3));
+        assert_eq!(selection.staged[1].path, missing);
+        assert_eq!(selection.staged[1].size_bytes, None);
+        let refusals: Vec<AttachRefusal> =
+            selection.refused.iter().map(|file| file.refusal).collect();
+        assert_eq!(
+            refusals,
+            [
+                AttachRefusal::Empty,
+                AttachRefusal::WrongKind(AttachFileKind::Document),
+                AttachRefusal::WrongKind(AttachFileKind::Document),
+            ]
+        );
+        // A drop takes the document but still refuses the
+        // directory itself as a non-file.
+        let dropped = classify_attach_paths(AttachPick::Drop, &[doc, dir.clone()]);
+        assert_eq!(dropped.staged.len(), 1);
+        assert_eq!(dropped.refused[0].refusal, AttachRefusal::NotAFile);
+        std::fs::remove_dir_all(&dir).expect("cleanup");
     }
 }

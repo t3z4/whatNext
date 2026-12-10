@@ -1001,6 +1001,14 @@ pub struct ShotReport {
     pub file_bytes: u64,
     pub scene: SceneStats,
     pub pixels: PixelStats,
+    /// Wall time to build the entity, lay out and paint the
+    /// scene into the headless renderer, before rasterizing
+    /// pixels. This is the CPU scene-build cost a GPU frame
+    /// would start from, not a GPU frame time.
+    pub scene_build: std::time::Duration,
+    /// Wall time to rasterize the captured scene on the CPU
+    /// and encode the PNG.
+    pub raster: std::time::Duration,
 }
 
 #[cfg(all(feature = "headless-shots", target_os = "linux"))]
@@ -1008,10 +1016,12 @@ impl ShotReport {
     #[must_use]
     pub fn summary(&self) -> String {
         format!(
-            "{} {} bytes={} scene[{}] pixels[{}]",
+            "{} {} bytes={} scene_build_ms={:.3} raster_ms={:.3} scene[{}] pixels[{}]",
             self.name,
             self.path.display(),
             self.file_bytes,
+            self.scene_build.as_secs_f64() * 1000.0,
+            self.raster.as_secs_f64() * 1000.0,
             self.scene.summary(),
             self.pixels.summary(),
         )
@@ -2047,6 +2057,7 @@ mod driver {
             }) as Box<dyn gpui::PlatformHeadlessRenderer>)
         });
         cx.update(shell::register);
+        let scene_started = std::time::Instant::now();
         let window = cx.open_window(size(px(width), px(height)), build_root)?;
         // Let the first frame paint, then a second frame so
         // virtual lists measure their rows before capture.
@@ -2055,13 +2066,24 @@ mod driver {
         cx.run_until_parked();
         let _ = cx.update_window(window.into(), |_, window, _| window.refresh());
         cx.run_until_parked();
+        let scene_build = scene_started.elapsed();
+        let raster_started = std::time::Instant::now();
         let image = cx.capture_screenshot(window.into())?;
         let pixels = pixel_stats(&image);
         let path: PathBuf = out_dir.join(format!("{name}.png"));
         image.save(&path)?;
+        let raster = raster_started.elapsed();
         let file_bytes = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
         let scene = stats.lock().map(|slot| *slot).unwrap_or_default();
-        Ok(ShotReport { name: name.to_owned(), path, file_bytes, scene, pixels })
+        Ok(ShotReport {
+            name: name.to_owned(),
+            path,
+            file_bytes,
+            scene,
+            pixels,
+            scene_build,
+            raster,
+        })
     }
 
     /// Capture every surface at fixed sizes: the shell
