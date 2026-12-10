@@ -3066,3 +3066,59 @@ Main and staging are never touched. PR #624 stays draft.
   a notification click on a real desktop, and
   every Windows and macOS path, which no Linux
   aarch64 gate can compile or prove.
+- Batch 21 integration (merge-in of the storage,
+  status, update and tray lanes onto the batch 20
+  integration head `b2ba6e4`): union resolutions
+  where the lanes met (the settings document read
+  and write keeping both the auto-download Photos
+  value and the About emoji and duration, the
+  settings seed and sync keeping both the storage
+  download choice and the tray and autostart
+  switches, every lane entry standing in this
+  file), and two semantic seams the textual merges
+  could not see. The status lane posted its popup
+  through the plain notification wrapper while the
+  tray lane gave message popups a click target, so
+  an unlocked status popup now opens the author's
+  chat on click and a locked or app-gated one still
+  names nobody and opens nothing; the click drain
+  holds the app gate either way. The tray lane made
+  the local settings persist return its failure so
+  the autostart switch can roll the OS entry back,
+  while the status lane's About settlement ignored
+  that result, so the settlement persist now stands
+  explicitly best effort like the egui persist, the
+  save already settled on the wire. The four lanes'
+  settings actions (storage report and clears, the
+  About dialog set, update check, autostart and
+  tray residence) all stand in the one settings
+  dispatch, and `should_notify_status` takes its
+  four arguments at every caller. The tray rows'
+  catalog strings stand copied from the egui locale
+  files while the settings page paints its English
+  literals like every neighbouring row, and the
+  painted tray caption keeps the honest
+  closing-quits wording. Gate on the integration
+  box (folk-upstash-59, obliging-salmon-73968,
+  resumed, reset to the remote `gpui` base
+  `b2ba6e4`, patch gzip sha256 verified identical
+  local and box before applying, every changed
+  file sha256 identical local and box, the dev
+  packages including dbus already standing on the
+  box): fmt clean, clippy `--all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 536 tests passed in both
+  configurations (1 ignored capture with the
+  feature, 2 ignored doc tests in both), and the
+  69-shot headless capture run painted every
+  surface. Still UNVERIFIED: every batch 21 live
+  wire path against a real linked account (no QR
+  scan in this batch), a real status popup, tray
+  icon, notification click and autostart relogin
+  on a real desktop, a real self-update download
+  and restart from a published release, Windows
+  and macOS tray rendering and the Windows Run-key
+  autostart write (honest stubs, not ported),
+  close-to-tray residence (gpui-ce 0.2.2 has no
+  window hide API, closing quits), and GPU-window
+  compositing.
