@@ -4540,7 +4540,6 @@ impl Shell {
         let colors = theme.colors;
         let items: Vec<_> =
             NAV_ITEMS.iter().map(|item| self.nav_button(theme, *item, cx)).collect();
-        let initial = self.model().settings.profile_name.chars().next().unwrap_or('Y').to_string();
         div()
             .w(px(theme.layout.rail))
             .h_full()
@@ -4577,14 +4576,17 @@ impl Shell {
                 .flex()
                 .items_center()
                 .justify_center()
-                .bg(colors.bg_search.gpui())
-                .text_color(colors.text_primary.gpui())
-                .text_size(px(theme.type_scale.body))
                 .cursor_pointer()
                 .when(self.focus_stop.as_deref() == Some("nav-profile"), |disc| {
                     disc.border_2().border_color(colors.accent.gpui())
                 })
-                .child(initial)
+                .child(crate::avatar::element(
+                    theme,
+                    "",
+                    crate::avatar::AvatarKind::Own,
+                    None,
+                    40.0,
+                ))
                 .on_click(cx.listener(|shell, _event, _window, cx| {
                     shell.account_open = !shell.account_open;
                     if shell.account_open {

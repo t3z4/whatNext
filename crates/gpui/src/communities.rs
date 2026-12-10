@@ -76,8 +76,8 @@
 //! and never the empty text, and a failure says so with
 //! its retry. A community with no photo keeps the
 //! rounded-square tile with the communities glyph; a
-//! group or member with no photo keeps initials, never a
-//! fake photo. The invite link paints only once the
+//! group or member with no photo keeps the native
+//! default form, never a fake photo. The invite link paints only once the
 //! caller fetched it, and a dispatched reset drops it at
 //! once so a revoked link never stays copyable.
 //!
@@ -110,10 +110,7 @@
 //! glyph on the tile rung in its place, which is a
 //! stand-in, not parity.
 
-use gpui::{
-    div, img, prelude::*, px, AnyElement, Context, Div, FontWeight, ImageSource, ObjectFit,
-    Stateful, StyledImage,
-};
+use gpui::{div, prelude::*, px, AnyElement, Context, Div, FontWeight, ImageSource, Stateful};
 
 use crate::a11y;
 use crate::i18n::{self, Locale};
@@ -438,7 +435,7 @@ pub struct GroupRow {
     /// guesses a count from free text.
     pub member_count: Option<u64>,
     /// Group photo once the caller fetched its bytes;
-    /// `None` keeps initials, never a fake photo.
+    /// `None` keeps the group glyph form, never a fake photo.
     pub photo: Option<ImageSource>,
 }
 
@@ -471,8 +468,8 @@ pub struct MemberRow {
     /// The member's own label in this community, when
     /// they set one.
     pub member_label: Option<String>,
-    /// Profile photo once fetched; `None` keeps
-    /// initials.
+    /// Profile photo once fetched; `None` keeps the
+    /// native default form.
     pub photo: Option<ImageSource>,
 }
 
@@ -602,7 +599,7 @@ pub struct InvitePreview {
     /// creator.
     pub creator_label: Option<String>,
     /// The target's photo once fetched; `None` keeps
-    /// initials.
+    /// the native default form.
     pub photo: Option<ImageSource>,
     /// The target is a community rather than a plain
     /// group: the tile wears the rounded square.
@@ -1430,104 +1427,30 @@ fn pill_button<T: 'static>(
     node.apply(button)
 }
 
-/// Avatar: the caller's photo when fetched, else
-/// initials on the tile rung. Never a fake photo, and
-/// the initials are decorative to assistive tech (the
-/// row names the person or group).
+/// Avatar through the shared facade: the caller's photo
+/// when fetched, else the native default form. Never a
+/// fake photo, and the mark is decorative to assistive
+/// tech (the row names the person or group).
 fn avatar(theme: Theme, name: &str, photo: Option<&ImageSource>, size: f32) -> AnyElement {
-    let colors = theme.colors;
-    match photo {
-        Some(source) => {
-            let loading = theme;
-            let fallback_name = crate::conversation::initials(name);
-            img(source.clone())
-                .w(px(size))
-                .h(px(size))
-                .flex_none()
-                .rounded_full()
-                .object_fit(ObjectFit::Cover)
-                .with_loading(move || {
-                    div()
-                        .size(px(size))
-                        .flex_none()
-                        .rounded_full()
-                        .bg(loading.colors.bg_tile.gpui())
-                        .into_any_element()
-                })
-                .with_fallback(move || {
-                    div()
-                        .size(px(size))
-                        .flex_none()
-                        .rounded_full()
-                        .bg(colors.bg_tile.gpui())
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_color(colors.text_secondary.gpui())
-                        .text_size(px(size * 0.38))
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(fallback_name.clone())
-                        .into_any_element()
-                })
-                .into_any_element()
-        }
-        None => div()
-            .size(px(size))
-            .flex_none()
-            .rounded_full()
-            .bg(colors.bg_tile.gpui())
-            .flex()
-            .items_center()
-            .justify_center()
-            .text_color(colors.text_secondary.gpui())
-            .text_size(px(size * 0.38))
-            .font_weight(FontWeight::MEDIUM)
-            .child(crate::conversation::initials(name))
-            .into_any_element(),
-    }
+    crate::avatar::element(theme, name, crate::avatar::AvatarKind::Person, photo, size)
+}
+
+fn avatar_kind(
+    theme: Theme,
+    name: &str,
+    kind: crate::avatar::AvatarKind,
+    photo: Option<&ImageSource>,
+    size: f32,
+) -> AnyElement {
+    crate::avatar::element(theme, name, kind, photo, size)
 }
 
 /// The community tile: the picture on the rounded
-/// square when fetched, else the communities glyph on
-/// the tile rung. Communities wear the square, groups
+/// square when fetched, else the communities glyph in
+/// the identity tint pair. Communities wear the square, groups
 /// and people wear the circle, the native distinction.
 fn community_tile(theme: Theme, name: &str, photo: Option<&ImageSource>, size: f32) -> AnyElement {
-    let radius = theme.radius.small;
-    match photo {
-        Some(source) => {
-            let loading = theme;
-            let fallback_name = name.to_owned();
-            img(source.clone())
-                .w(px(size))
-                .h(px(size))
-                .flex_none()
-                .rounded(px(radius))
-                .object_fit(ObjectFit::Cover)
-                .with_loading(move || {
-                    div()
-                        .size(px(size))
-                        .flex_none()
-                        .rounded(px(radius))
-                        .bg(loading.colors.bg_tile.gpui())
-                        .into_any_element()
-                })
-                .with_fallback(move || tile_glyph(theme, &fallback_name, size).into_any_element())
-                .into_any_element()
-        }
-        None => tile_glyph(theme, name, size).into_any_element(),
-    }
-}
-
-fn tile_glyph(theme: Theme, _name: &str, size: f32) -> Div {
-    div()
-        .size(px(size))
-        .flex_none()
-        .rounded(px(theme.radius.small))
-        .bg(theme.colors.bg_tile.gpui())
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(icons::element(Icon::Communities, size * 0.57, theme.colors.text_secondary, false))
+    crate::avatar::element(theme, name, crate::avatar::AvatarKind::Community, photo, size)
 }
 
 /// Section header: semibold label at the panel inset.
@@ -1729,7 +1652,13 @@ fn group_row<T: 'static>(
             .child(icons::element(Icon::Megaphone, icons::SIZE_LARGE, colors.text_secondary, false))
             .into_any_element()
     } else {
-        avatar(theme, &group.title, group.photo.as_ref(), AVATAR)
+        avatar_kind(
+            theme,
+            &group.title,
+            crate::avatar::AvatarKind::Group,
+            group.photo.as_ref(),
+            AVATAR,
+        )
     };
     let mut text = div()
         .flex_1()
@@ -2987,7 +2916,13 @@ fn join_preview_card(props: &CommunitiesProps<'_>, preview: &InvitePreview) -> D
     let leading: AnyElement = if preview.community {
         community_tile(theme, &preview.title, preview.photo.as_ref(), 44.0)
     } else {
-        avatar(theme, &preview.title, preview.photo.as_ref(), 44.0)
+        avatar_kind(
+            theme,
+            &preview.title,
+            crate::avatar::AvatarKind::Group,
+            preview.photo.as_ref(),
+            44.0,
+        )
     };
     let mut card = div()
         .p(px(theme.spacing.s3))

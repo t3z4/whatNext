@@ -472,7 +472,7 @@ pub struct Contact {
     /// A channel: never a favorite row, the egui rule.
     pub channel: bool,
     /// Profile photo once the caller fetched its bytes;
-    /// `None` keeps the initials disc, never a fake photo.
+    /// `None` keeps the native default form, never a fake photo.
     pub avatar: Option<ImageSource>,
 }
 
@@ -2626,61 +2626,22 @@ fn see_all_pill<T: 'static>(
     node.apply(pill)
 }
 
-/// Avatar: the caller's photo when fetched, else initials
-/// on the tile rung. Never a fake photo, and the initials
-/// are decorative to assistive tech (the row names the
-/// person).
+/// Avatar through the shared facade: the caller's photo
+/// when fetched, else the native default form. Never a
+/// fake photo, and the mark is decorative to assistive
+/// tech (the row names the person).
 fn avatar(theme: Theme, name: &str, photo: Option<&ImageSource>, size: f32) -> AnyElement {
-    let colors = theme.colors;
-    match photo {
-        Some(source) => {
-            let loading = theme;
-            let fallback_name = crate::conversation::initials(name);
-            img(source.clone())
-                .w(px(size))
-                .h(px(size))
-                .flex_none()
-                .rounded_full()
-                .object_fit(ObjectFit::Cover)
-                .with_loading(move || {
-                    div()
-                        .size(px(size))
-                        .flex_none()
-                        .rounded_full()
-                        .bg(loading.colors.bg_tile.gpui())
-                        .into_any_element()
-                })
-                .with_fallback(move || {
-                    div()
-                        .size(px(size))
-                        .flex_none()
-                        .rounded_full()
-                        .bg(colors.bg_tile.gpui())
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_color(colors.text_secondary.gpui())
-                        .text_size(px(size * 0.38))
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(fallback_name.clone())
-                        .into_any_element()
-                })
-                .into_any_element()
-        }
-        None => div()
-            .size(px(size))
-            .flex_none()
-            .rounded_full()
-            .bg(colors.bg_tile.gpui())
-            .flex()
-            .items_center()
-            .justify_center()
-            .text_color(colors.text_secondary.gpui())
-            .text_size(px(size * 0.38))
-            .font_weight(FontWeight::MEDIUM)
-            .child(crate::conversation::initials(name))
-            .into_any_element(),
-    }
+    crate::avatar::element(theme, name, crate::avatar::AvatarKind::Person, photo, size)
+}
+
+fn avatar_kind(
+    theme: Theme,
+    name: &str,
+    kind: crate::avatar::AvatarKind,
+    photo: Option<&ImageSource>,
+    size: f32,
+) -> AnyElement {
+    crate::avatar::element(theme, name, kind, photo, size)
 }
 
 /// A search pill: glyph, query or placeholder, clear
@@ -3413,7 +3374,17 @@ fn favorite_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
-        .child(avatar(theme, &contact.name, contact.avatar.as_ref(), 49.0))
+        .child(avatar_kind(
+            theme,
+            &contact.name,
+            if contact.group {
+                crate::avatar::AvatarKind::Group
+            } else {
+                crate::avatar::AvatarKind::Person
+            },
+            contact.avatar.as_ref(),
+            49.0,
+        ))
         .child(
             div()
                 .flex_1()
@@ -4291,7 +4262,17 @@ fn picker_row<T: 'static>(
         .cursor_pointer()
         .when(selected, |row| row.bg(colors.chip_active.gpui()))
         .hover(|style| style.bg(colors.bg_search.gpui()))
-        .child(avatar(theme, &contact.name, contact.avatar.as_ref(), 28.0))
+        .child(avatar_kind(
+            theme,
+            &contact.name,
+            if contact.group {
+                crate::avatar::AvatarKind::Group
+            } else {
+                crate::avatar::AvatarKind::Person
+            },
+            contact.avatar.as_ref(),
+            28.0,
+        ))
         .child(
             div()
                 .flex_1()
@@ -5030,7 +5011,17 @@ fn contact_pick_row<T: 'static>(
         .rounded(px(theme.radius.micro))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
-        .child(avatar(theme, &contact.name, contact.avatar.as_ref(), 40.0))
+        .child(avatar_kind(
+            theme,
+            &contact.name,
+            if contact.group {
+                crate::avatar::AvatarKind::Group
+            } else {
+                crate::avatar::AvatarKind::Person
+            },
+            contact.avatar.as_ref(),
+            40.0,
+        ))
         .child(
             div()
                 .flex_1()

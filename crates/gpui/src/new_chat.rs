@@ -2031,29 +2031,12 @@ fn icon_button<T: 'static>(
         .child(icons::element(icon, icons::SIZE_CONTROL, ink, selected))
 }
 
-/// Avatar seat: the initial disc until profile photos land
-/// (the chat-list stand-in), the group glyph for groups.
-fn avatar(theme: Theme, name: &str, group: bool) -> Div {
-    let colors = theme.colors;
-    let seat = div()
-        .size(px(theme.layout.avatar_list))
-        .flex_none()
-        .rounded_full()
-        .bg(colors.bg_search.gpui())
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_color(colors.text_secondary.gpui());
-    if group {
-        seat.child(icons::element_resting(Icon::Group, icons::SIZE_LARGE, colors.text_secondary))
-    } else {
-        let initial = name
-            .trim()
-            .chars()
-            .next()
-            .map_or_else(|| "?".to_owned(), |c| c.to_uppercase().collect::<String>());
-        seat.text_size(px(theme.type_scale.heading)).child(initial)
-    }
+/// Avatar seat through the shared facade: the native
+/// default form until this surface's model carries photos.
+fn avatar(theme: Theme, name: &str, group: bool) -> AnyElement {
+    let kind =
+        if group { crate::avatar::AvatarKind::Group } else { crate::avatar::AvatarKind::Person };
+    crate::avatar::element(theme, name, kind, None, theme.layout.avatar_list)
 }
 
 /// The accent disc an action row carries where an avatar
@@ -2449,12 +2432,6 @@ fn pick_chip<T: 'static>(
     on_action: NewChatHandler<T>,
 ) -> Div {
     let colors = theme.colors;
-    let initial = contact
-        .name
-        .trim()
-        .chars()
-        .next()
-        .map_or_else(|| "?".to_owned(), |c| c.to_uppercase().collect::<String>());
     div()
         .flex()
         .items_center()
@@ -2464,19 +2441,13 @@ fn pick_chip<T: 'static>(
         .py(px(theme.spacing.s1))
         .rounded_full()
         .bg(colors.bg_panel_alt.gpui())
-        .child(
-            div()
-                .size(px(CHIP_AVATAR))
-                .flex_none()
-                .rounded_full()
-                .bg(colors.bg_search.gpui())
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_size(px(theme.type_scale.caption))
-                .text_color(colors.text_secondary.gpui())
-                .child(initial),
-        )
+        .child(crate::avatar::element(
+            theme,
+            &contact.name,
+            crate::avatar::AvatarKind::Person,
+            None,
+            CHIP_AVATAR,
+        ))
         .child(
             div()
                 .max_w(px(180.0))

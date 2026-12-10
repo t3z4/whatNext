@@ -1,0 +1,251 @@
+//! The one avatar facade every GPUI surface paints through:
+//! a profile photo when the model carries one, otherwise the
+//! native WhatsApp default form for the identity kind. No
+//! surface draws its own initial disc any more; chat list and
+//! channels adopt this facade in their own lanes (example in
+//! the batch 10 PARITY entry).
+//!
+//! The default forms are the settled egui construction
+//! (`crates/ui-kit/src/widgets/avatars.rs`), which records the
+//! owner's native evidence, not an invention:
+//!
+//! * a named person paints the name's first letter (one
+//!   letter, never two) in the identity's tint pair;
+//! * a bare number or a name with no leading letter paints
+//!   the person silhouette in the same pair;
+//! * a group paints the group glyph in its tint pair, a
+//!   channel the channel glyph in the neutral pair, and a
+//!   community the communities glyph on a rounded square;
+//! * the signed-in account paints the silhouette in the
+//!   neutral gray pair, with no hue;
+//! * Meta AI paints the WDS flower in its measured gradient
+//!   ([`crate::icons::element_meta_ai`]) on the neutral disc.
+//!
+//! The tint pairs live in [`crate::theme`]. Which slot an
+//! identity lands in is UNVERIFIED against native (the egui
+//! table says the same): [`seed_for`] is a stable name hash so
+//! one identity keeps one hue across surfaces and sessions
+//! until the model carries the backend `avatar_seed`, at which
+//! point callers pass it to [`seeded`] and the hash retires.
+//!
+//! Photo states follow the egui three-state rule as far as
+//! the GPUI model can express it: a photo source paints the
+//! photo (cover-cropped into the disc), its loading state
+//! paints the plain tile disc with no mark standing in, and
+//! a failed load or no source paints the default form, which
+//! is only honest for an identity known to have no picture.
+
+use gpui::{div, img, prelude::*, px, AnyElement, FontWeight, ImageSource, ObjectFit};
+
+use crate::icons::{self, Icon};
+use crate::theme::{AvatarPair, Theme};
+
+/// Which native default form an identity wears without a
+/// photo. The kind is the caller's fact (chat kind, own
+/// account, channel), never guessed from the name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AvatarKind {
+    /// A one-to-one contact: initial letter, or the person
+    /// silhouette when the name yields no letter.
+    Person,
+    /// A group chat: the group glyph in the tint pair.
+    Group,
+    /// A channel: the channel glyph in the neutral pair.
+    Channel,
+    /// A community: the communities glyph on a rounded
+    /// square, the one non-disc shape native uses.
+    Community,
+    /// The signed-in account: silhouette, neutral pair.
+    Own,
+    /// Meta AI: the gradient flower on the neutral disc.
+    MetaAi,
+}
+
+impl AvatarKind {
+    /// The corner radius at `size`: a disc for every kind
+    /// except the community rounded square (egui corner is
+    /// 22 percent of the tile width).
+    fn radius(self, size: f32) -> f32 {
+        match self {
+            Self::Community => (size * 0.22).round(),
+            _ => size / 2.0,
+        }
+    }
+}
+
+/// The initial a photo-less person paints: the first letter
+/// of the display name, uppercased. `None` when the name
+/// carries no leading letter (a bare phone number above
+/// all): those identities paint the silhouette. Ported from
+/// ui-kit `avatar_initial`, push-name marker included.
+#[must_use]
+pub fn initial(name: &str) -> Option<char> {
+    let name = name.trim_start();
+    let name = name.strip_prefix('~').map_or(name, str::trim_start);
+    let first = name.chars().next()?;
+    first.is_alphabetic().then(|| first.to_uppercase().next().unwrap_or(first))
+}
+
+/// A stable tint slot seed for an identity name: FNV-1a over
+/// the trimmed, lowercased name, so the same identity keeps
+/// its hue on every surface. The native assignment rule is
+/// UNVERIFIED (see the module note); this only guarantees
+/// stability, not the native slot.
+#[must_use]
+pub fn seed_for(name: &str) -> u8 {
+    let mut hash: u32 = 0x811c_9dc5;
+    for byte in name.trim().bytes() {
+        hash ^= u32::from(byte.to_ascii_lowercase());
+        hash = hash.wrapping_mul(0x0100_0193);
+    }
+    (hash % 251) as u8
+}
+
+/// Paints one avatar at `size` points: the photo when
+/// `photo` carries a source, else the native default form
+/// for `kind`, tinted by the name's stable seed. The element
+/// is decorative (no id, role or label): the row that owns
+/// it names the identity, the same split the icon facade
+/// uses.
+#[must_use]
+pub fn element(
+    theme: Theme,
+    name: &str,
+    kind: AvatarKind,
+    photo: Option<&ImageSource>,
+    size: f32,
+) -> AnyElement {
+    seeded(theme, name, kind, photo, size, seed_for(name))
+}
+
+/// [`element`] with an explicit identity seed, for callers
+/// whose model already carries the backend `avatar_seed`.
+#[must_use]
+pub fn seeded(
+    theme: Theme,
+    name: &str,
+    kind: AvatarKind,
+    photo: Option<&ImageSource>,
+    size: f32,
+    seed: u8,
+) -> AnyElement {
+    let size = if size.is_finite() && size > 0.0 { size } else { theme.layout.avatar_list };
+    match photo {
+        Some(source) => {
+            let radius = kind.radius(size);
+            let loading = theme;
+            let fallback_name = name.to_owned();
+            img(source.clone())
+                .w(px(size))
+                .h(px(size))
+                .flex_none()
+                .rounded(px(radius))
+                .object_fit(ObjectFit::Cover)
+                .with_loading(move || {
+                    div()
+                        .size(px(size))
+                        .flex_none()
+                        .rounded(px(radius))
+                        .bg(loading.colors.bg_tile.gpui())
+                        .into_any_element()
+                })
+                .with_fallback(move || {
+                    default_mark(theme, &fallback_name, kind, size, seed).into_any_element()
+                })
+                .into_any_element()
+        }
+        None => default_mark(theme, name, kind, size, seed).into_any_element(),
+    }
+}
+
+/// The photo-less form: the kind's mark on its disc (or the
+/// community rounded square). Glyph proportions are the egui
+/// painter's: silhouette and channel span 0.67 of the disc,
+/// group 0.72, community 0.72 of the tile, the Meta AI
+/// flower 0.625, and the initial's font size 0.425 of the
+/// disc (cap height about 0.59 of the radius).
+fn default_mark(theme: Theme, name: &str, kind: AvatarKind, size: f32, seed: u8) -> gpui::Div {
+    let pair = pair_for(theme, kind, seed);
+    let disc = div()
+        .size(px(size))
+        .flex_none()
+        .rounded(px(kind.radius(size)))
+        .bg(pair.disc.gpui())
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_color(pair.glyph.gpui());
+    match kind {
+        AvatarKind::Person => match initial(name) {
+            Some(letter) => disc
+                .text_size(px(size * 0.425))
+                .font_weight(FontWeight::MEDIUM)
+                .child(letter.to_string()),
+            None => disc.child(glyph(Icon::Person, size * 0.67, pair)),
+        },
+        AvatarKind::Group => disc.child(glyph(Icon::Group, size * 0.72, pair)),
+        AvatarKind::Channel => disc.child(glyph(Icon::Channel, size * 0.67, pair)),
+        AvatarKind::Community => disc.child(glyph(Icon::Communities, size * 0.72, pair)),
+        AvatarKind::Own => disc.child(glyph(Icon::Person, size * 0.67, pair)),
+        AvatarKind::MetaAi => disc.child(icons::element_meta_ai(size * 0.625)),
+    }
+}
+
+/// One filled vector glyph in the pair's glyph tone: the
+/// silhouette and group marks are filled shapes in native,
+/// never outline icons.
+fn glyph(icon: Icon, size: f32, pair: AvatarPair) -> AnyElement {
+    icons::element(icon, size, pair.glyph, true)
+}
+
+/// The tint pair a kind paints in: identity hues for person,
+/// group and community; the neutral own-account pair for
+/// channel, own account and Meta AI.
+fn pair_for(theme: Theme, kind: AvatarKind, seed: u8) -> AvatarPair {
+    match kind {
+        AvatarKind::Person | AvatarKind::Group | AvatarKind::Community => theme.avatar_pair(seed),
+        AvatarKind::Channel | AvatarKind::Own | AvatarKind::MetaAi => theme.own_avatar_pair(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme::Scheme;
+
+    #[test]
+    fn initial_is_one_letter_or_the_silhouette() {
+        assert_eq!(initial("Alya Prameswari"), Some('A'));
+        assert_eq!(initial("Keluarga"), Some('K'));
+        assert_eq!(initial("~Bima"), Some('B'));
+        assert_eq!(initial("  citra"), Some('C'));
+        // A bare number and an empty name paint the
+        // silhouette, never a digit or a question mark.
+        assert_eq!(initial("+62 851-9651-9731"), None);
+        assert_eq!(initial("628123456789"), None);
+        assert_eq!(initial(""), None);
+        assert_eq!(initial("   "), None);
+    }
+
+    #[test]
+    fn seed_is_stable_per_identity() {
+        assert_eq!(seed_for("Alya Prameswari"), seed_for(" alya prameswari "));
+        assert_ne!(seed_for("Alya"), seed_for("Bima"));
+    }
+
+    #[test]
+    fn kinds_pick_their_native_pair_and_shape() {
+        let dark = Theme::for_scheme(Scheme::Dark);
+        let light = Theme::for_scheme(Scheme::Light);
+        // Own, channel and Meta AI share the neutral pair in
+        // both schemes; a person keeps the hue slot across
+        // schemes while the register changes.
+        for kind in [AvatarKind::Own, AvatarKind::Channel, AvatarKind::MetaAi] {
+            assert_eq!(pair_for(dark, kind, 3), dark.own_avatar_pair());
+            assert_eq!(pair_for(light, kind, 3), light.own_avatar_pair());
+        }
+        assert_ne!(pair_for(dark, AvatarKind::Person, 3), pair_for(light, AvatarKind::Person, 3));
+        assert_eq!(AvatarKind::Person.radius(49.0), 24.5);
+        assert_eq!(AvatarKind::Community.radius(49.0), 11.0);
+    }
+}

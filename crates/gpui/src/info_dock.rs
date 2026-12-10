@@ -509,8 +509,6 @@ fn identity<T: 'static>(
     on_action: InfoHandler<T>,
 ) -> Div {
     let theme = props.theme;
-    let initial =
-        props.chat.name.chars().next().map(|ch| ch.to_uppercase().to_string()).unwrap_or_default();
     let group = props.chat.is_group();
     div()
         .flex()
@@ -519,25 +517,17 @@ fn identity<T: 'static>(
         .gap(px(theme.spacing.s2))
         .px(px(theme.layout.drawer_inset_x))
         .pt(px(theme.spacing.s4))
-        .child(
-            div()
-                .size(px(AVATAR))
-                .rounded_full()
-                .bg(theme.colors.bg_search.gpui())
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_color(theme.colors.text_secondary.gpui())
-                .text_size(px(theme.type_scale.title))
-                .when(group, |disc| {
-                    disc.child(icons::element_resting(
-                        Icon::Group,
-                        icons::SIZE_DISPLAY,
-                        theme.colors.text_secondary,
-                    ))
-                })
-                .when(!group, |disc| disc.child(initial)),
-        )
+        .child(crate::avatar::element(
+            theme,
+            &props.chat.name,
+            if group {
+                crate::avatar::AvatarKind::Group
+            } else {
+                crate::avatar::AvatarKind::Person
+            },
+            None,
+            AVATAR,
+        ))
         .child(
             div()
                 .pt(px(theme.spacing.s2))
@@ -878,8 +868,6 @@ fn member_row<T: 'static>(
     on_action: InfoHandler<T>,
 ) -> AnyElement {
     let theme = props.theme;
-    let initial =
-        member.name.chars().next().map(|ch| ch.to_uppercase().to_string()).unwrap_or_default();
     div()
         .min_h(px(56.0))
         .px(px(theme.layout.drawer_inset_x))
@@ -888,17 +876,13 @@ fn member_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-        .child(
-            div()
-                .size(px(theme.layout.avatar_header))
-                .rounded_full()
-                .bg(theme.colors.bg_search.gpui())
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_color(theme.colors.text_secondary.gpui())
-                .child(initial),
-        )
+        .child(crate::avatar::element(
+            theme,
+            member.name,
+            crate::avatar::AvatarKind::Person,
+            None,
+            theme.layout.avatar_header,
+        ))
         .child(
             div()
                 .flex_1()

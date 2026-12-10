@@ -681,3 +681,57 @@ Main and staging are never touched. PR #624 stays draft.
     in light and dark. Still UNVERIFIED: GPU-window
     compositing and frame time, the seek pair in a video
     transport row, and a live QR payload on connect.
+- Batch 10 avatar lane (branch `fix/gpui-avatar-batch10`):
+  one avatar facade (`src/avatar.rs`) behind every surface
+  this lane owns, replacing the four duplicated initial-disc
+  painters and the neutral stand-ins. The native rule is the
+  settled egui construction (`crates/ui-kit/src/widgets/
+  avatars.rs`, owner-sampled), verified before writing: a
+  named person paints one initial letter in the identity
+  tint pair, a bare number or letter-less name paints the
+  person silhouette in the same pair, a group the group
+  glyph in its pair, a channel the channel glyph in the
+  neutral pair, a community the communities glyph on the
+  rounded square, the own account the silhouette in the
+  neutral gray pair, and Meta AI the WDS flower in its
+  measured gradient on the neutral disc. A photo source
+  paints cover-cropped into the shape, loading paints the
+  plain tile disc, and a failed load falls back to the
+  default form. Tint pairs moved into `theme.rs` from the
+  ui-kit tables; the seed-to-slot assignment stays
+  UNVERIFIED (stable name hash until the model carries the
+  backend `avatar_seed`, which `avatar::seeded` accepts).
+  Migrated: status (own account wears Own), calls (group
+  contacts wear Group), communities (group rows, member
+  rows, community tiles, invite preview), new chat (rows
+  and picked chips), search, info drawer identity and
+  members, shell rail profile disc, and the settings
+  profile row in surfaces. Meta AI flower: `icons::
+  element_meta_ai` samples `META_AI_RAMP` in one-point
+  bands under `Window::with_content_mask`, the egui
+  `draw_meta_ai` construction, because a gpui-ce 0.2.2
+  `Background` gradient carries exactly two stops and the
+  headless rasterizer skips gradient backgrounds; no
+  surface paints the flower yet, so its pixels are
+  UNVERIFIED until a Meta AI row or rail stop lands.
+  Not migrated, by lane ownership, with the facade ready
+  for their owners: chat list, channels and the
+  conversation header still paint neutral initials, and
+  connect still paints its initial disc. Adoption is one
+  call, for example a chat row:
+  `crate::avatar::element(theme, &row.name, kind, photo,
+  theme.layout.avatar_list)` with `AvatarKind::Group` for
+  groups, `AvatarKind::Channel` for channels and
+  `AvatarKind::MetaAi` for the bot. Gate on the lane box
+  (folk-upstash-avatar10): rustfmt clean on the touched
+  files (the floating stable rustfmt also reformats
+  untouched files, left alone), 385 tests passed, clippy
+  clean with and without `headless-shots`, 385 tests with
+  `headless-shots` (1 ignored capture). Capture re-ran all
+  48 shots painted, zero missing tiles and zero skipped
+  backgrounds; the touched surfaces in light and dark are
+  in `~/workspace/gpui-evidence/batch10-avatar/` with the
+  shot report. Still UNVERIFIED: GPU-window compositing
+  and frame time, the Meta AI flower pixels, the tint
+  slot assignment, and profile photos end to end (no demo
+  surface carries a photo source into the facade yet).

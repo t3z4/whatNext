@@ -71,13 +71,18 @@
 //! `arc_to(radii, rotation, large_arc, sweep, to)`, `close`
 //! and `build()`; `window.paint_path(path, color)`.
 //!
-//! Still open, stated plainly: the Meta AI flower paints as
-//! a single-color mask in the caller's color. Native paints
-//! it colored in both states with the pink-purple to
-//! blue-purple gradient the egui shell samples in bands
-//! (`draw_meta_ai`); [`META_AI_RAMP`] carries the measured
-//! stops for a gradient port. Until then MetaAi matches
-//! native in path, not in color. Glyph optical centering
+//! The Meta AI flower paints colored in both states, as
+//! native does: [`element_meta_ai`] samples the measured
+//! pink-purple to blue-purple ramp ([`META_AI_RAMP`]) in
+//! one-point bands under a content mask, the egui shell's
+//! `draw_meta_ai` construction. A GPUI `Background` gradient
+//! carries exactly two stops (gpui-ce 0.2.2 `color.rs`), so
+//! the three-stop ramp cannot ride one `paint_path` fill,
+//! and the headless rasterizer skips gradient backgrounds;
+//! banded solid fills paint the same ramp on the GPU and in
+//! the shots. [`element`] still tints MetaAi in the caller's
+//! color for surfaces that ask for a mask. Glyph optical
+//! centering
 //! needs no disc correction here: the viewBox is the design
 //! grid, and the Material optical bump scales ink about the
 //! box center without growing the box.
@@ -85,7 +90,8 @@
 use std::borrow::Cow;
 
 use gpui::{
-    canvas, point, prelude::*, px, AnyElement, App, FillOptions, FillRule, PathBuilder, PathStyle,
+    canvas, point, prelude::*, px, size, AnyElement, App, Bounds, ContentMask, FillOptions,
+    FillRule, PathBuilder, PathStyle,
 };
 
 use crate::theme::Color;
@@ -453,9 +459,9 @@ pub const WDS_FAMILY_FILLED: &str = "whatNext WDS Filled";
 
 /// Meta AI gradient stops measured from the native rail
 /// screenshot (egui `meta_ai_ramp`): pink-purple at the top
-/// petal through violet to blue-purple at the bottom. Carried
-/// for the future gradient port; [`element`] paints a single
-/// tint today.
+/// petal through violet to blue-purple at the bottom.
+/// [`element_meta_ai`] paints them; [`element`] tints the
+/// flower in the caller's color instead.
 pub const META_AI_RAMP: [(f32, u32); 3] = [(0.0, 0xe4_7ffa), (0.5, 0xb4_78fa), (1.0, 0x75_58fd)];
 
 impl Icon {
@@ -1521,6 +1527,76 @@ pub fn element(icon: Icon, size: f32, color: Color, selected: bool) -> AnyElemen
     .into_any_element()
 }
 
+/// The Meta AI ramp color at `t` in `0.0..=1.0`, linearly
+/// interpolated between the measured stops (egui
+/// `meta_ai_ramp`). A non-finite `t` rests at the top stop.
+#[must_use]
+pub fn meta_ai_color(t: f32) -> Color {
+    let t = if t.is_finite() { t.clamp(0.0, 1.0) } else { 0.0 };
+    let (from, to) = if t < META_AI_RAMP[1].0 {
+        (META_AI_RAMP[0], META_AI_RAMP[1])
+    } else {
+        (META_AI_RAMP[1], META_AI_RAMP[2])
+    };
+    let span = to.0 - from.0;
+    let local = if span > 0.0 { (t - from.0) / span } else { 0.0 };
+    Color::opaque(from.1).mix(Color::opaque(to.1), local)
+}
+
+/// Paints the Meta AI flower in its native gradient: the
+/// WDS path repainted in one-point horizontal bands, each
+/// band clipped by a content mask and filled with the ramp
+/// color at its center, exactly the egui `draw_meta_ai`
+/// construction. API basis, read in the pinned gpui-ce
+/// 0.2.2 sources: `Window::with_content_mask` intersects a
+/// `ContentMask { bounds }` for the closure, and
+/// `Window::paint_path` takes `impl Into<Background>`, so a
+/// solid token color paints per band. The element carries
+/// no hit box or label; the caller owns the button.
+#[must_use]
+pub fn element_meta_ai(icon_size: f32) -> AnyElement {
+    let icon_size = sane_size(icon_size);
+    let paths = Icon::MetaAi.paths(false);
+    canvas(
+        |_bounds, _window, _cx| {},
+        move |bounds, _state, window, _cx| {
+            let box_size = f32::from(bounds.size.width).min(f32::from(bounds.size.height));
+            let scale = box_size / VIEW_BOX;
+            let bands = box_size.ceil().max(1.0) as u32;
+            let band_h = box_size / bands as f32;
+            for band in 0..bands {
+                let y = f32::from(bounds.origin.y) + band as f32 * band_h;
+                // The half point of overlap keeps adjacent
+                // bands from leaving a hairline seam, as in
+                // the egui clip rect.
+                let mask = ContentMask {
+                    bounds: Bounds {
+                        origin: point(bounds.origin.x, px(y)),
+                        size: size(bounds.size.width, px(band_h + 0.5)),
+                    },
+                };
+                let color = meta_ai_color((band as f32 + 0.5) / bands as f32);
+                window.with_content_mask(Some(mask), |window| {
+                    for path in &paths {
+                        if let Some(built) = build_path(*path, false, bounds.origin, 0.0, scale) {
+                            window.paint_path(built, color.gpui());
+                        }
+                        if path.stroke {
+                            if let Some(built) = build_path(*path, true, bounds.origin, 0.0, scale)
+                            {
+                                window.paint_path(built, color.gpui());
+                            }
+                        }
+                    }
+                });
+            }
+        },
+    )
+    .size(px(icon_size))
+    .flex_none()
+    .into_any_element()
+}
+
 /// Resting (outline) shorthand for [`element`].
 #[must_use]
 pub fn element_resting(icon: Icon, size: f32, color: Color) -> AnyElement {
@@ -1595,6 +1671,15 @@ mod tests {
                 "{icon:?} glyph is private use"
             );
         }
+    }
+
+    #[test]
+    fn meta_ai_ramp_runs_pink_purple_to_blue_purple() {
+        assert_eq!(meta_ai_color(0.0).hex, 0xe4_7ffa);
+        assert_eq!(meta_ai_color(0.5).hex, 0xb4_78fa);
+        assert_eq!(meta_ai_color(1.0).hex, 0x75_58fd);
+        assert_eq!(meta_ai_color(f32::NAN).hex, 0xe4_7ffa);
+        assert_eq!(meta_ai_color(2.0).hex, 0x75_58fd);
     }
 
     #[test]
