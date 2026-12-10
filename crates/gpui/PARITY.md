@@ -143,9 +143,9 @@ Main and staging are never touched. PR #624 stays draft.
   | status-light-desktop | 440x900 | 880x1800 | 85725 | 6 | 102 | 359 | 253.4,253.4,253.5 | 1277b86f4d7463b4 |
   | status-dark-desktop | 440x900 | 880x1800 | 86417 | 6 | 102 | 363 | 23.6,24.6,24.6 | 366c7bcd1281f9fd |
 
-  Still open after this lane: shell light shot (needs a
-  public scheme setter or a scripted theme toggle in the
-  shell lane), per-surface shots for the remaining registry
+  Still open after this lane: shell light shot (the public
+  scheme setter landed in batch 8, so the shots lane can
+  take it), per-surface shots for the remaining registry
   surfaces through the same driver, and GPU-window proof
   for compositing and frame time.
 - Batch 7 live backend lane: `live::LiveBackend` implements the
@@ -175,8 +175,7 @@ Main and staging are never touched. PR #624 stays draft.
   has only direct and group), the sending delivery rung, own
   status, live call phases (call history records and missed
   signals only), pairing QR/passkey surfaces, and shell wiring
-  (the shell still renders DemoBackend; swapping it to
-  LiveBackend is the next lane). Settings fields that are local
+  (landed in batch 8 below). Settings fields that are local
   app preference (theme, notifications, enter to send, keep
   archived, notification preview) have no wire command and stay
   in the adapter cache for the shell to persist.
@@ -192,3 +191,40 @@ Main and staging are never touched. PR #624 stays draft.
   shots, shot coverage for every remaining surface with an
   independent 1:1 critic pass over the PNGs, WDS SVG icons in
   place of glyphs, and the giant-function ratchet.
+- Batch 8 shell live swap (branch feat/gpui-shell-live-swap):
+  the shell renders from a boxed `BackendPort` instead of the
+  concrete demo backend. `Shell::new` stays the demo shell
+  for tests, shots and the default launch; `Shell::live`
+  takes the live adapter and `Shell::with_backend` any port.
+  Rendering reads one owned snapshot (`BackendPort::snapshot`,
+  exact demo model for the demo backend, cache assembly on
+  the wall clock for live) rebuilt whenever drained events
+  say the backend moved; a live shell also polls every
+  200 ms so incoming rows land while the window idles.
+  Opening a chat marks it read through the port, and an
+  incoming message to the open chat does the same. A live
+  shell starts on the connect screen with no chat open and
+  leaves it when the backend reports linked, fetching the
+  channel and community lists at that point; the connect
+  screen carries no QR payload yet in either mode. The
+  public `Shell::set_scheme` setter unblocks the light
+  shell shot. The binary grows an explicit `--live` flag
+  (or `WHATNEXT_GPUI_LIVE=1`): with the new `whatsapp`
+  feature the real session spawns on a separate `gpui`
+  account slot, without it `FakeBackend` runs through the
+  same adapter and the log says it is a fake. Default stays
+  demo until the pairing surface is ready. Gate on the
+  worker box: fmt clean, 370 tests (367 before, 3 new),
+  clippy clean with and without `headless-shots`, 370 tests
+  with `headless-shots` (1 ignored capture), and
+  `cargo check --features whatsapp` clean.
+  Port vocabulary still missing, by gap rather than
+  omission: pairing QR and passkey events, star and
+  reaction writes, drafts, chat filter and search state,
+  timezone offset for clock labels (live labels read UTC),
+  own statuses, media pixels, and the keyring database key
+  for the real session (the live slot therefore stays
+  separate from the shipping session store). Shell-local
+  state (filter, search, drafts, star and reaction toggles)
+  is stamped onto each snapshot and never written back as
+  backend data.
