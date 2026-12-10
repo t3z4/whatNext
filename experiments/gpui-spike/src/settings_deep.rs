@@ -46,7 +46,7 @@
 //! port `AccentChoice::rgb` from core, green resolving to the
 //! scheme's own native accent untouched.
 
-use gpui::{div, prelude::*, px, AnyElement, Context, Div, FontWeight};
+use gpui::{div, prelude::*, px, AnyElement, Context, Div, FontWeight, Stateful};
 
 use crate::model::Privacy;
 use crate::primitives::{slider, SliderState};
@@ -1893,7 +1893,7 @@ fn profile_block<T: 'static>(
     props: &SettingsDeepProps<'_>,
     cx: &mut Context<T>,
     on_action: SettingsHandler<T>,
-) -> Div {
+) -> Stateful<Div> {
     let theme = props.theme;
     let initial = props
         .profile_name
@@ -2109,7 +2109,10 @@ fn privacy_body<T: 'static>(
 ) -> Div {
     let theme = props.theme;
     let state = props.state;
-    let audience_row = |kind: AudienceKind, id: &'static str, value: String| {
+    let audience_row = |kind: AudienceKind,
+                        id: &'static str,
+                        value: String,
+                        cx: &mut Context<T>| {
         nav_row(
             props,
             id,
@@ -2137,21 +2140,25 @@ fn privacy_body<T: 'static>(
             AudienceKind::LastSeen,
             "settings-privacy-last-seen",
             format!("{}, {}", state.last_seen.label(), state.online.label()),
+            cx,
         ),
         audience_row(
             AudienceKind::ProfilePhoto,
             "settings-privacy-profile-photo",
             state.profile_photo.label().to_string(),
+            cx,
         ),
         audience_row(
             AudienceKind::About,
             "settings-privacy-about",
             state.about_audience.label().to_string(),
+            cx,
         ),
         audience_row(
             AudienceKind::Status,
             "settings-privacy-status",
             state.status_audience.label().to_string(),
+            cx,
         ),
         switch_row(
             props,
@@ -2179,11 +2186,13 @@ fn privacy_body<T: 'static>(
             AudienceKind::Groups,
             "settings-privacy-groups",
             state.groups_audience.label().to_string(),
+            cx,
         ),
         audience_row(
             AudienceKind::Calls,
             "settings-privacy-calls",
             state.calls_audience.label().to_string(),
+            cx,
         ),
         nav_row(
             props,

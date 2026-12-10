@@ -59,8 +59,8 @@
 //! timing (the composer `Changed` handler reads the composer
 //! entity), `Entity` as a child element, `deferred` priority,
 //! `anchored` position/snap builders, `on_mouse_up_out`,
-//! `KeyDownEvent` keystroke fields, `Timer::after` with
-//! `Context::spawn`, `f32::from(Pixels)`, and focus applied
+//! `KeyDownEvent` keystroke fields, the background executor
+//! timer with `Context::spawn`, `f32::from(Pixels)`, and focus applied
 //! from the render pass for the pending-focus flag.
 
 use std::collections::{HashMap, HashSet};
@@ -69,7 +69,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     anchored, deferred, div, point, prelude::*, px, App, Context, Div, Entity, FocusHandle,
-    FontWeight, KeyDownEvent, ListState, MouseButton, Subscription, Task, Timer, Window,
+    FontWeight, KeyDownEvent, ListState, MouseButton, Subscription, Task, Window,
     WindowOptions,
 };
 
@@ -527,7 +527,9 @@ impl Shell {
         // expires and needs no timer.
         self.toast_timer = kind.ttl().map(|ttl| {
             cx.spawn(async move |this, cx| {
-                Timer::after(ttl + Duration::from_millis(50)).await;
+                cx.background_executor()
+                    .timer(ttl + Duration::from_millis(50))
+                    .await;
                 this.update(cx, |shell, cx| {
                     if shell.toasts.tick(shell.now_ms()) {
                         shell.toast_undo = None;

@@ -52,10 +52,12 @@
 //!
 //! UNVERIFIED, stated plainly (no build runs on this VM, the
 //! Upstash gate decides):
-//! - `Svg::data` against gpui-ce 0.2 specifically: the docs
-//!   example above is from the latest gpui-ce; `Cargo.toml`
-//!   pins `version = "0.2"`. If 0.2 lacks `data`, the fallback
-//!   is `svg().path(icon.asset_path(selected))` with an
+//! - `Svg::data`: the gate proved the resolved gpui-ce 0.2
+//!   lacks it (the docs example above is from the latest
+//!   gpui-ce), so [`element`] sources WDS glyphs through
+//!   `Svg::external_path` at `packaging/wds/` beside this
+//!   crate. A shipped binary outside the repo tree needs
+//!   `svg().path(icon.asset_path(selected))` with an
 //!   `AssetSource` registered by the shell serving
 //!   `packaging/wds/` under `icons/`; [`Icon::asset_path`]
 //!   already returns those paths so the swap is one line.
@@ -969,14 +971,20 @@ pub const fn material_family(selected: bool) -> &'static str {
 #[must_use]
 pub fn element(icon: Icon, size: f32, color: Color, selected: bool) -> AnyElement {
     let size = sane_size(size);
-    if let Some(bytes) = icon.svg_bytes(selected) {
-        // Official gpui-ce shape: svg().data(bytes).size(px)
-        // .text_color(color). The SVG paints as an alpha mask
-        // in the text color; fill/stroke inside the file are
-        // ignored, which is why the WDS files' currentColor
-        // needs no rewriting.
+    if let Some(stem) = icon.svg_stem(selected) {
+        // The gate's gpui-ce has no `Svg::data`, so the source
+        // is `Svg::external_path` (the documented filesystem
+        // source) at the WDS file this crate sits beside. The
+        // SVG paints as an alpha mask in the text color;
+        // fill/stroke inside the file are ignored, which is
+        // why the WDS files' currentColor needs no rewriting.
+        // A shipped binary outside the repo tree needs the
+        // asset-source `Svg::path` route instead (module note).
         return svg()
-            .data(bytes)
+            .external_path(format!(
+                "{}/../../packaging/wds/{stem}.svg",
+                env!("CARGO_MANIFEST_DIR")
+            ))
             .size(px(size))
             .text_color(color.gpui())
             .into_any_element();

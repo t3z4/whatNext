@@ -52,7 +52,7 @@ use std::collections::BTreeSet;
 
 use gpui::{
     div, image_cache, img, prelude::*, px, retain_all, AnyElement, Context, Div, FontWeight,
-    ImageSource, ObjectFit, Role, StyledImage,
+    ImageSource, ObjectFit, Role, Stateful, StyledImage,
 };
 
 use crate::model::ChatId;
@@ -206,7 +206,7 @@ pub enum LoadState {
 /// `Arc<Image>` for encoded bytes, a URL string only for
 /// genuinely remote media). View-once items must arrive with
 /// both sources `None`: their content is never painted here.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct MediaItem {
     /// Stable id, the backend message id.
     pub id: MediaId,
@@ -238,6 +238,29 @@ pub struct MediaItem {
     pub view_once: bool,
     /// Sent by me; drives the Delete row outside channels.
     pub mine: bool,
+}
+
+// `ImageSource` has no `Debug`; report only whether a source
+// is present so the item keeps a usable `Debug` for callers.
+impl std::fmt::Debug for MediaItem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MediaItem")
+            .field("id", &self.id)
+            .field("chat", &self.chat)
+            .field("chat_name", &self.chat_name)
+            .field("sender", &self.sender)
+            .field("date_label", &self.date_label)
+            .field("caption", &self.caption)
+            .field("kind", &self.kind)
+            .field("thumb", &self.thumb.as_ref().map(|_| "<image>"))
+            .field("full", &self.full.as_ref().map(|_| "<image>"))
+            .field("load", &self.load)
+            .field("progress", &self.progress)
+            .field("starred", &self.starred)
+            .field("view_once", &self.view_once)
+            .field("mine", &self.mine)
+            .finish()
+    }
 }
 
 impl MediaItem {
@@ -989,7 +1012,7 @@ impl StagedKind {
 
 /// One file staged for sending, caller-resolved from the file
 /// picker, paste or drop. Bytes stay with the caller.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct StagedItem {
     /// Stable staging id.
     pub id: u64,
@@ -1003,6 +1026,19 @@ pub struct StagedItem {
     pub size_label: String,
     /// View-once armed for this item.
     pub view_once: bool,
+}
+
+impl std::fmt::Debug for StagedItem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StagedItem")
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .field("kind", &self.kind)
+            .field("thumb", &self.thumb.as_ref().map(|_| "<image>"))
+            .field("size_label", &self.size_label)
+            .field("view_once", &self.view_once)
+            .finish()
+    }
 }
 
 /// Whether the view-once toggle may show: a single staged
@@ -1208,7 +1244,7 @@ impl EmojiEntry {
 }
 
 /// One sticker in a pack, favorites or recents.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct StickerItem {
     /// Stable sticker id.
     pub id: u64,
@@ -1220,6 +1256,18 @@ pub struct StickerItem {
     pub favorite: bool,
     /// Recently sent.
     pub recent: bool,
+}
+
+impl std::fmt::Debug for StickerItem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StickerItem")
+            .field("id", &self.id)
+            .field("label", &self.label)
+            .field("thumb", &self.thumb.as_ref().map(|_| "<image>"))
+            .field("favorite", &self.favorite)
+            .field("recent", &self.recent)
+            .finish()
+    }
 }
 
 /// One sticker pack on this device.
@@ -1235,7 +1283,7 @@ pub struct StickerPack {
 
 /// One GIF already on this device: sent, received or saved.
 /// There is no remote GIF catalogue behind this tab.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct GifItem {
     /// Stable GIF id.
     pub id: u64,
@@ -1247,6 +1295,18 @@ pub struct GifItem {
     pub duration_secs: u32,
     /// Recently sent.
     pub recent: bool,
+}
+
+impl std::fmt::Debug for GifItem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GifItem")
+            .field("id", &self.id)
+            .field("label", &self.label)
+            .field("thumb", &self.thumb.as_ref().map(|_| "<image>"))
+            .field("duration_secs", &self.duration_secs)
+            .field("recent", &self.recent)
+            .finish()
+    }
 }
 
 /// Picker state the caller owns: tab, category, query, skin
@@ -1453,7 +1513,7 @@ impl LocationState {
 
 /// One contact the contact picker offers. Only contacts with
 /// a phone number belong here; the caller filters.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ContactEntry {
     /// Stable contact id.
     pub id: u64,
@@ -1463,6 +1523,17 @@ pub struct ContactEntry {
     pub subtitle: String,
     /// Avatar source; `None` paints the initial disc.
     pub avatar: Option<ImageSource>,
+}
+
+impl std::fmt::Debug for ContactEntry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ContactEntry")
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .field("subtitle", &self.subtitle)
+            .field("avatar", &self.avatar.as_ref().map(|_| "<image>"))
+            .finish()
+    }
 }
 
 /// Contact picker state: query plus the picked set. Single
@@ -1947,7 +2018,7 @@ impl<'a> PickerProps<'a> {
 }
 
 /// Location picker frame.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct LocationProps<'a> {
     /// Tokens for the active scheme.
     pub theme: Theme,
@@ -1959,6 +2030,18 @@ pub struct LocationProps<'a> {
     pub map: Option<&'a ImageSource>,
     /// Panel width the map sizes off.
     pub width: f32,
+}
+
+impl std::fmt::Debug for LocationProps<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LocationProps")
+            .field("theme", &self.theme)
+            .field("state", &self.state)
+            .field("places", &self.places)
+            .field("map", &self.map.map(|_| "<image>"))
+            .field("width", &self.width)
+            .finish()
+    }
 }
 
 /// Contact picker frame.
@@ -2008,12 +2091,12 @@ pub struct EventProps<'a> {
 fn icon_button<T: 'static>(
     theme: Theme,
     id: impl Into<gpui::ElementId>,
-    glyph: String,
-    label: String,
+    glyph: &'static str,
+    label: &'static str,
     action: MediaAction,
     cx: &mut Context<T>,
     on_action: MediaHandler<T>,
-) -> Div {
+) -> Stateful<Div> {
     div()
         .id(id)
         .role(Role::Button)
@@ -2044,7 +2127,7 @@ fn pill_button<T: 'static>(
     action: MediaAction,
     cx: &mut Context<T>,
     on_action: MediaHandler<T>,
-) -> Div {
+) -> Stateful<Div> {
     let colors = theme.colors;
     let button = div()
         .id(id)
@@ -2078,7 +2161,7 @@ fn text_button<T: 'static>(
     action: MediaAction,
     cx: &mut Context<T>,
     on_action: MediaHandler<T>,
-) -> Div {
+) -> Stateful<Div> {
     div()
         .id(id)
         .px(px(theme.spacing.s3))
@@ -2106,7 +2189,7 @@ fn search_field<T: 'static>(
     target: SearchTarget,
     cx: &mut Context<T>,
     on_action: MediaHandler<T>,
-) -> Div {
+) -> Stateful<Div> {
     let colors = theme.colors;
     let empty = query.is_empty();
     let mut row = div()
@@ -2218,7 +2301,7 @@ fn toggle_row<T: 'static>(
     action: MediaAction,
     cx: &mut Context<T>,
     on_action: MediaHandler<T>,
-) -> Div {
+) -> Stateful<Div> {
     let colors = theme.colors;
     div()
         .id(id)
@@ -2725,7 +2808,7 @@ fn media_cell<T: 'static>(
     index: usize,
     cx: &mut Context<T>,
     on_action: MediaHandler<T>,
-) -> Div {
+) -> Stateful<Div> {
     let theme = props.theme;
     let colors = theme.colors;
     let state = props.state;
@@ -3177,7 +3260,7 @@ fn viewer_stage<T: 'static>(
     viewable: &[MediaId],
     cx: &mut Context<T>,
     on_action: MediaHandler<T>,
-) -> Div {
+) -> Stateful<Div> {
     let theme = props.theme;
     let state = props.state;
     let item = props.item;
@@ -3279,7 +3362,7 @@ fn viewer_arrow<T: 'static>(
     previous: bool,
     cx: &mut Context<T>,
     on_action: MediaHandler<T>,
-) -> Div {
+) -> Stateful<Div> {
     let arrow = div()
         .id(if previous { "media-viewer-previous" } else { "media-viewer-next" })
         .absolute()

@@ -1408,7 +1408,7 @@ fn code_tiles(theme: Theme, tiles: [Option<char>; 8]) -> Div {
                     .rounded(px(theme.radius.small))
                     .bg(colors.bg_panel_alt.gpui())
                     .border_1()
-                    .border_color(colors.border.with_alpha(100).gpui())
+                    .border_color(Color::with_alpha(colors.border.hex, 100).gpui())
                     .text_color(colors.text_primary.gpui())
                     .text_size(px(23.0))
                     .child(ch.map(|c| c.to_string()).unwrap_or_default()),
@@ -2443,7 +2443,7 @@ fn passkey_assertion<T: 'static>(
                 cx,
                 on_action,
             )),
-        Some(phase) => passkey_phase_line(pal, ceremony, phase, strings),
+        Some(phase) => passkey_phase_line(theme, pal, ceremony, phase, strings),
     }
 }
 
@@ -2547,6 +2547,7 @@ fn passkey_pin<T: 'static>(
 /// The running ceremony's progress line, and for the phone
 /// transport its hybrid QR over the instruction.
 fn passkey_phase_line(
+    theme: Theme,
     pal: ConnectPalette,
     ceremony: &PasskeyCeremony,
     phase: CeremonyPhase,
@@ -4143,14 +4144,16 @@ mod tests {
     #[test]
     fn update_dialog_never_rides_background_work() {
         let mut state = UpdateState::default();
-        let make = |state: &UpdateState, open: bool| UpdateView {
-            state,
-            current_version: "0.2.0",
-            notes: None,
-            staged_installer: false,
-            system_package: false,
-            dialog_open: open,
-        };
+        fn make<'a>(state: &'a UpdateState, open: bool) -> UpdateView<'a> {
+            UpdateView {
+                state,
+                current_version: "0.2.0",
+                notes: None,
+                staged_installer: false,
+                system_package: false,
+                dialog_open: open,
+            }
+        }
         assert_eq!(update_presentation(&make(&state, true)), UpdatePresentation::Hidden);
         assert!(state.start_check());
         assert_eq!(
