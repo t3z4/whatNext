@@ -1253,3 +1253,44 @@ Main and staging are never touched. PR #624 stays draft.
   one formatting hunk in `frame_probe.rs`, 404 tests passed
   (402 before, plus the 2 probe unit tests), clippy clean
   under `-D warnings`.
+
+- Shot coverage lane (batch 14, `feat/gpui-shot-coverage`,
+  10 Dec 2026): the headless capture grows from 48 to 68
+  shots. Ten surfaces join in light and dark, all composed
+  in `src/shots.rs` from public module renders over the
+  demo model, no new fixture data: the settings storage,
+  shortcuts, help, theme and app-lock sub-pages (storage
+  paints its pending line, no measured usage stands in the
+  demo), the group info drawer root on the first demo
+  group with its member rows, a primitives sheet (context
+  menu, open combobox, slider, tooltip, toast; the labels
+  are the fixture wording the primitive tests already
+  carry, so the sheet proves primitive anatomy, not a
+  native surface), the account switcher over the demo
+  session with no other stored accounts, the update dialog
+  in its up-to-date state (an offer shot would have to
+  fabricate a version and notes), and the generic location
+  slicing the shell still routes to, named as such. The
+  video transport seek pair stays unshot: the demo model
+  carries no video item, and inventing a duration and
+  sender would paint fixture data as if it were real.
+  Gate on the lane box (folk-upstash-shots12,
+  awake-maggot-50176): `shots.rs` fmt clean (the tree-wide
+  fmt diffs at the lane base sit in other lanes' files),
+  clippy clean with and without `headless-shots` under
+  `-D warnings`, 436 tests passed in both configurations
+  (1 ignored capture with the feature), and the capture
+  painted all 68 shots with zero missing tiles and zero
+  skipped backgrounds; the new pairs carry glyphs and
+  quads throughout, icon paths where the surface paints
+  icons (the primitives sheet and the update dialog paint
+  none, by their own anatomy). The lane base itself
+  (742045a) does not compile: `shell.rs:6038` calls
+  `get_or_insert_with` on a `&mut TextStyleRefinement`.
+  That fix stands in a separate lane; this gate ran with
+  the same one-line correction applied only in the box
+  tree, never committed here. Still UNVERIFIED: GPU-window
+  compositing for every shot (all 68 are CPU rasterized),
+  the update offer and ready states, a second stored
+  account in the switcher, measured storage usage, and
+  the video transport.
