@@ -36,6 +36,8 @@
 //! | status post / delete | wire `PostTextStatus` / `PostMediaStatus` / `DeleteStatus`, settled by their answer events; the audience is computed from the saved contacts and the privacy record |
 //! | status privacy / mute | wire `FetchStatusPrivacy` / `SetStatusPrivacy` / `SetStatusMute`, dispatch first and mirror only once the command left |
 //! | status media fetch | wire `FetchPhoto` / `FetchVideo` addressed to the broadcast, failed only re-asked by the retry gesture |
+//! | status reply | wire `SendText` to the author's direct chat quoting the status under the broadcast (`QuotedRef.remote_jid`), minted id and `Sending` echo in that chat |
+//! | status viewers / tallies | broadcast `Receipt` read names a viewer of an own status, read-self marks the feed seen; other actors' `ReactionUpdate` on the broadcast feeds the own tally |
 //! | channel follow | wire `FollowChannel` / `UnfollowChannel`, optimistic with rollback |
 //! | channel create / edit / picture / poll / post edit | wire `CreateChannel`, `UpdateChannelInfo`, `SetChannelPicture`, `CreateChannelPoll`, `EditChannelUpdate`; settled by their answer events, the post edit optimistic with rollback |
 //! | group picture | wire `SetGroupPicture` (a community create's photo rides it on the parent) |
@@ -1503,6 +1505,22 @@ pub trait BackendPort {
     /// broadcast `ReactionFailed`. The default refuses.
     fn set_status_reaction(&mut self, _id: StatusId, _reaction: Option<char>) -> BackendResult<()> {
         Err(BackendError::Unsupported("status reaction"))
+    }
+
+    /// Replies to one feed status: a text message to the
+    /// author's direct chat quoting the status, whose
+    /// home is the broadcast. The live adapter sends the
+    /// wire `SendText` with a cross-chat quote
+    /// (`remote_jid` the broadcast, the excerpt the
+    /// status's words) and files the `Sending` echo in
+    /// the author's chat under the minted id, exactly as
+    /// the egui viewer builds it; an author with no
+    /// roster chat yet gains that direct chat, the way
+    /// the real client opens one. The demo backend lands
+    /// the same echo locally. Answers the echo's id.
+    /// The default refuses.
+    fn reply_to_status(&mut self, _id: StatusId, _text: &str) -> BackendResult<MessageId> {
+        Err(BackendError::Unsupported("status reply"))
     }
 
     /// The contacts the status audience picker offers,
@@ -3387,6 +3405,17 @@ impl BackendPort for DemoBackend {
         Ok(())
     }
 
+    fn reply_to_status(&mut self, id: StatusId, text: &str) -> BackendResult<MessageId> {
+        if text.trim().is_empty() {
+            return Err(BackendError::EmptyMessage);
+        }
+        let (chat_id, message_id) =
+            self.model.reply_to_status(id, text).ok_or(BackendError::UnknownStatus(id))?;
+        self.events.push(BackendEvent::MessageSent { chat_id, message_id });
+        self.push_chat_upsert(chat_id);
+        Ok(message_id)
+    }
+
     fn status_contacts(&self) -> Vec<StatusContactInfo> {
         // The demo picker set: direct-chat partners under
         // their roster names, the identity demo statuses
@@ -5225,6 +5254,32 @@ mod tests {
         assert_eq!(
             backend.delete_status(StatusId(1)),
             Err(BackendError::UnknownStatus(StatusId(1)))
+        );
+        // The standing own update carries its demo
+        // viewers and tally for the sheet.
+        let standing =
+            backend.own_statuses().into_iter().find(|status| status.id == StatusId(5)).unwrap();
+        assert_eq!(standing.viewers.len(), 2);
+        assert_eq!(standing.viewers[0].address, "Alya Prameswari");
+        assert_eq!(standing.reactions, vec![("\u{2764}".to_owned(), 1)]);
+        // A reply lands in the author's direct chat;
+        // blank, own and unknown replies refuse.
+        let reply_id = backend.reply_to_status(StatusId(1), "  Setuju  ").unwrap();
+        let alya = backend
+            .chats(ChatFilter::All, "")
+            .into_iter()
+            .find(|chat| chat.name == "Alya Prameswari")
+            .unwrap();
+        let landed = backend.messages(alya.id).unwrap();
+        assert_eq!(landed.last().unwrap().id, reply_id);
+        assert_eq!(landed.last().unwrap().body, "Setuju");
+        assert!(backend
+            .drain_events()
+            .contains(&BackendEvent::MessageSent { chat_id: alya.id, message_id: reply_id }));
+        assert_eq!(backend.reply_to_status(StatusId(1), "  "), Err(BackendError::EmptyMessage));
+        assert_eq!(
+            backend.reply_to_status(StatusId(5), "halo"),
+            Err(BackendError::UnknownStatus(StatusId(5)))
         );
     }
 
