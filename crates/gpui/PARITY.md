@@ -2601,3 +2601,59 @@ Main and staging are never touched. PR #624 stays draft.
   Still UNVERIFIED: every batch 19 live wire path
   against a real linked account (no QR scan in this
   batch) and GPU-window compositing.
+- Batch 20 app lock lane (branch
+  `feat/gpui-lock20-wire`, base `4c2027f`): app lock
+  tuntas. The unlock screen is no longer the generic
+  slicing: `app_lock` paints the egui rotary PIN dial
+  (digits on a ticked ring in reading order from the
+  top, lock mark at the centre, PIN progress as arc
+  segments growing past the minimum, Clear and
+  backspace under the dial), the password fallback
+  with show and hide, the reserved wrong-code line
+  with its attempt count, and the honest local-gate
+  note. No fingerprint or OS row paints: no biometric
+  backend stands in this build. The gate takes the
+  whole window at launch when app lock is enabled
+  with a verifier and on Lock now from settings and
+  the account menu; behind it the backend poll halts
+  and no overlay paints. There is no idle timer,
+  matching egui. Setup runs on the same dial:
+  create and confirm, change behind a verify-current
+  stage, disable behind the standing code (the code
+  itself stays for locked chats), mismatch and
+  wrong-code errors inline, cancel wiping every
+  entry. The verifier is core `LockCode` (random
+  salt, iterated SHA-256, constant-time compare);
+  only `lock_salt`, `lock_hash` and
+  `app_lock_enabled` persist in the slot settings
+  document, never the code, and enabled with no
+  verifier loads as no gate. Entries wipe on submit,
+  mode switch and cancel, and debug output is
+  redacted. Chat lock closed its remaining gap:
+  `Chat.locked` rides the model, locked chats leave
+  every ordinary list, the port gained `set_locked`
+  (demo applies locally, live sends the wire Lock
+  and Unlock actions and adopts `LockChanged`), the
+  info dock toggle goes through the port with a
+  create-code prompt first when no code stands, and
+  opening a locked chat from settings runs the
+  folder gate (cancel paints there, never on the
+  app gate). Gate on the lane box
+  (folk-upstash-lock20, pet-shad-14073, created for
+  this lane, cloned at `4c2027f`, patch gzip sha256
+  verified before applying, formatted files and
+  Cargo.lock synced back hash-identical; the box
+  needed pkg-config, fontconfig, xcb, xkbcommon with
+  its x11 part, wayland, ssl, alsa, opus and cmake
+  dev packages): fmt clean, clippy `--all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 516 tests passed in both
+  configurations (1 ignored capture with the
+  feature, 2 ignored doc tests in both). Still
+  UNVERIFIED: the gate and dial in a real GPU
+  window (brand texture at the dial centre, shake
+  on a wrong code, and focus order have no GPUI
+  counterpart yet), the live chat-lock wire path
+  against a real linked account (no QR scan in this
+  lane), and lock behaviour across a real relaunch
+  with a stored verifier.
