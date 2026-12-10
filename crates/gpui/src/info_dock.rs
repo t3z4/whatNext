@@ -38,6 +38,7 @@
 
 use gpui::{div, img, prelude::*, px, AnyElement, Context, Div, ObjectFit, StyledImage};
 
+use crate::business::{self, ProfileLoad};
 use crate::icons::{self, Icon};
 use crate::model::{Chat, ChatKind, Message, MessageKind};
 use crate::theme::Theme;
@@ -359,6 +360,18 @@ pub enum InfoAction {
     DeleteChat,
     /// Exit group row, groups only (danger tail).
     ExitGroup,
+    /// View catalog row in the business section: the caller
+    /// opens this chat's catalog browsing.
+    OpenBusinessCatalog,
+    /// A business link line (website or mailto), already
+    /// validated as an OS target by the business module.
+    OpenBusinessLink(String),
+    /// The business hours status row: expand or collapse
+    /// the week's hours under it.
+    ToggleBusinessHours,
+    /// Retry the business profile fetch from its failed
+    /// line in the dock.
+    RetryBusinessProfile,
 }
 
 /// The trailing danger row each kind closes with.
@@ -426,6 +439,26 @@ pub struct InfoDockProps<'a> {
     /// session has one. `None` prints the pending line and
     /// never a fabricated code.
     pub security_code: Option<&'a str>,
+    /// The chat's business section, direct chats only;
+    /// `None` (not asked, or not a direct chat) paints no
+    /// section, and a fetched non-business paints none
+    /// either, the egui dock rule.
+    pub business: Option<BusinessSection<'a>>,
+}
+
+/// The business section's caller-resolved data: where the
+/// profile fetch stands, the local weekday and minute for
+/// the open/closed row (`None` paints no status rather than
+/// a guessed one), and whether the week's hours stand
+/// expanded under it.
+#[derive(Debug, Clone, Copy)]
+pub struct BusinessSection<'a> {
+    /// Where the business profile fetch stands.
+    pub profile: &'a ProfileLoad,
+    /// Local weekday and minute, for the status row.
+    pub now: Option<(business::Weekday, u32)>,
+    /// Whether the week's hours stand expanded.
+    pub hours_expanded: bool,
 }
 
 impl<'a> InfoDockProps<'a> {
@@ -447,6 +480,7 @@ impl<'a> InfoDockProps<'a> {
             locked: false,
             blocked: false,
             security_code: None,
+            business: None,
         }
     }
 }
@@ -683,6 +717,14 @@ fn contact_sections<T: 'static>(
     sections: &mut Vec<AnyElement>,
 ) {
     let theme = props.theme;
+    // The business section leads the contact body, before
+    // About and the media row, the native order the egui
+    // dock paints; a non-business contact gets none of it.
+    if props.chat.kind == ChatKind::Direct {
+        if let Some(section) = props.business {
+            business_section(props, section, cx, on_action, sections);
+        }
+    }
     if let Some(about) = props.about {
         sections.push(section_label(theme, "About").into_any_element());
         sections.push(prose(theme, about).into_any_element());
@@ -766,6 +808,114 @@ fn contact_sections<T: 'static>(
         )
         .into_any_element(),
     );
+}
+
+/// The business section: the marker line, the open/closed
+/// status row expanding to the week's hours, description,
+/// email and website link lines, address, and the row that
+/// opens the catalog, in the egui dock's order. A fetch in
+/// flight paints loading prose and a failure its retry, so
+/// neither reads as a plain non-business contact.
+fn business_section<T: 'static>(
+    props: &InfoDockProps<'_>,
+    section: BusinessSection<'_>,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+    sections: &mut Vec<AnyElement>,
+) {
+    let theme = props.theme;
+    let profile = match section.profile {
+        ProfileLoad::Loading => {
+            sections.push(prose(theme, "Loading business profile").into_any_element());
+            sections.push(separator(theme).into_any_element());
+            return;
+        }
+        ProfileLoad::Failed(message) => {
+            sections.push(prose(theme, message).into_any_element());
+            sections.push(
+                row(
+                    props,
+                    RowSpec::action(
+                        "info-business-retry",
+                        Icon::Storefront,
+                        "Retry",
+                        InfoAction::RetryBusinessProfile,
+                    ),
+                    cx,
+                    on_action,
+                ),
+            );
+            sections.push(separator(theme).into_any_element());
+            return;
+        }
+        ProfileLoad::NotBusiness => return,
+        ProfileLoad::Loaded(profile) => profile,
+    };
+    if let Some(categories) = profile.category_line() {
+        sections.push(prose(theme, &categories).into_any_element());
+    }
+    sections.push(prose(theme, "This is a business account.").into_any_element());
+    if let Some((open, summary)) = section.now.and_then(|(day, minute)| profile.open_status(day, minute)) {
+        let mut spec = RowSpec::action(
+            "info-business-hours",
+            Icon::Schedule,
+            if open { "Open now" } else { "Closed" },
+            InfoAction::ToggleBusinessHours,
+        );
+        spec.subtitle = Some(summary);
+        spec.trailing = Trailing::Chevron;
+        sections.push(row(props, spec, cx, on_action));
+        if section.hours_expanded {
+            let mut days: Vec<&business::DayHours> = profile.hours.iter().collect();
+            days.sort_by_key(|day| day.day.order());
+            for day in days {
+                sections.push(
+                    prose(theme, &format!("{}  {}", day.day.name(), day.mode.text()))
+                        .into_any_element(),
+                );
+            }
+        }
+    }
+    sections.push(separator(theme).into_any_element());
+    if !profile.description.trim().is_empty() {
+        sections.push(prose(theme, profile.description.trim()).into_any_element());
+    }
+    let mut link_index = 0usize;
+    let mut link_row = |sections: &mut Vec<AnyElement>, icon: Icon, text: &str, target: Option<String>| {
+        match target {
+            Some(target) => {
+                let mut spec = RowSpec::action(
+                    "info-business-link",
+                    icon,
+                    text.to_owned(),
+                    InfoAction::OpenBusinessLink(target),
+                );
+                spec.id_index = Some(link_index);
+                link_index += 1;
+                sections.push(row(props, spec, cx, on_action));
+            }
+            None => sections.push(prose(theme, text).into_any_element()),
+        }
+    };
+    if let Some(email) = profile.email.as_deref().map(str::trim).filter(|e| !e.is_empty()) {
+        link_row(sections, Icon::Mail, email, business::email_target(email));
+    }
+    for site in profile.websites.iter().map(|site| site.trim()).filter(|s| !s.is_empty()) {
+        link_row(sections, Icon::Link, site, business::website_target(site));
+    }
+    if let Some(address) = profile.address.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
+        sections.push(prose(theme, address).into_any_element());
+    }
+    sections.push(separator(theme).into_any_element());
+    let mut spec = RowSpec::action(
+        "info-business-catalog",
+        Icon::Storefront,
+        "View catalog",
+        InfoAction::OpenBusinessCatalog,
+    );
+    spec.trailing = Trailing::Chevron;
+    sections.push(row(props, spec, cx, on_action));
+    sections.push(separator(theme).into_any_element());
 }
 
 fn group_sections<T: 'static>(
