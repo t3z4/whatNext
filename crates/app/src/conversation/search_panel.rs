@@ -138,7 +138,8 @@ impl App {
                             .size()
                             .x
                     });
-                    let reserve = strip_reserve(label_w, label.is_some(), ui.spacing().item_spacing.x);
+                    let reserve =
+                        strip_reserve(label_w, label.is_some(), ui.spacing().item_spacing.x);
                     self.draw_search_field(ui, t, reserve);
                     ui.add_space(SP_2);
                     if let Some(label) = label {
