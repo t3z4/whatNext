@@ -195,11 +195,11 @@ use backend::{
 };
 
 use crate::backend::{
-    assemble_snapshot, discover_gpui_slots, record_registry_label, valid_user_jid,
-    validate_label_name, validate_quick_reply, AccountSlotInfo, BackendError,
-    BackendEvent as PortEvent, BackendPort, BackendResult, BroadcastListInfo, BusinessCatalog,
-    BusinessCategories, BusinessCategory, BusinessDayHours, BusinessOrder, BusinessOrderItem,
-    BusinessOrderLoad, BusinessOrderSummary, BusinessProduct, BusinessProfile,
+    assemble_snapshot, discover_gpui_slots, next_gpui_slot, record_registry_label,
+    taken_gpui_slots, valid_user_jid, validate_label_name, validate_quick_reply, AccountSlotInfo,
+    BackendError, BackendEvent as PortEvent, BackendPort, BackendResult, BroadcastListInfo,
+    BusinessCatalog, BusinessCategories, BusinessCategory, BusinessDayHours, BusinessOrder,
+    BusinessOrderItem, BusinessOrderLoad, BusinessOrderSummary, BusinessProduct, BusinessProfile,
     BusinessProfileState, BusinessProfileUpdate, CallControlKind, CallLinkPreview, CallParticipant,
     CallPhase, CallWaitingUser, ChannelActionKind, CommunityActionKind, ContactCard, ContactLookup,
     EventDraftFields, GroupActionKind, GroupInfo, GroupJoinRequest, GroupMember, GroupPermission,
@@ -9344,6 +9344,13 @@ impl BackendPort for LiveBackend {
 
     fn current_account_slot(&self) -> Option<String> {
         LiveBackend::current_account_slot(self)
+    }
+
+    fn next_account_slot(&self) -> String {
+        match &self.storage_roots {
+            Some(roots) => next_gpui_slot(&taken_gpui_slots(&roots.data_dir)),
+            None => next_gpui_slot(&[]),
+        }
     }
 
     fn request_lists(&mut self) -> BackendResult<()> {

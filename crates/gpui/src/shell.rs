@@ -2966,8 +2966,9 @@ impl Shell {
                     self.ceremony_slot.retire();
                     self.ceremony_slot.submitted = false;
                     self.pair_code_at = None;
-                    self.platform.connect.passkey_required(request_options_json);
-                    self.destination = Destination::Connect;
+                    if self.platform.connect.passkey_required(request_options_json) {
+                        self.destination = Destination::Connect;
+                    }
                 }
                 BackendEvent::PasskeyConfirmation { code, skip_handoff_ux } => {
                     if skip_handoff_ux {
@@ -2983,13 +2984,19 @@ impl Shell {
                         self.ceremony_slot.submitted = false;
                         self.platform.connect.passkey_assertion_accepted(code);
                     }
-                    self.destination = Destination::Connect;
+                    if !self.platform.connect.phase.is_linked() {
+                        self.destination = Destination::Connect;
+                    }
                 }
                 BackendEvent::PasskeyFailed { message, continuation } => {
                     self.ceremony_slot.retire();
                     self.ceremony_slot.submitted = false;
                     self.platform.connect.passkey_failed_stage(&message, continuation);
-                    self.destination = Destination::Connect;
+                    // A late failure never unsettles a
+                    // linked session, destination included.
+                    if !self.platform.connect.phase.is_linked() {
+                        self.destination = Destination::Connect;
+                    }
                 }
                 BackendEvent::WorkerCrashed { summary, restarted } => {
                     self.connection = ConnectionState::Offline;
@@ -13518,9 +13525,7 @@ impl Shell {
             self.unavailable("Add account", cx);
             return;
         }
-        let taken: Vec<String> =
-            self.backend.account_slots().into_iter().map(|slot| slot.id).collect();
-        let fresh = crate::backend::next_gpui_slot(&taken);
+        let fresh = self.backend.next_account_slot();
         self.return_account = self.backend.current_account_slot();
         self.park_current_session();
         self.respawn_to(RespawnRequest::AddAccount(fresh));
@@ -13580,9 +13585,9 @@ impl Shell {
     /// factory the honest word stands.
     fn crash_restart(&mut self, cx: &mut Context<Self>) {
         let slot = self.backend.current_account_slot();
-        self.crash = None;
         match slot {
             Some(slot) if self.respawn.is_some() => {
+                self.crash = None;
                 self.park_current_session();
                 self.respawn_to(RespawnRequest::Slot(slot));
             }
@@ -13636,6 +13641,20 @@ impl Shell {
                     None => core::crash::bug_issue_url(),
                 };
                 cx.open_url(&url);
+                if let Some((summary, _)) = self.crash.take() {
+                    // Settle the crash's bug-log entry
+                    // the reported way, like the indexed
+                    // path, and dismiss the dialog.
+                    if let Some(index) = self
+                        .platform
+                        .bugs
+                        .entries()
+                        .iter()
+                        .position(|entry| entry.message == summary)
+                    {
+                        self.platform.bugs.set_state(index, platform::IssueState::Reported, None);
+                    }
+                }
             }
         }
         cx.notify();
@@ -13754,6 +13773,13 @@ impl Shell {
                 cx.notify();
             }
             ConnectAction::RequestPairCode => {
+                if self.phone_form.code_shown {
+                    // A code is already coming or standing:
+                    // the tiles own the panel, no second
+                    // dispatch, the egui shown latch.
+                    cx.notify();
+                    return;
+                }
                 let national: String =
                     self.phone_form.national_number.chars().filter(char::is_ascii_digit).collect();
                 if national.is_empty() {
@@ -13763,7 +13789,14 @@ impl Shell {
                 }
                 let phone = core::countries::compose_number(&self.phone_form.dial_code, &national);
                 match self.backend.request_pair_code(&phone) {
-                    Ok(()) => cx.notify(),
+                    Ok(()) => {
+                        // Arm the shown latch only for a
+                        // code that is actually coming, so
+                        // the waiting tiles paint and a
+                        // failed dispatch strands nothing.
+                        self.phone_form.code_shown = true;
+                        cx.notify();
+                    }
                     Err(error) => {
                         self.toast(ToastKind::Info, error.to_string(), None, cx);
                     }

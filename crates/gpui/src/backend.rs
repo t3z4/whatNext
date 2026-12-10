@@ -1401,6 +1401,30 @@ pub fn record_registry_label(text: &str, slot: &str, label: &str) -> String {
     out
 }
 
+/// Every slot id of this binary already taken under
+/// `data_dir`: registry lines plus every `gpui-<n>`
+/// directory on disk, session store or not. Minting an
+/// added account over a directory that holds only an
+/// archive or settings would let the new account
+/// inherit the previous one's files, so taken means
+/// the directory stands, not that it can switch.
+#[must_use]
+pub fn taken_gpui_slots(data_dir: &std::path::Path) -> Vec<String> {
+    let mut taken: Vec<String> = std::fs::read_to_string(data_dir.join("accounts-registry.txt"))
+        .map(|text| parse_gpui_registry(&text).into_iter().map(|slot| slot.id).collect())
+        .unwrap_or_default();
+    if let Ok(entries) = std::fs::read_dir(data_dir.join("accounts")) {
+        for entry in entries.flatten() {
+            if let Some(name) = entry.file_name().to_str() {
+                if is_gpui_slot(name) && !taken.iter().any(|id| id == name) {
+                    taken.push(name.to_owned());
+                }
+            }
+        }
+    }
+    taken
+}
+
 /// Every slot of this binary stored under `data_dir`:
 /// the registry's labels merged with the slot
 /// directories actually holding a session store, plus
@@ -3107,6 +3131,15 @@ pub trait BackendPort {
     /// owns one. `None` in demo.
     fn current_account_slot(&self) -> Option<String> {
         None
+    }
+
+    /// The next free added-account slot id, counting
+    /// every slot directory on disk as taken (see
+    /// [`taken_gpui_slots`]), never only the switchable
+    /// roster.
+    fn next_account_slot(&self) -> String {
+        let taken: Vec<String> = self.account_slots().into_iter().map(|slot| slot.id).collect();
+        next_gpui_slot(&taken)
     }
 
     /// Asks the backend for the About line and profile
@@ -7176,6 +7209,13 @@ mod tests {
         assert_eq!(ids, ["gpui", "gpui-2", "gpui-3"]);
         assert_eq!(slots[0].label, "Main");
         assert_eq!(slots[1].label, "");
+        // A directory holding only an archive is not
+        // switchable, but it is taken: minting over it
+        // would inherit the previous account's files.
+        let archive_only = dir.join("accounts").join("gpui-3");
+        std::fs::create_dir_all(&archive_only).unwrap();
+        std::fs::write(archive_only.join("archive.db"), b"x").unwrap();
+        assert_eq!(next_gpui_slot(&taken_gpui_slots(&dir)), "gpui-4");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
