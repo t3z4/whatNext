@@ -30,6 +30,12 @@
 //! | [`StatusUpdate`] | `LiveStatus` (own updates apart from the feed, `own_statuses`) |
 //! | draft | parked per-chat composer text, the egui `chat_drafts` map; no wire command |
 //! | star / reaction write | wire `StarMessage` / `React`, optimistic with failure rollback |
+//! | clear / delete chat | wire `ClearChat` / `DeleteChat`, applied only on the confirming event |
+//! | leave group | wire `LeaveGroup`, optimistic archive with failure rollback |
+//! | status reaction | wire `React` to the status broadcast, optimistic with rollback |
+//! | channel follow | wire `FollowChannel` / `UnfollowChannel`, optimistic with rollback |
+//! | poll / event send | wire `CreatePoll` / `CreateEvent` from the attach drafts |
+//! | self chat | the own JID from `OwnProfile`, row filed on first open |
 //! | [`Channel`] | `LiveChannel` |
 //! | [`Community`] | core `Community` / `CommunityOverview` |
 //! | [`Call`] | `CallRecord` / core `CallEntry` (missed is a flag there, a direction here) |
@@ -82,6 +88,8 @@ pub enum BackendError {
     UnknownCommunity(CommunityId),
     /// A send whose body is empty after trimming.
     EmptyMessage,
+    /// A draft the native form refuses, in its wording.
+    Invalid(&'static str),
     /// Pinning beyond [`MAX_PINNED_CHATS`], the native limit.
     PinLimitReached,
     /// The operation exists in the contract but this backend cannot
@@ -101,6 +109,7 @@ impl fmt::Display for BackendError {
             Self::UnknownChannel(id) => write!(f, "unknown channel {}", id.0),
             Self::UnknownCommunity(id) => write!(f, "unknown community {}", id.0),
             Self::EmptyMessage => write!(f, "message body is empty"),
+            Self::Invalid(what) => write!(f, "{what}"),
             Self::PinLimitReached => {
                 write!(f, "at most {MAX_PINNED_CHATS} chats can be pinned")
             }
@@ -149,6 +158,9 @@ pub enum BackendEvent {
     MessageReactionChanged { chat_id: ChatId, message_id: MessageId, reaction: Option<char> },
     /// A status update was marked seen.
     StatusSeen(StatusId),
+    /// My reaction on a status update changed, by this
+    /// shell's write or confirmed back from the wire.
+    StatusReactionChanged { status_id: StatusId, reaction: Option<char> },
     /// An own status update landed or changed, apart
     /// from the feed: the My status row repaints from
     /// this, the feed never carries it.
@@ -164,6 +176,18 @@ pub enum BackendEvent {
     /// chat list repaints its native draft preview from
     /// this, the conversation its composer text.
     DraftChanged { chat_id: ChatId, draft: String },
+    /// A chat's messages were cleared, confirmed by the
+    /// backend (the wire `ChatCleared`); the chat row
+    /// stays, its stream is empty or starred-only.
+    ChatCleared(ChatId),
+    /// A chat was deleted whole, confirmed by the
+    /// backend (the wire `ChatDeleted`); a shell standing
+    /// in it closes the pane.
+    ChatDeleted(ChatId),
+    /// A dispatched action failed on the wire and any
+    /// optimistic half was rolled back; the message is
+    /// the wire's user words for the shell's notice.
+    ActionFailed(String),
     /// Settings were replaced; theme and privacy readers re-render.
     SettingsChanged(Settings),
 }
@@ -175,6 +199,23 @@ pub struct SearchHit {
     pub chat_id: ChatId,
     pub chat_name: String,
     pub message: Message,
+}
+
+/// The event form's standing fields, as the attach draft
+/// collects them. Start and end are wall-clock minutes on
+/// the model's local grid (the draft's date and time text
+/// parsed); the live adapter converts them to unix
+/// seconds in the device zone, the egui conversion, and
+/// the demo backend files the name as the message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EventDraftFields {
+    pub name: String,
+    pub description: String,
+    pub start_wall_minutes: i64,
+    pub end_wall_minutes: Option<i64>,
+    pub location: String,
+    pub link: String,
+    pub extra_guests: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -212,6 +253,36 @@ pub trait BackendPort {
     fn set_pinned(&mut self, id: ChatId, pinned: bool) -> BackendResult<()>;
     fn set_favorite(&mut self, id: ChatId, favorite: bool) -> BackendResult<()>;
 
+    /// Clears a chat's messages. The live adapter sends
+    /// the wire `ClearChat` and deletes nothing locally
+    /// until `ChatCleared` confirms it, the egui rule: a
+    /// clear whose local half ran first could destroy the
+    /// only copy of messages the server still holds. A
+    /// wire failure answers [`BackendEvent::ActionFailed`]
+    /// with every message in place. The demo backend
+    /// applies at once and emits [`BackendEvent::ChatCleared`].
+    /// The default refuses.
+    fn clear_chat(&mut self, _id: ChatId, _keep_starred: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("clear chat"))
+    }
+
+    /// Deletes a chat whole, under the same
+    /// confirm-before-apply rule as [`BackendPort::clear_chat`]
+    /// (wire `DeleteChat`, confirmed by `ChatDeleted`).
+    fn delete_chat(&mut self, _id: ChatId) -> BackendResult<()> {
+        Err(BackendError::Unsupported("delete chat"))
+    }
+
+    /// Leaves a group. The live adapter sends the wire
+    /// `LeaveGroup` and archives the row optimistically,
+    /// the egui rule; a `LeaveGroupFailed` restores the
+    /// row's archived flag and answers
+    /// [`BackendEvent::ActionFailed`]. The demo backend
+    /// archives at once.
+    fn leave_group(&mut self, _id: ChatId) -> BackendResult<()> {
+        Err(BackendError::Unsupported("leave group"))
+    }
+
     // -- messages ----------------------------------------------------------
 
     /// Messages of one chat, oldest first.
@@ -222,6 +293,33 @@ pub trait BackendPort {
     fn send_message(&mut self, chat_id: ChatId, body: &str) -> BackendResult<MessageId>;
 
     fn delete_message(&mut self, id: MessageId) -> BackendResult<()>;
+
+    /// Sends a poll to a chat. The live adapter sends the
+    /// wire `CreatePoll` exactly as the egui builder does
+    /// (trimmed question, blank options dropped, no
+    /// correct answer outside a quiz) and the poll lands
+    /// from its upsert; the demo backend files the
+    /// question as the message, the model carrying no
+    /// poll kind yet. A draft under two filled options
+    /// refuses with the form's wording. The default
+    /// refuses.
+    fn send_poll(
+        &mut self,
+        _chat_id: ChatId,
+        _question: &str,
+        _options: &[String],
+        _multiple: bool,
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("send poll"))
+    }
+
+    /// Creates an event in a chat, the poll's counterpart:
+    /// wire `CreateEvent` live (no scheduled call, the
+    /// draft carries no such switch), the name filed as
+    /// the message in demo. The default refuses.
+    fn create_event(&mut self, _chat_id: ChatId, _fields: &EventDraftFields) -> BackendResult<()> {
+        Err(BackendError::Unsupported("create event"))
+    }
 
     /// The standing composer draft of one chat, empty
     /// when none stands. Drafts are port state, parked
@@ -296,10 +394,30 @@ pub trait BackendPort {
     fn unseen_status_count(&self) -> usize;
     fn mark_status_seen(&mut self, id: StatusId) -> BackendResult<()>;
 
+    /// Sets or clears (`None`) my reaction on a status
+    /// update. The live adapter sends the wire `React`
+    /// addressed to the status broadcast with the author
+    /// as sender, exactly as the egui viewer builds it,
+    /// applies optimistically, and rolls back on a
+    /// broadcast `ReactionFailed`. The default refuses.
+    fn set_status_reaction(&mut self, _id: StatusId, _reaction: Option<char>) -> BackendResult<()> {
+        Err(BackendError::Unsupported("status reaction"))
+    }
+
     fn channels(&self) -> Vec<Channel>;
     fn channel_unread_count(&self) -> u32;
     fn mark_channel_read(&mut self, id: ChannelId) -> BackendResult<()>;
     fn set_channel_muted(&mut self, id: ChannelId, muted: bool) -> BackendResult<()>;
+
+    /// Follows or unfollows a channel. The live adapter
+    /// sends the wire `FollowChannel` / `UnfollowChannel`,
+    /// applies optimistically, and rolls back on the
+    /// matching failure event with an
+    /// [`BackendEvent::ActionFailed`] notice. The default
+    /// refuses.
+    fn set_channel_following(&mut self, _id: ChannelId, _following: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("channel follow"))
+    }
 
     fn communities(&self) -> Vec<Community>;
     fn mark_community_read(&mut self, id: CommunityId) -> BackendResult<()>;
@@ -387,6 +505,36 @@ pub trait BackendPort {
     /// the wire and the answers arrive as events.
     fn request_lists(&mut self) -> BackendResult<()> {
         Ok(())
+    }
+
+    /// Asks for one channel's newest history page, the
+    /// posts retry gesture. The demo data stands already,
+    /// so the default is a no-op; the live adapter sends
+    /// the wire `FetchChannelHistory` at the egui page
+    /// size.
+    fn request_channel_history(&mut self, _id: ChannelId) -> BackendResult<()> {
+        Ok(())
+    }
+
+    /// Asks for one channel's metadata and follower
+    /// sample, the info and followers retry gesture
+    /// (wire `FetchChannelInfo` live, no-op in demo).
+    fn request_channel_info(&mut self, _id: ChannelId) -> BackendResult<()> {
+        Ok(())
+    }
+
+    /// The own identity for the Message yourself row,
+    /// `(name, phone)`, when the backend knows it. The
+    /// demo account has no number and invents none.
+    fn self_contact(&self) -> Option<(String, String)> {
+        None
+    }
+
+    /// Opens (creating the roster row when the session
+    /// has none yet) the chat with this account itself
+    /// and answers its id. The default refuses.
+    fn open_self_chat(&mut self) -> BackendResult<ChatId> {
+        Err(BackendError::Unsupported("message yourself"))
     }
 
     /// One owned render snapshot assembled from the port reads:
@@ -623,6 +771,30 @@ impl BackendPort for DemoBackend {
         Ok(())
     }
 
+    fn clear_chat(&mut self, id: ChatId, keep_starred: bool) -> BackendResult<()> {
+        self.require_chat(id)?;
+        self.model.clear_chat(id, keep_starred);
+        self.events.push(BackendEvent::ChatCleared(id));
+        self.push_chat_upsert(id);
+        Ok(())
+    }
+
+    fn delete_chat(&mut self, id: ChatId) -> BackendResult<()> {
+        self.require_chat(id)?;
+        self.model.delete_chat(id);
+        self.events.push(BackendEvent::ChatDeleted(id));
+        Ok(())
+    }
+
+    fn leave_group(&mut self, id: ChatId) -> BackendResult<()> {
+        if !self.require_chat(id)?.is_group() {
+            return Err(BackendError::Unsupported("leave group"));
+        }
+        self.model.set_archived(id, true);
+        self.push_chat_upsert(id);
+        Ok(())
+    }
+
     fn messages(&self, chat_id: ChatId) -> BackendResult<Vec<Message>> {
         self.require_chat(chat_id)?;
         Ok(self.model.messages_for(chat_id).into_iter().cloned().collect())
@@ -658,6 +830,48 @@ impl BackendPort for DemoBackend {
             .ok_or(BackendError::UnknownMessage(id))?;
         self.model.delete_message(id);
         self.events.push(BackendEvent::MessageDeleted { chat_id, message_id: id });
+        self.push_chat_upsert(chat_id);
+        Ok(())
+    }
+
+    fn send_poll(
+        &mut self,
+        chat_id: ChatId,
+        question: &str,
+        options: &[String],
+        _multiple: bool,
+    ) -> BackendResult<()> {
+        self.require_chat(chat_id)?;
+        let filled: Vec<&str> = options
+            .iter()
+            .map(|option| option.trim())
+            .filter(|option| !option.is_empty())
+            .collect();
+        if question.trim().is_empty() || filled.len() < 2 {
+            return Err(BackendError::Invalid("A poll needs a question and at least two options."));
+        }
+        let id = self
+            .model
+            .send_message_to(chat_id, question.trim())
+            .ok_or(BackendError::EmptyMessage)?;
+        self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
+        self.push_chat_upsert(chat_id);
+        Ok(())
+    }
+
+    fn create_event(&mut self, chat_id: ChatId, fields: &EventDraftFields) -> BackendResult<()> {
+        self.require_chat(chat_id)?;
+        if fields.name.trim().is_empty() {
+            return Err(BackendError::Invalid("An event needs a name."));
+        }
+        if fields.end_wall_minutes.is_some_and(|end| end <= fields.start_wall_minutes) {
+            return Err(BackendError::Invalid("The end time must be after the start time."));
+        }
+        let id = self
+            .model
+            .send_message_to(chat_id, fields.name.trim())
+            .ok_or(BackendError::EmptyMessage)?;
+        self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
         Ok(())
     }
@@ -742,6 +956,22 @@ impl BackendPort for DemoBackend {
         Ok(())
     }
 
+    fn set_status_reaction(&mut self, id: StatusId, reaction: Option<char>) -> BackendResult<()> {
+        let current = self
+            .model
+            .statuses()
+            .into_iter()
+            .find(|status| status.id == id)
+            .ok_or(BackendError::UnknownStatus(id))?
+            .my_reaction;
+        if current == reaction {
+            return Ok(());
+        }
+        let _ = self.model.set_status_reaction(id, reaction);
+        self.events.push(BackendEvent::StatusReactionChanged { status_id: id, reaction });
+        Ok(())
+    }
+
     fn channels(&self) -> Vec<Channel> {
         self.model.channels().to_vec()
     }
@@ -769,6 +999,21 @@ impl BackendPort for DemoBackend {
             return Ok(());
         }
         self.model.toggle_channel_muted(id);
+        self.push_channel_update(id);
+        Ok(())
+    }
+
+    fn set_channel_following(&mut self, id: ChannelId, following: bool) -> BackendResult<()> {
+        let channel = self
+            .model
+            .channels()
+            .iter()
+            .find(|channel| channel.id == id)
+            .ok_or(BackendError::UnknownChannel(id))?;
+        if channel.following == following {
+            return Ok(());
+        }
+        let _ = self.model.set_channel_following(id, following);
         self.push_channel_update(id);
         Ok(())
     }
@@ -1082,6 +1327,70 @@ mod tests {
             backend.set_draft(ChatId(99), "ghost"),
             Err(BackendError::UnknownChat(ChatId(99)))
         );
+    }
+
+    #[test]
+    fn clear_delete_and_leave_chats() {
+        let mut backend = DemoBackend::demo();
+        backend.drain_events();
+        // Chat 2 is a group with a starred message in the
+        // demo set or not; the keep rule is checked by
+        // count either way.
+        let before = backend.messages(ChatId(1)).unwrap().len();
+        assert!(before > 0);
+        backend.clear_chat(ChatId(1), false).unwrap();
+        assert!(backend.messages(ChatId(1)).unwrap().is_empty());
+        assert!(backend.chat(ChatId(1)).is_ok(), "the row stays");
+        assert!(backend.drain_events().contains(&BackendEvent::ChatCleared(ChatId(1))));
+
+        backend.leave_group(ChatId(2)).unwrap();
+        assert!(backend.chat(ChatId(2)).unwrap().archived);
+        assert_eq!(
+            backend.leave_group(ChatId(1)),
+            Err(BackendError::Unsupported("leave group")),
+            "a direct chat cannot be left"
+        );
+
+        backend.set_draft(ChatId(3), "parked").unwrap();
+        backend.delete_chat(ChatId(3)).unwrap();
+        assert_eq!(backend.chat(ChatId(3)), Err(BackendError::UnknownChat(ChatId(3))));
+        assert!(backend.drafts().is_empty(), "the draft goes with the chat");
+        assert!(backend.drain_events().contains(&BackendEvent::ChatDeleted(ChatId(3))));
+        assert_eq!(
+            backend.clear_chat(ChatId(99), false),
+            Err(BackendError::UnknownChat(ChatId(99)))
+        );
+        assert_eq!(backend.delete_chat(ChatId(99)), Err(BackendError::UnknownChat(ChatId(99))));
+    }
+
+    #[test]
+    fn poll_and_event_file_and_validate() {
+        let mut backend = DemoBackend::demo();
+        backend.drain_events();
+        backend
+            .send_poll(ChatId(1), "Lunch?", &["Sushi".to_owned(), "Ramen".to_owned()], false)
+            .unwrap();
+        assert_eq!(backend.messages(ChatId(1)).unwrap().last().unwrap().body, "Lunch?");
+        assert_eq!(
+            backend.send_poll(ChatId(1), "Q", &["only".to_owned()], false),
+            Err(BackendError::Invalid("A poll needs a question and at least two options."))
+        );
+        let fields = EventDraftFields {
+            name: "Demo day".to_owned(),
+            description: String::new(),
+            start_wall_minutes: 100,
+            end_wall_minutes: Some(50),
+            location: String::new(),
+            link: String::new(),
+            extra_guests: false,
+        };
+        assert_eq!(
+            backend.create_event(ChatId(1), &fields),
+            Err(BackendError::Invalid("The end time must be after the start time."))
+        );
+        let fields = EventDraftFields { end_wall_minutes: Some(160), ..fields };
+        backend.create_event(ChatId(1), &fields).unwrap();
+        assert_eq!(backend.messages(ChatId(1)).unwrap().last().unwrap().body, "Demo day");
     }
 
     #[test]

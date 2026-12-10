@@ -1523,3 +1523,68 @@ Main and staging are never touched. PR #624 stays draft.
   (theme, about and location still paint generic in the
   shell until that lane routes them), the unlock dial, and
   GPU-window compositing.
+
+- Batch 15 shell integration lane (branch
+  `fix/gpui-shell-batch15`, base `b9a92f5`, the merge of
+  the vocabulary, gallery keyboard and deep routing
+  lanes): the shell stands on the three lanes whole. The
+  exhaustive event match takes the new variants
+  (`MessageStarChanged`, `MessageReactionChanged`,
+  `DraftChanged`, `OwnStatusChanged`,
+  `OwnStatusDeleted`) and the shell-local star, reaction
+  and draft overrides are retired onto the port writes,
+  snapshot stamping down to filter, search and selection.
+  The panel fallback routes by `Surface::deep_route`:
+  theme and about paint their deep settings pages
+  through `render_page` with the settings panel's props
+  and handler, location paints the media picker over the
+  shell's `LocationState`, lock alone stays the generic
+  unlock slicing, and shell-deep surfaces are unreachable
+  there. A door opened from outside the panel remembers
+  its origin destination; Back on the door page (and
+  Escape, and the location picker's close) returns
+  there instead of drilling to a settings parent, and
+  the settings panel never reopens standing on the door
+  page. Fourteen unavailable toasts became real actions
+  over new port vocabulary with demo, live and
+  wire-exact tests, each following the egui settlement
+  rule: clear chat and delete chat dispatch only and
+  apply on `ChatCleared` / `ChatDeleted` (the clear
+  honoring the starred and timestamp bounds; the shell
+  dialog has no keep-starred checkbox, so the standing
+  default clears starred too), exit group archives
+  optimistically with `LeaveGroupFailed` rollback, the
+  status heart sends `React` to the broadcast with
+  rollback and paints from `StatusUpdate.my_reaction`,
+  channel follow and unfollow ride `Channel.following`
+  with rollback and the unfollowed row stands as a
+  guest, the status, channel, community, contacts and
+  search retries re-ask the backend (`request_lists`,
+  `FetchChannelHistory` at the egui page size,
+  `FetchChannelInfo`, contact details), Message
+  yourself opens the self chat from the own profile
+  identity (no row invented in demo, which has no
+  number), poll and event sends run from the attach
+  drafts with their text fields now editable in the
+  shell (event wall minutes convert in the device zone;
+  the demo model files the question or name as the
+  message, carrying no poll or event kind yet), and
+  media selection and item deletion delete through the
+  port. Wire failures the shell must surface arrive as
+  `ActionFailed` notices. Still honestly unavailable:
+  channel poll voting (the port carries no channel post,
+  server id or options to vote on), send location (no
+  pin or place source sets coordinates), send contacts
+  (the picker rows carry no phone numbers), forward
+  media (no destination picker), directory paging, call
+  history refresh and calls themselves, and the OS
+  pickers. Gate on the lane box (folk-upstash-133,
+  vocal-mosquito-97487, tree hashes verified identical
+  to the lane head before and after formatting): fmt
+  clean, clippy `--all-targets -D warnings` clean with
+  and without `headless-shots`, 461 tests passed in both
+  configurations (1 ignored capture with the feature).
+  Still UNVERIFIED: every new live wire path against a
+  real linked account (no QR scan in this lane), the
+  deep door pages and Back return in a real GPU window,
+  and GPU-window compositing.

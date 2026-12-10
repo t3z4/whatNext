@@ -69,9 +69,10 @@
 //! into connection, scheme and row refresh; a live shell
 //! also polls on a timer so incoming rows land while the
 //! window idles. UI state the port has no vocabulary for
-//! yet (chat filter, search text, drafts, star and reaction
-//! toggles) lives in the shell and is stamped onto each
-//! snapshot, never written back as if the backend owned it.
+//! yet (chat filter, search text) lives in the shell and is
+//! stamped onto each snapshot, never written back as if the
+//! backend owned it. Drafts, star and reaction writes are
+//! port vocabulary and go through it.
 //! Menus, the confirm dialog and the toast render through
 //! `primitives` and anchor with GPUI's `deferred`/`anchored`
 //! pair, clamped into the window by `primitives::clamp_origin`.
@@ -93,25 +94,30 @@
 //! `overflow_hidden` rather than reflowing their internals;
 //! actions with no backing transition yet (placing a call,
 //! posting a status, group and community creation, channel
-//! follows and saves, file and camera pickers, business
-//! saves, sends of location/contact/poll/event payloads,
-//! external help pages, clear/delete-chat) say so in a
-//! toast, or settle through the owning module's failure
-//! note where it has one, instead of pretending to work.
+//! saves, file and camera pickers, business saves, sends
+//! of location and contact payloads, forwarding media
+//! without a destination picker, channel poll voting
+//! without post data in the port, external help pages)
+//! say so in a toast, or settle through the owning
+//! module's failure note where it has one, instead of
+//! pretending to work. Clear, delete and leave a chat,
+//! the status heart, channel follow and unfollow, list
+//! retries, the self chat, poll and event sends, and
+//! media deletion run through the port for real.
 //! The deep panels read the backend snapshot's real rows
 //! (statuses, channels, communities, calls, chats and
 //! messages) mapped into each module's props; what the
 //! backend does not carry (a channel directory, community
-//! groups and members, labels, broadcast lists, countries,
-//! my own statuses) stays an honest empty list, never
+//! groups and members, labels, broadcast lists, countries)
+//! stays an honest empty list, never
 //! invented rows. Snapshot minutes map onto unix seconds
 //! one-to-one (`minutes * 60`, zone offset zero) so the
 //! status and calls modules age their rows on the snapshot
 //! clock; the port carries no timezone offset yet, so live
 //! clock labels read UTC until that vocabulary lands. Shell-local overrides the port cannot write yet
 //! (muted status authors, the status audience record,
-//! channel favorites, follower mutes, blocks, unfollows
-//! and post reactions, cleared call peers) live beside
+//! channel favorites, follower mutes, blocks and post
+//! reactions, cleared call peers) live beside
 //! their module state and fold into the props mapping,
 //! exactly like the locked and blocked chat sets. The demo
 //! backend carries no business data, so the business pages
@@ -175,9 +181,11 @@ use crate::primitives::{
     ToastState,
 };
 use crate::search::{self, SearchAction, SearchState};
-use crate::settings_deep::{self, LanguageChoice, SettingsAction, SettingsDeepState, ThemeChoice};
+use crate::settings_deep::{
+    self, LanguageChoice, SettingsAction, SettingsDeepState, SettingsPage, ThemeChoice,
+};
 use crate::status::{self, StatusAction, StatusState};
-use crate::surfaces::Surface;
+use crate::surfaces::{DeepRoute, Surface};
 use crate::theme::{Color, Scheme, Theme};
 
 /// Register every key binding the shell answers: the platform
@@ -558,6 +566,9 @@ enum TextTarget {
     SearchPage,
     /// The in-chat search bar's query.
     InChatSearch,
+    /// An attach draft's field (poll, event, location
+    /// name), named by the media module's vocabulary.
+    Media(media::FieldId),
 }
 
 /// Which attach sub-picker stands over the conversation.
@@ -664,19 +675,17 @@ pub struct Shell {
     filter: ChatFilter,
     /// Trimmed chat search query the list filters by.
     search_query: String,
-    /// Per-chat composer drafts; shell-local, the port has
-    /// no draft vocabulary.
-    drafts: HashMap<ChatId, String>,
-    /// Star toggles the port cannot write yet, by message.
-    starred_overrides: HashMap<MessageId, bool>,
-    /// Reaction toggles the port cannot write yet, by message.
-    reaction_overrides: HashMap<MessageId, Option<char>>,
     /// Live event poll cadence while the window idles.
     poll_timer: Option<Task<()>>,
     scheme: Scheme,
     locale: Locale,
     platform: Platform,
     destination: Destination,
+    /// Where a deep door opened from outside its panel
+    /// (theme, about, location) returns on Back, instead
+    /// of drilling to a parent page the user never stood
+    /// on or dropping to the chat list.
+    return_destination: Option<Destination>,
     mobile_page: MobilePage,
     /// The chat the conversation pane shows. Shell-owned, not
     /// the model's selection: Escape can close the pane while
@@ -714,7 +723,6 @@ pub struct Shell {
     channels_favorites: HashSet<String>,
     channels_follower_muted: HashSet<String>,
     channels_blocked: HashSet<String>,
-    channels_unfollowed: HashSet<String>,
     /// My reaction per channel post id.
     channel_reactions: HashMap<String, String>,
     communities_state: CommunitiesState,
@@ -759,6 +767,10 @@ pub struct Shell {
     menu_origin: (f32, f32),
     dialog: Option<DialogKind>,
     dialog_state: DialogState,
+    /// Wire failure notices queued by the event drain,
+    /// which has no context to raise a toast with; the
+    /// render pass flushes them.
+    pending_notices: Vec<String>,
     toasts: ToastState,
     toast_undo: Option<Undo>,
     toast_timer: Option<Task<()>>,
@@ -835,9 +847,6 @@ impl Shell {
             own_photo,
             filter: ChatFilter::All,
             search_query: String::new(),
-            drafts: HashMap::new(),
-            starred_overrides: HashMap::new(),
-            reaction_overrides: HashMap::new(),
             poll_timer: None,
             scheme,
             locale: Locale::default(),
@@ -846,6 +855,7 @@ impl Shell {
                 ShellMode::Demo => Destination::Chats,
                 ShellMode::Live => Destination::Connect,
             },
+            return_destination: None,
             mobile_page: MobilePage::Panel,
             open_chat,
             chat_list_state: ChatListState::new(),
@@ -866,7 +876,6 @@ impl Shell {
             channels_favorites: HashSet::new(),
             channels_follower_muted: HashSet::new(),
             channels_blocked: HashSet::new(),
-            channels_unfollowed: HashSet::new(),
             channel_reactions: HashMap::new(),
             communities_state: CommunitiesState::default(),
             new_chat_state: NewChatState::new(),
@@ -921,6 +930,7 @@ impl Shell {
             menu_origin: (0.0, 0.0),
             dialog: None,
             dialog_state: DialogState::new(2),
+            pending_notices: Vec::new(),
             toasts: ToastState::new(),
             toast_undo: None,
             toast_timer: None,
@@ -1005,65 +1015,38 @@ impl Shell {
     }
 
     /// Rebuild the render snapshot from the port and stamp
-    /// the shell-local state onto it: filter, search query,
-    /// drafts, the open chat as selection, and the star and
-    /// reaction toggles the port cannot write yet. Backend
-    /// rows are never edited here; the stamps are the same
-    /// local overrides the shell already keeps for locks and
-    /// blocks.
+    /// the shell-local state onto it: filter, search query
+    /// and the open chat as selection. Drafts, stars and
+    /// reactions are port data and ride the snapshot itself.
     fn refresh_view(&mut self) {
         let mut view = self.backend.snapshot();
         view.set_filter(self.filter);
         view.set_search_query(&self.search_query);
-        for (chat_id, draft) in &self.drafts {
-            view.set_draft(*chat_id, draft);
-        }
         // Selection only: the read transition runs through
         // the port when a chat opens or a message lands in
         // the open chat, never as a snapshot side effect.
         view.set_selected_chat(self.open_chat);
-        for (id, starred) in &self.starred_overrides {
-            let current = view
-                .chats()
-                .iter()
-                .any(|chat| view.messages_for(chat.id).iter().any(|m| m.id == *id && m.starred));
-            if current != *starred {
-                view.toggle_starred(*id);
-            }
-        }
-        for (id, reaction) in &self.reaction_overrides {
-            let current = view
-                .chats()
-                .iter()
-                .flat_map(|chat| view.messages_for(chat.id))
-                .find(|message| message.id == *id)
-                .and_then(|message| message.reaction);
-            if current != *reaction {
-                let toggle = (*reaction).or(current).unwrap_or('\u{2764}');
-                view.toggle_reaction(*id, toggle);
-            }
-        }
         if self.own_photo.as_ref().map(|(bytes, _)| bytes) != view.settings.own_photo.as_ref() {
             self.own_photo = photo_source(view.settings.own_photo.as_ref());
         }
         self.view = view;
     }
 
-    /// Toggle a message's star. The port has no star write
-    /// yet, so the toggle is a shell-local override stamped
-    /// onto every snapshot until that vocabulary lands.
-    fn toggle_starred_local(&mut self, id: MessageId) {
+    /// Toggle a message's star through the port; the drain
+    /// rebuilds the snapshot from the confirmed or
+    /// optimistic value the backend holds.
+    fn toggle_starred(&mut self, id: MessageId) {
         let current =
             self.view.chats().iter().any(|chat| {
                 self.view.messages_for(chat.id).iter().any(|m| m.id == id && m.starred)
             });
-        self.starred_overrides.insert(id, !current);
-        self.view.toggle_starred(id);
+        let _ = self.backend.set_message_starred(id, !current);
+        self.drain_backend_events();
     }
 
-    /// Toggle a heart reaction, shell-local for the same
-    /// reason as the star above.
-    fn toggle_reaction_local(&mut self, id: MessageId) {
+    /// Toggle a heart reaction through the port, the same
+    /// write path as the star above.
+    fn toggle_reaction(&mut self, id: MessageId) {
         let current = self
             .view
             .chats()
@@ -1072,8 +1055,8 @@ impl Shell {
             .find(|message| message.id == id)
             .and_then(|message| message.reaction);
         let next = if current == Some('\u{2764}') { None } else { Some('\u{2764}') };
-        self.reaction_overrides.insert(id, next);
-        self.view.toggle_reaction(id, '\u{2764}');
+        let _ = self.backend.set_message_reaction(id, next);
+        self.drain_backend_events();
     }
 
     /// Route queued backend events into shell state and
@@ -1127,7 +1110,33 @@ impl Shell {
                 BackendEvent::ChatUpserted(_) => {
                     roster_moved = true;
                 }
-                BackendEvent::StatusSeen(_)
+                BackendEvent::ChatCleared(chat_id) => {
+                    refresh_rows |= Some(chat_id) == self.open_chat;
+                    roster_moved = true;
+                }
+                BackendEvent::ChatDeleted(chat_id) => {
+                    roster_moved = true;
+                    if Some(chat_id) == self.open_chat {
+                        self.open_chat = None;
+                        self.platform.drawer_open = false;
+                        self.mobile_page = MobilePage::Panel;
+                        refresh_rows = true;
+                    }
+                }
+                BackendEvent::ActionFailed(message) => {
+                    self.pending_notices.push(message);
+                }
+                BackendEvent::MessageStarChanged { chat_id, .. }
+                | BackendEvent::MessageReactionChanged { chat_id, .. } => {
+                    refresh_rows |= Some(chat_id) == self.open_chat;
+                }
+                // Draft and own-status changes repaint from
+                // the rebuilt snapshot alone; no row moves.
+                BackendEvent::DraftChanged { .. }
+                | BackendEvent::OwnStatusChanged(_)
+                | BackendEvent::OwnStatusDeleted(_)
+                | BackendEvent::StatusSeen(_)
+                | BackendEvent::StatusReactionChanged { .. }
                 | BackendEvent::ChannelUpdated(_)
                 | BackendEvent::CommunityUpdated(_) => {}
             }
@@ -1244,29 +1253,43 @@ impl Shell {
         names.into_iter().map(|name| MentionCandidate::new(name, "")).collect()
     }
 
-    /// Record a composer draft shell-locally and stamp it
-    /// into the standing snapshot, so the chat list draft
-    /// line moves without a full snapshot rebuild per
-    /// keystroke.
-    fn set_draft_local(&mut self, id: ChatId, text: &str) {
-        if text.is_empty() {
-            self.drafts.remove(&id);
-        } else {
-            self.drafts.insert(id, text.to_owned());
-        }
+    /// Park a composer draft in the port and stamp it into
+    /// the standing snapshot, so the chat list draft line
+    /// moves without a full snapshot rebuild per keystroke.
+    /// The queued DraftChanged settles on the next drain.
+    fn set_draft(&mut self, id: ChatId, text: &str) {
+        let _ = self.backend.set_draft(id, text);
         self.view.set_draft(id, text);
     }
 
     fn save_draft(&mut self, cx: &mut Context<Self>) {
         if let Some(id) = self.open_chat {
             let text = self.composer.read(cx).text().to_owned();
-            self.set_draft_local(id, &text);
+            self.set_draft(id, &text);
         }
     }
 
     // -- navigation -------------------------------------------------------
 
     fn go(&mut self, destination: Destination, cx: &mut Context<Self>) {
+        // A deep door from outside the settings panel
+        // remembers where it was opened from and stands
+        // the settings state on the door page, so Back
+        // returns there (see `on_settings_action`) and a
+        // drill from the door page walks real parents.
+        let door_page = match destination {
+            Destination::Surface(Surface::Theme) => Some(SettingsPage::ThemePicker),
+            Destination::Surface(Surface::About) => Some(SettingsPage::Help),
+            _ => None,
+        };
+        if (door_page.is_some() || destination == Destination::Surface(Surface::Location))
+            && destination != self.destination
+        {
+            self.return_destination = Some(self.destination);
+        }
+        if let Some(page) = door_page {
+            self.settings_state.page = page;
+        }
         if destination == Destination::NewChat {
             // The picker rows paint About and photos; ask the
             // backend for each direct identity once (the live
@@ -1327,8 +1350,11 @@ impl Shell {
         // Settings has no rail stop, so its panel stop takes
         // the landing instead.
         self.focus_stop = nav_id(destination).map(str::to_owned).or_else(|| {
-            (destination == Destination::Surface(Surface::Settings))
-                .then(|| "settings-panel".to_owned())
+            matches!(
+                destination,
+                Destination::Surface(Surface::Settings | Surface::Theme | Surface::About)
+            )
+            .then(|| "settings-panel".to_owned())
         });
         self.pending_focus = PendingFocus::Shell;
         cx.notify();
@@ -1607,12 +1633,12 @@ impl Shell {
                 }
             }
             (MenuKind::Message(id), 0) => {
-                self.toggle_reaction_local(id);
+                self.toggle_reaction(id);
                 self.refresh_rows(RowsRefresh::Remeasure);
                 cx.notify();
             }
             (MenuKind::Message(id), 1) => {
-                self.toggle_starred_local(id);
+                self.toggle_starred(id);
                 self.refresh_rows(RowsRefresh::Remeasure);
                 cx.notify();
             }
@@ -1641,6 +1667,22 @@ impl Shell {
             .iter()
             .find(|message| message.id == id)
             .map(|message| message.body.clone())
+    }
+
+    /// A retry gesture against the standing lists: ask
+    /// the backend for fresh channel, community and
+    /// profile data and repaint from whatever lands. The
+    /// demo backend answers from its standing data.
+    fn refresh_lists(&mut self, cx: &mut Context<Self>) {
+        match self.backend.request_lists() {
+            Ok(()) => {
+                self.drain_backend_events();
+                cx.notify();
+            }
+            Err(error) => {
+                self.toast(ToastKind::Info, error.to_string(), None, cx);
+            }
+        }
     }
 
     fn unavailable(&mut self, what: &str, cx: &mut Context<Self>) {
@@ -1759,10 +1801,45 @@ impl Shell {
                     self.toast(ToastKind::Info, "Contact unblocked", None, cx);
                 }
             }
-            ConfirmAction::ClearChat(_) => self.unavailable("Clear chat", cx),
+            ConfirmAction::ClearChat(id) => {
+                // The confirm dialog carries no keep-starred
+                // checkbox, so the standing default stands:
+                // starred messages clear with the rest. The
+                // toast names the dispatch; the stream
+                // empties when the backend confirms.
+                match self.backend.clear_chat(id, false) {
+                    Ok(()) => {
+                        self.drain_backend_events();
+                        if Some(id) == self.open_chat {
+                            self.refresh_rows(RowsRefresh::Reset);
+                        }
+                        self.toast(ToastKind::Info, "Clearing chat", None, cx);
+                    }
+                    Err(error) => {
+                        self.toast(ToastKind::Info, error.to_string(), None, cx);
+                    }
+                }
+            }
             ConfirmAction::ReportChat(_) => self.unavailable("Report", cx),
-            ConfirmAction::DeleteChat(_) => self.unavailable("Delete chat", cx),
-            ConfirmAction::ExitGroup(_) => self.unavailable("Exit group", cx),
+            ConfirmAction::DeleteChat(id) => match self.backend.delete_chat(id) {
+                Ok(()) => {
+                    self.drain_backend_events();
+                    self.refresh_rows(RowsRefresh::Reset);
+                    self.toast(ToastKind::Info, "Deleting chat", None, cx);
+                }
+                Err(error) => {
+                    self.toast(ToastKind::Info, error.to_string(), None, cx);
+                }
+            },
+            ConfirmAction::ExitGroup(id) => match self.backend.leave_group(id) {
+                Ok(()) => {
+                    self.drain_backend_events();
+                    self.toast(ToastKind::Info, "You exited the group", None, cx);
+                }
+                Err(error) => {
+                    self.toast(ToastKind::Info, error.to_string(), None, cx);
+                }
+            },
         }
     }
 
@@ -1928,7 +2005,42 @@ impl Shell {
         self.composer.update(cx, |composer, cx| composer.set_scheme(scheme, cx));
     }
 
+    /// Leave a deep door (theme, about, location) for the
+    /// destination it was opened from. `false` when the
+    /// standing destination is not a door, so callers fall
+    /// through to their ordinary Back or Escape.
+    fn leave_deep_door(&mut self, cx: &mut Context<Self>) -> bool {
+        if !matches!(
+            self.destination,
+            Destination::Surface(Surface::Theme | Surface::About | Surface::Location)
+        ) {
+            return false;
+        }
+        // The settings panel must not reopen standing on
+        // the door page the user just left.
+        self.settings_state.page = SettingsPage::Root;
+        let back = self.return_destination.take().unwrap_or(Destination::Chats);
+        self.go(back, cx);
+        true
+    }
+
     fn on_settings_action(&mut self, action: SettingsAction, cx: &mut Context<Self>) {
+        // Back on a door page opened from outside the
+        // panel returns to the destination behind the
+        // door, not to the page's settings parent. A page
+        // drilled past the door walks its parents first
+        // and only the door page itself (or the root a
+        // drill reached) exits.
+        if action == SettingsAction::Back
+            && matches!(self.destination, Destination::Surface(Surface::Theme | Surface::About))
+            && matches!(
+                self.settings_state.page,
+                SettingsPage::ThemePicker | SettingsPage::Help | SettingsPage::Root
+            )
+            && self.leave_deep_door(cx)
+        {
+            return;
+        }
         // Caller-owned effects first, where the shell has a
         // real surface or transition for them.
         match action {
@@ -2238,7 +2350,7 @@ impl Shell {
                 .any(|message| message.id == message_id && message.starred)
         });
         if starred {
-            self.toggle_starred_local(message_id);
+            self.toggle_starred(message_id);
             self.refresh_rows(RowsRefresh::Remeasure);
         }
     }
@@ -2273,7 +2385,7 @@ impl Shell {
                     viewed: update.seen,
                     viewers: Vec::new(),
                     reactions: Vec::new(),
-                    my_reaction: None,
+                    my_reaction: update.my_reaction.map(|emoji| emoji.to_string()),
                 }
             })
             .collect();
@@ -2530,8 +2642,21 @@ impl Shell {
                 self.sync_status_shown();
                 cx.notify();
             }
-            StatusAction::RetryFeed => self.unavailable("Status refresh", cx),
-            StatusAction::ReactHeart { .. } => self.unavailable("Status reactions", cx),
+            StatusAction::RetryFeed => self.refresh_lists(cx),
+            StatusAction::ReactHeart { id, active, .. } => {
+                if let Ok(raw) = id.parse::<u32>() {
+                    let next = if active { None } else { Some('\u{2764}') };
+                    match self.backend.set_status_reaction(StatusId(raw), next) {
+                        Ok(()) => {
+                            self.drain_backend_events();
+                            cx.notify();
+                        }
+                        Err(error) => {
+                            self.toast(ToastKind::Info, error.to_string(), None, cx);
+                        }
+                    }
+                }
+            }
             _ => self.unavailable("Status action", cx),
         }
         self.ensure_status_timer(cx);
@@ -2546,10 +2671,10 @@ impl Shell {
             .map(|channel| {
                 let id = channel.id.0.to_string();
                 channels::ChannelEntry {
-                    role: if self.channels_unfollowed.contains(&id) {
-                        channels::Role::Guest
-                    } else {
+                    role: if channel.following {
                         channels::Role::Follower
+                    } else {
+                        channels::Role::Guest
                     },
                     muted: channel.muted,
                     follower_muted: self.channels_follower_muted.contains(&id),
@@ -2723,8 +2848,16 @@ impl Shell {
         match action {
             ChannelsAction::Back => self.go(Destination::Chats, cx),
             ChannelsAction::Follow(id) => {
-                self.channels_state.note_follow_failed(&id);
-                self.unavailable("Follow channel", cx);
+                let followed = id.parse::<u32>().ok().is_some_and(|raw| {
+                    self.backend.set_channel_following(ChannelId(raw), true).is_ok()
+                });
+                if followed {
+                    self.drain_backend_events();
+                    cx.notify();
+                } else {
+                    self.channels_state.note_follow_failed(&id);
+                    self.unavailable("Follow channel", cx);
+                }
             }
             ChannelsAction::SetMuted { id, muted, .. } => {
                 if let Ok(raw) = id.parse::<u32>() {
@@ -2753,7 +2886,10 @@ impl Shell {
             }
             ChannelsAction::ConfirmAccept(confirm) => match confirm {
                 channels::Confirm::Unfollow { id, .. } => {
-                    self.channels_unfollowed.insert(id);
+                    if let Ok(raw) = id.parse::<u32>() {
+                        let _ = self.backend.set_channel_following(ChannelId(raw), false);
+                        self.drain_backend_events();
+                    }
                     cx.notify();
                 }
                 channels::Confirm::Block { id, .. } => {
@@ -2821,13 +2957,40 @@ impl Shell {
                 self.gallery_state = GalleryState::global();
                 self.go(Destination::Surface(Surface::Media), cx);
             }
-            ChannelsAction::RetryFollowed
-            | ChannelsAction::RetryDirectory
-            | ChannelsAction::LoadMoreDirectory
-            | ChannelsAction::RetryPosts
-            | ChannelsAction::LoadOlderPosts
-            | ChannelsAction::RetryInfo
-            | ChannelsAction::RetryFollowers => self.unavailable("Channel refresh", cx),
+            ChannelsAction::RetryFollowed | ChannelsAction::RetryDirectory => {
+                self.refresh_lists(cx)
+            }
+            ChannelsAction::RetryPosts | ChannelsAction::LoadOlderPosts => {
+                match self.channels_state.open_id.clone().and_then(|id| id.parse::<u32>().ok()) {
+                    Some(raw) => match self.backend.request_channel_history(ChannelId(raw)) {
+                        Ok(()) => {
+                            self.drain_backend_events();
+                            cx.notify();
+                        }
+                        Err(error) => {
+                            self.toast(ToastKind::Info, error.to_string(), None, cx);
+                        }
+                    },
+                    None => self.refresh_lists(cx),
+                }
+            }
+            ChannelsAction::RetryInfo | ChannelsAction::RetryFollowers => {
+                match self.channels_state.open_id.clone().and_then(|id| id.parse::<u32>().ok()) {
+                    Some(raw) => match self.backend.request_channel_info(ChannelId(raw)) {
+                        Ok(()) => {
+                            self.drain_backend_events();
+                            cx.notify();
+                        }
+                        Err(error) => {
+                            self.toast(ToastKind::Info, error.to_string(), None, cx);
+                        }
+                    },
+                    None => self.refresh_lists(cx),
+                }
+            }
+            // No directory paging stands behind the port;
+            // the directory itself is an honest empty list.
+            ChannelsAction::LoadMoreDirectory => self.unavailable("Channel directory", cx),
             ChannelsAction::ShareChannel(_) => self.unavailable("Share channel", cx),
             ChannelsAction::PickCreatePhoto | ChannelsAction::ChangePicture => {
                 self.unavailable("Photo picker", cx)
@@ -2977,7 +3140,7 @@ impl Shell {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(link));
                 self.toast(ToastKind::Info, "Invite link copied", None, cx);
             }
-            CommunitiesAction::RetryLoad => self.unavailable("Communities refresh", cx),
+            CommunitiesAction::RetryLoad => self.refresh_lists(cx),
             CommunitiesAction::OpenExamples => self.unavailable("Community examples", cx),
             CommunitiesAction::PickCreatePhoto => self.unavailable("Photo picker", cx),
             CommunitiesAction::LinkGroup(_) => self.unavailable("Link group", cx),
@@ -3007,9 +3170,10 @@ impl Shell {
                     contact
                 })
                 .collect(),
-            // No own number is known, so no Message
-            // yourself row is invented.
-            self_contact: None,
+            // The own identity when the backend knows it;
+            // no Message yourself row is invented without
+            // one.
+            self_contact: self.backend.self_contact(),
             is_business: false,
             countries: Vec::new(),
             broadcast_lists: Vec::new(),
@@ -3106,7 +3270,15 @@ impl Shell {
                 cx.notify();
             }
             NewChatAction::ResolveContact(_) => self.unavailable("Contact lookup", cx),
-            NewChatAction::OpenSelfChat => self.unavailable("Message yourself", cx),
+            NewChatAction::OpenSelfChat => match self.backend.open_self_chat() {
+                Ok(id) => {
+                    self.drain_backend_events();
+                    self.activate_chat(id, cx);
+                }
+                Err(error) => {
+                    self.toast(ToastKind::Info, error.to_string(), None, cx);
+                }
+            },
             NewChatAction::PickGroupPicture => self.unavailable("Photo picker", cx),
             NewChatAction::OpenBroadcast(_) => self.unavailable("Broadcast chat", cx),
             NewChatAction::EditBroadcast(_) => self.unavailable("Edit broadcast list", cx),
@@ -3115,7 +3287,18 @@ impl Shell {
             // No failure settle exists for labels; the
             // editor and its draft stay standing.
             NewChatAction::SaveLabel => self.unavailable("Save label", cx),
-            NewChatAction::Retry => self.unavailable("Contacts refresh", cx),
+            NewChatAction::Retry => {
+                let ids: Vec<ChatId> = self
+                    .view
+                    .chats()
+                    .iter()
+                    .filter(|chat| chat.kind == ChatKind::Direct)
+                    .map(|chat| chat.id)
+                    .collect();
+                let _ = self.backend.request_contact_details(&ids);
+                self.drain_backend_events();
+                cx.notify();
+            }
             _ => self.unavailable("New chat action", cx),
         }
     }
@@ -3319,7 +3502,7 @@ impl Shell {
                 cx.notify();
             }
             SearchAction::OpenDateFilter => self.unavailable("Date filter", cx),
-            SearchAction::Retry => self.unavailable("Search refresh", cx),
+            SearchAction::Retry => self.refresh_lists(cx),
             _ => self.unavailable("Search action", cx),
         }
     }
@@ -3615,8 +3798,38 @@ impl Shell {
                 self.gallery_state.clear_selection();
                 cx.notify();
             }
+            // Forwarding needs a destination picker the
+            // shell does not paint yet; deleting runs
+            // through the port's message delete, one wire
+            // command per selected item.
             MediaAction::ForwardSelection => self.unavailable("Forward media", cx),
-            MediaAction::DeleteSelection => self.unavailable("Delete media", cx),
+            MediaAction::DeleteSelection => {
+                let selected: Vec<MessageId> =
+                    self.gallery_state.selection.iter().map(|id| MessageId(id.0)).collect();
+                let mut deleted = 0usize;
+                for id in selected {
+                    if self.backend.delete_message(id).is_ok() {
+                        deleted += 1;
+                    }
+                }
+                self.gallery_state.clear_selection();
+                self.drain_backend_events();
+                self.refresh_rows(RowsRefresh::Reset);
+                if deleted > 0 {
+                    self.toast(
+                        ToastKind::Info,
+                        if deleted == 1 {
+                            "Message deleted".to_owned()
+                        } else {
+                            format!("{deleted} messages deleted")
+                        },
+                        None,
+                        cx,
+                    );
+                } else {
+                    cx.notify();
+                }
+            }
             MediaAction::OpenItemMenu(id) => {
                 self.gallery_state.menu_for = Some(id);
                 cx.notify();
@@ -3745,6 +3958,7 @@ impl Shell {
                 cx.notify();
             }
             MediaAction::SendLocation => self.unavailable("Send location", cx),
+            MediaAction::CloseLocation if self.leave_deep_door(cx) => {}
             MediaAction::CloseLocation
             | MediaAction::CloseContacts
             | MediaAction::ClosePoll
@@ -3770,12 +3984,79 @@ impl Shell {
                 self.poll_draft.allow_multiple = !self.poll_draft.allow_multiple;
                 cx.notify();
             }
-            MediaAction::SendPoll => self.unavailable("Send poll", cx),
+            MediaAction::SendPoll => {
+                if let Some(error) = self.poll_draft.validation_error() {
+                    self.toast(ToastKind::Info, error, None, cx);
+                } else if let Some(chat_id) = self.open_chat {
+                    let question = self.poll_draft.question.clone();
+                    let options = self.poll_draft.options.clone();
+                    let multiple = self.poll_draft.allow_multiple;
+                    match self.backend.send_poll(chat_id, &question, &options, multiple) {
+                        Ok(()) => {
+                            self.poll_draft = media::PollDraft::default();
+                            self.media_overlay = None;
+                            self.text_target = TextTarget::None;
+                            self.drain_backend_events();
+                            self.refresh_rows(RowsRefresh::Append);
+                            conversation::scroll_to_bottom(&self.list_state);
+                            cx.notify();
+                        }
+                        Err(error) => {
+                            self.toast(ToastKind::Info, error.to_string(), None, cx);
+                        }
+                    }
+                } else {
+                    self.toast(ToastKind::Info, "Select a chat first", None, cx);
+                }
+            }
             MediaAction::EventToggleExtraGuests => {
                 self.event_draft.allow_extra_guests = !self.event_draft.allow_extra_guests;
                 cx.notify();
             }
-            MediaAction::CreateEvent => self.unavailable("Create event", cx),
+            MediaAction::CreateEvent => {
+                if let Some(error) = self.event_draft.validation_error() {
+                    self.toast(ToastKind::Info, error, None, cx);
+                } else if let Some(chat_id) = self.open_chat {
+                    let draft = &self.event_draft;
+                    let start =
+                        media::event_minutes(&draft.start_date, &draft.start_time).unwrap_or(0);
+                    let end = if draft.end_time.trim().is_empty() {
+                        None
+                    } else {
+                        let end_date = if draft.end_date.trim().is_empty() {
+                            &draft.start_date
+                        } else {
+                            &draft.end_date
+                        };
+                        media::event_minutes(end_date, &draft.end_time)
+                    };
+                    let fields = crate::backend::EventDraftFields {
+                        name: draft.name.clone(),
+                        description: draft.description.clone(),
+                        start_wall_minutes: start,
+                        end_wall_minutes: end,
+                        location: draft.location.clone(),
+                        link: draft.link.clone(),
+                        extra_guests: draft.allow_extra_guests,
+                    };
+                    match self.backend.create_event(chat_id, &fields) {
+                        Ok(()) => {
+                            self.event_draft = media::EventDraft::default();
+                            self.media_overlay = None;
+                            self.text_target = TextTarget::None;
+                            self.drain_backend_events();
+                            self.refresh_rows(RowsRefresh::Append);
+                            conversation::scroll_to_bottom(&self.list_state);
+                            cx.notify();
+                        }
+                        Err(error) => {
+                            self.toast(ToastKind::Info, error.to_string(), None, cx);
+                        }
+                    }
+                } else {
+                    self.toast(ToastKind::Info, "Select a chat first", None, cx);
+                }
+            }
             MediaAction::FocusField(field) => {
                 self.media_focused = Some(field);
                 self.text_target = match field {
@@ -3783,9 +4064,10 @@ impl Shell {
                     media::FieldId::PickerSearch => TextTarget::PickerSearch,
                     media::FieldId::LocationSearch => TextTarget::LocationSearch,
                     media::FieldId::ContactSearch => TextTarget::ContactSearch,
-                    // Draft fields paint caller text; entry
-                    // has no editor entity yet.
-                    _ => TextTarget::None,
+                    // The attach drafts' fields edit the
+                    // shell's draft strings directly.
+                    media::FieldId::Caption => TextTarget::None,
+                    draft_field => TextTarget::Media(draft_field),
                 };
                 self.pending_focus = PendingFocus::Shell;
                 cx.notify();
@@ -3812,7 +4094,7 @@ impl Shell {
         match action {
             media::ItemAction::Open => self.on_media_action(MediaAction::OpenItem(id), cx),
             media::ItemAction::ToggleStar => {
-                self.toggle_starred_local(MessageId(id.0));
+                self.toggle_starred(MessageId(id.0));
                 cx.notify();
             }
             media::ItemAction::CopyLink => {
@@ -3840,7 +4122,15 @@ impl Shell {
             }
             media::ItemAction::Forward => self.unavailable("Forward media", cx),
             media::ItemAction::Download => self.unavailable("Download media", cx),
-            media::ItemAction::Delete => self.unavailable("Delete media", cx),
+            media::ItemAction::Delete => {
+                if self.backend.delete_message(MessageId(id.0)).is_ok() {
+                    self.drain_backend_events();
+                    self.refresh_rows(RowsRefresh::Reset);
+                    self.toast(ToastKind::Info, "Message deleted", None, cx);
+                } else {
+                    cx.notify();
+                }
+            }
         }
     }
 
@@ -4130,7 +4420,7 @@ impl Shell {
                 self.text_target = TextTarget::None;
                 if let Some(id) = self.open_chat {
                     let text = composer.read(cx).text().to_owned();
-                    self.set_draft_local(id, &text);
+                    self.set_draft(id, &text);
                 }
                 cx.notify();
             }
@@ -4362,6 +4652,8 @@ impl Shell {
             && self.settings_state.page.parent().is_some()
         {
             self.settings_state.apply(SettingsAction::Back);
+        } else if self.leave_deep_door(cx) {
+            return;
         } else if self.destination != Destination::Chats
             && self.destination != Destination::Surface(Surface::Lock)
         {
@@ -4808,6 +5100,25 @@ impl Shell {
                 self.search_state.in_chat.set_query(text);
                 self.refresh_in_chat_matches();
             }
+            TextTarget::Media(field) => match field {
+                media::FieldId::LocationName => edit(&mut self.location_state.name),
+                media::FieldId::PollQuestion => edit(&mut self.poll_draft.question),
+                media::FieldId::PollOption(index) => {
+                    if let Some(option) = self.poll_draft.options.get_mut(index) {
+                        edit(option);
+                    }
+                }
+                media::FieldId::EventName => edit(&mut self.event_draft.name),
+                media::FieldId::EventDescription => edit(&mut self.event_draft.description),
+                media::FieldId::EventStartDate => edit(&mut self.event_draft.start_date),
+                media::FieldId::EventStartTime => edit(&mut self.event_draft.start_time),
+                media::FieldId::EventEndDate => edit(&mut self.event_draft.end_date),
+                media::FieldId::EventEndTime => edit(&mut self.event_draft.end_time),
+                media::FieldId::EventLocation => edit(&mut self.event_draft.location),
+                media::FieldId::EventLink => edit(&mut self.event_draft.link),
+                // Search fields keep their own targets.
+                _ => {}
+            },
         }
     }
 
@@ -5135,6 +5446,43 @@ impl Shell {
     /// `width` in two-pane mode or flexing full-width in
     /// single-pane. The modules paint their fixed 440 pt; the
     /// wrapper clips or pads, never reflows them.
+    /// The deep settings panel, or one named page of it
+    /// for a door outside the panel (theme, about). Both
+    /// paint from the same props and action handler; the
+    /// door page is the one `go` stood the state on.
+    fn settings_element(
+        &mut self,
+        theme: Theme,
+        page: Option<SettingsPage>,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let blocked: Vec<settings_deep::PersonRow<'_>> = self
+            .blocked_ids()
+            .iter()
+            .filter_map(|id| self.model().chat(*id))
+            .map(|chat| settings_deep::PersonRow { name: &chat.name, subtitle: &chat.subtitle })
+            .collect();
+        let locked: Vec<settings_deep::PersonRow<'_>> = self
+            .locked_ids()
+            .iter()
+            .filter_map(|id| self.model().chat(*id))
+            .map(|chat| settings_deep::PersonRow { name: &chat.name, subtitle: &chat.subtitle })
+            .collect();
+        let settings = &self.model().settings;
+        let mut props = settings_deep::SettingsDeepProps::new(theme, &self.settings_state);
+        props.profile_name = &settings.profile_name;
+        props.about = &settings.about;
+        props.blocked = &blocked;
+        props.locked_chats = &locked;
+        props.version = Some(env!("CARGO_PKG_VERSION"));
+        props.search_query = &self.settings_search;
+        match page {
+            Some(page) => settings_deep::render_page(page, &props, cx, Self::on_settings_action)
+                .into_any_element(),
+            None => settings_deep::render(&props, cx, Self::on_settings_action).into_any_element(),
+        }
+    }
+
     fn panel(&mut self, theme: Theme, width: Option<f32>, cx: &mut Context<Self>) -> Div {
         // The chat list paints at the theme's fixed 440
         // measure; on a surface narrower than that (the
@@ -5174,35 +5522,7 @@ impl Shell {
                 };
                 business::render(&props, cx, Self::on_business_action).into_any_element()
             }
-            Destination::Surface(Surface::Settings) => {
-                let blocked: Vec<settings_deep::PersonRow<'_>> = self
-                    .blocked_ids()
-                    .iter()
-                    .filter_map(|id| self.model().chat(*id))
-                    .map(|chat| settings_deep::PersonRow {
-                        name: &chat.name,
-                        subtitle: &chat.subtitle,
-                    })
-                    .collect();
-                let locked: Vec<settings_deep::PersonRow<'_>> = self
-                    .locked_ids()
-                    .iter()
-                    .filter_map(|id| self.model().chat(*id))
-                    .map(|chat| settings_deep::PersonRow {
-                        name: &chat.name,
-                        subtitle: &chat.subtitle,
-                    })
-                    .collect();
-                let settings = &self.model().settings;
-                let mut props = settings_deep::SettingsDeepProps::new(theme, &self.settings_state);
-                props.profile_name = &settings.profile_name;
-                props.about = &settings.about;
-                props.blocked = &blocked;
-                props.locked_chats = &locked;
-                props.version = Some(env!("CARGO_PKG_VERSION"));
-                props.search_query = &self.settings_search;
-                settings_deep::render(&props, cx, Self::on_settings_action).into_any_element()
-            }
+            Destination::Surface(Surface::Settings) => self.settings_element(theme, None, cx),
             Destination::Surface(Surface::Media) => {
                 let items = self.media_items();
                 let mut props = media::GalleryProps::new(theme, &self.gallery_state, &items);
@@ -5215,11 +5535,32 @@ impl Shell {
             Destination::Surface(Surface::Calls) => self.calls_element(theme, width, cx),
             Destination::Surface(Surface::Search) => self.search_element(theme, cx),
             Destination::NewChat => self.new_chat_element(theme, cx),
-            // Theme, lock, location and about have no deep
-            // module yet; the generic slicing stands for them.
-            Destination::Surface(surface) => {
-                crate::surfaces::render(surface, self.scheme.is_dark()).into_any_element()
-            }
+            // The remaining surfaces paint where their deep
+            // route stands: theme and about are deep
+            // settings pages, location is the media picker
+            // over the shell's location state, and lock
+            // alone stays the generic unlock slicing (the
+            // app lock setup page is a different page and
+            // never stands in for it).
+            Destination::Surface(surface) => match surface.deep_route() {
+                DeepRoute::Settings(page) => self.settings_element(theme, Some(page), cx),
+                DeepRoute::LocationPicker => {
+                    let props = media::LocationProps {
+                        theme,
+                        state: &self.location_state,
+                        places: &[],
+                        map: None,
+                        width: width.unwrap_or(440.0),
+                    };
+                    media::render_location(&props, cx, Self::on_media_action)
+                }
+                DeepRoute::GenericOnly => {
+                    crate::surfaces::render(surface, self.scheme.is_dark()).into_any_element()
+                }
+                DeepRoute::ShellDeep => {
+                    unreachable!("shell-deep surfaces route through their own panel arms")
+                }
+            },
             // The connect screen replaces the whole window in
             // `render`; the panel never paints it.
             Destination::Connect => div().into_any_element(),
@@ -5965,6 +6306,9 @@ impl Render for Shell {
             self.toast_undo = None;
         }
         self.drain_backend_events();
+        for notice in std::mem::take(&mut self.pending_notices) {
+            self.toast(ToastKind::Info, notice, None, cx);
+        }
         if let Some(glyph) = self.pending_emoji.take() {
             self.composer.update(cx, |composer, cx| {
                 composer.insert_emoji(&glyph, window, cx);
@@ -6332,6 +6676,11 @@ fn focus_entries(
         Destination::Business => ("business-panel", "Business tools", FocusGroup::Settings),
         Destination::Surface(Surface::Settings) => {
             ("settings-panel", "Settings", FocusGroup::Settings)
+        }
+        Destination::Surface(Surface::Theme) => ("settings-panel", "Theme", FocusGroup::Settings),
+        Destination::Surface(Surface::About) => ("settings-panel", "About", FocusGroup::Settings),
+        Destination::Surface(Surface::Location) => {
+            ("surface-panel", "Location", FocusGroup::ChatList)
         }
         Destination::Surface(Surface::Media) => ("media-gallery", "Media", FocusGroup::ChatList),
         Destination::Surface(Surface::Status) => ("status-panel", "Status", FocusGroup::ChatList),
