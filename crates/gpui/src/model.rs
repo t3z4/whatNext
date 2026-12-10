@@ -3095,10 +3095,7 @@ mod tests {
         assert_eq!(model.messages_for(ChatId(1))[2].reaction, Some('👍'));
         assert!(!model.toggle_starred(MessageId(99)));
 
-        assert_eq!(
-            model.chat_preview(ChatId(1)).as_deref(),
-            Some("Video: the walkthrough clip")
-        );
+        assert_eq!(model.chat_preview(ChatId(1)).as_deref(), Some("Video: the walkthrough clip"));
         assert!(model.delete_message(MessageId(13)));
         assert_eq!(
             model.chat_preview(ChatId(1)).as_deref(),
