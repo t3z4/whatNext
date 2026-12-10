@@ -13,6 +13,10 @@ versioning.
   the count shown instead of a fixed reserve
 - In-chat search marks the matched term inside visible
   bubbles and captions while the search strip is open
+- The channel, list and about emoji popups answer the
+  pointer like the composer emoji grid
+- The business hours editor picks each day mode from
+  the native menu and edits times in the shared field
 - The event form steppers and calendar wear the native
   icon buttons, date row and selected-day disc
 - The media gallery item menu wears the native context
