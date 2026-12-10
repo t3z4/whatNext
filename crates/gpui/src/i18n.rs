@@ -19,8 +19,10 @@
 //! variant. The exceptions are a native settings page the
 //! egui shell folded elsewhere (Account, Storage, wallpaper,
 //! font size, backup, history) and the info-drawer lines the
-//! egui catalogs never carried (the broadcast title, its
-//! empty and loading states, the encryption and chat-lock
+//! egui catalogs never carried (the broadcast title, the
+//! business and reported loading lines, the members,
+//! group-settings, starred and no-contacts empty states,
+//! the admin badge, and the encryption and chat-lock
 //! prose): their English wording is the paint itself and
 //! their Indonesian is authored here in the catalogs' style,
 //! because no egui string exists to copy.

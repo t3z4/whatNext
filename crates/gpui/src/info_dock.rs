@@ -48,6 +48,7 @@
 
 use gpui::{div, img, prelude::*, px, AnyElement, Context, Div, ObjectFit, StyledImage};
 
+use crate::a11y::{self, A11y};
 use crate::business::{self, ProfileLoad};
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
@@ -692,6 +693,62 @@ impl<'a> InfoDockProps<'a> {
 /// One catalog string in the drawer's locale.
 fn tr(props: &InfoDockProps<'_>, key: &'static str) -> &'static str {
     i18n::t(key, props.locale)
+}
+
+/// Accessible node for a [`RowSpec`] row: a toggle row is a
+/// switch carrying its on/off state (the `a11y::switch`
+/// contract, so assistive technology never hears a bare
+/// "switch"), every other row a button. The label is the
+/// row's painted label, already in the drawer locale.
+fn row_a11y(label: String, trailing: &Trailing) -> A11y {
+    match trailing {
+        Trailing::Toggle(on) => a11y::switch(label, *on),
+        _ => a11y::button(label),
+    }
+}
+
+/// Accessible node for a member row: the name, then the
+/// painted subtitle and admin badge when they stand, so
+/// the row announces everything it paints.
+fn member_a11y(locale: Locale, name: &str, subtitle: &str, admin: bool) -> A11y {
+    let mut label = name.to_owned();
+    if !subtitle.is_empty() {
+        label.push_str(", ");
+        label.push_str(subtitle);
+    }
+    if admin {
+        label.push_str(", ");
+        label.push_str(i18n::t("profile.admin_badge", locale));
+    }
+    a11y::button(label)
+}
+
+/// Accessible node for a starred entry: sender and date,
+/// then the snippet, the two painted lines as one name.
+fn starred_a11y(sender: &str, meta: &str, snippet: &str) -> A11y {
+    a11y::button(format!("{sender}  \u{b7}  {meta}: {snippet}"))
+}
+
+/// Accessible node for a named action on one person (add
+/// this candidate, approve or reject this request): the
+/// catalog action word, then who it acts on, so repeated
+/// rows never announce as identical bare verbs.
+fn named_a11y(action: &str, name: &str) -> A11y {
+    a11y::button(format!("{action}: {name}"))
+}
+
+/// Accessible node for one gallery tab chip: the painted
+/// label and count, selected state and place in the tab
+/// set carried as state, not spelled into the name.
+fn gallery_tab_a11y(label: &str, count: usize, active: bool, index: usize) -> A11y {
+    a11y::tab(format!("{label} {count}"), active, index + 1, MediaTab::ALL.len())
+}
+
+/// Accessible node for one Everyone / Only admins radio:
+/// the permission title names which choice it is, the
+/// checked state and place in the pair ride as state.
+fn permission_radio_a11y(title: &str, label: &str, selected: bool, index: usize) -> A11y {
+    a11y::radio(format!("{title}: {label}"), selected, index + 1, 2)
 }
 
 /// Render the drawer as a push column: hairline divider on
@@ -1469,22 +1526,22 @@ fn members_section<T: 'static>(
     if let Some(more) = props.group.and_then(|group| group.see_all_more) {
         // The native "See all (N more)": a real action
         // that expands the full list in place.
+        let label = i18n::tf("profile.see_all_more", props.locale, &[("count", &more.to_string())]);
+        let node = a11y::button(label.clone());
         block = block.child(
-            div()
-                .id("info-members-see-all")
-                .px(px(theme.layout.drawer_inset_x))
-                .py(px(theme.spacing.s2))
-                .cursor_pointer()
-                .text_color(theme.colors.accent.gpui())
-                .text_size(px(theme.type_scale.caption))
-                .child(i18n::tf(
-                    "profile.see_all_more",
-                    props.locale,
-                    &[("count", &more.to_string())],
-                ))
-                .on_click(cx.listener(move |this, _event, _window, cx| {
-                    on_action(this, InfoAction::SeeAllMembers, cx);
-                })),
+            node.apply(
+                div()
+                    .id("info-members-see-all")
+                    .px(px(theme.layout.drawer_inset_x))
+                    .py(px(theme.spacing.s2))
+                    .cursor_pointer()
+                    .text_color(theme.colors.accent.gpui())
+                    .text_size(px(theme.type_scale.caption))
+                    .child(label)
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        on_action(this, InfoAction::SeeAllMembers, cx);
+                    })),
+            ),
         );
     }
     // The self row's member-label editor, opened by
@@ -1511,33 +1568,42 @@ fn search_field<T: 'static>(
     let theme = props.theme;
     let focused = props.group.is_some_and(|group| group.focused_field == Some(field));
     let empty = value.is_empty();
+    let node = a11y::search_input(placeholder, value, placeholder);
     div().px(px(theme.layout.drawer_inset_x)).pb(px(theme.spacing.s2)).child(
-        div()
-            .id(id)
-            .min_h(px(theme.layout.search_pill))
-            .px(px(theme.spacing.s4))
-            .py(px(theme.spacing.s2_5))
-            .flex()
-            .items_center()
-            .rounded(px(theme.radius.small))
-            .bg(theme.colors.bg_search.gpui())
-            .border_1()
-            .border_color(if focused { theme.colors.accent } else { theme.colors.bg_search }.gpui())
-            .cursor_pointer()
-            .child(
-                div()
-                    .flex_1()
-                    .overflow_hidden()
-                    .text_size(px(theme.type_scale.body2))
-                    .text_color(
-                        if empty { theme.colors.text_secondary } else { theme.colors.text_primary }
+        node.apply(
+            div()
+                .id(id)
+                .min_h(px(theme.layout.search_pill))
+                .px(px(theme.spacing.s4))
+                .py(px(theme.spacing.s2_5))
+                .flex()
+                .items_center()
+                .rounded(px(theme.radius.small))
+                .bg(theme.colors.bg_search.gpui())
+                .border_1()
+                .border_color(
+                    if focused { theme.colors.accent } else { theme.colors.bg_search }.gpui(),
+                )
+                .cursor_pointer()
+                .child(
+                    div()
+                        .flex_1()
+                        .overflow_hidden()
+                        .text_size(px(theme.type_scale.body2))
+                        .text_color(
+                            if empty {
+                                theme.colors.text_secondary
+                            } else {
+                                theme.colors.text_primary
+                            }
                             .gpui(),
-                    )
-                    .child(if empty { placeholder.to_owned() } else { value.to_owned() }),
-            )
-            .on_click(cx.listener(move |this, _event, _window, cx| {
-                on_action(this, InfoAction::FocusGroupField(field), cx);
-            })),
+                        )
+                        .child(if empty { placeholder.to_owned() } else { value.to_owned() }),
+                )
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, InfoAction::FocusGroupField(field), cx);
+                })),
+        ),
     )
 }
 
@@ -1601,7 +1667,8 @@ fn member_row<T: 'static>(
 ) -> AnyElement {
     let theme = props.theme;
     let index = member.index;
-    div()
+    let node = member_a11y(props.locale, member.name, member.subtitle, member.admin);
+    let el = div()
         .min_h(px(56.0))
         .px(px(theme.layout.drawer_inset_x))
         .flex()
@@ -1636,21 +1703,24 @@ fn member_row<T: 'static>(
             // The native member-tag action while no
             // label is set; its tap opens the editor
             // under the list, never the row's open.
+            let chip_node = a11y::button(tr(props, "profile.add_member_tag"));
             row_el.child(
-                div()
-                    .id(("info-member-tag", index))
-                    .px(px(theme.spacing.s2))
-                    .py(px(theme.spacing.half))
-                    .rounded(px(theme.radius.tiny))
-                    .bg(theme.colors.chip_active.gpui())
-                    .text_color(theme.colors.accent.gpui())
-                    .text_size(px(theme.type_scale.caption))
-                    .cursor_pointer()
-                    .child(tr(props, "profile.add_member_tag"))
-                    .on_click(cx.listener(move |this, _event, _window, cx| {
-                        cx.stop_propagation();
-                        on_action(this, InfoAction::OpenMemberLabelEditor, cx);
-                    })),
+                chip_node.apply(
+                    div()
+                        .id(("info-member-tag", index))
+                        .px(px(theme.spacing.s2))
+                        .py(px(theme.spacing.half))
+                        .rounded(px(theme.radius.tiny))
+                        .bg(theme.colors.chip_active.gpui())
+                        .text_color(theme.colors.accent.gpui())
+                        .text_size(px(theme.type_scale.caption))
+                        .cursor_pointer()
+                        .child(tr(props, "profile.add_member_tag"))
+                        .on_click(cx.listener(move |this, _event, _window, cx| {
+                            cx.stop_propagation();
+                            on_action(this, InfoAction::OpenMemberLabelEditor, cx);
+                        })),
+                ),
             )
         })
         .when(member.admin, |row_el| {
@@ -1695,8 +1765,8 @@ fn member_row<T: 'static>(
         .id(("info-member", index))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, InfoAction::OpenMember(index), cx);
-        }))
-        .into_any_element()
+        }));
+    node.apply(el).into_any_element()
 }
 
 // ----------------------------------------------------------------
@@ -1760,28 +1830,43 @@ fn media_body<T: 'static>(
     let theme = props.theme;
     let chips: Vec<AnyElement> = MediaTab::ALL
         .into_iter()
-        .map(|candidate| {
+        .enumerate()
+        .map(|(index, candidate)| {
             let active = candidate == tab;
-            div()
-                .id(match candidate {
-                    MediaTab::Media => "info-tab-media",
-                    MediaTab::Links => "info-tab-links",
-                    MediaTab::Docs => "info-tab-docs",
-                })
-                .px(px(theme.spacing.s3))
-                .py(px(theme.spacing.s1_5))
-                .rounded_full()
-                .bg(if active { theme.colors.chip_active } else { theme.colors.bg_search }.gpui())
-                .text_color(
-                    if active { theme.colors.accent } else { theme.colors.text_secondary }.gpui(),
-                )
-                .text_size(px(theme.type_scale.body2))
-                .cursor_pointer()
-                .child(format!("{} {}", candidate.label(props.locale), props.counts.of(candidate)))
-                .on_click(cx.listener(move |this, _event, _window, cx| {
-                    on_action(this, InfoAction::OpenSubpage(InfoSubpage::Media(candidate)), cx);
-                }))
-                .into_any_element()
+            let node = gallery_tab_a11y(
+                candidate.label(props.locale),
+                props.counts.of(candidate),
+                active,
+                index,
+            );
+            node.apply(
+                div()
+                    .id(match candidate {
+                        MediaTab::Media => "info-tab-media",
+                        MediaTab::Links => "info-tab-links",
+                        MediaTab::Docs => "info-tab-docs",
+                    })
+                    .px(px(theme.spacing.s3))
+                    .py(px(theme.spacing.s1_5))
+                    .rounded_full()
+                    .bg(if active { theme.colors.chip_active } else { theme.colors.bg_search }
+                        .gpui())
+                    .text_color(
+                        if active { theme.colors.accent } else { theme.colors.text_secondary }
+                            .gpui(),
+                    )
+                    .text_size(px(theme.type_scale.body2))
+                    .cursor_pointer()
+                    .child(format!(
+                        "{} {}",
+                        candidate.label(props.locale),
+                        props.counts.of(candidate)
+                    ))
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        on_action(this, InfoAction::OpenSubpage(InfoSubpage::Media(candidate)), cx);
+                    })),
+            )
+            .into_any_element()
         })
         .collect();
     let mut body = div().flex().flex_col().child(
@@ -1886,28 +1971,35 @@ fn starred_body<T: 'static>(
         if index > 0 {
             body = body.child(separator(theme));
         }
+        let node = starred_a11y(entry.sender, entry.meta, entry.snippet);
         body = body.child(
-            div()
-                .id(("info-starred-entry", index))
-                .min_h(px(58.0))
-                .px(px(theme.layout.drawer_inset_x))
-                .py(px(theme.spacing.s2))
-                .flex()
-                .flex_col()
-                .justify_center()
-                .gap(px(theme.spacing.half))
-                .cursor_pointer()
-                .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-                .child(
-                    div()
-                        .text_color(theme.colors.text_secondary.gpui())
-                        .text_size(px(theme.type_scale.caption))
-                        .child(format!("{}  \u{b7}  {}", entry.sender, entry.meta)),
-                )
-                .child(div().text_size(px(theme.type_scale.body2)).child(entry.snippet.to_string()))
-                .on_click(cx.listener(move |this, _event, _window, cx| {
-                    on_action(this, InfoAction::OpenStarred(index), cx);
-                })),
+            node.apply(
+                div()
+                    .id(("info-starred-entry", index))
+                    .min_h(px(58.0))
+                    .px(px(theme.layout.drawer_inset_x))
+                    .py(px(theme.spacing.s2))
+                    .flex()
+                    .flex_col()
+                    .justify_center()
+                    .gap(px(theme.spacing.half))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+                    .child(
+                        div()
+                            .text_color(theme.colors.text_secondary.gpui())
+                            .text_size(px(theme.type_scale.caption))
+                            .child(format!("{}  \u{b7}  {}", entry.sender, entry.meta)),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(theme.type_scale.body2))
+                            .child(entry.snippet.to_string()),
+                    )
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        on_action(this, InfoAction::OpenStarred(index), cx);
+                    })),
+            ),
         );
     }
     body
@@ -1950,23 +2042,29 @@ fn disappearing_body<T: 'static>(
         .child(div().h(px(theme.spacing.s3)));
     for (index, duration) in Disappearing::ALL.into_iter().enumerate() {
         let selected = duration == props.disappearing;
+        let node =
+            a11y::radio(duration.label(props.locale), selected, index + 1, Disappearing::ALL.len());
         body = body.child(
-            div()
-                .id(("info-disappearing-option", index))
-                .min_h(px(ROW_H))
-                .px(px(theme.layout.drawer_inset_x))
-                .flex()
-                .items_center()
-                .gap(px(theme.spacing.s3))
-                .cursor_pointer()
-                .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-                .child(radio(theme, selected))
-                .child(
-                    div().text_size(px(theme.type_scale.body)).child(duration.label(props.locale)),
-                )
-                .on_click(cx.listener(move |this, _event, _window, cx| {
-                    on_action(this, InfoAction::SetDisappearing(duration), cx);
-                })),
+            node.apply(
+                div()
+                    .id(("info-disappearing-option", index))
+                    .min_h(px(ROW_H))
+                    .px(px(theme.layout.drawer_inset_x))
+                    .flex()
+                    .items_center()
+                    .gap(px(theme.spacing.s3))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+                    .child(radio(theme, selected))
+                    .child(
+                        div()
+                            .text_size(px(theme.type_scale.body))
+                            .child(duration.label(props.locale)),
+                    )
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        on_action(this, InfoAction::SetDisappearing(duration), cx);
+                    })),
+            ),
         );
     }
     body
@@ -2093,6 +2191,7 @@ fn group_field<T: 'static>(
     let theme = props.theme;
     let focused = props.group.is_some_and(|group| group.focused_field == Some(field));
     let empty = value.is_empty();
+    let node = a11y::text_input(label, value, label);
     div()
         .flex()
         .flex_col()
@@ -2106,38 +2205,40 @@ fn group_field<T: 'static>(
                 .child(label),
         )
         .child(
-            div()
-                .id(id)
-                .min_h(px(theme.layout.search_pill))
-                .px(px(theme.spacing.s4))
-                .py(px(theme.spacing.s2_5))
-                .flex()
-                .items_center()
-                .rounded(px(theme.radius.small))
-                .bg(theme.colors.bg_search.gpui())
-                .border_1()
-                .border_color(
-                    if focused { theme.colors.accent } else { theme.colors.bg_search }.gpui(),
-                )
-                .cursor_pointer()
-                .child(
-                    div()
-                        .flex_1()
-                        .overflow_hidden()
-                        .text_size(px(theme.type_scale.body2))
-                        .text_color(
-                            if empty {
-                                theme.colors.text_secondary
-                            } else {
-                                theme.colors.text_primary
-                            }
-                            .gpui(),
-                        )
-                        .child(if empty { label.to_owned() } else { value.to_owned() }),
-                )
-                .on_click(cx.listener(move |this, _event, _window, cx| {
-                    on_action(this, InfoAction::FocusGroupField(field), cx);
-                })),
+            node.apply(
+                div()
+                    .id(id)
+                    .min_h(px(theme.layout.search_pill))
+                    .px(px(theme.spacing.s4))
+                    .py(px(theme.spacing.s2_5))
+                    .flex()
+                    .items_center()
+                    .rounded(px(theme.radius.small))
+                    .bg(theme.colors.bg_search.gpui())
+                    .border_1()
+                    .border_color(
+                        if focused { theme.colors.accent } else { theme.colors.bg_search }.gpui(),
+                    )
+                    .cursor_pointer()
+                    .child(
+                        div()
+                            .flex_1()
+                            .overflow_hidden()
+                            .text_size(px(theme.type_scale.body2))
+                            .text_color(
+                                if empty {
+                                    theme.colors.text_secondary
+                                } else {
+                                    theme.colors.text_primary
+                                }
+                                .gpui(),
+                            )
+                            .child(if empty { label.to_owned() } else { value.to_owned() }),
+                    )
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        on_action(this, InfoAction::FocusGroupField(field), cx);
+                    })),
+            ),
         )
 }
 
@@ -2151,23 +2252,26 @@ fn group_button<T: 'static>(
     on_action: InfoHandler<T>,
 ) -> Div {
     let theme = props.theme;
+    let node = a11y::button(label);
     div().px(px(theme.layout.drawer_inset_x)).pt(px(theme.spacing.s3)).child(
-        div()
-            .id(id)
-            .h(px(theme.layout.search_pill))
-            .px(px(theme.spacing.s4))
-            .rounded_full()
-            .bg(theme.colors.bg_search.gpui())
-            .flex()
-            .items_center()
-            .justify_center()
-            .cursor_pointer()
-            .hover(|style| style.bg(theme.colors.bg_tile.gpui()))
-            .text_size(px(theme.type_scale.body2))
-            .child(label)
-            .on_click(cx.listener(move |this, _event, _window, cx| {
-                on_action(this, action.clone(), cx);
-            })),
+        node.apply(
+            div()
+                .id(id)
+                .h(px(theme.layout.search_pill))
+                .px(px(theme.spacing.s4))
+                .rounded_full()
+                .bg(theme.colors.bg_search.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .hover(|style| style.bg(theme.colors.bg_tile.gpui()))
+                .text_size(px(theme.type_scale.body2))
+                .child(label)
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, action.clone(), cx);
+                })),
+        ),
     )
 }
 
@@ -2191,21 +2295,24 @@ fn admins_only_radios<T: 'static>(
             .enumerate()
     {
         let selected = current == Some(admins_only);
+        let node = permission_radio_a11y(title, label, selected, index);
         block = block.child(
-            div()
-                .id((id, index))
-                .min_h(px(ROW_H))
-                .px(px(theme.layout.drawer_inset_x))
-                .flex()
-                .items_center()
-                .gap(px(theme.spacing.s3))
-                .cursor_pointer()
-                .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-                .child(radio(theme, selected))
-                .child(div().text_size(px(theme.type_scale.body)).child(label))
-                .on_click(cx.listener(move |this, _event, _window, cx| {
-                    on_action(this, action(admins_only), cx);
-                })),
+            node.apply(
+                div()
+                    .id((id, index))
+                    .min_h(px(ROW_H))
+                    .px(px(theme.layout.drawer_inset_x))
+                    .flex()
+                    .items_center()
+                    .gap(px(theme.spacing.s3))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+                    .child(radio(theme, selected))
+                    .child(div().text_size(px(theme.type_scale.body)).child(label))
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        on_action(this, action(admins_only), cx);
+                    })),
+            ),
         );
     }
     block
@@ -2591,6 +2698,7 @@ fn group_requests_body<T: 'static>(
                         theme,
                         ("info-request-approve", index),
                         tr(props, "profile.approve"),
+                        request.name,
                         true,
                         InfoAction::ReviewJoinRequest(index, true),
                         cx,
@@ -2600,6 +2708,7 @@ fn group_requests_body<T: 'static>(
                         theme,
                         ("info-request-reject", index),
                         tr(props, "profile.reject"),
+                        request.name,
                         false,
                         InfoAction::ReviewJoinRequest(index, false),
                         cx,
@@ -2613,29 +2722,36 @@ fn group_requests_body<T: 'static>(
 
 /// One request review button: Approve filled accent,
 /// Reject on the search rung, the egui pair.
+#[allow(clippy::too_many_arguments)]
 fn request_button<T: 'static>(
     theme: Theme,
     id: (&'static str, usize),
     label: &'static str,
+    name: &str,
     primary: bool,
     action: InfoAction,
     cx: &mut Context<T>,
     on_action: InfoHandler<T>,
 ) -> AnyElement {
-    div()
-        .id(id)
-        .px(px(theme.spacing.s3))
-        .py(px(theme.spacing.s1_5))
-        .rounded_full()
-        .bg(if primary { theme.colors.accent } else { theme.colors.bg_search }.gpui())
-        .text_color(if primary { theme.colors.on_accent } else { theme.colors.text_primary }.gpui())
-        .text_size(px(theme.type_scale.body2))
-        .cursor_pointer()
-        .child(label)
-        .on_click(cx.listener(move |this, _event, _window, cx| {
-            on_action(this, action.clone(), cx);
-        }))
-        .into_any_element()
+    let node = named_a11y(label, name);
+    node.apply(
+        div()
+            .id(id)
+            .px(px(theme.spacing.s3))
+            .py(px(theme.spacing.s1_5))
+            .rounded_full()
+            .bg(if primary { theme.colors.accent } else { theme.colors.bg_search }.gpui())
+            .text_color(
+                if primary { theme.colors.on_accent } else { theme.colors.text_primary }.gpui(),
+            )
+            .text_size(px(theme.type_scale.body2))
+            .cursor_pointer()
+            .child(label)
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                on_action(this, action.clone(), cx);
+            })),
+    )
+    .into_any_element()
 }
 
 /// Reported messages page, admins only: the failure
@@ -2703,37 +2819,40 @@ fn add_participants_body<T: 'static>(
         body = body.child(empty_state(theme, tr(props, "profile.no_contacts_to_add"), ""));
     }
     for (index, candidate) in candidates.iter().enumerate() {
+        let node = named_a11y(tr(props, "profile.add_participant"), candidate.name);
         body = body.child(
-            div()
-                .id(("info-add-candidate", index))
-                .min_h(px(56.0))
-                .px(px(theme.layout.drawer_inset_x))
-                .flex()
-                .items_center()
-                .gap(px(theme.spacing.s3))
-                .cursor_pointer()
-                .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-                .child(crate::avatar::element(
-                    theme,
-                    candidate.name,
-                    crate::avatar::AvatarKind::Person,
-                    None,
-                    theme.layout.avatar_header,
-                ))
-                .child(
-                    div()
-                        .flex_1()
-                        .text_size(px(theme.type_scale.body))
-                        .child(candidate.name.to_string()),
-                )
-                .child(icons::element_resting(
-                    Icon::PersonAdd,
-                    icons::SIZE_MENU,
-                    theme.colors.accent,
-                ))
-                .on_click(cx.listener(move |this, _event, _window, cx| {
-                    on_action(this, InfoAction::AddParticipant(index), cx);
-                })),
+            node.apply(
+                div()
+                    .id(("info-add-candidate", index))
+                    .min_h(px(56.0))
+                    .px(px(theme.layout.drawer_inset_x))
+                    .flex()
+                    .items_center()
+                    .gap(px(theme.spacing.s3))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+                    .child(crate::avatar::element(
+                        theme,
+                        candidate.name,
+                        crate::avatar::AvatarKind::Person,
+                        None,
+                        theme.layout.avatar_header,
+                    ))
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(px(theme.type_scale.body))
+                            .child(candidate.name.to_string()),
+                    )
+                    .child(icons::element_resting(
+                        Icon::PersonAdd,
+                        icons::SIZE_MENU,
+                        theme.colors.accent,
+                    ))
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        on_action(this, InfoAction::AddParticipant(index), cx);
+                    })),
+            ),
         );
     }
     body
@@ -2816,14 +2935,10 @@ fn row<T: 'static>(
     on_action: InfoHandler<T>,
 ) -> AnyElement {
     let theme = props.theme;
-    let role = match spec.trailing {
-        Trailing::Toggle(_) => gpui::Role::Switch,
-        _ => gpui::Role::Button,
-    };
+    let node = row_a11y(spec.label.clone(), &spec.trailing);
     let ink = if spec.danger { theme.colors.danger } else { theme.colors.text_primary };
     let icon_ink = if spec.danger { theme.colors.danger } else { theme.colors.text_secondary };
     let action = spec.action;
-    let aria_label = spec.label.clone();
     let mut el = div()
         .min_h(px(ROW_H))
         .px(px(theme.layout.drawer_inset_x))
@@ -2880,8 +2995,7 @@ fn row<T: 'static>(
         Some(index) => el.id((spec.id, index)),
         None => el.id(spec.id),
     };
-    el.role(role)
-        .aria_label(aria_label)
+    node.apply(el)
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, action.clone(), cx);
         }))
@@ -3188,5 +3302,83 @@ mod tests {
         }
         assert_eq!(i18n::tf("profile.block_named", Locale::Id, &[("name", "Sari")]), "Blokir Sari");
         assert_eq!(i18n::tf("profile.members_count", Locale::Id, &[("count", "12")]), "12 peserta");
+    }
+
+    #[test]
+    fn switch_rows_and_custom_rows_carry_labelled_a11y_nodes() {
+        use crate::a11y::TriState;
+        // Toggle rows are switches with their state, on and
+        // off; a plain row is a button with no toggled state.
+        let on = row_a11y("Mute notifications".to_owned(), &Trailing::Toggle(true));
+        assert_eq!(on.role, Some(gpui::Role::Switch));
+        assert_eq!(on.toggled, Some(TriState::On));
+        let off = row_a11y("Mute notifications".to_owned(), &Trailing::Toggle(false));
+        assert_eq!(off.role, Some(gpui::Role::Switch));
+        assert_eq!(off.toggled, Some(TriState::Off));
+        let plain = row_a11y("Starred messages".to_owned(), &Trailing::Chevron);
+        assert_eq!(plain.role, Some(gpui::Role::Button));
+        assert_eq!(plain.toggled, None);
+        // Every custom row and control outside RowSpec, with
+        // its catalog label in the drawer locale: see-all,
+        // member row and tag chip, gallery tab, starred
+        // entry, disappearing and permission radios, search
+        // and label fields, group and request buttons, and
+        // the add-participant candidate.
+        let tab = gallery_tab_a11y(MediaTab::Links.label(Locale::Id), 2, true, 1);
+        assert_eq!(tab.role, Some(gpui::Role::Tab));
+        assert_eq!(tab.label.as_deref(), Some("Tautan 2"));
+        assert_eq!(tab.selected, Some(true));
+        assert_eq!(tab.position_in_set, Some(2));
+        assert_eq!(tab.size_of_set, Some(3));
+        let radio_node = permission_radio_a11y(
+            i18n::t("profile.send_messages_permission", Locale::Id),
+            i18n::t("profile.only_admins", Locale::Id),
+            true,
+            1,
+        );
+        assert_eq!(radio_node.role, Some(gpui::Role::RadioButton));
+        assert_eq!(radio_node.toggled, Some(TriState::On));
+        assert_eq!(
+            radio_node.label.as_deref(),
+            Some("Siapa yang bisa mengirim pesan: Hanya admin")
+        );
+        let nodes = [
+            on,
+            off,
+            plain,
+            a11y::button(i18n::tf("profile.see_all_more", Locale::Id, &[("count", "3")])),
+            member_a11y(Locale::Id, "Sari", "", true),
+            member_a11y(Locale::Id, "Bimo", "+62 812", false),
+            a11y::button(i18n::t("profile.add_member_tag", Locale::Id)),
+            tab,
+            starred_a11y("Sari", "12.30", "halo"),
+            a11y::radio(Disappearing::Days7.label(Locale::Id), true, 3, 4),
+            a11y::search_input(
+                i18n::t("profile.search_members", Locale::Id),
+                "sar",
+                i18n::t("profile.search_members", Locale::Id),
+            ),
+            a11y::text_input(
+                i18n::t("profile.member_label", Locale::Id),
+                "ketua",
+                i18n::t("profile.member_label", Locale::Id),
+            ),
+            a11y::button(i18n::t("common.save", Locale::Id)),
+            radio_node,
+            named_a11y(i18n::t("profile.approve", Locale::Id), "Sari"),
+            named_a11y(i18n::t("profile.add_participant", Locale::Id), "Bimo"),
+        ];
+        for node in &nodes {
+            assert!(node.validate().is_empty(), "{node:?} fails its own audit");
+            assert!(
+                node.label.as_deref().is_some_and(|label| !label.trim().is_empty()),
+                "{node:?} has no accessible name"
+            );
+        }
+        assert_eq!(nodes[4].label.as_deref(), Some("Sari, Admin"));
+        assert_eq!(nodes[14].label.as_deref(), Some("Setujui: Sari"));
+        assert_eq!(nodes[15].label.as_deref(), Some("Tambah peserta: Bimo"));
+        assert_eq!(nodes[10].value.as_deref(), Some("sar"));
+        assert_eq!(nodes[11].value.as_deref(), Some("ketua"));
     }
 }

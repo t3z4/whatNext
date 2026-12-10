@@ -4484,9 +4484,19 @@ Main and staging are never touched. PR #624 stays draft.
   all, reported by). Accessible names ride the same
   keys: the header close/back control, the action
   circles, the icon-only member controls (search,
-  make/remove admin, remove by name) and every row
-  (button, or switch on toggle rows) carry role and
-  aria label in the drawer locale. The shell-fed
+  make/remove admin, remove by name), every row
+  (button, or switch carrying its on/off toggled state
+  on toggle rows) and every custom row and control
+  outside the row primitive (see-all, member rows and
+  the member-tag chip, gallery tabs with selected
+  state and place in the set, starred entries,
+  disappearing and permission radios with checked
+  state, the member search and label fields as search
+  and text inputs carrying value and placeholder,
+  group buttons, request approve/reject and
+  add-participant candidates named by who they act
+  on) carry role and aria label in the drawer
+  locale, through the `a11y` constructors. The shell-fed
   drawer strings localize too: the starred sender
   and member self row read the catalog "You", an
   unnamed member the catalog "Unknown", and member
@@ -4518,17 +4528,20 @@ Main and staging are never touched. PR #624 stays draft.
   titles, gallery tabs and empty states,
   disappearing durations, the contact and group
   root rows, named templates) in Indonesian
-  against English. Gate once on the lane box
-  (folk-upstash-infodock27, flexible-polecat-12890,
-  created for this lane, cloned at `d69cd59`, patch
-  applied with the tree diff sha256 identical local
-  and box, dev packages including dbus, cmake and
-  xcb installed): fmt clean, clippy `--all-targets
+  against English, and a second seam test pins the
+  switch on/off state and a labelled, self-auditing
+  node for every custom row and control. Gate once
+  on the lane box (folk-upstash-infodock27,
+  flexible-polecat-12890, created for this lane,
+  cloned at `d69cd59`, reused for the critic fix,
+  dev packages including dbus, cmake and xcb
+  installed): fmt clean, clippy `--all-targets
   -D warnings` clean with and without
-  `headless-shots`, 591 tests passed in both
-  configurations (1 new drawer-localization test;
-  1 ignored capture with the feature, 2 ignored
-  doc tests in both), the 94-shot capture green
+  `headless-shots`, 592 tests passed in both
+  configurations (the drawer-localization and a11y
+  seam tests new; 1 ignored capture with the
+  feature, 2 ignored doc tests in both), the
+  94-shot capture green
   with the Indonesian drawer pairs differing from
   English, box paused after. Still UNVERIFIED:
   Indonesian drawer paint in a real GPU window
