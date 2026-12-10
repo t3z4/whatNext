@@ -6022,7 +6022,15 @@ impl Render for Shell {
             .size_full()
             .bg(theme.colors.bg_app.gpui())
             .text_color(theme.colors.text_primary.gpui())
-            .font_family("sans-serif")
+            .font_family("sans-serif");
+        // Emoji fallback families ride the root text style so
+        // every descendant inherits them. gpui-ce has no
+        // `Styled::font_fallbacks` setter; the refinement
+        // field is the documented path (`TextStyleRefinement`
+        // in the pinned 0.2.2 docs).
+        root.text_style().get_or_insert_with(Default::default).font_fallbacks =
+            Some(crate::emoji_font::font_fallbacks());
+        let mut root = root
             .key_context(CONTEXT_WORKSPACE)
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(Self::on_key_down))
