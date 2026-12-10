@@ -1088,6 +1088,19 @@ impl DemoModel {
         self.chats.iter_mut().find(|chat| chat.id == id)
     }
 
+    /// Files picture bytes on one chat row, the demo
+    /// counterpart of a confirmed group picture write.
+    /// `false` for an unknown chat.
+    pub fn set_chat_photo(&mut self, id: ChatId, photo: PhotoBytes) -> bool {
+        match self.chat_mut(id) {
+            Some(chat) => {
+                chat.photo = Some(photo);
+                true
+            }
+            None => false,
+        }
+    }
+
     #[must_use]
     pub fn filter(&self) -> ChatFilter {
         self.filter
@@ -1688,6 +1701,55 @@ impl DemoModel {
             poll: None,
             views: None,
         }]
+    }
+
+    /// Creates a channel locally, the demo counterpart of
+    /// the wire `CreateChannel`: this account owns it, the
+    /// row lands at the head of the list muted like the
+    /// egui demo create files it, and no post stands behind
+    /// it yet. `None` for a blank name.
+    pub fn create_channel(&mut self, name: &str, description: &str) -> Option<ChannelId> {
+        let name = name.trim();
+        if name.is_empty() {
+            return None;
+        }
+        let id = ChannelId(self.channels.iter().map(|channel| channel.id.0).max().unwrap_or(0) + 1);
+        let at = self.tick();
+        self.channels.insert(
+            0,
+            Channel {
+                id,
+                name: name.to_owned(),
+                description: description.trim().to_owned(),
+                following: true,
+                role: ChannelRole::Owner,
+                followers: 0,
+                verified: false,
+                unread_count: 0,
+                muted: true,
+                follower_muted: false,
+                invite_code: None,
+                chat_id: None,
+                last_post: String::new(),
+                last_activity: at,
+            },
+        );
+        Some(id)
+    }
+
+    /// Rewrites the standing post named by `post_id`, the
+    /// demo counterpart of the wire `EditChannelUpdate`.
+    /// `false` for an unknown channel or post.
+    pub fn edit_channel_post(&mut self, id: ChannelId, post_id: &str, text: &str) -> bool {
+        match self.channels.iter_mut().find(|channel| channel.id == id) {
+            Some(channel)
+                if !channel.last_post.is_empty() && post_id == format!("{}-post", channel.id.0) =>
+            {
+                channel.last_post = text.to_owned();
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Deletes the standing post named by `post_id`

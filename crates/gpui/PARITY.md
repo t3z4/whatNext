@@ -1805,3 +1805,74 @@ Main and staging are never touched. PR #624 stays draft.
   account (no QR scan in this lane), the file picker,
   drop and place search in a real GPU window, and
   GPU-window compositing.
+- Batch 17 channels lane (branch
+  `feat/gpui-chan17-wire`, base `3dbd3a9`): the
+  remaining channels writes and the picture pickers
+  are wired whole over new port vocabulary
+  (`create_channel`, `update_channel_info`,
+  `set_channel_picture`, `create_channel_poll`,
+  `edit_channel_post`, `set_group_picture`,
+  `report_chat`) with a `ChannelActionSettled`
+  settlement event beside the community one, grounded
+  in the egui panels and the backend contract. Create
+  channel dispatches `CreateChannel` and files nothing
+  until `ChannelCreated` lands the owned channel and
+  opens it; a failed create keeps the draft and its
+  picture preview for a retry. Edit channel sends the
+  form delta as `UpdateChannelInfo` (an untouched
+  field keeps its server value) and applies only from
+  the refreshed metadata. The picture pickers run the
+  platform file dialog (one image, the egui filter
+  shape) and the own-profile preparation (limited
+  decode, centre square crop, capped at 640, JPEG
+  quality 85): the create page disc previews the pick
+  and the bytes ride the pending create as
+  `SetChannelPicture` once the created channel
+  stands, leaving the page mid-flight abandons the
+  send, and Change photo sets the open channel's
+  picture at once. A confirming picture change drops
+  the cached picture so the avatar funnel refetches
+  the server's state, never painting the picked bytes
+  as server state. Create channel poll dispatches
+  `CreateChannelPoll` with no local echo (the poll
+  lands through the history page the confirming event
+  pulls), and the composer poll builder on a channel
+  roster chat routes to the same contract, the egui
+  two-contract rule. Edit channel update sends
+  `EditChannelUpdate` keyed on the post's protocol
+  id, applies optimistically, and rolls back on
+  failure; no edit surface stands in the GPUI modules
+  yet, so the port write waits for that surface. The
+  community create photo previews on its page and
+  rides the created settlement as `SetGroupPicture`
+  on the parent group; the new group photo circle
+  picks and holds the prepared bytes, and their send
+  waits for the group create write, which is outside
+  this lane. Report chat sends `ReportSpam` over the
+  chat's latest incoming message, the egui dock rule,
+  and the accepted report names the chat in its
+  notice; a chat with nothing reportable refuses in
+  the archive's words. Demo implements the same
+  writes locally (owned created channel at the head,
+  delta edit, standing-post poll and edit, group
+  picture filed on the row). Still honestly
+  unavailable: LoadMoreDirectory (the contract
+  carries no directory fetch), the channel report
+  submit (the contract carries no channel report;
+  `ReportSpam` names one message and takes no reason
+  or details, so the report page keeps its honest
+  notice and no submit), and open post media for a
+  post with no viewable gallery item. Gate on the
+  lane box (folk-upstash-chan17, on-buffalo-50941,
+  created after folk-upstash-142 refused to resume,
+  cloned at `44d771a`, patch applied, sha256 of the
+  patch and of every changed file verified identical
+  local and box after formatting): fmt clean, clippy
+  `--all-targets -D warnings` clean with and without
+  `headless-shots`, 481 tests passed in both
+  configurations (1 ignored capture with the
+  feature), three of them new demo, live wire-exact
+  and picture-preparation tests. Still UNVERIFIED: every
+  new live wire path against a real linked account
+  (no QR scan in this lane), the picture picker in a
+  real GPU window, and GPU-window compositing.

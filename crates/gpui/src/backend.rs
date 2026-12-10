@@ -34,6 +34,9 @@
 //! | leave group | wire `LeaveGroup`, optimistic archive with failure rollback |
 //! | status reaction | wire `React` to the status broadcast, optimistic with rollback |
 //! | channel follow | wire `FollowChannel` / `UnfollowChannel`, optimistic with rollback |
+//! | channel create / edit / picture / poll / post edit | wire `CreateChannel`, `UpdateChannelInfo`, `SetChannelPicture`, `CreateChannelPoll`, `EditChannelUpdate`; settled by their answer events, the post edit optimistic with rollback |
+//! | group picture | wire `SetGroupPicture` (a community create's photo rides it on the parent) |
+//! | chat report | wire `ReportSpam` over the chat's latest incoming message, the egui dock rule |
 //! | community actions | wire `CreateCommunity`, subgroup create/join, link/unlink, member remove/promote/demote, invite fetch/reset, deactivate, exit as `LeaveGroup` on the parent; settled by their answer events, failures roll the optimistic half back |
 //! | poll / event send | wire `CreatePoll` / `CreateEvent` from the attach drafts |
 //! | media / location / contact send | wire `SendMedia` / `SendLocation` / `SendContact`, minted id and `Sending` echo live |
@@ -180,6 +183,25 @@ pub enum BackendEvent {
     ChannelUpdated(Channel),
     /// A community's unread state changed.
     CommunityUpdated(Community),
+    /// A channel write settled on the backend: the answer
+    /// event landed (`success`) or the wire refused it and
+    /// any optimistic half was rolled back. The shell
+    /// releases the matching form guard (create pending,
+    /// edit saving) and speaks `message` when one stands.
+    /// `channel_id` names the channel the write stood on,
+    /// or the newly created one; a failed create names
+    /// none.
+    ChannelActionSettled {
+        channel_id: Option<ChannelId>,
+        action: ChannelActionKind,
+        success: bool,
+        message: Option<String>,
+    },
+    /// A chat report was accepted by the server (the wire
+    /// `SpamReported`); the shell names the chat in its
+    /// notice, the egui rule. A refused report answers
+    /// [`BackendEvent::ActionFailed`] instead.
+    ChatReported { chat_id: ChatId },
     /// A community action settled on the backend: the
     /// answer event landed (`success`) or the wire refused
     /// it and any optimistic half was rolled back. The
@@ -239,6 +261,16 @@ pub enum BackendEvent {
     /// A lookup itself failed, in user words; never
     /// reported as not found.
     ContactLookupFailed(String),
+}
+
+/// Which channel write a settlement answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChannelActionKind {
+    Create,
+    UpdateInfo,
+    SetPicture,
+    CreatePoll,
+    EditPost,
 }
 
 /// Which community action a settlement answers. The
@@ -704,6 +736,122 @@ pub trait BackendPort {
         _option: usize,
     ) -> BackendResult<()> {
         Err(BackendError::Unsupported("channel poll voting"))
+    }
+
+    /// Creates a channel owned by this account. The live
+    /// adapter sends the wire `CreateChannel` and files
+    /// nothing locally until `ChannelCreated` confirms it;
+    /// the settlement answers
+    /// [`BackendEvent::ChannelActionSettled`] either way,
+    /// the egui create rule. A picked picture rides
+    /// separately through
+    /// [`BackendPort::set_channel_picture`] once the
+    /// created channel stands. The demo backend creates
+    /// the channel locally at once. The default refuses.
+    fn create_channel(&mut self, _name: &str, _description: &str) -> BackendResult<()> {
+        Err(BackendError::Unsupported("create channel"))
+    }
+
+    /// Edits a channel's name and/or description (admins
+    /// and owners). A `None` field keeps its current
+    /// value; an empty description clears it. The live
+    /// adapter sends the wire `UpdateChannelInfo` and
+    /// applies nothing until `ChannelInfoUpdated` carries
+    /// the refreshed metadata; the settlement answers
+    /// [`BackendEvent::ChannelActionSettled`]. The demo
+    /// backend applies the delta at once. The default
+    /// refuses.
+    fn update_channel_info(
+        &mut self,
+        _id: ChannelId,
+        _name: Option<&str>,
+        _description: Option<&str>,
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("edit channel"))
+    }
+
+    /// Sets a channel's picture (admins and owners) to
+    /// the given JPEG bytes, cropped and sized by the
+    /// caller exactly like a group's picture. The live
+    /// adapter sends the wire `SetChannelPicture` and
+    /// paints nothing from the picked bytes: the
+    /// confirming `ChannelPictureChanged` reconciles
+    /// through the avatar funnel, the egui rule; the
+    /// settlement answers
+    /// [`BackendEvent::ChannelActionSettled`]. Removal is
+    /// [`BackendPort::remove_channel_picture`]. The
+    /// default refuses.
+    fn set_channel_picture(&mut self, _id: ChannelId, _image: Vec<u8>) -> BackendResult<()> {
+        Err(BackendError::Unsupported("set channel picture"))
+    }
+
+    /// Posts a poll to a channel this account admins. The
+    /// live adapter sends the wire `CreateChannelPoll`;
+    /// the poll itself lands through the history fetch
+    /// the confirming `ChannelPollCreated` triggers, no
+    /// local echo, the egui rule. The settlement answers
+    /// [`BackendEvent::ChannelActionSettled`]. The demo
+    /// backend files the question as the channel's
+    /// standing post. The default refuses.
+    fn create_channel_poll(
+        &mut self,
+        _id: ChannelId,
+        _question: &str,
+        _options: &[String],
+        _multiple: bool,
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("create channel poll"))
+    }
+
+    /// Edits the text of an own channel update. The live
+    /// adapter sends the wire `EditChannelUpdate` keyed
+    /// on the post's protocol id, applies the new text
+    /// optimistically, and rolls it back on
+    /// `ChannelUpdateEditFailed`, the egui pending-edit
+    /// rule; the settlement answers
+    /// [`BackendEvent::ChannelActionSettled`]. The demo
+    /// backend rewrites its standing post. The default
+    /// refuses.
+    fn edit_channel_post(
+        &mut self,
+        _id: ChannelId,
+        _post_id: &str,
+        _text: &str,
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("edit channel post"))
+    }
+
+    /// Sets a group's profile picture to the given JPEG
+    /// bytes, cropped and sized by the caller. The live
+    /// adapter sends the wire `SetGroupPicture`; the
+    /// confirming `GroupPictureChanged` drops the cached
+    /// picture so the avatar funnel refetches the
+    /// server's state, never painting the picked bytes as
+    /// server state, and a failure answers
+    /// [`BackendEvent::ActionFailed`]. A community
+    /// create's photo rides this on the parent group,
+    /// the egui pending-picture pattern. The demo
+    /// backend files the bytes on the chat row. The
+    /// default refuses.
+    fn set_group_picture(&mut self, _chat_id: ChatId, _image: Vec<u8>) -> BackendResult<()> {
+        Err(BackendError::Unsupported("set group picture"))
+    }
+
+    /// Reports a chat to WhatsApp. The report names the
+    /// chat's latest incoming message, the egui dock
+    /// rule: the dock names no message, so that message
+    /// carries the report and is forwarded for review,
+    /// as the confirmation says. The live adapter sends
+    /// the wire `ReportSpam` over it (the sender named
+    /// for a group, never for a direct chat) and answers
+    /// [`BackendEvent::ChatReported`] on `SpamReported`;
+    /// a chat with nothing reportable refuses honestly
+    /// instead of sending a report that names no message.
+    /// Reporting neither blocks nor deletes. The demo
+    /// backend accepts when an incoming message stands.
+    /// The default refuses.
+    fn report_chat(&mut self, _chat_id: ChatId) -> BackendResult<()> {
+        Err(BackendError::Unsupported("report chat"))
     }
 
     fn communities(&self) -> Vec<Community>;
@@ -1684,6 +1832,135 @@ impl BackendPort for DemoBackend {
         Err(BackendError::Unsupported("channel poll voting"))
     }
 
+    fn create_channel(&mut self, name: &str, description: &str) -> BackendResult<()> {
+        let id = self
+            .model
+            .create_channel(name, description)
+            .ok_or(BackendError::Invalid("Channel name is required."))?;
+        self.push_channel_update(id);
+        self.settle_channel(Some(id), ChannelActionKind::Create, true, None);
+        Ok(())
+    }
+
+    fn update_channel_info(
+        &mut self,
+        id: ChannelId,
+        name: Option<&str>,
+        description: Option<&str>,
+    ) -> BackendResult<()> {
+        let channel = self.require_channel(id)?;
+        if !channel.role.can_post() {
+            return Err(BackendError::Invalid("Only channel admins can edit the channel."));
+        }
+        if name.is_some_and(|name| name.trim().is_empty()) {
+            return Err(BackendError::Invalid("Channel name is required."));
+        }
+        if let Some(channel) = self.model.channels_mut().iter_mut().find(|channel| channel.id == id)
+        {
+            if let Some(name) = name {
+                channel.name = name.trim().to_owned();
+            }
+            if let Some(description) = description {
+                channel.description = description.trim().to_owned();
+            }
+        }
+        self.push_channel_update(id);
+        self.settle_channel(Some(id), ChannelActionKind::UpdateInfo, true, None);
+        Ok(())
+    }
+
+    fn set_channel_picture(&mut self, id: ChannelId, image: Vec<u8>) -> BackendResult<()> {
+        let channel = self.require_channel(id)?;
+        if !channel.role.can_post() {
+            return Err(BackendError::Invalid("Only channel admins can change the channel photo."));
+        }
+        if image.is_empty() {
+            return Err(BackendError::Invalid("That image cannot be used."));
+        }
+        // The demo model carries no channel photo bytes;
+        // the write confirms against the standing glyph
+        // disc, the removal's rule.
+        self.push_channel_update(id);
+        self.settle_channel(Some(id), ChannelActionKind::SetPicture, true, None);
+        Ok(())
+    }
+
+    fn create_channel_poll(
+        &mut self,
+        id: ChannelId,
+        question: &str,
+        options: &[String],
+        _multiple: bool,
+    ) -> BackendResult<()> {
+        let channel = self.require_channel(id)?;
+        if !channel.role.can_post() {
+            return Err(BackendError::Invalid("Only channel admins can post to the channel."));
+        }
+        let options: Vec<&str> = options
+            .iter()
+            .map(|option| option.trim())
+            .filter(|option| !option.is_empty())
+            .collect();
+        if question.trim().is_empty() || options.len() < 2 {
+            return Err(BackendError::Invalid("A poll needs a question and at least two options."));
+        }
+        // The demo stream is the one standing post; the
+        // poll question takes that place, never an
+        // invented tally behind it.
+        if let Some(channel) = self.model.channels_mut().iter_mut().find(|channel| channel.id == id)
+        {
+            channel.last_post = question.trim().to_owned();
+        }
+        self.push_channel_update(id);
+        self.settle_channel(Some(id), ChannelActionKind::CreatePoll, true, None);
+        Ok(())
+    }
+
+    fn edit_channel_post(&mut self, id: ChannelId, post_id: &str, text: &str) -> BackendResult<()> {
+        let channel = self.require_channel(id)?;
+        if !channel.role.can_post() {
+            return Err(BackendError::Invalid("Only channel admins can edit channel updates."));
+        }
+        if text.trim().is_empty() {
+            return Err(BackendError::Invalid("The update cannot be empty."));
+        }
+        if !self.model.edit_channel_post(id, post_id, text.trim()) {
+            return Err(BackendError::Invalid("That post is no longer available."));
+        }
+        self.push_channel_update(id);
+        self.settle_channel(Some(id), ChannelActionKind::EditPost, true, None);
+        Ok(())
+    }
+
+    fn set_group_picture(&mut self, chat_id: ChatId, image: Vec<u8>) -> BackendResult<()> {
+        let chat = self.require_chat(chat_id)?;
+        if !chat.is_group() {
+            return Err(BackendError::Invalid("Only a group can carry a group photo."));
+        }
+        if image.is_empty() {
+            return Err(BackendError::Invalid("That image cannot be used."));
+        }
+        self.model.set_chat_photo(chat_id, std::sync::Arc::from(image));
+        self.push_chat_upsert(chat_id);
+        Ok(())
+    }
+
+    fn report_chat(&mut self, chat_id: ChatId) -> BackendResult<()> {
+        self.require_chat(chat_id)?;
+        let reportable = self
+            .model
+            .messages_for(chat_id)
+            .iter()
+            .any(|message| message.sender != crate::model::Sender::Me);
+        if !reportable {
+            return Err(BackendError::Invalid(
+                "That message is not in the archive, so it cannot be reported.",
+            ));
+        }
+        self.events.push(BackendEvent::ChatReported { chat_id });
+        Ok(())
+    }
+
     fn communities(&self) -> Vec<Community> {
         self.model.communities().to_vec()
     }
@@ -1952,6 +2229,21 @@ impl DemoBackend {
     ) {
         self.events.push(BackendEvent::CommunityActionSettled {
             community_id,
+            action,
+            success,
+            message,
+        });
+    }
+
+    fn settle_channel(
+        &mut self,
+        channel_id: Option<ChannelId>,
+        action: ChannelActionKind,
+        success: bool,
+        message: Option<String>,
+    ) {
+        self.events.push(BackendEvent::ChannelActionSettled {
+            channel_id,
             action,
             success,
             message,
@@ -2513,6 +2805,99 @@ mod tests {
             backend.delete_channel_post(ChannelId(99), "99-post"),
             Err(BackendError::UnknownChannel(ChannelId(99)))
         );
+    }
+
+    #[test]
+    fn channel_create_edit_picture_poll_post_and_report() {
+        let mut backend = DemoBackend::demo();
+        backend.drain_events();
+
+        // Create lands owned at the head and settles.
+        assert!(backend.create_channel("  ", "").is_err());
+        backend.create_channel("Kelas Pagi", "Info kelas").unwrap();
+        let created = backend.channels()[0].clone();
+        assert_eq!(created.name, "Kelas Pagi");
+        assert_eq!(created.role, ChannelRole::Owner);
+        assert!(backend.drain_events().iter().any(|event| matches!(
+            event,
+            BackendEvent::ChannelActionSettled {
+                channel_id: Some(id),
+                action: ChannelActionKind::Create,
+                success: true,
+                ..
+            } if *id == created.id
+        )));
+
+        // Edit applies the delta; an untouched field keeps
+        // its value and a blank name refuses.
+        backend.update_channel_info(created.id, None, Some("Info baru")).unwrap();
+        assert_eq!(backend.channels()[0].name, "Kelas Pagi");
+        assert_eq!(backend.channels()[0].description, "Info baru");
+        assert!(backend.update_channel_info(created.id, Some(" "), None).is_err());
+        // A follower channel refuses every admin write.
+        let follower = ChannelId(1);
+        assert!(backend.update_channel_info(follower, Some("Baru"), None).is_err());
+        assert!(backend.set_channel_picture(follower, vec![0xff, 0xd8, 0xff]).is_err());
+        assert!(backend
+            .create_channel_poll(follower, "Q?", &["A".into(), "B".into()], false)
+            .is_err());
+        assert!(backend.edit_channel_post(follower, "1-post", "Baru").is_err());
+
+        // Picture, poll and post edit settle on the owned
+        // channel; the poll question stands as its post.
+        assert!(backend.set_channel_picture(created.id, Vec::new()).is_err());
+        backend.set_channel_picture(created.id, vec![0xff, 0xd8, 0xff]).unwrap();
+        assert!(backend
+            .create_channel_poll(created.id, "Weekend?", &["Saturday".into()], false)
+            .is_err());
+        backend
+            .create_channel_poll(
+                created.id,
+                "Weekend?",
+                &["Saturday".into(), "Sunday".into()],
+                false,
+            )
+            .unwrap();
+        let posts = backend.channel_posts(created.id);
+        assert_eq!(posts[0].body, "Weekend?");
+        backend.edit_channel_post(created.id, &posts[0].id, "Weekend plan?").unwrap();
+        assert_eq!(backend.channel_posts(created.id)[0].body, "Weekend plan?");
+        assert!(backend.edit_channel_post(created.id, "nope", "Baru").is_err());
+        let events = backend.drain_events();
+        for kind in [
+            ChannelActionKind::UpdateInfo,
+            ChannelActionKind::SetPicture,
+            ChannelActionKind::CreatePoll,
+            ChannelActionKind::EditPost,
+        ] {
+            assert!(
+                events.iter().any(|event| matches!(
+                    event,
+                    BackendEvent::ChannelActionSettled { action, success: true, .. }
+                        if *action == kind
+                )),
+                "settled {kind:?}"
+            );
+        }
+
+        // Group picture files on the group row only.
+        let group = backend
+            .chats(ChatFilter::All, "")
+            .into_iter()
+            .find(|chat| chat.is_group())
+            .expect("demo group");
+        backend.set_group_picture(group.id, vec![0xff, 0xd8, 0xff]).unwrap();
+        let group = backend.chats(ChatFilter::All, "").into_iter().find(|chat| chat.id == group.id);
+        assert!(group.is_some_and(|chat| chat.photo.is_some()));
+        assert!(backend.set_group_picture(ChatId(1), vec![0xff, 0xd8, 0xff]).is_err());
+
+        // Report accepts over a standing incoming message
+        // and refuses a chat with nothing reportable.
+        backend.report_chat(ChatId(1)).unwrap();
+        assert!(backend
+            .drain_events()
+            .contains(&BackendEvent::ChatReported { chat_id: ChatId(1) }));
+        assert_eq!(backend.report_chat(ChatId(99)), Err(BackendError::UnknownChat(ChatId(99))));
     }
 
     #[test]
