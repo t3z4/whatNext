@@ -660,6 +660,16 @@ pub(crate) fn panel_items(title: &str) -> Vec<&'static str> {
 /// themselves: settings_card closes a group with air
 /// too). The compact pass (owner, 1 Dec 2026) halves the
 /// break from 16 px to 8 px.
+/// One external link in a settings row, in the native
+/// voice: accent text at the row title step with the
+/// shared hover wash and focus ring, opening through the
+/// system browser. The stock egui hyperlink wore the
+/// toolkit underline and a smaller default size beside
+/// the 15 pt row titles.
+pub(super) fn link_action(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str) -> bool {
+    crate::widgets::text_action(ui, t, label, t.accent, crate::tokens::settings::ROW_SIZE)
+}
+
 fn divider(ui: &mut egui::Ui, t: core::theme::Tokens) {
     divider_inset(ui, t, 0.0);
 }

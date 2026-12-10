@@ -13,6 +13,8 @@ versioning.
   the count shown instead of a fixed reserve
 - In-chat search marks the matched term inside visible
   bubbles and captions while the search strip is open
+- Help and About links read as native accent actions
+  at the row title size, without the toolkit underline
 - The channel, list and about emoji popups answer the
   pointer like the composer emoji grid
 - The business hours editor picks each day mode from
