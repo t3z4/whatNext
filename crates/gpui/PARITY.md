@@ -192,3 +192,35 @@ Main and staging are never touched. PR #624 stays draft.
   shots, shot coverage for every remaining surface with an
   independent 1:1 critic pass over the PNGs, WDS SVG icons in
   place of glyphs, and the giant-function ratchet.
+- Batch 8 icon lane (branch `fix/gpui-wds-icons`): all 116
+  icons now paint as vector paths on the shared 24 by 24
+  grid through a GPUI canvas and `PathBuilder`, with no
+  glyph fallback, no asset source and no font registration.
+  The ten WDS glyphs read their path outlines, per-path fill
+  rules and the one stroked outline from the verbatim SVG
+  files in `packaging/wds/` embedded in the binary (five
+  ship a distinct filled file, five ship one file for both
+  states). The other 106 are Material Symbols Rounded
+  outlines in `src/icons_data.rs`, extracted mechanically
+  from the bundled official subset fonts (FILL 0 resting,
+  FILL 1 selected; 73 of 106 outlines differ between the
+  states, the rest are identical by upstream design). No
+  icon is unmapped and none is hand drawn. This replaces
+  the two broken routes: WDS through a repo-relative
+  `external_path` a shipped binary cannot read, and Material
+  glyph text that fell back to tofu because the subset
+  fonts carry no family name and `register_fonts` was never
+  called. Headless shots on the worker box, before to
+  after: shell desktop paths 0 to 18 and glyphs 696 to 678,
+  chat list paths 0 to 10 and glyphs 344 to 335,
+  conversation paths 0 to 8 and glyphs 331 to 322, status
+  paths 0 to 5 and glyphs 102 to 98, zero black and zero
+  translucent pixels throughout; a rail and chat list crop
+  was inspected and the search, archive, pin, new chat and
+  overflow marks paint in the correct orientation. Still
+  open: the Meta AI flower paints in a single tint instead
+  of the native gradient (`META_AI_RAMP` carries the stops
+  for that port), and surfaces that still draw Unicode text
+  glyph placeholders instead of the `Icon` facade (the
+  settings shot is byte-identical, paths 0) belong to their
+  surface lanes to migrate.
