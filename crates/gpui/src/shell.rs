@@ -96,8 +96,7 @@
 //! `overflow_hidden` rather than reflowing their internals;
 //! actions with no backing transition yet (camera
 //! capture on Windows, group creation, a status
-//! reply's quoted send, the update download behind a
-//! standing offer) say so in a toast, or settle
+//! reply's quoted send) say so in a toast, or settle
 //! through the owning
 //! module's failure note where it has one, instead of
 //! pretending to work. Clear, delete and leave a chat,
@@ -446,62 +445,9 @@ const PRIVACY_POLICY_URL: &str = "https://www.whatsapp.com/legal/privacy-policy"
 /// egui connect screen's address.
 const TERMS_URL: &str = "https://www.whatsapp.com/legal";
 
-/// GitHub API endpoint for the newest stable release,
-/// the egui updater's endpoint over the shared repo
-/// constant.
-fn latest_release_url() -> String {
-    format!("https://api.github.com/repos/{}/releases/latest", core::crash::GITHUB_REPO)
-}
-
-/// Human-facing release page for manual downloads.
-fn release_page_url() -> String {
-    format!("https://github.com/{}/releases/latest", core::crash::GITHUB_REPO)
-}
-
 /// The releases index the settings Help row opens.
 fn releases_url() -> String {
     format!("https://github.com/{}/releases", core::crash::GITHUB_REPO)
-}
-
-/// One update check, blocking; the caller runs it off
-/// the UI thread. The egui worker's shape: HTTPS only,
-/// a 30 second budget, a capped answer, parsed by the
-/// shared `core::update` release parser. Failures
-/// carry the sentence the toast and dialog speak.
-fn check_latest_release_blocking() -> Result<core::update::ReleaseInfo, String> {
-    const MAX_RELEASE_BYTES: u64 = 1024 * 1024;
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(30)))
-        .https_only(true)
-        .user_agent(concat!("whatNext/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .into();
-    let mut response = agent.get(&latest_release_url()).call().map_err(|error| match error {
-        ureq::Error::Timeout(_) => {
-            "The update check timed out. Check your connection and try again.".to_owned()
-        }
-        ureq::Error::StatusCode(code) => {
-            format!("The update check failed (HTTP {code}). Try again later.")
-        }
-        _ => "Could not reach the update server. Check your connection.".to_owned(),
-    })?;
-    let body = response
-        .body_mut()
-        .with_config()
-        .limit(MAX_RELEASE_BYTES)
-        .read_to_string()
-        .map_err(|_| "The update server sent an unreadable answer.".to_owned())?;
-    core::update::ReleaseInfo::parse(&body)
-        .map_err(|_| "The update server sent an unreadable answer.".to_owned())
-}
-
-/// The offered version when `release` is newer than
-/// the running build, else `None`. An unparseable own
-/// version refuses the comparison: nothing is offered
-/// on a guess, the egui rule.
-fn offered_version(release: &core::update::ReleaseInfo, current: &str) -> Option<String> {
-    let current = core::update::Version::parse(current)?;
-    release.version.is_newer_than(&current).then(|| release.version.to_string())
 }
 
 /// Fold the backend's standing pairing QR payload
@@ -1455,6 +1401,20 @@ pub struct Shell {
     /// The standing offer's release notes, for the
     /// dialog body. `None` until a check lands one.
     update_notes: Option<String>,
+    /// The standing offer's full release, kept so Update
+    /// now downloads the exact assets the check saw. Set
+    /// only while a newer release stands.
+    update_release: Option<core::update::ReleaseInfo>,
+    /// The staged launch target once a download verified
+    /// and staged: the swapped-in binary, or the verified
+    /// Windows installer. `None` until then, so Ready is
+    /// never claimed before the swap or staging happened.
+    update_target: Option<PathBuf>,
+    /// This copy came from a system package and cannot
+    /// replace itself; the offer points at the release
+    /// page. Read once from the install location, the
+    /// egui classification.
+    update_system_package: bool,
     bug_open: bool,
     bug_filter: IssueFilter,
     bug_query: String,
@@ -1746,6 +1706,12 @@ impl Shell {
             update_dialog_open: false,
             update_check_silent: false,
             update_notes: None,
+            update_release: None,
+            update_target: None,
+            update_system_package: matches!(
+                crate::update::install_location().1,
+                core::update::InstallKind::SystemPackage
+            ),
             bug_open: false,
             bug_filter: IssueFilter::default(),
             bug_query: String::new(),
@@ -1823,6 +1789,9 @@ impl Shell {
         // so the daily gate reads the last completed
         // check across launches, not this process.
         shell.platform.update.last_check_unix = shell.backend.settings().update_last_check;
+        // A previous swap's `.old` backup is retired once
+        // the new copy is running, the egui startup rule.
+        crate::update::cleanup_stale_backup();
         shell.drain_backend_events();
         shell.refresh_view();
         shell.refresh_rows(RowsRefresh::Reset);
@@ -10578,19 +10547,21 @@ impl Shell {
                 self.update_dialog_open = false;
                 cx.notify();
             }
-            ConnectAction::UpdatePrimary => {
-                // The toast's retry after a failed check
-                // re-runs the check; the offer dialog's
-                // primary would download, and no download
-                // stands behind this shell yet.
-                if matches!(self.platform.update.phase, platform::UpdatePhase::Failed(_)) {
-                    self.start_update_check(cx);
-                } else {
-                    self.unavailable("Update download", cx);
+            ConnectAction::UpdatePrimary => match self.platform.update.phase {
+                // The toast's and dialog's retry after a
+                // failure re-runs the check, the egui rule.
+                platform::UpdatePhase::Failed(_) => self.start_update_check(cx),
+                // A system package cannot replace itself:
+                // its offer primary opens the release page.
+                platform::UpdatePhase::Available if self.update_system_package => {
+                    cx.open_url(&crate::update::release_page_url());
                 }
-            }
+                platform::UpdatePhase::Available => self.start_update_download(cx),
+                platform::UpdatePhase::Ready => self.restart_into_update(cx),
+                _ => {}
+            },
             ConnectAction::UpdateReleasePage => {
-                cx.open_url(&release_page_url());
+                cx.open_url(&crate::update::release_page_url());
             }
             ConnectAction::NeedHelp => {
                 cx.open_url(HELP_CENTER_URL);
@@ -12057,9 +12028,8 @@ impl Shell {
     /// platform machine. A newer release opens the offer
     /// dialog with its notes; up to date and failure
     /// answer through the update toast, the failure
-    /// keeping its retry. Downloading the offer is not
-    /// wired in this shell yet, so the dialog primary
-    /// says so instead of pretending.
+    /// keeping its retry. The standing offer's primary
+    /// downloads through `start_update_download`.
     fn start_update_check(&mut self, cx: &mut Context<Self>) {
         self.start_update_check_kind(true, cx);
     }
@@ -12092,7 +12062,7 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let outcome = cx
                 .background_executor()
-                .spawn(async move { check_latest_release_blocking() })
+                .spawn(async move { crate::update::check_latest_release_blocking() })
                 .await;
             this.update(cx, |shell, cx| {
                 let now = std::time::SystemTime::now()
@@ -12100,8 +12070,10 @@ impl Shell {
                     .map_or(0, |elapsed| elapsed.as_secs());
                 match outcome {
                     Ok(release) => {
-                        let offered = offered_version(&release, env!("CARGO_PKG_VERSION"));
+                        let offered =
+                            crate::update::offered_version(&release, env!("CARGO_PKG_VERSION"));
                         shell.update_notes = offered.as_ref().map(|_| release.notes.clone());
+                        shell.update_release = offered.as_ref().map(|_| release.clone());
                         shell.platform.update.check_completed(offered, now);
                         // Stamp only a completed check, and
                         // persist it through the settings
@@ -12117,12 +12089,9 @@ impl Shell {
                                 platform::UpdatePhase::Available
                             );
                     }
-                    Err(message) => {
+                    Err(failure) => {
                         if manual {
-                            shell.platform.update.fail(platform::UpdateFailure::new(
-                                platform::UpdateErrorKind::Network,
-                                message,
-                            ));
+                            shell.platform.update.fail(failure);
                         } else {
                             // Silent failure: back to idle,
                             // no toast, no stamp.
@@ -12136,6 +12105,126 @@ impl Shell {
         })
         .detach();
         cx.notify();
+    }
+
+    /// Downloads the standing offer, the egui
+    /// `start_update_download` shape: the platform asset,
+    /// the checksums and their signature are selected
+    /// before any byte moves (a release that cannot verify
+    /// fails the offer typed, here, not mid-download), the
+    /// dialog closes, and the worker downloads, verifies
+    /// the signed checksums, and stages the result on the
+    /// background executor while a timer folds the byte
+    /// counter into the platform state for the toast's
+    /// percent. Ready is entered only with the staged
+    /// launch target in hand; a failure keeps its kind and
+    /// its retry, and the running binary is untouched.
+    fn start_update_download(&mut self, cx: &mut Context<Self>) {
+        let Some(release) = self.update_release.clone() else {
+            return;
+        };
+        let plan = match crate::update::download_plan(
+            &release,
+            std::env::consts::OS,
+            std::env::consts::ARCH,
+        ) {
+            Ok(plan) => plan,
+            Err(failure) => {
+                self.update_dialog_open = false;
+                self.platform.update.fail(failure);
+                cx.notify();
+                return;
+            }
+        };
+        if !self.platform.update.start_download(plan.asset.size) {
+            return;
+        }
+        self.update_dialog_open = false;
+        self.update_check_silent = false;
+        let progress = std::sync::Arc::new(crate::update::UpdateProgress::default());
+        // Progress ticker: the worker records chunks on the
+        // shared counter; this folds it into the state the
+        // toast paints until the phase leaves Downloading.
+        let ticker = progress.clone();
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(Duration::from_millis(250)).await;
+            let keep = this
+                .update(cx, |shell, cx| {
+                    if shell.platform.update.phase != platform::UpdatePhase::Downloading {
+                        return false;
+                    }
+                    shell.platform.update.record_progress(ticker.received());
+                    cx.notify();
+                    true
+                })
+                .unwrap_or(false);
+            if !keep {
+                break;
+            }
+        })
+        .detach();
+        cx.spawn(async move |this, cx| {
+            let outcome = cx
+                .background_executor()
+                .spawn(async move {
+                    // A worker panic must report as a failed
+                    // download, never take the app down.
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        crate::update::download_verify_stage(&plan, &progress)
+                    }))
+                    .unwrap_or_else(|_| {
+                        Err(platform::UpdateFailure::new(
+                            platform::UpdateErrorKind::WorkerStopped,
+                            "The update download stopped unexpectedly. Please try again.",
+                        ))
+                    })
+                })
+                .await;
+            this.update(cx, |shell, cx| {
+                match outcome {
+                    Ok(target) => {
+                        shell.update_target = Some(target);
+                        if shell.platform.update.download_completed() {
+                            // The staged restart opens its
+                            // dialog for the decision, the
+                            // egui rule.
+                            shell.update_dialog_open = true;
+                        }
+                    }
+                    Err(failure) => {
+                        shell.platform.update.fail(failure);
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Launches the staged update and exits: the freshly
+    /// swapped binary on most platforms, the verified
+    /// installer on Windows (exiting first is what lets it
+    /// replace this copy). When the target cannot be
+    /// started, the app keeps running and says so; the
+    /// staged update stays Ready for the next try, and
+    /// nothing claims an install that did not happen.
+    fn restart_into_update(&mut self, cx: &mut Context<Self>) {
+        let Some(target) = self.update_target.clone() else {
+            return;
+        };
+        match std::process::Command::new(&target).spawn() {
+            Ok(_) => std::process::exit(0),
+            Err(_) => {
+                self.toast(
+                    ToastKind::Info,
+                    crate::update::launch_failure_message(&target),
+                    None,
+                    cx,
+                );
+            }
+        }
     }
 
     /// The 64 pt rail: the top set in native order, the
@@ -13619,8 +13708,8 @@ impl Shell {
             state: &self.platform.update,
             current_version: env!("CARGO_PKG_VERSION"),
             notes: self.update_notes.as_deref(),
-            staged_installer: false,
-            system_package: false,
+            staged_installer: crate::update::target_is_installer(self.update_target.as_deref()),
+            system_package: self.update_system_package,
             dialog_open: self.update_dialog_open,
         };
         if let Some(dialog) =
@@ -14690,13 +14779,15 @@ mod tests {
             notes: String::new(),
             assets: Vec::new(),
         };
-        assert_eq!(offered_version(&release("v0.3.0"), "0.2.0").as_deref(), Some("0.3.0"));
-        assert_eq!(offered_version(&release("v0.2.0"), "0.2.0"), None);
-        assert_eq!(offered_version(&release("v0.1.9"), "0.2.0"), None);
+        assert_eq!(
+            crate::update::offered_version(&release("v0.3.0"), "0.2.0").as_deref(),
+            Some("0.3.0")
+        );
+        assert_eq!(crate::update::offered_version(&release("v0.2.0"), "0.2.0"), None);
+        assert_eq!(crate::update::offered_version(&release("v0.1.9"), "0.2.0"), None);
         // An unparseable own version offers nothing.
-        assert_eq!(offered_version(&release("v9.9.9"), "not-a-version"), None);
-        assert!(latest_release_url().ends_with("/releases/latest"));
-        assert!(release_page_url().contains("/releases/latest"));
+        assert_eq!(crate::update::offered_version(&release("v9.9.9"), "not-a-version"), None);
+        assert!(crate::update::release_page_url().contains("/releases/latest"));
     }
 
     #[test]
