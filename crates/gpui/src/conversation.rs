@@ -835,10 +835,7 @@ fn media_body(theme: Theme, message: &Message, locale: Locale) -> Div {
         body
     } else {
         body.child(
-            div()
-                .w(px(MEDIA_W))
-                .px(px(theme.spacing.half))
-                .child(text_body(theme, &message.body)),
+            div().w(px(MEDIA_W)).px(px(theme.spacing.half)).child(text_body(theme, &message.body)),
         )
     }
 }
@@ -1011,11 +1008,8 @@ fn meta_line(theme: Theme, message: &Message, locale: Locale, overlay: bool) -> 
     line = line.child(div().child(format_clock(message.sent_at)));
     if outgoing && !failed {
         let (ticks, color) = tick_icon(message.status, theme);
-        let color = if overlay && message.status != MessageStatus::Read {
-            colors.popup
-        } else {
-            color
-        };
+        let color =
+            if overlay && message.status != MessageStatus::Read { colors.popup } else { color };
         if let Some(ticks) = ticks {
             line = line.child(icons::element_resting(ticks, icons::SIZE_BADGE, color));
         }

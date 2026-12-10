@@ -451,11 +451,7 @@ fn header<T: 'static>(
                 .justify_center()
                 .cursor_pointer()
                 .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-                .child(icons::element_resting(
-                    icon,
-                    icons::SIZE_MENU,
-                    theme.colors.text_primary,
-                ))
+                .child(icons::element_resting(icon, icons::SIZE_MENU, theme.colors.text_primary))
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, action, cx);
                 })),
@@ -1169,11 +1165,7 @@ fn encryption_body(props: &InfoDockProps<'_>) -> Div {
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(icons::element_resting(
-                    Icon::Key,
-                    icons::SIZE_DISPLAY,
-                    theme.colors.accent,
-                )),
+                .child(icons::element_resting(Icon::Key, icons::SIZE_DISPLAY, theme.colors.accent)),
         )
         .child(
             div()
@@ -1268,12 +1260,7 @@ struct RowSpec {
 }
 
 impl RowSpec {
-    fn action(
-        id: &'static str,
-        icon: Icon,
-        label: impl Into<String>,
-        action: InfoAction,
-    ) -> Self {
+    fn action(id: &'static str, icon: Icon, label: impl Into<String>, action: InfoAction) -> Self {
         Self {
             id,
             id_index: None,
@@ -1286,12 +1273,7 @@ impl RowSpec {
         }
     }
 
-    fn nav(
-        id: &'static str,
-        icon: Icon,
-        label: impl Into<String>,
-        page: InfoSubpage,
-    ) -> Self {
+    fn nav(id: &'static str, icon: Icon, label: impl Into<String>, page: InfoSubpage) -> Self {
         Self {
             trailing: Trailing::Chevron,
             ..Self::action(id, icon, label, InfoAction::OpenSubpage(page))
@@ -1308,12 +1290,7 @@ impl RowSpec {
         Self { trailing: Trailing::Toggle(on), ..Self::action(id, icon, label, action) }
     }
 
-    fn danger(
-        id: &'static str,
-        icon: Icon,
-        label: impl Into<String>,
-        action: InfoAction,
-    ) -> Self {
+    fn danger(id: &'static str, icon: Icon, label: impl Into<String>, action: InfoAction) -> Self {
         Self { danger: true, ..Self::action(id, icon, label, action) }
     }
 }
@@ -1340,13 +1317,11 @@ fn row<T: 'static>(
         .gap(px(theme.spacing.s4))
         .cursor_pointer()
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-        .child(
-            div()
-                .w(px(22.0))
-                .flex()
-                .justify_center()
-                .child(icons::element_resting(spec.icon, icons::SIZE_MENU, icon_ink)),
-        )
+        .child(div().w(px(22.0)).flex().justify_center().child(icons::element_resting(
+            spec.icon,
+            icons::SIZE_MENU,
+            icon_ink,
+        )))
         .child(
             div()
                 .flex_1()

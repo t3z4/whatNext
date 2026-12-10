@@ -2428,11 +2428,7 @@ fn empty_state(theme: Theme, icon: Icon, title: String, body: String) -> Div {
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(icons::element_resting(
-                    icon,
-                    icons::SIZE_LARGE,
-                    colors.text_secondary,
-                )),
+                .child(icons::element_resting(icon, icons::SIZE_LARGE, colors.text_secondary)),
         )
         .child(
             div()
@@ -2998,7 +2994,11 @@ fn media_cell<T: 'static>(
                 .border_1()
                 .border_color(colors.hairline.gpui())
                 .when(selected, |disc| {
-                    disc.child(icons::element_resting(Icon::Check, icons::SIZE_BADGE, colors.on_accent))
+                    disc.child(icons::element_resting(
+                        Icon::Check,
+                        icons::SIZE_BADGE,
+                        colors.on_accent,
+                    ))
                 }),
         );
     }
@@ -3393,8 +3393,14 @@ fn viewer_stage<T: 'static>(
     let item = props.item;
     let (stage_w, stage_h) = viewer_stage_size(props.width);
     let media: AnyElement = if item.view_once {
-        stage_placeholder(theme, Icon::LooksOne, "View once media opens in the chat.", stage_w, stage_h)
-            .into_any_element()
+        stage_placeholder(
+            theme,
+            Icon::LooksOne,
+            "View once media opens in the chat.",
+            stage_w,
+            stage_h,
+        )
+        .into_any_element()
     } else {
         match (item.load, item.viewer_source()) {
             (LoadState::Ready, Some(source)) => {
@@ -3402,7 +3408,8 @@ fn viewer_stage<T: 'static>(
                 sized_image(theme, source, stage_w * zoom, stage_h * zoom, ObjectFit::Contain)
             }
             (LoadState::Loading, _) => {
-                stage_placeholder(theme, Icon::Image, "Loading", stage_w, stage_h).into_any_element()
+                stage_placeholder(theme, Icon::Image, "Loading", stage_w, stage_h)
+                    .into_any_element()
             }
             (LoadState::Failed, _) => {
                 let label = match item.kind {
@@ -3760,9 +3767,8 @@ pub fn render_staged<T: 'static>(
         .map(|(index, item)| {
             let content: AnyElement = match &item.thumb {
                 Some(source) => sized_image(theme, source, tile, tile, ObjectFit::Cover),
-                None => {
-                    tile_placeholder(theme, Icon::Document, item.kind.label(), tile).into_any_element()
-                }
+                None => tile_placeholder(theme, Icon::Document, item.kind.label(), tile)
+                    .into_any_element(),
             };
             let id = item.id;
             div()
