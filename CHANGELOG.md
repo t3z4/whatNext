@@ -8,6 +8,8 @@ versioning.
 
 ### Changed
 
+- The frame failure surface retries from the shared
+  primary button
 - In-chat search shows its match count as plain text
   beside the step arrows, and the field width follows
   the count shown instead of a fixed reserve
