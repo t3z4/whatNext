@@ -42,6 +42,9 @@
 //! | self chat | the own JID from `OwnProfile`, row filed on first open |
 //! | [`Label`] | `LiveLabel` plus chat associations (`LabelEdited`, `ChatLabelChanged`) |
 //! | contact lookup | wire `LookupContact` / `LookupUsername`, answered by port events |
+//! | business profile / catalog / orders | wire `FetchOwnBusinessProfile`, `UpdateOwnBusinessProfile`, `FetchBusinessProfile`, `FetchBusinessCategories`, `FetchCatalog`, `FetchCollections`, `FetchProductImage`, `FetchOrderDetails`, settled by their Fetched/Failed answers |
+//! | [`QuickReply`] | `LiveQuickReply` app-state sync (`QuickReplyEdited`), optimistic save with rollback, delete on ack |
+//! | verified name | wire `FetchVerifiedName`, answered by `VerifiedNameResult` |
 //! | [`Channel`] | `LiveChannel` |
 //! | [`Community`] | core `Community` / `CommunityOverview` |
 //! | [`Call`] | `CallRecord` / core `CallEntry` (missed is a flag there, a direction here) |
@@ -77,8 +80,8 @@ use std::fmt;
 
 use crate::model::{
     Call, Channel, ChannelId, ChannelPost, ChannelRole, Chat, ChatFilter, ChatId, Community,
-    CommunityId, DemoModel, Label, Message, MessageId, Settings, StatusId, StatusUpdate,
-    MAX_PINNED_CHATS,
+    CommunityId, DemoModel, Label, Message, MessageId, PhotoBytes, Settings, StatusId,
+    StatusUpdate, MAX_PINNED_CHATS,
 };
 
 // ---------------------------------------------------------------------------
@@ -391,6 +394,18 @@ pub enum BackendEvent {
         /// Why it failed, in user words.
         message: String,
     },
+    /// Business data moved: a profile, catalog,
+    /// collections, order, category, quick reply or
+    /// verified name answer landed, or an optimistic
+    /// quick reply write applied or rolled back. Readers
+    /// repaint from the business port reads.
+    BusinessChanged,
+    /// A business save settled on the backend: the own
+    /// profile delta or a quick reply delete was
+    /// confirmed (`success`), or refused with the wire's
+    /// user words in `message`. The shell releases its
+    /// in-flight save guard and navigates on success.
+    BusinessSaveSettled { success: bool, message: Option<String> },
 }
 
 /// Lifecycle of the one live call, in the terms the
@@ -609,6 +624,229 @@ pub struct EventDraftFields {
     pub location: String,
     pub link: String,
     pub extra_guests: bool,
+}
+
+// ---------------------------------------------------------------------------
+// Business vocabulary
+// ---------------------------------------------------------------------------
+
+/// One business category: the stable id profile updates
+/// carry and its display name, the wire
+/// `LiveBusinessCategory` whole.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BusinessCategory {
+    pub id: String,
+    pub name: String,
+}
+
+/// One day's opening hours, wire spellings kept (`mon` to
+/// `sun` or full names; `open_24h`, `specific_hours`,
+/// `appointment_only`, `closed`, or a later mode verbatim)
+/// so the surface's own mapping names what it can and
+/// carries the rest unrewritten.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BusinessDayHours {
+    pub day: String,
+    pub mode: String,
+    pub open_minutes: Option<u32>,
+    pub close_minutes: Option<u32>,
+}
+
+/// A business profile as the protocol reports it. The
+/// display name is not here: the contract profile has no
+/// name field, the business's name is the account name.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct BusinessProfile {
+    pub description: String,
+    pub email: Option<String>,
+    pub websites: Vec<String>,
+    pub categories: Vec<BusinessCategory>,
+    pub address: Option<String>,
+    pub hours_timezone: Option<String>,
+    pub hours: Vec<BusinessDayHours>,
+}
+
+/// Where one business profile fetch stands. A fetched
+/// non-business is its own answer, never an empty profile.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BusinessProfileState {
+    /// Not asked yet, or the fetch is in flight.
+    Loading,
+    /// The fetch failed, in user words. Latched until a
+    /// forced retry asks again, the egui rule.
+    Failed(String),
+    /// Fetched: this account has no business profile.
+    NotBusiness,
+    /// Fetched: the profile.
+    Loaded(BusinessProfile),
+}
+
+/// The opening-hours half of a profile update.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BusinessHoursUpdate {
+    pub timezone: Option<String>,
+    pub note: Option<String>,
+    pub days: Vec<BusinessDayHours>,
+}
+
+/// A delta to the account's own business profile: an
+/// outer `None` leaves the field untouched, `Some(None)`
+/// clears a text field, `Some` list replaces it whole.
+/// Only changed fields are set, so a save can never clear
+/// a field the form did not show.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct BusinessProfileUpdate {
+    pub description: Option<Option<String>>,
+    pub email: Option<Option<String>>,
+    pub address: Option<Option<String>>,
+    pub websites: Option<Vec<String>>,
+    /// Category ids, from the profile's own categories or
+    /// the fetched directory.
+    pub categories: Option<Vec<String>>,
+    pub hours: Option<BusinessHoursUpdate>,
+}
+
+impl BusinessProfileUpdate {
+    /// Whether the delta changes nothing; the caller
+    /// closes the editor without sending, the egui rule.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// The business category directory as it stands: the
+/// pickable pairs once fetched, the failure latch beside
+/// them. A directory fetched earlier survives a failed
+/// refresh, the egui rule.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct BusinessCategories {
+    pub categories: Vec<BusinessCategory>,
+    pub loading: bool,
+    pub failed: Option<String>,
+    /// A fetch has landed at least once.
+    pub landed: bool,
+}
+
+/// One catalog product. Only `id` is guaranteed; the
+/// image bytes ride once the caller-side fetch landed,
+/// and a product with none keeps the neutral tile.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BusinessProduct {
+    pub id: String,
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub price_amount_1000: Option<i64>,
+    pub sale_amount_1000: Option<i64>,
+    pub price_currency: Option<String>,
+    pub availability: Option<String>,
+    pub hidden: bool,
+    pub image_url: Option<String>,
+    pub image: Option<PhotoBytes>,
+}
+
+/// A named group of products; the inline products are a
+/// prefix of the collection, never dressed as the whole.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BusinessCollection {
+    pub id: Option<String>,
+    pub name: Option<String>,
+    pub products: Vec<BusinessProduct>,
+}
+
+/// One business's catalog as the port holds it: the flat
+/// pages loaded so far, the collections answer and the
+/// paging state, mirroring the egui `CatalogState`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct BusinessCatalog {
+    pub products: Vec<BusinessProduct>,
+    pub collections: Option<Vec<BusinessCollection>>,
+    pub loading: bool,
+    pub collections_loading: bool,
+    pub failed: Option<String>,
+    pub collections_failed: Option<String>,
+    pub has_next_page: bool,
+    /// A first page has landed.
+    pub landed: bool,
+}
+
+/// One order line item, as quoted when placed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BusinessOrderItem {
+    pub name: Option<String>,
+    pub price_amount_1000: Option<i64>,
+    pub price_currency: Option<String>,
+    pub quantity: Option<i64>,
+    pub variant: Vec<(String, String)>,
+}
+
+/// An order's line items and totals.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BusinessOrder {
+    pub items: Vec<BusinessOrderItem>,
+    pub subtotal_amount_1000: Option<i64>,
+    pub total_amount_1000: Option<i64>,
+    pub currency: Option<String>,
+}
+
+/// One order in the orders list, resolved from its order
+/// message. The per-order token never leaves the backend:
+/// the details fetch names the chat and order id and the
+/// adapter supplies the capability it filed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BusinessOrderSummary {
+    pub chat_id: ChatId,
+    pub order_id: String,
+    /// The other party's display name as the roster
+    /// states it.
+    pub peer_name: String,
+    pub item_count: u32,
+    pub total_amount_1000: i64,
+    pub currency: String,
+    /// Status, wire spelling (`INQUIRY`, `ACCEPTED`,
+    /// `DECLINED`, or a later spelling verbatim).
+    pub status: String,
+    /// When it was placed, model minutes.
+    pub placed_minutes: i64,
+}
+
+/// Where one order's details fetch stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BusinessOrderLoad {
+    Loading,
+    Loaded(BusinessOrder),
+    Failed(String),
+}
+
+/// One synced business quick reply.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuickReply {
+    pub id: String,
+    pub shortcut: String,
+    pub message: String,
+    pub keywords: Vec<String>,
+    pub count: i32,
+}
+
+/// The quick reply editor's save rule, shared by both
+/// shipped backends: a message and a trigger that can
+/// actually trigger (no slash, no whitespace). Answers
+/// the trimmed shortcut and message.
+pub(crate) fn validate_quick_reply(
+    shortcut: &str,
+    message: &str,
+) -> BackendResult<(String, String)> {
+    if message.trim().is_empty() {
+        return Err(BackendError::Invalid("Enter a message."));
+    }
+    let shortcut = shortcut.trim();
+    if shortcut.is_empty() {
+        return Err(BackendError::Invalid("Enter a shortcut."));
+    }
+    if shortcut.chars().any(|c| c == '/' || c.is_whitespace()) {
+        return Err(BackendError::Invalid("Shortcuts can't contain spaces or slashes."));
+    }
+    Ok((shortcut.to_owned(), message.trim().to_owned()))
 }
 
 // ---------------------------------------------------------------------------
@@ -1304,6 +1542,143 @@ pub trait BackendPort {
         Err(BackendError::Unsupported("contact lookup"))
     }
 
+    // -- business ------------------------------------------------------------
+
+    /// The account's own business profile as it stands.
+    /// The default never asked; both shipped backends
+    /// carry the real fetch state.
+    fn own_business_profile(&self) -> BusinessProfileState {
+        BusinessProfileState::Loading
+    }
+
+    /// Asks for the own business profile unless it is
+    /// already here, in flight, or failure-latched;
+    /// `force` is the retry gesture and clears the latch
+    /// first, the egui rule. The answer lands as
+    /// [`BackendEvent::BusinessChanged`].
+    fn request_own_business_profile(&mut self, _force: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("business profile"))
+    }
+
+    /// One chat partner's business profile as it stands.
+    fn business_profile(&self, _chat_id: ChatId) -> BusinessProfileState {
+        BusinessProfileState::Loading
+    }
+
+    /// Asks for one chat's business profile, fetch-once
+    /// with the failure latch; `force` retries.
+    fn request_business_profile(&mut self, _chat_id: ChatId, _force: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("business profile"))
+    }
+
+    /// Applies a delta to the own business profile. The
+    /// live adapter dispatches only; settlement answers
+    /// [`BackendEvent::BusinessSaveSettled`] and a landed
+    /// save re-reads the profile so the surface shows
+    /// what the server kept, the egui rule. The demo
+    /// backend applies at once and settles immediately.
+    fn save_own_business_profile(&mut self, _update: BusinessProfileUpdate) -> BackendResult<()> {
+        Err(BackendError::Unsupported("save business profile"))
+    }
+
+    /// The business category directory as it stands.
+    fn business_categories(&self) -> BusinessCategories {
+        BusinessCategories::default()
+    }
+
+    /// Asks for the category directory unless it is here
+    /// or in flight; a failed fetch may be asked again.
+    fn request_business_categories(&mut self) -> BackendResult<()> {
+        Err(BackendError::Unsupported("business categories"))
+    }
+
+    /// One business's catalog as loaded so far; `None`
+    /// is the account's own catalog.
+    fn business_catalog(&self, _chat_id: Option<ChatId>) -> BusinessCatalog {
+        BusinessCatalog::default()
+    }
+
+    /// Asks for a catalog page: the first page (or its
+    /// retry) with `next` false, the page behind the
+    /// load-more cursor with `next` true. A page already
+    /// in flight is not asked twice.
+    fn request_business_catalog(
+        &mut self,
+        _chat_id: Option<ChatId>,
+        _next: bool,
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("catalog"))
+    }
+
+    /// Asks for a catalog's collections, or retries a
+    /// failed collections fetch.
+    fn request_business_collections(&mut self, _chat_id: Option<ChatId>) -> BackendResult<()> {
+        Err(BackendError::Unsupported("collections"))
+    }
+
+    /// Synced quick replies in arrival order.
+    fn quick_replies(&self) -> Vec<QuickReply> {
+        Vec::new()
+    }
+
+    /// Creates or edits a quick reply, answering the
+    /// standing id. The live adapter sends the wire
+    /// `SaveQuickReply` (the usage count it last saw
+    /// rides along) and applies at once; a wire
+    /// `QuickReplyFailed` rolls back and answers
+    /// [`BackendEvent::ActionFailed`]. The editor's rule
+    /// refuses before anything leaves.
+    fn save_quick_reply(
+        &mut self,
+        _id: Option<&str>,
+        _shortcut: &str,
+        _message: &str,
+        _keywords: &[String],
+    ) -> BackendResult<String> {
+        Err(BackendError::Unsupported("save quick reply"))
+    }
+
+    /// Deletes a quick reply. The live adapter dispatches
+    /// only; the row leaves on `QuickReplyDeleted` and
+    /// settlement answers
+    /// [`BackendEvent::BusinessSaveSettled`]. The demo
+    /// backend applies at once.
+    fn delete_quick_reply(&mut self, _id: &str) -> BackendResult<()> {
+        Err(BackendError::Unsupported("delete quick reply"))
+    }
+
+    /// Orders from order messages, newest first.
+    fn business_orders(&self) -> Vec<BusinessOrderSummary> {
+        Vec::new()
+    }
+
+    /// One order's details load state, once asked.
+    fn business_order_load(&self, _chat_id: ChatId, _order_id: &str) -> Option<BusinessOrderLoad> {
+        None
+    }
+
+    /// Asks for one order's line items and totals. An
+    /// order message that carried no token cannot
+    /// authorize a fetch and settles failed with that
+    /// reason, the egui dialog rule.
+    fn request_business_order(&mut self, _chat_id: ChatId, _order_id: &str) -> BackendResult<()> {
+        Err(BackendError::Unsupported("order details"))
+    }
+
+    /// The certified business name last answered for one
+    /// chat (`None` chat is the own account), when the
+    /// identity holds one.
+    fn verified_name(&self, _chat_id: Option<ChatId>) -> Option<String> {
+        None
+    }
+
+    /// Asks for one identity's certified business name,
+    /// fetch-once; a transport failure emits nothing on
+    /// the wire, so a later ask may retry.
+    fn request_verified_name(&mut self, _chat_id: Option<ChatId>) -> BackendResult<()> {
+        Err(BackendError::Unsupported("verified name"))
+    }
+
     // -- settings and events -------------------------------------------------
 
     fn settings(&self) -> Settings;
@@ -1502,12 +1877,155 @@ pub(crate) fn validate_label_name(
 /// contract a live adapter will implement. It starts connected and
 /// queues [`BackendEvent::Connected`] so the shell's event routing is
 /// exercised from the first frame.
+/// The demo account's business data: labelled demo
+/// fixtures behind the same port reads the live adapter
+/// serves from the wire, so the business pages paint
+/// real rows in demo and edits apply at once. Nothing
+/// here pretends to sync.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct DemoBusiness {
+    own_profile: BusinessProfileState,
+    categories: BusinessCategories,
+    catalog: BusinessCatalog,
+    quick_replies: Vec<QuickReply>,
+    orders: Vec<BusinessOrderSummary>,
+    order_loads: BTreeMap<String, BusinessOrderLoad>,
+    next_quick_reply_id: u64,
+}
+
+impl DemoBusiness {
+    fn demo() -> Self {
+        let day = |day: &str, mode: &str, open: Option<u32>, close: Option<u32>| BusinessDayHours {
+            day: day.to_owned(),
+            mode: mode.to_owned(),
+            open_minutes: open,
+            close_minutes: close,
+        };
+        let product =
+            |id: &str, name: &str, price: Option<i64>, availability: &str| BusinessProduct {
+                id: id.to_owned(),
+                name: Some(name.to_owned()),
+                description: None,
+                price_amount_1000: price,
+                sale_amount_1000: None,
+                price_currency: Some("IDR".to_owned()),
+                availability: Some(availability.to_owned()),
+                hidden: false,
+                image_url: None,
+                image: None,
+            };
+        let beans = product("demo-beans", "Demo Arabica Beans 200g", Some(85_000_000), "IN_STOCK");
+        let cold_brew =
+            product("demo-cold-brew", "Demo Cold Brew Bottle 250ml", Some(35_000_000), "IN_STOCK");
+        Self {
+            own_profile: BusinessProfileState::Loaded(BusinessProfile {
+                description: "Demo business profile. Edits apply locally in demo mode.".to_owned(),
+                email: Some("shop@demo.example".to_owned()),
+                websites: vec!["https://demo.example".to_owned()],
+                categories: vec![BusinessCategory {
+                    id: "demo-cat-cafe".to_owned(),
+                    name: "Cafe".to_owned(),
+                }],
+                address: Some("Jl. Demo No. 8, Balikpapan".to_owned()),
+                hours_timezone: Some("Asia/Makassar".to_owned()),
+                hours: vec![
+                    day("mon", "specific_hours", Some(480), Some(1020)),
+                    day("tue", "specific_hours", Some(480), Some(1020)),
+                    day("wed", "specific_hours", Some(480), Some(1020)),
+                    day("thu", "specific_hours", Some(480), Some(1020)),
+                    day("fri", "specific_hours", Some(480), Some(1020)),
+                    day("sat", "specific_hours", Some(540), Some(840)),
+                    day("sun", "closed", None, None),
+                ],
+            }),
+            categories: BusinessCategories {
+                categories: vec![
+                    BusinessCategory { id: "demo-cat-cafe".to_owned(), name: "Cafe".to_owned() },
+                    BusinessCategory {
+                        id: "demo-cat-bakery".to_owned(),
+                        name: "Bakery".to_owned(),
+                    },
+                ],
+                loading: false,
+                failed: None,
+                landed: true,
+            },
+            catalog: BusinessCatalog {
+                collections: Some(vec![BusinessCollection {
+                    id: Some("demo-starter".to_owned()),
+                    name: Some("Demo starter kits".to_owned()),
+                    products: vec![beans.clone()],
+                }]),
+                products: vec![beans, cold_brew],
+                landed: true,
+                ..BusinessCatalog::default()
+            },
+            quick_replies: vec![QuickReply {
+                id: "demo-quick-thanks".to_owned(),
+                shortcut: "thanks".to_owned(),
+                message: "Thank you for your order.".to_owned(),
+                keywords: vec!["demo".to_owned()],
+                count: 0,
+            }],
+            orders: Vec::new(),
+            order_loads: BTreeMap::new(),
+            next_quick_reply_id: 1,
+        }
+    }
+
+    /// Merges one profile delta with the contract's
+    /// semantics, the fake backend's merge rule.
+    fn apply_update(&mut self, update: BusinessProfileUpdate) {
+        let BusinessProfileState::Loaded(profile) = &mut self.own_profile else {
+            return;
+        };
+        if let Some(description) = update.description {
+            profile.description = description.unwrap_or_default();
+        }
+        if let Some(email) = update.email {
+            profile.email = email;
+        }
+        if let Some(address) = update.address {
+            profile.address = address;
+        }
+        if let Some(websites) = update.websites {
+            profile.websites = websites;
+        }
+        if let Some(categories) = update.categories {
+            profile.categories = categories
+                .iter()
+                .map(|id| {
+                    let name = profile
+                        .categories
+                        .iter()
+                        .find(|c| &c.id == id)
+                        .map(|c| c.name.clone())
+                        .or_else(|| {
+                            self.categories
+                                .categories
+                                .iter()
+                                .find(|c| &c.id == id)
+                                .map(|c| c.name.clone())
+                        })
+                        .unwrap_or_else(|| id.clone());
+                    BusinessCategory { id: id.clone(), name }
+                })
+                .collect();
+        }
+        if let Some(hours) = update.hours {
+            profile.hours_timezone = hours.timezone;
+            profile.hours = hours.days;
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DemoBackend {
     model: DemoModel,
     events: Vec<BackendEvent>,
     /// Minted label ids stay deterministic in demo.
     next_label_id: u64,
+    business: DemoBusiness,
 }
 
 impl Default for DemoBackend {
@@ -1524,7 +2042,25 @@ impl DemoBackend {
 
     #[must_use]
     pub fn from_model(model: DemoModel) -> Self {
-        Self { model, events: vec![BackendEvent::Connected], next_label_id: 1 }
+        let mut business = DemoBusiness::demo();
+        // One labelled demo order against the first direct
+        // chat, so the orders pages paint through the same
+        // reads a live order message feeds.
+        if let Some(chat) =
+            model.chats().iter().find(|chat| chat.kind == crate::model::ChatKind::Direct)
+        {
+            business.orders.push(BusinessOrderSummary {
+                chat_id: chat.id,
+                order_id: "demo-order-1".to_owned(),
+                peer_name: chat.name.clone(),
+                item_count: 3,
+                total_amount_1000: 205_000_000,
+                currency: "IDR".to_owned(),
+                status: "ACCEPTED".to_owned(),
+                placed_minutes: chat.last_activity,
+            });
+        }
+        Self { model, events: vec![BackendEvent::Connected], next_label_id: 1, business }
     }
 
     /// Read-only view of the underlying model for surfaces that have
@@ -2385,6 +2921,152 @@ impl BackendPort for DemoBackend {
             .filter(|id| self.model.chat(*id).is_some())
             .ok_or(BackendError::Unsupported("contact lookup"))?;
         self.events.push(BackendEvent::ContactResolved(chat_id));
+        Ok(())
+    }
+
+    fn own_business_profile(&self) -> BusinessProfileState {
+        self.business.own_profile.clone()
+    }
+
+    fn request_own_business_profile(&mut self, _force: bool) -> BackendResult<()> {
+        Ok(())
+    }
+
+    fn business_profile(&self, chat_id: ChatId) -> BusinessProfileState {
+        // The demo roster holds no other business; say so
+        // as the fetched answer it is.
+        if self.model.chat(chat_id).is_some() {
+            BusinessProfileState::NotBusiness
+        } else {
+            BusinessProfileState::Failed("That chat is no longer available.".to_owned())
+        }
+    }
+
+    fn request_business_profile(&mut self, chat_id: ChatId, _force: bool) -> BackendResult<()> {
+        self.require_chat(chat_id)?;
+        Ok(())
+    }
+
+    fn save_own_business_profile(&mut self, update: BusinessProfileUpdate) -> BackendResult<()> {
+        self.business.apply_update(update);
+        self.events.push(BackendEvent::BusinessChanged);
+        self.events.push(BackendEvent::BusinessSaveSettled { success: true, message: None });
+        Ok(())
+    }
+
+    fn business_categories(&self) -> BusinessCategories {
+        self.business.categories.clone()
+    }
+
+    fn request_business_categories(&mut self) -> BackendResult<()> {
+        Ok(())
+    }
+
+    fn business_catalog(&self, _chat_id: Option<ChatId>) -> BusinessCatalog {
+        self.business.catalog.clone()
+    }
+
+    fn request_business_catalog(
+        &mut self,
+        _chat_id: Option<ChatId>,
+        _next: bool,
+    ) -> BackendResult<()> {
+        Ok(())
+    }
+
+    fn request_business_collections(&mut self, _chat_id: Option<ChatId>) -> BackendResult<()> {
+        Ok(())
+    }
+
+    fn quick_replies(&self) -> Vec<QuickReply> {
+        self.business.quick_replies.clone()
+    }
+
+    fn save_quick_reply(
+        &mut self,
+        id: Option<&str>,
+        shortcut: &str,
+        message: &str,
+        keywords: &[String],
+    ) -> BackendResult<String> {
+        let (shortcut, message) = validate_quick_reply(shortcut, message)?;
+        let id = match id {
+            Some(id) => {
+                let Some(reply) =
+                    self.business.quick_replies.iter_mut().find(|reply| reply.id == id)
+                else {
+                    return Err(BackendError::Invalid("That quick reply is no longer available."));
+                };
+                reply.shortcut = shortcut;
+                reply.message = message;
+                reply.keywords = keywords.to_vec();
+                id.to_owned()
+            }
+            None => {
+                let minted = format!("demo-quick-{}", self.business.next_quick_reply_id);
+                self.business.next_quick_reply_id += 1;
+                self.business.quick_replies.push(QuickReply {
+                    id: minted.clone(),
+                    shortcut,
+                    message,
+                    keywords: keywords.to_vec(),
+                    count: 0,
+                });
+                minted
+            }
+        };
+        self.events.push(BackendEvent::BusinessChanged);
+        Ok(id)
+    }
+
+    fn delete_quick_reply(&mut self, id: &str) -> BackendResult<()> {
+        let before = self.business.quick_replies.len();
+        self.business.quick_replies.retain(|reply| reply.id != id);
+        if self.business.quick_replies.len() == before {
+            return Err(BackendError::Invalid("That quick reply is no longer available."));
+        }
+        self.events.push(BackendEvent::BusinessChanged);
+        self.events.push(BackendEvent::BusinessSaveSettled { success: true, message: None });
+        Ok(())
+    }
+
+    fn business_orders(&self) -> Vec<BusinessOrderSummary> {
+        self.business.orders.clone()
+    }
+
+    fn business_order_load(&self, _chat_id: ChatId, order_id: &str) -> Option<BusinessOrderLoad> {
+        self.business.order_loads.get(order_id).cloned()
+    }
+
+    fn request_business_order(&mut self, _chat_id: ChatId, order_id: &str) -> BackendResult<()> {
+        if !self.business.orders.iter().any(|order| order.order_id == order_id) {
+            return Err(BackendError::Invalid("That order is no longer available."));
+        }
+        let item = |name: &str, price: i64, quantity: i64| BusinessOrderItem {
+            name: Some(name.to_owned()),
+            price_amount_1000: Some(price),
+            price_currency: Some("IDR".to_owned()),
+            quantity: Some(quantity),
+            variant: Vec::new(),
+        };
+        self.business.order_loads.insert(
+            order_id.to_owned(),
+            BusinessOrderLoad::Loaded(BusinessOrder {
+                items: vec![
+                    item("Demo Arabica Beans 200g", 85_000_000, 2),
+                    item("Demo Cold Brew Bottle 250ml", 35_000_000, 1),
+                ],
+                subtotal_amount_1000: Some(205_000_000),
+                total_amount_1000: Some(205_000_000),
+                currency: Some("IDR".to_owned()),
+            }),
+        );
+        self.events.push(BackendEvent::BusinessChanged);
+        Ok(())
+    }
+
+    fn request_verified_name(&mut self, _chat_id: Option<ChatId>) -> BackendResult<()> {
+        // Demo holds no certified name and invents none.
         Ok(())
     }
 
@@ -3267,6 +3949,62 @@ mod tests {
         assert_eq!(snapshot.now_minutes(), newest);
         // Selection starts empty; the shell stamps its own.
         assert_eq!(snapshot.selected_chat(), None);
+    }
+
+    #[test]
+    fn demo_business_profile_catalog_orders_and_quick_replies() {
+        let mut backend = DemoBackend::demo();
+        backend.drain_events();
+        // Labelled demo fixtures stand behind every read.
+        let BusinessProfileState::Loaded(profile) = backend.own_business_profile() else {
+            panic!("demo own profile loads");
+        };
+        assert!(profile.description.contains("Demo"));
+        assert_eq!(backend.business_categories().categories.len(), 2);
+        let catalog = backend.business_catalog(None);
+        assert!(catalog.landed);
+        assert_eq!(catalog.products.len(), 2);
+        assert_eq!(catalog.collections.as_ref().map(Vec::len), Some(1));
+        assert_eq!(backend.business_profile(ChatId(1)), BusinessProfileState::NotBusiness);
+        assert_eq!(backend.verified_name(None), None);
+        // A profile delta merges and settles at once.
+        backend
+            .save_own_business_profile(BusinessProfileUpdate {
+                description: Some(Some("Updated demo shop.".to_owned())),
+                email: Some(None),
+                ..BusinessProfileUpdate::default()
+            })
+            .unwrap();
+        assert_eq!(
+            backend.drain_events(),
+            vec![
+                BackendEvent::BusinessChanged,
+                BackendEvent::BusinessSaveSettled { success: true, message: None },
+            ]
+        );
+        let BusinessProfileState::Loaded(profile) = backend.own_business_profile() else {
+            panic!("demo own profile still loads");
+        };
+        assert_eq!(profile.description, "Updated demo shop.");
+        assert_eq!(profile.email, None);
+        // Quick replies validate, save, and delete locally.
+        assert!(matches!(
+            backend.save_quick_reply(None, "two words", "Hi", &[]),
+            Err(BackendError::Invalid(_))
+        ));
+        let id = backend.save_quick_reply(None, "hours", "Open 9 to 5.", &[]).unwrap();
+        assert_eq!(backend.quick_replies().len(), 2);
+        backend.delete_quick_reply(&id).unwrap();
+        assert_eq!(backend.quick_replies().len(), 1);
+        assert!(backend.delete_quick_reply(&id).is_err());
+        // The demo order resolves its details.
+        let orders = backend.business_orders();
+        assert_eq!(orders.len(), 1);
+        backend.request_business_order(orders[0].chat_id, &orders[0].order_id).unwrap();
+        assert!(matches!(
+            backend.business_order_load(orders[0].chat_id, &orders[0].order_id),
+            Some(BusinessOrderLoad::Loaded(order)) if order.items.len() == 2
+        ));
     }
 
     #[test]

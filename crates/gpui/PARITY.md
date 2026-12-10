@@ -1905,3 +1905,55 @@ Main and staging are never touched. PR #624 stays draft.
   this lane), the in-call stage, roster, waiting room
   and preview tile in a real GPU window, remote video
   frames, and GPU-window compositing.
+
+- Batch 17 business wire lane (branch
+  `feat/gpui-biz17-wire`, base `3dbd3a9`): the business
+  tools toasts became real actions over new port
+  vocabulary, grounded in the egui business surfaces and
+  the backend contract. The port carries the own and
+  chat business profiles, the category directory, the
+  catalog with collections and product image bytes,
+  orders filed from order messages (the token stays in
+  the adapter), quick replies, and the verified name.
+  Wired with the egui settlement rules: profile and
+  hours saves send only the changed delta (name through
+  the push-name path, websites deduped and capped with
+  extras kept, categories by id, an empty delta closes
+  without sending) and settle on
+  `OwnBusinessProfileSaved` with a re-read, failures
+  speaking in the editor; catalog pages append deduped
+  by product id with hidden products kept for the own
+  catalog and dropped for a browsed one, collections
+  and product images fetch once, retries and load-more
+  dispatch their fetches; Add to cart reads the real
+  catalog product; orders list from order messages and
+  details fetch on open and retry, a tokenless order
+  settling failed with its reason; quick replies sync,
+  save optimistic with rollback, delete on ack behind
+  the confirm dialog; business labels read, save and
+  delete through the label port and filter opens the
+  label chats page; profile links open through the OS,
+  share copies the first website, and every business
+  form field takes shell text entry. Demo carries
+  labelled demo fixtures and applies at once. Still
+  honestly unavailable, each naming its reason: placing
+  or accepting an order, catalog item writes, and away
+  and greeting saves (no linked-device command stands
+  in the contract for any of them), and payments (no
+  payments backend; the page keeps its notice card).
+  Gate on the lane box (folk-upstash-140,
+  fit-stallion-21890, refused to resume, so the gate ran
+  on its replacement folk-upstash-140b,
+  ready-guppy-53856, cloned at `44d771a`, patch applied,
+  sha256 verified on transfer and formatted files
+  verified identical local versus box; the box needed
+  pkg-config, fontconfig, xcb, xkbcommon, wayland and
+  ssl dev packages): fmt clean, clippy `--all-targets
+  -D warnings` clean with and without `headless-shots`,
+  480 tests passed in both configurations (1 ignored
+  capture with the feature), two of them new demo and
+  live wire tests for the business reads and writes.
+  Still UNVERIFIED: every new live wire path against a
+  real linked account (no QR scan in this lane), the
+  business pages in a real GPU window, and GPU-window
+  compositing.
