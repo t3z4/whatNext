@@ -24,12 +24,17 @@
 //! black-alpha bar inside the stage's bottom edge, the
 //! play or pause toggle in its 36pt slot, the 4pt seek
 //! track filled in the accent with its 12pt knob, the
-//! `position / duration` clock, and the mute toggle only
-//! while a sound track is actually playing. A press or
+//! `position / duration` clock, the mute toggle only
+//! while a sound track is actually playing, and the
+//! fullscreen toggle at the bar's right edge. A press or
 //! drag on the track seeks to the pointer's fraction.
-//! Fullscreen is not carried: the GPUI shell has no
-//! window fullscreen wiring yet, so no control is faked
-//! for it. Failure and sound-track notes are the typed
+//! Fullscreen reports through [`TransportAction`] like
+//! every other gesture: the shell owns the window and
+//! calls gpui-ce's `Window::toggle_fullscreen`, and the
+//! caller feeds the window's real state back in
+//! [`TransportState::fullscreen`] so the glyph and label
+//! never claim a mode the window is not in. Failure and
+//! sound-track notes are the typed
 //! [`video::VideoError`] values in the viewer's words,
 //! copied from the egui locale catalogs.
 
@@ -76,6 +81,8 @@ pub enum TransportAction {
     Seek(f64),
     /// Mute or unmute toggle.
     ToggleMute,
+    /// Fullscreen toggle; the caller owns the window.
+    ToggleFullscreen,
 }
 
 /// One frame of transport facts, snapshot for painting:
@@ -90,6 +97,9 @@ pub struct TransportState {
     pub duration_secs: f64,
     /// Mute state, `None` with no sound track playing.
     pub muted: Option<bool>,
+    /// The window is fullscreen, as the shell reads it
+    /// from the platform; the stage itself never knows.
+    pub fullscreen: bool,
 }
 
 /// A playing (or paused) video on one viewer surface.
@@ -167,6 +177,9 @@ impl VideoStage {
             position_secs: self.player.position(),
             duration_secs: self.player.info.duration_secs,
             muted: self.player.has_audio().then(|| self.player.is_muted()),
+            // The shell overwrites this with the window's
+            // real state; a stage alone cannot know it.
+            fullscreen: false,
         }
     }
 
@@ -186,6 +199,12 @@ impl VideoStage {
 
     /// Applies one transport gesture.
     pub fn apply(&mut self, action: TransportAction) {
+        // Fullscreen is the window's, not the player's:
+        // the caller intercepts it, and it must not take
+        // playback back from the viewer's freeze either.
+        if matches!(action, TransportAction::ToggleFullscreen) {
+            return;
+        }
         // A hand on the transport takes playback back from
         // the viewer's freeze bookkeeping.
         self.viewer_paused = false;
@@ -193,6 +212,7 @@ impl VideoStage {
             TransportAction::TogglePlay => self.player.toggle(),
             TransportAction::Seek(target) => self.player.seek(target),
             TransportAction::ToggleMute => self.player.toggle_mute(),
+            TransportAction::ToggleFullscreen => {}
         }
     }
 
@@ -308,7 +328,8 @@ pub fn video_error_text(error: &video::VideoError, locale: Locale) -> String {
 
 /// The transport bar inside the stage's bottom edge:
 /// play or pause, the seek track with its knob, the
-/// clock, and mute while sound plays. Gestures report
+/// clock, mute while sound plays, and fullscreen at the
+/// right edge, the egui bar's order. Gestures report
 /// through `on_action`; the bar owns no player.
 pub fn render_transport<T: 'static, F>(
     theme: Theme,
@@ -325,11 +346,12 @@ where
     let position = state.position_secs.clamp(0.0, duration.max(0.0));
     let fraction = if duration > 0.0 { (position / duration).clamp(0.0, 1.0) } else { 0.0 };
     let clock = format!("{} / {}", video_clock(position), video_clock(duration));
-    // The seek track takes what the play slot, the clock
-    // and the mute slot leave of the stage width, so the
-    // filled part and knob measure in exact points.
+    // The seek track takes what the play slot, the clock,
+    // the mute slot and the fullscreen slot leave of the
+    // stage width, so the filled part and knob measure in
+    // exact points.
     let mute_w = if state.muted.is_some() { SLOT } else { 0.0 };
-    let track_w = (width - SLOT - 88.0 - mute_w).max(40.0);
+    let track_w = (width - SLOT - 88.0 - mute_w - SLOT).max(40.0);
     let filled_w = track_w * fraction as f32;
 
     let play_label =
@@ -461,10 +483,23 @@ where
             mute_label,
             TransportAction::ToggleMute,
             cx,
-            on_action,
+            on_action.clone(),
         ));
     }
-    bar
+    // Fullscreen, the bar's right edge, the egui seat.
+    let fullscreen_label = status::s(
+        if state.fullscreen { "viewer.exit_fullscreen" } else { "viewer.fullscreen" },
+        locale,
+    )
+    .to_owned();
+    bar.child(transport_button(
+        "video-transport-fullscreen",
+        if state.fullscreen { Icon::FullscreenExit } else { Icon::Fullscreen },
+        fullscreen_label,
+        TransportAction::ToggleFullscreen,
+        cx,
+        on_action,
+    ))
 }
 
 /// One 36pt transport button: white glyph, soft wash on
@@ -541,6 +576,17 @@ mod tests {
         assert_eq!(pixels, vec![30, 20, 10, 255, 3, 2, 1, 128]);
         assert!(frame_source(2, 1, &[0; 7]).is_none());
         assert!(frame_source(1, 1, &[255, 0, 0, 255]).is_some());
+    }
+
+    #[test]
+    fn fullscreen_words_resolve_in_both_locales() {
+        for locale in [Locale::En, Locale::Id] {
+            for key in ["viewer.fullscreen", "viewer.exit_fullscreen"] {
+                assert_ne!(status::s(key, locale), key);
+            }
+        }
+        assert_eq!(status::s("viewer.fullscreen", Locale::En), "Fullscreen");
+        assert_eq!(status::s("viewer.exit_fullscreen", Locale::Id), "Keluar dari layar penuh");
     }
 
     #[test]

@@ -56,6 +56,7 @@ use gpui::{
     ImageSource, KeyDownEvent, MouseButton, ObjectFit, Role, Stateful, StyledImage,
 };
 
+use crate::i18n::Locale;
 use crate::icons::{self, Icon};
 use crate::model::{ChatId, Message, StatusId};
 use crate::primitives::{surface, NavKey, CONTEXT_PAD_Y, CONTEXT_ROW_H};
@@ -719,7 +720,9 @@ pub struct ViewerState {
     pub zoom: f32,
     /// Header and footer chrome visible.
     pub chrome: bool,
-    /// Fullscreen requested; the shell owns the window change.
+    /// The window is fullscreen, as the shell reads it
+    /// from the platform; the shell owns the change and
+    /// keeps this in step with the real window.
     pub fullscreen: bool,
 }
 
@@ -2263,8 +2266,9 @@ pub struct GalleryProps<'a> {
     /// Playback facts while the caller's player stands
     /// on the viewer's video item.
     pub playback: Option<&'a crate::status::VideoPlayback>,
-    /// Locale for the transport words.
-    pub locale: crate::i18n::Locale,
+    /// Locale for the transport words and the viewer's
+    /// fullscreen toggle.
+    pub locale: Locale,
 }
 
 impl<'a> GalleryProps<'a> {
@@ -2278,7 +2282,7 @@ impl<'a> GalleryProps<'a> {
             width: 376.0,
             in_channel: false,
             playback: None,
-            locale: crate::i18n::Locale::default(),
+            locale: Locale::default(),
         }
     }
 }
@@ -2304,8 +2308,9 @@ pub struct ViewerProps<'a> {
     /// on this video item; `None` paints the poster
     /// with its play disc, the pre-fetch stage.
     pub playback: Option<&'a crate::status::VideoPlayback>,
-    /// Locale for the transport words.
-    pub locale: crate::i18n::Locale,
+    /// Locale for the transport words and the fullscreen
+    /// toggle.
+    pub locale: Locale,
 }
 
 /// Attach menu frame: state plus the rows this chat disables.
@@ -3815,10 +3820,13 @@ fn viewer_header<T: 'static>(
         .child(icon_button(
             theme,
             "media-viewer-fullscreen",
-            Icon::Fullscreen,
+            if props.state.fullscreen { Icon::FullscreenExit } else { Icon::Fullscreen },
             false,
             ink,
-            "Fullscreen",
+            crate::status::s(
+                if props.state.fullscreen { "viewer.exit_fullscreen" } else { "viewer.fullscreen" },
+                props.locale,
+            ),
             MediaAction::ViewerToggleFullscreen,
             cx,
             on_action,
@@ -3917,6 +3925,7 @@ fn viewer_stage<T: 'static>(
                 position_secs: playback.position_secs,
                 duration_secs: playback.duration_secs,
                 muted: playback.muted,
+                fullscreen: playback.fullscreen,
             };
             let mut foot = div()
                 .absolute()

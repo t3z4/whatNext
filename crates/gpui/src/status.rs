@@ -367,6 +367,8 @@ pub const EN: &[(&str, &str)] = &[
     ("viewer.audio_output_start_failed", "Could not start the audio output: {error}"),
     ("viewer.audio_output_unavailable", "Audio output unavailable: {error}"),
     ("viewer.download", "Download"),
+    ("viewer.exit_fullscreen", "Exit fullscreen"),
+    ("viewer.fullscreen", "Fullscreen"),
     ("viewer.no_audio_output", "No audio output device found."),
     ("viewer.pause", "Pause"),
     ("viewer.play", "Play"),
@@ -446,6 +448,8 @@ pub const ID: &[(&str, &str)] = &[
     ("viewer.audio_output_start_failed", "Tidak dapat memulai output audio: {error}"),
     ("viewer.audio_output_unavailable", "Output audio tidak tersedia: {error}"),
     ("viewer.download", "Unduh"),
+    ("viewer.exit_fullscreen", "Keluar dari layar penuh"),
+    ("viewer.fullscreen", "Layar penuh"),
     ("viewer.no_audio_output", "Perangkat output audio tidak ditemukan."),
     ("viewer.pause", "Jeda"),
     ("viewer.play", "Putar"),
@@ -490,6 +494,9 @@ pub struct VideoPlayback {
     pub duration_secs: f64,
     /// Mute state, `None` with no sound track playing.
     pub muted: Option<bool>,
+    /// The window is fullscreen, read by the shell from
+    /// the platform so the transport glyph stays honest.
+    pub fullscreen: bool,
     /// The failure line, in the viewer's words, when the
     /// stream cannot proceed.
     pub failed: Option<String>,
@@ -1290,6 +1297,9 @@ pub enum StatusAction {
     VideoSeek(f64),
     /// Video transport mute or unmute.
     VideoToggleMute,
+    /// Video transport fullscreen; the shell owns the
+    /// window change.
+    VideoToggleFullscreen,
     /// Viewer header kebab.
     ToggleViewerMenu,
     /// Viewer menu: delete my shown status. Lands the
@@ -1936,7 +1946,8 @@ impl StatusState {
             }
             StatusAction::VideoTogglePlay
             | StatusAction::VideoSeek(_)
-            | StatusAction::VideoToggleMute => false,
+            | StatusAction::VideoToggleMute
+            | StatusAction::VideoToggleFullscreen => false,
             StatusAction::ToggleViewerMenu => {
                 if let Some(viewer) = &mut self.viewer {
                     viewer.menu_open = !viewer.menu_open;
@@ -4469,6 +4480,7 @@ fn viewer_stage<T: 'static>(
                 position_secs: playback.position_secs,
                 duration_secs: playback.duration_secs,
                 muted: playback.muted,
+                fullscreen: playback.fullscreen,
             };
             let mut foot =
                 div().absolute().left(px(0.0)).right(px(0.0)).bottom(px(0.0)).flex().flex_col();
@@ -4491,6 +4503,9 @@ fn viewer_stage<T: 'static>(
                         }
                         crate::video_stage::TransportAction::ToggleMute => {
                             StatusAction::VideoToggleMute
+                        }
+                        crate::video_stage::TransportAction::ToggleFullscreen => {
+                            StatusAction::VideoToggleFullscreen
                         }
                     };
                     on_action(this, action, cx);
@@ -6024,6 +6039,7 @@ mod tests {
             StatusAction::VideoTogglePlay,
             StatusAction::VideoSeek(3.5),
             StatusAction::VideoToggleMute,
+            StatusAction::VideoToggleFullscreen,
         ] {
             assert!(!state.apply(&action, Locale::En), "{action:?}");
         }

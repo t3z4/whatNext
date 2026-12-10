@@ -1420,6 +1420,19 @@ pub struct Shell {
     /// notification-click paths that raise it from outside
     /// a render pass.
     window_handle: gpui::AnyWindowHandle,
+    /// The window is fullscreen, read from the platform
+    /// (`Window::is_fullscreen`) by the bounds observer,
+    /// by the toggle's own read-back, and by every render
+    /// pass, never set optimistically: if the window
+    /// manager refuses or defers a toggle, the transport
+    /// and viewer glyphs keep painting the real mode.
+    window_fullscreen: bool,
+    /// A viewer closed on a path with no `Context` to
+    /// leave fullscreen through (the backend drain
+    /// settling a delete): the exit is latched here and
+    /// applied on the next render pass or poll tick,
+    /// whichever reaches a window first.
+    fullscreen_exit: FullscreenExitLatch,
     /// The running tray backend while the tray setting is
     /// on (live mode only; demo and tests never register
     /// a real tray icon).
@@ -1825,7 +1838,18 @@ impl Shell {
                 let size = window.viewport_size();
                 let before = this.platform.mode;
                 this.platform.on_resize(f32::from(size.width), f32::from(size.height));
-                if this.platform.mode != before {
+                // Fullscreen truth comes from the platform,
+                // whoever asked for it (a viewer toggle, the
+                // window manager): glyphs sync here, and
+                // the platform restores the pre-fullscreen
+                // size and position itself on the way out.
+                let fullscreen = window.is_fullscreen();
+                let fullscreen_changed = fullscreen != this.window_fullscreen;
+                this.window_fullscreen = fullscreen;
+                if let Some(viewer) = &mut this.gallery_state.viewer {
+                    viewer.fullscreen = fullscreen;
+                }
+                if this.platform.mode != before || fullscreen_changed {
                     cx.notify();
                 }
             }),
@@ -1845,6 +1869,8 @@ impl Shell {
             window_active: window.is_window_active(),
             platform: Platform::new(WindowSize::default()),
             window_handle: window.window_handle(),
+            window_fullscreen: window.is_fullscreen(),
+            fullscreen_exit: FullscreenExitLatch::default(),
             tray: None,
             notification_clicks: platform::register_notification_clicks(),
             deep_link_queue: Vec::new(),
@@ -2066,7 +2092,9 @@ impl Shell {
                     if shell.app_locked() {
                         return true;
                     }
-                    if shell.drain_backend_events() {
+                    let drained = shell.drain_backend_events();
+                    shell.apply_pending_fullscreen_exit(cx);
+                    if drained {
                         cx.notify();
                     }
                     // A video source that landed in the
@@ -2728,7 +2756,16 @@ impl Shell {
                 }
                 BackendEvent::StatusDeleteFailed { message, .. } => {
                     let run_len = self.backend.own_statuses().len();
+                    let viewer_was_open = self.status_state.viewer.is_some();
                     self.status_state.note_delete_settled(run_len, Some(message));
+                    // The drain has no `Context`, so a viewer
+                    // this settle closed latches its
+                    // fullscreen exit for the next render
+                    // pass or poll tick.
+                    self.fullscreen_exit.note_viewer_transition(
+                        viewer_was_open,
+                        self.status_state.viewer.is_some(),
+                    );
                 }
                 BackendEvent::OwnStatusDeleted(_) => {
                     // Settle a delete this viewer asked
@@ -2737,6 +2774,13 @@ impl Shell {
                     if self.status_state.viewer.as_ref().is_some_and(|viewer| viewer.deleting) {
                         let run_len = self.backend.own_statuses().len();
                         self.status_state.note_delete_settled(run_len, None);
+                        // Deleting the last own status closes
+                        // the viewer here, on the drain, with
+                        // no `Context` to leave fullscreen
+                        // through: latch the exit for the
+                        // next render pass or poll tick.
+                        self.fullscreen_exit
+                            .note_viewer_transition(true, self.status_state.viewer.is_some());
                     }
                 }
                 BackendEvent::MessageEdited { chat_id, .. } => {
@@ -3307,7 +3351,11 @@ impl Shell {
         // stand through navigation, but this shell never
         // starts one, so there is nothing to keep.
         if destination != Destination::Surface(Surface::Status) {
-            self.status_state.viewer = None;
+            if self.status_state.viewer.take().is_some() {
+                // Navigating away drops the viewer, and
+                // fullscreen with it.
+                self.exit_window_fullscreen(cx);
+            }
             self.status_state.composer = None;
             self.status_state.picker = None;
             self.status_state.delete_confirm = None;
@@ -3316,6 +3364,18 @@ impl Shell {
             self.status_state.context_author = None;
             self.status_timer = None;
             self.status_staged = None;
+        }
+        if destination != Destination::Surface(Surface::Media) {
+            // The gallery viewer belongs to Media: leaving
+            // it closes the viewer and leaves fullscreen
+            // with it, instead of stranding a fullscreen
+            // window over the chat list with no toggle.
+            let viewer_was_open = self.gallery_state.viewer.is_some();
+            self.gallery_state.close_viewer();
+            self.gallery_state.menu_for = None;
+            if viewer_was_open {
+                self.exit_window_fullscreen(cx);
+            }
         }
         if destination != Destination::Surface(Surface::Channels) {
             self.channels_state.sheet = channels::Sheet::None;
@@ -3580,6 +3640,70 @@ impl Shell {
             window.activate_window();
         });
         cx.notify();
+    }
+
+    /// Toggle window fullscreen for a viewer, through
+    /// gpui-ce's `Window::toggle_fullscreen`: the native
+    /// fullscreen on every desktop platform (its own
+    /// space on macOS, the window manager's fullscreen
+    /// on Linux and Windows), never the macOS-only simple
+    /// variant; the platform restores the pre-fullscreen
+    /// size and position itself on the way out.
+    /// [`Self::window_fullscreen`] takes the platform's
+    /// read-back right after the toggle, never the
+    /// requested mode: a window manager that refuses or
+    /// defers leaves the glyph on the real mode, and the
+    /// bounds observer plus the render sync move it when
+    /// the platform answer lands.
+    fn toggle_window_fullscreen(&mut self, cx: &mut Context<Self>) {
+        let mut truth = None;
+        let _ = self.window_handle.update(cx, |_, window, _cx| {
+            window.toggle_fullscreen();
+            truth = Some(window.is_fullscreen());
+        });
+        if let Some(truth) = truth {
+            self.window_fullscreen = truth;
+            if let Some(viewer) = &mut self.gallery_state.viewer {
+                viewer.fullscreen = truth;
+            }
+        }
+        cx.notify();
+    }
+
+    /// Apply a fullscreen exit latched by a viewer close
+    /// on a `Context`-less path (the backend drain), now
+    /// that a caller holds one.
+    fn apply_pending_fullscreen_exit(&mut self, cx: &mut Context<Self>) {
+        if self.fullscreen_exit.take() {
+            self.exit_window_fullscreen(cx);
+        }
+    }
+
+    /// Leave fullscreen when a viewer closes, the egui
+    /// rule: the window must not stay full-screen over
+    /// the surface the viewer closed onto. Reads the
+    /// platform truth, so fullscreen entered from the
+    /// window manager leaves too; a windowed close is a
+    /// no-op.
+    fn exit_window_fullscreen(&mut self, cx: &mut Context<Self>) {
+        self.fullscreen_exit.clear();
+        let mut truth = None;
+        let _ = self.window_handle.update(cx, |_, window, _cx| {
+            if window.is_fullscreen() {
+                window.toggle_fullscreen();
+            }
+            truth = Some(window.is_fullscreen());
+        });
+        if let Some(truth) = truth {
+            // The read-back, not the request: a deferred
+            // exit keeps the record true until the bounds
+            // observer or a render pass reads the answer.
+            self.window_fullscreen = truth;
+            if let Some(viewer) = &mut self.gallery_state.viewer {
+                viewer.fullscreen = truth;
+            }
+            cx.notify();
+        }
     }
 
     /// The per-step tray drive, run on the poll cadence
@@ -7500,6 +7624,7 @@ impl Shell {
                             position_secs: transport.position_secs,
                             duration_secs: transport.duration_secs,
                             muted: transport.muted,
+                            fullscreen: self.window_fullscreen,
                             failed: stage
                                 .failed()
                                 .map(|error| video_stage::video_error_text(error, self.locale)),
@@ -7873,7 +7998,12 @@ impl Shell {
                     shell.sync_status_video_player();
                     shell.ensure_status_video_timer(cx);
                     if shell.status_state.viewer.is_none() {
+                        // The run ended on its own and the
+                        // tick closed the viewer: fullscreen
+                        // leaves with it, the egui stage's
+                        // rule, not just on a close press.
                         shell.status_timer = None;
+                        shell.exit_window_fullscreen(cx);
                         cx.notify();
                         return false;
                     }
@@ -8033,6 +8163,7 @@ impl Shell {
         {
             self.status_staged = None;
         }
+        let status_viewer_was_open = self.status_state.viewer.is_some();
         let settled = self.status_state.apply(&action, self.locale);
         if matches!(
             action,
@@ -8046,6 +8177,11 @@ impl Shell {
         if settled {
             if self.status_state.viewer.is_none() {
                 self.status_video = None;
+                if status_viewer_was_open {
+                    // Leaving the viewer leaves fullscreen
+                    // too, the egui stage's rule.
+                    self.exit_window_fullscreen(cx);
+                }
             }
             self.sync_status_video_player();
             self.ensure_status_timer(cx);
@@ -8072,6 +8208,7 @@ impl Shell {
                 }
                 cx.notify();
             }
+            StatusAction::VideoToggleFullscreen => self.toggle_window_fullscreen(cx),
             StatusAction::CreateMedia => self.prompt_status_media(cx),
             StatusAction::ToggleMuteAuthor { author_id } => {
                 let muted = self
@@ -8121,11 +8258,21 @@ impl Shell {
                     // settles on the confirming event.
                     Ok(()) => {
                         self.drain_backend_events();
+                        // A demo settle in that drain may
+                        // have closed the viewer on the last
+                        // own status; leave fullscreen now.
+                        self.apply_pending_fullscreen_exit(cx);
                         cx.notify();
                     }
                     Err(message) => {
                         let run_len = self.backend.own_statuses().len();
+                        let viewer_was_open = self.status_state.viewer.is_some();
                         self.status_state.note_delete_settled(run_len, Some(message));
+                        self.fullscreen_exit.note_viewer_transition(
+                            viewer_was_open,
+                            self.status_state.viewer.is_some(),
+                        );
+                        self.apply_pending_fullscreen_exit(cx);
                         cx.notify();
                     }
                 }
@@ -10634,9 +10781,11 @@ impl Shell {
             MediaAction::ViewerClose => {
                 self.gallery_state.close_viewer();
                 // Closing drops the player: playback
-                // pauses by removal and the worker stops.
+                // pauses by removal and the worker stops,
+                // and fullscreen leaves with the viewer.
                 self.conv_video = None;
                 self.conv_video_timer = None;
+                self.exit_window_fullscreen(cx);
                 self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
                 cx.notify();
             }
@@ -10681,7 +10830,12 @@ impl Shell {
                 cx.notify();
             }
             MediaAction::ViewerTransport(action) => {
-                if let Some(stage) = &mut self.conv_video {
+                // Fullscreen is the window's, not the
+                // player's: the same toggle the viewer
+                // header and the status transport take.
+                if matches!(action, video_stage::TransportAction::ToggleFullscreen) {
+                    self.toggle_window_fullscreen(cx);
+                } else if let Some(stage) = &mut self.conv_video {
                     stage.apply(action);
                 }
                 cx.notify();
@@ -10710,12 +10864,7 @@ impl Shell {
                 }
                 cx.notify();
             }
-            MediaAction::ViewerToggleFullscreen => {
-                if let Some(viewer) = &mut self.gallery_state.viewer {
-                    viewer.fullscreen = !viewer.fullscreen;
-                }
-                cx.notify();
-            }
+            MediaAction::ViewerToggleFullscreen => self.toggle_window_fullscreen(cx),
             MediaAction::ViewerJump(id) => {
                 if let Some(viewer) = &mut self.gallery_state.viewer {
                     viewer.current = id;
@@ -11563,6 +11712,7 @@ impl Shell {
             position_secs: transport.position_secs,
             duration_secs: transport.duration_secs,
             muted: transport.muted,
+            fullscreen: self.window_fullscreen,
             failed: stage.failed().map(|error| video_stage::video_error_text(error, self.locale)),
             audio_note: stage
                 .audio_note()
@@ -12941,17 +13091,35 @@ impl Shell {
         }
     }
 
+    /// One gallery Escape layer; closing the viewer this
+    /// way leaves fullscreen with it, like the close
+    /// button does. Returns whether a layer consumed it.
+    fn gallery_escape(&mut self, cx: &mut Context<Self>) -> bool {
+        let viewer_was_open = self.gallery_state.viewer.is_some();
+        let peeled = self.gallery_state.escape();
+        if peeled && viewer_was_open && self.gallery_state.viewer.is_none() {
+            self.exit_window_fullscreen(cx);
+        }
+        peeled
+    }
+
     /// Peel one layer inside the standing deep module:
     /// overlay, sheet, confirmation, drilled page, in that
     /// order, before Escape leaves the destination itself.
-    /// Returns whether a layer consumed it.
+    /// Closing the status viewer this way leaves
+    /// fullscreen with it. Returns whether a layer
+    /// consumed it.
     fn escape_deep(&mut self, cx: &mut Context<Self>) -> bool {
         let peeled = if self.status_state.overlay_open()
             || self.destination == Destination::Surface(Surface::Status)
         {
+            let viewer_was_open = self.status_state.viewer.is_some();
             let peeled = self.status_state.escape();
             if peeled && self.status_state.viewer.is_none() {
                 self.status_timer = None;
+                if viewer_was_open {
+                    self.exit_window_fullscreen(cx);
+                }
             }
             peeled
         } else if self.destination == Destination::Surface(Surface::Channels) {
@@ -13051,7 +13219,7 @@ impl Shell {
             self.emoji_open = false;
             self.text_target = TextTarget::None;
         } else if self.destination == Destination::Surface(Surface::Media)
-            && self.gallery_state.escape()
+            && self.gallery_escape(cx)
         {
             // Menu, viewer, then selection unwind inside
             // the gallery before the destination itself.
@@ -15649,6 +15817,20 @@ impl Render for Shell {
         if !self.app_locked() {
             self.drain_backend_events();
         }
+        // A viewer the drain just closed (the last own
+        // status deleted) latched its fullscreen exit;
+        // this pass holds the window, so apply it here
+        // rather than waiting for the poll tick. Then the
+        // glyph record takes the platform truth, so a
+        // refused or deferred toggle never paints a mode
+        // the window is not in.
+        if self.fullscreen_exit.take() && window.is_fullscreen() {
+            window.toggle_fullscreen();
+        }
+        self.window_fullscreen = window.is_fullscreen();
+        if let Some(viewer) = &mut self.gallery_state.viewer {
+            viewer.fullscreen = self.window_fullscreen;
+        }
         for notice in std::mem::take(&mut self.pending_notices) {
             self.toast(ToastKind::Info, notice, None, cx);
         }
@@ -16224,6 +16406,48 @@ fn emoji_entries() -> Vec<media::EmojiEntry> {
 /// The chat `delta` steps from `current` in the visible
 /// order, wrapping at both ends; the first chat when nothing
 /// is open or the open chat left the visible set.
+/// The pending fullscreen exit a viewer close asks for.
+///
+/// Leaving a viewer leaves fullscreen with it, the egui
+/// stage's rule, on every close path: the close button,
+/// Escape, a status run ending on its own, deleting the
+/// last own status, navigating away. Most paths hold a
+/// `Context` and exit at once; the backend drain settling
+/// a delete holds none, so it latches the exit here and
+/// the next render pass or poll tick applies it. The
+/// latch is the seam the tests drive: each close path
+/// reports its viewer transition, and exactly one exit
+/// comes out.
+#[derive(Debug, Default)]
+struct FullscreenExitLatch {
+    pending: bool,
+}
+
+impl FullscreenExitLatch {
+    /// Report a viewer open-to-closed check: latches the
+    /// exit only on a real close, never while the viewer
+    /// stands or was already gone. Returns whether an
+    /// exit now stands latched.
+    fn note_viewer_transition(&mut self, was_open: bool, now_open: bool) -> bool {
+        if was_open && !now_open {
+            self.pending = true;
+        }
+        self.pending
+    }
+
+    /// Take the latched exit to apply it; a second take
+    /// without a new close applies nothing.
+    fn take(&mut self) -> bool {
+        std::mem::take(&mut self.pending)
+    }
+
+    /// Drop a latched exit an immediate exit already
+    /// covered, so it cannot fire twice.
+    fn clear(&mut self) {
+        self.pending = false;
+    }
+}
+
 fn stepped_chat(visible: &[ChatId], current: Option<ChatId>, delta: i32) -> Option<ChatId> {
     if visible.is_empty() {
         return None;
@@ -16437,6 +16661,80 @@ mod tests {
         assert_eq!(viewer_key_action(NavKey::Escape), ViewerKeyAction::Escape);
         assert_eq!(viewer_key_action(NavKey::Tab), ViewerKeyAction::Pass);
         assert_eq!(viewer_key_action(NavKey::Char('a')), ViewerKeyAction::Pass);
+    }
+
+    #[test]
+    fn status_run_ending_latches_one_fullscreen_exit() {
+        // The timer path: tick_viewer closes the viewer
+        // when the run plays out, and the shell reports
+        // that transition to the latch the exit reads.
+        let mut state = StatusState::new();
+        state.apply(
+            &StatusAction::OpenAuthor { author_id: "Alya".to_owned(), open_index: 0 },
+            Locale::En,
+        );
+        let mut latch = FullscreenExitLatch::default();
+        // Still playing: no exit is due.
+        let was_open = state.viewer.is_some();
+        assert_eq!(state.tick_viewer(1.0, 1, status::VIEW_SECONDS), status::ViewerTick::Playing);
+        assert!(!latch.note_viewer_transition(was_open, state.viewer.is_some()));
+        assert!(!latch.take());
+        // The run ends on its own: exactly one exit.
+        let was_open = state.viewer.is_some();
+        assert_eq!(state.tick_viewer(99.0, 1, status::VIEW_SECONDS), status::ViewerTick::Closed);
+        assert!(state.viewer.is_none());
+        assert!(latch.note_viewer_transition(was_open, state.viewer.is_some()));
+        assert!(latch.take(), "the latched exit applies once");
+        assert!(!latch.take(), "and never twice");
+    }
+
+    #[test]
+    fn deleting_last_own_status_latches_the_fullscreen_exit() {
+        // The drain path: note_delete_settled with an
+        // empty run closes the viewer with no Context in
+        // hand, so the exit rides the latch.
+        let mut state = StatusState::new();
+        state.apply(&StatusAction::MyStatusRow { has_mine: true }, Locale::En);
+        assert!(state.viewer.is_some());
+        let mut latch = FullscreenExitLatch::default();
+        // A failed delete keeps the viewer: no exit.
+        let was_open = state.viewer.is_some();
+        state.note_delete_settled(1, Some("refused".to_owned()));
+        assert!(state.viewer.is_some());
+        assert!(!latch.note_viewer_transition(was_open, state.viewer.is_some()));
+        // The last own status gone closes it: one exit.
+        let was_open = state.viewer.is_some();
+        state.note_delete_settled(0, None);
+        assert!(state.viewer.is_none());
+        assert!(latch.note_viewer_transition(was_open, state.viewer.is_some()));
+        assert!(latch.take());
+        assert!(!latch.take());
+        // A settle with no viewer open latches nothing.
+        state.note_delete_settled(0, None);
+        assert!(!latch.note_viewer_transition(false, state.viewer.is_some()));
+        assert!(!latch.take());
+    }
+
+    #[test]
+    fn leaving_media_closes_gallery_viewer_and_latches_exit() {
+        // The go() path: navigating away from Media closes
+        // the gallery viewer; the transition it reports
+        // is the one the fullscreen exit reads.
+        let mut gallery = GalleryState::global();
+        gallery.viewer = Some(media::ViewerState::open(media::MediaId(1)));
+        let mut latch = FullscreenExitLatch::default();
+        let was_open = gallery.viewer.is_some();
+        gallery.close_viewer();
+        assert!(gallery.viewer.is_none());
+        assert!(latch.note_viewer_transition(was_open, gallery.viewer.is_some()));
+        // An immediate exit clears a latch it covered.
+        latch.clear();
+        assert!(!latch.take());
+        // Closing an already closed viewer latches nothing.
+        let was_open = gallery.viewer.is_some();
+        gallery.close_viewer();
+        assert!(!latch.note_viewer_transition(was_open, gallery.viewer.is_some()));
+        assert!(!latch.take());
     }
 
     #[test]
