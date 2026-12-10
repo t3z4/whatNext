@@ -197,7 +197,7 @@ impl MediaTab {
     #[must_use]
     pub fn includes(self, message: &Message) -> bool {
         match self {
-            Self::Media => message.kind == MessageKind::Image,
+            Self::Media => matches!(message.kind, MessageKind::Image | MessageKind::Video),
             Self::Links => message.kind == MessageKind::Text && message.body.contains("http"),
             Self::Docs => message.kind == MessageKind::Document,
         }
@@ -2944,8 +2944,11 @@ mod tests {
             .expect("demo model carries a photo chat");
         let messages = model.messages_for(chat.id);
         let counts = MediaCounts::from_messages(messages.iter().copied());
-        let photos = messages.iter().filter(|message| message.kind == MessageKind::Image).count();
-        assert_eq!(counts.media, photos);
+        let media = messages
+            .iter()
+            .filter(|message| matches!(message.kind, MessageKind::Image | MessageKind::Video))
+            .count();
+        assert_eq!(counts.media, media);
         assert!(counts.total() >= 1, "root count matches the media sub-page");
     }
 
@@ -2998,7 +3001,10 @@ mod tests {
         // media tile's bytes, the same field the
         // conversation tile paints.
         let slice = gallery_messages(&messages, MediaTab::Media);
-        assert_eq!(gallery_photos(&slice), vec![Some(crate::model::DEMO_PHOTO_PNG)]);
+        assert_eq!(
+            gallery_photos(&slice),
+            vec![Some(crate::model::DEMO_PHOTO_PNG), Some(crate::model::DEMO_PHOTO_PNG)]
+        );
         // View-once never hands bytes to a drawer tile,
         // even with bytes on the message by mistake.
         let mut once = slice[0].clone();

@@ -204,6 +204,11 @@ pub enum MessageStatus {
 pub enum MessageKind {
     Text,
     Image,
+    /// A video clip (or a GIF, `gif_playback` on the
+    /// message): the poster frame rides `media_bytes`,
+    /// the moving picture stands in `video_source` once
+    /// its fetch lands.
+    Video,
     Voice,
     Document,
     Location,
@@ -255,6 +260,21 @@ pub struct Message {
     /// client: the unplayed dot leaves and the waveform
     /// fills, the egui played record.
     pub voice_played: bool,
+    /// Video length in whole seconds; 0 when the wire
+    /// stated none. Only meaningful for
+    /// [`MessageKind::Video`].
+    pub video_secs: u32,
+    /// The sender marked the clip as a GIF: it loops
+    /// and wears the GIF badge, the wire `gifPlayback`.
+    pub gif_playback: bool,
+    /// Where the video's moving picture stands once its
+    /// fetch lands; `None` while the poster is all the
+    /// tile holds. Always `None` for view-once video,
+    /// whose bytes a linked device is never served.
+    pub video_source: Option<FetchedVideoSource>,
+    /// Where the video fetch stands, for the viewer's
+    /// loading and retry states.
+    pub video_fetch: StatusMediaFetch,
 }
 
 impl Message {
@@ -276,6 +296,10 @@ impl Message {
             voice_secs: 0,
             voice_waveform: None,
             voice_played: false,
+            video_secs: 0,
+            gif_playback: false,
+            video_source: None,
+            video_fetch: StatusMediaFetch::Ready,
         }
     }
 
@@ -313,6 +337,7 @@ impl Message {
         match self.kind {
             MessageKind::Text => self.body.clone(),
             MessageKind::Image => labelled("Photo", &self.body),
+            MessageKind::Video => labelled("Video", &self.body),
             MessageKind::Voice => {
                 if self.voice_secs > 0 {
                     labelled("Voice message", &voice_duration_label(self.voice_secs))
@@ -537,17 +562,22 @@ pub struct StatusViewer {
     pub viewed_at: i64,
 }
 
-/// Where a video status's moving picture stands once its
-/// fetch lands: the cache file a regular video streams to,
-/// or memory for bytes that never touch disk. The shell
-/// hands it to the shared video player as-is.
+/// Where a video's moving picture stands once its fetch
+/// lands: the cache file a regular video streams to, or
+/// memory for bytes that never touch disk. The shell
+/// hands it to the shared video player as-is. A status
+/// update and a conversation message carry the same
+/// shape, so they share the type.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum StatusVideoSource {
+pub enum FetchedVideoSource {
     /// A fetched cache file.
     File(std::path::PathBuf),
     /// Bytes held in memory.
     Bytes(PhotoBytes),
 }
+
+/// The status surface's name for [`FetchedVideoSource`].
+pub type StatusVideoSource = FetchedVideoSource;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatusUpdate {
@@ -1102,6 +1132,16 @@ impl DemoModel {
         // demo tile, drawer gallery, and media gallery
         // paint through the one live path.
         photo.media_bytes = Some(Arc::from(DEMO_PHOTO_PNG));
+        // Labelled demo video: the poster rides the
+        // same field the live wire thumbnail fills, and
+        // no source stands behind it, so the viewer
+        // fetch refuses in test mode instead of faking
+        // playback.
+        let mut video =
+            Message::incoming(13, 1, "Alya Prameswari", "the walkthrough clip", at(3, 18, 41));
+        video.kind = MessageKind::Video;
+        video.video_secs = 65;
+        video.media_bytes = Some(Arc::from(DEMO_PHOTO_PNG));
         let mut voice = Message::incoming(9, 4, "Citra Lestari", "", at(3, 9, 31));
         voice.kind = MessageKind::Voice;
         voice.voice_secs = 42;
@@ -1137,6 +1177,7 @@ impl DemoModel {
             reacted,
             photo,
             reply,
+            video,
             Message::incoming(
                 6,
                 2,
@@ -1870,17 +1911,21 @@ impl DemoModel {
         if original.view_once || self.chat(target).is_none() {
             return None;
         }
-        let (kind, body, bytes, secs, waveform) = (
+        let (kind, body, bytes, secs, waveform, video) = (
             original.kind,
             original.body.clone(),
             original.media_bytes.clone(),
             original.voice_secs,
             original.voice_waveform.clone(),
+            (original.video_secs, original.gif_playback, original.video_source.clone()),
         );
         let id = self.send_typed_to(target, kind, &body, bytes, false)?;
         if let Some(copy) = self.messages.iter_mut().find(|m| m.id == id) {
             copy.voice_secs = secs;
             copy.voice_waveform = waveform;
+            copy.video_secs = video.0;
+            copy.gif_playback = video.1;
+            copy.video_source = video.2;
         }
         Some(id)
     }
@@ -1888,9 +1933,8 @@ impl DemoModel {
     /// Files a forwarded copy of one status update into
     /// another chat, the demo half of the status forward:
     /// the words and the paintable bytes carry over under
-    /// the message kind the chat surface paints them as (a
-    /// video status lands as its poster image, the only
-    /// video shape this model carries), mine and sent. A
+    /// the message kind the chat surface paints them as,
+    /// mine and sent. A
     /// payload the viewer cannot present refuses, the same
     /// gate the viewer menu paints.
     pub fn forward_status_to(&mut self, id: StatusId, target: ChatId) -> Option<MessageId> {
@@ -1899,15 +1943,19 @@ impl DemoModel {
             self.statuses.iter().chain(&self.own_statuses).find(|status| status.id == id)?;
         let (kind, secs) = match status.kind {
             StatusKind::Text { .. } => (MessageKind::Text, 0),
-            StatusKind::Photo | StatusKind::Video { .. } => (MessageKind::Image, 0),
+            StatusKind::Photo => (MessageKind::Image, 0),
+            StatusKind::Video { seconds } => (MessageKind::Video, seconds),
             StatusKind::Voice { seconds } => (MessageKind::Voice, seconds),
             StatusKind::Other(_) => return None,
         };
         let body = status.caption.clone();
         let bytes = status.media_bytes.clone().or_else(|| status.thumbnail.clone());
+        let source = status.video_source.clone();
         let id = self.send_typed_to(target, kind, &body, bytes, false)?;
         if let Some(copy) = self.messages.iter_mut().find(|m| m.id == id) {
             copy.voice_secs = secs;
+            copy.video_secs = secs;
+            copy.video_source = source;
         }
         Some(id)
     }
@@ -1951,6 +1999,13 @@ impl DemoModel {
     #[must_use]
     pub fn message(&self, id: MessageId) -> Option<&Message> {
         self.messages.iter().find(|message| message.id == id)
+    }
+
+    /// One message by id, for the writes that stamp
+    /// facts onto a filed message (a sent video's local
+    /// source and length).
+    pub fn message_mut(&mut self, id: MessageId) -> Option<&mut Message> {
+        self.messages.iter_mut().find(|message| message.id == id)
     }
 
     /// Stars or unstars a message, the write the port's
@@ -3040,6 +3095,8 @@ mod tests {
         assert_eq!(model.messages_for(ChatId(1))[2].reaction, Some('👍'));
         assert!(!model.toggle_starred(MessageId(99)));
 
+        assert_eq!(model.chat_preview(ChatId(1)).as_deref(), Some("Video: the walkthrough clip"));
+        assert!(model.delete_message(MessageId(13)));
         assert_eq!(
             model.chat_preview(ChatId(1)).as_deref(),
             Some("Ship it behind the spike flag first.")

@@ -1179,6 +1179,7 @@ mod driver {
     fn hit_kind(message: &crate::model::Message) -> search::HitKind {
         match message.kind {
             MessageKind::Image => search::HitKind::Photo,
+            MessageKind::Video => search::HitKind::Video,
             MessageKind::Voice => search::HitKind::Voice,
             MessageKind::Document => search::HitKind::Document,
             MessageKind::Location => search::HitKind::Location,
@@ -1636,6 +1637,9 @@ mod driver {
                 for message in model.messages_for(chat.id) {
                     let kind = match message.kind {
                         MessageKind::Image => media::MediaKind::Photo,
+                        MessageKind::Video => {
+                            media::MediaKind::Video { duration_secs: message.video_secs }
+                        }
                         MessageKind::Document => media::MediaKind::Document {
                             name: message.body.clone(),
                             size_bytes: 0,
@@ -1664,7 +1668,7 @@ mod driver {
                     item.chat = Some(chat.id);
                     item.chat_name = chat.name.clone();
                     item.caption = match message.kind {
-                        MessageKind::Image => message.body.clone(),
+                        MessageKind::Image | MessageKind::Video => message.body.clone(),
                         _ => String::new(),
                     };
                     item.kind = kind;
@@ -2188,6 +2192,8 @@ mod driver {
                         strip: &strip,
                         width: 1000.0,
                         in_channel: false,
+                        playback: None,
+                        locale: Locale::default(),
                     };
                     media::render_viewer(&props, cx, ignore_media)
                 }

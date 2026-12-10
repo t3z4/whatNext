@@ -3746,3 +3746,59 @@ Main and staging are never touched. PR #624 stays draft.
   and live playback and live log out against a real
   linked account, plus the Indonesian deep settings
   paint on a real desktop window.
+
+- Batch 24 conversation video lane (branch
+  `feat/gpui-convvideo24`, base `c07740b`): the port
+  model carries a real video kind. `MessageKind::Video`
+  with `video_secs`, `gif_playback`, the fetched
+  `video_source` and its fetch state; the live adapter
+  maps wire `MediaKind::Video` onto it (poster thumbnail
+  as the tile bytes, hosted poster fetched once per
+  shown row through `FetchVideoPoster` when the payload
+  carried no thumbnail), keeps the archived `video_ref`
+  and `poster_ref` beside the message, and answers the
+  new port `fetch_video` with wire `FetchVideo`;
+  `VideoReady` and `VideoBytes` land the source on the
+  model and announce `BackendEvent::VideoReady`, a
+  failure lands the failed state and its reason. The
+  conversation tile is the egui anatomy: poster, centre
+  play disc, duration chip, GIF badge, caption and meta
+  overlay; a tap opens the media viewer scoped to the
+  chat on that video, the fetch starts, and the shared
+  video stage from batch 23 presents the frame with the
+  real transport bar (play and pause, seek track and
+  knob, clock, mute while sound plays), replacing the
+  gallery viewer's former fake playing bool and seek
+  position. The player starts paused on its first
+  frame; closing or stepping the viewer drops the stage
+  and stops the worker. Outgoing video and GIF sends
+  file as the video kind with the sent bytes as the
+  local source; the demo fixture video carries a poster
+  and no source, so its fetch refuses in test mode
+  instead of faking playback. View-once video follows
+  the linked-device rule exactly: the backend contract
+  refuses its fetch (WhatsApp does not serve view-once
+  content to linked devices), so the bubble is the
+  sealed special row in both locales, with no thumbnail,
+  no open action, no reference kept, and a source
+  arriving anyway dropped unread; it cannot be replayed
+  or saved from this surface. The opened receipt after
+  a phone-side view has no seam in the port model yet
+  and is not painted. The critic round on this lane
+  closed its gaps: a waiting pump stands while the
+  shown video's fetch is in flight (and the live poll
+  arms it after a drain), so a source landing async
+  presents its first frame with no navigation; viewer
+  arrow keys resync the player like the click path and
+  Space or Enter toggles the real player inside the
+  viewer; a fetched poster survives a re-upsert whose
+  payload carries no thumbnail; opening a video from
+  the info dock gallery or a channel post fetches and
+  stages it like a tile tap; the dead seek-by action
+  is gone (the transport seek track is the seek path)
+  and `fetch_video` refuses a non-video before any
+  dispatch in both backends. Still UNVERIFIED: conversation
+  video playback against a real linked account and on a
+  GPU window, GIF looping in the tile (the badge paints,
+  the in-place loop does not), and the transport
+  fullscreen control.

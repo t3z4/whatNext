@@ -373,7 +373,10 @@ impl MediaItem {
     /// source, whatever the message carries.
     pub fn apply_message_media(&mut self, message: &Message) {
         self.view_once = message.view_once;
-        if matches!(self.kind, MediaKind::Photo | MediaKind::Sticker | MediaKind::Gif { .. }) {
+        if matches!(
+            self.kind,
+            MediaKind::Photo | MediaKind::Video { .. } | MediaKind::Sticker | MediaKind::Gif { .. }
+        ) {
             self.set_photo_bytes(message.paintable_media_bytes().map(|bytes| &bytes[..]));
         } else if self.view_once {
             self.thumb = None;
@@ -712,10 +715,6 @@ pub fn item_menu_rows(item: &MediaItem, in_channel: bool) -> Vec<ItemAction> {
 pub struct ViewerState {
     /// The item on stage.
     pub current: MediaId,
-    /// Video or GIF playback running.
-    pub playing: bool,
-    /// Playback position in seconds.
-    pub position_secs: f32,
     /// Photo zoom factor, `0.25..=4.0`, 1 is fit.
     pub zoom: f32,
     /// Header and footer chrome visible.
@@ -728,14 +727,7 @@ impl ViewerState {
     /// Open the viewer on one item, paused at the start.
     #[must_use]
     pub const fn open(current: MediaId) -> Self {
-        Self {
-            current,
-            playing: false,
-            position_secs: 0.0,
-            zoom: 1.0,
-            chrome: true,
-            fullscreen: false,
-        }
+        Self { current, zoom: 1.0, chrome: true, fullscreen: false }
     }
 
     /// Position of the current item in a viewable id list.
@@ -761,8 +753,6 @@ impl ViewerState {
             return false;
         }
         self.current = viewable[target as usize];
-        self.playing = false;
-        self.position_secs = 0.0;
         self.zoom = 1.0;
         true
     }
@@ -779,22 +769,6 @@ impl ViewerState {
         self.position_in(viewable).is_some_and(|index| index + 1 < viewable.len())
     }
 
-    /// Seek by whole seconds, clamped to the duration. A
-    /// non-finite position rests at the start.
-    pub fn seek_by(&mut self, delta_secs: i32, duration_secs: u32) {
-        let base = if self.position_secs.is_finite() { self.position_secs } else { 0.0 };
-        self.position_secs = (base + delta_secs as f32).clamp(0.0, duration_secs as f32);
-    }
-
-    /// Playback fraction for the seek bar fill.
-    #[must_use]
-    pub fn progress(&self, duration_secs: u32) -> f32 {
-        if duration_secs == 0 || !self.position_secs.is_finite() {
-            return 0.0;
-        }
-        (self.position_secs / duration_secs as f32).clamp(0.0, 1.0)
-    }
-
     /// Zoom one step in, clamped.
     pub fn zoom_in(&mut self) {
         self.zoom = (self.zoom * 1.25).clamp(0.25, 4.0);
@@ -805,18 +779,15 @@ impl ViewerState {
         self.zoom = (self.zoom / 1.25).clamp(0.25, 4.0);
     }
 
-    /// Keyboard for the overlay: arrows walk, Activate toggles
-    /// playback, Escape asks to close. Returns whether the key
-    /// was consumed; Escape returns `false` so the caller
-    /// closes through its own action path.
+    /// Keyboard for the overlay: arrows walk, Escape asks
+    /// to close. Returns whether the key was consumed;
+    /// Escape and Activate return `false` so the caller
+    /// closes or toggles the real player through its own
+    /// action path.
     pub fn handle_key(&mut self, key: NavKey, viewable: &[MediaId]) -> bool {
         match key {
             NavKey::Left => self.previous(viewable),
             NavKey::Right => self.next(viewable),
-            NavKey::Activate => {
-                self.playing = !self.playing;
-                true
-            }
             _ => false,
         }
     }
@@ -2136,7 +2107,7 @@ pub enum FieldId {
 /// mutations the caller applies to its own state structs
 /// (tab, selection, draft edits) are reported, never applied
 /// here, so render stays stateless.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum MediaAction {
     /// Close the gallery.
     CloseGallery,
@@ -2174,10 +2145,13 @@ pub enum MediaAction {
     ViewerPrevious,
     /// Next viewable item.
     ViewerNext,
-    /// Toggle video or GIF playback.
+    /// The stage play disc on a video with no player
+    /// yet: fetch (or retry) its moving picture.
     ViewerTogglePlay,
-    /// Seek by whole seconds.
-    ViewerSeekBy(i32),
+    /// One gesture on the real video transport bar
+    /// (play or pause, seek, mute), applied to the
+    /// caller's player.
+    ViewerTransport(crate::video_stage::TransportAction),
     /// Zoom the photo one step in.
     ViewerZoomIn,
     /// Zoom the photo one step out.
@@ -2274,7 +2248,7 @@ pub type MediaHandler<T> = fn(&mut T, MediaAction, &mut Context<T>);
 // ----------------------------------------------------------------
 
 /// Everything one frame of the gallery paints.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct GalleryProps<'a> {
     /// Tokens for the active scheme.
     pub theme: Theme,
@@ -2286,20 +2260,33 @@ pub struct GalleryProps<'a> {
     pub width: f32,
     /// The scope is a channel: menu gating follows.
     pub in_channel: bool,
+    /// Playback facts while the caller's player stands
+    /// on the viewer's video item.
+    pub playback: Option<&'a crate::status::VideoPlayback>,
+    /// Locale for the transport words.
+    pub locale: crate::i18n::Locale,
 }
 
 impl<'a> GalleryProps<'a> {
     /// A gallery at drawer content width, not a channel.
     #[must_use]
     pub fn new(theme: Theme, state: &'a GalleryState, items: &'a [MediaItem]) -> Self {
-        Self { theme, state, items, width: 376.0, in_channel: false }
+        Self {
+            theme,
+            state,
+            items,
+            width: 376.0,
+            in_channel: false,
+            playback: None,
+            locale: crate::i18n::Locale::default(),
+        }
     }
 }
 
 /// Everything one frame of the viewer paints. The strip is
 /// the viewable items in gallery order; `position` is the
 /// current item's index and the strip length.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct ViewerProps<'a> {
     /// Tokens for the active scheme.
     pub theme: Theme,
@@ -2313,6 +2300,12 @@ pub struct ViewerProps<'a> {
     pub width: f32,
     /// The scope is a channel: menu gating follows.
     pub in_channel: bool,
+    /// Playback facts while the caller's player stands
+    /// on this video item; `None` paints the poster
+    /// with its play disc, the pre-fetch stage.
+    pub playback: Option<&'a crate::status::VideoPlayback>,
+    /// Locale for the transport words.
+    pub locale: crate::i18n::Locale,
 }
 
 /// Attach menu frame: state plus the rows this chat disables.
@@ -2490,37 +2483,6 @@ fn icon_button<T: 'static>(
         .cursor_pointer()
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
         .child(mark)
-        .on_click(cx.listener(move |this, _event, _window, cx| {
-            on_action(this, action.clone(), cx);
-        }))
-}
-
-/// The ten-second seek control. The icon facade carries no
-/// replay-10 or forward-10 outline yet, so this one control
-/// keeps its circular-arrow glyph until the facade grows
-/// the pair; every other media control paints vector paths.
-fn seek_button<T: 'static>(
-    theme: Theme,
-    id: &'static str,
-    icon: Icon,
-    label: &'static str,
-    action: MediaAction,
-    cx: &mut Context<T>,
-    on_action: MediaHandler<T>,
-) -> Stateful<Div> {
-    div()
-        .id(id)
-        .role(Role::Button)
-        .aria_label(label)
-        .size(px(theme.layout.hit_target_min))
-        .flex_none()
-        .rounded_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .cursor_pointer()
-        .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-        .child(icons::element_resting(icon, icons::SIZE_MENU, ON_SCRIM))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, action.clone(), cx);
         }))
@@ -2996,6 +2958,8 @@ pub fn render_gallery<T: 'static>(
                 strip: &strip,
                 width: props.width,
                 in_channel: props.in_channel,
+                playback: props.playback,
+                locale: props.locale,
             };
             stack = stack.child(
                 div().absolute().top(px(0.0)).left(px(0.0)).size_full().child(render_viewer(
@@ -3882,7 +3846,13 @@ fn viewer_stage<T: 'static>(
     let state = props.state;
     let item = props.item;
     let (stage_w, stage_h) = viewer_stage_size(props.width);
-    let media: AnyElement = if item.view_once {
+    let media: AnyElement = if let Some(frame) = props
+        .playback
+        .and_then(|playback| playback.frame.clone())
+        .filter(|_| matches!(item.kind, MediaKind::Video { .. }) && !item.view_once)
+    {
+        sized_image(theme, &frame, stage_w, stage_h, ObjectFit::Contain)
+    } else if item.view_once {
         stage_placeholder(
             theme,
             Icon::LooksOne,
@@ -3938,9 +3908,59 @@ fn viewer_stage<T: 'static>(
     if state.has_next(viewable) {
         stage = stage.child(viewer_arrow(theme, false, cx, on_action));
     }
-    if let Some(duration) = item.kind.duration_secs() {
-        if duration > 0 && !item.view_once {
-            stage = stage.child(viewer_transport(props, duration, cx, on_action));
+    if matches!(item.kind, MediaKind::Video { .. }) && !item.view_once {
+        if let Some(playback) = props.playback {
+            // The real transport, inside the stage's
+            // bottom edge, the egui bar rule for rule.
+            let transport = crate::video_stage::TransportState {
+                playing: playback.playing,
+                position_secs: playback.position_secs,
+                duration_secs: playback.duration_secs,
+                muted: playback.muted,
+            };
+            let mut foot = div()
+                .absolute()
+                .left(px(0.0))
+                .right(px(0.0))
+                .bottom(px(0.0))
+                .flex()
+                .flex_col()
+                .child(crate::video_stage::render_transport(
+                    theme,
+                    props.locale,
+                    &transport,
+                    props.width,
+                    cx,
+                    move |this, action, cx| {
+                        on_action(this, MediaAction::ViewerTransport(action), cx);
+                    },
+                ));
+            if let Some(note) = playback.failed.as_deref().or(playback.audio_note.as_deref()) {
+                foot = foot.child(crate::video_stage::render_audio_note(theme, note));
+            }
+            stage = stage.child(foot);
+        } else {
+            // No player yet: the poster stage's play
+            // disc is the fetch (or retry) gesture.
+            stage = stage.child(
+                div()
+                    .id("media-viewer-play-disc")
+                    .absolute()
+                    .left(px((props.width - 64.0) / 2.0))
+                    .top(px(180.0))
+                    .size(px(64.0))
+                    .rounded_full()
+                    .bg(theme.colors.modal_backdrop.gpui())
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .child(icons::element_resting(Icon::Play, icons::SIZE_LARGE, ON_SCRIM))
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        cx.stop_propagation();
+                        on_action(this, MediaAction::ViewerTogglePlay, cx);
+                    })),
+            );
         }
     }
     if matches!(item.kind, MediaKind::Photo) && state.chrome {
@@ -4023,96 +4043,6 @@ fn viewer_arrow<T: 'static>(
     } else {
         arrow.right(px(theme.spacing.s4))
     }
-}
-
-/// Play, seek bar and time labels for video and GIF items.
-/// The bar paints the caller's position; taps on the step
-/// controls seek, since track bounds belong to the shell.
-fn viewer_transport<T: 'static>(
-    props: &ViewerProps<'_>,
-    duration: u32,
-    cx: &mut Context<T>,
-    on_action: MediaHandler<T>,
-) -> Div {
-    let theme = props.theme;
-    let colors = theme.colors;
-    let state = props.state;
-    let track_w = (props.width * 0.7).max(200.0);
-    let filled = track_w * state.progress(duration);
-    div()
-        .absolute()
-        .left(px(theme.spacing.s6))
-        .right(px(theme.spacing.s6))
-        .bottom(px(theme.spacing.s4))
-        .px(px(theme.spacing.s4))
-        .py(px(theme.spacing.s3))
-        .flex()
-        .items_center()
-        .gap(px(theme.spacing.s3))
-        .rounded(px(theme.radius.panel))
-        .bg(colors.modal_backdrop.gpui())
-        .child(icon_button(
-            theme,
-            "media-viewer-play",
-            if state.playing { Icon::Pause } else { Icon::Play },
-            true,
-            ON_SCRIM,
-            if state.playing { "Pause" } else { "Play" },
-            MediaAction::ViewerTogglePlay,
-            cx,
-            on_action,
-        ))
-        .child(seek_button(
-            theme,
-            "media-viewer-seek-back",
-            Icon::Replay10,
-            "Back 10 seconds",
-            MediaAction::ViewerSeekBy(-10),
-            cx,
-            on_action,
-        ))
-        .child(
-            div()
-                .text_size(px(theme.type_scale.caption))
-                .child(format_duration(state.position_secs.max(0.0) as u32)),
-        )
-        .child(
-            div()
-                .w(px(track_w))
-                .h(px(4.0))
-                .relative()
-                .rounded(px(theme.radius.hairline))
-                .bg(colors.bg_search.gpui())
-                .child(
-                    div()
-                        .absolute()
-                        .left(px(0.0))
-                        .top(px(0.0))
-                        .w(px(filled))
-                        .h(px(4.0))
-                        .rounded(px(theme.radius.hairline))
-                        .bg(colors.accent.gpui()),
-                )
-                .child(
-                    div()
-                        .absolute()
-                        .left(px((filled - 7.0).max(0.0)))
-                        .top(px(-5.0))
-                        .size(px(14.0))
-                        .rounded_full()
-                        .bg(colors.accent.gpui()),
-                ),
-        )
-        .child(div().text_size(px(theme.type_scale.caption)).child(format_duration(duration)))
-        .child(seek_button(
-            theme,
-            "media-viewer-seek-forward",
-            Icon::Forward10,
-            "Forward 10 seconds",
-            MediaAction::ViewerSeekBy(10),
-            cx,
-            on_action,
-        ))
 }
 
 fn viewer_strip<T: 'static>(
@@ -6222,9 +6152,6 @@ mod tests {
         assert!(!viewer.previous(&viewable), "stops at the start");
         assert!(viewer.next(&viewable));
         assert!(!viewer.next(&viewable), "stops at the end");
-        viewer.seek_by(600, 65);
-        assert_eq!(viewer.position_secs, 65.0, "seek clamps to duration");
-        assert_eq!(viewer.progress(65), 1.0);
         viewer.zoom_in();
         assert!(viewer.zoom > 1.0);
         for _ in 0..20 {

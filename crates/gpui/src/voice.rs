@@ -1232,6 +1232,10 @@ mod tests {
             voice_secs: 0,
             voice_waveform: None,
             voice_played: false,
+            video_secs: 0,
+            gif_playback: false,
+            video_source: None,
+            video_fetch: crate::model::StatusMediaFetch::Ready,
         }
     }
 

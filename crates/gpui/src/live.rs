@@ -191,7 +191,7 @@ use backend::{
     CallPhase as WireCallPhase, CallRecord, ChatAction, CommunityOverview, CommunitySubgroupInfo,
     DeliveryState, HistoryMessageRecord, HistoryShareReport, LabelAction, LiveChannel,
     LiveChannelRole, LiveChat, LiveChatKind, LiveMessage, LiveMessageKind, LiveStatus, MediaKind,
-    ParticipantOp, PhotoRef, QuotedRef, ReceiptKind, VideoRef, VoiceRef,
+    ParticipantOp, PhotoRef, PosterRef, QuotedRef, ReceiptKind, VideoRef, VoiceRef,
 };
 
 use crate::backend::{
@@ -594,6 +594,22 @@ struct MessageMeta {
     /// keeps `voice_refs`. Never kept for view-once
     /// media.
     voice_ref: Option<VoiceRef>,
+    /// The wire kind is a video, the one kind the
+    /// `FetchVideo` and `FetchVideoPoster` commands
+    /// serve.
+    is_video: bool,
+    /// The video's archived re-download reference, kept
+    /// beside the message the way the egui session keeps
+    /// `video_refs`. Never kept for view-once media:
+    /// its bytes are never served to a linked device.
+    video_ref: Option<VideoRef>,
+    /// The hosted poster's archived reference, for a
+    /// video whose payload carried no embedded
+    /// thumbnail. Never kept for view-once media.
+    poster_ref: Option<PosterRef>,
+    /// Poster fetch state, the photo fetch's dedupe:
+    /// asked once per shown video without a thumbnail.
+    poster_fetch: PhotoFetch,
     /// Channel post facts the port message cannot carry:
     /// the server id votes and counters key on, the poll
     /// standing, the reaction summary, and the view
@@ -3226,6 +3242,42 @@ impl LiveBackend {
             {
                 self.settle_status_media_fetch(&message_id, StatusMediaFetch::Failed);
             }
+            WireEvent::VideoReady { chat_jid, message_id, path } => {
+                self.apply_video_source(
+                    &chat_jid,
+                    &message_id,
+                    crate::model::FetchedVideoSource::File(std::path::PathBuf::from(path)),
+                );
+            }
+            WireEvent::VideoBytes { chat_jid, message_id, bytes } => {
+                if bytes.is_empty() {
+                    self.fail_video_fetch(
+                        &chat_jid,
+                        &message_id,
+                        "That video could not be loaded.",
+                    );
+                } else {
+                    self.apply_video_source(
+                        &chat_jid,
+                        &message_id,
+                        crate::model::FetchedVideoSource::Bytes(Arc::from(bytes.as_slice())),
+                    );
+                }
+            }
+            WireEvent::VideoFetchFailed { chat_jid, message_id, message } => {
+                self.fail_video_fetch(&chat_jid, &message_id, &message);
+            }
+            WireEvent::VideoPosterBytes { chat_jid, message_id, bytes } => {
+                self.apply_poster_bytes(&chat_jid, &message_id, bytes);
+            }
+            WireEvent::VideoPosterFetchFailed { chat_jid, message_id, .. } => {
+                let key = (chat_jid, message_id);
+                if let Some(meta) = self.message_meta.get_mut(&key) {
+                    if meta.poster_fetch == PhotoFetch::Loading {
+                        meta.poster_fetch = PhotoFetch::Failed;
+                    }
+                }
+            }
             WireEvent::PhotoFetchFailed { chat_jid, message_id, .. }
                 if chat_jid == STATUS_BROADCAST_JID =>
             {
@@ -3571,16 +3623,73 @@ impl LiveBackend {
         }
     }
 
-    /// One full-photo answer onto its message: the bytes
-    /// replace the thumbnail on `media_bytes`, so the
-    /// conversation tile, the drawer gallery, and the
-    /// media gallery all sharpen from the one field. A
-    /// view-once photo's bytes are dropped unread, an
-    /// unknown or non-photo message is ignored, and an
-    /// empty payload is a failed fetch, never a blank
-    /// tile. The chat upsert is the repaint signal the
-    /// port vocabulary carries for a snapshot change
-    /// inside a chat.
+    /// One video answer onto its message: the fetched
+    /// source stands on the model for the viewer's
+    /// player, announced so a waiting viewer starts.
+    /// A view-once video's source is dropped unread
+    /// even if it arrives anyway, the voice rule.
+    fn apply_video_source(
+        &mut self,
+        chat_jid: &str,
+        message_id: &str,
+        source: crate::model::FetchedVideoSource,
+    ) {
+        let key = (chat_jid.to_owned(), message_id.to_owned());
+        let Some(message) = self.messages.get_mut(&key) else {
+            return;
+        };
+        if message.view_once || message.kind != MessageKind::Video {
+            return;
+        }
+        message.video_source = Some(source);
+        message.video_fetch = crate::model::StatusMediaFetch::Ready;
+        let id = self.ids().message(chat_jid, message_id);
+        self.pending.push(PortEvent::VideoReady { message_id: id });
+        self.push_chat_upsert(chat_jid);
+    }
+
+    /// A video fetch failure onto its message: the
+    /// poster keeps painting and the viewer offers the
+    /// retry; only a fetch in flight can fail.
+    fn fail_video_fetch(&mut self, chat_jid: &str, message_id: &str, reason: &str) {
+        let key = (chat_jid.to_owned(), message_id.to_owned());
+        let Some(message) = self.messages.get_mut(&key) else {
+            return;
+        };
+        if message.video_fetch != crate::model::StatusMediaFetch::Loading {
+            return;
+        }
+        message.video_fetch = crate::model::StatusMediaFetch::Failed;
+        let id = self.ids().message(chat_jid, message_id);
+        self.pending
+            .push(PortEvent::VideoFetchFailed { message_id: id, message: reason.to_owned() });
+        self.push_chat_upsert(chat_jid);
+    }
+
+    /// One poster answer onto its video message: the
+    /// hosted frame becomes the tile's poster bytes.
+    /// View-once posters are dropped unread.
+    fn apply_poster_bytes(&mut self, chat_jid: &str, message_id: &str, bytes: Vec<u8>) {
+        let key = (chat_jid.to_owned(), message_id.to_owned());
+        let Some(meta) = self.message_meta.get_mut(&key) else {
+            return;
+        };
+        if meta.view_once || !meta.is_video {
+            return;
+        }
+        if bytes.is_empty() {
+            if meta.poster_fetch == PhotoFetch::Loading {
+                meta.poster_fetch = PhotoFetch::Failed;
+            }
+            return;
+        }
+        meta.poster_fetch = PhotoFetch::Loaded;
+        if let Some(message) = self.messages.get_mut(&key) {
+            message.media_bytes = Some(Arc::from(bytes));
+        }
+        self.push_chat_upsert(chat_jid);
+    }
+
     fn apply_photo_bytes(&mut self, chat_jid: &str, message_id: &str, bytes: Vec<u8>) {
         let key = (chat_jid.to_owned(), message_id.to_owned());
         let Some(meta) = self.message_meta.get_mut(&key) else {
@@ -3900,10 +4009,22 @@ impl LiveBackend {
         // view-once.
         let previous_fetch =
             self.message_meta.get(&key).map_or(PhotoFetch::Idle, |meta| meta.photo_fetch);
+        let previous_poster_fetch =
+            self.message_meta.get(&key).map_or(PhotoFetch::Idle, |meta| meta.poster_fetch);
+        // A landed poster is fetched pixels too: it
+        // survives a re-upsert whose payload carries no
+        // thumbnail, or the tile would stand on its
+        // placeholder forever with the poster fetch
+        // already settled loaded and never re-asked.
         let media_bytes = if live.view_once {
             None
-        } else if previous_fetch == PhotoFetch::Loaded {
-            self.messages.get(&key).and_then(|message| message.media_bytes.clone())
+        } else if previous_fetch == PhotoFetch::Loaded
+            || previous_poster_fetch == PhotoFetch::Loaded
+        {
+            self.messages
+                .get(&key)
+                .and_then(|message| message.media_bytes.clone())
+                .or_else(|| wire_thumbnail(&live))
         } else {
             wire_thumbnail(&live)
         };
@@ -3917,6 +4038,35 @@ impl LiveBackend {
         // re-upsert never unplays a note it already
         // heard.
         let voice_played = self.messages.get(&key).is_some_and(|message| message.voice_played);
+        let video_secs = match &live.kind {
+            LiveMessageKind::Media { media: MediaKind::Video, seconds, .. } => *seconds,
+            _ => 0,
+        };
+        // A fetched source survives a re-upsert, and a
+        // message that turned view-once loses it whole:
+        // sealed content keeps no playable copy here.
+        let (video_source, video_fetch) = if live.view_once {
+            (None, crate::model::StatusMediaFetch::Ready)
+        } else {
+            self.messages
+                .get(&key)
+                .map_or((None, crate::model::StatusMediaFetch::Idle), |message| {
+                    (message.video_source.clone(), message.video_fetch)
+                })
+        };
+        // A loaded fetch with no bytes standing is not
+        // loaded at all: settle it back to idle so the
+        // next shown row asks again instead of trusting
+        // a state whose pixels are gone.
+        let settled_fetch = |fetch: PhotoFetch| {
+            if live.view_once || (fetch == PhotoFetch::Loaded && media_bytes.is_none()) {
+                PhotoFetch::Idle
+            } else {
+                fetch
+            }
+        };
+        let photo_fetch = settled_fetch(previous_fetch);
+        let poster_fetch = settled_fetch(previous_poster_fetch);
         let message = Message {
             id,
             chat_id,
@@ -3938,6 +4088,10 @@ impl LiveBackend {
                 .filter(|waveform| !waveform.is_empty())
                 .map(|waveform| Arc::from(waveform.as_slice())),
             voice_played,
+            video_secs,
+            gif_playback: live.gif_playback,
+            video_source,
+            video_fetch,
         };
         self.message_meta.insert(
             key.clone(),
@@ -3954,12 +4108,19 @@ impl LiveBackend {
                 // photo keeps none, so nothing here can
                 // fetch it later by accident.
                 photo_ref: if live.view_once { None } else { live.photo_ref.clone() },
-                photo_fetch: if live.view_once { PhotoFetch::Idle } else { previous_fetch },
+                photo_fetch,
                 is_voice: matches!(
                     live.kind,
                     LiveMessageKind::Media { media: MediaKind::Voice, .. }
                 ),
                 voice_ref: if live.view_once { None } else { live.voice_ref.clone() },
+                is_video: matches!(
+                    live.kind,
+                    LiveMessageKind::Media { media: MediaKind::Video, .. }
+                ),
+                video_ref: if live.view_once { None } else { live.video_ref.clone() },
+                poster_ref: if live.view_once { None } else { live.poster_ref.clone() },
+                poster_fetch,
                 server_id: live.server_id,
                 poll: match &live.kind {
                     LiveMessageKind::Poll { question, options, multiple, my_votes, .. } => {
@@ -5071,7 +5232,8 @@ fn message_kind_and_body(live: &LiveMessage) -> (MessageKind, String) {
         LiveMessageKind::Text => (MessageKind::Text, live.body.clone()),
         LiveMessageKind::Media { media, caption, .. } => {
             let kind = match media {
-                MediaKind::Photo | MediaKind::Video | MediaKind::Sticker => MessageKind::Image,
+                MediaKind::Photo | MediaKind::Sticker => MessageKind::Image,
+                MediaKind::Video => MessageKind::Video,
                 MediaKind::Voice | MediaKind::Audio => MessageKind::Voice,
                 MediaKind::Document => MessageKind::Document,
             };
@@ -5315,6 +5477,10 @@ impl LiveBackend {
             voice_secs: 0,
             voice_waveform: None,
             voice_played: false,
+            video_secs: 0,
+            gif_playback: false,
+            video_source: None,
+            video_fetch: crate::model::StatusMediaFetch::Ready,
         };
         let key = (jid.to_owned(), wire_id);
         self.message_meta.insert(
@@ -5329,6 +5495,10 @@ impl LiveBackend {
                 photo_fetch: PhotoFetch::Idle,
                 is_voice: false,
                 voice_ref: None,
+                is_video: false,
+                video_ref: None,
+                poster_ref: None,
+                poster_fetch: PhotoFetch::Idle,
                 server_id: None,
                 poll: None,
                 reactions: Vec::new(),
@@ -5621,6 +5791,10 @@ impl BackendPort for LiveBackend {
             voice_secs: 0,
             voice_waveform: None,
             voice_played: false,
+            video_secs: 0,
+            gif_playback: false,
+            video_source: None,
+            video_fetch: crate::model::StatusMediaFetch::Ready,
         };
         let key = (jid.clone(), wire_id);
         self.message_meta.insert(
@@ -5635,6 +5809,10 @@ impl BackendPort for LiveBackend {
                 photo_fetch: PhotoFetch::Idle,
                 is_voice: false,
                 voice_ref: None,
+                is_video: false,
+                video_ref: None,
+                poster_ref: None,
+                poster_fetch: PhotoFetch::Idle,
                 server_id: None,
                 poll: None,
                 reactions: Vec::new(),
@@ -5762,10 +5940,10 @@ impl BackendPort for LiveBackend {
                 (MediaKind::Photo, false, MessageKind::Image, media.caption.trim().to_owned())
             }
             OutgoingMediaKind::Video => {
-                (MediaKind::Video, false, MessageKind::Image, media.caption.trim().to_owned())
+                (MediaKind::Video, false, MessageKind::Video, media.caption.trim().to_owned())
             }
             OutgoingMediaKind::Gif => {
-                (MediaKind::Video, true, MessageKind::Image, media.caption.trim().to_owned())
+                (MediaKind::Video, true, MessageKind::Video, media.caption.trim().to_owned())
             }
             OutgoingMediaKind::Sticker => {
                 (MediaKind::Sticker, false, MessageKind::Image, String::new())
@@ -5807,14 +5985,18 @@ impl BackendPort for LiveBackend {
         // the image kinds, the egui sticker and staged
         // photo seeding; a document or audio file carries
         // no preview bytes.
+        // A video's bytes are its moving picture, not a
+        // poster: they file as the local source below,
+        // never as paintable media bytes.
         let bytes: Option<PhotoBytes> = match media.kind {
-            OutgoingMediaKind::Photo
-            | OutgoingMediaKind::Video
-            | OutgoingMediaKind::Gif
-            | OutgoingMediaKind::Sticker => Some(Arc::from(media.data.as_slice())),
-            OutgoingMediaKind::Document | OutgoingMediaKind::Audio | OutgoingMediaKind::Voice => {
-                None
+            OutgoingMediaKind::Photo | OutgoingMediaKind::Sticker => {
+                Some(Arc::from(media.data.as_slice()))
             }
+            OutgoingMediaKind::Video
+            | OutgoingMediaKind::Gif
+            | OutgoingMediaKind::Document
+            | OutgoingMediaKind::Audio
+            | OutgoingMediaKind::Voice => None,
         };
         let echo = self.file_send_echo(
             chat_id,
@@ -5826,6 +6008,24 @@ impl BackendPort for LiveBackend {
             media.view_once,
             media.kind == OutgoingMediaKind::Photo,
         );
+        if matches!(media.kind, OutgoingMediaKind::Video | OutgoingMediaKind::Gif)
+            && !media.view_once
+        {
+            // The echo plays from the bytes just sent,
+            // the local source a fetched video would land
+            // as; a view-once send keeps none.
+            let key = (jid.clone(), self.ids().message_wire[&echo].1.clone());
+            if let Some(message) = self.messages.get_mut(&key) {
+                message.video_secs = media.seconds;
+                message.gif_playback = media.kind == OutgoingMediaKind::Gif;
+                message.video_source =
+                    Some(crate::model::FetchedVideoSource::Bytes(Arc::from(media.data.as_slice())));
+                message.video_fetch = crate::model::StatusMediaFetch::Ready;
+            }
+            if let Some(meta) = self.message_meta.get_mut(&key) {
+                meta.is_video = true;
+            }
+        }
         if media.kind == OutgoingMediaKind::Voice {
             // The echo bubble states the recorded length
             // and measured waveform at once, the egui
@@ -6045,6 +6245,91 @@ impl BackendPort for LiveBackend {
         self.send(WireCommand::FetchVoice { chat_jid, message_id, voice_ref })
     }
 
+    fn fetch_video(&mut self, id: MessageId) -> BackendResult<()> {
+        self.poll();
+        let ((chat_jid, message_id), _, _) = self.message_target(id)?;
+        let key = (chat_jid.clone(), message_id.clone());
+        let Some(message) = self.messages.get(&key) else {
+            return Err(BackendError::UnknownMessage(id));
+        };
+        if message.kind != MessageKind::Video {
+            return Err(BackendError::Invalid("That message is not a video."));
+        }
+        if message.view_once {
+            return Err(BackendError::Invalid(
+                "View once video. For your privacy, it opens only on your phone.",
+            ));
+        }
+        if message.video_source.is_some() {
+            self.pending.push(PortEvent::VideoReady { message_id: id });
+            return Ok(());
+        }
+        if message.video_fetch == crate::model::StatusMediaFetch::Loading {
+            return Ok(());
+        }
+        let video_ref = self.message_meta.get(&key).and_then(|meta| meta.video_ref.clone());
+        match self.send(WireCommand::FetchVideo {
+            chat_jid,
+            message_id,
+            video_ref,
+            view_once: false,
+        }) {
+            Ok(()) => {
+                if let Some(message) = self.messages.get_mut(&key) {
+                    message.video_fetch = crate::model::StatusMediaFetch::Loading;
+                }
+                Ok(())
+            }
+            Err(error) => {
+                if let Some(message) = self.messages.get_mut(&key) {
+                    message.video_fetch = crate::model::StatusMediaFetch::Failed;
+                }
+                Err(error)
+            }
+        }
+    }
+
+    fn request_video_posters(&mut self, ids: &[MessageId]) -> BackendResult<()> {
+        self.poll();
+        for id in ids {
+            let Some(key) = self.ids().message_wire.get(id).cloned() else {
+                continue;
+            };
+            // Only a video still standing on no poster
+            // asks, once: the embedded thumbnail already
+            // paints, a landed poster replaced it, and a
+            // failed fetch waits, the egui
+            // `ensure_poster_fetch` rule. View-once never
+            // asks: its poster is sealed content.
+            let has_poster =
+                self.messages.get(&key).is_some_and(|message| message.media_bytes.is_some());
+            if has_poster {
+                continue;
+            }
+            let poster_ref = {
+                let Some(meta) = self.message_meta.get_mut(&key) else {
+                    continue;
+                };
+                if !meta.is_video || meta.view_once || meta.poster_fetch != PhotoFetch::Idle {
+                    continue;
+                }
+                meta.poster_fetch = PhotoFetch::Loading;
+                meta.poster_ref.clone()
+            };
+            let (chat_jid, message_id) = key.clone();
+            if self
+                .send(WireCommand::FetchVideoPoster { chat_jid, message_id, poster_ref })
+                .is_err()
+            {
+                if let Some(meta) = self.message_meta.get_mut(&key) {
+                    meta.poster_fetch = PhotoFetch::Failed;
+                }
+                return Err(BackendError::Unavailable("backend worker is gone".to_owned()));
+            }
+        }
+        Ok(())
+    }
+
     fn set_message_starred(&mut self, id: MessageId, starred: bool) -> BackendResult<()> {
         self.poll();
         let (key, sender_jid, from_me) = self.message_target(id)?;
@@ -6169,6 +6454,10 @@ impl BackendPort for LiveBackend {
                             voice_secs: 0,
                             voice_waveform: None,
                             voice_played: false,
+                            video_secs: 0,
+                            gif_playback: false,
+                            video_source: None,
+                            video_fetch: crate::model::StatusMediaFetch::Ready,
                         },
                     }
                 })
@@ -6898,7 +7187,10 @@ impl BackendPort for LiveBackend {
                     } else {
                         match message.kind {
                             MessageKind::Text => ChannelPostKind::Text,
-                            MessageKind::Image => ChannelPostKind::Image,
+                            // A channel video post paints its
+                            // poster, the channel surface's
+                            // image shape.
+                            MessageKind::Image | MessageKind::Video => ChannelPostKind::Image,
                             MessageKind::Voice => ChannelPostKind::Voice,
                             MessageKind::Document => ChannelPostKind::Document,
                             MessageKind::Location => ChannelPostKind::Unsupported,
@@ -13369,10 +13661,10 @@ mod tests {
                 None,
             ]
         );
-        // Video and sticker share the port Image kind and
-        // paint their frame; document and location keep
-        // their own kinds with their preview bytes.
-        assert_eq!(messages[2].kind, MessageKind::Image);
+        // Video carries its own kind with the poster as
+        // its preview bytes; document and location keep
+        // their own kinds with theirs.
+        assert_eq!(messages[2].kind, MessageKind::Video);
         assert_eq!(messages[4].kind, MessageKind::Document);
         assert_eq!(messages[5].kind, MessageKind::Location);
     }
@@ -13436,14 +13728,145 @@ mod tests {
     }
 
     #[test]
+    fn video_fetch_lands_source_and_view_once_video_stays_sealed() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        let mut video = media_message("v1", MediaKind::Video, 1_700_000_400);
+        video.kind = LiveMessageKind::Media {
+            media: MediaKind::Video,
+            caption: "clip".to_owned(),
+            seconds: 42,
+            size_bytes: 0,
+        };
+        video.video_thumbnail = Some(vec![0xff, 0xd8, 2]);
+        video.video_ref = Some(VideoRef {
+            direct_path: "/v/video".to_owned(),
+            media_key: vec![1; 32],
+            file_sha256: vec![2; 32],
+            file_enc_sha256: vec![3; 32],
+            file_length: 10,
+        });
+        live.apply_wire_event(WireEvent::MessageUpsert(video));
+        let message = live.messages(chat_id).unwrap().pop().unwrap();
+        assert_eq!(message.kind, MessageKind::Video);
+        assert_eq!(message.video_secs, 42);
+        assert_eq!(message.preview(), "Video: clip");
+        // The poster already paints, so no poster fetch.
+        live.request_video_posters(&[message.id]).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 0);
+        // Playback fetch dispatches once with the
+        // archived reference; a second ask in flight is
+        // a no-op.
+        live.fetch_video(message.id).unwrap();
+        live.fetch_video(message.id).unwrap();
+        let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert_eq!(sent.len(), 1, "one FetchVideo: {sent:?}");
+        assert!(matches!(
+            &sent[0],
+            WireCommand::FetchVideo { chat_jid, message_id, video_ref: Some(_), view_once: false }
+                if chat_jid == DM && message_id == "v1"
+        ));
+        live.drain_events();
+        live.apply_wire_event(WireEvent::VideoReady {
+            chat_jid: DM.to_owned(),
+            message_id: "v1".to_owned(),
+            path: "/cache/v1.mp4".to_owned(),
+        });
+        let message = live.messages(chat_id).unwrap().pop().unwrap();
+        assert_eq!(
+            message.video_source,
+            Some(crate::model::FetchedVideoSource::File(std::path::PathBuf::from("/cache/v1.mp4")))
+        );
+        assert!(
+            live.drain_events().iter().any(|event| matches!(event, PortEvent::VideoReady { .. })),
+            "the waiting viewer is told"
+        );
+        // Landed: asking again answers from the model.
+        live.fetch_video(message.id).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 0);
+
+        // View-once video: sealed at the boundary, fetch
+        // refused before dispatch, a source arriving
+        // anyway dropped unread.
+        let mut once = media_message("once-video", MediaKind::Video, 1_700_000_460);
+        once.view_once = true;
+        once.video_thumbnail = Some(vec![0xff, 0xd8, 9]);
+        live.apply_wire_event(WireEvent::MessageUpsert(once));
+        let once =
+            live.messages(chat_id).unwrap().into_iter().find(|message| message.view_once).unwrap();
+        assert_eq!(once.kind, MessageKind::Video);
+        assert!(once.media_bytes.is_none());
+        let refused = live.fetch_video(once.id).unwrap_err();
+        assert!(refused.to_string().contains("opens only on your phone"), "{refused}");
+        live.request_video_posters(&[once.id]).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 0, "nothing dispatched for view-once");
+        live.apply_wire_event(WireEvent::VideoBytes {
+            chat_jid: DM.to_owned(),
+            message_id: "once-video".to_owned(),
+            bytes: vec![1, 2, 3],
+        });
+        let once =
+            live.messages(chat_id).unwrap().into_iter().find(|message| message.view_once).unwrap();
+        assert!(once.video_source.is_none(), "sealed source dropped");
+    }
+
+    #[test]
+    fn fetched_poster_survives_reupsert_and_non_video_fetch_refuses() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        // A video whose payload carried no thumbnail asks
+        // for its hosted poster once.
+        let video = media_message("v1", MediaKind::Video, 1_700_000_400);
+        live.apply_wire_event(WireEvent::MessageUpsert(video));
+        let message = live.messages(chat_id).unwrap().pop().unwrap();
+        assert!(message.media_bytes.is_none());
+        live.request_video_posters(&[message.id]).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 1, "one FetchVideoPoster");
+        live.apply_wire_event(WireEvent::VideoPosterBytes {
+            chat_jid: DM.to_owned(),
+            message_id: "v1".to_owned(),
+            bytes: vec![0xff, 0xd8, 7, 7],
+        });
+        let message = live.messages(chat_id).unwrap().pop().unwrap();
+        assert_eq!(message.media_bytes.as_deref(), Some(&[0xff, 0xd8, 7, 7][..]));
+        // A re-upsert with no thumbnail in its payload (a
+        // reaction or receipt landing) keeps the fetched
+        // poster instead of blanking the tile for good.
+        let mut again = media_message("v1", MediaKind::Video, 1_700_000_400);
+        again.my_reaction = Some("\u{2764}".to_owned());
+        live.apply_wire_event(WireEvent::MessageUpsert(again));
+        let message = live.messages(chat_id).unwrap().pop().unwrap();
+        assert_eq!(
+            message.media_bytes.as_deref(),
+            Some(&[0xff, 0xd8, 7, 7][..]),
+            "poster survives the re-upsert"
+        );
+        // The settled poster is not asked for again.
+        live.request_video_posters(&[message.id]).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 0);
+
+        // fetch_video on a non-video refuses before any
+        // dispatch, whatever the caller asked.
+        let photo = media_message("p1", MediaKind::Photo, 1_700_000_460);
+        live.apply_wire_event(WireEvent::MessageUpsert(photo));
+        let photo = live
+            .messages(chat_id)
+            .unwrap()
+            .into_iter()
+            .find(|message| message.kind == MessageKind::Image)
+            .unwrap();
+        let refused = live.fetch_video(photo.id).unwrap_err();
+        assert!(refused.to_string().contains("not a video"), "{refused}");
+        assert_eq!(cmd_rx.try_iter().count(), 0, "no FetchVideo dispatched");
+    }
+
+    #[test]
     fn photo_fetch_dedupes_upgrades_and_never_downgrades() {
         let (mut live, cmd_rx, chat_id) = seeded();
         let mut photo = media_message("p1", MediaKind::Photo, 1_700_000_400);
         photo.photo_thumbnail = Some(vec![0xff, 0xd8, 1]);
         photo.photo_ref = Some(photo_ref());
         live.apply_wire_event(WireEvent::MessageUpsert(photo));
-        // A video sharing the Image kind never enters the
-        // photo fetch; it has its own command.
+        // A video never enters the photo fetch; it has
+        // its own command.
         let mut video = media_message("v1", MediaKind::Video, 1_700_000_460);
         video.video_thumbnail = Some(vec![0xff, 0xd8, 2]);
         live.apply_wire_event(WireEvent::MessageUpsert(video));
