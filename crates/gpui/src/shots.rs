@@ -68,9 +68,12 @@ use std::sync::{Arc, Mutex};
 
 use gpui::{
     AtlasKey, AtlasTextureId, AtlasTile, Background, Bounds, ContentMask, Corners, DevicePixels,
-    Hsla, PlatformAtlas, PlatformHeadlessRenderer, PrimitiveBatch, Quad, Scene, SceneHsla, Size,
-    TileId,
+    Hsla, PlatformAtlas, PrimitiveBatch, Quad, Scene, SceneHsla, Size, TileId,
 };
+// The trait itself only exists under gpui test-support,
+// which the headless-shots feature enables.
+#[cfg(feature = "headless-shots")]
+use gpui::PlatformHeadlessRenderer;
 use image::RgbaImage;
 
 // ---------------------------------------------------------------------------
@@ -205,10 +208,7 @@ impl PlatformAtlas for CpuAtlas {
             texture_id: AtlasTextureId { index: 0, kind: key.texture_kind() },
             tile_id: TileId(id),
             padding: 0,
-            bounds: Bounds {
-                origin: gpui::Point { x: DevicePixels(0), y: DevicePixels(0) },
-                size,
-            },
+            bounds: Bounds { origin: gpui::Point { x: DevicePixels(0), y: DevicePixels(0) }, size },
         };
         state.by_key.insert(key.clone(), id);
         state.tiles.insert(
@@ -258,7 +258,10 @@ impl Default for CpuHeadlessRenderer {
 impl CpuHeadlessRenderer {
     #[must_use]
     pub fn new() -> Self {
-        Self { atlas: Arc::new(CpuAtlas::new()), stats: Arc::new(Mutex::new(SceneStats::default())) }
+        Self {
+            atlas: Arc::new(CpuAtlas::new()),
+            stats: Arc::new(Mutex::new(SceneStats::default())),
+        }
     }
 
     /// Shared handle to the last scene's statistics, for the
@@ -333,6 +336,7 @@ impl CpuHeadlessRenderer {
     }
 }
 
+#[cfg(feature = "headless-shots")]
 impl PlatformHeadlessRenderer for CpuHeadlessRenderer {
     fn render_scene_to_image(
         &mut self,
@@ -430,7 +434,10 @@ fn rounded_rect_sdf(x: f32, y: f32, bounds: [f32; 4], radii: [f32; 4]) -> f32 {
     outside + inside - radius
 }
 
-fn bounds_array<T: Copy>(bounds: Bounds<T>, read: impl Fn(T) -> f32) -> [f32; 4] {
+fn bounds_array<T: Copy + std::fmt::Debug + Default + PartialEq>(
+    bounds: Bounds<T>,
+    read: impl Fn(T) -> f32,
+) -> [f32; 4] {
     [
         read(bounds.origin.x),
         read(bounds.origin.y),
@@ -440,12 +447,7 @@ fn bounds_array<T: Copy>(bounds: Bounds<T>, read: impl Fn(T) -> f32) -> [f32; 4]
 }
 
 fn radii_array(corners: Corners<gpui::ScaledPixels>) -> [f32; 4] {
-    [
-        corners.top_left.0,
-        corners.top_right.0,
-        corners.bottom_right.0,
-        corners.bottom_left.0,
-    ]
+    [corners.top_left.0, corners.top_right.0, corners.bottom_right.0, corners.bottom_left.0]
 }
 
 impl Canvas {
@@ -457,7 +459,11 @@ impl Canvas {
         let mut bytes = Vec::with_capacity(self.pixels.len() * 4);
         for [r, g, b, a] in self.pixels {
             let unpremultiply = |channel: f32| {
-                if a > 0.0 { (channel / a).clamp(0.0, 1.0) } else { 0.0 }
+                if a > 0.0 {
+                    (channel / a).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                }
             };
             bytes.push((unpremultiply(r) * 255.0).round() as u8);
             bytes.push((unpremultiply(g) * 255.0).round() as u8);
@@ -741,11 +747,10 @@ impl Canvas {
                 let pixel = &mut self.pixels[(y * self.width + x) as usize];
                 for channel in 0..3 {
                     let alpha = (color[3] * coverage[channel]).clamp(0.0, 1.0);
-                    pixel[channel] =
-                        color[channel] * alpha + pixel[channel] * (1.0 - alpha);
+                    pixel[channel] = color[channel] * alpha + pixel[channel] * (1.0 - alpha);
                 }
-                let alpha = (color[3] * coverage.iter().copied().fold(0.0, f32::max))
-                    .clamp(0.0, 1.0);
+                let alpha =
+                    (color[3] * coverage.iter().copied().fold(0.0, f32::max)).clamp(0.0, 1.0);
                 pixel[3] = alpha + pixel[3] * (1.0 - alpha);
             }
         }
@@ -768,9 +773,9 @@ impl Canvas {
         };
         for y in y0..y1 {
             for x in x0..x1 {
-                let coverage =
-                    (0.5 - rounded_rect_sdf(x as f32 + 0.5, y as f32 + 0.5, bounds, radii))
-                        .clamp(0.0, 1.0);
+                let coverage = (0.5
+                    - rounded_rect_sdf(x as f32 + 0.5, y as f32 + 0.5, bounds, radii))
+                .clamp(0.0, 1.0);
                 if coverage <= 0.0 {
                     continue;
                 }
@@ -877,10 +882,8 @@ mod tests {
 
     #[test]
     fn bounds_array_reads_origin_and_size() {
-        let bounds = GpuiBounds {
-            origin: Point { x: px(1.0), y: px(2.0) },
-            size: size(px(3.0), px(4.0)),
-        };
+        let bounds =
+            GpuiBounds { origin: Point { x: px(1.0), y: px(2.0) }, size: size(px(3.0), px(4.0)) };
         let read = |value: Pixels| f32::from(value);
         assert_eq!(bounds_array(bounds, read), [1.0, 2.0, 3.0, 4.0]);
     }
@@ -1049,12 +1052,7 @@ mod driver {
             let rows = match model.visible_chats().first() {
                 Some(chat) => {
                     let messages = model.messages_for(chat.id);
-                    Rc::new(conversation::build_rows(
-                        chat,
-                        &messages,
-                        model.now_minutes(),
-                        None,
-                    ))
+                    Rc::new(conversation::build_rows(chat, &messages, model.now_minutes(), None))
                 }
                 None => Rc::new(Vec::new()),
             };
@@ -1074,12 +1072,7 @@ mod driver {
     }
 
     fn ignore_chat(_: &mut ShotView, _: ChatListAction, _: &mut Context<ShotView>) {}
-    fn ignore_conversation(
-        _: &mut ShotView,
-        _: ConversationAction,
-        _: &mut Context<ShotView>,
-    ) {
-    }
+    fn ignore_conversation(_: &mut ShotView, _: ConversationAction, _: &mut Context<ShotView>) {}
     fn ignore_settings(_: &mut ShotView, _: SettingsAction, _: &mut Context<ShotView>) {}
     fn ignore_status(_: &mut ShotView, _: StatusAction, _: &mut Context<ShotView>) {}
 
@@ -1147,18 +1140,13 @@ mod driver {
         // The same text system and fallback family the Linux
         // platform constructs (gpui_ce_linux platform.rs),
         // so glyph shaping matches the real window.
-        let text_system =
-            Arc::new(gpui_wgpu::CosmicTextSystem::new("IBM Plex Sans"));
-        let mut cx = HeadlessAppContext::with_platform(
-            text_system,
-            Arc::new(()),
-            move || {
-                Some(Box::new(CpuHeadlessRenderer {
-                    atlas: Arc::new(CpuAtlas::new()),
-                    stats: Arc::clone(&factory_stats),
-                }) as Box<dyn gpui::PlatformHeadlessRenderer>)
-            },
-        );
+        let text_system = Arc::new(gpui_wgpu::CosmicTextSystem::new("IBM Plex Sans"));
+        let mut cx = HeadlessAppContext::with_platform(text_system, Arc::new(()), move || {
+            Some(Box::new(CpuHeadlessRenderer {
+                atlas: Arc::new(CpuAtlas::new()),
+                stats: Arc::clone(&factory_stats),
+            }) as Box<dyn gpui::PlatformHeadlessRenderer>)
+        });
         cx.update(shell::register);
         let window = cx.open_window(size(px(width), px(height)), build_root)?;
         // Let the first frame paint, then a second frame so
@@ -1235,11 +1223,7 @@ mod capture_tests {
             lines.push(report.summary());
             assert!(report.pixels.looks_painted(), "blank shot: {}", report.summary());
             assert!(report.scene.quads > 0, "no quads: {}", report.summary());
-            assert!(
-                report.scene.monochrome_sprites > 0,
-                "no glyphs: {}",
-                report.summary()
-            );
+            assert!(report.scene.monochrome_sprites > 0, "no glyphs: {}", report.summary());
             assert_eq!(report.scene.missing_tiles, 0, "missing tiles: {}", report.summary());
         }
         std::fs::write(out_dir.join("shots-report.txt"), lines.join("\n") + "\n")
