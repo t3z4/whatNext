@@ -38,9 +38,19 @@
 //!   its expiry
 //!   for the connect surface; `QrExpired`, link and logout
 //!   retire it, so a dead code never paints as scannable.
+//! * Media bytes ride on the message: the wire thumbnail
+//!   (photo, video frame, sticker still, document, or
+//!   location snapshot) lands on `Message::media_bytes` at
+//!   upsert, and `request_photo_bytes` fetches a shown
+//!   photo's full pixels per message, deduplicated, the
+//!   egui `ensure_photo_fetch` rule. The `PhotoBytes`
+//!   answer upgrades the same field in place. View-once
+//!   media is the hard exception: its thumbnail, its
+//!   re-download reference, and any fetched bytes are
+//!   never stored, and no fetch is ever sent for it.
 //! * Fields the port model cannot carry are dropped at this
-//!   boundary and listed in `PARITY.md`: media references and
-//!   thumbnails, poll and event payloads beyond a text label,
+//!   boundary and listed in `PARITY.md`: media references
+//!   other than a photo's, poll and event payloads beyond a text label,
 //!   channel and broadcast chat kinds (the model has only direct
 //!   and group), the sending delivery rung, and every settings
 //!   field that is local app preference rather than account state.
@@ -129,7 +139,7 @@ use std::sync::{Mutex, MutexGuard};
 use backend::{
     mint_message_id, BackendChannels, BackendCommand as WireCommand, BackendEvent as WireEvent,
     CallRecord, ChatAction, CommunityOverview, DeliveryState, LiveChannel, LiveChat, LiveChatKind,
-    LiveMessage, LiveMessageKind, LiveStatus, MediaKind, ReceiptKind,
+    LiveMessage, LiveMessageKind, LiveStatus, MediaKind, PhotoRef, ReceiptKind,
 };
 
 use crate::backend::{
@@ -139,7 +149,7 @@ use crate::backend::{
 use crate::model::{
     format_clock, is_meta_ai_jid, Call, CallDirection, CallId, CallKind, Channel, ChannelId, Chat,
     ChatFilter, ChatId, ChatKind, Community, CommunityId, DemoModel, Message, MessageId,
-    MessageKind, MessageStatus, Privacy, Sender, Settings, StatusId, StatusUpdate,
+    MessageKind, MessageStatus, PhotoBytes, Privacy, Sender, Settings, StatusId, StatusUpdate,
     MAX_PINNED_CHATS,
 };
 
@@ -212,10 +222,42 @@ impl ChatEntry {
     }
 }
 
+/// Full-photo fetch state for one message, the egui
+/// `PhotoFetchState` plus its landed mark: the thumbnail
+/// paints from upsert either way, so this only governs
+/// whether the full-pixel fetch may be sent again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PhotoFetch {
+    /// Never asked; a shown row may ask.
+    Idle,
+    /// Asked; the answer has not landed.
+    Loading,
+    /// Full pixels landed on the message; never ask again.
+    Loaded,
+    /// The fetch failed; only the retry gesture re-asks.
+    Failed,
+}
+
 struct MessageMeta {
     sender_jid: Option<String>,
     from_me: bool,
     timestamp: i64,
+    /// The wire kind is a photo, the one kind the
+    /// `FetchPhoto` command serves. Video and sticker
+    /// messages share the port `Image` kind but fetch
+    /// through their own commands, so they never enter
+    /// the photo fetch.
+    is_photo: bool,
+    /// View-once: no thumbnail, no reference, no fetch,
+    /// no stored bytes, ever.
+    view_once: bool,
+    /// The photo's archived re-download reference, kept
+    /// beside the message the way the egui session keeps
+    /// `photo_refs`, so a photo the backend no longer
+    /// holds in its session cache stays fetchable. Never
+    /// kept for view-once media.
+    photo_ref: Option<PhotoRef>,
+    photo_fetch: PhotoFetch,
 }
 
 struct StatusEntry {
@@ -578,9 +620,19 @@ impl LiveBackend {
             WireEvent::MessageRevoked { chat_jid, message_id } => {
                 // The port model has no revoked flag; an empty
                 // body is the honest residue, and the surface
-                // renders its deleted label from that.
-                if let Some(message) = self.messages.get_mut(&(chat_jid, message_id)) {
+                // renders its deleted label from that. The
+                // media bytes and the fetch reference go with
+                // the body: a revoked photo paints nothing
+                // and fetches nothing.
+                let key = (chat_jid, message_id);
+                if let Some(message) = self.messages.get_mut(&key) {
                     message.body.clear();
+                    message.media_bytes = None;
+                }
+                if let Some(meta) = self.message_meta.get_mut(&key) {
+                    meta.is_photo = false;
+                    meta.photo_ref = None;
+                    meta.photo_fetch = PhotoFetch::Idle;
                 }
             }
             WireEvent::MessageDeletedForMe { chat_jid, message_id } => {
@@ -829,7 +881,22 @@ impl LiveBackend {
             WireEvent::PrivacyState(state) => {
                 self.apply_privacy(state);
             }
-            // Everything else (pairing, media fetches, group and
+            WireEvent::PhotoBytes { chat_jid, message_id, bytes } => {
+                self.apply_photo_bytes(&chat_jid, &message_id, bytes);
+            }
+            WireEvent::PhotoFetchFailed { chat_jid, message_id, .. } => {
+                // Per message, never a global error: the
+                // thumbnail keeps painting and only the
+                // retry gesture re-asks. Only a fetch still
+                // in flight can fail; a late failure must
+                // not clobber pixels that already landed.
+                if let Some(meta) = self.message_meta.get_mut(&(chat_jid, message_id)) {
+                    if meta.photo_fetch == PhotoFetch::Loading {
+                        meta.photo_fetch = PhotoFetch::Failed;
+                    }
+                }
+            }
+            // Everything else (pairing, other media fetches, group and
             // business administration, live call phases, history
             // paging) belongs to surfaces the port does not model
             // yet. Those events are not dropped by the app: a
@@ -851,6 +918,81 @@ impl LiveBackend {
             let snapshot = entry.chat.clone();
             self.pending.push(PortEvent::ChatUpserted(snapshot));
         }
+    }
+
+    /// One full-photo answer onto its message: the bytes
+    /// replace the thumbnail on `media_bytes`, so the
+    /// conversation tile, the drawer gallery, and the
+    /// media gallery all sharpen from the one field. A
+    /// view-once photo's bytes are dropped unread, an
+    /// unknown or non-photo message is ignored, and an
+    /// empty payload is a failed fetch, never a blank
+    /// tile. The chat upsert is the repaint signal the
+    /// port vocabulary carries for a snapshot change
+    /// inside a chat.
+    fn apply_photo_bytes(&mut self, chat_jid: &str, message_id: &str, bytes: Vec<u8>) {
+        let key = (chat_jid.to_owned(), message_id.to_owned());
+        let Some(meta) = self.message_meta.get_mut(&key) else {
+            return;
+        };
+        if meta.view_once || !meta.is_photo {
+            return;
+        }
+        if bytes.is_empty() {
+            if meta.photo_fetch == PhotoFetch::Loading {
+                meta.photo_fetch = PhotoFetch::Failed;
+            }
+            return;
+        }
+        meta.photo_fetch = PhotoFetch::Loaded;
+        if let Some(message) = self.messages.get_mut(&key) {
+            message.media_bytes = Some(Arc::from(bytes));
+        }
+        self.push_chat_upsert(chat_jid);
+    }
+
+    /// The shown-row photo fetch, the egui
+    /// `ensure_photo_fetch` rule: send `FetchPhoto` once
+    /// per photo message, skip anything already in
+    /// flight, landed, or failed, and never send for a
+    /// view-once photo or a non-photo message. With
+    /// `retry_failed`, a failed fetch is re-armed first,
+    /// the viewer-open retry gesture. A command that
+    /// cannot leave records the failure instead of
+    /// spinning, exactly as the egui dispatch does.
+    fn fetch_photo_bytes(&mut self, ids: &[MessageId], retry_failed: bool) -> BackendResult<()> {
+        self.poll();
+        for id in ids {
+            let Some(key) = self.ids().message_wire.get(id).cloned() else {
+                continue;
+            };
+            let photo_ref = {
+                let Some(meta) = self.message_meta.get_mut(&key) else {
+                    continue;
+                };
+                if !meta.is_photo || meta.view_once {
+                    continue;
+                }
+                match meta.photo_fetch {
+                    PhotoFetch::Idle => {}
+                    PhotoFetch::Failed if retry_failed => {}
+                    PhotoFetch::Loading | PhotoFetch::Loaded | PhotoFetch::Failed => continue,
+                }
+                meta.photo_fetch = PhotoFetch::Loading;
+                meta.photo_ref.clone()
+            };
+            let (chat_jid, message_id) = key.clone();
+            if self
+                .send(WireCommand::FetchPhoto { chat_jid, message_id, photo_ref })
+                .is_err()
+            {
+                if let Some(meta) = self.message_meta.get_mut(&key) {
+                    meta.photo_fetch = PhotoFetch::Failed;
+                }
+                return Err(BackendError::Unavailable("backend worker is gone".to_owned()));
+            }
+        }
+        Ok(())
     }
 
     fn update_chat(&mut self, chat_jid: &str, change: impl FnOnce(&mut Chat)) {
@@ -981,6 +1123,24 @@ impl LiveBackend {
                     .unwrap_or_else(|| live.chat_jid.clone()),
             )
         };
+        let key = (live.chat_jid.clone(), live.id.clone());
+        let is_new = !self.messages.contains_key(&key);
+        // Media bytes: the wire thumbnail lands on the
+        // message at upsert, except view-once media, whose
+        // thumbnail is dropped here and never stored. A
+        // re-upsert never downgrades full pixels a fetch
+        // already landed back to the thumbnail, and never
+        // resurrects bytes on a message that turned
+        // view-once.
+        let previous_fetch =
+            self.message_meta.get(&key).map_or(PhotoFetch::Idle, |meta| meta.photo_fetch);
+        let media_bytes = if live.view_once {
+            None
+        } else if previous_fetch == PhotoFetch::Loaded {
+            self.messages.get(&key).and_then(|message| message.media_bytes.clone())
+        } else {
+            wire_thumbnail(&live)
+        };
         let message = Message {
             id,
             chat_id,
@@ -992,17 +1152,25 @@ impl LiveBackend {
             starred: live.starred,
             reply_to,
             reaction: live.my_reaction.as_deref().and_then(|emoji| emoji.chars().next()),
-            media_bytes: None,
+            media_bytes,
             view_once: live.view_once,
         };
-        let key = (live.chat_jid.clone(), live.id.clone());
-        let is_new = !self.messages.contains_key(&key);
         self.message_meta.insert(
             key.clone(),
             MessageMeta {
                 sender_jid: live.sender_jid.clone(),
                 from_me: live.from_me,
                 timestamp: live.timestamp,
+                is_photo: matches!(
+                    live.kind,
+                    LiveMessageKind::Media { media: MediaKind::Photo, .. }
+                ),
+                view_once: live.view_once,
+                // The reference is key material: a view-once
+                // photo keeps none, so nothing here can
+                // fetch it later by accident.
+                photo_ref: if live.view_once { None } else { live.photo_ref.clone() },
+                photo_fetch: if live.view_once { PhotoFetch::Idle } else { previous_fetch },
             },
         );
         self.messages.insert(key, message.clone());
@@ -1279,6 +1447,33 @@ fn message_kind_and_body(live: &LiveMessage) -> (MessageKind, String) {
     }
 }
 
+/// The thumbnail bytes a wire message carries for its
+/// kind: the photo itself at preview fidelity, a video's
+/// own frame, a sticker's still frame, a document's
+/// preview image, or a location's map snapshot. Voice
+/// and text carry none. An empty payload reads as no
+/// thumbnail, so the tile stands on its labelled
+/// placeholder instead of a broken image. View-once is
+/// the caller's gate: this never decides that.
+fn wire_thumbnail(live: &LiveMessage) -> Option<PhotoBytes> {
+    let bytes = match &live.kind {
+        LiveMessageKind::Media { media, .. } => match media {
+            MediaKind::Photo => live.photo_thumbnail.as_deref(),
+            MediaKind::Video => live.video_thumbnail.as_deref(),
+            MediaKind::Sticker => live.sticker_thumbnail.as_deref(),
+            MediaKind::Document => live.document_thumbnail.as_deref(),
+            MediaKind::Voice | MediaKind::Audio => None,
+        },
+        LiveMessageKind::Location { .. } => live.location_thumbnail.as_deref(),
+        _ => None,
+    }?;
+    if bytes.is_empty() {
+        None
+    } else {
+        Some(Arc::from(bytes))
+    }
+}
+
 fn status_kind_and_body(live: &LiveStatus) -> (MessageKind, String) {
     match &live.kind {
         LiveMessageKind::Media { media, caption, .. } => {
@@ -1538,7 +1733,18 @@ impl BackendPort for LiveBackend {
         };
         let key = (jid.clone(), wire_id);
         self.message_meta
-            .insert(key.clone(), MessageMeta { sender_jid: None, from_me: true, timestamp: now });
+            .insert(
+                key.clone(),
+                MessageMeta {
+                    sender_jid: None,
+                    from_me: true,
+                    timestamp: now,
+                    is_photo: false,
+                    view_once: false,
+                    photo_ref: None,
+                    photo_fetch: PhotoFetch::Idle,
+                },
+            );
         self.messages.insert(key, message);
         if let Some(entry) = self.chats.get_mut(&jid) {
             entry.chat.last_activity = minutes(now);
@@ -1926,6 +2132,14 @@ impl BackendPort for LiveBackend {
             }
         }
         Ok(())
+    }
+
+    fn request_photo_bytes(&mut self, ids: &[MessageId]) -> BackendResult<()> {
+        self.fetch_photo_bytes(ids, false)
+    }
+
+    fn retry_photo_bytes(&mut self, ids: &[MessageId]) -> BackendResult<()> {
+        self.fetch_photo_bytes(ids, true)
     }
 
     fn qr_payload(&self) -> Option<String> {
@@ -2827,6 +3041,233 @@ mod tests {
         // Wall-clock minutes, far past the 2023 fixture rows.
         assert!(snapshot.now_minutes() > 1_700_000_300 / 60);
         assert_eq!(snapshot.selected_chat(), None);
+    }
+
+    fn media_message(id: &str, media: MediaKind, timestamp: i64) -> LiveMessage {
+        let mut message = LiveMessage::text(id, DM, None, "", timestamp, false);
+        message.kind = LiveMessageKind::Media {
+            media,
+            caption: String::new(),
+            seconds: 0,
+            size_bytes: 0,
+        };
+        message
+    }
+
+    fn photo_ref() -> PhotoRef {
+        PhotoRef {
+            direct_path: "/v/photo".to_owned(),
+            media_key: vec![1; 32],
+            file_sha256: vec![2; 32],
+            file_enc_sha256: vec![3; 32],
+            file_length: 10,
+        }
+    }
+
+    #[test]
+    fn wire_thumbnails_land_on_the_message_per_kind() {
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        let mut photo = media_message("p1", MediaKind::Photo, 1_700_000_400);
+        photo.photo_thumbnail = Some(vec![0xff, 0xd8, 1]);
+        live.apply_wire_event(WireEvent::MessageUpsert(photo));
+        let mut video = media_message("v1", MediaKind::Video, 1_700_000_460);
+        video.video_thumbnail = Some(vec![0xff, 0xd8, 2]);
+        live.apply_wire_event(WireEvent::MessageUpsert(video));
+        let mut sticker = media_message("s1", MediaKind::Sticker, 1_700_000_520);
+        sticker.sticker_thumbnail = Some(vec![0x89, 0x50, 3]);
+        live.apply_wire_event(WireEvent::MessageUpsert(sticker));
+        let mut document = media_message("d1", MediaKind::Document, 1_700_000_580);
+        document.document_thumbnail = Some(vec![0xff, 0xd8, 4]);
+        live.apply_wire_event(WireEvent::MessageUpsert(document));
+        let mut location = LiveMessage::text("l1", DM, None, "", 1_700_000_640, false);
+        location.kind = LiveMessageKind::Location {
+            name: "Studio".to_owned(),
+            latitude: 0.0,
+            longitude: 0.0,
+        };
+        location.location_thumbnail = Some(vec![0xff, 0xd8, 5]);
+        live.apply_wire_event(WireEvent::MessageUpsert(location));
+        // A photo with an empty thumbnail payload and a
+        // voice note carry no bytes: honest placeholders.
+        let mut bare = media_message("p2", MediaKind::Photo, 1_700_000_700);
+        bare.photo_thumbnail = Some(Vec::new());
+        live.apply_wire_event(WireEvent::MessageUpsert(bare));
+        live.apply_wire_event(WireEvent::MessageUpsert(media_message(
+            "a1",
+            MediaKind::Voice,
+            1_700_000_760,
+        )));
+
+        let messages = live.messages(chat_id).unwrap();
+        let bytes: Vec<Option<&[u8]>> =
+            messages.iter().map(|message| message.media_bytes.as_deref()).collect();
+        assert_eq!(
+            bytes,
+            vec![
+                None,
+                Some(&[0xff, 0xd8, 1][..]),
+                Some(&[0xff, 0xd8, 2][..]),
+                Some(&[0x89, 0x50, 3][..]),
+                Some(&[0xff, 0xd8, 4][..]),
+                Some(&[0xff, 0xd8, 5][..]),
+                None,
+                None,
+            ]
+        );
+        // Video and sticker share the port Image kind and
+        // paint their frame; document and location keep
+        // their own kinds with their preview bytes.
+        assert_eq!(messages[2].kind, MessageKind::Image);
+        assert_eq!(messages[4].kind, MessageKind::Document);
+        assert_eq!(messages[5].kind, MessageKind::Location);
+    }
+
+    #[test]
+    fn view_once_bytes_and_reference_are_never_stored_or_fetched() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        let mut once = media_message("once", MediaKind::Photo, 1_700_000_400);
+        once.view_once = true;
+        once.photo_thumbnail = Some(vec![0xff, 0xd8, 9]);
+        once.photo_ref = Some(photo_ref());
+        live.apply_wire_event(WireEvent::MessageUpsert(once));
+        let message = live.messages(chat_id).unwrap().pop().unwrap();
+        assert!(message.view_once);
+        assert!(message.media_bytes.is_none(), "thumbnail dropped at the boundary");
+        assert!(message.paintable_media_bytes().is_none());
+        // Neither the shown-row ask nor the retry gesture
+        // ever sends a fetch for it.
+        live.request_photo_bytes(&[message.id]).unwrap();
+        live.retry_photo_bytes(&[message.id]).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 0);
+        // Bytes that arrive anyway are dropped unread.
+        live.apply_wire_event(WireEvent::PhotoBytes {
+            chat_jid: DM.to_owned(),
+            message_id: "once".to_owned(),
+            bytes: vec![0xff, 0xd8, 9, 9],
+        });
+        let message = live.messages(chat_id).unwrap().pop().unwrap();
+        assert!(message.media_bytes.is_none());
+    }
+
+    #[test]
+    fn photo_fetch_dedupes_upgrades_and_never_downgrades() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        let mut photo = media_message("p1", MediaKind::Photo, 1_700_000_400);
+        photo.photo_thumbnail = Some(vec![0xff, 0xd8, 1]);
+        photo.photo_ref = Some(photo_ref());
+        live.apply_wire_event(WireEvent::MessageUpsert(photo));
+        // A video sharing the Image kind never enters the
+        // photo fetch; it has its own command.
+        let mut video = media_message("v1", MediaKind::Video, 1_700_000_460);
+        video.video_thumbnail = Some(vec![0xff, 0xd8, 2]);
+        live.apply_wire_event(WireEvent::MessageUpsert(video));
+        let messages = live.messages(chat_id).unwrap();
+        let (photo_id, video_id) = (messages[1].id, messages[2].id);
+
+        live.request_photo_bytes(&[photo_id, video_id]).unwrap();
+        let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert_eq!(sent.len(), 1, "one FetchPhoto for the photo only: {sent:?}");
+        assert!(matches!(
+            &sent[0],
+            WireCommand::FetchPhoto { chat_jid, message_id, photo_ref: Some(_) }
+                if chat_jid == DM && message_id == "p1"
+        ));
+        // In flight: a second shown-row ask sends nothing.
+        live.request_photo_bytes(&[photo_id]).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 0);
+
+        live.drain_events();
+        live.apply_wire_event(WireEvent::PhotoBytes {
+            chat_jid: DM.to_owned(),
+            message_id: "p1".to_owned(),
+            bytes: vec![0xff, 0xd8, 1, 2, 3, 4],
+        });
+        let messages = live.messages(chat_id).unwrap();
+        assert_eq!(messages[1].media_bytes.as_deref(), Some(&[0xff, 0xd8, 1, 2, 3, 4][..]));
+        // The repaint signal rides the port events.
+        assert!(
+            live.drain_events().iter().any(|e| matches!(e, PortEvent::ChatUpserted(_))),
+            "photo landing queues a snapshot refresh"
+        );
+        // Landed: never asked again, retry included.
+        live.request_photo_bytes(&[photo_id]).unwrap();
+        live.retry_photo_bytes(&[photo_id]).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 0);
+        // A re-upsert with the thumbnail does not downgrade
+        // the full pixels back to preview fidelity.
+        let mut again = media_message("p1", MediaKind::Photo, 1_700_000_400);
+        again.photo_thumbnail = Some(vec![0xff, 0xd8, 1]);
+        live.apply_wire_event(WireEvent::MessageUpsert(again));
+        let messages = live.messages(chat_id).unwrap();
+        assert_eq!(messages[1].media_bytes.as_deref(), Some(&[0xff, 0xd8, 1, 2, 3, 4][..]));
+    }
+
+    #[test]
+    fn failed_photo_fetch_waits_for_the_retry_gesture() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        let mut photo = media_message("p1", MediaKind::Photo, 1_700_000_400);
+        photo.photo_thumbnail = Some(vec![0xff, 0xd8, 1]);
+        live.apply_wire_event(WireEvent::MessageUpsert(photo));
+        let photo_id = live.messages(chat_id).unwrap()[1].id;
+
+        live.request_photo_bytes(&[photo_id]).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 1);
+        live.apply_wire_event(WireEvent::PhotoFetchFailed {
+            chat_jid: DM.to_owned(),
+            message_id: "p1".to_owned(),
+            message: "gone".to_owned(),
+        });
+        // The thumbnail keeps painting; the failure is per
+        // message, not a global error.
+        assert_eq!(
+            live.messages(chat_id).unwrap()[1].media_bytes.as_deref(),
+            Some(&[0xff, 0xd8, 1][..])
+        );
+        assert!(live.last_error().is_none());
+        // Shown rows do not re-ask a failed fetch per paint.
+        live.request_photo_bytes(&[photo_id]).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 0);
+        // The retry gesture re-arms exactly one fetch.
+        live.retry_photo_bytes(&[photo_id]).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 1);
+        // A late failure after the pixels landed is ignored.
+        live.apply_wire_event(WireEvent::PhotoBytes {
+            chat_jid: DM.to_owned(),
+            message_id: "p1".to_owned(),
+            bytes: vec![0xff, 0xd8, 7],
+        });
+        live.apply_wire_event(WireEvent::PhotoFetchFailed {
+            chat_jid: DM.to_owned(),
+            message_id: "p1".to_owned(),
+            message: "late".to_owned(),
+        });
+        live.retry_photo_bytes(&[photo_id]).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 0);
+        assert_eq!(
+            live.messages(chat_id).unwrap()[1].media_bytes.as_deref(),
+            Some(&[0xff, 0xd8, 7][..])
+        );
+    }
+
+    #[test]
+    fn revoked_photo_drops_its_bytes_and_reference() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        let mut photo = media_message("p1", MediaKind::Photo, 1_700_000_400);
+        photo.photo_thumbnail = Some(vec![0xff, 0xd8, 1]);
+        photo.photo_ref = Some(photo_ref());
+        live.apply_wire_event(WireEvent::MessageUpsert(photo));
+        let photo_id = live.messages(chat_id).unwrap()[1].id;
+        live.apply_wire_event(WireEvent::MessageRevoked {
+            chat_jid: DM.to_owned(),
+            message_id: "p1".to_owned(),
+        });
+        let message = live.messages(chat_id).unwrap().pop().unwrap();
+        assert!(message.body.is_empty());
+        assert!(message.media_bytes.is_none(), "revoked photo paints nothing");
+        // And it is no longer a fetch candidate at all.
+        live.request_photo_bytes(&[photo_id]).unwrap();
+        live.retry_photo_bytes(&[photo_id]).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 0);
     }
 
     #[test]
