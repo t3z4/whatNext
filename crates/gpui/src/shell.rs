@@ -3237,9 +3237,7 @@ impl Shell {
         let (title, body, label, danger, action) = match kind {
             AllChats::Archive => (
                 "Archive all chats?".to_owned(),
-                format!(
-                    "{count} chats will move to Archived. You can unarchive them at any time."
-                ),
+                format!("{count} chats will move to Archived. You can unarchive them at any time."),
                 "Archive all",
                 false,
                 ConfirmAction::ArchiveAllChats,
@@ -3269,18 +3267,10 @@ impl Shell {
     /// list, clearing and deleting cover archived chats
     /// too, so nothing hides from the danger rows.
     fn all_chats_scope(&self, kind: AllChats) -> Vec<ChatId> {
-        let unarchived: Vec<ChatId> = self
-            .backend
-            .chats(ChatFilter::All, "")
-            .into_iter()
-            .map(|chat| chat.id)
-            .collect();
-        let archived: Vec<ChatId> = self
-            .backend
-            .chats(ChatFilter::Archived, "")
-            .into_iter()
-            .map(|chat| chat.id)
-            .collect();
+        let unarchived: Vec<ChatId> =
+            self.backend.chats(ChatFilter::All, "").into_iter().map(|chat| chat.id).collect();
+        let archived: Vec<ChatId> =
+            self.backend.chats(ChatFilter::Archived, "").into_iter().map(|chat| chat.id).collect();
         all_chats_ids(&unarchived, &archived, kind)
     }
 

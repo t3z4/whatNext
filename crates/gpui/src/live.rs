@@ -222,20 +222,7 @@ const STATUS_BROADCAST_JID: &str = "status@broadcast";
 /// carries and nothing the wire owns.
 fn local_settings_of(
     settings: &Settings,
-) -> (
-    crate::model::Theme,
-    bool,
-    bool,
-    bool,
-    bool,
-    bool,
-    bool,
-    bool,
-    bool,
-    bool,
-    u64,
-    bool,
-) {
+) -> (crate::model::Theme, bool, bool, bool, bool, bool, bool, bool, bool, bool, u64, bool) {
     (
         settings.theme,
         settings.enter_to_send,
