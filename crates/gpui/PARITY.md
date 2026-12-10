@@ -853,3 +853,96 @@ Main and staging are never touched. PR #624 stays draft.
     (the conversation capture stands on a direct chat and
     the connect capture on the link screen, so both are
     proven by unit tests and code, not by a shot).
+- Batch 11 backend plumbing lane (branch
+  `fix/gpui-backend-batch11`): the batch 9/10 debts on a
+  per-contact About source, profile photos end to end, the
+  backend `avatar_seed`, and a live QR payload, traced
+  through `crates/backend`, `crates/core` and the GPUI
+  adapter before wiring anything.
+  - What the backend really carries: About exists twice,
+    `FetchContactAbout` answering `ContactAbout` (empty
+    means unset, privacy-refused or failed, one answer on
+    the wire) and `FetchContactInfo` answering
+    `ContactInfo` with `ContactUserInfo.about` plus the
+    picture server id. Profile photos exist as bytes:
+    `FetchAvatar` answering `AvatarBytes` (JPEG as served,
+    with `picture_id`), `AvatarMissing` (session negative),
+    `AvatarUnavailable` (retryable) and `AvatarChanged`
+    (drop and refetch); the own photo rides
+    `OwnProfile.photo`. The pairing QR exists as the wire
+    `QrCode { payload, valid_for }` plus `QrExpired`, and
+    the encoder already lives in the backend crate
+    (`backend::qr_matrix`, the workspace `qrcode` crate),
+    so no dependency was added. What the backend does not
+    carry: `LiveChat` has no `avatar_seed` field and no
+    About or photo field; the seed is an app derivation
+    (core `Chat.avatar_seed`, filled by the egui app as
+    `jid_id(jid) % 251`), and About and photo are
+    fetch-per-identity answers, never roster fields. No
+    field or endpoint is missing for this lane; the gaps
+    below are shell wiring, not backend gaps.
+  - Wired: model `Chat` carries `about`, `avatar_seed`
+    and `photo` (shared encoded bytes), `Settings`
+    carries `own_photo`. The port gains
+    `request_contact_details` (fetch-once per shown row,
+    the egui picker rule, never a bulk roster fetch) and
+    `qr_payload`. The live adapter sends
+    `FetchContactAbout` and `FetchAvatar` once per direct
+    chat (photo funnel for groups and community parents
+    too, flagged), lands `ContactAbout`, `ContactInfo`,
+    `AvatarBytes`, `AvatarMissing`, `AvatarUnavailable`
+    and `AvatarChanged` on the row, keeps About and photo
+    across roster upserts, derives `avatar_seed` from the
+    JID with the egui FNV-1a derivation, caches the QR
+    payload with its expiry (expired, linked and logged
+    out all retire it), and lands `OwnProfile.photo` in
+    settings. New chat gains `Contact::from_chat`, the
+    one mapping that carries the model About into the
+    row's second line. The avatar facade gains
+    `photo_source` (format sniffed from magic bytes into
+    a GPUI `Image` source) and `seeded_bytes`, so a row
+    with model bytes and seed paints the photo through
+    the one facade. Connect encodes the standing payload
+    itself through `backend::qr_matrix` when the caller
+    hands no pre-encoded matrix, behind the existing
+    `can_show_qr` gate. Demo data carries labelled demo
+    About lines and one generated demo photo in the same
+    model fields live answers fill; nothing demo is
+    presented as backend data.
+  - Owed by the shell and shot driver, outside this
+    lane's conflict map, each a one-line change: build
+    new-chat contacts with `Contact::from_chat` instead
+    of the literal that blanks `about` (shell and shots),
+    call `request_contact_details` for the picker and
+    list rows about to paint, feed
+    `platform.connect.qr_received` from
+    `BackendPort::qr_payload` while pairing (the connect
+    slot then encodes and paints the real matrix), and
+    paint row avatars with `avatar::seeded_bytes` over
+    `chat.photo` and `chat.avatar_seed` where a surface
+    still passes `None` and the name hash. Until those
+    land, the capture still shows name-only new-chat rows
+    and the demo connect slot, and this entry does not
+    claim otherwise.
+  - Gate on the worker box (folk-upstash-backend11):
+    fmt clean, 393 tests passed, clippy clean with and
+    without `headless-shots` (only the pre-existing
+    manifest lints warnings in other crates), 393 tests
+    with `headless-shots` (1 ignored capture), and the
+    capture re-ran all 48 shots painted with zero
+    missing tiles and zero skipped backgrounds. New
+    mapping tests cover fetch-once and answer landing,
+    empty About honesty, avatar negative and retry
+    marks, QR cache expiry and link retirement, own
+    photo landing, payload encoding through the backend
+    encoder, photo format sniffing, and the from-chat
+    About mapping. New-chat, connect and shell shots in
+    light and dark are in
+    `~/workspace/gpui-evidence/batch11-backend/` with the
+    shot report. Still UNVERIFIED: a live QR scan and
+    pairing (needs the owner's phone; the payload path
+    is proven against the fake-shaped payload and the
+    backend encoder only), GPU-window compositing and
+    frame time, the native tint slot assignment, and
+    About, photo and QR pixels on screen until the shell
+    wiring above lands.
