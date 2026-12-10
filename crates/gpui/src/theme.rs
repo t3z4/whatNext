@@ -471,6 +471,21 @@ pub struct Layout {
     pub dialog_padding: f32,
     /// Smallest pointer target a compact icon control answers on.
     pub hit_target_min: f32,
+    /// Rail destination seat: a 48 pt rounded square in the
+    /// 64 pt rail, the shell's measured nav button.
+    pub rail_button: f32,
+    /// Filter chip height (ui-kit `CHIP_HEIGHT`).
+    pub chip_h: f32,
+    /// Switch track width (ui-kit `SWITCH_W`).
+    pub switch_w: f32,
+    /// Switch track height (ui-kit `SWITCH_H`).
+    pub switch_h: f32,
+    /// Switch thumb diameter, inset 3 pt on every side.
+    pub switch_thumb: f32,
+    /// Radio ring diameter: a 20 pt ring with a 2 pt stroke.
+    pub radio: f32,
+    /// Radio centre diameter when selected.
+    pub radio_dot: f32,
 }
 
 impl Layout {
@@ -489,6 +504,13 @@ impl Layout {
         menu_pad_y: 8.0,
         dialog_padding: 24.0,
         hit_target_min: 32.0,
+        rail_button: 48.0,
+        chip_h: 28.0,
+        switch_w: 46.0,
+        switch_h: 26.0,
+        switch_thumb: 20.0,
+        radio: 20.0,
+        radio_dot: 10.0,
     };
 }
 
@@ -691,6 +713,39 @@ impl Theme {
     pub const fn own_avatar_pair(self) -> AvatarPair {
         OWN_AVATAR_PAIR
     }
+
+    /// The filter chip's inset ring: the panel mixed toward
+    /// the ink, 10 percent in dark and 20 in light (ui-kit
+    /// chip). Selected and resting chips both carry it; the
+    /// fill alone never separates a resting chip from the
+    /// panel.
+    #[must_use]
+    pub fn chip_ring(self) -> Color {
+        let step = if self.is_dark() { 0.10 } else { 0.20 };
+        self.colors.bg_panel.mix(self.colors.text_primary, step)
+    }
+
+    /// The switch track while off: a tone step, never an
+    /// outline (ui-kit `switch_paint` mixes the alt panel
+    /// toward the faint tone at 30 percent). The search
+    /// rung reads as a search field, not a switch track.
+    #[must_use]
+    pub fn switch_off_track(self) -> Color {
+        self.colors.bg_panel_alt.mix(self.colors.text_faint, 0.30)
+    }
+
+    /// The switch thumb while off: the scheme's light pole,
+    /// near-white on dark and the white shell surface on
+    /// light, so the thumb separates from the grey track in
+    /// both schemes. While on it takes `on_accent`.
+    #[must_use]
+    pub fn switch_off_thumb(self) -> Color {
+        if self.is_dark() {
+            self.colors.text_primary.mix(self.colors.bg_panel, 0.12)
+        } else {
+            self.colors.bg_panel
+        }
+    }
 }
 
 /// Shorthand for a token length as GPUI pixels, so render code
@@ -739,6 +794,14 @@ mod tests {
         assert_eq!(t.type_scale.body, 16.0);
         assert_eq!(t.layout.rail, 64.0);
         assert_eq!(t.layout.chat_list, 440.0);
+        assert_eq!(t.layout.rail_button, 48.0);
+        assert_eq!(t.layout.chip_h, 28.0);
+        // The switch thumb insets 3 pt on every side of the
+        // 46 by 26 track, so its travel is pure translation.
+        assert_eq!(t.layout.switch_w, 46.0);
+        assert_eq!(t.layout.switch_h, t.layout.switch_thumb + 6.0);
+        assert_eq!(t.layout.radio, 20.0);
+        assert_eq!(t.layout.radio_dot, 10.0);
         // Structure never follows the scheme.
         assert_eq!(Theme::light().radius, t.radius);
         assert_eq!(Theme::light().layout, t.layout);
@@ -758,6 +821,22 @@ mod tests {
             Color::opaque(0x000000).mix(Color::opaque(0xffffff), f32::NAN),
             Color::opaque(0x000000)
         );
+    }
+
+    #[test]
+    fn chip_ring_and_switch_steps_follow_the_settled_derivations() {
+        for theme in [Theme::dark(), Theme::light()] {
+            // The ring separates from both chip fills, and
+            // the off track separates from the panel and
+            // from the thumb riding it.
+            assert_ne!(theme.chip_ring(), theme.colors.bg_panel);
+            assert_ne!(theme.chip_ring(), theme.colors.chip_active);
+            assert_ne!(theme.switch_off_track(), theme.colors.bg_panel);
+            assert_ne!(theme.switch_off_track(), theme.switch_off_thumb());
+            assert_ne!(theme.switch_off_track(), theme.colors.bg_search);
+        }
+        // Light rests the thumb on the white shell surface.
+        assert_eq!(Theme::light().switch_off_thumb(), Theme::light().colors.bg_panel);
     }
 
     #[test]
