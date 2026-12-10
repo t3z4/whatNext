@@ -1699,3 +1699,54 @@ Main and staging are never touched. PR #624 stays draft.
   account (no QR scan in this lane), member photos and
   detail lines (the port carries neither), and
   GPU-window compositing.
+- Labels, broadcast and contact lookup lane (batch 16,
+  branch `feat/gpui-labels16-wire`, base `44d771a`):
+  labels are port vocabulary whole (`model::Label` with
+  chat associations, in the snapshot). The new-chat and
+  search label lists and label-chat pages paint from
+  `BackendPort::labels`; Edit seeds the editor, Save
+  validates the native name rule and writes through
+  `save_label`, confirmed Delete and Remove-from-label
+  write through `delete_label` / `set_chat_label`. Live
+  follows the egui settlement rules: `LabelEdited` and
+  `ChatLabelChanged` sync reports file the set, save and
+  association toggles dispatch first and apply
+  optimistically with snapshot rollback on
+  `LabelActionFailed`, delete applies only on
+  `LabelDeleted`, failures surface as `ActionFailed`.
+  Demo carries labelled label fixtures and applies at
+  once. Contact lookup is wired: RunLookup sends the
+  wire `LookupContact` / `LookupUsername` (username key
+  always `None`, the egui picker rule), ResolveContact
+  resolves the picked row's phone, handle or identity,
+  and the answers settle the picker state by input
+  (not-found, key-required and failed stay distinct)
+  or open the resolved chat, deduplicated across the
+  person's two address forms. Demo has no directory and
+  refuses lookup instead of inventing a not-found
+  answer; resolving a demo roster identity opens it.
+  Broadcast stays honestly unavailable where the
+  platform is: creating, editing, deleting and saving
+  broadcast lists have no linked-device backend command
+  (the wire refuses sends to a list and drops its
+  history), so those actions name that reason and the
+  lists page paints its empty state rather than
+  invented recipient counts; opening a broadcast roster
+  chat that does stand activates it. The search date
+  filter also stays unavailable: no date picker surface
+  stands in the GPUI modules yet and the egui search
+  has no date jump to mirror. Message label
+  associations, the business surface's own label
+  actions and a store-backed initial label load are
+  outside this lane; the live label set fills from
+  app-state sync reports. Gate on the lane box
+  (folk-upstash-136, fair-jackal-54158, patch sha256
+  verified on transfer): fmt clean, clippy
+  `--all-targets -D warnings` clean with and without
+  `headless-shots`, 466 tests passed in both
+  configurations (1 ignored capture with the feature). Still
+  UNVERIFIED: every new live wire path against a real
+  linked account (no QR scan in this lane), the initial
+  label set a real pairing sync replays, and
+  GPU-window compositing of the label and lookup
+  surfaces.

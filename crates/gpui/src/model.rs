@@ -560,6 +560,21 @@ pub struct Call {
     pub duration_seconds: Option<u32>,
 }
 
+/// One label definition with the chats carrying it, the
+/// wire `LiveLabel` plus its chat associations folded into
+/// one row: labels are synced account state keyed by an
+/// opaque id, the color is the synced palette index, and
+/// `chat_ids` names only chats the roster knows. Message
+/// associations stay out of the port until a surface
+/// paints them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Label {
+    pub id: String,
+    pub name: String,
+    pub color: i32,
+    pub chat_ids: Vec<ChatId>,
+}
+
 // ---------------------------------------------------------------------------
 // Settings
 // ---------------------------------------------------------------------------
@@ -624,6 +639,7 @@ pub struct DemoModel {
     channels: Vec<Channel>,
     communities: Vec<Community>,
     calls: Vec<Call>,
+    labels: Vec<Label>,
     pub settings: Settings,
     selected_chat: Option<ChatId>,
     search_query: String,
@@ -955,6 +971,25 @@ impl DemoModel {
             },
         ];
 
+        // Labelled demo fixtures in the shape the live
+        // adapter files from `LabelEdited` and
+        // `ChatLabelChanged`, so the labels pages paint
+        // demo and live through one path.
+        let labels = vec![
+            Label {
+                id: "demo-label-work".to_owned(),
+                name: "Work".to_owned(),
+                color: 2,
+                chat_ids: vec![ChatId(1), ChatId(2)],
+            },
+            Label {
+                id: "demo-label-family".to_owned(),
+                name: "Family".to_owned(),
+                color: 5,
+                chat_ids: vec![ChatId(5)],
+            },
+        ];
+
         Self {
             chats,
             messages,
@@ -963,6 +998,7 @@ impl DemoModel {
             channels,
             communities,
             calls,
+            labels,
             settings: Settings::default(),
             selected_chat: Some(ChatId(1)),
             search_query: String::new(),
@@ -991,6 +1027,7 @@ impl DemoModel {
         channels: Vec<Channel>,
         communities: Vec<Community>,
         calls: Vec<Call>,
+        labels: Vec<Label>,
         settings: Settings,
         drafts: BTreeMap<ChatId, String>,
         now_minutes: i64,
@@ -1004,6 +1041,7 @@ impl DemoModel {
             channels,
             communities,
             calls,
+            labels,
             settings,
             selected_chat: None,
             search_query: String::new(),
@@ -1464,6 +1502,9 @@ impl DemoModel {
         self.chats.retain(|chat| chat.id != id);
         self.messages.retain(|m| m.chat_id != id);
         self.drafts.remove(&id);
+        for label in &mut self.labels {
+            label.chat_ids.retain(|chat_id| *chat_id != id);
+        }
         if self.selected_chat == Some(id) {
             self.selected_chat = None;
         }
@@ -1854,6 +1895,65 @@ impl DemoModel {
     #[must_use]
     pub fn missed_call_count(&self) -> usize {
         self.calls.iter().filter(|call| call.direction == CallDirection::Missed).count()
+    }
+
+    // -- labels --------------------------------------------------------------
+
+    /// Labels by name, case-folded with the raw name
+    /// breaking ties, the egui list order.
+    #[must_use]
+    pub fn labels(&self) -> Vec<&Label> {
+        let mut labels: Vec<&Label> = self.labels.iter().collect();
+        labels.sort_by(|a, b| {
+            a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.name.cmp(&b.name))
+        });
+        labels
+    }
+
+    /// Creates or renames/recolors one label, associations
+    /// untouched. An existing id edits in place; a new id
+    /// files with no chats yet.
+    pub fn save_label(&mut self, id: &str, name: &str, color: i32) {
+        match self.labels.iter_mut().find(|label| label.id == id) {
+            Some(label) => {
+                label.name = name.to_owned();
+                label.color = color;
+            }
+            None => self.labels.push(Label {
+                id: id.to_owned(),
+                name: name.to_owned(),
+                color,
+                chat_ids: Vec::new(),
+            }),
+        }
+    }
+
+    /// Deletes one label and its associations; the chats
+    /// keep existing. `false` for an unknown id.
+    pub fn delete_label(&mut self, id: &str) -> bool {
+        let before = self.labels.len();
+        self.labels.retain(|label| label.id != id);
+        self.labels.len() != before
+    }
+
+    /// Adds or removes one chat association. `false` for
+    /// an unknown label or chat; setting the standing
+    /// value still answers `true`.
+    pub fn set_chat_label(&mut self, label_id: &str, chat_id: ChatId, labeled: bool) -> bool {
+        if self.chat(chat_id).is_none() {
+            return false;
+        }
+        let Some(label) = self.labels.iter_mut().find(|label| label.id == label_id) else {
+            return false;
+        };
+        if labeled {
+            if !label.chat_ids.contains(&chat_id) {
+                label.chat_ids.push(chat_id);
+            }
+        } else {
+            label.chat_ids.retain(|id| *id != chat_id);
+        }
+        true
     }
 
     // -- settings --------------------------------------------------------------
@@ -2261,6 +2361,27 @@ mod tests {
         assert_eq!(model.settings.theme, Theme::Light);
         model.toggle_theme();
         assert_eq!(model.settings.theme, Theme::Dark);
+    }
+
+    #[test]
+    fn labels_save_associate_and_delete() {
+        let mut model = DemoModel::demo();
+        let names: Vec<&str> = model.labels().iter().map(|label| label.name.as_str()).collect();
+        assert_eq!(names, vec!["Family", "Work"]);
+        // Rename keeps the associations.
+        model.save_label("demo-label-work", "Studio", 3);
+        let work = model.labels().into_iter().find(|label| label.id == "demo-label-work").unwrap();
+        assert_eq!(work.chat_ids, vec![ChatId(1), ChatId(2)]);
+        assert!(model.set_chat_label("demo-label-work", ChatId(3), true));
+        assert!(model.set_chat_label("demo-label-work", ChatId(1), false));
+        assert!(!model.set_chat_label("missing", ChatId(1), true));
+        assert!(!model.set_chat_label("demo-label-work", ChatId(99), true));
+        // Deleting a chat prunes its associations.
+        assert!(model.delete_chat(ChatId(2)));
+        let work = model.labels().into_iter().find(|label| label.id == "demo-label-work").unwrap();
+        assert_eq!(work.chat_ids, vec![ChatId(3)]);
+        assert!(model.delete_label("demo-label-work"));
+        assert!(!model.delete_label("demo-label-work"));
     }
 
     #[test]

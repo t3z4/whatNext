@@ -37,6 +37,8 @@
 //! | community actions | wire `CreateCommunity`, subgroup create/join, link/unlink, member remove/promote/demote, invite fetch/reset, deactivate, exit as `LeaveGroup` on the parent; settled by their answer events, failures roll the optimistic half back |
 //! | poll / event send | wire `CreatePoll` / `CreateEvent` from the attach drafts |
 //! | self chat | the own JID from `OwnProfile`, row filed on first open |
+//! | [`Label`] | `LiveLabel` plus chat associations (`LabelEdited`, `ChatLabelChanged`) |
+//! | contact lookup | wire `LookupContact` / `LookupUsername`, answered by port events |
 //! | [`Channel`] | `LiveChannel` |
 //! | [`Community`] | core `Community` / `CommunityOverview` |
 //! | [`Call`] | `CallRecord` / core `CallEntry` (missed is a flag there, a direction here) |
@@ -71,7 +73,8 @@ use std::fmt;
 
 use crate::model::{
     Call, Channel, ChannelId, ChannelPost, ChannelRole, Chat, ChatFilter, ChatId, Community,
-    CommunityId, DemoModel, Message, MessageId, Settings, StatusId, StatusUpdate, MAX_PINNED_CHATS,
+    CommunityId, DemoModel, Label, Message, MessageId, Settings, StatusId, StatusUpdate,
+    MAX_PINNED_CHATS,
 };
 
 // ---------------------------------------------------------------------------
@@ -87,6 +90,7 @@ pub enum BackendError {
     UnknownStatus(StatusId),
     UnknownChannel(ChannelId),
     UnknownCommunity(CommunityId),
+    UnknownLabel(String),
     /// A send whose body is empty after trimming.
     EmptyMessage,
     /// A draft the native form refuses, in its wording.
@@ -109,6 +113,7 @@ impl fmt::Display for BackendError {
             Self::UnknownStatus(id) => write!(f, "unknown status {}", id.0),
             Self::UnknownChannel(id) => write!(f, "unknown channel {}", id.0),
             Self::UnknownCommunity(id) => write!(f, "unknown community {}", id.0),
+            Self::UnknownLabel(id) => write!(f, "unknown label {id}"),
             Self::EmptyMessage => write!(f, "message body is empty"),
             Self::Invalid(what) => write!(f, "{what}"),
             Self::PinLimitReached => {
@@ -207,6 +212,24 @@ pub enum BackendEvent {
     ActionFailed(String),
     /// Settings were replaced; theme and privacy readers re-render.
     SettingsChanged(Settings),
+    /// The label set or one association changed, by this
+    /// shell's write, its rollback, or app-state sync from
+    /// another device; label readers repaint from
+    /// [`BackendPort::labels`].
+    LabelsChanged,
+    /// A contact lookup resolved; the chat is ready to
+    /// open (the wire `ContactResolved`, alt-address
+    /// deduplication already applied).
+    ContactResolved(ChatId),
+    /// A lookup completed and nobody answers to the
+    /// input: an answer, not a failure.
+    ContactNotFound(ContactLookup),
+    /// The username exists but demands its username key
+    /// before the lookup can resolve it.
+    ContactLookupKeyRequired(String),
+    /// A lookup itself failed, in user words; never
+    /// reported as not found.
+    ContactLookupFailed(String),
 }
 
 /// Which community action a settlement answers. The
@@ -252,6 +275,15 @@ pub struct SearchHit {
     pub chat_id: ChatId,
     pub chat_name: String,
     pub message: Message,
+}
+
+/// One contact lookup input, as the picker classified
+/// it: phone digits in international form, or a username
+/// handle without its `@`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ContactLookup {
+    Phone(String),
+    Username(String),
 }
 
 /// The event form's standing fields, as the attach draft
@@ -665,6 +697,71 @@ pub trait BackendPort {
     fn calls(&self) -> Vec<Call>;
     fn missed_call_count(&self) -> usize;
 
+    // -- labels and contact lookup -------------------------------------------
+
+    /// Labels by name with their chat associations. The
+    /// default is empty; both shipped backends carry the
+    /// real set.
+    fn labels(&self) -> Vec<Label> {
+        Vec::new()
+    }
+
+    /// Creates (`id` is `None`, the backend mints the
+    /// opaque id the egui way) or renames/recolors a
+    /// label, answering the standing id. The live adapter
+    /// sends the wire `SaveLabel` and applies at once; a
+    /// wire `LabelActionFailed` rolls the snapshot back
+    /// and answers [`BackendEvent::ActionFailed`]. An
+    /// empty or duplicate name refuses with the editor's
+    /// wording before anything leaves. The default
+    /// refuses.
+    fn save_label(&mut self, _id: Option<&str>, _name: &str, _color: i32) -> BackendResult<String> {
+        Err(BackendError::Unsupported("save label"))
+    }
+
+    /// Deletes a label. The live adapter dispatches the
+    /// wire `DeleteLabel` only; the label and its
+    /// associations leave on the confirming
+    /// `LabelDeleted` (or the sync deletion report), and
+    /// a `LabelDeleteFailed` changes nothing and answers
+    /// [`BackendEvent::ActionFailed`]. The demo backend
+    /// applies at once. The default refuses.
+    fn delete_label(&mut self, _id: &str) -> BackendResult<()> {
+        Err(BackendError::Unsupported("delete label"))
+    }
+
+    /// Adds or removes one chat association, optimistic
+    /// with rollback exactly as the egui toggle. Setting
+    /// the standing value is a no-op. The default
+    /// refuses.
+    fn set_chat_label(
+        &mut self,
+        _label_id: &str,
+        _chat_id: ChatId,
+        _labeled: bool,
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("chat label"))
+    }
+
+    /// Starts a number or username lookup; exactly one
+    /// of [`BackendEvent::ContactResolved`],
+    /// [`BackendEvent::ContactNotFound`],
+    /// [`BackendEvent::ContactLookupKeyRequired`] or
+    /// [`BackendEvent::ContactLookupFailed`] answers it.
+    /// The demo backend has no directory and refuses
+    /// rather than inventing a not-found answer.
+    fn lookup_contact(&mut self, _query: &ContactLookup) -> BackendResult<()> {
+        Err(BackendError::Unsupported("contact lookup"))
+    }
+
+    /// Resolves a picked contact identity with no roster
+    /// chat yet (a phone number, a phone JID, or an
+    /// `@handle`) through the same lookup answers as
+    /// [`BackendPort::lookup_contact`].
+    fn resolve_contact(&mut self, _identity: &str) -> BackendResult<()> {
+        Err(BackendError::Unsupported("contact lookup"))
+    }
+
     // -- settings and events -------------------------------------------------
 
     fn settings(&self) -> Settings;
@@ -823,10 +920,33 @@ pub(crate) fn assemble_snapshot<B: BackendPort + ?Sized>(
         channels,
         communities,
         calls,
+        backend.labels(),
         backend.settings(),
         backend.drafts(),
         now,
     )
+}
+
+/// The label editor's name rule, shared by both shipped
+/// backends (the egui `label_name_error`): trimmed,
+/// non-empty, and not another label's name
+/// case-insensitively. Answers the trimmed name.
+pub(crate) fn validate_label_name(
+    labels: &[Label],
+    draft_id: Option<&str>,
+    name: &str,
+) -> BackendResult<String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(BackendError::Invalid("Choose a name for your label."));
+    }
+    let taken = labels.iter().any(|label| {
+        Some(label.id.as_str()) != draft_id && label.name.trim().eq_ignore_ascii_case(name)
+    });
+    if taken {
+        return Err(BackendError::Invalid("This name is in use. Choose a different name."));
+    }
+    Ok(name.to_owned())
 }
 
 // ---------------------------------------------------------------------------
@@ -844,6 +964,8 @@ pub(crate) fn assemble_snapshot<B: BackendPort + ?Sized>(
 pub struct DemoBackend {
     model: DemoModel,
     events: Vec<BackendEvent>,
+    /// Minted label ids stay deterministic in demo.
+    next_label_id: u64,
 }
 
 impl Default for DemoBackend {
@@ -860,7 +982,7 @@ impl DemoBackend {
 
     #[must_use]
     pub fn from_model(model: DemoModel) -> Self {
-        Self { model, events: vec![BackendEvent::Connected] }
+        Self { model, events: vec![BackendEvent::Connected], next_label_id: 1 }
     }
 
     /// Read-only view of the underlying model for surfaces that have
@@ -1475,6 +1597,78 @@ impl BackendPort for DemoBackend {
         self.model.missed_call_count()
     }
 
+    fn labels(&self) -> Vec<Label> {
+        self.model.labels().into_iter().cloned().collect()
+    }
+
+    fn save_label(&mut self, id: Option<&str>, name: &str, color: i32) -> BackendResult<String> {
+        let name = validate_label_name(&self.labels(), id, name)?;
+        let id = match id {
+            Some(id) => {
+                if !self.model.labels().iter().any(|label| label.id == id) {
+                    return Err(BackendError::UnknownLabel(id.to_owned()));
+                }
+                id.to_owned()
+            }
+            None => {
+                let minted = format!("demo-label-{}", self.next_label_id);
+                self.next_label_id += 1;
+                minted
+            }
+        };
+        self.model.save_label(&id, &name, color);
+        self.events.push(BackendEvent::LabelsChanged);
+        Ok(id)
+    }
+
+    fn delete_label(&mut self, id: &str) -> BackendResult<()> {
+        if !self.model.delete_label(id) {
+            return Err(BackendError::UnknownLabel(id.to_owned()));
+        }
+        self.events.push(BackendEvent::LabelsChanged);
+        Ok(())
+    }
+
+    fn set_chat_label(
+        &mut self,
+        label_id: &str,
+        chat_id: ChatId,
+        labeled: bool,
+    ) -> BackendResult<()> {
+        self.require_chat(chat_id)?;
+        if !self.model.labels().iter().any(|label| label.id == label_id) {
+            return Err(BackendError::UnknownLabel(label_id.to_owned()));
+        }
+        let standing = self
+            .model
+            .labels()
+            .iter()
+            .find(|label| label.id == label_id)
+            .is_some_and(|label| label.chat_ids.contains(&chat_id));
+        if standing == labeled {
+            return Ok(());
+        }
+        self.model.set_chat_label(label_id, chat_id, labeled);
+        self.events.push(BackendEvent::LabelsChanged);
+        Ok(())
+    }
+
+    fn resolve_contact(&mut self, identity: &str) -> BackendResult<()> {
+        // The demo roster is the whole directory: an
+        // identity naming a roster chat resolves to it,
+        // anything else refuses instead of inventing an
+        // answer about a number demo never checked.
+        let chat_id = identity
+            .trim()
+            .parse::<u32>()
+            .ok()
+            .map(ChatId)
+            .filter(|id| self.model.chat(*id).is_some())
+            .ok_or(BackendError::Unsupported("contact lookup"))?;
+        self.events.push(BackendEvent::ContactResolved(chat_id));
+        Ok(())
+    }
+
     fn settings(&self) -> Settings {
         self.model.settings.clone()
     }
@@ -1569,6 +1763,49 @@ mod tests {
         assert_eq!(backend.drain_events(), vec![BackendEvent::Connected]);
         assert!(backend.drain_events().is_empty());
         assert_eq!(DemoBackend::default().model(), &DemoModel::demo());
+    }
+
+    #[test]
+    fn demo_labels_save_delete_and_associate() {
+        let mut backend = DemoBackend::demo();
+        backend.drain_events();
+        let names: Vec<String> = backend.labels().iter().map(|label| label.name.clone()).collect();
+        assert_eq!(names, vec!["Family", "Work"]);
+        // Duplicate and empty names refuse before any change.
+        assert!(matches!(backend.save_label(None, " work ", 1), Err(BackendError::Invalid(_))));
+        assert!(matches!(backend.save_label(None, "  ", 1), Err(BackendError::Invalid(_))));
+        let id = backend.save_label(None, "Travel", 4).unwrap();
+        assert_eq!(backend.drain_events(), vec![BackendEvent::LabelsChanged]);
+        backend.set_chat_label(&id, ChatId(3), true).unwrap();
+        // Standing value is a no-op with no event.
+        backend.drain_events();
+        backend.set_chat_label(&id, ChatId(3), true).unwrap();
+        assert!(backend.drain_events().is_empty());
+        backend.set_chat_label(&id, ChatId(3), false).unwrap();
+        assert_eq!(
+            backend.delete_label("missing"),
+            Err(BackendError::UnknownLabel("missing".to_owned()))
+        );
+        backend.delete_label(&id).unwrap();
+        assert!(backend.labels().iter().all(|label| label.id != id));
+        // The snapshot carries the same label set.
+        assert_eq!(backend.snapshot().labels().len(), backend.labels().len());
+    }
+
+    #[test]
+    fn demo_lookup_refuses_and_resolve_reads_the_roster() {
+        let mut backend = DemoBackend::demo();
+        backend.drain_events();
+        assert_eq!(
+            backend.lookup_contact(&ContactLookup::Phone("6281200000000".to_owned())),
+            Err(BackendError::Unsupported("contact lookup"))
+        );
+        backend.resolve_contact("3").unwrap();
+        assert_eq!(backend.drain_events(), vec![BackendEvent::ContactResolved(ChatId(3))]);
+        assert_eq!(
+            backend.resolve_contact("6281200000000"),
+            Err(BackendError::Unsupported("contact lookup"))
+        );
     }
 
     #[test]
