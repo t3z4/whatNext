@@ -144,8 +144,8 @@ use crate::info_dock::{
 };
 use crate::media::{self, AttachKind, GalleryState, MediaAction, PickerState, PickerTab};
 use crate::model::{
-    ChannelId, ChatId, ChatKind, CommunityId, DemoModel, MessageId, MessageKind,
-    Privacy, Sender, StatusId,
+    ChannelId, ChatId, ChatKind, CommunityId, DemoModel, MessageId, MessageKind, Privacy, Sender,
+    StatusId,
 };
 use crate::new_chat::{self, NewChatAction, NewChatState};
 use crate::platform::{
@@ -1284,9 +1284,7 @@ impl Shell {
                 self.with_model_mut(|model| model.set_filter(filter));
                 cx.notify();
             }
-            ChatListAction::OpenArchived => {
-                self.open_search_page(search::SearchPage::Archived, cx)
-            }
+            ChatListAction::OpenArchived => self.open_search_page(search::SearchPage::Archived, cx),
             ChatListAction::NewChat => self.open_new_chat(new_chat::NewChatPage::Picker, cx),
             ChatListAction::OpenMenu => self.open_menu(MenuKind::ListKebab, cx),
             ChatListAction::FocusSearch => {
@@ -1941,9 +1939,7 @@ impl Shell {
                         .status_state
                         .viewer
                         .as_ref()
-                        .and_then(|viewer| {
-                            run.get(viewer.index.min(run.len().saturating_sub(1)))
-                        })
+                        .and_then(|viewer| run.get(viewer.index.min(run.len().saturating_sub(1))))
                         .map(|item| item.view_seconds())
                         .unwrap_or(status::VIEW_SECONDS);
                     let tick = shell.status_state.tick_viewer(0.1, run.len(), seconds);
@@ -2014,25 +2010,22 @@ impl Shell {
                 cx.notify();
             }
             StatusAction::ConfirmDelete { .. } => {
-                self.status_state
-                    .note_delete_settled(
-                        0,
-                        Some("Delete status is not available in this build yet".to_owned()),
-                    );
+                self.status_state.note_delete_settled(
+                    0,
+                    Some("Delete status is not available in this build yet".to_owned()),
+                );
                 cx.notify();
             }
             StatusAction::SendReply { .. } => {
-                self.status_state
-                    .note_reply_failed(
-                        "Status replies are not available in this build yet".to_owned(),
-                    );
+                self.status_state.note_reply_failed(
+                    "Status replies are not available in this build yet".to_owned(),
+                );
                 cx.notify();
             }
             StatusAction::PostStatus(_) => {
-                self.status_state
-                    .note_post_failed(
-                        "Posting a status is not available in this build yet".to_owned(),
-                    );
+                self.status_state.note_post_failed(
+                    "Posting a status is not available in this build yet".to_owned(),
+                );
                 cx.notify();
             }
             StatusAction::RetryMedia { .. } => {
@@ -2188,16 +2181,9 @@ impl Shell {
         let load = channels::LoadState::Ready;
         let props = self.channels_props(theme, channels::WIDTH, &entries, &posts, &load);
         channels::render_sheet(&props, cx, Self::on_channels_action).map(|sheet| {
-            deferred(
-                div()
-                    .absolute()
-                    .top(px(0.0))
-                    .left(px(0.0))
-                    .size_full()
-                    .child(sheet),
-            )
-            .with_priority(3)
-            .into_any_element()
+            deferred(div().absolute().top(px(0.0)).left(px(0.0)).size_full().child(sheet))
+                .with_priority(3)
+                .into_any_element()
         })
     }
 
@@ -2265,37 +2251,30 @@ impl Shell {
                 }
                 cx.notify();
             }
-            ChannelsAction::ConfirmAccept(confirm) => {
-                match confirm {
-                    channels::Confirm::Unfollow { id, .. } => {
-                        self.channels_unfollowed.insert(id);
-                        cx.notify();
-                    }
-                    channels::Confirm::Block { id, .. } => {
-                        self.channels_blocked.insert(id);
-                        cx.notify();
-                    }
-                    channels::Confirm::Unblock { id, .. } => {
-                        self.channels_blocked.remove(&id);
-                        cx.notify();
-                    }
-                    channels::Confirm::RemovePicture { .. } => {
-                        self.unavailable("Remove channel photo", cx)
-                    }
-                    channels::Confirm::Demote { .. } => self.unavailable("Demote admin", cx),
-                    channels::Confirm::Transfer { .. } => {
-                        self.unavailable("Transfer ownership", cx)
-                    }
-                    channels::Confirm::DeletePost { .. } => {
-                        self.unavailable("Delete post", cx)
-                    }
+            ChannelsAction::ConfirmAccept(confirm) => match confirm {
+                channels::Confirm::Unfollow { id, .. } => {
+                    self.channels_unfollowed.insert(id);
+                    cx.notify();
                 }
-            }
+                channels::Confirm::Block { id, .. } => {
+                    self.channels_blocked.insert(id);
+                    cx.notify();
+                }
+                channels::Confirm::Unblock { id, .. } => {
+                    self.channels_blocked.remove(&id);
+                    cx.notify();
+                }
+                channels::Confirm::RemovePicture { .. } => {
+                    self.unavailable("Remove channel photo", cx)
+                }
+                channels::Confirm::Demote { .. } => self.unavailable("Demote admin", cx),
+                channels::Confirm::Transfer { .. } => self.unavailable("Transfer ownership", cx),
+                channels::Confirm::DeletePost { .. } => self.unavailable("Delete post", cx),
+            },
             ChannelsAction::CreateSubmit => {
-                self.channels_state
-                    .note_create_failed(
-                        "Creating a channel is not available in this build yet".to_owned(),
-                    );
+                self.channels_state.note_create_failed(
+                    "Creating a channel is not available in this build yet".to_owned(),
+                );
                 cx.notify();
             }
             ChannelsAction::EditSave => {
@@ -2305,10 +2284,9 @@ impl Shell {
                 cx.notify();
             }
             ChannelsAction::ReportSubmit => {
-                self.channels_state
-                    .note_report_failed(
-                        "Reporting a channel is not available in this build yet".to_owned(),
-                    );
+                self.channels_state.note_report_failed(
+                    "Reporting a channel is not available in this build yet".to_owned(),
+                );
                 cx.notify();
             }
             ChannelsAction::React { post_id, emoji } => {
@@ -2394,20 +2372,18 @@ impl Shell {
                 name: community.name.clone(),
                 description: None,
                 photo: None,
-                announcement: (!community.announcement.is_empty()).then(|| {
-                    communities::GroupRow {
-                        id: format!("community-{}-announcement", community.id.0),
-                        title: community.name.clone(),
-                        preview: Some(community.announcement.clone()),
-                        time: self.time_label(community.last_activity),
-                        unread: community.unread_count,
-                        mentions: 0,
-                        muted: false,
-                        pinned: false,
-                        archived: false,
-                        member_count: Some(u64::from(community.member_count)),
-                        photo: None,
-                    }
+                announcement: (!community.announcement.is_empty()).then(|| communities::GroupRow {
+                    id: format!("community-{}-announcement", community.id.0),
+                    title: community.name.clone(),
+                    preview: Some(community.announcement.clone()),
+                    time: self.time_label(community.last_activity),
+                    unread: community.unread_count,
+                    mentions: 0,
+                    muted: false,
+                    pinned: false,
+                    archived: false,
+                    member_count: Some(u64::from(community.member_count)),
+                    photo: None,
                 }),
                 groups: Vec::new(),
                 other_groups: Vec::new(),
@@ -2470,10 +2446,9 @@ impl Shell {
                 _ => self.unavailable("Announcement chat", cx),
             },
             CommunitiesAction::SubmitCreate => {
-                self.communities_state
-                    .note_create_failed(
-                        "Creating a community is not available in this build yet".to_owned(),
-                    );
+                self.communities_state.note_create_failed(
+                    "Creating a community is not available in this build yet".to_owned(),
+                );
                 cx.notify();
             }
             CommunitiesAction::SubmitJoinLink => {
@@ -2483,10 +2458,9 @@ impl Shell {
                         "Joining by link is not available in this build yet".to_owned(),
                     );
                 } else {
-                    self.communities_state
-                        .note_join_failed(
-                            "Joining by link is not available in this build yet".to_owned(),
-                        );
+                    self.communities_state.note_join_failed(
+                        "Joining by link is not available in this build yet".to_owned(),
+                    );
                 }
                 cx.notify();
             }
@@ -2605,9 +2579,7 @@ impl Shell {
                     self.unblock_chat_id(&id);
                     cx.notify();
                 }
-                Some(new_chat::Confirm::DeleteLabel { .. }) => {
-                    self.unavailable("Delete label", cx)
-                }
+                Some(new_chat::Confirm::DeleteLabel { .. }) => self.unavailable("Delete label", cx),
                 Some(new_chat::Confirm::DeleteBroadcast { .. }) => {
                     self.unavailable("Delete broadcast list", cx)
                 }
@@ -2796,15 +2768,11 @@ impl Shell {
         // The standing confirmation is read before `apply`
         // closes it; confirming is the caller's step, except
         // clearing recents, which the module owns.
-        let confirm = if action == SearchAction::Confirm {
-            self.search_state.confirm.clone()
-        } else {
-            None
-        };
+        let confirm =
+            if action == SearchAction::Confirm { self.search_state.confirm.clone() } else { None };
         let settled = self.search_state.apply(&action);
         if settled {
-            if matches!(action, SearchAction::ClearInChatSearch | SearchAction::CloseInChatSearch)
-            {
+            if matches!(action, SearchAction::ClearInChatSearch | SearchAction::CloseInChatSearch) {
                 self.text_target = TextTarget::None;
             }
             cx.notify();
@@ -2837,9 +2805,7 @@ impl Shell {
                     self.unblock_chat_id(&id);
                     cx.notify();
                 }
-                Some(search::Confirm::DeleteLabel { .. }) => {
-                    self.unavailable("Delete label", cx)
-                }
+                Some(search::Confirm::DeleteLabel { .. }) => self.unavailable("Delete label", cx),
                 Some(search::Confirm::UnarchiveSelected { .. }) => {
                     let selected = std::mem::take(&mut self.search_state.archived_selected);
                     for id in selected {
@@ -2962,16 +2928,9 @@ impl Shell {
         let load = calls::LoadState::Ready;
         let props = self.calls_props(theme, self.platform.window.width, &contacts, &history, &load);
         calls::render_overlay(&props, cx, Self::on_calls_action).map(|stage| {
-            deferred(
-                div()
-                    .absolute()
-                    .top(px(0.0))
-                    .left(px(0.0))
-                    .size_full()
-                    .child(stage),
-            )
-            .with_priority(3)
-            .into_any_element()
+            deferred(div().absolute().top(px(0.0)).left(px(0.0)).size_full().child(stage))
+                .with_priority(3)
+                .into_any_element()
         })
     }
 
@@ -2981,12 +2940,7 @@ impl Shell {
         match parse_chat_id(peer_id) {
             Some(chat_id) if self.model().chat(chat_id).is_some() => {
                 self.activate_chat(chat_id, cx);
-                self.toast(
-                    ToastKind::Info,
-                    "Calls are not available in this build yet",
-                    None,
-                    cx,
-                );
+                self.toast(ToastKind::Info, "Calls are not available in this build yet", None, cx);
             }
             _ => self.unavailable("Calls", cx),
         }
@@ -3019,10 +2973,9 @@ impl Shell {
                 None => cx.notify(),
             },
             CallsAction::DialSubmit => {
-                self.calls_state
-                    .note_dial_failed(
-                        "Calling a number is not available in this build yet".to_owned(),
-                    );
+                self.calls_state.note_dial_failed(
+                    "Calling a number is not available in this build yet".to_owned(),
+                );
                 cx.notify();
             }
             CallsAction::CreateLink => {
@@ -4209,10 +4162,9 @@ impl Shell {
                         .map(|item| (item.id.clone(), item.author_id.clone(), viewer.reply.clone()))
                 });
                 match shown {
-                    Some((id, author_id, text)) => self.on_status_action(
-                        StatusAction::SendReply { id, author_id, text },
-                        cx,
-                    ),
+                    Some((id, author_id, text)) => {
+                        self.on_status_action(StatusAction::SendReply { id, author_id, text }, cx)
+                    }
                     None => cx.notify(),
                 }
             }
@@ -4269,21 +4221,15 @@ impl Shell {
             }
             TextTarget::Channels(field) => match field {
                 channels::Field::FollowedSearch => edit(&mut self.channels_state.query),
-                channels::Field::DirectorySearch => {
-                    edit(&mut self.channels_state.directory_query)
-                }
+                channels::Field::DirectorySearch => edit(&mut self.channels_state.directory_query),
                 channels::Field::CreateName => edit(&mut self.channels_state.create.name),
                 channels::Field::CreateDescription => {
                     edit(&mut self.channels_state.create.description)
                 }
                 channels::Field::EditName => edit(&mut self.channels_state.edit.name),
-                channels::Field::EditDescription => {
-                    edit(&mut self.channels_state.edit.description)
-                }
+                channels::Field::EditDescription => edit(&mut self.channels_state.edit.description),
                 channels::Field::AdminTarget => edit(&mut self.channels_state.admin_target),
-                channels::Field::FollowersSearch => {
-                    edit(&mut self.channels_state.followers_query)
-                }
+                channels::Field::FollowersSearch => edit(&mut self.channels_state.followers_query),
                 channels::Field::ReportDetails => edit(&mut self.channels_state.report.details),
                 // The channel composer is the caller's own
                 // surface, not a painted field to type into.
@@ -4300,9 +4246,7 @@ impl Shell {
                     self.communities_state.join_preview = None;
                     self.communities_state.join_error = None;
                 }
-                communities::Field::SubgroupName => {
-                    edit(&mut self.communities_state.subgroup_name)
-                }
+                communities::Field::SubgroupName => edit(&mut self.communities_state.subgroup_name),
             },
             TextTarget::Calls(field) => match field {
                 calls::Field::PanelSearch => edit(&mut self.calls_state.search),
@@ -4703,12 +4647,7 @@ impl Shell {
         let chat = self.open_chat.and_then(|id| self.model().chat(id));
         let mut pane = Conversation::new(theme, chat, self.rows.clone(), self.list_state.clone());
         pane.show_scroll_pill = conversation::should_show_scroll_pill(&self.list_state);
-        let mut column = div()
-            .flex_1()
-            .h_full()
-            .flex()
-            .flex_col()
-            .bg(theme.colors.bg_chat.gpui());
+        let mut column = div().flex_1().h_full().flex().flex_col().bg(theme.colors.bg_chat.gpui());
         if self.search_state.in_chat.open && self.search_state.in_chat.chat_id == self.open_chat {
             column = column.child(search::render_in_chat_bar(
                 theme,
@@ -5888,10 +5827,7 @@ mod tests {
         ] {
             let entries =
                 focus_entries(destination, Locale::En, false, false, false, false, false, false);
-            assert!(
-                entries.iter().any(|entry| entry.id == panel),
-                "{panel} focus stop stands"
-            );
+            assert!(entries.iter().any(|entry| entry.id == panel), "{panel} focus stop stands");
         }
     }
 

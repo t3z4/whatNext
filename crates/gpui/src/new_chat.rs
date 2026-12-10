@@ -221,9 +221,7 @@ impl NewChatPage {
             NewChatPage::CountryPicker => Some(NewChatPage::ContactForm),
             NewChatPage::GroupInfo => Some(NewChatPage::GroupParticipants),
             NewChatPage::BroadcastRecipients => Some(NewChatPage::BroadcastLists),
-            NewChatPage::LabelChats(_) | NewChatPage::LabelEditor(_) => {
-                Some(NewChatPage::Labels)
-            }
+            NewChatPage::LabelChats(_) | NewChatPage::LabelEditor(_) => Some(NewChatPage::Labels),
             NewChatPage::BlockPicker => Some(NewChatPage::Blocked),
         }
     }
@@ -235,9 +233,7 @@ impl NewChatPage {
     pub const fn has_search_pill(&self) -> bool {
         !matches!(
             self,
-            NewChatPage::ContactForm
-                | NewChatPage::GroupInfo
-                | NewChatPage::LabelEditor(_)
+            NewChatPage::ContactForm | NewChatPage::GroupInfo | NewChatPage::LabelEditor(_)
         )
     }
 
@@ -763,9 +759,7 @@ fn fill(template: &str, values: &[(&str, &str)]) -> String {
 #[must_use]
 pub fn section_key(name: &str) -> char {
     match name.trim().chars().next() {
-        Some(first) if first.is_alphabetic() => {
-            first.to_uppercase().next().unwrap_or('#')
-        }
+        Some(first) if first.is_alphabetic() => first.to_uppercase().next().unwrap_or('#'),
         _ => '#',
     }
 }
@@ -781,10 +775,8 @@ pub fn sectioned_contacts<'a>(
     contacts: &'a [Contact],
     query: &str,
 ) -> Vec<(char, Vec<&'a Contact>)> {
-    let mut hits: Vec<&Contact> = contacts
-        .iter()
-        .filter(|contact| !contact.blocked && contact.matches(query))
-        .collect();
+    let mut hits: Vec<&Contact> =
+        contacts.iter().filter(|contact| !contact.blocked && contact.matches(query)).collect();
     hits.sort_by(|a, b| {
         a.name
             .to_lowercase()
@@ -808,10 +800,7 @@ pub fn sectioned_contacts<'a>(
 /// the keyboard highlight walks this list.
 #[must_use]
 pub fn visible_contacts<'a>(contacts: &'a [Contact], query: &str) -> Vec<&'a Contact> {
-    sectioned_contacts(contacts, query)
-        .into_iter()
-        .flat_map(|(_, rows)| rows)
-        .collect()
+    sectioned_contacts(contacts, query).into_iter().flat_map(|(_, rows)| rows).collect()
 }
 
 /// What a picker query asks to look up when it is not (only)
@@ -839,9 +828,7 @@ pub fn classify_query(query: &str) -> Option<LookupQuery> {
     if let Some(handle) = query.strip_prefix('@') {
         let handle = handle.trim().to_lowercase();
         let shaped = (3..=30).contains(&handle.chars().count())
-            && handle
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_'));
+            && handle.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_'));
         return shaped.then_some(LookupQuery::Username(handle));
     }
     let phone_shaped = !query.is_empty()
@@ -1053,9 +1040,7 @@ impl GroupDraft {
     /// Whether the draft holds work worth guarding on exit.
     #[must_use]
     pub fn is_dirty(&self) -> bool {
-        !self.participants.is_empty()
-            || !self.subject.trim().is_empty()
-            || self.picture_picked
+        !self.participants.is_empty() || !self.subject.trim().is_empty() || self.picture_picked
     }
 }
 
@@ -1349,13 +1334,9 @@ impl NewChatState {
             NewChatPage::GroupParticipants => Some(&mut self.group_query),
             NewChatPage::BroadcastRecipients => Some(&mut self.broadcast_query),
             NewChatPage::CountryPicker => Some(&mut self.country_query),
-            NewChatPage::Labels | NewChatPage::LabelChats(_) => {
-                Some(&mut self.labels_query)
-            }
+            NewChatPage::Labels | NewChatPage::LabelChats(_) => Some(&mut self.labels_query),
             NewChatPage::Starred => Some(&mut self.starred_query),
-            NewChatPage::Blocked | NewChatPage::BlockPicker => {
-                Some(&mut self.blocked_query)
-            }
+            NewChatPage::Blocked | NewChatPage::BlockPicker => Some(&mut self.blocked_query),
             NewChatPage::ContactForm
             | NewChatPage::GroupInfo
             | NewChatPage::BroadcastLists
@@ -1424,11 +1405,7 @@ impl NewChatState {
     /// Seeds the broadcast draft for editing one list: the
     /// caller supplies the standing recipients, the page
     /// opens on the recipient picker.
-    pub fn begin_edit_broadcast(
-        &mut self,
-        list_id: impl Into<String>,
-        recipients: Vec<String>,
-    ) {
+    pub fn begin_edit_broadcast(&mut self, list_id: impl Into<String>, recipients: Vec<String>) {
         self.broadcast = BroadcastDraft {
             list_id: Some(list_id.into()),
             recipients,
@@ -1443,11 +1420,8 @@ impl NewChatState {
 
     /// Seeds the label editor for one label and opens it.
     pub fn begin_edit_label(&mut self, label: &Label) {
-        self.label_draft = LabelDraft {
-            id: Some(label.id.clone()),
-            name: label.name.clone(),
-            color: label.color,
-        };
+        self.label_draft =
+            LabelDraft { id: Some(label.id.clone()), name: label.name.clone(), color: label.color };
         self.page = NewChatPage::LabelEditor(Some(label.id.clone()));
         self.highlight = 0;
     }
@@ -1542,9 +1516,7 @@ impl NewChatState {
 
     fn draft_dirty(&self) -> bool {
         match self.page {
-            NewChatPage::GroupParticipants | NewChatPage::GroupInfo => {
-                self.group.is_dirty()
-            }
+            NewChatPage::GroupParticipants | NewChatPage::GroupInfo => self.group.is_dirty(),
             NewChatPage::BroadcastRecipients => self.broadcast.is_dirty(),
             _ => false,
         }
@@ -1579,12 +1551,9 @@ impl NewChatState {
                             && self.page != NewChatPage::GroupInfo
                             && self.draft_dirty();
                         if guarded {
-                            self.confirm =
-                                Some(Confirm::DiscardDraft { to: parent });
+                            self.confirm = Some(Confirm::DiscardDraft { to: parent });
                         } else {
-                            if self.page.guards_draft()
-                                && self.page != NewChatPage::GroupInfo
-                            {
+                            if self.page.guards_draft() && self.page != NewChatPage::GroupInfo {
                                 self.abandon_draft();
                             }
                             if self.page == NewChatPage::ContactForm {
@@ -1614,10 +1583,8 @@ impl NewChatState {
                 true
             }
             NewChatAction::ToggleParticipant(id) => {
-                let refusal = fill(
-                    strings.group_full,
-                    &[("max", &GROUP_PARTICIPANTS_MAX.to_string())],
-                );
+                let refusal =
+                    fill(strings.group_full, &[("max", &GROUP_PARTICIPANTS_MAX.to_string())]);
                 Self::toggle_pick(
                     &mut self.group.participants,
                     id,
@@ -1644,10 +1611,8 @@ impl NewChatState {
                 true
             }
             NewChatAction::ToggleRecipient(id) => {
-                let refusal = fill(
-                    strings.broadcast_full,
-                    &[("max", &BROADCAST_RECIPIENTS_MAX.to_string())],
-                );
+                let refusal =
+                    fill(strings.broadcast_full, &[("max", &BROADCAST_RECIPIENTS_MAX.to_string())]);
                 Self::toggle_pick(
                     &mut self.broadcast.recipients,
                     id,
@@ -1671,8 +1636,7 @@ impl NewChatState {
                 true
             }
             NewChatAction::PickLabelColor(color) => {
-                self.label_draft.color =
-                    color.rem_euclid(LABEL_COLORS);
+                self.label_draft.color = color.rem_euclid(LABEL_COLORS);
                 true
             }
             NewChatAction::BlockContact => {
@@ -1680,11 +1644,8 @@ impl NewChatState {
                 true
             }
             NewChatAction::AskBlock { id, name } => {
-                self.confirm = Some(Confirm::Block {
-                    id: id.clone(),
-                    name: name.clone(),
-                    report: false,
-                });
+                self.confirm =
+                    Some(Confirm::Block { id: id.clone(), name: name.clone(), report: false });
                 true
             }
             NewChatAction::ToggleReport => {
@@ -1694,22 +1655,16 @@ impl NewChatState {
                 true
             }
             NewChatAction::AskUnblock { id, name } => {
-                self.confirm =
-                    Some(Confirm::Unblock { id: id.clone(), name: name.clone() });
+                self.confirm = Some(Confirm::Unblock { id: id.clone(), name: name.clone() });
                 true
             }
             NewChatAction::AskDeleteLabel { id, name } => {
-                self.confirm = Some(Confirm::DeleteLabel {
-                    id: id.clone(),
-                    name: name.clone(),
-                });
+                self.confirm = Some(Confirm::DeleteLabel { id: id.clone(), name: name.clone() });
                 true
             }
             NewChatAction::AskDeleteBroadcast { id, name } => {
-                self.confirm = Some(Confirm::DeleteBroadcast {
-                    id: id.clone(),
-                    name: name.clone(),
-                });
+                self.confirm =
+                    Some(Confirm::DeleteBroadcast { id: id.clone(), name: name.clone() });
                 true
             }
             NewChatAction::CancelConfirm => {
@@ -1759,9 +1714,7 @@ impl NewChatState {
     pub fn begin_lookup(&mut self, query: &LookupQuery) {
         self.lookup = match query {
             LookupQuery::Phone(digits) => Lookup::CheckingPhone(digits.clone()),
-            LookupQuery::Username(handle) => {
-                Lookup::CheckingUsername(handle.clone())
-            }
+            LookupQuery::Username(handle) => Lookup::CheckingUsername(handle.clone()),
         };
     }
 
@@ -1897,32 +1850,22 @@ impl NewChatState {
                 if let Some(query) = classify_query(&self.picker_query) {
                     rows.push(NewChatAction::RunLookup(query));
                 }
-                rows.extend(
-                    visible_contacts(&props.contacts, &self.picker_query)
-                        .into_iter()
-                        .map(|contact| match contact.chat_id {
-                            Some(chat_id) => NewChatAction::OpenChat(chat_id),
-                            None => {
-                                NewChatAction::ResolveContact(contact.id.clone())
-                            }
-                        }),
-                );
+                rows.extend(visible_contacts(&props.contacts, &self.picker_query).into_iter().map(
+                    |contact| match contact.chat_id {
+                        Some(chat_id) => NewChatAction::OpenChat(chat_id),
+                        None => NewChatAction::ResolveContact(contact.id.clone()),
+                    },
+                ));
                 rows
             }
-            NewChatPage::GroupParticipants => {
-                visible_contacts(&props.contacts, &self.group_query)
-                    .into_iter()
-                    .map(|contact| {
-                        NewChatAction::ToggleParticipant(contact.id.clone())
-                    })
-                    .collect()
-            }
+            NewChatPage::GroupParticipants => visible_contacts(&props.contacts, &self.group_query)
+                .into_iter()
+                .map(|contact| NewChatAction::ToggleParticipant(contact.id.clone()))
+                .collect(),
             NewChatPage::BroadcastRecipients => {
                 visible_contacts(&props.contacts, &self.broadcast_query)
                     .into_iter()
-                    .map(|contact| {
-                        NewChatAction::ToggleRecipient(contact.id.clone())
-                    })
+                    .map(|contact| NewChatAction::ToggleRecipient(contact.id.clone()))
                     .collect()
             }
             NewChatPage::CountryPicker => props
@@ -1940,18 +1883,13 @@ impl NewChatState {
                 .labels
                 .iter()
                 .filter(|label| {
-                    label
-                        .name
-                        .to_lowercase()
-                        .contains(&self.labels_query.trim().to_lowercase())
+                    label.name.to_lowercase().contains(&self.labels_query.trim().to_lowercase())
                 })
                 .map(|label| NewChatAction::OpenLabel(label.id.clone()))
                 .collect(),
-            NewChatPage::LabelChats(_) => props
-                .label_chats
-                .iter()
-                .map(|chat| NewChatAction::OpenChat(chat.chat_id))
-                .collect(),
+            NewChatPage::LabelChats(_) => {
+                props.label_chats.iter().map(|chat| NewChatAction::OpenChat(chat.chat_id)).collect()
+            }
             NewChatPage::Starred => props
                 .starred
                 .iter()
@@ -1965,28 +1903,23 @@ impl NewChatState {
                 .blocked
                 .iter()
                 .filter(|item| {
-                    item.name
-                        .to_lowercase()
-                        .contains(&self.blocked_query.trim().to_lowercase())
+                    item.name.to_lowercase().contains(&self.blocked_query.trim().to_lowercase())
                 })
                 .map(|item| NewChatAction::AskUnblock {
                     id: item.id.clone(),
                     name: item.name.clone(),
                 })
                 .collect(),
-            NewChatPage::BlockPicker => visible_contacts(
-                &props.contacts,
-                &self.blocked_query,
-            )
-            .into_iter()
-            .map(|contact| NewChatAction::AskBlock {
-                id: contact.id.clone(),
-                name: contact.name.clone(),
-            })
-            .collect(),
-            NewChatPage::ContactForm
-            | NewChatPage::GroupInfo
-            | NewChatPage::LabelEditor(_) => Vec::new(),
+            NewChatPage::BlockPicker => visible_contacts(&props.contacts, &self.blocked_query)
+                .into_iter()
+                .map(|contact| NewChatAction::AskBlock {
+                    id: contact.id.clone(),
+                    name: contact.name.clone(),
+                })
+                .collect(),
+            NewChatPage::ContactForm | NewChatPage::GroupInfo | NewChatPage::LabelEditor(_) => {
+                Vec::new()
+            }
         }
     }
 
@@ -1997,11 +1930,7 @@ impl NewChatState {
     /// closes a standing confirmation). Returns the action
     /// to fire, when the key fires one; highlight moves
     /// settle inside and return `None`.
-    pub fn handle_key(
-        &mut self,
-        key: NavKey,
-        props: &NewChatProps,
-    ) -> Option<NewChatAction> {
+    pub fn handle_key(&mut self, key: NavKey, props: &NewChatProps) -> Option<NewChatAction> {
         let rows = self.keyboard_rows(props);
         match key {
             NavKey::Down | NavKey::PageDown => {
@@ -2014,8 +1943,7 @@ impl NewChatState {
             NavKey::Up | NavKey::PageUp => {
                 if !rows.is_empty() {
                     let step = if key == NavKey::PageUp { 10 } else { 1 };
-                    self.highlight =
-                        (self.highlight + rows.len() - step % rows.len()) % rows.len();
+                    self.highlight = (self.highlight + rows.len() - step % rows.len()) % rows.len();
                 }
                 None
             }
@@ -2029,11 +1957,7 @@ impl NewChatState {
             }
             NavKey::Activate => rows.get(self.highlight).cloned(),
             NavKey::Escape => Some(NewChatAction::Back),
-            NavKey::Left
-            | NavKey::Right
-            | NavKey::Tab
-            | NavKey::BackTab
-            | NavKey::Char(_) => None,
+            NavKey::Left | NavKey::Right | NavKey::Tab | NavKey::BackTab | NavKey::Char(_) => None,
         }
     }
 }
@@ -2046,10 +1970,7 @@ pub fn starred_matches(item: &StarredItem, query: &str) -> bool {
     query.is_empty()
         || item.body.to_lowercase().contains(&query)
         || item.chat_name.to_lowercase().contains(&query)
-        || item
-            .sender_label
-            .as_deref()
-            .is_some_and(|sender| sender.to_lowercase().contains(&query))
+        || item.sender_label.as_deref().is_some_and(|sender| sender.to_lowercase().contains(&query))
 }
 
 // ----------------------------------------------------------------
@@ -2074,15 +1995,11 @@ fn pressable<T: 'static>(
     on_action: NewChatHandler<T>,
 ) -> Stateful<Div> {
     let hover = row_hover(theme);
-    node.apply(
-        div()
-            .id(id)
-            .cursor_pointer()
-            .hover(move |style| style.bg(hover.gpui())),
+    node.apply(div().id(id).cursor_pointer().hover(move |style| style.bg(hover.gpui()))).on_click(
+        cx.listener(move |this, _event, _window, cx| {
+            on_action(this, action.clone(), cx);
+        }),
     )
-    .on_click(cx.listener(move |this, _event, _window, cx| {
-        on_action(this, action.clone(), cx);
-    }))
 }
 
 /// A round icon control: hit target, hover wash, one
@@ -2124,16 +2041,13 @@ fn avatar(theme: Theme, name: &str, group: bool) -> Div {
         .justify_center()
         .text_color(colors.text_secondary.gpui());
     if group {
-        seat.child(icons::element_resting(
-            Icon::Group,
-            icons::SIZE_LARGE,
-            colors.text_secondary,
-        ))
+        seat.child(icons::element_resting(Icon::Group, icons::SIZE_LARGE, colors.text_secondary))
     } else {
-        let initial = name.trim().chars().next().map_or_else(
-            || "?".to_owned(),
-            |c| c.to_uppercase().collect::<String>(),
-        );
+        let initial = name
+            .trim()
+            .chars()
+            .next()
+            .map_or_else(|| "?".to_owned(), |c| c.to_uppercase().collect::<String>());
         seat.text_size(px(theme.type_scale.heading)).child(initial)
     }
 }
@@ -2283,16 +2197,8 @@ fn search_pill<T: 'static>(
     on_action: NewChatHandler<T>,
 ) -> Div {
     let colors = theme.colors;
-    let shown = if query.is_empty() {
-        placeholder.to_owned()
-    } else {
-        query.to_owned()
-    };
-    let ink = if query.is_empty() {
-        colors.text_faint
-    } else {
-        colors.text_primary
-    };
+    let shown = if query.is_empty() { placeholder.to_owned() } else { query.to_owned() };
+    let ink = if query.is_empty() { colors.text_faint } else { colors.text_primary };
     let mut pill = pressable(
         theme,
         "new-chat-search",
@@ -2311,11 +2217,7 @@ fn search_pill<T: 'static>(
     .items_center()
     .gap(px(theme.spacing.s2))
     .px(px(theme.spacing.s3))
-    .child(icons::element_resting(
-        Icon::Search,
-        icons::SIZE_CONTROL,
-        colors.text_secondary,
-    ))
+    .child(icons::element_resting(Icon::Search, icons::SIZE_CONTROL, colors.text_secondary))
     .child(
         div()
             .flex_1()
@@ -2360,11 +2262,7 @@ fn section_header(theme: Theme, label: String) -> Stateful<Div> {
 /// form errors): danger ink for failures, secondary for
 /// standing information.
 fn notice_line(theme: Theme, text: String, danger: bool) -> Stateful<Div> {
-    let ink = if danger {
-        theme.colors.danger
-    } else {
-        theme.colors.text_secondary
-    };
+    let ink = if danger { theme.colors.danger } else { theme.colors.text_secondary };
     a11y::status(text.clone()).apply(
         div()
             .id("new-chat-notice")
@@ -2512,26 +2410,17 @@ fn fab<T: 'static>(
     on_action: NewChatHandler<T>,
 ) -> Div {
     let colors = theme.colors;
-    div()
-        .absolute()
-        .bottom(px(theme.spacing.s4))
-        .right(px(theme.spacing.s4))
-        .child(
-            pressable(theme, "new-chat-fab", a11y::button(label), action, cx, on_action)
-                .size(px(FAB))
-                .rounded_full()
-                .bg(colors.accent.gpui())
-                .shadow_lg()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(icons::element(
-                    icon,
-                    icons::SIZE_LARGE - 8.0,
-                    colors.on_accent,
-                    true,
-                )),
-        )
+    div().absolute().bottom(px(theme.spacing.s4)).right(px(theme.spacing.s4)).child(
+        pressable(theme, "new-chat-fab", a11y::button(label), action, cx, on_action)
+            .size(px(FAB))
+            .rounded_full()
+            .bg(colors.accent.gpui())
+            .shadow_lg()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(icons::element(icon, icons::SIZE_LARGE - 8.0, colors.on_accent, true)),
+    )
 }
 
 /// One picked chip: avatar, name, the remove disc. The
@@ -2671,13 +2560,21 @@ fn contact_row<T: 'static>(
         // The pick pages pass their own toggle through
         // `pick_contact_row`; this arm is the group default.
         RowMode::Pick => NewChatAction::ToggleParticipant(contact.id.clone()),
-        RowMode::Block => NewChatAction::AskBlock {
-            id: contact.id.clone(),
-            name: contact.name.clone(),
-        },
+        RowMode::Block => {
+            NewChatAction::AskBlock { id: contact.id.clone(), name: contact.name.clone() }
+        }
     };
     contact_row_with(
-        theme, contact, action, picked, highlighted, position, size, mode, cx, on_action,
+        theme,
+        contact,
+        action,
+        picked,
+        highlighted,
+        position,
+        size,
+        mode,
+        cx,
+        on_action,
     )
 }
 
@@ -2728,32 +2625,18 @@ fn contact_row_with<T: 'static>(
     };
     let node = match mode {
         RowMode::Pick => {
-            a11y::checkbox(label, a11y::TriState::from_bool(picked))
-                .with_position(position, size)
+            a11y::checkbox(label, a11y::TriState::from_bool(picked)).with_position(position, size)
         }
-        RowMode::Open | RowMode::Block => {
-            a11y::list_item(label, highlighted, position, size)
-        }
+        RowMode::Open | RowMode::Block => a11y::list_item(label, highlighted, position, size),
     };
-    let mut row = pressable(
-        theme,
-        ("new-chat-contact", position),
-        node,
-        action,
-        cx,
-        on_action,
-    )
-    .h(px(ROW_H))
-    .flex()
-    .items_center()
-    .gap(px(theme.spacing.s3))
-    .px(px(theme.spacing.s3))
-    .child(avatar(theme, &contact.name, false))
-    .child(row_text(
-        theme,
-        contact.name.clone(),
-        Some(contact.about.clone()),
-    ));
+    let mut row = pressable(theme, ("new-chat-contact", position), node, action, cx, on_action)
+        .h(px(ROW_H))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .px(px(theme.spacing.s3))
+        .child(avatar(theme, &contact.name, false))
+        .child(row_text(theme, contact.name.clone(), Some(contact.about.clone())));
     if mode == RowMode::Pick {
         row = row.child(check_seat(theme, picked));
     }
@@ -2834,26 +2717,16 @@ fn lookup_block<T: 'static>(
     let outcome = match &state.lookup {
         Lookup::Idle => None,
         Lookup::CheckingPhone(_) => Some((strings.checking_number.to_owned(), false)),
-        Lookup::CheckingUsername(_) => {
-            Some((strings.checking_username.to_owned(), false))
-        }
+        Lookup::CheckingUsername(_) => Some((strings.checking_username.to_owned(), false)),
         Lookup::PhoneNotFound(digits) => Some((
-            i18n::tf(
-                "chats.not_on_whatsapp",
-                locale,
-                &[("phone", &format!("+{digits}"))],
-            ),
+            i18n::tf("chats.not_on_whatsapp", locale, &[("phone", &format!("+{digits}"))]),
             true,
         )),
-        Lookup::UsernameNotFound(handle) => Some((
-            fill(strings.username_not_found, &[("username", &format!("@{handle}"))]),
-            true,
-        )),
+        Lookup::UsernameNotFound(handle) => {
+            Some((fill(strings.username_not_found, &[("username", &format!("@{handle}"))]), true))
+        }
         Lookup::UsernameKeyRequired(handle) => Some((
-            fill(
-                strings.username_key_required,
-                &[("username", &format!("@{handle}"))],
-            ),
+            fill(strings.username_key_required, &[("username", &format!("@{handle}"))]),
             true,
         )),
         Lookup::Failed(message) => Some((message.clone(), true)),
@@ -2880,12 +2753,7 @@ fn contact_list<T: 'static>(
 ) -> Div {
     let sections = sectioned_contacts(contacts, query);
     let size: usize = sections.iter().map(|(_, rows)| rows.len()).sum();
-    let mut list = div()
-        .id("new-chat-contact-list")
-        .flex_1()
-        .overflow_y_scroll()
-        .flex()
-        .flex_col();
+    let mut list = div().id("new-chat-contact-list").flex_1().overflow_y_scroll().flex().flex_col();
     let mut position = 0usize;
     for (key, rows) in sections {
         list = list.child(section_header(theme, key.to_string()));
@@ -2912,9 +2780,7 @@ fn picker_body<T: 'static>(
 ) -> Div {
     match &props.load {
         LoadState::Loading => return loading_rows(theme, strings),
-        LoadState::Failed(reason) => {
-            return failed_state(theme, strings, reason, cx, on_action)
-        }
+        LoadState::Failed(reason) => return failed_state(theme, strings, reason, cx, on_action),
         LoadState::Ready => {}
     }
     let query = &state.picker_query;
@@ -3044,9 +2910,7 @@ fn pick_body<T: 'static>(
 ) -> Div {
     match &props.load {
         LoadState::Loading => return loading_rows(theme, strings),
-        LoadState::Failed(reason) => {
-            return failed_state(theme, strings, reason, cx, on_action)
-        }
+        LoadState::Failed(reason) => return failed_state(theme, strings, reason, cx, on_action),
         LoadState::Ready => {}
     }
     let (query, picks, counter) = match kind {
@@ -3119,15 +2983,18 @@ fn pick_body<T: 'static>(
         |contact, highlighted, position, size, cx| {
             let picked = picks.iter().any(|id| id == &contact.id);
             let action = match kind {
-                PickKind::Group => {
-                    NewChatAction::ToggleParticipant(contact.id.clone())
-                }
-                PickKind::Broadcast => {
-                    NewChatAction::ToggleRecipient(contact.id.clone())
-                }
+                PickKind::Group => NewChatAction::ToggleParticipant(contact.id.clone()),
+                PickKind::Broadcast => NewChatAction::ToggleRecipient(contact.id.clone()),
             };
             pick_contact_row(
-                theme, contact, action, picked, highlighted, position, size, cx,
+                theme,
+                contact,
+                action,
+                picked,
+                highlighted,
+                position,
+                size,
+                cx,
                 on_action,
             )
             .into_any_element()
@@ -3151,16 +3018,8 @@ fn group_info_body<T: 'static>(
 ) -> Div {
     let colors = theme.colors;
     let subject = &state.group.subject;
-    let shown = if subject.is_empty() {
-        strings.group_subject.to_owned()
-    } else {
-        subject.clone()
-    };
-    let ink = if subject.is_empty() {
-        colors.text_faint
-    } else {
-        colors.text_primary
-    };
+    let shown = if subject.is_empty() { strings.group_subject.to_owned() } else { subject.clone() };
+    let ink = if subject.is_empty() { colors.text_faint } else { colors.text_primary };
     let mut col = div()
         .id("new-chat-group-info-scroll")
         .flex_1()
@@ -3188,11 +3047,7 @@ fn group_info_body<T: 'static>(
             .child(if state.group.picture_picked {
                 icons::element(Icon::Check, icons::SIZE_DISPLAY, colors.accent, true)
             } else {
-                icons::element_resting(
-                    Icon::PhotoCamera,
-                    icons::SIZE_LARGE,
-                    colors.text_secondary,
-                )
+                icons::element_resting(Icon::PhotoCamera, icons::SIZE_LARGE, colors.text_secondary)
             }),
         )
         .child(
@@ -3239,11 +3094,7 @@ fn group_info_body<T: 'static>(
     if let Some(error) = &state.group.error {
         col = col.child(notice_line(theme, error.clone(), true));
     } else if subject.trim().is_empty() {
-        col = col.child(notice_line(
-            theme,
-            strings.group_name_required.to_owned(),
-            false,
-        ));
+        col = col.child(notice_line(theme, strings.group_name_required.to_owned(), false));
     }
     let _ = locale;
     div().flex_1().flex().flex_col().child(col)
@@ -3267,16 +3118,8 @@ fn field_row<T: 'static>(
     on_action: NewChatHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
-    let shown = if value.is_empty() {
-        label.to_owned()
-    } else {
-        value.to_owned()
-    };
-    let ink = if value.is_empty() {
-        colors.text_faint
-    } else {
-        colors.text_primary
-    };
+    let shown = if value.is_empty() { label.to_owned() } else { value.to_owned() };
+    let ink = if value.is_empty() { colors.text_faint } else { colors.text_primary };
     pressable(
         theme,
         id,
@@ -3324,10 +3167,7 @@ fn contact_form_body<T: 'static>(
 ) -> Div {
     let colors = theme.colors;
     let draft = &state.contact;
-    let country = props
-        .countries
-        .iter()
-        .find(|country| country.iso == draft.country_iso);
+    let country = props.countries.iter().find(|country| country.iso == draft.country_iso);
     let country_label = country.map_or_else(
         || strings.select_country.to_owned(),
         |country| format!("{} (+{})", country.name, country.dial),
@@ -3493,20 +3333,10 @@ fn contact_form_body<T: 'static>(
     } else {
         match draft.validation_error(country.map(|c| c.dial.as_str())) {
             Some(ContactError::NameRequired) => {
-                col = col.child(notice_line(
-                    theme,
-                    strings.save_name_required.to_owned(),
-                    false,
-                ));
+                col = col.child(notice_line(theme, strings.save_name_required.to_owned(), false));
             }
-            Some(ContactError::PhoneInvalid)
-                if !draft.phone_national.trim().is_empty() =>
-            {
-                col = col.child(notice_line(
-                    theme,
-                    strings.phone_invalid.to_owned(),
-                    true,
-                ));
+            Some(ContactError::PhoneInvalid) if !draft.phone_national.trim().is_empty() => {
+                col = col.child(notice_line(theme, strings.phone_invalid.to_owned(), true));
             }
             _ => {}
         }
@@ -3530,12 +3360,7 @@ fn switch_track(theme: Theme, on: bool) -> Div {
         .items_center()
         .px(px(theme.spacing.half))
         .when(on, |track| track.justify_end())
-        .child(
-            div()
-                .size(px(20.0))
-                .rounded_full()
-                .bg(colors.text_primary.gpui()),
-        )
+        .child(div().size(px(20.0)).rounded_full().bg(colors.text_primary.gpui()))
 }
 
 /// The country list body: rows of name and dial code, the
@@ -3551,16 +3376,11 @@ fn country_body<T: 'static>(
 ) -> Div {
     match &props.load {
         LoadState::Loading => return loading_rows(theme, strings),
-        LoadState::Failed(reason) => {
-            return failed_state(theme, strings, reason, cx, on_action)
-        }
+        LoadState::Failed(reason) => return failed_state(theme, strings, reason, cx, on_action),
         LoadState::Ready => {}
     }
-    let hits: Vec<&Country> = props
-        .countries
-        .iter()
-        .filter(|country| country.matches(&state.country_query))
-        .collect();
+    let hits: Vec<&Country> =
+        props.countries.iter().filter(|country| country.matches(&state.country_query)).collect();
     if hits.is_empty() {
         return empty_state(
             theme,
@@ -3570,12 +3390,7 @@ fn country_body<T: 'static>(
         );
     }
     let size = hits.len();
-    let mut list = div()
-        .id("new-chat-country-list")
-        .flex_1()
-        .overflow_y_scroll()
-        .flex()
-        .flex_col();
+    let mut list = div().id("new-chat-country-list").flex_1().overflow_y_scroll().flex().flex_col();
     for (index, country) in hits.into_iter().enumerate() {
         let selected = country.iso == state.contact.country_iso;
         list = list.child(
@@ -3597,14 +3412,8 @@ fn country_body<T: 'static>(
             .items_center()
             .gap(px(theme.spacing.s3))
             .px(px(theme.spacing.s4))
-            .when(index == state.highlight, |row| {
-                row.bg(row_hover(theme).gpui())
-            })
-            .child(row_text(
-                theme,
-                country.name.clone(),
-                Some(format!("+{}", country.dial)),
-            ))
+            .when(index == state.highlight, |row| row.bg(row_hover(theme).gpui()))
+            .child(row_text(theme, country.name.clone(), Some(format!("+{}", country.dial))))
             .child(check_seat(theme, selected)),
         );
     }
@@ -3631,11 +3440,7 @@ fn unread_badge(theme: Theme, unread: u32) -> Div {
         .text_size(px(theme.type_scale.caption))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(colors.badge_text.gpui())
-        .child(if unread > 99 {
-            "99+".to_owned()
-        } else {
-            unread.to_string()
-        })
+        .child(if unread > 99 { "99+".to_owned() } else { unread.to_string() })
 }
 
 /// The broadcast lists body: the new-list row first, then
@@ -3654,9 +3459,7 @@ fn broadcast_lists_body<T: 'static>(
 ) -> Div {
     match &props.load {
         LoadState::Loading => return loading_rows(theme, strings),
-        LoadState::Failed(reason) => {
-            return failed_state(theme, strings, reason, cx, on_action)
-        }
+        LoadState::Failed(reason) => return failed_state(theme, strings, reason, cx, on_action),
         LoadState::Ready => {}
     }
     let col = div().flex_1().flex().flex_col().child(action_row(
@@ -3677,20 +3480,13 @@ fn broadcast_lists_body<T: 'static>(
         ));
     }
     let size = props.broadcast_lists.len();
-    let mut list = div()
-        .id("new-chat-broadcast-list")
-        .flex_1()
-        .overflow_y_scroll()
-        .flex()
-        .flex_col();
+    let mut list =
+        div().id("new-chat-broadcast-list").flex_1().overflow_y_scroll().flex().flex_col();
     for (index, item) in props.broadcast_lists.iter().enumerate() {
         let count = if item.recipient_count == 1 {
             strings.recipient_one.to_owned()
         } else {
-            fill(
-                strings.recipient_many,
-                &[("count", &item.recipient_count.to_string())],
-            )
+            fill(strings.recipient_many, &[("count", &item.recipient_count.to_string())])
         };
         let mut row = pressable(
             theme,
@@ -3744,10 +3540,7 @@ fn broadcast_lists_body<T: 'static>(
                 format!("{}: {}", strings.broadcast_delete_title, item.name),
                 theme.colors.text_secondary,
                 false,
-                NewChatAction::AskDeleteBroadcast {
-                    id: item.id.clone(),
-                    name: item.name.clone(),
-                },
+                NewChatAction::AskDeleteBroadcast { id: item.id.clone(), name: item.name.clone() },
                 cx,
                 on_action,
             ));
@@ -3771,12 +3564,7 @@ fn label_disc(theme: Theme, color: i32) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .child(icons::element(
-            Icon::Label,
-            icons::SIZE_LARGE,
-            label_color(color),
-            true,
-        ))
+        .child(icons::element(Icon::Label, icons::SIZE_LARGE, label_color(color), true))
 }
 
 /// The labels body: the new-label row first, then each
@@ -3793,17 +3581,12 @@ fn labels_body<T: 'static>(
 ) -> Div {
     match &props.load {
         LoadState::Loading => return loading_rows(theme, strings),
-        LoadState::Failed(reason) => {
-            return failed_state(theme, strings, reason, cx, on_action)
-        }
+        LoadState::Failed(reason) => return failed_state(theme, strings, reason, cx, on_action),
         LoadState::Ready => {}
     }
     let query = state.labels_query.trim().to_lowercase();
-    let hits: Vec<&Label> = props
-        .labels
-        .iter()
-        .filter(|label| label.name.to_lowercase().contains(&query))
-        .collect();
+    let hits: Vec<&Label> =
+        props.labels.iter().filter(|label| label.name.to_lowercase().contains(&query)).collect();
     let col = div().flex_1().flex().flex_col().child(action_row(
         theme,
         "new-chat-label-new",
@@ -3826,12 +3609,7 @@ fn labels_body<T: 'static>(
         ));
     }
     let size = hits.len();
-    let mut list = div()
-        .id("new-chat-label-list")
-        .flex_1()
-        .overflow_y_scroll()
-        .flex()
-        .flex_col();
+    let mut list = div().id("new-chat-label-list").flex_1().overflow_y_scroll().flex().flex_col();
     for (index, label) in hits.into_iter().enumerate() {
         let count = i18n::plural(
             "labels.chat_count_one",
@@ -3858,9 +3636,7 @@ fn labels_body<T: 'static>(
             .items_center()
             .gap(px(theme.spacing.s3))
             .px(px(theme.spacing.s3))
-            .when(index == state.highlight, |row| {
-                row.bg(row_hover(theme).gpui())
-            })
+            .when(index == state.highlight, |row| row.bg(row_hover(theme).gpui()))
             .child(label_disc(theme, label.color))
             .child(row_text(theme, label.name.clone(), Some(count)))
             .child(icon_button(
@@ -3881,10 +3657,7 @@ fn labels_body<T: 'static>(
                 format!("{}: {}", strings.labels_delete_title, label.name),
                 theme.colors.text_secondary,
                 false,
-                NewChatAction::AskDeleteLabel {
-                    id: label.id.clone(),
-                    name: label.name.clone(),
-                },
+                NewChatAction::AskDeleteLabel { id: label.id.clone(), name: label.name.clone() },
                 cx,
                 on_action,
             )),
@@ -3908,31 +3681,19 @@ fn label_chats_body<T: 'static>(
 ) -> Div {
     match &props.load {
         LoadState::Loading => return loading_rows(theme, strings),
-        LoadState::Failed(reason) => {
-            return failed_state(theme, strings, reason, cx, on_action)
-        }
+        LoadState::Failed(reason) => return failed_state(theme, strings, reason, cx, on_action),
         LoadState::Ready => {}
     }
     if props.label_chats.is_empty() {
         return empty_state(theme, Icon::Label, strings.label_no_chats.to_owned(), None);
     }
     let size = props.label_chats.len();
-    let mut list = div()
-        .id("new-chat-label-chats")
-        .flex_1()
-        .overflow_y_scroll()
-        .flex()
-        .flex_col();
+    let mut list = div().id("new-chat-label-chats").flex_1().overflow_y_scroll().flex().flex_col();
     for (index, chat) in props.label_chats.iter().enumerate() {
         let mut row = pressable(
             theme,
             ("new-chat-label-chat", index),
-            a11y::list_item(
-                chat.name.clone(),
-                index == state.highlight,
-                index + 1,
-                size,
-            ),
+            a11y::list_item(chat.name.clone(), index == state.highlight, index + 1, size),
             NewChatAction::OpenChat(chat.chat_id),
             cx,
             on_action,
@@ -3978,10 +3739,7 @@ fn label_chats_body<T: 'static>(
             format!("{}: {}", strings.remove_from_label, chat.name),
             theme.colors.text_secondary,
             false,
-            NewChatAction::RemoveFromLabel {
-                label_id: label_id.to_owned(),
-                chat_id: chat.chat_id,
-            },
+            NewChatAction::RemoveFromLabel { label_id: label_id.to_owned(), chat_id: chat.chat_id },
             cx,
             on_action,
         ));
@@ -4039,10 +3797,7 @@ fn label_editor_body<T: 'static>(
                 theme,
                 ("new-chat-label-color", color as usize),
                 a11y::radio(
-                    fill(
-                        strings.labels_color_number,
-                        &[("number", &(color + 1).to_string())],
-                    ),
+                    fill(strings.labels_color_number, &[("number", &(color + 1).to_string())]),
                     picked,
                     (color + 1) as usize,
                     LABEL_COLORS as usize,
@@ -4090,16 +3845,11 @@ fn starred_body<T: 'static>(
 ) -> Div {
     match &props.load {
         LoadState::Loading => return loading_rows(theme, strings),
-        LoadState::Failed(reason) => {
-            return failed_state(theme, strings, reason, cx, on_action)
-        }
+        LoadState::Failed(reason) => return failed_state(theme, strings, reason, cx, on_action),
         LoadState::Ready => {}
     }
-    let hits: Vec<&StarredItem> = props
-        .starred
-        .iter()
-        .filter(|item| starred_matches(item, &state.starred_query))
-        .collect();
+    let hits: Vec<&StarredItem> =
+        props.starred.iter().filter(|item| starred_matches(item, &state.starred_query)).collect();
     if hits.is_empty() {
         return empty_state(
             theme,
@@ -4109,20 +3859,11 @@ fn starred_body<T: 'static>(
             } else {
                 i18n::t("search.no_results", locale).to_owned()
             },
-            state
-                .starred_query
-                .trim()
-                .is_empty()
-                .then(|| strings.starred_empty_caption.to_owned()),
+            state.starred_query.trim().is_empty().then(|| strings.starred_empty_caption.to_owned()),
         );
     }
     let size = hits.len();
-    let mut list = div()
-        .id("new-chat-starred-list")
-        .flex_1()
-        .overflow_y_scroll()
-        .flex()
-        .flex_col();
+    let mut list = div().id("new-chat-starred-list").flex_1().overflow_y_scroll().flex().flex_col();
     for (index, item) in hits.into_iter().enumerate() {
         let subtitle = match &item.sender_label {
             Some(sender) => format!("{sender}: {}", item.body),
@@ -4137,10 +3878,7 @@ fn starred_body<T: 'static>(
                 index + 1,
                 size,
             ),
-            NewChatAction::OpenMessage {
-                chat_id: item.chat_id,
-                message_id: item.message_id,
-            },
+            NewChatAction::OpenMessage { chat_id: item.chat_id, message_id: item.message_id },
             cx,
             on_action,
         )
@@ -4179,10 +3917,7 @@ fn starred_body<T: 'static>(
             format!("{}: {}", strings.unstar, item.chat_name),
             theme.colors.warning,
             true,
-            NewChatAction::Unstar {
-                chat_id: item.chat_id,
-                message_id: item.message_id,
-            },
+            NewChatAction::Unstar { chat_id: item.chat_id, message_id: item.message_id },
             cx,
             on_action,
         ));
@@ -4204,17 +3939,12 @@ fn blocked_body<T: 'static>(
 ) -> Div {
     match &props.load {
         LoadState::Loading => return loading_rows(theme, strings),
-        LoadState::Failed(reason) => {
-            return failed_state(theme, strings, reason, cx, on_action)
-        }
+        LoadState::Failed(reason) => return failed_state(theme, strings, reason, cx, on_action),
         LoadState::Ready => {}
     }
     let query = state.blocked_query.trim().to_lowercase();
-    let hits: Vec<&BlockedItem> = props
-        .blocked
-        .iter()
-        .filter(|item| item.name.to_lowercase().contains(&query))
-        .collect();
+    let hits: Vec<&BlockedItem> =
+        props.blocked.iter().filter(|item| item.name.to_lowercase().contains(&query)).collect();
     let col = div().flex_1().flex().flex_col().child(action_row(
         theme,
         "new-chat-block-add",
@@ -4237,27 +3967,14 @@ fn blocked_body<T: 'static>(
         ));
     }
     let size = hits.len();
-    let mut list = div()
-        .id("new-chat-blocked-list")
-        .flex_1()
-        .overflow_y_scroll()
-        .flex()
-        .flex_col();
+    let mut list = div().id("new-chat-blocked-list").flex_1().overflow_y_scroll().flex().flex_col();
     for (index, item) in hits.into_iter().enumerate() {
         list = list.child(
             pressable(
                 theme,
                 ("new-chat-blocked", index),
-                a11y::list_item(
-                    item.name.clone(),
-                    index == state.highlight,
-                    index + 1,
-                    size,
-                ),
-                NewChatAction::AskUnblock {
-                    id: item.id.clone(),
-                    name: item.name.clone(),
-                },
+                a11y::list_item(item.name.clone(), index == state.highlight, index + 1, size),
+                NewChatAction::AskUnblock { id: item.id.clone(), name: item.name.clone() },
                 cx,
                 on_action,
             )
@@ -4266,9 +3983,7 @@ fn blocked_body<T: 'static>(
             .items_center()
             .gap(px(theme.spacing.s3))
             .px(px(theme.spacing.s3))
-            .when(index == state.highlight, |row| {
-                row.bg(row_hover(theme).gpui())
-            })
+            .when(index == state.highlight, |row| row.bg(row_hover(theme).gpui()))
             .child(avatar(theme, &item.name, false))
             .child(row_text(theme, item.name.clone(), item.detail.clone()))
             .child(
@@ -4297,9 +4012,7 @@ fn block_picker_body<T: 'static>(
 ) -> Div {
     match &props.load {
         LoadState::Loading => return loading_rows(theme, strings),
-        LoadState::Failed(reason) => {
-            return failed_state(theme, strings, reason, cx, on_action)
-        }
+        LoadState::Failed(reason) => return failed_state(theme, strings, reason, cx, on_action),
         LoadState::Ready => {}
     }
     if visible_contacts(&props.contacts, &state.blocked_query).is_empty() {
@@ -4513,45 +4226,32 @@ fn page_title(
 ) -> (String, Option<String>) {
     match &state.page {
         NewChatPage::Picker => (i18n::t("chats.new_chat", locale).to_owned(), None),
-        NewChatPage::ContactForm => {
-            (i18n::t("chats.new_contact_row", locale).to_owned(), None)
-        }
+        NewChatPage::ContactForm => (i18n::t("chats.new_contact_row", locale).to_owned(), None),
         NewChatPage::CountryPicker => (strings.select_country.to_owned(), None),
         NewChatPage::GroupParticipants => (
             i18n::t("chats.new_group", locale).to_owned(),
             Some(strings.add_participants.to_owned()),
         ),
-        NewChatPage::GroupInfo => {
-            (i18n::t("chats.new_group", locale).to_owned(), None)
-        }
+        NewChatPage::GroupInfo => (i18n::t("chats.new_group", locale).to_owned(), None),
         NewChatPage::BroadcastLists => (strings.broadcast_lists.to_owned(), None),
         NewChatPage::BroadcastRecipients => {
             if state.broadcast.list_id.is_some() {
                 (strings.broadcast_edit.to_owned(), None)
             } else {
-                (
-                    strings.new_broadcast.to_owned(),
-                    Some(strings.broadcast_recipients.to_owned()),
-                )
+                (strings.new_broadcast.to_owned(), Some(strings.broadcast_recipients.to_owned()))
             }
         }
         NewChatPage::Labels => (i18n::t("labels.title", locale).to_owned(), None),
         NewChatPage::LabelChats(_) => (
-            props
-                .open_label(&state.page)
-                .map_or_else(
-                    || i18n::t("labels.title", locale).to_owned(),
-                    |label| label.name.clone(),
-                ),
+            props.open_label(&state.page).map_or_else(
+                || i18n::t("labels.title", locale).to_owned(),
+                |label| label.name.clone(),
+            ),
             None,
         ),
         NewChatPage::LabelEditor(Some(_)) => (strings.labels_edit.to_owned(), None),
-        NewChatPage::LabelEditor(None) => {
-            (i18n::t("labels.new", locale).to_owned(), None)
-        }
-        NewChatPage::Starred => {
-            (i18n::t("profile.starred_messages", locale).to_owned(), None)
-        }
+        NewChatPage::LabelEditor(None) => (i18n::t("labels.new", locale).to_owned(), None),
+        NewChatPage::Starred => (i18n::t("profile.starred_messages", locale).to_owned(), None),
         NewChatPage::Blocked => (
             i18n::t("privacy.blocked", locale).to_owned(),
             Some(i18n::tf(
@@ -4560,9 +4260,7 @@ fn page_title(
                 &[("count", &props.blocked.len().to_string())],
             )),
         ),
-        NewChatPage::BlockPicker => {
-            (i18n::t("privacy.block_contact", locale).to_owned(), None)
-        }
+        NewChatPage::BlockPicker => (i18n::t("privacy.block_contact", locale).to_owned(), None),
     }
 }
 
@@ -4647,8 +4345,7 @@ pub fn render<T: 'static>(
                 .iter()
                 .find(|country| country.iso == state.contact.country_iso)
                 .map(|country| country.dial.as_str());
-            let enabled = !state.contact.saving
-                && state.contact.validation_error(dial).is_none();
+            let enabled = !state.contact.saving && state.contact.validation_error(dial).is_none();
             vec![header_verb(
                 theme,
                 "new-chat-save-contact",
@@ -4692,9 +4389,7 @@ pub fn render<T: 'static>(
         .border_r_1()
         .border_color(colors.border.gpui())
         .text_color(colors.text_primary.gpui())
-        .child(header(
-            theme, locale, title, subtitle, trailing, show_back, cx, on_action,
-        ));
+        .child(header(theme, locale, title, subtitle, trailing, show_back, cx, on_action));
     if state.page.has_search_pill() {
         panel = panel.child(search_pill(
             theme,
@@ -4706,63 +4401,32 @@ pub fn render<T: 'static>(
         ));
     }
     panel = panel.child(match &state.page {
-        NewChatPage::Picker => {
-            picker_body(theme, locale, &strings, state, props, cx, on_action)
-        }
+        NewChatPage::Picker => picker_body(theme, locale, &strings, state, props, cx, on_action),
         NewChatPage::ContactForm => {
             contact_form_body(theme, locale, &strings, state, props, cx, on_action)
         }
         NewChatPage::CountryPicker => {
             country_body(theme, locale, &strings, state, props, cx, on_action)
         }
-        NewChatPage::GroupParticipants => pick_body(
-            theme,
-            locale,
-            &strings,
-            state,
-            props,
-            PickKind::Group,
-            cx,
-            on_action,
-        ),
-        NewChatPage::GroupInfo => {
-            group_info_body(theme, locale, &strings, state, cx, on_action)
+        NewChatPage::GroupParticipants => {
+            pick_body(theme, locale, &strings, state, props, PickKind::Group, cx, on_action)
         }
+        NewChatPage::GroupInfo => group_info_body(theme, locale, &strings, state, cx, on_action),
         NewChatPage::BroadcastLists => {
             broadcast_lists_body(theme, locale, &strings, state, props, cx, on_action)
         }
-        NewChatPage::BroadcastRecipients => pick_body(
-            theme,
-            locale,
-            &strings,
-            state,
-            props,
-            PickKind::Broadcast,
-            cx,
-            on_action,
-        ),
-        NewChatPage::Labels => {
-            labels_body(theme, locale, &strings, state, props, cx, on_action)
+        NewChatPage::BroadcastRecipients => {
+            pick_body(theme, locale, &strings, state, props, PickKind::Broadcast, cx, on_action)
         }
-        NewChatPage::LabelChats(id) => label_chats_body(
-            theme,
-            locale,
-            &strings,
-            state,
-            props,
-            id,
-            cx,
-            on_action,
-        ),
+        NewChatPage::Labels => labels_body(theme, locale, &strings, state, props, cx, on_action),
+        NewChatPage::LabelChats(id) => {
+            label_chats_body(theme, locale, &strings, state, props, id, cx, on_action)
+        }
         NewChatPage::LabelEditor(_) => {
             label_editor_body(theme, locale, &strings, state, props, cx, on_action)
         }
-        NewChatPage::Starred => {
-            starred_body(theme, locale, &strings, state, props, cx, on_action)
-        }
-        NewChatPage::Blocked => {
-            blocked_body(theme, locale, &strings, state, props, cx, on_action)
-        }
+        NewChatPage::Starred => starred_body(theme, locale, &strings, state, props, cx, on_action),
+        NewChatPage::Blocked => blocked_body(theme, locale, &strings, state, props, cx, on_action),
         NewChatPage::BlockPicker => {
             block_picker_body(theme, locale, &strings, state, props, cx, on_action)
         }
@@ -4788,22 +4452,18 @@ pub fn render<T: 'static>(
             cx,
             on_action,
         )),
-        NewChatPage::BroadcastRecipients if state.broadcast.can_save() => {
-            panel.child(fab(
-                theme,
-                Icon::Check,
-                i18n::t("common.done", locale).to_owned(),
-                NewChatAction::SaveBroadcast,
-                cx,
-                on_action,
-            ))
-        }
+        NewChatPage::BroadcastRecipients if state.broadcast.can_save() => panel.child(fab(
+            theme,
+            Icon::Check,
+            i18n::t("common.done", locale).to_owned(),
+            NewChatAction::SaveBroadcast,
+            cx,
+            on_action,
+        )),
         _ => panel,
     };
     if let Some(confirm) = &state.confirm {
-        panel = panel.child(confirm_dialog(
-            theme, locale, &strings, confirm, cx, on_action,
-        ));
+        panel = panel.child(confirm_dialog(theme, locale, &strings, confirm, cx, on_action));
     }
     panel
 }
@@ -4900,14 +4560,8 @@ mod tests {
     /// NANP, keep it inside, and refuse the unusable.
     #[test]
     fn composed_phone_rules() {
-        assert_eq!(
-            composed_phone("62", "0851-9651-9731").as_deref(),
-            Some("6285196519731")
-        );
-        assert_eq!(
-            composed_phone("1", "415-555-0132").as_deref(),
-            Some("14155550132")
-        );
+        assert_eq!(composed_phone("62", "0851-9651-9731").as_deref(), Some("6285196519731"));
+        assert_eq!(composed_phone("1", "415-555-0132").as_deref(), Some("14155550132"));
         assert_eq!(composed_phone("62", "123"), None);
         assert_eq!(composed_phone("", "85196519731"), None);
         assert_eq!(composed_phone("62", "851965197312345"), None);
@@ -4933,22 +4587,10 @@ mod tests {
     #[test]
     fn page_parents() {
         assert_eq!(NewChatPage::Picker.parent(), None);
-        assert_eq!(
-            NewChatPage::GroupInfo.parent(),
-            Some(NewChatPage::GroupParticipants)
-        );
-        assert_eq!(
-            NewChatPage::CountryPicker.parent(),
-            Some(NewChatPage::ContactForm)
-        );
-        assert_eq!(
-            NewChatPage::LabelChats("l1".to_owned()).parent(),
-            Some(NewChatPage::Labels)
-        );
-        assert_eq!(
-            NewChatPage::BlockPicker.parent(),
-            Some(NewChatPage::Blocked)
-        );
+        assert_eq!(NewChatPage::GroupInfo.parent(), Some(NewChatPage::GroupParticipants));
+        assert_eq!(NewChatPage::CountryPicker.parent(), Some(NewChatPage::ContactForm));
+        assert_eq!(NewChatPage::LabelChats("l1".to_owned()).parent(), Some(NewChatPage::Labels));
+        assert_eq!(NewChatPage::BlockPicker.parent(), Some(NewChatPage::Blocked));
         assert!(!NewChatPage::GroupInfo.has_search_pill());
         assert!(NewChatPage::BroadcastRecipients.has_search_pill());
     }
@@ -4961,14 +4603,8 @@ mod tests {
     fn group_flow_draft_lifecycle() {
         let strings = Strings::EN;
         let mut state = NewChatState::new();
-        assert!(state.apply(
-            &NewChatAction::OpenPage(NewChatPage::GroupParticipants),
-            &strings
-        ));
-        assert!(state.apply(
-            &NewChatAction::ToggleParticipant("a".to_owned()),
-            &strings
-        ));
+        assert!(state.apply(&NewChatAction::OpenPage(NewChatPage::GroupParticipants), &strings));
+        assert!(state.apply(&NewChatAction::ToggleParticipant("a".to_owned()), &strings));
         assert!(state.group.can_advance());
         assert!(state.apply(&NewChatAction::GroupNext, &strings));
         assert_eq!(state.page, NewChatPage::GroupInfo);
@@ -4989,10 +4625,7 @@ mod tests {
         assert!(state.group.participants.is_empty());
         // Re-entering starts fresh.
         state.group.subject = "stale".to_owned();
-        assert!(state.apply(
-            &NewChatAction::OpenPage(NewChatPage::GroupParticipants),
-            &strings
-        ));
+        assert!(state.apply(&NewChatAction::OpenPage(NewChatPage::GroupParticipants), &strings));
         assert!(state.group.subject.is_empty());
     }
 
@@ -5027,22 +4660,13 @@ mod tests {
         let mut state = NewChatState::new();
         assert!(state.apply(&NewChatAction::NewBroadcast, &strings));
         for i in 0..BROADCAST_RECIPIENTS_MAX {
-            assert!(state.apply(
-                &NewChatAction::ToggleRecipient(format!("c{i}")),
-                &strings
-            ));
+            assert!(state.apply(&NewChatAction::ToggleRecipient(format!("c{i}")), &strings));
         }
         assert_eq!(state.broadcast.recipients.len(), BROADCAST_RECIPIENTS_MAX);
-        assert!(state.apply(
-            &NewChatAction::ToggleRecipient("overflow".to_owned()),
-            &strings
-        ));
+        assert!(state.apply(&NewChatAction::ToggleRecipient("overflow".to_owned()), &strings));
         assert_eq!(state.broadcast.recipients.len(), BROADCAST_RECIPIENTS_MAX);
         assert!(state.notice.is_some());
-        assert!(state.apply(
-            &NewChatAction::ToggleRecipient("c0".to_owned()),
-            &strings
-        ));
+        assert!(state.apply(&NewChatAction::ToggleRecipient("c0".to_owned()), &strings));
         assert!(state.notice.is_none());
         assert!(state.broadcast.can_save());
     }
@@ -5080,10 +4704,7 @@ mod tests {
         assert_eq!(state.lookup, Lookup::Idle);
         state.begin_lookup(&LookupQuery::Username("rifan".to_owned()));
         state.settle_username_key_required("rifan");
-        assert_eq!(
-            state.lookup,
-            Lookup::UsernameKeyRequired("rifan".to_owned())
-        );
+        assert_eq!(state.lookup, Lookup::UsernameKeyRequired("rifan".to_owned()));
         state.settle_lookup_failed("late");
         assert_eq!(
             state.lookup,
@@ -5100,24 +4721,15 @@ mod tests {
         let strings = Strings::EN;
         let mut state = NewChatState::new();
         assert!(state.apply(
-            &NewChatAction::AskBlock {
-                id: "a".to_owned(),
-                name: "Andi".to_owned()
-            },
+            &NewChatAction::AskBlock { id: "a".to_owned(), name: "Andi".to_owned() },
             &strings
         ));
         assert!(state.apply(&NewChatAction::ToggleReport, &strings));
-        assert!(matches!(
-            state.confirm,
-            Some(Confirm::Block { report: true, .. })
-        ));
+        assert!(matches!(state.confirm, Some(Confirm::Block { report: true, .. })));
         assert!(!state.apply(&NewChatAction::Confirm, &strings));
         assert!(state.confirm.is_none());
         assert!(state.apply(
-            &NewChatAction::AskUnblock {
-                id: "a".to_owned(),
-                name: "Andi".to_owned()
-            },
+            &NewChatAction::AskUnblock { id: "a".to_owned(), name: "Andi".to_owned() },
             &strings
         ));
         assert!(state.apply(&NewChatAction::Back, &strings));
@@ -5153,14 +4765,8 @@ mod tests {
         let mut state = NewChatState::new();
         state.begin_contact_form("85196519731");
         state.set_first_name("Rifan");
-        assert!(state.apply(
-            &NewChatAction::OpenPage(NewChatPage::CountryPicker),
-            &strings
-        ));
-        assert!(state.apply(
-            &NewChatAction::PickCountry("ID".to_owned()),
-            &strings
-        ));
+        assert!(state.apply(&NewChatAction::OpenPage(NewChatPage::CountryPicker), &strings));
+        assert!(state.apply(&NewChatAction::PickCountry("ID".to_owned()), &strings));
         assert_eq!(state.page, NewChatPage::ContactForm);
         assert_eq!(state.contact.country_iso, "ID");
         assert_eq!(state.contact.first_name, "Rifan");
@@ -5191,10 +4797,7 @@ mod tests {
         assert_eq!(state.highlight, 0, "wraps past the end");
         state.handle_key(NavKey::Up, &props);
         assert_eq!(state.highlight, 4, "wraps past the start");
-        assert_eq!(
-            state.handle_key(NavKey::Escape, &props),
-            Some(NewChatAction::Back)
-        );
+        assert_eq!(state.handle_key(NavKey::Escape, &props), Some(NewChatAction::Back));
     }
 
     /// A classified query adds its lookup row to the
@@ -5205,9 +4808,7 @@ mod tests {
         let mut state = NewChatState::new();
         state.set_query("@rifan");
         let rows = state.keyboard_rows(&props);
-        assert!(rows.contains(&NewChatAction::RunLookup(LookupQuery::Username(
-            "rifan".to_owned()
-        ))));
+        assert!(rows.contains(&NewChatAction::RunLookup(LookupQuery::Username("rifan".to_owned()))));
     }
 
     /// Label editor seeds, color picks wrap, and saving
@@ -5215,12 +4816,8 @@ mod tests {
     #[test]
     fn label_editor_round_trip() {
         let strings = Strings::EN;
-        let label = Label {
-            id: "l1".to_owned(),
-            name: "Keluarga".to_owned(),
-            color: 3,
-            chat_count: 2,
-        };
+        let label =
+            Label { id: "l1".to_owned(), name: "Keluarga".to_owned(), color: 3, chat_count: 2 };
         let mut state = NewChatState::new();
         state.begin_edit_label(&label);
         assert_eq!(state.page, NewChatPage::LabelEditor(Some("l1".to_owned())));

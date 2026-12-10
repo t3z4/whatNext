@@ -116,8 +116,8 @@ use gpui::{
 };
 
 use crate::a11y;
-use crate::icons::{self, Icon};
 use crate::i18n::{self, Locale};
+use crate::icons::{self, Icon};
 use crate::theme::{Color, Theme};
 
 // ----------------------------------------------------------------
@@ -178,10 +178,7 @@ pub fn s(key: &str, locale: Locale) -> &str {
 }
 
 fn lookup(table: &[(&'static str, &'static str)], key: &str) -> Option<&'static str> {
-    table
-        .binary_search_by(|(candidate, _)| (*candidate).cmp(key))
-        .ok()
-        .map(|i| table[i].1)
+    table.binary_search_by(|(candidate, _)| (*candidate).cmp(key)).ok().map(|i| table[i].1)
 }
 
 /// [`s`] with one named placeholder filled, the
@@ -570,10 +567,7 @@ impl Community {
     /// archive on the home.
     #[must_use]
     pub fn preview_groups(&self) -> Vec<&GroupRow> {
-        self.active_groups()
-            .into_iter()
-            .take(INLINE_GROUP_PREVIEW)
-            .collect()
+        self.active_groups().into_iter().take(INLINE_GROUP_PREVIEW).collect()
     }
 
     /// Whether See all stands under the preview: more
@@ -586,12 +580,7 @@ impl Community {
     /// The header subtitle, "Community, N groups".
     #[must_use]
     pub fn subtitle(&self, locale: Locale) -> String {
-        sf(
-            "community.subtitle",
-            locale,
-            "count",
-            &self.total_groups().to_string(),
-        )
+        sf("community.subtitle", locale, "count", &self.total_groups().to_string())
     }
 }
 
@@ -993,9 +982,7 @@ impl CommunitiesState {
     /// never hide behind one label.
     #[must_use]
     pub fn join_preview_showing(&self) -> bool {
-        self.join_preview
-            .as_ref()
-            .is_some_and(|preview| preview.link == self.join_link.trim())
+        self.join_preview.as_ref().is_some_and(|preview| preview.link == self.join_link.trim())
     }
 
     /// Whether the typed link's preview fetch is in
@@ -1504,12 +1491,7 @@ fn avatar(theme: Theme, name: &str, photo: Option<&ImageSource>, size: f32) -> A
 /// square when fetched, else the communities glyph on
 /// the tile rung. Communities wear the square, groups
 /// and people wear the circle, the native distinction.
-fn community_tile(
-    theme: Theme,
-    name: &str,
-    photo: Option<&ImageSource>,
-    size: f32,
-) -> AnyElement {
+fn community_tile(theme: Theme, name: &str, photo: Option<&ImageSource>, size: f32) -> AnyElement {
     let radius = theme.radius.small;
     match photo {
         Some(source) => {
@@ -1529,9 +1511,7 @@ fn community_tile(
                         .bg(loading.colors.bg_tile.gpui())
                         .into_any_element()
                 })
-                .with_fallback(move || {
-                    tile_glyph(theme, &fallback_name, size).into_any_element()
-                })
+                .with_fallback(move || tile_glyph(theme, &fallback_name, size).into_any_element())
                 .into_any_element()
         }
         None => tile_glyph(theme, name, size).into_any_element(),
@@ -1547,12 +1527,7 @@ fn tile_glyph(theme: Theme, _name: &str, size: f32) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .child(icons::element(
-            Icon::Communities,
-            size * 0.57,
-            theme.colors.text_secondary,
-            false,
-        ))
+        .child(icons::element(Icon::Communities, size * 0.57, theme.colors.text_secondary, false))
 }
 
 /// Section header: semibold label at the panel inset.
@@ -1614,18 +1589,10 @@ fn loading_rows(theme: Theme, count: usize) -> Div {
                     .flex_col()
                     .gap(px(theme.spacing.s2))
                     .child(
-                        div()
-                            .h(px(12.0))
-                            .w(px(140.0))
-                            .rounded(px(6.0))
-                            .bg(colors.bg_tile.gpui()),
+                        div().h(px(12.0)).w(px(140.0)).rounded(px(6.0)).bg(colors.bg_tile.gpui()),
                     )
                     .child(
-                        div()
-                            .h(px(10.0))
-                            .w(px(90.0))
-                            .rounded(px(5.0))
-                            .bg(colors.bg_tile.gpui()),
+                        div().h(px(10.0)).w(px(90.0)).rounded(px(5.0)).bg(colors.bg_tile.gpui()),
                     ),
             )
     }))
@@ -1665,14 +1632,7 @@ fn text_field<T: 'static>(
         .rounded(px(theme.radius.small))
         .bg(colors.bg_search.gpui())
         .border_1()
-        .border_color(
-            if focused == Some(field) {
-                colors.accent
-            } else {
-                colors.bg_search
-            }
-            .gpui(),
-        )
+        .border_color(if focused == Some(field) { colors.accent } else { colors.bg_search }.gpui())
         .cursor_pointer()
         .child(
             div()
@@ -1680,14 +1640,7 @@ fn text_field<T: 'static>(
                 .overflow_hidden()
                 .text_size(px(theme.type_scale.body2))
                 .line_height(px(theme.type_scale.leading_body2))
-                .text_color(
-                    if empty {
-                        colors.text_secondary
-                    } else {
-                        colors.text_primary
-                    }
-                    .gpui(),
-                )
+                .text_color(if empty { colors.text_secondary } else { colors.text_primary }.gpui())
                 .child(if empty { label.clone() } else { value.to_owned() }),
         )
         .on_click(cx.listener(move |this, _event, _window, cx| {
@@ -1705,12 +1658,7 @@ fn text_field<T: 'static>(
             .justify_center()
             .cursor_pointer()
             .hover(|style| style.bg(colors.bg_tile.gpui()))
-            .child(icons::element(
-                Icon::X,
-                icons::SIZE_ROW,
-                colors.text_secondary,
-                false,
-            ))
+            .child(icons::element(Icon::X, icons::SIZE_ROW, colors.text_secondary, false))
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 on_action(this, CommunitiesAction::ClearJoinLink, cx);
             }));
@@ -1778,23 +1726,13 @@ fn group_row<T: 'static>(
             .flex()
             .items_center()
             .justify_center()
-            .child(icons::element(
-                Icon::Megaphone,
-                icons::SIZE_LARGE,
-                colors.text_secondary,
-                false,
-            ))
+            .child(icons::element(Icon::Megaphone, icons::SIZE_LARGE, colors.text_secondary, false))
             .into_any_element()
     } else {
         avatar(theme, &group.title, group.photo.as_ref(), AVATAR)
     };
-    let mut text = div()
-        .flex_1()
-        .overflow_hidden()
-        .flex()
-        .flex_col()
-        .gap(px(theme.spacing.half))
-        .child(
+    let mut text =
+        div().flex_1().overflow_hidden().flex().flex_col().gap(px(theme.spacing.half)).child(
             div()
                 .overflow_hidden()
                 .truncate()
@@ -1827,12 +1765,8 @@ fn group_row<T: 'static>(
         .child(text);
     match trailing {
         GroupTrailing::Chat => {
-            let mut side = div()
-                .flex_none()
-                .flex()
-                .flex_col()
-                .items_end()
-                .gap(px(theme.spacing.s1));
+            let mut side =
+                div().flex_none().flex().flex_col().items_end().gap(px(theme.spacing.s1));
             if !group.time.is_empty() {
                 side = side.child(
                     div()
@@ -1884,21 +1818,12 @@ fn group_row<T: 'static>(
                         .flex()
                         .items_center()
                         .justify_center()
-                        .bg(if group.muted {
-                            colors.bg_tile_alt
-                        } else {
-                            colors.badge_bg
-                        }
-                        .gpui())
+                        .bg(if group.muted { colors.bg_tile_alt } else { colors.badge_bg }.gpui())
                         .text_size(px(theme.type_scale.caption))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(
-                            if group.muted {
-                                colors.text_secondary
-                            } else {
-                                colors.badge_text
-                            }
-                            .gpui(),
+                            if group.muted { colors.text_secondary } else { colors.badge_text }
+                                .gpui(),
                         )
                         .child(group.unread.to_string()),
                 );
@@ -1931,11 +1856,7 @@ fn group_row<T: 'static>(
                 theme,
                 ("communities-group-kebab", position),
                 Icon::MoreVert,
-                format!(
-                    "{}: {}",
-                    s("conversation.more_options", locale),
-                    group.title
-                ),
+                format!("{}: {}", s("conversation.more_options", locale), group.title),
                 colors.text_secondary,
                 CommunitiesAction::OpenGroupMenu(group.id.clone()),
                 cx,
@@ -1967,19 +1888,10 @@ fn member_row<T: 'static>(
     let colors = theme.colors;
     let locale = props.locale;
     let is_self = props.is_self(&member.address);
-    let name = if is_self {
-        s("profile.you", locale).to_owned()
-    } else {
-        member.label.clone()
-    };
+    let name = if is_self { s("profile.you", locale).to_owned() } else { member.label.clone() };
     let node = a11y::list_item(name.clone(), false, position, total);
-    let mut text = div()
-        .flex_1()
-        .overflow_hidden()
-        .flex()
-        .flex_col()
-        .gap(px(theme.spacing.half))
-        .child(
+    let mut text =
+        div().flex_1().overflow_hidden().flex().flex_col().gap(px(theme.spacing.half)).child(
             div()
                 .flex()
                 .items_center()
@@ -2037,11 +1949,7 @@ fn member_row<T: 'static>(
             theme,
             ("communities-member-kebab", position),
             Icon::MoreVert,
-            format!(
-                "{}: {}",
-                s("conversation.more_options", locale),
-                member.label
-            ),
+            format!("{}: {}", s("conversation.more_options", locale), member.label),
             colors.text_secondary,
             CommunitiesAction::OpenMemberMenu(member.address.clone()),
             cx,
@@ -2088,12 +1996,7 @@ fn new_community_row<T: 'static>(
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(icons::element(
-                    Icon::Communities,
-                    TILE * 0.57,
-                    colors.on_accent,
-                    true,
-                )),
+                .child(icons::element(Icon::Communities, TILE * 0.57, colors.on_accent, true)),
         )
         .child(
             div()
@@ -2123,12 +2026,7 @@ fn overview_community<T: 'static>(
     let theme = props.theme;
     let colors = theme.colors;
     let locale = props.locale;
-    let node = a11y::list_item(
-        community.name.clone(),
-        false,
-        index + 1,
-        props.communities.len(),
-    );
+    let node = a11y::list_item(community.name.clone(), false, index + 1, props.communities.len());
     let header = div()
         .id(("communities-header", index))
         .min_h(px(HEADER_ROW_H))
@@ -2139,12 +2037,7 @@ fn overview_community<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
-        .child(community_tile(
-            theme,
-            &community.name,
-            community.photo.as_ref(),
-            TILE,
-        ))
+        .child(community_tile(theme, &community.name, community.photo.as_ref(), TILE))
         .child(
             div()
                 .flex_1()
@@ -2234,11 +2127,7 @@ fn overview_community<T: 'static>(
                 .child(div().w(px(1.0)).bg(colors.border.gpui())),
         )
         .child(div().flex_1().child(children));
-    div()
-        .flex()
-        .flex_col()
-        .child(node.apply(header))
-        .child(connector)
+    div().flex().flex_col().child(node.apply(header)).child(connector)
 }
 
 /// The overview empty state: glyph tile, heading,
@@ -2358,18 +2247,11 @@ fn home_description<T: 'static>(
     let theme = props.theme;
     let colors = theme.colors;
     let locale = props.locale;
-    let description = community
-        .description
-        .as_deref()
-        .map(str::trim)
-        .filter(|text| !text.is_empty())?;
+    let description =
+        community.description.as_deref().map(str::trim).filter(|text| !text.is_empty())?;
     let expanded = props.state.desc_expanded(&community.id);
     let needs_toggle = description_needs_toggle(description);
-    let shown = if expanded {
-        description.to_owned()
-    } else {
-        collapsed_description(description)
-    };
+    let shown = if expanded { description.to_owned() } else { collapsed_description(description) };
     let mut block = div()
         .px(px(theme.spacing.s4))
         .pt(px(theme.spacing.s3))
@@ -2384,15 +2266,8 @@ fn home_description<T: 'static>(
                 .child(shown),
         );
     if needs_toggle {
-        let label = s(
-            if expanded {
-                "community.show_less"
-            } else {
-                "community.read_more"
-            },
-            locale,
-        )
-        .to_owned();
+        let label = s(if expanded { "community.show_less" } else { "community.read_more" }, locale)
+            .to_owned();
         let node = a11y::disclosure_button(label.clone(), expanded);
         let toggle = div()
             .id("communities-desc-toggle")
@@ -2432,11 +2307,7 @@ fn joined_group_rows<T: 'static>(
             group,
             false,
             group.preview.clone(),
-            if admin_view {
-                GroupTrailing::Kebab
-            } else {
-                GroupTrailing::Chat
-            },
+            if admin_view { GroupTrailing::Kebab } else { GroupTrailing::Chat },
             CommunitiesAction::OpenChat(group.id.clone()),
             index + 1,
             groups.len(),
@@ -2466,11 +2337,7 @@ fn admin_sections<T: 'static>(
     if !community.members.is_empty() {
         body = body.child(section_label(
             theme,
-            format!(
-                "{} ({})",
-                s("profile.members", locale),
-                community.members.len()
-            ),
+            format!("{} ({})", s("profile.members", locale), community.members.len()),
         ));
         let shown = community.members.len().min(MEMBER_LIST_CAP);
         for (index, member) in community.members.iter().take(shown).enumerate() {
@@ -2503,31 +2370,24 @@ fn admin_sections<T: 'static>(
     if !community.own_admin {
         // Members can still leave; deactivation and the
         // rest of management are admin-only.
-        return body.child(
-            div()
-                .px(px(theme.spacing.s4))
-                .pt(px(theme.spacing.s4))
-                .flex()
-                .child(pill_button(
-                    theme,
-                    "communities-exit",
-                    s("profile.exit_community", locale).to_owned(),
-                    true,
-                    false,
-                    true,
-                    CommunitiesAction::AskExit,
-                    cx,
-                    on_action,
-                )),
-        );
+        return body.child(div().px(px(theme.spacing.s4)).pt(px(theme.spacing.s4)).flex().child(
+            pill_button(
+                theme,
+                "communities-exit",
+                s("profile.exit_community", locale).to_owned(),
+                true,
+                false,
+                true,
+                CommunitiesAction::AskExit,
+                cx,
+                on_action,
+            ),
+        ));
     }
     // Invite link: fetched on demand, like the group
     // dock's; copy and reset act on the last reported
     // link.
-    body = body.child(section_label(
-        theme,
-        s("community.invite", locale).to_owned(),
-    ));
+    body = body.child(section_label(theme, s("community.invite", locale).to_owned()));
     match &community.invite_link {
         Some(link) => {
             body = body
@@ -2571,42 +2431,35 @@ fn admin_sections<T: 'static>(
                 );
         }
         None => {
-            body = body.child(
-                div().px(px(theme.spacing.s4)).flex().child(pill_button(
-                    theme,
-                    "communities-show-invite",
-                    s("profile.show_link", locale).to_owned(),
-                    true,
-                    false,
-                    false,
-                    CommunitiesAction::FetchInvite,
-                    cx,
-                    on_action,
-                )),
-            );
+            body = body.child(div().px(px(theme.spacing.s4)).flex().child(pill_button(
+                theme,
+                "communities-show-invite",
+                s("profile.show_link", locale).to_owned(),
+                true,
+                false,
+                false,
+                CommunitiesAction::FetchInvite,
+                cx,
+                on_action,
+            )));
         }
     }
     // Group management behind the pinned Add group bar:
     // native reaches group adding from that action, not
     // from a section always on the page.
     if state.add_group_open(&community.id) {
-        body = body.child(section_label(
+        body = body.child(section_label(theme, s("community.manage_groups", locale).to_owned()));
+        body = body.child(div().px(px(theme.spacing.s4)).flex().child(pill_button(
             theme,
-            s("community.manage_groups", locale).to_owned(),
-        ));
-        body = body.child(
-            div().px(px(theme.spacing.s4)).flex().child(pill_button(
-                theme,
-                "communities-link-group",
-                s("community.link_group", locale).to_owned(),
-                true,
-                false,
-                false,
-                CommunitiesAction::ToggleLinkPicker,
-                cx,
-                on_action,
-            )),
-        );
+            "communities-link-group",
+            s("community.link_group", locale).to_owned(),
+            true,
+            false,
+            false,
+            CommunitiesAction::ToggleLinkPicker,
+            cx,
+            on_action,
+        )));
         if state.link_picker_open {
             if community.link_candidates.is_empty() {
                 body = body.child(
@@ -2667,20 +2520,17 @@ fn admin_sections<T: 'static>(
                     cx,
                     on_action,
                 ))
-                .child(
-                    div().flex().child(pill_button(
-                        theme,
-                        "communities-create-subgroup",
-                        s("community.create_subgroup", locale).to_owned(),
-                        !state.subgroup_pending
-                            && !state.subgroup_name.trim().is_empty(),
-                        false,
-                        false,
-                        CommunitiesAction::SubmitSubgroup,
-                        cx,
-                        on_action,
-                    )),
-                ),
+                .child(div().flex().child(pill_button(
+                    theme,
+                    "communities-create-subgroup",
+                    s("community.create_subgroup", locale).to_owned(),
+                    !state.subgroup_pending && !state.subgroup_name.trim().is_empty(),
+                    false,
+                    false,
+                    CommunitiesAction::SubmitSubgroup,
+                    cx,
+                    on_action,
+                ))),
         );
     }
     // Danger zone: deactivation and leaving are
@@ -2736,19 +2586,14 @@ fn home_body<T: 'static>(
     // section (native files it here, not in a section of
     // its own), captioned with the chat-list note, then
     // the joined groups.
-    body = body
-        .child(section_label(
-            theme,
-            s("community.your_groups", locale).to_owned(),
-        ))
-        .child(
-            div()
-                .px(px(theme.spacing.s4))
-                .pb(px(theme.spacing.s1))
-                .text_size(px(theme.type_scale.caption))
-                .text_color(colors.text_faint.gpui())
-                .child(s("community.shown_in_chat_list", locale).to_owned()),
-        );
+    body = body.child(section_label(theme, s("community.your_groups", locale).to_owned())).child(
+        div()
+            .px(px(theme.spacing.s4))
+            .pb(px(theme.spacing.s1))
+            .text_size(px(theme.type_scale.caption))
+            .text_color(colors.text_faint.gpui())
+            .child(s("community.shown_in_chat_list", locale).to_owned()),
+    );
     if let Some(announcement) = &community.announcement {
         body = body.child(group_row(
             props,
@@ -2806,24 +2651,14 @@ fn home_body<T: 'static>(
             }));
         body = body.child(node.apply(expander));
         if open {
-            body = body.child(joined_group_rows(
-                props,
-                &archived,
-                admin_view,
-                1000,
-                cx,
-                on_action,
-            ));
+            body = body.child(joined_group_rows(props, &archived, admin_view, 1000, cx, on_action));
         }
     }
     body = body.child(admin_sections(props, community, cx, on_action));
     // Groups of this community the user has not joined
     // yet: the row itself joins, no pill.
     if !community.other_groups.is_empty() {
-        body = body.child(section_label(
-            theme,
-            s("community.other_groups", locale).to_owned(),
-        ));
+        body = body.child(section_label(theme, s("community.other_groups", locale).to_owned()));
         for (index, group) in community.other_groups.iter().enumerate() {
             let joining = state.is_joining(&group.id);
             let subtitle = if joining {
@@ -2947,12 +2782,7 @@ fn create_body<T: 'static>(
                 .flex()
                 .items_start()
                 .gap(px(theme.spacing.s2))
-                .child(icons::element(
-                    icon,
-                    icons::SIZE_ROW,
-                    colors.text_faint,
-                    false,
-                ))
+                .child(icons::element(icon, icons::SIZE_ROW, colors.text_faint, false))
                 .child(
                     div()
                         .flex_1()
@@ -3015,11 +2845,7 @@ fn sheet<T: 'static>(
 ) -> Div {
     let theme = props.theme;
     let colors = theme.colors;
-    let node = if alert {
-        a11y::alert_dialog(title.clone())
-    } else {
-        a11y::dialog(title.clone())
-    };
+    let node = if alert { a11y::alert_dialog(title.clone()) } else { a11y::dialog(title.clone()) };
     let card = div()
         .id("communities-sheet-card")
         .w(px(392.0))
@@ -3096,11 +2922,7 @@ fn menu_row<T: 'static>(
     let theme = props.theme;
     let colors = theme.colors;
     let node = a11y::menu_item(label.clone(), false);
-    let ink = if danger {
-        colors.danger
-    } else {
-        colors.text_primary
-    };
+    let ink = if danger { colors.danger } else { colors.text_primary };
     let row = div()
         .id(id)
         .min_h(px(48.0))
@@ -3113,11 +2935,7 @@ fn menu_row<T: 'static>(
         .hover(|style| style.bg(colors.bg_search.gpui()))
         .child(icons::element(icon, icons::SIZE_MENU, ink, false))
         .child(
-            div()
-                .flex_1()
-                .text_size(px(theme.type_scale.body))
-                .text_color(ink.gpui())
-                .child(label),
+            div().flex_1().text_size(px(theme.type_scale.body)).text_color(ink.gpui()).child(label),
         )
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, action.clone(), cx);
@@ -3145,45 +2963,37 @@ fn join_preview_card(props: &CommunitiesProps<'_>, preview: &InvitePreview) -> D
         .flex_col()
         .gap(px(theme.spacing.s2))
         .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(theme.spacing.s3))
-                .child(leading)
-                .child(
-                    div()
-                        .flex_1()
-                        .overflow_hidden()
-                        .flex()
-                        .flex_col()
-                        .gap(px(theme.spacing.half))
-                        .child(
-                            div()
-                                .overflow_hidden()
-                                .truncate()
-                                .text_size(px(theme.type_scale.body2))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(colors.text_primary.gpui())
-                                .child(preview.title.clone()),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(theme.type_scale.caption))
-                                .text_color(colors.text_secondary.gpui())
-                                .child(sf(
-                                    "groups.join_preview_members",
-                                    locale,
-                                    "count",
-                                    &preview.member_count.to_string(),
-                                )),
-                        ),
-                ),
+            div().flex().items_center().gap(px(theme.spacing.s3)).child(leading).child(
+                div()
+                    .flex_1()
+                    .overflow_hidden()
+                    .flex()
+                    .flex_col()
+                    .gap(px(theme.spacing.half))
+                    .child(
+                        div()
+                            .overflow_hidden()
+                            .truncate()
+                            .text_size(px(theme.type_scale.body2))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(colors.text_primary.gpui())
+                            .child(preview.title.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(theme.type_scale.caption))
+                            .text_color(colors.text_secondary.gpui())
+                            .child(sf(
+                                "groups.join_preview_members",
+                                locale,
+                                "count",
+                                &preview.member_count.to_string(),
+                            )),
+                    ),
+            ),
         );
-    if let Some(description) = preview
-        .description
-        .as_deref()
-        .map(str::trim)
-        .filter(|text| !text.is_empty())
+    if let Some(description) =
+        preview.description.as_deref().map(str::trim).filter(|text| !text.is_empty())
     {
         card = card.child(
             div()
@@ -3198,12 +3008,7 @@ fn join_preview_card(props: &CommunitiesProps<'_>, preview: &InvitePreview) -> D
             div()
                 .text_size(px(theme.type_scale.caption))
                 .text_color(colors.text_faint.gpui())
-                .child(sf(
-                    "groups.join_preview_creator",
-                    locale,
-                    "name",
-                    creator,
-                )),
+                .child(sf("groups.join_preview_creator", locale, "name", creator)),
         );
     }
     card
@@ -3245,25 +3050,27 @@ fn join_sheet<T: 'static>(
     ));
     if state.join_preview_pending() {
         let node = a11y::status(s("groups.join_preview_checking", locale).to_owned());
-        body = body.child(node.apply(
-            div()
-                .id("communities-join-checking")
-                .flex()
-                .items_center()
-                .gap(px(theme.spacing.s2))
-                .child(icons::element(
-                    Icon::Update,
-                    icons::SIZE_ROW,
-                    colors.text_secondary,
-                    false,
-                ))
-                .child(
-                    div()
-                        .text_size(px(theme.type_scale.body2))
-                        .text_color(colors.text_secondary.gpui())
-                        .child(s("groups.join_preview_checking", locale).to_owned()),
-                ),
-        ));
+        body = body.child(
+            node.apply(
+                div()
+                    .id("communities-join-checking")
+                    .flex()
+                    .items_center()
+                    .gap(px(theme.spacing.s2))
+                    .child(icons::element(
+                        Icon::Update,
+                        icons::SIZE_ROW,
+                        colors.text_secondary,
+                        false,
+                    ))
+                    .child(
+                        div()
+                            .text_size(px(theme.type_scale.body2))
+                            .text_color(colors.text_secondary.gpui())
+                            .child(s("groups.join_preview_checking", locale).to_owned()),
+                    ),
+            ),
+        );
     }
     if state.join_preview_showing() {
         if let Some(preview) = &state.join_preview {
@@ -3380,10 +3187,7 @@ fn render_sheet<T: 'static>(
         Sheet::JoinLink => Some(join_sheet(props, cx, on_action)),
         Sheet::GroupMenu { group_id } => {
             let community = props.open_community()?;
-            let group = community
-                .groups
-                .iter()
-                .find(|g| &g.id == group_id)?;
+            let group = community.groups.iter().find(|g| &g.id == group_id)?;
             let body = div().flex().flex_col().child(menu_row(
                 props,
                 ("communities-group-menu", 0),
@@ -3397,21 +3201,11 @@ fn render_sheet<T: 'static>(
                 cx,
                 on_action,
             ));
-            Some(sheet(
-                props,
-                group.title.clone(),
-                false,
-                body.into_any_element(),
-                cx,
-                on_action,
-            ))
+            Some(sheet(props, group.title.clone(), false, body.into_any_element(), cx, on_action))
         }
         Sheet::MemberMenu { address } => {
             let community = props.open_community()?;
-            let member = community
-                .members
-                .iter()
-                .find(|m| &m.address == address)?;
+            let member = community.members.iter().find(|m| &m.address == address)?;
             let (label_key, op) = if member.admin {
                 ("profile.remove_admin", MemberOp::Demote)
             } else {
@@ -3426,10 +3220,7 @@ fn render_sheet<T: 'static>(
                     Icon::Shield,
                     s(label_key, locale).to_owned(),
                     false,
-                    CommunitiesAction::MemberOp {
-                        address: member.address.clone(),
-                        op,
-                    },
+                    CommunitiesAction::MemberOp { address: member.address.clone(), op },
                     cx,
                     on_action,
                 ))
@@ -3446,14 +3237,7 @@ fn render_sheet<T: 'static>(
                     cx,
                     on_action,
                 ));
-            Some(sheet(
-                props,
-                member.label.clone(),
-                false,
-                body.into_any_element(),
-                cx,
-                on_action,
-            ))
+            Some(sheet(props, member.label.clone(), false, body.into_any_element(), cx, on_action))
         }
         Sheet::ConfirmUnlink { group_id, name } => Some(confirm_sheet(
             props,
@@ -3465,9 +3249,7 @@ fn render_sheet<T: 'static>(
             on_action,
         )),
         Sheet::ConfirmRemoveMember { address, name } => {
-            let group = props
-                .open_community()
-                .map_or_else(String::new, |c| c.name.clone());
+            let group = props.open_community().map_or_else(String::new, |c| c.name.clone());
             let title = s("community.remove_member_title", locale)
                 .replace("{name}", name)
                 .replace("{group}", &group);
@@ -3482,9 +3264,7 @@ fn render_sheet<T: 'static>(
             ))
         }
         Sheet::ConfirmDeactivate => {
-            let name = props
-                .open_community()
-                .map_or_else(String::new, |c| c.name.clone());
+            let name = props.open_community().map_or_else(String::new, |c| c.name.clone());
             Some(confirm_sheet(
                 props,
                 sf("community.deactivate_title", locale, "name", &name),
@@ -3496,9 +3276,7 @@ fn render_sheet<T: 'static>(
             ))
         }
         Sheet::ConfirmExit => {
-            let name = props
-                .open_community()
-                .map_or_else(String::new, |c| c.name.clone());
+            let name = props.open_community().map_or_else(String::new, |c| c.name.clone());
             Some(confirm_sheet(
                 props,
                 format!("{}?", s("profile.exit_community", locale)),
@@ -3578,12 +3356,7 @@ fn panel_header<T: 'static>(
                     cx,
                     on_action,
                 ))
-                .child(community_tile(
-                    theme,
-                    &community.name,
-                    community.photo.as_ref(),
-                    TILE,
-                ))
+                .child(community_tile(theme, &community.name, community.photo.as_ref(), TILE))
                 .child(
                     div()
                         .flex_1()
@@ -3619,11 +3392,7 @@ fn panel_header<T: 'static>(
                 ))
         }
         Page::Overview | Page::Create => {
-            let title_key = props
-                .state
-                .page
-                .title_key()
-                .unwrap_or("communities.title");
+            let title_key = props.state.page.title_key().unwrap_or("communities.title");
             let mut row = div()
                 .px(px(theme.spacing.s4))
                 .pt(px(theme.spacing.s4))
@@ -3670,12 +3439,7 @@ fn panel_header<T: 'static>(
                     .justify_center()
                     .cursor_pointer()
                     .hover(|style| style.bg(colors.bg_search.gpui()))
-                    .child(icons::element(
-                        Icon::Plus,
-                        icons::SIZE_MENU,
-                        colors.text_primary,
-                        false,
-                    ))
+                    .child(icons::element(Icon::Plus, icons::SIZE_MENU, colors.text_primary, false))
                     .on_click(cx.listener(move |this, _event, _window, cx| {
                         on_action(this, CommunitiesAction::OpenCreate, cx);
                     }));
@@ -3848,10 +3612,7 @@ mod tests {
         assert_eq!(s("community.your_groups", Locale::En), "Groups you're in");
         assert_eq!(s("community.your_groups", Locale::Id), "Grup yang Anda ikuti");
         assert_eq!(s("no.such.key", Locale::En), "no.such.key");
-        assert_eq!(
-            sf("community.subtitle", Locale::En, "count", "4"),
-            "Community \u{b7} 4 groups"
-        );
+        assert_eq!(sf("community.subtitle", Locale::En, "count", "4"), "Community \u{b7} 4 groups");
     }
 
     #[test]
@@ -3865,10 +3626,7 @@ mod tests {
         let mut small = community.clone();
         small.groups.truncate(2);
         assert!(!small.has_more_groups());
-        assert_eq!(
-            community.subtitle(Locale::Id),
-            "Komunitas \u{b7} 5 grup"
-        );
+        assert_eq!(community.subtitle(Locale::Id), "Komunitas \u{b7} 5 grup");
     }
 
     #[test]
@@ -3930,10 +3688,7 @@ mod tests {
         assert_eq!(state.create_error.as_deref(), Some("community.name_required"));
         state.create_name = "  Weekend  ".to_owned();
         state.create_description = "  plans  ".to_owned();
-        assert_eq!(
-            state.create_draft(),
-            Some(("Weekend".to_owned(), Some("plans".to_owned())))
-        );
+        assert_eq!(state.create_draft(), Some(("Weekend".to_owned(), Some("plans".to_owned()))));
         assert!(!state.apply(CommunitiesAction::SubmitCreate));
         assert!(state.create_pending);
         assert!(state.apply(CommunitiesAction::SubmitCreate), "double press waits");
@@ -4052,10 +3807,7 @@ mod tests {
 
     #[test]
     fn caller_actions_hand_back_and_link_closes_picker() {
-        let mut state = CommunitiesState {
-            link_picker_open: true,
-            ..CommunitiesState::default()
-        };
+        let mut state = CommunitiesState { link_picker_open: true, ..CommunitiesState::default() };
         assert!(!state.apply(CommunitiesAction::LinkGroup("g9".to_owned())));
         assert!(!state.link_picker_open);
         for action in [

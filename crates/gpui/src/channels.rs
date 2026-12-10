@@ -118,8 +118,8 @@ use gpui::{
 };
 
 use crate::a11y;
-use crate::icons::{self, Icon};
 use crate::i18n::{self, Locale};
+use crate::icons::{self, Icon};
 use crate::theme::{Color, Theme};
 
 // ----------------------------------------------------------------
@@ -177,10 +177,7 @@ pub fn s(key: &str, locale: Locale) -> &str {
 }
 
 fn lookup(table: &[(&'static str, &'static str)], key: &str) -> Option<&'static str> {
-    table
-        .binary_search_by(|(candidate, _)| (*candidate).cmp(key))
-        .ok()
-        .map(|i| table[i].1)
+    table.binary_search_by(|(candidate, _)| (*candidate).cmp(key)).ok().map(|i| table[i].1)
 }
 
 /// [`s`] with one named placeholder filled, the catalogs'
@@ -969,10 +966,9 @@ impl Confirm {
                 sf("channels.transfer_title", locale, "name", name),
                 s("channels.transfer_confirm", locale).to_owned(),
             ),
-            Self::DeletePost { .. } => (
-                s("common.delete", locale).to_owned(),
-                s("common.delete", locale).to_owned(),
-            ),
+            Self::DeletePost { .. } => {
+                (s("common.delete", locale).to_owned(), s("common.delete", locale).to_owned())
+            }
         }
     }
 }
@@ -1176,14 +1172,8 @@ pub fn post_menu_rows(post: &Post, role: Role) -> Vec<PostMenuRow> {
 
 /// The six quick reactions, in the native order (the
 /// calls module's set, the message menu's own).
-pub const QUICK_REACTIONS: [&str; 6] = [
-    "\u{1f44d}",
-    "\u{2764}\u{fe0f}",
-    "\u{1f602}",
-    "\u{1f62e}",
-    "\u{1f622}",
-    "\u{1f64f}",
-];
+pub const QUICK_REACTIONS: [&str; 6] =
+    ["\u{1f44d}", "\u{2764}\u{fe0f}", "\u{1f602}", "\u{1f62e}", "\u{1f622}", "\u{1f64f}"];
 
 /// Resolves the admin target field into the address the
 /// backend commands carry: an address typed with its
@@ -1270,11 +1260,7 @@ pub fn filter_directory<'a>(
 /// channels silent: the rail badge's count.
 #[must_use]
 pub fn unread_total(entries: &[ChannelEntry]) -> u32 {
-    entries
-        .iter()
-        .filter(|entry| !entry.muted)
-        .map(|entry| entry.unread)
-        .sum()
+    entries.iter().filter(|entry| !entry.muted).map(|entry| entry.unread).sum()
 }
 
 // ----------------------------------------------------------------
@@ -1892,20 +1878,13 @@ impl ChannelsState {
             Some(user_id) => {
                 self.admin_error = None;
                 self.sheet = Sheet::Confirm(if transfer {
-                    Confirm::Transfer {
-                        name: user_id.clone(),
-                        user_id,
-                    }
+                    Confirm::Transfer { name: user_id.clone(), user_id }
                 } else {
-                    Confirm::Demote {
-                        name: user_id.clone(),
-                        user_id,
-                    }
+                    Confirm::Demote { name: user_id.clone(), user_id }
                 });
             }
             None => {
-                self.admin_error =
-                    Some(s("channels.target_invalid", Locale::En).to_owned());
+                self.admin_error = Some(s("channels.target_invalid", Locale::En).to_owned());
             }
         }
         true
@@ -2068,12 +2047,7 @@ fn plus_circle<T: 'static>(
         .justify_center()
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
-        .child(icons::element(
-            Icon::Plus,
-            icons::SIZE_MENU,
-            colors.text_primary,
-            false,
-        ))
+        .child(icons::element(Icon::Plus, icons::SIZE_MENU, colors.text_primary, false))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, ChannelsAction::OpenPage(ChannelsPage::Create), cx);
         }));
@@ -2270,11 +2244,7 @@ fn search_field<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let empty = query.is_empty();
-    let node = a11y::search_input(
-        placeholder.to_owned(),
-        query.to_owned(),
-        placeholder.to_owned(),
-    );
+    let node = a11y::search_input(placeholder.to_owned(), query.to_owned(), placeholder.to_owned());
     let mut row = div()
         .id(id)
         .mx(px(theme.spacing.s4))
@@ -2288,12 +2258,7 @@ fn search_field<T: 'static>(
         .border_1()
         .border_color(if focused == Some(field) { colors.accent } else { colors.bg_search }.gpui())
         .cursor_pointer()
-        .child(icons::element(
-            Icon::Search,
-            icons::SIZE_MENU,
-            colors.text_secondary,
-            false,
-        ))
+        .child(icons::element(Icon::Search, icons::SIZE_MENU, colors.text_secondary, false))
         .child(
             div()
                 .flex_1()
@@ -2580,12 +2545,7 @@ fn nav_row<T: 'static>(
                     )
                 }),
         )
-        .child(icons::element(
-            Icon::ChevronRight,
-            icons::SIZE_ROW,
-            colors.text_faint,
-            false,
-        ))
+        .child(icons::element(Icon::ChevronRight, icons::SIZE_ROW, colors.text_faint, false))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, action.clone(), cx);
         }));
@@ -2647,12 +2607,7 @@ fn empty_state(theme: Theme, icon: Icon, title: String, body: String) -> Div {
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(icons::element(
-                    icon,
-                    icons::SIZE_DISPLAY,
-                    colors.text_secondary,
-                    false,
-                )),
+                .child(icons::element(icon, icons::SIZE_DISPLAY, colors.text_secondary, false)),
         )
         .child(
             div()
@@ -2730,28 +2685,17 @@ fn failed_state<T: 'static>(
         .flex_1()
         .flex()
         .flex_col()
-        .child(empty_state(
+        .child(empty_state(theme, Icon::Info, title, s("channels.load_failed", locale).to_owned()))
+        .child(div().flex().justify_center().pb(px(theme.spacing.s6)).child(pill_button(
             theme,
-            Icon::Info,
-            title,
-            s("channels.load_failed", locale).to_owned(),
-        ))
-        .child(
-            div()
-                .flex()
-                .justify_center()
-                .pb(px(theme.spacing.s6))
-                .child(pill_button(
-                    theme,
-                    "channels-retry",
-                    s("notice.retry", locale).to_owned(),
-                    true,
-                    true,
-                    retry,
-                    cx,
-                    on_action,
-                )),
-        )
+            "channels-retry",
+            s("notice.retry", locale).to_owned(),
+            true,
+            true,
+            retry,
+            cx,
+            on_action,
+        )))
 }
 
 /// The partial-failure line under standing content: the
@@ -2907,9 +2851,7 @@ pub fn render<T: 'static>(
         ChannelsPage::Create => create_body(props, cx, on_action).into_any_element(),
         ChannelsPage::Channel => unreachable!("channel view returns above"),
         ChannelsPage::Info => info_body(props, cx, on_action).into_any_element(),
-        ChannelsPage::AdminSettings => {
-            admin_settings_body(props, cx, on_action).into_any_element()
-        }
+        ChannelsPage::AdminSettings => admin_settings_body(props, cx, on_action).into_any_element(),
         ChannelsPage::Followers => followers_body(props, cx, on_action).into_any_element(),
         ChannelsPage::Report => report_body(props, cx, on_action).into_any_element(),
     };
@@ -2955,12 +2897,7 @@ fn followed_row<T: 'static>(
     let theme = props.theme;
     let colors = theme.colors;
     let selected = props.state.open_id.as_deref() == Some(entry.id.as_str());
-    let node = a11y::list_item(
-        channel_row_label(entry, props.locale),
-        selected,
-        position,
-        total,
-    );
+    let node = a11y::list_item(channel_row_label(entry, props.locale), selected, position, total);
     let open_id = entry.id.clone();
     let menu_id = entry.id.clone();
     let row = div()
@@ -2973,12 +2910,7 @@ fn followed_row<T: 'static>(
         .when(selected, |row| row.bg(colors.bg_search.gpui()))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
-        .child(avatar(
-            theme,
-            &entry.name,
-            entry.photo.as_ref(),
-            theme.layout.avatar_list,
-        ))
+        .child(avatar(theme, &entry.name, entry.photo.as_ref(), theme.layout.avatar_list))
         .child(
             div()
                 .flex_1()
@@ -2986,12 +2918,7 @@ fn followed_row<T: 'static>(
                 .flex()
                 .flex_col()
                 .gap(px(theme.spacing.half))
-                .child(name_line(
-                    theme,
-                    entry,
-                    theme.type_scale.body,
-                    FontWeight::MEDIUM,
-                ))
+                .child(name_line(theme, entry, theme.type_scale.body, FontWeight::MEDIUM))
                 .child(
                     div()
                         .overflow_hidden()
@@ -3131,10 +3058,7 @@ fn followed_body<T: 'static>(
             })
             .collect();
         body = body
-            .child(section_label(
-                theme,
-                s("channels.you_follow", locale).to_owned(),
-            ))
+            .child(section_label(theme, s("channels.you_follow", locale).to_owned()))
             .children(painted);
     }
     if matches!(props.followed_load, LoadState::PartialFailed(_)) {
@@ -3158,17 +3082,15 @@ fn followed_body<T: 'static>(
         on_action,
     ));
     if query_empty {
-        body = body.child(
-            div().pt(px(theme.spacing.s4)).child(outline_button(
-                theme,
-                "channels-create-outline",
-                Icon::Plus,
-                s("channels.create_action", locale).to_owned(),
-                ChannelsAction::OpenPage(ChannelsPage::Create),
-                cx,
-                on_action,
-            )),
-        );
+        body = body.child(div().pt(px(theme.spacing.s4)).child(outline_button(
+            theme,
+            "channels-create-outline",
+            Icon::Plus,
+            s("channels.create_action", locale).to_owned(),
+            ChannelsAction::OpenPage(ChannelsPage::Create),
+            cx,
+            on_action,
+        )));
     }
     body
 }
@@ -3197,22 +3119,13 @@ fn directory_row<T: 'static>(
     let locale = props.locale;
     let following = entry.role != Role::Guest;
     let pending = props.state.follow_pending(&entry.id);
-    let node = a11y::list_item(
-        channel_row_label(entry, locale),
-        following,
-        position,
-        total,
-    );
+    let node = a11y::list_item(channel_row_label(entry, locale), following, position, total);
     let open_id = entry.id.clone();
     let follow_id = entry.id.clone();
     let subtitle = if entry.description.trim().is_empty() {
         followers_text(entry.followers, locale)
     } else {
-        format!(
-            "{} \u{00b7} {}",
-            followers_text(entry.followers, locale),
-            entry.description.trim()
-        )
+        format!("{} \u{00b7} {}", followers_text(entry.followers, locale), entry.description.trim())
     };
     let pill = if following {
         pill_button(
@@ -3247,12 +3160,7 @@ fn directory_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
-        .child(avatar(
-            theme,
-            &entry.name,
-            entry.photo.as_ref(),
-            theme.layout.avatar_list,
-        ))
+        .child(avatar(theme, &entry.name, entry.photo.as_ref(), theme.layout.avatar_list))
         .child(
             div()
                 .flex_1()
@@ -3260,12 +3168,7 @@ fn directory_row<T: 'static>(
                 .flex()
                 .flex_col()
                 .gap(px(theme.spacing.half))
-                .child(name_line(
-                    theme,
-                    entry,
-                    theme.type_scale.body,
-                    FontWeight::MEDIUM,
-                ))
+                .child(name_line(theme, entry, theme.type_scale.body, FontWeight::MEDIUM))
                 .child(
                     div()
                         .overflow_hidden()
@@ -3314,11 +3217,7 @@ fn category_chip<T: 'static>(
         .cursor_pointer()
         .child(label)
         .on_click(cx.listener(move |this, _event, _window, cx| {
-            on_action(
-                this,
-                ChannelsAction::SelectCategory(category.clone()),
-                cx,
-            );
+            on_action(this, ChannelsAction::SelectCategory(category.clone()), cx);
         }));
     node.apply(chip)
 }
@@ -3440,22 +3339,17 @@ fn directory_body<T: 'static>(
             on_action,
         ));
     } else if props.directory_has_more {
-        body = body.child(
-            div()
-                .flex()
-                .justify_center()
-                .pt(px(theme.spacing.s4))
-                .child(pill_button(
-                    theme,
-                    "channels-directory-more",
-                    s("channels.find_caption", locale).to_owned(),
-                    true,
-                    false,
-                    ChannelsAction::LoadMoreDirectory,
-                    cx,
-                    on_action,
-                )),
-        );
+        body =
+            body.child(div().flex().justify_center().pt(px(theme.spacing.s4)).child(pill_button(
+                theme,
+                "channels-directory-more",
+                s("channels.find_caption", locale).to_owned(),
+                true,
+                false,
+                ChannelsAction::LoadMoreDirectory,
+                cx,
+                on_action,
+            )));
     }
     body
 }
@@ -3503,18 +3397,12 @@ fn create_photo_disc<T: 'static>(
                 .into_any_element(),
         })
         .when(draft.photo.is_none(), |disc| {
-            disc.child(
-                div()
-                    .absolute()
-                    .top(px(14.0))
-                    .right(px(14.0))
-                    .child(icons::element(
-                        Icon::Plus,
-                        icons::SIZE_ROW,
-                        colors.text_secondary,
-                        false,
-                    )),
-            )
+            disc.child(div().absolute().top(px(14.0)).right(px(14.0)).child(icons::element(
+                Icon::Plus,
+                icons::SIZE_ROW,
+                colors.text_secondary,
+                false,
+            )))
         })
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, ChannelsAction::PickCreatePhoto, cx);
@@ -3558,7 +3446,9 @@ fn create_body<T: 'static>(
                 .overflow_hidden()
                 .truncate()
                 .text_size(px(theme.type_scale.body))
-                .text_color(if name_empty { colors.text_secondary } else { colors.text_primary }.gpui())
+                .text_color(
+                    if name_empty { colors.text_secondary } else { colors.text_primary }.gpui(),
+                )
                 .child(if name_empty {
                     s("channels.name_placeholder", locale).to_owned()
                 } else {
@@ -3584,7 +3474,9 @@ fn create_body<T: 'static>(
                 .flex_1()
                 .text_size(px(theme.type_scale.body2))
                 .line_height(px(theme.type_scale.leading_body2))
-                .text_color(if desc_empty { colors.text_secondary } else { colors.text_primary }.gpui())
+                .text_color(
+                    if desc_empty { colors.text_secondary } else { colors.text_primary }.gpui(),
+                )
                 .child(if desc_empty {
                     s("channels.desc_hint", locale).to_owned()
                 } else {
@@ -3592,11 +3484,7 @@ fn create_body<T: 'static>(
                 }),
         )
         .on_click(cx.listener(move |this, _event, _window, cx| {
-            on_action(
-                this,
-                ChannelsAction::FocusField(Field::CreateDescription),
-                cx,
-            );
+            on_action(this, ChannelsAction::FocusField(Field::CreateDescription), cx);
         }));
     div()
         .flex()
@@ -3632,14 +3520,12 @@ fn create_body<T: 'static>(
                         )),
                 )
                 .child(
-                    div()
-                        .h(px(1.5))
-                        .bg(if state.focused == Some(Field::CreateName) {
-                            colors.accent
-                        } else {
-                            colors.border
-                        }
-                        .gpui()),
+                    div().h(px(1.5)).bg(if state.focused == Some(Field::CreateName) {
+                        colors.accent
+                    } else {
+                        colors.border
+                    }
+                    .gpui()),
                 ),
         )
         .child(
@@ -3671,22 +3557,16 @@ fn create_body<T: 'static>(
                 .child(desc_node.apply(desc_field)),
         )
         .child(error_line(theme, draft.error.clone()))
-        .child(
-            div()
-                .flex()
-                .justify_center()
-                .pt(px(theme.spacing.s6))
-                .child(pill_button(
-                    theme,
-                    "channels-create-submit",
-                    s("channels.create_action", locale).to_owned(),
-                    draft.ready(),
-                    true,
-                    ChannelsAction::CreateSubmit,
-                    cx,
-                    on_action,
-                )),
-        )
+        .child(div().flex().justify_center().pt(px(theme.spacing.s6)).child(pill_button(
+            theme,
+            "channels-create-submit",
+            s("channels.create_action", locale).to_owned(),
+            draft.ready(),
+            true,
+            ChannelsAction::CreateSubmit,
+            cx,
+            on_action,
+        )))
 }
 
 // ----------------------------------------------------------------
@@ -3707,11 +3587,8 @@ fn channel_header<T: 'static>(
     let colors = theme.colors;
     let locale = props.locale;
     let info_id = entry.id.clone();
-    let identity_node = a11y::button(format!(
-        "{}, {}",
-        entry.name,
-        followers_text(entry.followers, locale)
-    ));
+    let identity_node =
+        a11y::button(format!("{}, {}", entry.name, followers_text(entry.followers, locale)));
     let identity = div()
         .id("channels-view-identity")
         .flex_1()
@@ -3720,12 +3597,7 @@ fn channel_header<T: 'static>(
         .items_center()
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
-        .child(avatar(
-            theme,
-            &entry.name,
-            entry.photo.as_ref(),
-            theme.layout.avatar_header,
-        ))
+        .child(avatar(theme, &entry.name, entry.photo.as_ref(), theme.layout.avatar_header))
         .child(
             div()
                 .flex_1()
@@ -3733,12 +3605,7 @@ fn channel_header<T: 'static>(
                 .flex()
                 .flex_col()
                 .gap(px(theme.spacing.half))
-                .child(name_line(
-                    theme,
-                    entry,
-                    theme.type_scale.body,
-                    FontWeight::MEDIUM,
-                ))
+                .child(name_line(theme, entry, theme.type_scale.body, FontWeight::MEDIUM))
                 .child(
                     div()
                         .overflow_hidden()
@@ -3770,12 +3637,7 @@ fn channel_header<T: 'static>(
         ))
         .child(identity_node.apply(identity))
         .when(entry.muted, |bar| {
-            bar.child(icons::element(
-                Icon::BellOff,
-                icons::SIZE_MENU,
-                colors.text_faint,
-                false,
-            ))
+            bar.child(icons::element(Icon::BellOff, icons::SIZE_MENU, colors.text_faint, false))
         })
         .child(icon_button(
             theme,
@@ -3840,17 +3702,13 @@ fn poll_block<T: 'static>(
     on_action: ChannelsHandler<T>,
 ) -> Div {
     let colors = theme.colors;
-    let mut block = div()
-        .flex()
-        .flex_col()
-        .gap(px(theme.spacing.s2))
-        .child(
-            div()
-                .text_size(px(theme.type_scale.body))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(colors.text_primary.gpui())
-                .child(poll.question.clone()),
-        );
+    let mut block = div().flex().flex_col().gap(px(theme.spacing.s2)).child(
+        div()
+            .text_size(px(theme.type_scale.body))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(colors.text_primary.gpui())
+            .child(poll.question.clone()),
+    );
     let voted = poll.voted();
     for (index, option) in poll.options.iter().enumerate() {
         let percent = poll.percent(index);
@@ -3905,26 +3763,19 @@ fn poll_block<T: 'static>(
             )
             .when(voted, |row| {
                 row.child(
-                    div()
-                        .h(px(4.0))
-                        .rounded_full()
-                        .bg(colors.bg_search.gpui())
-                        .child(
-                            div()
-                                .h(px(4.0))
-                                .w(px(percent as f32 * 2.4))
-                                .rounded_full()
-                                .bg(colors.accent.gpui()),
-                        ),
+                    div().h(px(4.0)).rounded_full().bg(colors.bg_search.gpui()).child(
+                        div()
+                            .h(px(4.0))
+                            .w(px(percent as f32 * 2.4))
+                            .rounded_full()
+                            .bg(colors.accent.gpui()),
+                    ),
                 )
             })
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 on_action(
                     this,
-                    ChannelsAction::VotePoll {
-                        post_id: post_id.clone(),
-                        option: index,
-                    },
+                    ChannelsAction::VotePoll { post_id: post_id.clone(), option: index },
                     cx,
                 );
             }));
@@ -3943,11 +3794,7 @@ fn post_media<T: 'static>(
     on_action: ChannelsHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
-    let node = a11y::image(
-        post.media_label
-            .clone()
-            .unwrap_or_else(|| post.body.clone()),
-    );
+    let node = a11y::image(post.media_label.clone().unwrap_or_else(|| post.body.clone()));
     let post_id = post.id.clone();
     let tile = div()
         .id(format!("channels-post-media-{post_id}"))
@@ -4020,10 +3867,8 @@ fn post_row<T: 'static>(
         .flex()
         .flex_col()
         .gap(px(theme.spacing.s2));
-    if matches!(
-        post.kind,
-        PostKind::Image | PostKind::Video | PostKind::Document | PostKind::Link
-    ) {
+    if matches!(post.kind, PostKind::Image | PostKind::Video | PostKind::Document | PostKind::Link)
+    {
         bubble = bubble.child(post_media(theme, post, cx, on_action));
     }
     if post.kind == PostKind::Voice {
@@ -4079,33 +3924,19 @@ fn post_row<T: 'static>(
             );
         }
     }
-    let mut meta = div()
-        .flex()
-        .items_center()
-        .gap(px(theme.spacing.s2))
-        .child(
-            div()
-                .flex_1()
-                .text_size(px(theme.type_scale.caption))
-                .text_color(colors.text_faint.gpui())
-                .child(post.time_label.clone()),
-        );
+    let mut meta = div().flex().items_center().gap(px(theme.spacing.s2)).child(
+        div()
+            .flex_1()
+            .text_size(px(theme.type_scale.caption))
+            .text_color(colors.text_faint.gpui())
+            .child(post.time_label.clone()),
+    );
     if post.edited {
-        meta = meta.child(icons::element(
-            Icon::Edit,
-            icons::SIZE_BADGE,
-            colors.text_faint,
-            false,
-        ));
+        meta = meta.child(icons::element(Icon::Edit, icons::SIZE_BADGE, colors.text_faint, false));
     }
     if let Some(views) = post.views {
         meta = meta
-            .child(icons::element(
-                Icon::Eye,
-                icons::SIZE_BADGE,
-                colors.text_faint,
-                false,
-            ))
+            .child(icons::element(Icon::Eye, icons::SIZE_BADGE, colors.text_faint, false))
             .child(
                 div()
                     .text_size(px(theme.type_scale.caption))
@@ -4129,12 +3960,8 @@ fn post_row<T: 'static>(
             ),
         );
     }
-    let node = a11y::list_item(
-        format!("{}, {}", post.body, post.time_label),
-        false,
-        position,
-        total,
-    );
+    let node =
+        a11y::list_item(format!("{}, {}", post.body, post.time_label), false, position, total);
     let bubble_row = div()
         .id(("channels-post", position))
         .px(px(theme.spacing.s4))
@@ -4153,10 +3980,7 @@ fn post_row<T: 'static>(
         ));
     column = column.child(node.apply(bubble_row));
     if !post.reactions.is_empty() {
-        let mut pills = div()
-            .px(px(theme.spacing.s4))
-            .flex()
-            .gap(px(theme.spacing.s1_5));
+        let mut pills = div().px(px(theme.spacing.s4)).flex().gap(px(theme.spacing.s1_5));
         for (index, (emoji, count)) in post.reactions.iter().take(REACTIONS_SHOWN).enumerate() {
             pills = pills.child(reaction_pill(theme, post, index, emoji, *count, cx, on_action));
         }
@@ -4213,12 +4037,7 @@ fn channel_foot<T: 'static>(
             .items_center()
             .gap(px(theme.spacing.s3))
             .cursor_pointer()
-            .child(icons::element(
-                Icon::Smile,
-                icons::SIZE_MENU,
-                colors.text_secondary,
-                false,
-            ))
+            .child(icons::element(Icon::Smile, icons::SIZE_MENU, colors.text_secondary, false))
             .child(
                 div()
                     .flex_1()
@@ -4226,24 +4045,16 @@ fn channel_foot<T: 'static>(
                     .text_color(colors.text_secondary.gpui())
                     .child(s("channels.post_hint", locale).to_owned()),
             )
-            .child(icons::element(
-                Icon::Attach,
-                icons::SIZE_MENU,
-                colors.text_secondary,
-                false,
-            ))
+            .child(icons::element(Icon::Attach, icons::SIZE_MENU, colors.text_secondary, false))
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 on_action(this, ChannelsAction::FocusField(Field::Composer), cx);
             }));
         return div().bg(colors.bg_chat.gpui()).child(node.apply(pill));
     }
     let guest = entry.role == Role::Guest;
-    let text = if guest {
-        s("channels.bar_guest", locale)
-    } else {
-        s("channels.bar_follower", locale)
-    }
-    .to_owned();
+    let text =
+        if guest { s("channels.bar_guest", locale) } else { s("channels.bar_follower", locale) }
+            .to_owned();
     let pending = props.state.follow_pending(&entry.id);
     let follow = pill_button(
         theme,
@@ -4345,18 +4156,16 @@ fn channel_view<T: 'static>(
         }
         _ => {
             if props.posts_has_older {
-                stream = stream.child(
-                    div().flex().justify_center().child(pill_button(
-                        theme,
-                        "channels-posts-older",
-                        s("channels.load_older", locale).to_owned(),
-                        true,
-                        false,
-                        ChannelsAction::LoadOlderPosts,
-                        cx,
-                        on_action,
-                    )),
-                );
+                stream = stream.child(div().flex().justify_center().child(pill_button(
+                    theme,
+                    "channels-posts-older",
+                    s("channels.load_older", locale).to_owned(),
+                    true,
+                    false,
+                    ChannelsAction::LoadOlderPosts,
+                    cx,
+                    on_action,
+                )));
             }
             if props.posts.is_empty() {
                 stream = stream.child(empty_state(
@@ -4372,8 +4181,7 @@ fn channel_view<T: 'static>(
                     .iter()
                     .enumerate()
                     .map(|(index, post)| {
-                        post_row(props, post, index + 1, total, cx, on_action)
-                            .into_any_element()
+                        post_row(props, post, index + 1, total, cx, on_action).into_any_element()
                     })
                     .collect();
                 stream = stream.children(painted);
@@ -4449,12 +4257,7 @@ fn person_row(theme: Theme, person: &Person, position: usize, total: usize) -> S
                 }),
         )
         .when(person.is_owner || person.is_admin, |row| {
-            row.child(icons::element(
-                Icon::Shield,
-                icons::SIZE_ROW,
-                colors.accent,
-                person.is_owner,
-            ))
+            row.child(icons::element(Icon::Shield, icons::SIZE_ROW, colors.accent, person.is_owner))
         });
     node.apply(row)
 }
@@ -4464,17 +4267,13 @@ fn person_row(theme: Theme, person: &Person, position: usize, total: usize) -> S
 /// would leave an empty disc row in the sample (the egui
 /// dock rule).
 fn follower_sample(theme: Theme, followers: &[Person]) -> Vec<AnyElement> {
-    let named: Vec<&Person> = followers
-        .iter()
-        .filter(|person| !person.name.trim().is_empty())
-        .collect();
+    let named: Vec<&Person> =
+        followers.iter().filter(|person| !person.name.trim().is_empty()).collect();
     let total = named.len();
     named
         .iter()
         .enumerate()
-        .map(|(index, person)| {
-            person_row(theme, person, index + 1, total).into_any_element()
-        })
+        .map(|(index, person)| person_row(theme, person, index + 1, total).into_any_element())
         .collect()
 }
 
@@ -4502,30 +4301,22 @@ fn info_body<T: 'static>(
             s("channels.empty_caption", locale).to_owned(),
         ));
     };
-    let mut body = div()
-        .flex()
-        .flex_col()
-        .child(
-            div()
-                .pt(px(theme.spacing.s4))
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(px(theme.spacing.s3))
-                .child(avatar(theme, &entry.name, entry.photo.as_ref(), INFO_AVATAR))
-                .child(name_line(
-                    theme,
-                    entry,
-                    theme.type_scale.heading,
-                    FontWeight::SEMIBOLD,
-                ))
-                .child(
-                    div()
-                        .text_size(px(theme.type_scale.body2))
-                        .text_color(colors.text_secondary.gpui())
-                        .child(followers_text(entry.followers, locale)),
-                ),
-        );
+    let mut body = div().flex().flex_col().child(
+        div()
+            .pt(px(theme.spacing.s4))
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(theme.spacing.s3))
+            .child(avatar(theme, &entry.name, entry.photo.as_ref(), INFO_AVATAR))
+            .child(name_line(theme, entry, theme.type_scale.heading, FontWeight::SEMIBOLD))
+            .child(
+                div()
+                    .text_size(px(theme.type_scale.body2))
+                    .text_color(colors.text_secondary.gpui())
+                    .child(followers_text(entry.followers, locale)),
+            ),
+    );
     if !entry.description.trim().is_empty() {
         body = body.child(prose(theme, entry.description.clone()));
     }
@@ -4549,11 +4340,7 @@ fn info_body<T: 'static>(
             None,
             entry.muted,
             if entry.muted {
-                ChannelsAction::SetMuted {
-                    id: entry.id.clone(),
-                    muted: false,
-                    duration: None,
-                }
+                ChannelsAction::SetMuted { id: entry.id.clone(), muted: false, duration: None }
             } else {
                 ChannelsAction::MuteRequest(entry.id.clone())
             },
@@ -4682,27 +4469,18 @@ fn info_body<T: 'static>(
             on_action,
         ));
     }
-    body = body
-        .child(divider(theme))
-        .child(nav_row(
-            theme,
-            "channels-info-favorite",
-            Icon::Heart,
-            s(
-                if entry.favorite {
-                    "profile.remove_favorite"
-                } else {
-                    "profile.add_favorite"
-                },
-                locale,
-            )
+    body = body.child(divider(theme)).child(nav_row(
+        theme,
+        "channels-info-favorite",
+        Icon::Heart,
+        s(if entry.favorite { "profile.remove_favorite" } else { "profile.add_favorite" }, locale)
             .to_owned(),
-            None,
-            false,
-            ChannelsAction::ToggleFavorite,
-            cx,
-            on_action,
-        ));
+        None,
+        false,
+        ChannelsAction::ToggleFavorite,
+        cx,
+        on_action,
+    ));
     if entry.role.can_unfollow() {
         body = body.child(nav_row(
             theme,
@@ -4711,10 +4489,7 @@ fn info_body<T: 'static>(
             s("channels.unfollow", locale).to_owned(),
             None,
             true,
-            ChannelsAction::UnfollowRequest {
-                id: entry.id.clone(),
-                name: entry.name.clone(),
-            },
+            ChannelsAction::UnfollowRequest { id: entry.id.clone(), name: entry.name.clone() },
             cx,
             on_action,
         ));
@@ -4802,10 +4577,7 @@ fn admin_settings_body<T: 'static>(
             on_action,
         ))
         .child(divider(theme))
-        .child(section_label(
-            theme,
-            s("channels.edit_title", locale).to_owned(),
-        ))
+        .child(section_label(theme, s("channels.edit_title", locale).to_owned()))
         .child(form_field(
             theme,
             "channels-edit-name",
@@ -4817,19 +4589,17 @@ fn admin_settings_body<T: 'static>(
             cx,
             on_action,
         ))
-        .child(
-            div().pt(px(theme.spacing.s3)).child(form_field(
-                theme,
-                "channels-edit-description",
-                s("channels.desc_label", locale).to_owned(),
-                &state.edit.description,
-                s("channels.desc_placeholder", locale).to_owned(),
-                Field::EditDescription,
-                state.focused,
-                cx,
-                on_action,
-            )),
-        )
+        .child(div().pt(px(theme.spacing.s3)).child(form_field(
+            theme,
+            "channels-edit-description",
+            s("channels.desc_label", locale).to_owned(),
+            &state.edit.description,
+            s("channels.desc_placeholder", locale).to_owned(),
+            Field::EditDescription,
+            state.focused,
+            cx,
+            on_action,
+        )))
         .child(error_line(theme, state.edit.error.clone()))
         .child(
             div()
@@ -4871,10 +4641,7 @@ fn admin_settings_body<T: 'static>(
     if entry.role.is_owner() {
         body = body
             .child(divider(theme))
-            .child(section_label(
-                theme,
-                s("channels.admin_title", locale).to_owned(),
-            ));
+            .child(section_label(theme, s("channels.admin_title", locale).to_owned()));
         if !props.admins.is_empty() {
             let total = props.admins.len();
             let painted: Vec<AnyElement> = props
@@ -4888,19 +4655,17 @@ fn admin_settings_body<T: 'static>(
             body = body.children(painted);
         }
         body = body
-            .child(
-                div().pt(px(theme.spacing.s3)).child(form_field(
-                    theme,
-                    "channels-admin-target",
-                    s("channels.admin_title", locale).to_owned(),
-                    &state.admin_target,
-                    s("channels.admin_target_hint", locale).to_owned(),
-                    Field::AdminTarget,
-                    state.focused,
-                    cx,
-                    on_action,
-                )),
-            )
+            .child(div().pt(px(theme.spacing.s3)).child(form_field(
+                theme,
+                "channels-admin-target",
+                s("channels.admin_title", locale).to_owned(),
+                &state.admin_target,
+                s("channels.admin_target_hint", locale).to_owned(),
+                Field::AdminTarget,
+                state.focused,
+                cx,
+                on_action,
+            )))
             .child(error_line(theme, state.admin_error.clone()))
             .child(
                 div()
@@ -4952,10 +4717,7 @@ fn followers_body<T: 'static>(
     let state = props.state;
     let mut body = div().flex().flex_col();
     if let Some(entry) = props.open_channel {
-        body = body.child(prose(
-            theme,
-            followers_text(entry.followers, locale),
-        ));
+        body = body.child(prose(theme, followers_text(entry.followers, locale)));
     }
     body = body.child(search_field(
         theme,
@@ -4986,9 +4748,7 @@ fn followers_body<T: 'static>(
         _ => {}
     }
     let query = state.followers_query.trim().to_lowercase();
-    let matches = |person: &Person| {
-        query.is_empty() || person.name.to_lowercase().contains(&query)
-    };
+    let matches = |person: &Person| query.is_empty() || person.name.to_lowercase().contains(&query);
     if !props.admins.is_empty() {
         let admins: Vec<&Person> = props.admins.iter().filter(|p| matches(p)).collect();
         if !admins.is_empty() {
@@ -5001,19 +4761,12 @@ fn followers_body<T: 'static>(
                 })
                 .collect();
             body = body
-                .child(section_label(
-                    theme,
-                    s("channels.info_admins", locale).to_owned(),
-                ))
+                .child(section_label(theme, s("channels.info_admins", locale).to_owned()))
                 .children(painted);
         }
     }
-    let followers: Vec<Person> = props
-        .followers
-        .iter()
-        .filter(|person| matches(person))
-        .cloned()
-        .collect();
+    let followers: Vec<Person> =
+        props.followers.iter().filter(|person| matches(person)).cloned().collect();
     let sample = follower_sample(theme, &followers);
     if sample.is_empty() {
         body = body.child(empty_state(
@@ -5082,12 +4835,7 @@ fn report_body<T: 'static>(
                 .flex()
                 .items_center()
                 .gap(px(theme.spacing.s3))
-                .child(avatar(
-                    theme,
-                    &entry.name,
-                    entry.photo.as_ref(),
-                    theme.layout.avatar_header,
-                ))
+                .child(avatar(theme, &entry.name, entry.photo.as_ref(), theme.layout.avatar_header))
                 .child(
                     div()
                         .flex_1()
@@ -5095,12 +4843,7 @@ fn report_body<T: 'static>(
                         .flex()
                         .flex_col()
                         .gap(px(theme.spacing.half))
-                        .child(name_line(
-                            theme,
-                            entry,
-                            theme.type_scale.body,
-                            FontWeight::MEDIUM,
-                        ))
+                        .child(name_line(theme, entry, theme.type_scale.body, FontWeight::MEDIUM))
                         .child(
                             div()
                                 .text_size(px(theme.type_scale.caption))
@@ -5126,22 +4869,16 @@ fn report_body<T: 'static>(
                     .text_color(colors.notice_system_text.gpui())
                     .child(s("channels.report_unavailable", locale).to_owned()),
             )
-            .child(
-                div()
-                    .flex()
-                    .justify_center()
-                    .pt(px(theme.spacing.s3))
-                    .child(pill_button(
-                        theme,
-                        "channels-report-close",
-                        s("common.close", locale).to_owned(),
-                        true,
-                        false,
-                        ChannelsAction::Back,
-                        cx,
-                        on_action,
-                    )),
-            );
+            .child(div().flex().justify_center().pt(px(theme.spacing.s3)).child(pill_button(
+                theme,
+                "channels-report-close",
+                s("common.close", locale).to_owned(),
+                true,
+                false,
+                ChannelsAction::Back,
+                cx,
+                on_action,
+            )));
     }
     let reasons: Vec<AnyElement> = ReportReason::ALL
         .iter()
@@ -5175,36 +4912,28 @@ fn report_body<T: 'static>(
             cx,
             on_action,
         ))
-        .child(
-            div().pt(px(theme.spacing.s2)).child(toggle_row(
-                theme,
-                "channels-report-block",
-                Some(Icon::Cancel),
-                s("channels.report_also_block", locale).to_owned(),
-                None,
-                state.report.also_block,
-                ChannelsAction::ReportToggleBlock,
-                cx,
-                on_action,
-            )),
-        )
+        .child(div().pt(px(theme.spacing.s2)).child(toggle_row(
+            theme,
+            "channels-report-block",
+            Some(Icon::Cancel),
+            s("channels.report_also_block", locale).to_owned(),
+            None,
+            state.report.also_block,
+            ChannelsAction::ReportToggleBlock,
+            cx,
+            on_action,
+        )))
         .child(error_line(theme, state.report.error.clone()))
-        .child(
-            div()
-                .flex()
-                .justify_center()
-                .pt(px(theme.spacing.s5))
-                .child(pill_button(
-                    theme,
-                    "channels-report-submit",
-                    s("menu.report", locale).to_owned(),
-                    state.report.ready(),
-                    true,
-                    ChannelsAction::ReportSubmit,
-                    cx,
-                    on_action,
-                )),
-        );
+        .child(div().flex().justify_center().pt(px(theme.spacing.s5)).child(pill_button(
+            theme,
+            "channels-report-submit",
+            s("menu.report", locale).to_owned(),
+            state.report.ready(),
+            true,
+            ChannelsAction::ReportSubmit,
+            cx,
+            on_action,
+        )));
     body
 }
 
@@ -5217,11 +4946,9 @@ fn menu_row_action(row: MenuRow, entry: &ChannelEntry) -> ChannelsAction {
     match row {
         MenuRow::Info => ChannelsAction::OpenInfo(entry.id.clone()),
         MenuRow::Mute => ChannelsAction::MuteRequest(entry.id.clone()),
-        MenuRow::Unmute => ChannelsAction::SetMuted {
-            id: entry.id.clone(),
-            muted: false,
-            duration: None,
-        },
+        MenuRow::Unmute => {
+            ChannelsAction::SetMuted { id: entry.id.clone(), muted: false, duration: None }
+        }
         MenuRow::Favorite => ChannelsAction::ToggleFavorite,
         MenuRow::Share => ChannelsAction::ShareChannel(entry.id.clone()),
         MenuRow::Report => ChannelsAction::OpenPage(ChannelsPage::Report),
@@ -5230,10 +4957,9 @@ fn menu_row_action(row: MenuRow, entry: &ChannelEntry) -> ChannelsAction {
             name: entry.name.clone(),
             blocked: entry.blocked,
         },
-        MenuRow::Unfollow => ChannelsAction::UnfollowRequest {
-            id: entry.id.clone(),
-            name: entry.name.clone(),
-        },
+        MenuRow::Unfollow => {
+            ChannelsAction::UnfollowRequest { id: entry.id.clone(), name: entry.name.clone() }
+        }
     }
 }
 
@@ -5263,12 +4989,7 @@ fn menu_sheet_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(colors.menu_hover().gpui()))
-        .child(icons::element(
-            icon,
-            icons::SIZE_MENU,
-            colors.text_secondary,
-            false,
-        ))
+        .child(icons::element(icon, icons::SIZE_MENU, colors.text_secondary, false))
         .child(
             div()
                 .flex_1()
@@ -5433,18 +5154,10 @@ pub fn render_sheet<T: 'static>(
                 .enumerate()
                 .map(|(index, row)| {
                     let action = match row {
-                        PostMenuRow::React => {
-                            ChannelsAction::ReactionPicker(post.id.clone())
-                        }
-                        PostMenuRow::CopyText => {
-                            ChannelsAction::CopyPostText(post.id.clone())
-                        }
-                        PostMenuRow::Report => {
-                            ChannelsAction::OpenPage(ChannelsPage::Report)
-                        }
-                        PostMenuRow::Delete => {
-                            ChannelsAction::DeletePostRequest(post.id.clone())
-                        }
+                        PostMenuRow::React => ChannelsAction::ReactionPicker(post.id.clone()),
+                        PostMenuRow::CopyText => ChannelsAction::CopyPostText(post.id.clone()),
+                        PostMenuRow::Report => ChannelsAction::OpenPage(ChannelsPage::Report),
+                        PostMenuRow::Delete => ChannelsAction::DeletePostRequest(post.id.clone()),
                     };
                     menu_sheet_row(
                         theme,
@@ -5481,12 +5194,8 @@ pub fn render_sheet<T: 'static>(
                         .id(("channels-quick-reaction", index))
                         .size(px(48.0))
                         .rounded_full()
-                        .bg(if mine {
-                            theme.colors.chip_active
-                        } else {
-                            theme.colors.bg_search
-                        }
-                        .gpui())
+                        .bg(if mine { theme.colors.chip_active } else { theme.colors.bg_search }
+                            .gpui())
                         .flex()
                         .items_center()
                         .justify_center()
@@ -5555,45 +5264,34 @@ pub fn render_sheet<T: 'static>(
         }
         Sheet::Confirm(confirm) => {
             let (title, confirm_label) = confirm.text(locale);
-            let body = div()
-                .flex()
-                .flex_col()
-                .gap(px(theme.spacing.s4))
-                .child(
-                    div()
-                        .flex()
-                        .justify_center()
-                        .gap(px(theme.spacing.s3))
-                        .pt(px(theme.spacing.s3))
-                        .child(pill_button(
-                            theme,
-                            "channels-confirm-cancel",
-                            s("common.cancel", locale).to_owned(),
-                            true,
-                            false,
-                            ChannelsAction::CloseSheet,
-                            cx,
-                            on_action,
-                        ))
-                        .child(pill_button(
-                            theme,
-                            "channels-confirm-accept",
-                            confirm_label,
-                            true,
-                            true,
-                            ChannelsAction::ConfirmAccept(confirm.clone()),
-                            cx,
-                            on_action,
-                        )),
-                );
-            Some(sheet(
-                theme,
-                locale,
-                title,
-                body.into_any_element(),
-                cx,
-                on_action,
-            ))
+            let body = div().flex().flex_col().gap(px(theme.spacing.s4)).child(
+                div()
+                    .flex()
+                    .justify_center()
+                    .gap(px(theme.spacing.s3))
+                    .pt(px(theme.spacing.s3))
+                    .child(pill_button(
+                        theme,
+                        "channels-confirm-cancel",
+                        s("common.cancel", locale).to_owned(),
+                        true,
+                        false,
+                        ChannelsAction::CloseSheet,
+                        cx,
+                        on_action,
+                    ))
+                    .child(pill_button(
+                        theme,
+                        "channels-confirm-accept",
+                        confirm_label,
+                        true,
+                        true,
+                        ChannelsAction::ConfirmAccept(confirm.clone()),
+                        cx,
+                        on_action,
+                    )),
+            );
+            Some(sheet(theme, locale, title, body.into_any_element(), cx, on_action))
         }
     }
 }
@@ -5672,10 +5370,7 @@ mod tests {
 
     #[test]
     fn invite_links_carry_the_code() {
-        assert_eq!(
-            invite_url("0029VbExample"),
-            "https://whatsapp.com/channel/0029VbExample"
-        );
+        assert_eq!(invite_url("0029VbExample"), "https://whatsapp.com/channel/0029VbExample");
         let mut channel = entry("1@newsletter", "City News", Role::Follower);
         assert_eq!(channel.invite_url(), None);
         channel.invite_code = Some("0029VbExample".to_owned());
@@ -5684,10 +5379,7 @@ mod tests {
 
     #[test]
     fn admin_targets_resolve_from_numbers_and_addresses() {
-        assert_eq!(
-            admin_jid("+1 (555) 123-4567").as_deref(),
-            Some("15551234567@s.whatsapp.net")
-        );
+        assert_eq!(admin_jid("+1 (555) 123-4567").as_deref(), Some("15551234567@s.whatsapp.net"));
         assert_eq!(admin_jid("15551234567@lid").as_deref(), Some("15551234567@lid"));
         assert_eq!(admin_jid("not an address"), None);
         assert_eq!(admin_jid("123"), None);
@@ -5890,10 +5582,7 @@ mod tests {
 
     #[test]
     fn create_guard_needs_a_name_and_sends_once() {
-        let mut state = ChannelsState {
-            page: ChannelsPage::Create,
-            ..ChannelsState::default()
-        };
+        let mut state = ChannelsState { page: ChannelsPage::Create, ..ChannelsState::default() };
         assert!(state.apply(ChannelsAction::CreateSubmit));
         assert!(state.create.error.is_some(), "the refusal names itself");
         state.create.name = "  Weekend Builds  ".to_owned();
@@ -5911,10 +5600,7 @@ mod tests {
         state.note_create_failed("That name is taken.".to_owned());
         assert!(!state.create.pending);
         assert_eq!(state.create.name, "  Weekend Builds  ", "the draft stays");
-        assert_eq!(
-            state.create.submission(),
-            ("Weekend Builds".to_owned(), String::new())
-        );
+        assert_eq!(state.create.submission(), ("Weekend Builds".to_owned(), String::new()));
         assert!(!state.apply(ChannelsAction::CreateSubmit));
         state.note_created("9@newsletter".to_owned());
         assert_eq!(state.page, ChannelsPage::Channel);
@@ -5929,15 +5615,9 @@ mod tests {
         let mut state = ChannelsState::default();
         state.seed_edit(&channel);
         assert!(!state.edit.dirty());
-        assert!(
-            state.apply(ChannelsAction::EditSave),
-            "a clean form sends nothing"
-        );
+        assert!(state.apply(ChannelsAction::EditSave), "a clean form sends nothing");
         state.edit.description = "Headlines and weather".to_owned();
-        assert_eq!(
-            state.edit.delta(),
-            (None, Some("Headlines and weather".to_owned()))
-        );
+        assert_eq!(state.edit.delta(), (None, Some("Headlines and weather".to_owned())));
         // A refresh landing mid-edit does not reseed.
         channel.description = "Server words".to_owned();
         state.seed_edit(&channel);
@@ -5947,10 +5627,7 @@ mod tests {
         state.edit.note_saved();
         assert!(!state.edit.dirty());
         state.edit.description = "Headlines".to_owned();
-        assert!(
-            state.edit.dirty(),
-            "reverting to the pre-save value is a change again"
-        );
+        assert!(state.edit.dirty(), "reverting to the pre-save value is a change again");
         state.edit.name = "   ".to_owned();
         assert!(state.apply(ChannelsAction::EditSave));
         assert!(state.edit.error.is_some(), "an emptied name refuses locally");
@@ -5958,10 +5635,8 @@ mod tests {
 
     #[test]
     fn admin_confirm_validates_the_target_first() {
-        let mut state = ChannelsState {
-            admin_target: "not an address".to_owned(),
-            ..ChannelsState::default()
-        };
+        let mut state =
+            ChannelsState { admin_target: "not an address".to_owned(), ..ChannelsState::default() };
         assert!(state.apply(ChannelsAction::DemoteRequest));
         assert_eq!(state.sheet, Sheet::None);
         assert!(state.admin_error.is_some());
@@ -6006,10 +5681,7 @@ mod tests {
             name: "City News".to_owned(),
             blocked: true,
         }));
-        assert!(matches!(
-            state.sheet,
-            Sheet::Confirm(Confirm::Unblock { .. })
-        ));
+        assert!(matches!(state.sheet, Sheet::Confirm(Confirm::Unblock { .. })));
         assert!(state.apply(ChannelsAction::CloseSheet));
         assert_eq!(state.sheet, Sheet::None);
     }
@@ -6032,10 +5704,7 @@ mod tests {
 
     #[test]
     fn report_guard_needs_a_reason_and_sends_once() {
-        let mut state = ChannelsState {
-            page: ChannelsPage::Report,
-            ..ChannelsState::default()
-        };
+        let mut state = ChannelsState { page: ChannelsPage::Report, ..ChannelsState::default() };
         assert!(state.apply(ChannelsAction::ReportSubmit));
         assert!(!state.report.pending);
         assert!(state.apply(ChannelsAction::ReportPickReason(ReportReason::Spam)));

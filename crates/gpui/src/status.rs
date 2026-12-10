@@ -138,8 +138,8 @@ use gpui::{
 };
 
 use crate::a11y::{self, TriState};
-use crate::icons::{self, Icon};
 use crate::i18n::{self, Locale};
+use crate::icons::{self, Icon};
 use crate::theme::{Color, Theme};
 
 // ----------------------------------------------------------------
@@ -275,10 +275,7 @@ pub fn s(key: &str, locale: Locale) -> &str {
 }
 
 fn lookup(table: &[(&'static str, &'static str)], key: &str) -> Option<&'static str> {
-    table
-        .binary_search_by(|(candidate, _)| (*candidate).cmp(key))
-        .ok()
-        .map(|i| table[i].1)
+    table.binary_search_by(|(candidate, _)| (*candidate).cmp(key)).ok().map(|i| table[i].1)
 }
 
 /// [`s`] with one named placeholder filled, the catalogs'
@@ -329,10 +326,7 @@ pub const EN: &[(&str, &str)] = &[
     ("updates.media_read_error", "That file could not be read."),
     ("updates.menu_photos_videos", "Photos & videos"),
     ("updates.menu_text", "Text"),
-    (
-        "updates.no_recipients",
-        "Nobody to post to yet. Your status goes to your saved contacts.",
-    ),
+    ("updates.no_recipients", "Nobody to post to yet. Your status goes to your saved contacts."),
     ("updates.photo", "Photo"),
     ("updates.photo_failed", "This photo could not be loaded. Tap to try again."),
     ("updates.picker_search", "Search contacts"),
@@ -632,8 +626,7 @@ pub enum AudienceMode {
 
 impl AudienceMode {
     /// The four rows, native order.
-    pub const ALL: [Self; 4] =
-        [Self::Contacts, Self::Except, Self::ShareWith, Self::CloseFriends];
+    pub const ALL: [Self; 4] = [Self::Contacts, Self::Except, Self::ShareWith, Self::CloseFriends];
 
     /// The wire value the account record carries.
     #[must_use]
@@ -748,9 +741,7 @@ impl AudienceRecord {
 #[must_use]
 pub fn recipients_for(mode: AudienceMode, list: &[String], contacts: &[String]) -> Vec<String> {
     match mode {
-        AudienceMode::Except => {
-            contacts.iter().filter(|id| !list.contains(id)).cloned().collect()
-        }
+        AudienceMode::Except => contacts.iter().filter(|id| !list.contains(id)).cloned().collect(),
         AudienceMode::ShareWith | AudienceMode::CloseFriends => {
             let mut out: Vec<String> = Vec::new();
             for id in list {
@@ -993,9 +984,7 @@ pub fn ring_segments(count: usize) -> Vec<(f32, f32)> {
     }
     let gap = if count == 1 { 8.0 } else { 6.0 };
     let sweep = 360.0 / count as f32 - gap;
-    (0..count)
-        .map(|i| (-90.0 + gap / 2.0 + i as f32 * 360.0 / count as f32, sweep))
-        .collect()
+    (0..count).map(|i| (-90.0 + gap / 2.0 + i as f32 * 360.0 / count as f32, sweep)).collect()
 }
 
 /// The shown item's progress as a fraction of its playback
@@ -2061,9 +2050,7 @@ impl<'a> StatusProps<'a> {
     pub fn viewer_run(&self) -> Vec<&'a StatusItem> {
         match &self.state.viewer {
             Some(viewer) if viewer.mine => self.my_run(),
-            Some(viewer) => {
-                status_run(self.feed, viewer.author_id.as_deref(), self.now_unix)
-            }
+            Some(viewer) => status_run(self.feed, viewer.author_id.as_deref(), self.now_unix),
             None => Vec::new(),
         }
     }
@@ -2215,11 +2202,7 @@ fn ringed_avatar(
     muted: bool,
 ) -> Div {
     let unviewed = segments.iter().any(|viewed| !viewed);
-    let ring = if muted || !unviewed {
-        theme.colors.text_faint
-    } else {
-        theme.colors.accent
-    };
+    let ring = if muted || !unviewed { theme.colors.text_faint } else { theme.colors.accent };
     let outer = size + 6.0;
     div()
         .size(px(outer))
@@ -2284,12 +2267,7 @@ fn empty_state(theme: Theme, locale: Locale) -> Div {
         .gap(px(theme.spacing.s2))
         .px(px(theme.spacing.s6))
         .py(px(theme.spacing.s6))
-        .child(icons::element(
-            Icon::Status,
-            icons::SIZE_DISPLAY,
-            theme.colors.text_faint,
-            false,
-        ))
+        .child(icons::element(Icon::Status, icons::SIZE_DISPLAY, theme.colors.text_faint, false))
         .child(
             div()
                 .text_size(px(theme.type_scale.body))
@@ -2407,9 +2385,7 @@ fn menu_row<T: 'static>(
     if let Some(icon) = icon {
         row = row.child(icons::element(icon, icons::SIZE_MENU, ink, false));
     }
-    let row = row.child(
-        div().flex_1().overflow_hidden().truncate().child(label),
-    );
+    let row = row.child(div().flex_1().overflow_hidden().truncate().child(label));
     let row = row.on_click(cx.listener(move |this, _event, _window, cx| {
         on_action(this, action.clone(), cx);
     }));
@@ -2520,15 +2496,11 @@ pub fn render<T: 'static>(
     body = body.child(feed_body(props, cx, on_action));
     root = root.child(body);
     if props.state.create_menu_open {
-        root = root.child(
-            div()
-                .absolute()
-                .top(px(56.0))
-                .right(px(theme.spacing.s4))
-                .child(menu_surface(
-                    theme,
-                    "status-create-menu",
-                    vec![
+        root = root.child(div().absolute().top(px(56.0)).right(px(theme.spacing.s4)).child(
+            menu_surface(
+                theme,
+                "status-create-menu",
+                vec![
                         menu_row(
                             theme,
                             "status-create-media",
@@ -2552,21 +2524,17 @@ pub fn render<T: 'static>(
                         )
                         .into_any_element(),
                     ],
-                    cx,
-                    on_action,
-                )),
-        );
+                cx,
+                on_action,
+            ),
+        ));
     }
     if props.state.kebab_open {
-        root = root.child(
-            div()
-                .absolute()
-                .top(px(56.0))
-                .right(px(theme.spacing.s4))
-                .child(menu_surface(
-                    theme,
-                    "status-kebab-menu",
-                    vec![menu_row(
+        root = root.child(div().absolute().top(px(56.0)).right(px(theme.spacing.s4)).child(
+            menu_surface(
+                theme,
+                "status-kebab-menu",
+                vec![menu_row(
                         theme,
                         "status-kebab-privacy",
                         Some(Icon::Lock),
@@ -2577,10 +2545,10 @@ pub fn render<T: 'static>(
                         on_action,
                     )
                     .into_any_element()],
-                    cx,
-                    on_action,
-                )),
-        );
+                cx,
+                on_action,
+            ),
+        ));
     }
     if let Some(author_id) = &props.state.context_author {
         let muted = props
@@ -2588,20 +2556,13 @@ pub fn render<T: 'static>(
             .iter()
             .find(|item| &item.author_id == author_id)
             .is_some_and(|item| item.muted);
-        let label = s(
-            if muted { "updates.unmute" } else { "updates.mute" },
-            props.locale,
-        )
-        .to_owned();
-        root = root.child(
-            div()
-                .absolute()
-                .top(px(120.0))
-                .right(px(theme.spacing.s4))
-                .child(menu_surface(
-                    theme,
-                    "status-author-menu",
-                    vec![menu_row(
+        let label =
+            s(if muted { "updates.unmute" } else { "updates.mute" }, props.locale).to_owned();
+        root = root.child(div().absolute().top(px(120.0)).right(px(theme.spacing.s4)).child(
+            menu_surface(
+                theme,
+                "status-author-menu",
+                vec![menu_row(
                         theme,
                         "status-author-mute",
                         Some(if muted { Icon::Bell } else { Icon::BellOff }),
@@ -2612,10 +2573,10 @@ pub fn render<T: 'static>(
                         on_action,
                     )
                     .into_any_element()],
-                    cx,
-                    on_action,
-                )),
-        );
+                cx,
+                on_action,
+            ),
+        ));
     }
     root
 }
@@ -3088,11 +3049,8 @@ fn audience_row<T: 'static>(
     let selected = props.audience.mode == mode;
     let label = s(mode.label_key(), props.locale).to_owned();
     let node = a11y::radio(label.clone(), selected, position, total);
-    let glyph = if mode == AudienceMode::CloseFriends {
-        CLOSE_FRIENDS_PURPLE
-    } else {
-        colors.text_primary
-    };
+    let glyph =
+        if mode == AudienceMode::CloseFriends { CLOSE_FRIENDS_PURPLE } else { colors.text_primary };
     let mut disc = div()
         .relative()
         .size(px(40.0))
@@ -3154,11 +3112,7 @@ fn audience_row<T: 'static>(
             .child(format!("{subline} · {}", s("common.edit", props.locale)))
             .child(icons::element(Icon::ChevronRight, icons::SIZE_BADGE, colors.accent, false))
             .on_click(cx.listener(move |this, _event, _window, cx| {
-                on_action(
-                    this,
-                    StatusAction::EditAudience { mode, list: list.clone() },
-                    cx,
-                );
+                on_action(this, StatusAction::EditAudience { mode, list: list.clone() }, cx);
             }));
         text = text.child(edit_node.apply(edit));
     }
@@ -3167,11 +3121,7 @@ fn audience_row<T: 'static>(
         .flex_none()
         .rounded_full()
         .border_2()
-        .border_color(if selected {
-            colors.accent.gpui()
-        } else {
-            colors.text_faint.gpui()
-        })
+        .border_color(if selected { colors.accent.gpui() } else { colors.text_faint.gpui() })
         .flex()
         .items_center()
         .justify_center()
@@ -3206,17 +3156,9 @@ fn cross_post_row<T: 'static>(
 ) -> Stateful<Div> {
     let theme = props.theme;
     let colors = theme.colors;
-    let on = if facebook {
-        props.audience.share_facebook
-    } else {
-        props.audience.share_instagram
-    };
+    let on = if facebook { props.audience.share_facebook } else { props.audience.share_instagram };
     let label = s(
-        if facebook {
-            "privacy.status_share_facebook"
-        } else {
-            "privacy.status_share_instagram"
-        },
+        if facebook { "privacy.status_share_facebook" } else { "privacy.status_share_instagram" },
         props.locale,
     )
     .to_owned();
@@ -3259,16 +3201,11 @@ fn switch(theme: Theme, on: bool) -> Div {
         .items_center()
         .px(px(3.0))
         .when(on, |track| track.justify_end())
-        .child(
-            div()
-                .size(px(20.0))
-                .rounded_full()
-                .bg(if on {
-                    colors.on_accent.gpui()
-                } else {
-                    colors.text_secondary.gpui()
-                }),
-        )
+        .child(div().size(px(20.0)).rounded_full().bg(if on {
+            colors.on_accent.gpui()
+        } else {
+            colors.text_secondary.gpui()
+        }))
 }
 
 /// The panel contact picker page: title, search, selected
@@ -3323,10 +3260,7 @@ fn picker_page<T: 'static>(
                     s("common.done", props.locale).to_owned(),
                     colors.accent,
                     false,
-                    StatusAction::PickerConfirm {
-                        mode: picker.mode,
-                        list: picker.draft.clone(),
-                    },
+                    StatusAction::PickerConfirm { mode: picker.mode, list: picker.draft.clone() },
                     cx,
                     on_action,
                 )),
@@ -3376,11 +3310,8 @@ fn picker_chips<T: 'static>(
         .filter_map(|id| props.contacts.iter().find(|contact| &contact.id == id))
         .map(|contact| {
             let id = contact.id.clone();
-            let label = i18n::tf(
-                "common.remove_named",
-                props.locale,
-                &[("name", contact.name.as_str())],
-            );
+            let label =
+                i18n::tf("common.remove_named", props.locale, &[("name", contact.name.as_str())]);
             let node = a11y::button(label);
             let chip = div()
                 .id(format!("status-picker-chip-{id}"))
@@ -3394,17 +3325,8 @@ fn picker_chips<T: 'static>(
                 .gap(px(theme.spacing.s2))
                 .cursor_pointer()
                 .child(avatar(theme, &contact.name, contact.photo.as_ref(), 24.0))
-                .child(
-                    div()
-                        .text_size(px(theme.type_scale.body2))
-                        .child(contact.name.clone()),
-                )
-                .child(icons::element(
-                    Icon::X,
-                    icons::SIZE_ROW,
-                    colors.text_secondary,
-                    false,
-                ))
+                .child(div().text_size(px(theme.type_scale.body2)).child(contact.name.clone()))
+                .child(icons::element(Icon::X, icons::SIZE_ROW, colors.text_secondary, false))
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, StatusAction::PickerToggle { id: id.clone() }, cx);
                 }));
@@ -3521,9 +3443,7 @@ fn checkbox(theme: Theme, checked: bool) -> Div {
         .items_center()
         .justify_center()
         .when(checked, |box_| box_.bg(colors.accent.gpui()))
-        .when(!checked, |box_| {
-            box_.border_2().border_color(colors.text_faint.gpui())
-        })
+        .when(!checked, |box_| box_.border_2().border_color(colors.text_faint.gpui()))
         .when(checked, |box_| {
             box_.child(icons::element(Icon::Check, icons::SIZE_ROW, colors.on_accent, false))
         })
@@ -3541,12 +3461,8 @@ fn picker_footer<T: 'static>(
     let Some(picker) = &props.state.picker else {
         return div();
     };
-    let count = sf(
-        "updates.selected_count",
-        props.locale,
-        "count",
-        &picker.draft.len().to_string(),
-    );
+    let count =
+        sf("updates.selected_count", props.locale, "count", &picker.draft.len().to_string());
     let node = a11y::button(s("common.done", props.locale).to_owned());
     let confirm = div()
         .id("status-picker-confirm")
@@ -3563,11 +3479,7 @@ fn picker_footer<T: 'static>(
             let mode = picker.mode;
             let list = picker.draft.clone();
             move |this, _event, _window, cx| {
-                on_action(
-                    this,
-                    StatusAction::PickerConfirm { mode, list: list.clone() },
-                    cx,
-                );
+                on_action(this, StatusAction::PickerConfirm { mode, list: list.clone() }, cx);
             }
         }));
     div()
@@ -3689,13 +3601,7 @@ fn share_circle<T: 'static>(
                 .justify_center()
                 .child(icons::element(icon, icons::SIZE_MENU, colors.text_primary, false)),
         )
-        .child(
-            div()
-                .flex()
-                .justify_center()
-                .text_size(px(12.5))
-                .child(label),
-        )
+        .child(div().flex().justify_center().text_size(px(12.5)).child(label))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, action.clone(), cx);
         }));
@@ -3891,11 +3797,7 @@ fn author_card<T: 'static>(
                 .truncate()
                 .text_size(px(13.0))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(if dark_cover {
-                    STAGE_INK.gpui()
-                } else {
-                    colors.text_primary.gpui()
-                })
+                .text_color(if dark_cover { STAGE_INK.gpui() } else { colors.text_primary.gpui() })
                 .child(row.name.clone()),
         )
         .on_click(cx.listener(move |this, _event, _window, cx| {
@@ -3968,11 +3870,7 @@ fn my_status_card<T: 'static>(
                 .truncate()
                 .text_size(px(13.0))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(if dark_cover {
-                    STAGE_INK.gpui()
-                } else {
-                    colors.text_primary.gpui()
-                })
+                .text_color(if dark_cover { STAGE_INK.gpui() } else { colors.text_primary.gpui() })
                 .child(s("updates.my_status", props.locale).to_owned()),
         )
         .on_click(cx.listener(move |this, _event, _window, cx| {
@@ -4224,17 +4122,14 @@ fn viewer_header<T: 'static>(
                         .font_weight(FontWeight::MEDIUM)
                         .child(name),
                 )
-                .child(
-                    div()
-                        .text_size(px(13.0))
-                        .text_color(STAGE_INK_SECONDARY.gpui())
-                        .child(age_label(
-                            props.now_unix,
-                            item.posted_at,
-                            props.tz_offset_minutes,
-                            props.locale,
-                        )),
-                ),
+                .child(div().text_size(px(13.0)).text_color(STAGE_INK_SECONDARY.gpui()).child(
+                    age_label(
+                        props.now_unix,
+                        item.posted_at,
+                        props.tz_offset_minutes,
+                        props.locale,
+                    ),
+                )),
         )
         .child(stage_button(
             "status-viewer-kebab",
@@ -4285,11 +4180,7 @@ fn viewer_menu<T: 'static>(
             theme,
             "status-viewer-mute",
             Some(Icon::BellOff),
-            s(
-                if item.muted { "updates.unmute" } else { "updates.mute" },
-                props.locale,
-            )
-            .to_owned(),
+            s(if item.muted { "updates.unmute" } else { "updates.mute" }, props.locale).to_owned(),
             false,
             StatusAction::ToggleMuteAuthor { author_id: item.author_id.clone() },
             cx,
@@ -4716,35 +4607,30 @@ fn viewers_sheet<T: 'static>(
         })
         .collect();
     let mut card = div()
-                .w(px(stage_w))
-                .rounded(px(theme.radius.sheet))
-                .bg(VIEWERS_SHEET_FILL.gpui())
-                .px(px(theme.spacing.s4))
-                .py(px(theme.spacing.s3))
+        .w(px(stage_w))
+        .rounded(px(theme.radius.sheet))
+        .bg(VIEWERS_SHEET_FILL.gpui())
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s3))
+        .flex()
+        .flex_col()
+        .gap(px(theme.spacing.s1))
+        .child(
+            div()
                 .flex()
-                .flex_col()
-                .gap(px(theme.spacing.s1))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .child(
-                            div()
-                                .flex_1()
-                                .text_size(px(theme.type_scale.body2))
-                                .child(header),
-                        )
-                        .child(stage_button(
-                            "status-viewers-close",
-                            Icon::X,
-                            s("common.close", props.locale).to_owned(),
-                            STAGE_INK,
-                            false,
-                            StatusAction::ToggleViewers,
-                            cx,
-                            on_action,
-                        )),
-                );
+                .items_center()
+                .child(div().flex_1().text_size(px(theme.type_scale.body2)).child(header))
+                .child(stage_button(
+                    "status-viewers-close",
+                    Icon::X,
+                    s("common.close", props.locale).to_owned(),
+                    STAGE_INK,
+                    false,
+                    StatusAction::ToggleViewers,
+                    cx,
+                    on_action,
+                )),
+        );
     if !summary.is_empty() {
         card = card.child(
             div()
@@ -4869,11 +4755,7 @@ fn dialog_button<T: 'static>(
         .hover(|style| style.bg(colors.bg_search.gpui()))
         .text_size(px(theme.type_scale.body2))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(if danger {
-            colors.danger.gpui()
-        } else {
-            colors.accent.gpui()
-        })
+        .text_color(if danger { colors.danger.gpui() } else { colors.accent.gpui() })
         .child(label)
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, action.clone(), cx);
@@ -4930,12 +4812,7 @@ pub fn render_composer<T: 'static>(
     if composer.privacy_open {
         root = root.child(privacy_sheet(props, cx, on_action));
     }
-    if props
-        .state
-        .picker
-        .as_ref()
-        .is_some_and(|picker| picker.origin == PickerOrigin::Composer)
-    {
+    if props.state.picker.as_ref().is_some_and(|picker| picker.origin == PickerOrigin::Composer) {
         root = root.child(composer_picker(props, cx, on_action));
     }
     root
@@ -5003,8 +4880,7 @@ fn composer_top_bar<T: 'static>(
                 on_action(this, StatusAction::CycleFont, cx);
             }));
         let next = argb_color(composer_bg_argb(composer.background + 1));
-        let palette_node =
-            a11y::button(s("updates.background_color", props.locale).to_owned());
+        let palette_node = a11y::button(s("updates.background_color", props.locale).to_owned());
         let palette = div()
             .id("status-composer-palette")
             .size(px(44.0))
@@ -5065,11 +4941,7 @@ fn composer_text_field<T: 'static>(
                     3 => FontWeight::SEMIBOLD,
                     _ => FontWeight::NORMAL,
                 })
-                .text_color(if empty {
-                    COMPOSER_HINT.gpui()
-                } else {
-                    STAGE_INK.gpui()
-                })
+                .text_color(if empty { COMPOSER_HINT.gpui() } else { STAGE_INK.gpui() })
                 .child(if empty { hint } else { composer.draft.clone() }),
         )
         .on_click(cx.listener(move |this, _event, _window, cx| {
@@ -5155,22 +5027,14 @@ fn composer_caption<T: 'static>(
                 .overflow_hidden()
                 .truncate()
                 .text_size(px(15.0))
-                .text_color(if empty {
-                    CAPTION_HINT.gpui()
-                } else {
-                    STAGE_INK.gpui()
-                })
+                .text_color(if empty { CAPTION_HINT.gpui() } else { STAGE_INK.gpui() })
                 .child(if empty { hint } else { composer.draft.clone() }),
         )
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, StatusAction::FocusField(Field::ComposerCaption), cx);
         }));
-    let mut column = div()
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap(px(theme.spacing.s3))
-        .pb(px(theme.spacing.s2));
+    let mut column =
+        div().flex().flex_col().items_center().gap(px(theme.spacing.s3)).pb(px(theme.spacing.s2));
     if let Some(staged) = &composer.staged {
         column = column.child(
             div()
@@ -5563,11 +5427,7 @@ fn instagram_row<T: 'static>(
         )
         .child(switch(theme, on))
         .on_click(cx.listener(move |this, _event, _window, cx| {
-            on_action(
-                this,
-                StatusAction::ToggleCrossPost { facebook: false, on: !on },
-                cx,
-            );
+            on_action(this, StatusAction::ToggleCrossPost { facebook: false, on: !on }, cx);
         }));
     node.apply(row)
 }
@@ -5752,10 +5612,7 @@ mod tests {
         // 2026-12-10 14:31 at UTC+8.
         let posted = 1_796_900_000;
         let time = fmt_time(posted, 480);
-        assert_eq!(
-            age_label(posted + 3600, posted, 480, Locale::En),
-            format!("Today at {time}")
-        );
+        assert_eq!(age_label(posted + 3600, posted, 480, Locale::En), format!("Today at {time}"));
         assert_eq!(
             age_label(posted + 86_400, posted, 480, Locale::En),
             format!("Yesterday at {time}")
@@ -5769,10 +5626,7 @@ mod tests {
     #[test]
     fn my_subtitle_is_the_newest_time_or_the_add_prompt() {
         let now = 1_796_900_000;
-        assert_eq!(
-            my_status_subtitle(&[], now, 480, Locale::En),
-            "Tap to add a status update"
-        );
+        assert_eq!(my_status_subtitle(&[], now, 480, Locale::En), "Tap to add a status update");
         let mine = vec![item("1", "Me", now - 60, false, false)];
         assert!(my_status_subtitle(&mine, now, 480, Locale::En).starts_with("Today at "));
         let expired = vec![item("1", "Me", now - LIFETIME_SECS - 1, false, false)];
@@ -5813,10 +5667,7 @@ mod tests {
     #[test]
     fn audience_arithmetic_and_labels() {
         let contacts: Vec<String> = ["a", "b", "c"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(
-            recipients_for(AudienceMode::Contacts, &[], &contacts),
-            contacts
-        );
+        assert_eq!(recipients_for(AudienceMode::Contacts, &[], &contacts), contacts);
         assert_eq!(
             recipients_for(AudienceMode::Except, &["b".to_owned()], &contacts),
             vec!["a".to_owned(), "c".to_owned()]
@@ -5838,10 +5689,7 @@ mod tests {
         };
         assert_eq!(record.pill_label(Locale::En), "My contacts except (1)");
         assert_eq!(record.summary_label(Locale::En), "1 contacts excluded");
-        assert_eq!(
-            AudienceRecord::default().pill_label(Locale::En),
-            "My contacts"
-        );
+        assert_eq!(AudienceRecord::default().pill_label(Locale::En), "My contacts");
     }
 
     #[test]
@@ -5853,11 +5701,8 @@ mod tests {
             fetch: MediaFetch::Ready,
         };
         assert_eq!(photo.preview(Locale::En), "sunset");
-        photo.kind = StatusKind::Photo {
-            image: None,
-            caption: String::new(),
-            fetch: MediaFetch::Loading,
-        };
+        photo.kind =
+            StatusKind::Photo { image: None, caption: String::new(), fetch: MediaFetch::Loading };
         assert_eq!(photo.preview(Locale::En), "Photo");
         let mut voice = item("2", "Alya", 0, false, false);
         voice.kind = StatusKind::Voice { seconds: 12 };
@@ -5871,10 +5716,7 @@ mod tests {
             fetch: MediaFetch::Ready,
         };
         assert_eq!(video.view_seconds(), 42.0);
-        assert_eq!(
-            reactions_summary(&[("❤️".to_owned(), 2), ("😂".to_owned(), 0)]),
-            "❤️ 2"
-        );
+        assert_eq!(reactions_summary(&[("❤️".to_owned(), 2), ("😂".to_owned(), 0)]), "❤️ 2");
     }
 
     #[test]
@@ -5886,14 +5728,12 @@ mod tests {
         assert!(!state.create_menu_open && state.kebab_open);
         assert!(state.apply(&StatusAction::OpenPrivacy, Locale::En));
         assert_eq!(state.page, Page::Privacy);
-        assert!(!state.apply(
-            &StatusAction::SelectAudience { mode: AudienceMode::Except },
-            Locale::En
-        ));
-        assert!(!state.apply(
-            &StatusAction::ToggleCrossPost { facebook: true, on: true },
-            Locale::En
-        ));
+        assert!(
+            !state.apply(&StatusAction::SelectAudience { mode: AudienceMode::Except }, Locale::En)
+        );
+        assert!(
+            !state.apply(&StatusAction::ToggleCrossPost { facebook: true, on: true }, Locale::En)
+        );
         assert!(state.apply(&StatusAction::BackToFeed, Locale::En));
         assert_eq!(state.page, Page::Feed);
         assert!(state.apply(&StatusAction::ToggleMutedSection, Locale::En));
@@ -6007,10 +5847,7 @@ mod tests {
             font: 0,
         });
         assert!(state.apply(&empty, Locale::En));
-        assert_eq!(
-            state.composer.as_ref().unwrap().error.as_deref(),
-            Some("Type a status first.")
-        );
+        assert_eq!(state.composer.as_ref().unwrap().error.as_deref(), Some("Type a status first."));
         assert!(state.apply(&StatusAction::CycleBackground, Locale::En));
         assert_eq!(state.composer.as_ref().unwrap().background, 1);
         assert!(state.apply(&StatusAction::CycleFont, Locale::En));
@@ -6058,21 +5895,12 @@ mod tests {
         let mut state = StatusState::new();
         state.apply(&StatusAction::OpenPrivacy, Locale::En);
         assert!(state.apply(
-            &StatusAction::EditAudience {
-                mode: AudienceMode::Except,
-                list: vec!["b".to_owned()],
-            },
+            &StatusAction::EditAudience { mode: AudienceMode::Except, list: vec!["b".to_owned()] },
             Locale::En
         ));
         assert_eq!(state.picker.as_ref().unwrap().origin, PickerOrigin::Panel);
-        assert!(state.apply(
-            &StatusAction::PickerToggle { id: "a".to_owned() },
-            Locale::En
-        ));
-        assert!(state.apply(
-            &StatusAction::PickerToggle { id: "b".to_owned() },
-            Locale::En
-        ));
+        assert!(state.apply(&StatusAction::PickerToggle { id: "a".to_owned() }, Locale::En));
+        assert!(state.apply(&StatusAction::PickerToggle { id: "b".to_owned() }, Locale::En));
         assert_eq!(state.picker.as_ref().unwrap().draft, vec!["a".to_owned()]);
         assert!(state.apply(&StatusAction::PickerBack, Locale::En));
         assert!(state.picker.is_none());
