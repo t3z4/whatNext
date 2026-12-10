@@ -221,7 +221,6 @@ Main and staging are never touched. PR #624 stays draft.
   Port vocabulary still missing, by gap rather than
   omission: pairing QR and passkey events, star and
   reaction writes, drafts, chat filter and search state,
-  timezone offset for clock labels (live labels read UTC),
   own statuses, media pixels, and the keyring database key
   for the real session (the live slot therefore stays
   separate from the shipping session store). Shell-local
@@ -1253,3 +1252,41 @@ Main and staging are never touched. PR #624 stays draft.
   one formatting hunk in `frame_probe.rs`, 404 tests passed
   (402 before, plus the 2 probe unit tests), clippy clean
   under `-D warnings`.
+
+- Batch 14 live clock offset lane (branch
+  `fix/gpui-live-clock-offset`): live clock and day labels
+  read the device's local time instead of UTC. The egui
+  app resolves the local zone once (`TZ` naming an IANA
+  zone or a zoneinfo path, else the system zone, else a
+  UTC fallback) through `tzdb` and `tz-rs`, then reads
+  each timestamp's own offset, DST included, off the
+  `timestamp + offset` grid. The live adapter now does
+  the same with the same dependency pair and versions:
+  the one conversion every wire timestamp crosses maps
+  unix seconds to whole minutes on the local wall-clock
+  grid, and the snapshot's `now` crosses it too, so
+  `format_clock` and `format_day_label` need no offset
+  vocabulary of their own and the demo dataset is
+  unchanged. Two unit tests pin the reading: one fixed
+  instant at 22:18 UTC labels 06:18 in Asia/Makassar,
+  03:48 in Asia/Kolkata, 17:18 in America/New_York on
+  standard time and 18:18 there under daylight time,
+  with the no-zone fallback still reading 22:18; and
+  the Today/Yesterday boundary follows the local
+  midnight in Makassar, not the UTC one. The four
+  pre-existing `rustfmt` hunks in `live.rs` are folded
+  in. Gate on the worker box (`folk-upstash-gate14`):
+  clippy clean with and without `headless-shots` under
+  `-D warnings`, 438 tests passed (2 new), 438 passed
+  with `headless-shots` (1 ignored capture), and the
+  capture re-ran all 48 shots painted. `cargo fmt
+  --check` still reports 16 pre-existing diffs in other
+  files (none in `live.rs` or `model.rs`); they belong
+  to their own lanes. The base head does not compile
+  (`shell.rs` calls `get_or_insert_with` on a
+  `&mut TextStyleRefinement`), so the gate ran with a
+  one-line box-only correction to that call in the box
+  tree; this lane does not touch `shell.rs` and the
+  correction is not in its diff. UNVERIFIED: a live
+  paired session reading real message times (no live
+  pairing in this lane).

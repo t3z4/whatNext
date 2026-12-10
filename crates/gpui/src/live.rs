@@ -162,8 +162,55 @@ const STATUS_BROADCAST_JID: &str = "status@broadcast";
 /// the egui global search bounds its own.
 const SEARCH_LIMIT: usize = 200;
 
+/// The device's local zone, resolved once: the `TZ`
+/// environment variable when it names an IANA zone, else
+/// the system zone. `None` when neither resolves, in
+/// which case every helper below falls back to UTC. The
+/// same resolution the egui app's `live::timefmt` uses, so
+/// both apps read one clock on one device.
+fn local_zone() -> Option<tz::TimeZoneRef<'static>> {
+    static ZONE: std::sync::OnceLock<Option<tz::TimeZoneRef<'static>>> = std::sync::OnceLock::new();
+    *ZONE.get_or_init(|| {
+        if let Ok(tz) = std::env::var("TZ") {
+            let name = tz.trim().trim_start_matches(':');
+            if !name.is_empty() {
+                if let Some(zone) = tzdb::tz_by_name(name) {
+                    return Some(zone);
+                }
+                // A TZ that names a zoneinfo file path
+                // rather than a bare zone name.
+                if let Some(idx) = name.rfind("zoneinfo/") {
+                    if let Some(zone) = tzdb::tz_by_name(&name[idx + "zoneinfo/".len()..]) {
+                        return Some(zone);
+                    }
+                }
+            }
+        }
+        tzdb::local_tz()
+    })
+}
+
+/// Seconds the zone is ahead of UTC at `timestamp`
+/// (negative when behind), DST included.
+fn utc_offset_in_zone(timestamp: i64, zone: Option<tz::TimeZoneRef<'static>>) -> i64 {
+    zone.and_then(|zone| zone.find_local_time_type(timestamp).ok())
+        .map_or(0, |local| i64::from(local.ut_offset()))
+}
+
+/// Whole minutes on the zone's local wall-clock grid: the
+/// model's minute values are wall minutes, so
+/// `format_clock` and `format_day_label` read local time
+/// and local day boundaries with no offset of their own.
+/// This is the egui app's display grid (`timestamp +
+/// utc_offset`, then clock and day read off it) folded
+/// into the one conversion every wire timestamp crosses.
+fn minutes_in_zone(unix_seconds: i64, zone: Option<tz::TimeZoneRef<'static>>) -> i64 {
+    (unix_seconds + utc_offset_in_zone(unix_seconds, zone)).div_euclid(60)
+}
+
+/// [`minutes_in_zone`] for the device's local zone.
 fn minutes(unix_seconds: i64) -> i64 {
-    unix_seconds.div_euclid(60)
+    minutes_in_zone(unix_seconds, local_zone())
 }
 
 /// The avatar tint seed for one wire identity. The wire
@@ -982,10 +1029,7 @@ impl LiveBackend {
                 meta.photo_ref.clone()
             };
             let (chat_jid, message_id) = key.clone();
-            if self
-                .send(WireCommand::FetchPhoto { chat_jid, message_id, photo_ref })
-                .is_err()
-            {
+            if self.send(WireCommand::FetchPhoto { chat_jid, message_id, photo_ref }).is_err() {
                 if let Some(meta) = self.message_meta.get_mut(&key) {
                     meta.photo_fetch = PhotoFetch::Failed;
                 }
@@ -1732,19 +1776,18 @@ impl BackendPort for LiveBackend {
             view_once: false,
         };
         let key = (jid.clone(), wire_id);
-        self.message_meta
-            .insert(
-                key.clone(),
-                MessageMeta {
-                    sender_jid: None,
-                    from_me: true,
-                    timestamp: now,
-                    is_photo: false,
-                    view_once: false,
-                    photo_ref: None,
-                    photo_fetch: PhotoFetch::Idle,
-                },
-            );
+        self.message_meta.insert(
+            key.clone(),
+            MessageMeta {
+                sender_jid: None,
+                from_me: true,
+                timestamp: now,
+                is_photo: false,
+                view_once: false,
+                photo_ref: None,
+                photo_fetch: PhotoFetch::Idle,
+            },
+        );
         self.messages.insert(key, message);
         if let Some(entry) = self.chats.get_mut(&jid) {
             entry.chat.last_activity = minutes(now);
@@ -2165,14 +2208,13 @@ impl BackendPort for LiveBackend {
     }
 
     /// The cache assembled on the wall clock, in the same
-    /// whole minutes the wire timestamps map to. The port
-    /// carries no timezone offset yet, so clock labels read
-    /// UTC until that vocabulary lands.
+    /// local whole minutes the wire timestamps map to, so
+    /// clock and day labels read the device's local time.
     fn snapshot(&self) -> DemoModel {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |elapsed| i64::try_from(elapsed.as_secs() / 60).unwrap_or(0));
-        assemble_snapshot(self, Some(now))
+            .map_or(0, |elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(0));
+        assemble_snapshot(self, Some(minutes(now)))
     }
 }
 
@@ -2412,8 +2454,8 @@ mod tests {
         assert_eq!(chats[0].kind, ChatKind::Direct);
         assert_eq!(chats[0].unread_count, 2);
         // Activity follows the newest message (the photo, a minute
-        // after the roster row), in whole minutes.
-        assert_eq!(chats[0].last_activity, 1_700_000_360 / 60);
+        // after the roster row), in local wall-clock minutes.
+        assert_eq!(chats[0].last_activity, minutes(1_700_000_360));
         assert_eq!(chats[1].kind, ChatKind::Group);
         // Muted group unread stays out of the badge.
         assert_eq!(live.unread_badge_count(), 2);
@@ -3043,14 +3085,54 @@ mod tests {
         assert_eq!(snapshot.selected_chat(), None);
     }
 
+    #[test]
+    fn clock_labels_read_the_local_offset_not_utc() {
+        // 14 November 2023, 22:18:20 UTC.
+        let at = 1_700_000_300;
+        // No resolved zone falls back to UTC, the egui
+        // app's fallback and this adapter's old reading.
+        assert_eq!(format_clock(minutes_in_zone(at, None)), "22:18");
+        // Ahead of UTC the label crosses midnight: the
+        // same instant is 06:18 on the 15th in Makassar
+        // (UTC+8) and 03:48 on the 15th in Kolkata
+        // (UTC+5:30, so the offset is minutes, not hours).
+        let makassar = tzdb::tz_by_name("Asia/Makassar");
+        assert_eq!(format_clock(minutes_in_zone(at, makassar)), "06:18");
+        let kolkata = tzdb::tz_by_name("Asia/Kolkata");
+        assert_eq!(format_clock(minutes_in_zone(at, kolkata)), "03:48");
+        // Behind UTC it stays on the 14th: 17:18 in New
+        // York on standard time (UTC-5), and the July
+        // reading of the same UTC clock is 18:18 under
+        // daylight time (UTC-4).
+        let new_york = tzdb::tz_by_name("America/New_York");
+        assert_eq!(format_clock(minutes_in_zone(at, new_york)), "17:18");
+        assert_eq!(format_clock(minutes_in_zone(1_689_373_100, new_york)), "18:18");
+    }
+
+    #[test]
+    fn day_labels_follow_the_local_day_boundary() {
+        let makassar = tzdb::tz_by_name("Asia/Makassar");
+        // Now: 15 November 2023, 01:00 UTC, which is
+        // 09:00 on the 15th in Makassar.
+        let now = minutes_in_zone(1_700_010_000, makassar);
+        // 17:30 UTC on the 14th is 01:30 on the 15th in
+        // Makassar: today locally, yesterday on the UTC
+        // grid the labels used to read.
+        let early = minutes_in_zone(1_699_983_000, makassar);
+        assert_eq!(crate::model::format_day_label(early, now), "Today");
+        assert_eq!(format_clock(early), "01:30");
+        // 15:30 UTC on the 14th is 23:30 on the 14th in
+        // Makassar: yesterday, two hours before `early`
+        // across the local midnight.
+        let late = minutes_in_zone(1_699_975_800, makassar);
+        assert_eq!(crate::model::format_day_label(late, now), "Yesterday");
+        assert_eq!(format_clock(late), "23:30");
+    }
+
     fn media_message(id: &str, media: MediaKind, timestamp: i64) -> LiveMessage {
         let mut message = LiveMessage::text(id, DM, None, "", timestamp, false);
-        message.kind = LiveMessageKind::Media {
-            media,
-            caption: String::new(),
-            seconds: 0,
-            size_bytes: 0,
-        };
+        message.kind =
+            LiveMessageKind::Media { media, caption: String::new(), seconds: 0, size_bytes: 0 };
         message
     }
 
@@ -3080,11 +3162,8 @@ mod tests {
         document.document_thumbnail = Some(vec![0xff, 0xd8, 4]);
         live.apply_wire_event(WireEvent::MessageUpsert(document));
         let mut location = LiveMessage::text("l1", DM, None, "", 1_700_000_640, false);
-        location.kind = LiveMessageKind::Location {
-            name: "Studio".to_owned(),
-            latitude: 0.0,
-            longitude: 0.0,
-        };
+        location.kind =
+            LiveMessageKind::Location { name: "Studio".to_owned(), latitude: 0.0, longitude: 0.0 };
         location.location_thumbnail = Some(vec![0xff, 0xd8, 5]);
         live.apply_wire_event(WireEvent::MessageUpsert(location));
         // A photo with an empty thumbnail payload and a

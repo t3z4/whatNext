@@ -3928,6 +3928,8 @@ dependencies = [
  "gpui_ce_wgpu",
  "image",
  "store",
+ "tz-rs",
+ "tzdb",
 ]
 
 [[package]]
