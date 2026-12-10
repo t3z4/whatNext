@@ -846,48 +846,18 @@ impl App {
                         .filter(|c| crate::countries::matches(c, &self.session.country_search))
                         .collect();
                     // Keyboard highlight over the filtered
-                    // rows: resets to the first match when
-                    // the query changes, arrows move it, and
-                    // Enter picks it, the combobox contract
-                    // the pointer-only list lacked.
-                    let hl_id = egui::Id::unique("country_picker_highlight");
-                    let hl_query_id = egui::Id::unique("country_picker_highlight_query");
-                    let mut highlight = ui.ctx().data(|d| d.get_temp::<usize>(hl_id)).unwrap_or(0);
-                    let hl_query = ui
-                        .ctx()
-                        .data(|d| d.get_temp::<String>(hl_query_id))
-                        .unwrap_or_default();
-                    if hl_query != self.session.country_search || !was_open {
-                        highlight = 0;
+                    // rows, Enter picking it: the combobox
+                    // contract the pointer-only list lacked.
+                    let (highlight, highlight_moved, enter) = country_picker_highlight(
+                        ui,
+                        &self.session.country_search,
+                        was_open,
+                        !exiting && search_resp.has_focus(),
+                        filtered.len(),
+                    );
+                    if enter {
+                        chosen = filtered.get(highlight).copied();
                     }
-                    let mut highlight_moved = false;
-                    if !exiting && search_resp.has_focus() {
-                        let (down, up, enter) = ui.ctx().input(|i| {
-                            (
-                                i.key_pressed(egui::Key::ArrowDown),
-                                i.key_pressed(egui::Key::ArrowUp),
-                                i.key_pressed(egui::Key::Enter),
-                            )
-                        });
-                        if down {
-                            highlight = combobox_highlight(highlight, filtered.len(), 1);
-                            highlight_moved = true;
-                        }
-                        if up {
-                            highlight = combobox_highlight(highlight, filtered.len(), -1);
-                            highlight_moved = true;
-                        }
-                        if enter {
-                            chosen = filtered.get(highlight).copied();
-                        }
-                    }
-                    if highlight >= filtered.len() {
-                        highlight = filtered.len().saturating_sub(1);
-                    }
-                    ui.ctx().data_mut(|d| {
-                        d.insert_temp(hl_id, highlight);
-                        d.insert_temp(hl_query_id, self.session.country_search.clone());
-                    });
                     crate::widgets::show_scroll_rows(
                         ui,
                         "country_list",
@@ -1469,6 +1439,57 @@ fn combobox_highlight(current: usize, len: usize, delta: i32) -> usize {
     }
     let next = current as i64 + i64::from(delta);
     next.clamp(0, len as i64 - 1) as usize
+}
+
+/// One frame of the country picker's keyboard highlight:
+/// resets to the first match when the query changes or the
+/// picker just opened, arrows move it while the search
+/// field holds focus, and the third return reports Enter.
+/// State rides in temp data beside the picker, like its
+/// open latch.
+fn country_picker_highlight(
+    ui: &egui::Ui,
+    query: &str,
+    was_open: bool,
+    keys_live: bool,
+    len: usize,
+) -> (usize, bool, bool) {
+    let hl_id = egui::Id::unique("country_picker_highlight");
+    let hl_query_id = egui::Id::unique("country_picker_highlight_query");
+    let mut highlight = ui.ctx().data(|d| d.get_temp::<usize>(hl_id)).unwrap_or(0);
+    let hl_query =
+        ui.ctx().data(|d| d.get_temp::<String>(hl_query_id)).unwrap_or_default();
+    if hl_query != query || !was_open {
+        highlight = 0;
+    }
+    let mut moved = false;
+    let mut enter = false;
+    if keys_live {
+        let (down, up, pressed_enter) = ui.ctx().input(|i| {
+            (
+                i.key_pressed(egui::Key::ArrowDown),
+                i.key_pressed(egui::Key::ArrowUp),
+                i.key_pressed(egui::Key::Enter),
+            )
+        });
+        if down {
+            highlight = combobox_highlight(highlight, len, 1);
+            moved = true;
+        }
+        if up {
+            highlight = combobox_highlight(highlight, len, -1);
+            moved = true;
+        }
+        enter = pressed_enter;
+    }
+    if highlight >= len {
+        highlight = len.saturating_sub(1);
+    }
+    ui.ctx().data_mut(|d| {
+        d.insert_temp(hl_id, highlight);
+        d.insert_temp(hl_query_id, query.to_owned());
+    });
+    (highlight, moved, enter)
 }
 
 fn country_picker_rect(
