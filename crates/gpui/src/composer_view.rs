@@ -50,8 +50,9 @@
 //!   ladder, not shaped text. Candidate-window placement is rough
 //!   until a shaped-line cache lands; the ranges themselves are
 //!   exact UTF-16 forwards into `ComposerState`.
-//! - Button glyphs are text placeholders. Native parity needs the
-//!   WDS SVG paths; no icon asset exists in the spike yet.
+//! - Button marks paint through the vector icon facade
+//!   (`crate::icons`); the formatting letters stay text, as
+//!   native paints them.
 //! - Formatting shortcuts (`secondary-b/i`, `secondary-shift-x/m`)
 //!   are a local choice, not a measured native binding.
 
@@ -70,6 +71,7 @@ use crate::a11y;
 use crate::composer::{
     Clipboard, ClipboardPayload, ComposerState, Format, PasteOutcome, TextDirection,
 };
+use crate::icons::{self, Icon};
 use crate::theme::{Scheme, Theme};
 
 /// Key context every composer binding is scoped to. The root
@@ -1076,7 +1078,7 @@ impl ComposerView {
         &self,
         theme: Theme,
         id: &'static str,
-        glyph: &'static str,
+        icon: Icon,
         label: &'static str,
         active: bool,
         toggles: bool,
@@ -1093,10 +1095,13 @@ impl ComposerView {
             .items_center()
             .justify_center()
             .cursor_pointer()
-            .text_size(px(theme.type_scale.heading))
-            .text_color(if active { colors.accent.gpui() } else { colors.text_secondary.gpui() })
             .when(active, |button| button.bg(colors.chip_active.gpui()))
-            .child(glyph)
+            .child(icons::element(
+                icon,
+                icons::SIZE_CONTROL,
+                if active { colors.accent } else { colors.text_secondary },
+                active,
+            ))
     }
 
     fn formatting_toolbar(
@@ -1400,9 +1405,12 @@ impl ComposerView {
             .justify_center()
             .cursor_pointer()
             .bg(colors.accent.gpui())
-            .text_color(colors.on_accent.gpui())
-            .text_size(px(theme.type_scale.heading))
-            .child(if send { "\u{27a4}" } else { "\u{1f399}" })
+            .child(icons::element(
+                if send { Icon::Send } else { Icon::Mic },
+                icons::SIZE_CONTROL,
+                colors.on_accent,
+                true,
+            ))
             .on_click(cx.listener(move |this, _event, window, cx| {
                 if send {
                     this.send(window, cx);
@@ -1479,7 +1487,7 @@ impl Render for ComposerView {
                         self.icon_button(
                             theme,
                             "composer-emoji",
-                            "\u{263a}",
+                            Icon::Smile,
                             "Emoji",
                             self.emoji_open,
                             true,
@@ -1496,7 +1504,7 @@ impl Render for ComposerView {
                         self.icon_button(
                             theme,
                             "composer-attach",
-                            "\u{ff0b}",
+                            Icon::Plus,
                             "Attach",
                             false,
                             false,
