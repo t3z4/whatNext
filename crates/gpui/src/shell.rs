@@ -175,7 +175,7 @@ use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::info_dock::{
     self, Disappearing, GalleryItem, GroupDock, GroupField, InfoAction, InfoDockProps, InfoSubpage,
-    MediaCounts, MediaTab, Member, StarredEntry,
+    JoinRequest, MediaCounts, MediaTab, Member, ReportedEntry, StarredEntry,
 };
 use crate::live::LiveBackend;
 use crate::media::{self, AttachKind, GalleryState, MediaAction, PickerState, PickerTab};
@@ -1161,6 +1161,8 @@ enum ConfirmAction {
     RemoveGroupMember,
     /// Remove the group's photo.
     RemoveGroupPhoto(ChatId),
+    /// Report one group message to its admins.
+    ReportToAdmins(MessageId),
     /// Settings chat history: archive every chat that
     /// is not archived yet.
     ArchiveAllChats,
@@ -1430,6 +1432,20 @@ pub struct Shell {
     group_subject_draft: String,
     group_description_draft: String,
     group_draft_chat: Option<ChatId>,
+    /// Member list search and cap standing, reset when
+    /// the drawer opens, the egui dock reset.
+    group_member_search: String,
+    group_member_search_open: bool,
+    group_members_expanded: bool,
+    /// The add-participant share-history switch.
+    group_share_history: bool,
+    /// Own member label draft, its seed chat, whether
+    /// the editor stands open under the member list,
+    /// and whether a save is in flight.
+    group_label_draft: String,
+    group_label_draft_chat: Option<ChatId>,
+    group_label_open: bool,
+    group_label_pending: bool,
     /// A member removal waiting on its confirm dialog:
     /// group, member address, member name.
     group_remove_member: Option<(ChatId, String, String)>,
@@ -1673,6 +1689,14 @@ impl Shell {
             group_subject_draft: String::new(),
             group_description_draft: String::new(),
             group_draft_chat: None,
+            group_member_search: String::new(),
+            group_member_search_open: false,
+            group_members_expanded: false,
+            group_share_history: false,
+            group_label_draft: String::new(),
+            group_label_draft_chat: None,
+            group_label_open: false,
+            group_label_pending: false,
             group_remove_member: None,
             disappearing: HashMap::new(),
             locked_chats: HashSet::new(),
@@ -2455,13 +2479,21 @@ impl Shell {
                 }
             }
             // Management writes paint from the refreshed
-            // group record; a refusal speaks as a notice.
+            // group record; a refusal speaks as a notice,
+            // and so does a success that carries its own
+            // words (the history outcome, the report).
+            // The reported fetch's failure stands on its
+            // page with the retry, never also a toast.
             _ => {
-                if !success {
+                if action == GroupActionKind::SetMemberLabel {
+                    self.group_label_pending = false;
+                }
+                if action != GroupActionKind::FetchReported {
                     if let Some(message) = message {
                         self.pending_notices.push(message);
                     }
                 }
+                let _ = success;
             }
         }
     }
@@ -2890,6 +2922,14 @@ impl Shell {
                         .unwrap_or_default();
                 }
             }
+            if self.group_label_draft_chat != Some(id) {
+                self.group_label_draft_chat = Some(id);
+                self.group_label_draft = self
+                    .backend
+                    .group_info(id)
+                    .and_then(|info| info.own_label)
+                    .unwrap_or_default();
+            }
         }
     }
 
@@ -2901,6 +2941,10 @@ impl Shell {
         self.platform.drawer_open = !self.platform.drawer_open;
         if self.platform.drawer_open {
             self.drawer_subpage = InfoSubpage::Root;
+            self.group_member_search.clear();
+            self.group_member_search_open = false;
+            self.group_members_expanded = false;
+            self.group_label_open = false;
             // A group dock reads the member record; ask
             // for it on open, fetch-once in the adapter.
             if let Some(id) = self.open_chat {
@@ -3023,6 +3067,12 @@ impl Shell {
                 if self.message_editable(id) {
                     items.push(MenuItem::new(self.label("common.edit", "Edit")));
                 }
+                // Report to admins stands only where the
+                // group allows admin reports and the
+                // message is another member's.
+                if self.message_reportable_to_admins(id) {
+                    items.push(MenuItem::new("Report to admins"));
+                }
                 items.push(MenuItem::separator());
                 items.push(MenuItem::danger(self.label("common.delete", "Delete")));
                 items
@@ -3038,6 +3088,20 @@ impl Shell {
                 .iter()
                 .any(|message| message.id == id && voice::can_edit(message, now))
         })
+    }
+
+    fn message_reportable_to_admins(&self, id: MessageId) -> bool {
+        let Some(chat_id) = self.open_chat else {
+            return false;
+        };
+        let allowed = self
+            .backend
+            .group_info(chat_id)
+            .is_some_and(|info| info.permissions.allow_admin_reports == Some(true));
+        allowed
+            && self.model().messages_for(chat_id).iter().any(|message| {
+                message.id == id && message.sender != Sender::Me
+            })
     }
 
     fn message_starred(&self, id: MessageId) -> bool {
@@ -3142,7 +3206,27 @@ impl Shell {
                 self.start_edit(id, cx);
             }
             (MenuKind::Message(id), index)
-                if index == if self.message_editable(id) { 5 } else { 4 } =>
+                if self.message_reportable_to_admins(id)
+                    && index == 3 + usize::from(self.message_editable(id)) =>
+            {
+                let name = self
+                    .open_chat
+                    .and_then(|chat_id| self.model().chat(chat_id))
+                    .map_or_else(String::new, |chat| chat.name.clone());
+                self.open_confirm(
+                    "Report to admins",
+                    &format!("Send this message to the admins of {name} for review?"),
+                    "Send",
+                    false,
+                    ConfirmAction::ReportToAdmins(id),
+                    cx,
+                );
+            }
+            (MenuKind::Message(id), index)
+                if index
+                    == 4
+                        + usize::from(self.message_editable(id))
+                        + usize::from(self.message_reportable_to_admins(id)) =>
             {
                 self.open_confirm(
                     "Delete message?",
@@ -3262,6 +3346,9 @@ impl Shell {
             ConfirmAction::RemoveGroupPhoto(_) => {
                 unreachable!("group photo confirm has its own path")
             }
+            ConfirmAction::ReportToAdmins(_) => {
+                unreachable!("report to admins confirm has its own path")
+            }
             ConfirmAction::ArchiveAllChats
             | ConfirmAction::ClearAllChats
             | ConfirmAction::DeleteAllChats => {
@@ -3341,6 +3428,17 @@ impl Shell {
                 }
                 Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
             },
+            ConfirmAction::ReportToAdmins(message_id) => {
+                if let Some(chat_id) = self.open_chat {
+                    match self.backend.report_message_to_admins(chat_id, message_id) {
+                        Ok(()) => {
+                            self.drain_backend_events();
+                            cx.notify();
+                        }
+                        Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+                    }
+                }
+            }
             ConfirmAction::DeleteChat(id) => match self.backend.delete_chat(id) {
                 Ok(()) => {
                     self.drain_backend_events();
@@ -3565,6 +3663,21 @@ impl Shell {
                 }
                 // Opening the invite page fetches the
                 // link when none stands, the egui rule.
+                if page == InfoSubpage::GroupReported {
+                    // Opening the page fetches once; a
+                    // standing list or failure paints as
+                    // it stands, the egui fetch-once.
+                    if let Some(id) = self.open_chat {
+                        let standing = self.backend.group_info(id);
+                        if standing
+                            .as_ref()
+                            .is_some_and(|info| info.reported.is_none() && info.reported_error.is_none())
+                        {
+                            let _ = self.backend.request_reported_messages(id);
+                            self.drain_backend_events();
+                        }
+                    }
+                }
                 if page == InfoSubpage::GroupInvite {
                     if let Some(id) = self.open_chat {
                         let standing =
@@ -3699,7 +3812,12 @@ impl Shell {
             InfoAction::AddParticipant(index) => {
                 if let Some(id) = self.open_chat {
                     if let Some(candidate) = self.group_add_candidates(id).into_iter().nth(index) {
-                        match self.backend.add_group_participants(id, &[candidate]) {
+                        let added = if self.group_share_history {
+                            self.backend.add_group_participants_with_history(id, &[candidate])
+                        } else {
+                            self.backend.add_group_participants(id, &[candidate])
+                        };
+                        match added {
                             Ok(()) => {
                                 self.drain_backend_events();
                                 self.drawer_subpage = InfoSubpage::Root;
@@ -3804,6 +3922,72 @@ impl Shell {
                 self.group_write(cx, |backend, id| {
                     backend.set_group_permission(id, permission, enabled)
                 })
+            }
+            InfoAction::ToggleMemberSearch => {
+                self.group_member_search_open = !self.group_member_search_open;
+                if self.group_member_search_open {
+                    self.text_target = TextTarget::GroupInfo(GroupField::MemberSearch);
+                    self.pending_focus = PendingFocus::Shell;
+                }
+                cx.notify();
+            }
+            InfoAction::SeeAllMembers => {
+                self.group_members_expanded = true;
+                cx.notify();
+            }
+            InfoAction::OpenMemberLabelEditor => {
+                self.seed_group_drafts();
+                self.group_label_open = true;
+                self.text_target = TextTarget::GroupInfo(GroupField::MemberLabel);
+                self.pending_focus = PendingFocus::Shell;
+                cx.notify();
+            }
+            InfoAction::SaveMemberLabel => {
+                if let Some(id) = self.open_chat {
+                    let label = self.group_label_draft.clone();
+                    match self.backend.set_own_member_label(id, &label) {
+                        Ok(()) => {
+                            self.group_label_pending = true;
+                            self.group_label_open = false;
+                            self.drain_backend_events();
+                            cx.notify();
+                        }
+                        Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+                    }
+                }
+            }
+            InfoAction::ToggleShareHistory => {
+                self.group_share_history = !self.group_share_history;
+                cx.notify();
+            }
+            InfoAction::RetryHistoryShare => {
+                self.group_write(cx, |backend, id| backend.retry_group_history_share(id))
+            }
+            InfoAction::FetchJoinRequests => {
+                self.group_write(cx, |backend, id| backend.request_join_requests(id))
+            }
+            InfoAction::ReviewJoinRequest(index, approve) => {
+                if let Some(id) = self.open_chat {
+                    if let Some(request) = self
+                        .backend
+                        .group_info(id)
+                        .and_then(|info| info.join_requests)
+                        .and_then(|requests| requests.into_iter().nth(index))
+                    {
+                        match self.backend.review_join_request(id, &request.address, approve) {
+                            Ok(()) => {
+                                self.drain_backend_events();
+                                cx.notify();
+                            }
+                            Err(error) => {
+                                self.toast(ToastKind::Info, error.to_string(), None, cx)
+                            }
+                        }
+                    }
+                }
+            }
+            InfoAction::RetryReported => {
+                self.group_write(cx, |backend, id| backend.request_reported_messages(id))
             }
             InfoAction::OpenBusinessCatalog => {
                 if let Some(chat_id) = self.open_chat {
@@ -10672,6 +10856,10 @@ impl Shell {
                 cx.notify();
             }
             TextTarget::InChatSearch => self.on_search_action(SearchAction::InChatNext, cx),
+            TextTarget::GroupInfo(GroupField::MemberLabel) => {
+                self.on_info_action(InfoAction::SaveMemberLabel, cx)
+            }
+            TextTarget::GroupInfo(GroupField::MemberSearch) => cx.notify(),
             TextTarget::GroupInfo(_) => self.on_info_action(InfoAction::SaveGroupInfo, cx),
             TextTarget::Calls(calls::Field::LinkInput) => {
                 self.on_calls_action(CallsAction::PreviewLink, cx)
@@ -10841,6 +11029,8 @@ impl Shell {
             TextTarget::GroupInfo(field) => match field {
                 GroupField::Subject => edit(&mut self.group_subject_draft),
                 GroupField::Description => edit(&mut self.group_description_draft),
+                GroupField::MemberSearch => edit(&mut self.group_member_search),
+                GroupField::MemberLabel => edit(&mut self.group_label_draft),
             },
             TextTarget::Media(field) => match field {
                 media::FieldId::Caption => edit(&mut self.staged_caption),
@@ -11803,15 +11993,28 @@ impl Shell {
         // Group members paint from the port record,
         // never the subtitle: admin badges, labels and
         // the self row are the backend's facts. The
-        // painted list caps at the egui 200.
+        // search filters name, member label and the
+        // self row's "You", and the painted list caps
+        // at the egui 200 until See all lifts it; each
+        // row keeps its full-list index for its actions.
         let group_info = if chat.is_group() { self.backend.group_info(chat.id) } else { None };
-        let member_owned: Vec<(String, String, bool, bool)> = group_info
+        let query = self.group_member_search.trim().to_lowercase();
+        let filtered: Vec<(usize, String, String, bool, bool)> = group_info
             .as_ref()
             .map(|info| {
                 info.members
                     .iter()
-                    .take(200)
-                    .map(|member| {
+                    .enumerate()
+                    .filter(|(_, member)| {
+                        query.is_empty()
+                            || member.label.to_lowercase().contains(&query)
+                            || member
+                                .member_label
+                                .as_deref()
+                                .is_some_and(|label| label.to_lowercase().contains(&query))
+                            || (member.is_self && "you".contains(&query))
+                    })
+                    .map(|(index, member)| {
                         let name = if member.is_self {
                             "You".to_owned()
                         } else if member.label.is_empty() {
@@ -11820,6 +12023,7 @@ impl Shell {
                             member.label.clone()
                         };
                         (
+                            index,
                             name,
                             member.member_label.clone().unwrap_or_default(),
                             member.admin,
@@ -11829,13 +12033,45 @@ impl Shell {
                     .collect()
             })
             .unwrap_or_default();
+        let shown = if self.group_members_expanded {
+            filtered.len()
+        } else {
+            filtered.len().min(200)
+        };
+        let see_all_more = (filtered.len() > shown).then(|| filtered.len() - shown);
+        let member_owned: Vec<(usize, String, String, bool, bool)> =
+            filtered.into_iter().take(shown).collect();
         let members: Vec<Member<'_>> = member_owned
             .iter()
-            .map(|(name, subtitle, admin, is_self)| Member {
+            .map(|(index, name, subtitle, admin, is_self)| Member {
+                index: *index,
                 name,
                 subtitle,
                 admin: *admin,
                 is_self: *is_self,
+            })
+            .collect();
+        let request_owned: Vec<String> = group_info
+            .as_ref()
+            .and_then(|info| info.join_requests.as_ref())
+            .map(|requests| requests.iter().map(|request| request.label.clone()).collect())
+            .unwrap_or_default();
+        let requests: Vec<JoinRequest<'_>> =
+            request_owned.iter().map(|name| JoinRequest { name }).collect();
+        let reported_owned: Vec<(Option<(String, String)>, String)> = group_info
+            .as_ref()
+            .and_then(|info| info.reported.as_ref())
+            .map(|rows| {
+                rows.iter()
+                    .map(|row| (row.snippet.clone(), row.reporters.join(", ")))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let reported: Vec<ReportedEntry<'_>> = reported_owned
+            .iter()
+            .map(|(snippet, reporters)| ReportedEntry {
+                snippet: snippet.as_ref().map(|(sender, text)| (sender.as_str(), text.as_str())),
+                reporters,
             })
             .collect();
         let candidate_owned: Vec<String> = if chat.is_group() {
@@ -11848,7 +12084,14 @@ impl Shell {
         };
         let candidates: Vec<Member<'_>> = candidate_owned
             .iter()
-            .map(|name| Member { name, subtitle: "", admin: false, is_self: false })
+            .enumerate()
+            .map(|(index, name)| Member {
+                index,
+                name,
+                subtitle: "",
+                admin: false,
+                is_self: false,
+            })
             .collect();
         let business_profile =
             (chat.kind == ChatKind::Direct).then(|| self.chat_business_profile_load(chat.id));
@@ -11890,6 +12133,18 @@ impl Shell {
                 },
                 add_candidates: &candidates,
                 has_photo: chat.photo.is_some(),
+                member_search_open: self.group_member_search_open,
+                member_search: &self.group_member_search,
+                see_all_more,
+                share_history: self.group_share_history,
+                history_retry: info.history_retry,
+                member_label_draft: &self.group_label_draft,
+                own_label: info.own_label.as_deref(),
+                member_label_open: self.group_label_open,
+                member_label_pending: self.group_label_pending,
+                join_requests: info.join_requests.as_ref().map(|_| requests.as_slice()),
+                reported: info.reported.as_ref().map(|_| reported.as_slice()),
+                reported_error: info.reported_error.as_deref(),
             });
         }
         props.disappearing = self.disappearing.get(&chat.id).copied().unwrap_or_default();

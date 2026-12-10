@@ -1874,7 +1874,9 @@ mod driver {
             let members: Vec<info_dock::Member<'_>> = if chat.is_group() {
                 chat.subtitle
                     .split(", ")
-                    .map(|name| info_dock::Member {
+                    .enumerate()
+                    .map(|(index, name)| info_dock::Member {
+                        index,
                         name,
                         subtitle: "",
                         admin: name == "You",

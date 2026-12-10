@@ -34,8 +34,14 @@
 //! settings, encryption, disappearing, chat lock, members
 //! (the Add member row leading, per-member admin and
 //! remove controls for own admins), favorite, clear,
-//! exit, then the management rows (group settings and
-//! invite link) drilling inside the dock, the egui order.
+//! exit, then the management rows (group settings,
+//! invite link, reported messages for admins and
+//! member requests under approval) drilling inside
+//! the dock, the egui order. The member list carries
+//! its search toggle, the 200-row cap with the See
+//! all tail, and the self row's member-tag editor;
+//! the invite page paints the link's QR over its text,
+//! the egui page whole.
 //! There is no group report row:
 //! reports in this client are per message, matching the egui
 //! dock's ruling.
@@ -100,6 +106,10 @@ pub enum InfoSubpage {
     /// Add participant picker: roster contacts who are
     /// not members yet, a tap adds.
     AddParticipants,
+    /// Member requests review, under approval.
+    GroupRequests,
+    /// Reported messages, admins only.
+    GroupReported,
 }
 
 impl InfoSubpage {
@@ -123,6 +133,8 @@ impl InfoSubpage {
             Self::GroupSettings => "Group settings",
             Self::GroupInvite => "Invite link",
             Self::AddParticipants => "Add participant",
+            Self::GroupRequests => "Member requests",
+            Self::GroupReported => "Reported messages",
         }
     }
 
@@ -300,6 +312,9 @@ impl MediaCounts {
 /// One group member row, caller-resolved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Member<'a> {
+    /// Index into the caller's full member slice, so a
+    /// filtered or capped row still names its member.
+    pub index: usize,
     /// Display name.
     pub name: &'a str,
     /// About / phone line under the name; empty hides it.
@@ -341,6 +356,24 @@ pub enum GroupPermission {
 pub enum GroupField {
     Subject,
     Description,
+    MemberSearch,
+    MemberLabel,
+}
+
+/// One pending membership request row, caller-resolved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct JoinRequest<'a> {
+    pub name: &'a str,
+}
+
+/// One reported-message row, caller-resolved: the
+/// archived sender and body when this device holds
+/// the message, and the reporters joined for the
+/// by-line (empty hides it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReportedEntry<'a> {
+    pub snippet: Option<(&'a str, &'a str)>,
+    pub reporters: &'a str,
 }
 
 /// The group management data behind the dock: own role,
@@ -361,6 +394,31 @@ pub struct GroupDock<'a> {
     /// A photo stands on the group, so Remove photo
     /// offers.
     pub has_photo: bool,
+    /// Member search field standing and its query.
+    pub member_search_open: bool,
+    pub member_search: &'a str,
+    /// Rows hidden past the painted cap; the See all
+    /// tail names the count, `None` hides the tail.
+    pub see_all_more: Option<usize>,
+    /// The add-participant share-history switch.
+    pub share_history: bool,
+    /// A retryable history share stands, so the
+    /// settings page offers its retry.
+    pub history_retry: bool,
+    /// Own member label draft and standing value; the
+    /// editor saves only a changed draft, the egui
+    /// gate, and stands open under the member list
+    /// when the self row's tag action opened it.
+    pub member_label_draft: &'a str,
+    pub own_label: Option<&'a str>,
+    pub member_label_open: bool,
+    pub member_label_pending: bool,
+    /// Pending requests; `None` until a fetch answered.
+    pub join_requests: Option<&'a [JoinRequest<'a>]>,
+    /// Reported messages; `None` until the fetch
+    /// answered, with its failure line apart.
+    pub reported: Option<&'a [ReportedEntry<'a>]>,
+    pub reported_error: Option<&'a str>,
 }
 
 /// One starred-message row on the starred sub-page.
@@ -462,6 +520,25 @@ pub enum InfoAction {
     SetLocked(bool),
     /// A permission radio or switch.
     SetGroupPermission(GroupPermission, bool),
+    /// Member header search toggle.
+    ToggleMemberSearch,
+    /// See all tail: lift the member cap.
+    SeeAllMembers,
+    /// Self row member-tag action: open the editor.
+    OpenMemberLabelEditor,
+    /// Save the member label draft.
+    SaveMemberLabel,
+    /// Share recent messages switch.
+    ToggleShareHistory,
+    /// Retry sharing button.
+    RetryHistoryShare,
+    /// Review button: fetch the pending requests.
+    FetchJoinRequests,
+    /// Approve or reject one request. Index into the
+    /// caller's request slice.
+    ReviewJoinRequest(usize, bool),
+    /// Retry the reported fetch from its failure line.
+    RetryReported,
     /// View catalog row in the business section: the caller
     /// opens this chat's catalog browsing.
     OpenBusinessCatalog,
@@ -618,6 +695,12 @@ pub fn render<T: 'static>(
         InfoSubpage::GroupInvite => group_invite_body(props, cx, on_action).into_any_element(),
         InfoSubpage::AddParticipants => {
             add_participants_body(props, cx, on_action).into_any_element()
+        }
+        InfoSubpage::GroupRequests => {
+            group_requests_body(props, cx, on_action).into_any_element()
+        }
+        InfoSubpage::GroupReported => {
+            group_reported_body(props, cx, on_action).into_any_element()
         }
     };
     div()
@@ -1124,6 +1207,43 @@ fn group_sections<T: 'static>(
             )
             .into_any_element(),
         );
+        // Reported stands for admins and requests
+        // under approval, the egui gates; a standing
+        // the backend never reported offers neither.
+        if let Some(group) = props.group {
+            if group.own_admin {
+                sections.push(
+                    row(
+                        props,
+                        RowSpec::nav(
+                            "info-group-reported",
+                            Icon::Shield,
+                            "Reported messages",
+                            InfoSubpage::GroupReported,
+                        ),
+                        cx,
+                        on_action,
+                    )
+                    .into_any_element(),
+                );
+            }
+            if group.permissions.approval == Some(true) {
+                sections.push(
+                    row(
+                        props,
+                        RowSpec::nav(
+                            "info-group-requests",
+                            Icon::PersonAdd,
+                            "Member requests",
+                            InfoSubpage::GroupRequests,
+                        ),
+                        cx,
+                        on_action,
+                    )
+                    .into_any_element(),
+                );
+            }
+        }
     }
 }
 
@@ -1207,7 +1327,46 @@ fn members_section<T: 'static>(
         Some(group) if group.members_loaded => format!("{} members", group.member_count),
         _ => "Members".to_owned(),
     };
-    let mut block = div().flex().flex_col().child(section_label(theme, &label));
+    // Header with the search toggle at its trailing
+    // edge, the egui member header.
+    let mut header = div()
+        .px(px(theme.layout.drawer_inset_x))
+        .pt(px(theme.spacing.s4))
+        .pb(px(theme.spacing.s2))
+        .flex()
+        .items_center()
+        .child(
+            div()
+                .flex_1()
+                .text_color(theme.colors.accent.gpui())
+                .text_size(px(theme.type_scale.body2))
+                .child(label),
+        );
+    if props.group.is_some() {
+        header = header.child(member_control(
+            theme,
+            ("info-member-search-toggle", 0),
+            Icon::Search,
+            props.group.is_some_and(|group| group.member_search_open),
+            InfoAction::ToggleMemberSearch,
+            cx,
+            on_action,
+        ));
+    }
+    let mut block = div().flex().flex_col().child(header);
+    if let Some(group) = props.group {
+        if group.member_search_open {
+            block = block.child(search_field(
+                props,
+                "info-member-search",
+                "Search members",
+                group.member_search,
+                GroupField::MemberSearch,
+                cx,
+                on_action,
+            ));
+        }
+    }
     // The native Add member row leads the list.
     if props.group.is_some() {
         block = block.child(row(
@@ -1225,20 +1384,136 @@ fn members_section<T: 'static>(
     if props.members.is_empty() {
         block = block.child(empty_state(theme, "Members will appear here", ""));
     }
-    for (index, member) in props.members.iter().enumerate() {
-        block = block.child(member_row(props, index, member, cx, on_action));
+    for member in props.members {
+        block = block.child(member_row(props, member, cx, on_action));
+    }
+    if let Some(more) = props.group.and_then(|group| group.see_all_more) {
+        // The native "See all (N more)": a real action
+        // that expands the full list in place.
+        block = block.child(
+            div()
+                .id("info-members-see-all")
+                .px(px(theme.layout.drawer_inset_x))
+                .py(px(theme.spacing.s2))
+                .cursor_pointer()
+                .text_color(theme.colors.accent.gpui())
+                .text_size(px(theme.type_scale.caption))
+                .child(format!("See all ({more} more)"))
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, InfoAction::SeeAllMembers, cx);
+                })),
+        );
+    }
+    // The self row's member-label editor, opened by
+    // its tag action: the same draft and save path
+    // the group settings page uses.
+    if props.group.is_some_and(|group| group.member_label_open) {
+        block = block.child(member_label_editor(props, cx, on_action));
     }
     block
 }
 
+/// A captionless painted field (the member search):
+/// the placeholder names it while empty, a tap asks
+/// the caller for focus.
+fn search_field<T: 'static>(
+    props: &InfoDockProps<'_>,
+    id: &'static str,
+    placeholder: &'static str,
+    value: &str,
+    field: GroupField,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let focused = props.group.is_some_and(|group| group.focused_field == Some(field));
+    let empty = value.is_empty();
+    div().px(px(theme.layout.drawer_inset_x)).pb(px(theme.spacing.s2)).child(
+        div()
+            .id(id)
+            .min_h(px(theme.layout.search_pill))
+            .px(px(theme.spacing.s4))
+            .py(px(theme.spacing.s2_5))
+            .flex()
+            .items_center()
+            .rounded(px(theme.radius.small))
+            .bg(theme.colors.bg_search.gpui())
+            .border_1()
+            .border_color(if focused { theme.colors.accent } else { theme.colors.bg_search }.gpui())
+            .cursor_pointer()
+            .child(
+                div()
+                    .flex_1()
+                    .overflow_hidden()
+                    .text_size(px(theme.type_scale.body2))
+                    .text_color(
+                        if empty { theme.colors.text_secondary } else { theme.colors.text_primary }
+                            .gpui(),
+                    )
+                    .child(if empty { placeholder.to_owned() } else { value.to_owned() }),
+            )
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                on_action(this, InfoAction::FocusGroupField(field), cx);
+            })),
+    )
+}
+
+/// The own member label editor: field plus Save,
+/// Save standing muted while the draft is unchanged
+/// or a save is in flight, the egui gate.
+fn member_label_editor<T: 'static>(
+    props: &InfoDockProps<'_>,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let Some(group) = props.group else {
+        return div();
+    };
+    let unchanged = group.member_label_draft.trim() == group.own_label.unwrap_or("");
+    let save = if unchanged || group.member_label_pending {
+        div()
+            .px(px(theme.layout.drawer_inset_x))
+            .pt(px(theme.spacing.s3))
+            .child(
+                div()
+                    .h(px(theme.layout.search_pill))
+                    .px(px(theme.spacing.s4))
+                    .rounded_full()
+                    .bg(theme.colors.bg_search.gpui())
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_color(theme.colors.text_faint.gpui())
+                    .text_size(px(theme.type_scale.body2))
+                    .child("Save"),
+            )
+    } else {
+        group_button(props, "info-member-label-save", "Save", InfoAction::SaveMemberLabel, cx, on_action)
+    };
+    div()
+        .flex()
+        .flex_col()
+        .child(group_field(
+            props,
+            "info-member-label",
+            "Your label in this group",
+            group.member_label_draft,
+            GroupField::MemberLabel,
+            cx,
+            on_action,
+        ))
+        .child(save)
+}
+
 fn member_row<T: 'static>(
     props: &InfoDockProps<'_>,
-    index: usize,
     member: &Member<'_>,
     cx: &mut Context<T>,
     on_action: InfoHandler<T>,
 ) -> AnyElement {
     let theme = props.theme;
+    let index = member.index;
     div()
         .min_h(px(56.0))
         .px(px(theme.layout.drawer_inset_x))
@@ -1270,6 +1545,27 @@ fn member_row<T: 'static>(
                     )
                 }),
         )
+        .when(member.is_self && member.subtitle.is_empty(), |row_el| {
+            // The native member-tag action while no
+            // label is set; its tap opens the editor
+            // under the list, never the row's open.
+            row_el.child(
+                div()
+                    .id(("info-member-tag", index))
+                    .px(px(theme.spacing.s2))
+                    .py(px(theme.spacing.half))
+                    .rounded(px(theme.radius.tiny))
+                    .bg(theme.colors.chip_active.gpui())
+                    .text_color(theme.colors.accent.gpui())
+                    .text_size(px(theme.type_scale.caption))
+                    .cursor_pointer()
+                    .child("Add member tag")
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        cx.stop_propagation();
+                        on_action(this, InfoAction::OpenMemberLabelEditor, cx);
+                    })),
+            )
+        })
         .when(member.admin, |row_el| {
             row_el.child(
                 div()
@@ -1906,6 +2202,34 @@ fn group_settings_body<T: 'static>(
             cx,
             on_action,
         ))
+        // Share recent messages arms the add above;
+        // the records ride the add command itself.
+        .child(row(
+            props,
+            RowSpec::toggle(
+                "info-group-share-history",
+                Icon::History,
+                "Share recent messages",
+                group.share_history,
+                InfoAction::ToggleShareHistory,
+            ),
+            cx,
+            on_action,
+        ))
+        .child(prose(
+            theme,
+            "New members receive up to 100 recent text messages from this device when they are added.",
+        ))
+        .when(group.history_retry, |body| {
+            body.child(prose(theme, "Sharing the recent messages failed.")).child(group_button(
+                props,
+                "info-group-history-retry",
+                "Retry sharing",
+                InfoAction::RetryHistoryShare,
+                cx,
+                on_action,
+            ))
+        })
         .child(row(
             props,
             RowSpec::nav(
@@ -2015,13 +2339,17 @@ fn group_settings_body<T: 'static>(
             ));
         }
     }
-    body
+    // Your label in this group closes the card, the
+    // egui order; saving an empty field clears it.
+    body.child(separator(theme)).child(member_label_editor(props, cx, on_action))
 }
 
-/// Invite link page: the link as text with copy and
-/// reset, or the Show link fetch while none stands,
-/// the egui page without its QR (the link itself is
-/// the shareable form here).
+/// Invite link page: the link as a QR code and as
+/// text with copy and reset, or the Show link fetch
+/// while none stands, the egui page whole. The QR
+/// encodes locally from the fetched link through the
+/// connect encoder; a link that cannot encode paints
+/// its text alone, never a broken code.
 fn group_invite_body<T: 'static>(
     props: &InfoDockProps<'_>,
     cx: &mut Context<T>,
@@ -2030,33 +2358,43 @@ fn group_invite_body<T: 'static>(
     let theme = props.theme;
     let link = props.group.and_then(|group| group.invite_link);
     match link {
-        Some(link) => div()
-            .flex()
-            .flex_col()
-            .child(section_label(theme, "Invite link"))
-            .child(prose(theme, link))
-            .child(group_button(
-                props,
-                "info-group-copy-link",
-                "Copy link",
-                InfoAction::CopyInviteLink,
-                cx,
-                on_action,
-            ))
-            .child(group_button(
-                props,
-                "info-group-reset-link",
-                "Reset link",
-                InfoAction::ResetInviteLink,
-                cx,
-                on_action,
-            ))
-            .child(div().h(px(theme.spacing.s3)))
-            .child(prose(
-                theme,
-                "Anyone with this link can join this group. Reset the link to stop the \
-                 old one from working.",
-            )),
+        Some(link) => {
+            let mut body = div().flex().flex_col().child(section_label(theme, "Invite link"));
+            if let Some(matrix) = crate::connect::qr_matrix_for_payload(link) {
+                body = body
+                    .child(
+                        div()
+                            .flex()
+                            .justify_center()
+                            .py(px(theme.spacing.s3))
+                            .child(invite_qr(theme, &matrix)),
+                    )
+                    .child(div().h(px(theme.spacing.s2)));
+            }
+            body.child(prose(theme, link))
+                .child(group_button(
+                    props,
+                    "info-group-copy-link",
+                    "Copy link",
+                    InfoAction::CopyInviteLink,
+                    cx,
+                    on_action,
+                ))
+                .child(group_button(
+                    props,
+                    "info-group-reset-link",
+                    "Reset link",
+                    InfoAction::ResetInviteLink,
+                    cx,
+                    on_action,
+                ))
+                .child(div().h(px(theme.spacing.s3)))
+                .child(prose(
+                    theme,
+                    "Anyone with this link can join this group. Reset the link to stop the \
+                     old one from working.",
+                ))
+        }
         None => {
             div().flex().flex_col().child(section_label(theme, "Invite link")).child(group_button(
                 props,
@@ -2066,6 +2404,201 @@ fn group_invite_body<T: 'static>(
                 cx,
                 on_action,
             ))
+        }
+    }
+}
+
+/// The invite QR at the egui 208 pt measure: white
+/// ground in both schemes, the four-module quiet
+/// zone, runs merged per row, and the centre disc
+/// the native code carries.
+fn invite_qr(theme: Theme, matrix: &crate::connect::QrMatrix) -> Div {
+    const SIDE: f32 = 208.0;
+    let modules = matrix.width + 8;
+    let cell = SIDE / modules as f32;
+    let ink = crate::theme::Color::opaque(0x19_3234);
+    let mut rows = div().flex().flex_col().size(px(SIDE)).pt(px(cell * 4.0));
+    for row in 0..matrix.width {
+        let mut line = div().flex().h(px(cell)).w(px(SIDE)).pl(px(cell * 4.0));
+        let mut cursor = 0usize;
+        for (start, length) in matrix.row_runs(row) {
+            if start > cursor {
+                line = line.child(div().w(px(cell * (start - cursor) as f32)).h(px(cell)));
+            }
+            line = line.child(div().w(px(cell * length as f32)).h(px(cell)).bg(ink.gpui()));
+            cursor = start + length;
+        }
+        rows = rows.child(line);
+    }
+    div()
+        .size(px(SIDE))
+        .relative()
+        .overflow_hidden()
+        .rounded(px(theme.radius.small))
+        .bg(crate::theme::Color::opaque(0xffffff).gpui())
+        .child(rows)
+        .child(
+            div()
+                .absolute()
+                .left(px(SIDE / 2.0 - 22.0))
+                .top(px(SIDE / 2.0 - 22.0))
+                .size(px(44.0))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(crate::theme::Color::opaque(0xffffff).gpui())
+                .child(icons::element_resting(Icon::ChatLines, icons::SIZE_MENU, theme.colors.accent)),
+        )
+}
+
+/// Member requests page: the Review fetch, then each
+/// pending request with its Approve and Reject, the
+/// egui page. An unasked page paints the fetch alone,
+/// never an empty queue it has not loaded.
+fn group_requests_body<T: 'static>(
+    props: &InfoDockProps<'_>,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let mut body = div()
+        .flex()
+        .flex_col()
+        .child(section_label(theme, "Member requests"))
+        .child(group_button(
+            props,
+            "info-group-review-requests",
+            "Review",
+            InfoAction::FetchJoinRequests,
+            cx,
+            on_action,
+        ));
+    if let Some(requests) = props.group.and_then(|group| group.join_requests) {
+        if requests.is_empty() {
+            body = body.child(empty_state(theme, "No pending requests.", ""));
+        }
+        for (index, request) in requests.iter().enumerate() {
+            body = body.child(
+                div()
+                    .min_h(px(56.0))
+                    .px(px(theme.layout.drawer_inset_x))
+                    .flex()
+                    .items_center()
+                    .gap(px(theme.spacing.s3))
+                    .child(crate::avatar::element(
+                        theme,
+                        request.name,
+                        crate::avatar::AvatarKind::Person,
+                        None,
+                        theme.layout.avatar_header,
+                    ))
+                    .child(
+                        div()
+                            .flex_1()
+                            .overflow_hidden()
+                            .text_size(px(theme.type_scale.body))
+                            .child(request.name.to_string()),
+                    )
+                    .child(request_button(
+                        theme,
+                        ("info-request-approve", index),
+                        "Approve",
+                        true,
+                        InfoAction::ReviewJoinRequest(index, true),
+                        cx,
+                        on_action,
+                    ))
+                    .child(request_button(
+                        theme,
+                        ("info-request-reject", index),
+                        "Reject",
+                        false,
+                        InfoAction::ReviewJoinRequest(index, false),
+                        cx,
+                        on_action,
+                    )),
+            );
+        }
+    }
+    body
+}
+
+/// One request review button: Approve filled accent,
+/// Reject on the search rung, the egui pair.
+fn request_button<T: 'static>(
+    theme: Theme,
+    id: (&'static str, usize),
+    label: &'static str,
+    primary: bool,
+    action: InfoAction,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> Div {
+    div()
+        .id(id)
+        .px(px(theme.spacing.s3))
+        .py(px(theme.spacing.s1_5))
+        .rounded_full()
+        .bg(if primary { theme.colors.accent } else { theme.colors.bg_search }.gpui())
+        .text_color(
+            if primary { theme.colors.on_accent } else { theme.colors.text_primary }.gpui(),
+        )
+        .text_size(px(theme.type_scale.body2))
+        .cursor_pointer()
+        .child(label)
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, action.clone(), cx);
+        }))
+}
+
+/// Reported messages page, admins only: the failure
+/// line with its retry, the empty state, or each
+/// report's archived snippet and by-line, the egui
+/// card. An unloaded page paints its loading line.
+fn group_reported_body<T: 'static>(
+    props: &InfoDockProps<'_>,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let group = props.group;
+    let mut body = div().flex().flex_col().child(section_label(theme, "Reported messages"));
+    if let Some(message) = group.and_then(|group| group.reported_error) {
+        return body.child(prose(theme, message)).child(group_button(
+            props,
+            "info-group-reported-retry",
+            "Retry",
+            InfoAction::RetryReported,
+            cx,
+            on_action,
+        ));
+    }
+    match group.and_then(|group| group.reported) {
+        None => body.child(prose(theme, "Loading reported messages")),
+        Some([]) => body.child(empty_state(
+            theme,
+            "No messages have been reported in this group.",
+            "",
+        )),
+        Some(rows) => {
+            for row in rows {
+                body = match row.snippet {
+                    Some((sender, text)) => {
+                        body.child(prose(theme, &format!("{sender}: {text}")))
+                    }
+                    None => body.child(prose(
+                        theme,
+                        "A reported message that is not on this device.",
+                    )),
+                };
+                if !row.reporters.is_empty() {
+                    body = body
+                        .child(prose(theme, &format!("Reported by {}", row.reporters)))
+                        .child(div().h(px(theme.spacing.s2)));
+                }
+            }
+            body
         }
     }
 }
@@ -2379,6 +2912,8 @@ mod tests {
         assert_eq!(InfoSubpage::GroupSettings.title(ChatKind::Group), "Group settings");
         assert_eq!(InfoSubpage::GroupInvite.title(ChatKind::Group), "Invite link");
         assert_eq!(InfoSubpage::AddParticipants.title(ChatKind::Group), "Add participant");
+        assert_eq!(InfoSubpage::GroupRequests.title(ChatKind::Group), "Member requests");
+        assert_eq!(InfoSubpage::GroupReported.title(ChatKind::Group), "Reported messages");
         for page in [
             InfoSubpage::Media(MediaTab::Links),
             InfoSubpage::Starred,
@@ -2389,6 +2924,8 @@ mod tests {
             InfoSubpage::GroupSettings,
             InfoSubpage::GroupInvite,
             InfoSubpage::AddParticipants,
+            InfoSubpage::GroupRequests,
+            InfoSubpage::GroupReported,
         ] {
             assert_eq!(page.parent(), Some(InfoSubpage::Root));
         }
