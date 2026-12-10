@@ -138,9 +138,9 @@ use crate::backend::{
 };
 use crate::model::{
     format_clock, is_meta_ai_jid, Call, CallDirection, CallId, CallKind, Channel, ChannelId, Chat,
-    ChatFilter,
-    ChatId, ChatKind, Community, CommunityId, DemoModel, Message, MessageId, MessageKind,
-    MessageStatus, Privacy, Sender, Settings, StatusId, StatusUpdate, MAX_PINNED_CHATS,
+    ChatFilter, ChatId, ChatKind, Community, CommunityId, DemoModel, Message, MessageId,
+    MessageKind, MessageStatus, Privacy, Sender, Settings, StatusId, StatusUpdate,
+    MAX_PINNED_CHATS,
 };
 
 /// The broadcast address statuses arrive under. It is never a

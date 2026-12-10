@@ -676,16 +676,14 @@ fn avatar(theme: Theme, row: &RowData) -> Div {
     } else {
         crate::avatar::AvatarKind::Person
     };
-    div().w(px(TEXT_X)).flex_none().flex().justify_center().child(
-        crate::avatar::seeded_bytes(
-            theme,
-            &row.name,
-            kind,
-            row.photo.as_deref(),
-            theme.layout.avatar_list,
-            row.avatar_seed,
-        ),
-    )
+    div().w(px(TEXT_X)).flex_none().flex().justify_center().child(crate::avatar::seeded_bytes(
+        theme,
+        &row.name,
+        kind,
+        row.photo.as_deref(),
+        theme.layout.avatar_list,
+        row.avatar_seed,
+    ))
 }
 
 /// Name, then the timestamp and the muted bell at the right

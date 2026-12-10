@@ -318,9 +318,7 @@ mod tests {
     #[test]
     fn for_chat_reads_the_flag_before_the_group_kind() {
         let model = crate::model::DemoModel::demo();
-        let kind_of = |id: u32| {
-            AvatarKind::for_chat(model.chat(crate::model::ChatId(id)).unwrap())
-        };
+        let kind_of = |id: u32| AvatarKind::for_chat(model.chat(crate::model::ChatId(id)).unwrap());
         // The labelled demo Meta AI fixture, a demo group
         // and a direct chat, in the egui dispatch order.
         assert_eq!(kind_of(8), AvatarKind::MetaAi);
