@@ -58,7 +58,7 @@ use gpui::{
 use crate::icons::{self, Icon};
 use crate::model::ChatId;
 use crate::primitives::{surface, NavKey, CONTEXT_PAD_Y, CONTEXT_ROW_H};
-use crate::theme::Theme;
+use crate::theme::{Theme, ON_SCRIM};
 
 // ----------------------------------------------------------------
 // Geometry
@@ -2169,7 +2169,7 @@ fn seek_button<T: 'static>(
         .flex()
         .items_center()
         .justify_center()
-        .text_color(theme.colors.popup.gpui())
+        .text_color(ON_SCRIM.gpui())
         .text_size(px(theme.type_scale.heading))
         .cursor_pointer()
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
@@ -2941,7 +2941,7 @@ fn media_cell<T: 'static>(
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(icons::element_selected(Icon::Play, icons::SIZE_MENU, colors.popup)),
+                        .child(icons::element_selected(Icon::Play, icons::SIZE_MENU, ON_SCRIM)),
                 )
                 .child(
                     div()
@@ -2952,7 +2952,7 @@ fn media_cell<T: 'static>(
                         .py(px(theme.spacing.half))
                         .rounded(px(theme.radius.tiny))
                         .bg(colors.modal_backdrop.gpui())
-                        .text_color(colors.popup.gpui())
+                        .text_color(ON_SCRIM.gpui())
                         .text_size(px(theme.type_scale.caption))
                         .child(format_duration(duration_secs)),
                 );
@@ -3017,7 +3017,7 @@ fn media_cell<T: 'static>(
             .justify_center()
             .bg(colors.modal_backdrop.gpui())
             .cursor_pointer()
-            .child(icons::element_resting(Icon::MoreVert, icons::SIZE_ROW, colors.popup))
+            .child(icons::element_resting(Icon::MoreVert, icons::SIZE_ROW, ON_SCRIM))
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 on_action(this, MediaAction::OpenItemMenu(id), cx);
             })),
@@ -3240,14 +3240,15 @@ pub fn render_viewer<T: 'static>(
     // center on the real width instead of huddling at the
     // widest child's measure on the left.
     let mut root = div()
-        .w_full()
+        .w(px(props.width))
+        .max_w_full()
         .h_full()
         .flex_1()
         .min_w(px(0.0))
         .flex()
         .flex_col()
         .bg(colors.modal_backdrop.gpui())
-        .text_color(colors.popup.gpui());
+        .text_color(ON_SCRIM.gpui());
     if state.chrome {
         root = root.child(viewer_header(props, position, cx, on_action));
     }
@@ -3281,7 +3282,7 @@ fn viewer_header<T: 'static>(
     let theme = props.theme;
     let item = props.item;
     let id = item.id;
-    let ink = theme.colors.popup;
+    let ink = ON_SCRIM;
     div()
         .w_full()
         .flex_none()
@@ -3466,7 +3467,7 @@ fn viewer_stage<T: 'static>(
                     "media-viewer-zoom-out",
                     Icon::Minus,
                     false,
-                    theme.colors.popup,
+                    ON_SCRIM,
                     "Zoom out",
                     MediaAction::ViewerZoomOut,
                     cx,
@@ -3477,7 +3478,7 @@ fn viewer_stage<T: 'static>(
                     "media-viewer-zoom-reset",
                     Icon::FullscreenExit,
                     false,
-                    theme.colors.popup,
+                    ON_SCRIM,
                     "Reset zoom",
                     MediaAction::ViewerZoomReset,
                     cx,
@@ -3488,7 +3489,7 @@ fn viewer_stage<T: 'static>(
                     "media-viewer-zoom-in",
                     Icon::Plus,
                     false,
-                    theme.colors.popup,
+                    ON_SCRIM,
                     "Zoom in",
                     MediaAction::ViewerZoomIn,
                     cx,
@@ -3519,7 +3520,7 @@ fn viewer_arrow<T: 'static>(
         .child(icons::element_resting(
             if previous { Icon::ChevronLeft } else { Icon::ChevronRight },
             icons::SIZE_LARGE,
-            theme.colors.popup,
+            ON_SCRIM,
         ))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(
@@ -3566,7 +3567,7 @@ fn viewer_transport<T: 'static>(
             "media-viewer-play",
             if state.playing { Icon::Pause } else { Icon::Play },
             true,
-            theme.colors.popup,
+            ON_SCRIM,
             if state.playing { "Pause" } else { "Play" },
             MediaAction::ViewerTogglePlay,
             cx,
@@ -3801,7 +3802,7 @@ pub fn render_staged<T: 'static>(
                                 .child(icons::element_resting(
                                     Icon::X,
                                     icons::SIZE_BADGE,
-                                    colors.popup,
+                                    ON_SCRIM,
                                 ))
                                 .on_click(cx.listener(move |this, _event, _window, cx| {
                                     on_action(this, MediaAction::RemoveStaged(id), cx);
@@ -4387,7 +4388,7 @@ fn gif_body<T: 'static>(
                                 .py(px(theme.spacing.half))
                                 .rounded(px(theme.radius.tiny))
                                 .bg(colors.modal_backdrop.gpui())
-                                .text_color(colors.popup.gpui())
+                                .text_color(ON_SCRIM.gpui())
                                 .text_size(px(theme.type_scale.caption))
                                 .child(format!(
                                     "GIF \u{b7} {}",

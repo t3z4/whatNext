@@ -521,3 +521,11 @@ Main and staging are never touched. PR #624 stays draft.
     well as dark, desktop and mobile framing (48 shots),
     so the mobile header disc stands proven in both
     schemes instead of dark alone.
+  - Viewer proof repair: the captured viewer still
+    shrink-wrapped to the 860 pt stage inside the 1000 pt
+    surface and its chrome ink was the popup surface rung,
+    near-black on the dark scrim. The root now stands at
+    the caller width capped by the parent, and scrim ink
+    is the white `ON_SCRIM` token in both schemes, in the
+    viewer, the grid and staged marks, and the
+    conversation photo meta overlay.

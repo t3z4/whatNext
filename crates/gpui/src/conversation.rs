@@ -987,7 +987,7 @@ fn meta_line(theme: Theme, message: &Message, locale: Locale, overlay: bool) -> 
     let meta_color = if failed {
         colors.danger
     } else if overlay {
-        colors.popup
+        crate::theme::ON_SCRIM
     } else {
         colors.text_faint
     };
@@ -1009,7 +1009,7 @@ fn meta_line(theme: Theme, message: &Message, locale: Locale, overlay: bool) -> 
     if outgoing && !failed {
         let (ticks, color) = tick_icon(message.status, theme);
         let color =
-            if overlay && message.status != MessageStatus::Read { colors.popup } else { color };
+            if overlay && message.status != MessageStatus::Read { crate::theme::ON_SCRIM } else { color };
         if let Some(ticks) = ticks {
             line = line.child(icons::element_resting(ticks, icons::SIZE_BADGE, color));
         }
