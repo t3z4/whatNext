@@ -1018,7 +1018,8 @@ mod tests {
         assert_eq!(snapshot.calls().len(), 3);
         assert_eq!(snapshot.settings, Settings::default());
         // The assembled clock is the newest row, never invented.
-        assert_eq!(snapshot.now_minutes(), snapshot.chats()[0].last_activity);
+        let newest = snapshot.chats().iter().map(|chat| chat.last_activity).max().unwrap();
+        assert_eq!(snapshot.now_minutes(), newest);
         // Selection starts empty; the shell stamps its own.
         assert_eq!(snapshot.selected_chat(), None);
     }
