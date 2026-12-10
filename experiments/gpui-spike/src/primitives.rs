@@ -1024,7 +1024,7 @@ pub fn menu<T: 'static>(
     cx: &mut Context<T>,
     on_pick: PickHandler<T>,
 ) -> Div {
-    let rows: Vec<Div> = items
+    let rows: Vec<gpui::Stateful<Div>> = items
         .iter()
         .enumerate()
         .map(|(index, item)| {
@@ -1060,7 +1060,7 @@ pub fn context_menu<T: 'static>(
     cx: &mut Context<T>,
     on_pick: PickHandler<T>,
 ) -> Div {
-    let rows: Vec<Div> = items
+    let rows: Vec<gpui::Stateful<Div>> = items
         .iter()
         .enumerate()
         .map(|(index, item)| {
