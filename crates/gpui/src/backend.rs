@@ -394,11 +394,7 @@ pub trait BackendPort {
     /// as sender, exactly as the egui viewer builds it,
     /// applies optimistically, and rolls back on a
     /// broadcast `ReactionFailed`. The default refuses.
-    fn set_status_reaction(
-        &mut self,
-        _id: StatusId,
-        _reaction: Option<char>,
-    ) -> BackendResult<()> {
+    fn set_status_reaction(&mut self, _id: StatusId, _reaction: Option<char>) -> BackendResult<()> {
         Err(BackendError::Unsupported("status reaction"))
     }
 
@@ -840,12 +836,13 @@ impl BackendPort for DemoBackend {
         _multiple: bool,
     ) -> BackendResult<()> {
         self.require_chat(chat_id)?;
-        let filled: Vec<&str> =
-            options.iter().map(|option| option.trim()).filter(|option| !option.is_empty()).collect();
+        let filled: Vec<&str> = options
+            .iter()
+            .map(|option| option.trim())
+            .filter(|option| !option.is_empty())
+            .collect();
         if question.trim().is_empty() || filled.len() < 2 {
-            return Err(BackendError::Invalid(
-                "A poll needs a question and at least two options.",
-            ));
+            return Err(BackendError::Invalid("A poll needs a question and at least two options."));
         }
         let id = self
             .model
@@ -964,7 +961,7 @@ impl BackendPort for DemoBackend {
         if current == reaction {
             return Ok(());
         }
-        self.model.set_status_reaction(id, reaction);
+        let _ = self.model.set_status_reaction(id, reaction);
         self.events.push(BackendEvent::StatusReactionChanged { status_id: id, reaction });
         Ok(())
     }
@@ -1010,7 +1007,7 @@ impl BackendPort for DemoBackend {
         if channel.following == following {
             return Ok(());
         }
-        self.model.set_channel_following(id, following);
+        let _ = self.model.set_channel_following(id, following);
         self.push_channel_update(id);
         Ok(())
     }
@@ -1357,10 +1354,7 @@ mod tests {
             backend.clear_chat(ChatId(99), false),
             Err(BackendError::UnknownChat(ChatId(99)))
         );
-        assert_eq!(
-            backend.delete_chat(ChatId(99)),
-            Err(BackendError::UnknownChat(ChatId(99)))
-        );
+        assert_eq!(backend.delete_chat(ChatId(99)), Err(BackendError::UnknownChat(ChatId(99))));
     }
 
     #[test]

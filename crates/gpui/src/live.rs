@@ -146,8 +146,9 @@ use std::sync::{Mutex, MutexGuard};
 
 use backend::{
     mint_message_id, BackendChannels, BackendCommand as WireCommand, BackendEvent as WireEvent,
-    CallRecord, ChatAction, CommunityOverview, DeliveryState, LiveChannel, LiveChat, LiveChatKind,
-    LiveChannelRole, LiveMessage, LiveMessageKind, LiveStatus, MediaKind, PhotoRef, ReceiptKind,
+    CallRecord, ChatAction, CommunityOverview, DeliveryState, LiveChannel, LiveChannelRole,
+    LiveChat, LiveChatKind, LiveMessage, LiveMessageKind, LiveStatus, MediaKind, PhotoRef,
+    ReceiptKind,
 };
 
 use crate::backend::{
@@ -694,10 +695,9 @@ impl LiveBackend {
                         return true;
                     }
                     match last_message_timestamp {
-                        Some(bound) => self
-                            .message_meta
-                            .get(key)
-                            .is_some_and(|meta| meta.timestamp > bound),
+                        Some(bound) => {
+                            self.message_meta.get(key).is_some_and(|meta| meta.timestamp > bound)
+                        }
                         None => false,
                     }
                 };
@@ -770,29 +770,27 @@ impl LiveBackend {
                             if entry.status.my_reaction != reaction {
                                 entry.status.my_reaction = reaction;
                                 let status_id = self.ids().status(&message_id);
-                                self.pending.push(PortEvent::StatusReactionChanged {
-                                    status_id,
-                                    reaction,
-                                });
+                                self.pending
+                                    .push(PortEvent::StatusReactionChanged { status_id, reaction });
                             }
                         }
                     }
                 } else {
-                let key = (chat_jid.clone(), message_id.clone());
-                self.pending_reactions.remove(&key);
-                let reaction = emoji.chars().next();
-                if let Some(message) = self.messages.get_mut(&key) {
-                    if message.reaction != reaction {
-                        message.reaction = reaction;
-                        let chat_id = self.ids().chat(&chat_jid);
-                        let port_id = self.ids().message(&chat_jid, &message_id);
-                        self.pending.push(PortEvent::MessageReactionChanged {
-                            chat_id,
-                            message_id: port_id,
-                            reaction,
-                        });
+                    let key = (chat_jid.clone(), message_id.clone());
+                    self.pending_reactions.remove(&key);
+                    let reaction = emoji.chars().next();
+                    if let Some(message) = self.messages.get_mut(&key) {
+                        if message.reaction != reaction {
+                            message.reaction = reaction;
+                            let chat_id = self.ids().chat(&chat_jid);
+                            let port_id = self.ids().message(&chat_jid, &message_id);
+                            self.pending.push(PortEvent::MessageReactionChanged {
+                                chat_id,
+                                message_id: port_id,
+                                reaction,
+                            });
+                        }
                     }
-                }
                 }
             }
             WireEvent::StarChanged { chat_jid, message_id, starred } => {
@@ -848,22 +846,22 @@ impl LiveBackend {
                     }
                     self.last_error = Some(message);
                 } else {
-                let key = (chat_jid.clone(), message_id.clone());
-                if let Some(confirmed) = self.pending_reactions.remove(&key) {
-                    if let Some(cached) = self.messages.get_mut(&key) {
-                        if cached.reaction != confirmed {
-                            cached.reaction = confirmed;
-                            let chat_id = self.ids().chat(&chat_jid);
-                            let port_id = self.ids().message(&chat_jid, &message_id);
-                            self.pending.push(PortEvent::MessageReactionChanged {
-                                chat_id,
-                                message_id: port_id,
-                                reaction: confirmed,
-                            });
+                    let key = (chat_jid.clone(), message_id.clone());
+                    if let Some(confirmed) = self.pending_reactions.remove(&key) {
+                        if let Some(cached) = self.messages.get_mut(&key) {
+                            if cached.reaction != confirmed {
+                                cached.reaction = confirmed;
+                                let chat_id = self.ids().chat(&chat_jid);
+                                let port_id = self.ids().message(&chat_jid, &message_id);
+                                self.pending.push(PortEvent::MessageReactionChanged {
+                                    chat_id,
+                                    message_id: port_id,
+                                    reaction: confirmed,
+                                });
+                            }
                         }
                     }
-                }
-                self.last_error = Some(message);
+                    self.last_error = Some(message);
                 }
             }
             WireEvent::MessageEdited { chat_jid, message_id, new_body } => {
@@ -2175,9 +2173,7 @@ impl BackendPort for LiveBackend {
             .filter(|option| !option.is_empty())
             .collect();
         if question.trim().is_empty() || options.len() < 2 {
-            return Err(BackendError::Invalid(
-                "A poll needs a question and at least two options.",
-            ));
+            return Err(BackendError::Invalid("A poll needs a question and at least two options."));
         }
         self.send(WireCommand::CreatePoll {
             chat_jid: jid,
@@ -2743,12 +2739,7 @@ impl BackendPort for LiveBackend {
             .ok_or(BackendError::UnknownChannel(id))?;
         let channel_name =
             self.channels.get(&jid).map_or_else(String::new, |entry| entry.channel.name.clone());
-        self.send(WireCommand::FetchChannelHistory {
-            jid,
-            channel_name,
-            count: 30,
-            before: None,
-        })
+        self.send(WireCommand::FetchChannelHistory { jid, channel_name, count: 30, before: None })
     }
 
     fn request_channel_info(&mut self, id: ChannelId) -> BackendResult<()> {
@@ -2774,9 +2765,7 @@ impl BackendPort for LiveBackend {
     fn open_self_chat(&mut self) -> BackendResult<ChatId> {
         self.poll();
         if self.own_jid.is_empty() {
-            return Err(BackendError::Unavailable(
-                "the own number is not known yet".to_owned(),
-            ));
+            return Err(BackendError::Unavailable("the own number is not known yet".to_owned()));
         }
         let jid = self.own_jid.clone();
         let id = self.ids().chat(&jid);
@@ -2905,9 +2894,9 @@ mod tests {
             message: "could not clear".to_owned(),
         });
         assert_eq!(live.messages(chat_id).unwrap().len(), 1, "failure clears nothing");
-        assert!(
-            live.drain_events().contains(&PortEvent::ActionFailed("could not clear".to_owned()))
-        );
+        assert!(live
+            .drain_events()
+            .contains(&PortEvent::ActionFailed("could not clear".to_owned())));
         live.apply_wire_event(WireEvent::ChatCleared {
             chat_jid: DM.to_owned(),
             delete_starred: true,
@@ -2935,12 +2924,8 @@ mod tests {
             LiveChatKind::Group,
             1_700_000_300,
         )));
-        let group_id = live
-            .chats(ChatFilter::All, "")
-            .into_iter()
-            .find(|chat| chat.is_group())
-            .unwrap()
-            .id;
+        let group_id =
+            live.chats(ChatFilter::All, "").into_iter().find(|chat| chat.is_group()).unwrap().id;
         live.drain_events();
         live.leave_group(group_id).unwrap();
         assert!(matches!(
@@ -2953,9 +2938,9 @@ mod tests {
             message: "still a member".to_owned(),
         });
         assert!(!live.chat(group_id).unwrap().archived, "the row is restored");
-        assert!(
-            live.drain_events().contains(&PortEvent::ActionFailed("still a member".to_owned()))
-        );
+        assert!(live
+            .drain_events()
+            .contains(&PortEvent::ActionFailed("still a member".to_owned())));
     }
 
     #[test]
@@ -3617,10 +3602,7 @@ mod tests {
             username: None,
             photo: None,
         }));
-        assert_eq!(
-            live.self_contact(),
-            Some(("Rifan T".to_owned(), "10000000000".to_owned()))
-        );
+        assert_eq!(live.self_contact(), Some(("Rifan T".to_owned(), "10000000000".to_owned())));
         let id = live.open_self_chat().unwrap();
         assert_eq!(live.chat(id).unwrap().name, "Rifan T");
         // Opening again answers the same row.
@@ -3787,10 +3769,7 @@ mod tests {
             message: "cannot follow".to_owned(),
         });
         assert!(!live.channels()[0].following, "the follow rolls back");
-        assert!(
-            live.drain_events()
-                .contains(&PortEvent::ActionFailed("cannot follow".to_owned()))
-        );
+        assert!(live.drain_events().contains(&PortEvent::ActionFailed("cannot follow".to_owned())));
         // Unfollow keeps the guest row standing.
         live.set_channel_following(channel_id, true).unwrap();
         assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FollowChannel { .. })));

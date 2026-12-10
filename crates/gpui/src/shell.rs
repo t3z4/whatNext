@@ -2027,10 +2027,7 @@ impl Shell {
         // and only the door page itself (or the root a
         // drill reached) exits.
         if action == SettingsAction::Back
-            && matches!(
-                self.destination,
-                Destination::Surface(Surface::Theme | Surface::About)
-            )
+            && matches!(self.destination, Destination::Surface(Surface::Theme | Surface::About))
             && matches!(
                 self.settings_state.page,
                 SettingsPage::ThemePicker | SettingsPage::Help | SettingsPage::Root
@@ -2846,10 +2843,9 @@ impl Shell {
         match action {
             ChannelsAction::Back => self.go(Destination::Chats, cx),
             ChannelsAction::Follow(id) => {
-                let followed = id
-                    .parse::<u32>()
-                    .ok()
-                    .is_some_and(|raw| self.backend.set_channel_following(ChannelId(raw), true).is_ok());
+                let followed = id.parse::<u32>().ok().is_some_and(|raw| {
+                    self.backend.set_channel_following(ChannelId(raw), true).is_ok()
+                });
                 if followed {
                     self.drain_backend_events();
                     cx.notify();
@@ -5476,10 +5472,8 @@ impl Shell {
         props.version = Some(env!("CARGO_PKG_VERSION"));
         props.search_query = &self.settings_search;
         match page {
-            Some(page) => {
-                settings_deep::render_page(page, &props, cx, Self::on_settings_action)
-                    .into_any_element()
-            }
+            Some(page) => settings_deep::render_page(page, &props, cx, Self::on_settings_action)
+                .into_any_element(),
             None => settings_deep::render(&props, cx, Self::on_settings_action).into_any_element(),
         }
     }
@@ -5523,9 +5517,7 @@ impl Shell {
                 };
                 business::render(&props, cx, Self::on_business_action).into_any_element()
             }
-            Destination::Surface(Surface::Settings) => {
-                self.settings_element(theme, None, cx)
-            }
+            Destination::Surface(Surface::Settings) => self.settings_element(theme, None, cx),
             Destination::Surface(Surface::Media) => {
                 let items = self.media_items();
                 let mut props = media::GalleryProps::new(theme, &self.gallery_state, &items);
@@ -6680,12 +6672,8 @@ fn focus_entries(
         Destination::Surface(Surface::Settings) => {
             ("settings-panel", "Settings", FocusGroup::Settings)
         }
-        Destination::Surface(Surface::Theme) => {
-            ("settings-panel", "Theme", FocusGroup::Settings)
-        }
-        Destination::Surface(Surface::About) => {
-            ("settings-panel", "About", FocusGroup::Settings)
-        }
+        Destination::Surface(Surface::Theme) => ("settings-panel", "Theme", FocusGroup::Settings),
+        Destination::Surface(Surface::About) => ("settings-panel", "About", FocusGroup::Settings),
         Destination::Surface(Surface::Location) => {
             ("surface-panel", "Location", FocusGroup::ChatList)
         }
