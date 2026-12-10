@@ -223,7 +223,22 @@ const STATUS_BROADCAST_JID: &str = "status@broadcast";
 /// carries and nothing the wire owns.
 fn local_settings_of(
     settings: &Settings,
-) -> (crate::model::Theme, bool, bool, bool, bool, bool, bool, bool, bool, bool, u64, bool) {
+) -> (
+    crate::model::Theme,
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    u64,
+    bool,
+    bool,
+    Option<core::lockcode::LockCode>,
+) {
     (
         settings.theme,
         settings.enter_to_send,
@@ -237,6 +252,8 @@ fn local_settings_of(
         settings.message_preview_in_notifications,
         settings.update_last_check,
         settings.update_auto_check,
+        settings.app_lock_enabled,
+        settings.lock_code.clone(),
     )
 }
 
@@ -265,6 +282,17 @@ fn apply_local_settings(settings: &mut Settings, doc: &serde_json::Value) {
     // completed check, and the opt-out defaults on.
     settings.update_last_check = doc["update_last_check"].as_u64().unwrap_or(0);
     settings.update_auto_check = doc["update_auto_check"].as_bool().unwrap_or(true);
+    // The lock code verifier, under the egui document's
+    // key names. Only the salt and the iterated digest
+    // persist, never the code; a malformed pair loads as
+    // no code, and app lock only counts with a verifier
+    // to unlock with.
+    settings.lock_code = match (doc["lock_salt"].as_str(), doc["lock_hash"].as_str()) {
+        (Some(salt), Some(digest)) => core::lockcode::LockCode::from_parts(salt, digest),
+        _ => None,
+    };
+    settings.app_lock_enabled =
+        doc["app_lock_enabled"].as_bool().unwrap_or(false) && settings.lock_code.is_some();
 }
 
 /// Stamps the local preferences into a settings
@@ -285,6 +313,9 @@ fn write_local_settings(doc: &mut serde_json::Value, settings: &Settings) {
     doc["notify_preview"] = serde_json::json!(settings.message_preview_in_notifications);
     doc["update_last_check"] = serde_json::json!(settings.update_last_check);
     doc["update_auto_check"] = serde_json::json!(settings.update_auto_check);
+    doc["app_lock_enabled"] = serde_json::json!(settings.app_lock_enabled);
+    doc["lock_salt"] = serde_json::json!(settings.lock_code.as_ref().map(|c| c.salt()));
+    doc["lock_hash"] = serde_json::json!(settings.lock_code.as_ref().map(|c| c.digest()));
 }
 
 /// How many archive hits one port search asks the store for. The
@@ -1599,6 +1630,9 @@ impl LiveBackend {
             }
             WireEvent::ArchiveChanged { chat_jid, archived } => {
                 self.update_chat(&chat_jid, |chat| chat.archived = archived);
+            }
+            WireEvent::LockChanged { chat_jid, locked } => {
+                self.update_chat(&chat_jid, |chat| chat.locked = locked);
             }
             WireEvent::ChatReadChanged { chat_jid, unread_count, .. } => {
                 self.update_chat(&chat_jid, |chat| chat.unread_count = unread_count);
@@ -3266,6 +3300,7 @@ impl LiveBackend {
                 archived: live.archived,
                 muted: live.muted,
                 favorite,
+                locked: live.locked,
                 last_activity: minutes(live.timestamp),
             },
             preview: live.preview,
@@ -3322,6 +3357,7 @@ impl LiveBackend {
                     archived: false,
                     muted: false,
                     favorite: false,
+                    locked: false,
                     last_activity: minutes(live.timestamp),
                 },
                 preview: String::new(),
@@ -4898,6 +4934,20 @@ impl BackendPort for LiveBackend {
         let jid = self.chat_action(id, action)?;
         if let Some(entry) = self.chats.get_mut(&jid) {
             entry.chat.favorite = favorite;
+        }
+        self.push_chat_upsert(&jid);
+        Ok(())
+    }
+
+    fn set_locked(&mut self, id: ChatId, locked: bool) -> BackendResult<()> {
+        self.poll();
+        if self.chat(id)?.locked == locked {
+            return Ok(());
+        }
+        let action = if locked { ChatAction::Lock } else { ChatAction::Unlock };
+        let jid = self.chat_action(id, action)?;
+        if let Some(entry) = self.chats.get_mut(&jid) {
+            entry.chat.locked = locked;
         }
         self.push_chat_upsert(&jid);
         Ok(())
@@ -7976,6 +8026,7 @@ impl BackendPort for LiveBackend {
                     archived: false,
                     muted: false,
                     favorite: false,
+                    locked: false,
                     last_activity: 0,
                 },
                 preview: String::new(),
@@ -9320,6 +9371,20 @@ mod tests {
             cmd_rx.try_recv(),
             Ok(WireCommand::ChatAction { action: ChatAction::Favorite, .. })
         ));
+        live.set_locked(chat_id, true).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::ChatAction { action: ChatAction::Lock, .. })
+        ));
+        assert!(live.chat(chat_id).unwrap().locked);
+        assert!(
+            live.chats(ChatFilter::All, "").iter().all(|chat| chat.id != chat_id),
+            "a locked chat leaves the ordinary list"
+        );
+        // The confirming report from another device
+        // adopts the same flag.
+        live.apply_wire_event(WireEvent::LockChanged { chat_jid: DM.to_owned(), locked: false });
+        assert!(!live.chat(chat_id).unwrap().locked);
 
         live.mark_read(chat_id).unwrap();
         assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::MarkChatRead { .. })));
@@ -11707,6 +11772,21 @@ mod tests {
         // A newer build's key survives the merge.
         assert_eq!(doc["future_key"], 7);
 
+        // The lock code verifier persists as salt and
+        // digest only, never the code, and app lock
+        // needs the verifier to count.
+        let mut locked = live.settings();
+        locked.lock_code = core::lockcode::LockCode::try_new("2468");
+        locked.app_lock_enabled = true;
+        live.update_settings(locked).unwrap();
+        assert!(cmd_rx.try_recv().is_err(), "the verifier never rides the wire");
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("2468"), "the code itself is never stored");
+        let doc: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(doc["app_lock_enabled"], true);
+        assert!(doc["lock_salt"].as_str().is_some_and(|salt| salt.len() == 32));
+        assert!(doc["lock_hash"].as_str().is_some_and(|hash| hash.len() == 64));
+
         // A fresh adapter over the same document reads
         // the standing values back.
         let (fresh, _cmd_rx) = manual();
@@ -11715,6 +11795,15 @@ mod tests {
         assert!(!fresh.settings().notify_groups);
         assert_eq!(fresh.settings().update_last_check, 67890);
         assert!(fresh.settings().update_auto_check);
+        assert!(fresh.settings().app_lock_enabled);
+        assert!(
+            fresh.settings().lock_code.as_ref().is_some_and(|code| code.verify("2468")),
+            "the standing verifier reads back and verifies"
+        );
+        assert!(
+            fresh.settings().lock_code.as_ref().is_some_and(|code| !code.verify("0000")),
+            "a wrong code does not verify"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
