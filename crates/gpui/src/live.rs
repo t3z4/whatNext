@@ -3266,7 +3266,16 @@ impl LiveBackend {
             WireEvent::VoiceBytes { chat_jid, message_id, bytes } => {
                 // Bytes travel in memory only, straight
                 // to the shell's player; nothing is
-                // stored on the cached message.
+                // stored on the cached message. A
+                // view-once note's bytes are dropped
+                // unread even if they arrive anyway: a
+                // linked device is never served view-once
+                // content, so nothing downstream may hold
+                // or play them.
+                let key = (chat_jid.clone(), message_id.clone());
+                if self.messages.get(&key).is_some_and(|message| message.view_once) {
+                    return;
+                }
                 let id = self.ids().message(&chat_jid, &message_id);
                 self.pending.push(PortEvent::VoiceBytes { message_id: id, bytes });
             }
@@ -13277,6 +13286,37 @@ mod tests {
         });
         let message = live.messages(chat_id).unwrap().pop().unwrap();
         assert!(message.media_bytes.is_none());
+        // A view-once voice note is the same seal: its
+        // reference is dropped at the boundary, the
+        // fetch refuses before any dispatch, and bytes
+        // that arrive anyway never reach the shell.
+        let mut note = media_message("once-voice", MediaKind::Voice, 1_700_000_460);
+        note.view_once = true;
+        note.voice_waveform = Some(vec![10, 60, 100]);
+        live.apply_wire_event(WireEvent::MessageUpsert(note));
+        let note = live
+            .messages(chat_id)
+            .unwrap()
+            .into_iter()
+            .find(|message| message.kind == MessageKind::Voice)
+            .unwrap();
+        assert!(note.view_once);
+        live.drain_events();
+        let refused = live.fetch_voice(note.id).unwrap_err();
+        assert!(
+            refused.to_string().contains("opens only on your phone"),
+            "the specific view-once reason, got {refused}"
+        );
+        assert_eq!(cmd_rx.try_iter().count(), 0, "no FetchVoice dispatched");
+        live.apply_wire_event(WireEvent::VoiceBytes {
+            chat_jid: DM.to_owned(),
+            message_id: "once-voice".to_owned(),
+            bytes: vec![9, 8, 7],
+        });
+        assert!(
+            !live.drain_events().iter().any(|event| matches!(event, PortEvent::VoiceBytes { .. })),
+            "view-once voice bytes dropped at the boundary"
+        );
     }
 
     #[test]

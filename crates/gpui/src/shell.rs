@@ -1677,6 +1677,11 @@ pub struct Shell {
     /// fetched bytes start a player only for this one.
     voice_wanted: Option<MessageId>,
     voice_fetching: HashSet<MessageId>,
+    /// A waveform seek parked while its note's bytes are
+    /// still fetching, applied when the player is
+    /// created, the egui pending seek. A later seek on
+    /// the same note replaces it; a play press clears it.
+    voice_pending_seek: Option<(MessageId, f32)>,
     /// Decoded-source bytes held for replay: notes
     /// recorded here and notes already fetched, memory
     /// only, bounded by evicting the whole cache past
@@ -1922,6 +1927,7 @@ impl Shell {
             voice_player: None,
             voice_wanted: None,
             voice_fetching: HashSet::new(),
+            voice_pending_seek: None,
             voice_bytes: HashMap::new(),
             voice_timer: None,
             pending_voice_start: None,
@@ -2645,6 +2651,23 @@ impl Shell {
                     refresh_rows |= Some(chat_id) == self.open_chat;
                     roster_moved = true;
                 }
+                BackendEvent::VoiceBytes { message_id, bytes: _ }
+                    if self.model().message(message_id).is_some_and(|m| m.view_once) =>
+                {
+                    // View-once bytes are never held, even
+                    // if they arrive anyway: no cache, no
+                    // player, nothing persisted. The fetch
+                    // that asked for them was refused at
+                    // every layer below; this is the last.
+                    self.voice_fetching.remove(&message_id);
+                    self.voice_bytes.remove(&message_id);
+                    if self.voice_wanted == Some(message_id) {
+                        self.voice_wanted = None;
+                    }
+                    if self.voice_pending_seek.is_some_and(|(id, _)| id == message_id) {
+                        self.voice_pending_seek = None;
+                    }
+                }
                 BackendEvent::VoiceBytes { message_id, bytes } => {
                     self.voice_fetching.remove(&message_id);
                     if self.voice_bytes.len() > 8 {
@@ -2660,6 +2683,9 @@ impl Shell {
                 }
                 BackendEvent::VoiceFetchFailed { message_id, message } => {
                     self.voice_fetching.remove(&message_id);
+                    if self.voice_pending_seek.is_some_and(|(id, _)| id == message_id) {
+                        self.voice_pending_seek = None;
+                    }
                     if self.voice_wanted == Some(message_id) {
                         self.voice_wanted = None;
                     }
@@ -4451,6 +4477,7 @@ impl Shell {
             ConversationAction::Message(id) => self.open_menu(MenuKind::Message(id), cx),
             ConversationAction::VoicePlay(id) => self.voice_play(id, cx),
             ConversationAction::VoiceSpeed(id) => self.cycle_voice_speed(id, cx),
+            ConversationAction::VoiceSeek(id, fraction) => self.voice_seek(id, fraction, cx),
             ConversationAction::ScrollToBottom => {
                 conversation::scroll_to_bottom(&self.list_state);
                 cx.notify();
@@ -11547,10 +11574,12 @@ impl Shell {
             ConnectAction::CopyBugDetails(index) => {
                 // One entry's details when named, the
                 // whole log bundle otherwise; either way
-                // the clipboard carries real text.
+                // the clipboard carries scrubbed text, so
+                // a copied error never leaks an identifier
+                // the bundle would have masked.
                 let text = index
                     .and_then(|index| self.platform.bugs.entries().get(index))
-                    .map(|entry| entry.message.clone())
+                    .map(|entry| core::crash::scrub_for_display(&entry.message))
                     .unwrap_or_else(|| self.bug_bundle());
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
                 self.toast(ToastKind::Info, "Error details copied", None, cx);
@@ -11558,6 +11587,36 @@ impl Shell {
             ConnectAction::CopyBugBundle => {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(self.bug_bundle()));
                 self.toast(ToastKind::Info, "Error details copied", None, cx);
+            }
+            ConnectAction::ExportBugBundle => {
+                // The same scrubbed markdown the copy
+                // carries, written to a real file under
+                // the data dir's bug-reports folder, the
+                // egui export. The toast names the file
+                // that landed, or states the failure.
+                let bundle = self.bug_bundle();
+                match platform::export_bug_bundle(
+                    &bundle,
+                    &backend_data_dir(),
+                    self.snapshot_now_unix(),
+                ) {
+                    Ok(path) => {
+                        let file = path
+                            .file_name()
+                            .map(|name| name.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        self.toast(
+                            ToastKind::Info,
+                            format!("Bug bundle exported: {file}"),
+                            None,
+                            cx,
+                        );
+                    }
+                    Err(error) => {
+                        eprintln!("whatNext-gpui: bug bundle export failed: {error}");
+                        self.toast(ToastKind::Error, "Could not export the bug bundle.", None, cx);
+                    }
+                }
             }
             _ => {
                 let what = match action {
@@ -11576,7 +11635,6 @@ impl Shell {
                     ConnectAction::CrashRestart => "Restart",
                     ConnectAction::ReportBug(_) => "Report bug",
                     ConnectAction::ReportAllBugs => "Report all bugs",
-                    ConnectAction::ExportBugBundle => "Export bug bundle",
                     _ => "Connect action",
                 };
                 self.unavailable(what, cx);
@@ -11584,25 +11642,11 @@ impl Shell {
         }
     }
 
-    /// The bug log as copyable text: version header,
-    /// then every entry with its count and sightings.
+    /// The bug log as the scrubbed markdown bundle the
+    /// copy and export actions both carry, the egui
+    /// one-bundle rule.
     fn bug_bundle(&self) -> String {
-        let mut text = format!("whatNext {} error log\n", env!("CARGO_PKG_VERSION"));
-        if self.platform.bugs.entries().is_empty() {
-            text.push_str("No errors recorded.\n");
-        }
-        for entry in self.platform.bugs.entries() {
-            text.push_str(&format!(
-                "[{:?}/{:?}] x{} first {} last {}: {}\n",
-                entry.kind,
-                entry.severity,
-                entry.count,
-                entry.first_unix,
-                entry.last_unix,
-                entry.message
-            ));
-        }
-        text
+        self.platform.bugs.bundle_markdown(env!("CARGO_PKG_VERSION"))
     }
 
     fn starred_row(&self, index: usize) -> Option<usize> {
@@ -11799,6 +11843,10 @@ impl Shell {
     /// restart an ended one, play held bytes, or fetch
     /// the note's bytes first.
     fn voice_play(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        if self.voice_is_view_once(id) {
+            self.refuse_view_once_voice(id, cx);
+            return;
+        }
         if let Some((playing_id, player)) = &self.voice_player {
             if *playing_id == id {
                 if player.is_ended() {
@@ -11812,9 +11860,74 @@ impl Shell {
                 return;
             }
         }
+        self.begin_voice(id, None, cx);
+    }
+
+    /// Waveform press or drag: a loaded note seeks in
+    /// the engine at once, keeping its playing or paused
+    /// state; any other note begins at the sought
+    /// position, the seek parked while its bytes fetch
+    /// and applied when its player is created. The egui
+    /// `seek_voice`, so what the user hears after a
+    /// scrub is the note at that fraction, never a
+    /// playhead painted over silence.
+    fn voice_seek(&mut self, id: MessageId, fraction: f32, cx: &mut Context<Self>) {
+        if self.voice_is_view_once(id) {
+            self.refuse_view_once_voice(id, cx);
+            return;
+        }
+        if let Some((playing_id, player)) = &self.voice_player {
+            if *playing_id == id {
+                player.seek_fraction(f64::from(fraction));
+                self.voice_wanted = Some(id);
+                self.start_voice_timer(cx);
+                self.refresh_rows(RowsRefresh::Remeasure);
+                cx.notify();
+                return;
+            }
+        }
+        self.begin_voice(id, Some(fraction), cx);
+    }
+
+    /// Whether this note is view-once in the standing
+    /// snapshot. The bubble paints no player for such a
+    /// note, so this guard is the shell's half of the
+    /// refusal the backend port and the wire backend
+    /// each state again below it.
+    fn voice_is_view_once(&self, id: MessageId) -> bool {
+        self.model().message(id).is_some_and(|message| message.view_once)
+    }
+
+    /// A view-once voice gesture: no fetch is dispatched,
+    /// no held bytes are played, and the specific native
+    /// reason stands instead of a generic unavailable.
+    fn refuse_view_once_voice(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        self.voice_bytes.remove(&id);
+        if self.voice_wanted == Some(id) {
+            self.voice_wanted = None;
+        }
+        if self.voice_pending_seek.is_some_and(|(pending, _)| pending == id) {
+            self.voice_pending_seek = None;
+        }
+        self.toast(
+            ToastKind::Info,
+            "View once voice message. For your privacy, it opens only on your phone.",
+            None,
+            cx,
+        );
+    }
+
+    /// Begins hearing one note, optionally at a sought
+    /// fraction: from held bytes when there are some,
+    /// otherwise by fetching them, the seek parked until
+    /// the bytes land. A fetch already running for the
+    /// note only moves the parked seek, the egui rule.
+    fn begin_voice(&mut self, id: MessageId, seek: Option<f32>, cx: &mut Context<Self>) {
         self.voice_wanted = Some(id);
+        self.voice_pending_seek = seek.map(|fraction| (id, fraction));
         if let Some(bytes) = self.voice_bytes.get(&id).cloned() {
-            self.start_voice_player(id, &bytes, cx);
+            self.voice_pending_seek = None;
+            self.start_voice_player(id, &bytes, seek, cx);
             return;
         }
         if self.voice_fetching.contains(&id) {
@@ -11828,6 +11941,7 @@ impl Shell {
             }
             Err(error) => {
                 self.voice_wanted = None;
+                self.voice_pending_seek = None;
                 self.toast(ToastKind::Info, error.to_string(), None, cx);
             }
         }
@@ -11839,7 +11953,13 @@ impl Shell {
     /// the one point every play gesture passes once
     /// real audio is running; a failed start sends
     /// nothing and says why.
-    fn start_voice_player(&mut self, id: MessageId, bytes: &[u8], cx: &mut Context<Self>) {
+    fn start_voice_player(
+        &mut self,
+        id: MessageId,
+        bytes: &[u8],
+        seek: Option<f32>,
+        cx: &mut Context<Self>,
+    ) {
         let pcm = match voice::decode_voice(bytes) {
             Ok(pcm) => std::sync::Arc::from(pcm),
             Err(message) => {
@@ -11851,6 +11971,12 @@ impl Shell {
         let speed = self.voice_speeds.get(&id).copied().unwrap_or_default();
         match voice::VoicePlayer::start(pcm, speed, voice::VoiceSink::Device) {
             Ok(player) => {
+                // The parked waveform seek lands on the
+                // real engine before the session stands,
+                // the egui start order.
+                if let Some(fraction) = seek {
+                    player.seek_fraction(f64::from(fraction));
+                }
                 self.voice_player = Some((id, player));
                 self.voice_wanted = Some(id);
                 let _ = self.backend.mark_voice_played(id);
@@ -14863,7 +14989,11 @@ impl Render for Shell {
             self.start_call_to(chat_id, false, cx);
         }
         if let Some((message_id, bytes)) = self.pending_voice_start.take() {
-            self.start_voice_player(message_id, &bytes, cx);
+            let seek = self
+                .voice_pending_seek
+                .take_if(|(id, _)| *id == message_id)
+                .map(|(_, fraction)| fraction);
+            self.start_voice_player(message_id, &bytes, seek, cx);
         }
         if let Some(glyph) = self.pending_emoji.take() {
             self.composer.update(cx, |composer, cx| {
