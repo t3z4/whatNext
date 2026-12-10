@@ -8430,6 +8430,7 @@ impl Shell {
             file_name: path.file_name().map(|name| name.to_string_lossy().into_owned()),
             seconds,
             view_once: false,
+            waveform: None,
         };
         match self.backend.send_media(chat_id, &media) {
             Ok(_) => {
