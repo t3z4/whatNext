@@ -1765,6 +1765,49 @@ impl DemoModel {
         true
     }
 
+    /// Adds one broadcast-list chat row, the demo
+    /// counterpart of a list the phone created. The name
+    /// stands as given; an empty name adds nothing.
+    pub fn add_broadcast_chat(&mut self, name: &str) -> Option<ChatId> {
+        let name = name.trim();
+        if name.is_empty() {
+            return None;
+        }
+        let id = ChatId(self.chats.iter().map(|chat| chat.id.0).max().unwrap_or(0) + 1);
+        let at = self.tick();
+        self.chats.push(Chat::new(id.0, name, ChatKind::Broadcast, "", at));
+        Some(id)
+    }
+
+    /// Renames one chat row in place. `false` for an
+    /// unknown chat or an empty name.
+    pub fn rename_chat(&mut self, id: ChatId, name: &str) -> bool {
+        let name = name.trim();
+        if name.is_empty() {
+            return false;
+        }
+        match self.chats.iter_mut().find(|chat| chat.id == id) {
+            Some(chat) => {
+                chat.name = name.to_owned();
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Every message sent on one epoch day, oldest first:
+    /// the date-filtered search's day half, query or not.
+    #[must_use]
+    pub fn messages_on_day(&self, day: i64) -> Vec<&Message> {
+        let mut hits: Vec<&Message> = self
+            .messages
+            .iter()
+            .filter(|message| message.sent_at.div_euclid(MINUTES_PER_DAY) == day)
+            .collect();
+        hits.sort_by_key(|message| (message.sent_at, message.id));
+        hits
+    }
+
     // -- status --------------------------------------------------------------
 
     /// Unseen first, muted authors last, newest first within each group.

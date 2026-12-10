@@ -60,7 +60,9 @@
 //! | `Message.media_bytes` | wire media thumbnails, upgraded by the `FetchPhoto` answer (`PhotoBytes`); view-once carries none |
 //! | `Chat.avatar_seed` | derived from the JID, the egui derivation; the wire carries no seed |
 //! | pairing QR | wire `QrCode` payload, encoded by `backend::qr_matrix` |
-//! | [`SearchHit`] | store `SearchHit` |
+//! | [`SearchHit`] | store `SearchHit`; the date filter narrows by the hit's day, and a blank query with a day reads that day's messages |
+//! | broadcast list | a roster chat of kind Broadcast; the contract carries no create, edit, delete or send for lists, so live writes refuse and only the demo applies them |
+//! | privacy audience | wire `SetPrivacy` / `SetPrivacyExceptions`, answered by `PrivacyState` with `{category}_exceptions` lists; dispatch first, mirror once the command left |
 //!
 //! Two deliberate differences from the real boundary. First, reads are
 //! synchronous snapshots: a GPUI entity renders from owned state each
@@ -201,6 +203,14 @@ pub enum BackendEvent {
     /// wire `StatusDeleteFailed`); the update stands and
     /// the viewer speaks the failure.
     StatusDeleteFailed { status_id: StatusId, message: String },
+    /// A privacy audience or exception list changed, by
+    /// this shell's write or confirmed back from the wire
+    /// (`PrivacyState`); readers repaint from
+    /// [`BackendPort::privacy_records`].
+    PrivacyChanged,
+    /// The broadcast list set changed (demo writes; the
+    /// live contract has no list write to settle).
+    BroadcastChanged,
     /// The status-privacy record or the saved-contact
     /// set behind it changed: privacy readers repaint
     /// from [`BackendPort::status_audience`] and
@@ -613,6 +623,104 @@ pub struct SearchHit {
     pub chat_id: ChatId,
     pub chat_name: String,
     pub message: Message,
+}
+
+/// One broadcast list as the lists page paints it.
+/// `recipients` is the picked identities when the backend
+/// knows them (demo); live roster rows carry no recipient
+/// roster, so the list is empty there and `recipient_count`
+/// is `None`, never an invented zero.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BroadcastListInfo {
+    /// List identity: the broadcast address live, the
+    /// minted demo id in demo.
+    pub id: String,
+    /// The roster chat the list opens as, when one stands.
+    pub chat_id: Option<ChatId>,
+    /// Display name as the roster or the create named it.
+    pub name: String,
+    /// Picked recipient identities, when known.
+    pub recipients: Vec<String>,
+    /// Recipient count when known; `None` live.
+    pub recipient_count: Option<usize>,
+    /// Last activity, snapshot minutes.
+    pub last_activity: i64,
+    /// Unread replies waiting in the list's chat.
+    pub unread_count: u32,
+}
+
+/// One privacy category the audience pickers edit, in the
+/// wire spellings the contract validates. About rides the
+/// `status` category, the protocol's own naming; the
+/// status audience itself is the separate
+/// [`BackendPort::status_audience`] record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PrivacyCategory {
+    /// Last seen (`last`).
+    LastSeen,
+    /// Online (`online`).
+    Online,
+    /// Profile photo (`profile`).
+    ProfilePhoto,
+    /// About (`status`).
+    About,
+    /// Who can add me to groups (`groupadd`).
+    Groups,
+    /// Who can call me (`calladd`).
+    Calls,
+}
+
+impl PrivacyCategory {
+    /// Every category, in Privacy page order.
+    pub const ALL: [PrivacyCategory; 6] = [
+        PrivacyCategory::LastSeen,
+        PrivacyCategory::Online,
+        PrivacyCategory::ProfilePhoto,
+        PrivacyCategory::About,
+        PrivacyCategory::Groups,
+        PrivacyCategory::Calls,
+    ];
+
+    /// The wire category spelling.
+    #[must_use]
+    pub const fn wire(self) -> &'static str {
+        match self {
+            Self::LastSeen => "last",
+            Self::Online => "online",
+            Self::ProfilePhoto => "profile",
+            Self::About => "status",
+            Self::Groups => "groupadd",
+            Self::Calls => "calladd",
+        }
+    }
+
+    /// The category a wire spelling names, when one does.
+    #[must_use]
+    pub fn from_wire(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|category| category.wire() == value)
+    }
+
+    /// Whether the protocol gives this category an
+    /// exception list (the contract's four).
+    #[must_use]
+    pub const fn has_exceptions(self) -> bool {
+        matches!(self, Self::LastSeen | Self::ProfilePhoto | Self::About | Self::Groups)
+    }
+}
+
+/// One privacy category's standing record: the audience
+/// value in wire spelling (`all`, `contacts`, `none`,
+/// `contact_blacklist`, `match_last_seen`, `known`) and
+/// the confirmed exception list behind it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrivacyRecord {
+    /// The category.
+    pub category: PrivacyCategory,
+    /// Audience value, wire spelling.
+    pub value: String,
+    /// Excepted contact identities; only meaningful
+    /// while the value is `contact_blacklist`.
+    pub exceptions: Vec<String>,
 }
 
 /// One contact lookup input, as the picker classified
@@ -1180,6 +1288,120 @@ pub trait BackendPort {
     /// Global search across every chat, oldest first. A blank query
     /// matches nothing rather than everything.
     fn search_messages(&self, query: &str) -> Vec<SearchHit>;
+
+    /// Search narrowed to one epoch day (the calendar
+    /// date filter), oldest first. With a query it is the
+    /// global search's hits from that day; with a blank
+    /// query it is the day's messages whole, the
+    /// jump-to-date read. The store search carries no
+    /// date parameter, so the day narrows the bounded
+    /// hit page live; the demo model reads its day whole.
+    /// The default filters [`BackendPort::search_messages`]
+    /// and answers nothing for a blank query.
+    fn search_messages_on(&self, query: &str, day: Option<i64>) -> Vec<SearchHit> {
+        let hits = self.search_messages(query);
+        match day {
+            None => hits,
+            Some(day) => hits
+                .into_iter()
+                .filter(|hit| hit.message.sent_at.div_euclid(24 * 60) == day)
+                .collect(),
+        }
+    }
+
+    /// The account's broadcast lists, most recently
+    /// active first. Live reads the roster's broadcast
+    /// chats (no recipient roster stands behind them);
+    /// demo reads its labelled lists. The default is
+    /// empty: a port with no list vocabulary paints the
+    /// honest empty page.
+    fn broadcast_lists(&self) -> Vec<BroadcastListInfo> {
+        Vec::new()
+    }
+
+    /// Creates a broadcast list from picked recipient
+    /// identities, named for its recipients. The linked
+    /// device contract carries no broadcast create, so
+    /// the live adapter refuses in the linked-device
+    /// wording and files nothing; the demo applies at
+    /// once. The default refuses.
+    fn create_broadcast_list(
+        &mut self,
+        _name: &str,
+        _recipients: &[String],
+    ) -> BackendResult<String> {
+        Err(BackendError::Unsupported("broadcast lists on linked devices"))
+    }
+
+    /// Replaces one list's recipients (and its
+    /// recipient-derived name). Same contract gap as
+    /// [`BackendPort::create_broadcast_list`]; the demo
+    /// applies at once. The default refuses.
+    fn update_broadcast_list(
+        &mut self,
+        _id: &str,
+        _name: &str,
+        _recipients: &[String],
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("broadcast lists on linked devices"))
+    }
+
+    /// Deletes one broadcast list. Same contract gap;
+    /// the demo applies at once. The default refuses.
+    fn delete_broadcast_list(&mut self, _id: &str) -> BackendResult<()> {
+        Err(BackendError::Unsupported("broadcast lists on linked devices"))
+    }
+
+    /// Sends one text to a broadcast list's chat. The
+    /// backend refuses sends addressed to a broadcast
+    /// list on a linked device, so the live adapter
+    /// refuses before any dispatch rather than filing an
+    /// echo the wire will reject; the demo files the
+    /// message in the list's chat. The default refuses.
+    fn send_broadcast_message(
+        &mut self,
+        _chat_id: ChatId,
+        _body: &str,
+    ) -> BackendResult<MessageId> {
+        Err(BackendError::Unsupported("broadcast lists on linked devices"))
+    }
+
+    /// The standing privacy records, one per category
+    /// the backend has observed. A category with no
+    /// record has not been fetched yet; the surface
+    /// paints its default and never a guessed audience
+    /// as confirmed. The default is empty.
+    fn privacy_records(&self) -> Vec<PrivacyRecord> {
+        Vec::new()
+    }
+
+    /// Writes one category's plain audience value (wire
+    /// spelling; never `contact_blacklist`, which names
+    /// a list this call cannot carry). The live adapter
+    /// sends the wire `SetPrivacy` first and mirrors
+    /// only once the command left, the egui rule; the
+    /// answering `PrivacyState` re-asserts the record.
+    /// The demo applies at once. The default refuses.
+    fn set_privacy_value(&mut self, _category: PrivacyCategory, _value: &str) -> BackendResult<()> {
+        Err(BackendError::Unsupported("privacy audience"))
+    }
+
+    /// Writes one category's full exception list; the
+    /// category becomes `contact_blacklist` with exactly
+    /// this list. The live adapter sends the wire
+    /// `SetPrivacyExceptions` first and mirrors only
+    /// once the command left, so a rejected edit's
+    /// read-back restores the confirmed list. Called
+    /// only on a contact toggle: opening the picker
+    /// sends nothing. The demo applies at once. The
+    /// default refuses.
+    fn set_privacy_exceptions(
+        &mut self,
+        _category: PrivacyCategory,
+        _exceptions: &[String],
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("privacy exceptions"))
+    }
 
     // -- status, channels, communities, calls ------------------------------
 
@@ -2353,6 +2575,11 @@ pub struct DemoBackend {
     /// Minted label ids stay deterministic in demo.
     next_label_id: u64,
     business: DemoBusiness,
+    /// Demo broadcast lists, applied locally; the live
+    /// contract has no list write to mirror.
+    broadcasts: Vec<BroadcastListInfo>,
+    /// Demo privacy records by wire category.
+    privacy: BTreeMap<String, PrivacyRecord>,
 }
 
 impl Default for DemoBackend {
@@ -2387,7 +2614,23 @@ impl DemoBackend {
                 placed_minutes: chat.last_activity,
             });
         }
-        Self { model, events: vec![BackendEvent::Connected], next_label_id: 1, business }
+        let privacy = PrivacyCategory::ALL
+            .into_iter()
+            .map(|category| {
+                (
+                    category.wire().to_owned(),
+                    PrivacyRecord { category, value: "all".to_owned(), exceptions: Vec::new() },
+                )
+            })
+            .collect();
+        Self {
+            model,
+            events: vec![BackendEvent::Connected],
+            next_label_id: 1,
+            business,
+            broadcasts: Vec::new(),
+            privacy,
+        }
     }
 
     /// Read-only view of the underlying model for surfaces that have
@@ -2815,6 +3058,163 @@ impl BackendPort for DemoBackend {
                 message: message.clone(),
             })
             .collect()
+    }
+
+    fn search_messages_on(&self, query: &str, day: Option<i64>) -> Vec<SearchHit> {
+        if query.trim().is_empty() {
+            // Jump to date: the day's messages whole.
+            return match day {
+                None => Vec::new(),
+                Some(day) => self
+                    .model
+                    .messages_on_day(day)
+                    .into_iter()
+                    .map(|message| SearchHit {
+                        chat_id: message.chat_id,
+                        chat_name: self
+                            .model
+                            .chat(message.chat_id)
+                            .map_or_else(String::new, |chat| chat.name.clone()),
+                        message: message.clone(),
+                    })
+                    .collect(),
+            };
+        }
+        self.search_messages(query)
+            .into_iter()
+            .filter(|hit| day.is_none_or(|day| hit.message.sent_at.div_euclid(24 * 60) == day))
+            .collect()
+    }
+
+    fn broadcast_lists(&self) -> Vec<BroadcastListInfo> {
+        let mut lists = self.broadcasts.clone();
+        for list in &mut lists {
+            if let Some(chat) = list.chat_id.and_then(|id| self.model.chat(id)) {
+                list.last_activity = chat.last_activity;
+                list.unread_count = chat.unread_count;
+            }
+        }
+        lists.sort_by_key(|list| std::cmp::Reverse(list.last_activity));
+        lists
+    }
+
+    fn create_broadcast_list(
+        &mut self,
+        name: &str,
+        recipients: &[String],
+    ) -> BackendResult<String> {
+        if recipients.is_empty() {
+            return Err(BackendError::Invalid("Pick at least one recipient"));
+        }
+        if recipients.len() > 256 {
+            return Err(BackendError::Invalid("A broadcast list can have up to 256 recipients"));
+        }
+        let chat_id = self
+            .model
+            .add_broadcast_chat(name)
+            .ok_or(BackendError::Invalid("Pick at least one recipient"))?;
+        let id = format!("demo-broadcast-{}", chat_id.0);
+        self.broadcasts.push(BroadcastListInfo {
+            id: id.clone(),
+            chat_id: Some(chat_id),
+            name: name.trim().to_owned(),
+            recipients: recipients.to_vec(),
+            recipient_count: Some(recipients.len()),
+            last_activity: self.model.chat(chat_id).map_or(0, |chat| chat.last_activity),
+            unread_count: 0,
+        });
+        self.push_chat_upsert(chat_id);
+        self.events.push(BackendEvent::BroadcastChanged);
+        Ok(id)
+    }
+
+    fn update_broadcast_list(
+        &mut self,
+        id: &str,
+        name: &str,
+        recipients: &[String],
+    ) -> BackendResult<()> {
+        if recipients.is_empty() {
+            return Err(BackendError::Invalid("Pick at least one recipient"));
+        }
+        if recipients.len() > 256 {
+            return Err(BackendError::Invalid("A broadcast list can have up to 256 recipients"));
+        }
+        let list = self.broadcasts.iter_mut().find(|list| list.id == id).ok_or_else(|| {
+            BackendError::Unavailable("that broadcast list no longer exists".into())
+        })?;
+        list.name = name.trim().to_owned();
+        list.recipients = recipients.to_vec();
+        list.recipient_count = Some(recipients.len());
+        let chat_id = list.chat_id;
+        if let Some(chat_id) = chat_id {
+            self.model.rename_chat(chat_id, name);
+            self.push_chat_upsert(chat_id);
+        }
+        self.events.push(BackendEvent::BroadcastChanged);
+        Ok(())
+    }
+
+    fn delete_broadcast_list(&mut self, id: &str) -> BackendResult<()> {
+        let Some(index) = self.broadcasts.iter().position(|list| list.id == id) else {
+            return Err(BackendError::Unavailable("that broadcast list no longer exists".into()));
+        };
+        let list = self.broadcasts.remove(index);
+        if let Some(chat_id) = list.chat_id {
+            self.model.delete_chat(chat_id);
+            self.events.push(BackendEvent::ChatDeleted(chat_id));
+        }
+        self.events.push(BackendEvent::BroadcastChanged);
+        Ok(())
+    }
+
+    fn send_broadcast_message(&mut self, chat_id: ChatId, body: &str) -> BackendResult<MessageId> {
+        let chat = self.require_chat(chat_id)?;
+        if chat.kind != ChatKind::Broadcast {
+            return Err(BackendError::Invalid("that chat is not a broadcast list"));
+        }
+        self.send_message(chat_id, body)
+    }
+
+    fn privacy_records(&self) -> Vec<PrivacyRecord> {
+        PrivacyCategory::ALL
+            .into_iter()
+            .filter_map(|category| self.privacy.get(category.wire()).cloned())
+            .collect()
+    }
+
+    fn set_privacy_value(&mut self, category: PrivacyCategory, value: &str) -> BackendResult<()> {
+        let allowed: &[&str] = match category {
+            PrivacyCategory::Online => &["all", "match_last_seen"],
+            PrivacyCategory::Calls => &["all", "known", "contacts"],
+            _ => &["all", "contacts", "none"],
+        };
+        if !allowed.contains(&value) {
+            return Err(BackendError::Invalid("that audience is not available for this setting"));
+        }
+        let record = self.privacy.entry(category.wire().to_owned()).or_insert_with(|| {
+            PrivacyRecord { category, value: "all".to_owned(), exceptions: Vec::new() }
+        });
+        record.value = value.to_owned();
+        self.events.push(BackendEvent::PrivacyChanged);
+        Ok(())
+    }
+
+    fn set_privacy_exceptions(
+        &mut self,
+        category: PrivacyCategory,
+        exceptions: &[String],
+    ) -> BackendResult<()> {
+        if !category.has_exceptions() {
+            return Err(BackendError::Invalid("that setting has no exception list"));
+        }
+        let record = self.privacy.entry(category.wire().to_owned()).or_insert_with(|| {
+            PrivacyRecord { category, value: "all".to_owned(), exceptions: Vec::new() }
+        });
+        record.value = "contact_blacklist".to_owned();
+        record.exceptions = exceptions.to_vec();
+        self.events.push(BackendEvent::PrivacyChanged);
+        Ok(())
     }
 
     fn statuses(&self) -> Vec<StatusUpdate> {
@@ -4477,6 +4877,56 @@ mod tests {
         assert_eq!(snapshot.statuses().len(), 4);
         assert_eq!(snapshot.own_statuses().len(), 1);
         assert_eq!(snapshot.own_statuses()[0].id, own[0].id);
+    }
+
+    #[test]
+    fn demo_broadcast_privacy_and_date_search_apply_locally() {
+        let mut backend = DemoBackend::demo();
+        backend.drain_events();
+        // Broadcast create, edit, send, delete.
+        assert!(backend.create_broadcast_list("Alya", &[]).is_err());
+        let id =
+            backend.create_broadcast_list("Alya, Bimo", &["1".to_owned(), "3".to_owned()]).unwrap();
+        let lists = backend.broadcast_lists();
+        assert_eq!(lists.len(), 1);
+        assert_eq!(lists[0].recipient_count, Some(2));
+        let chat_id = lists[0].chat_id.unwrap();
+        assert!(backend.snapshot().chat(chat_id).unwrap().is_broadcast());
+        backend.update_broadcast_list(&id, "Alya", &["1".to_owned()]).unwrap();
+        assert_eq!(backend.broadcast_lists()[0].recipient_count, Some(1));
+        assert_eq!(backend.snapshot().chat(chat_id).unwrap().name, "Alya");
+        backend.send_broadcast_message(chat_id, "halo semua").unwrap();
+        assert_eq!(backend.messages(chat_id).unwrap().len(), 1);
+        assert!(backend.send_broadcast_message(ChatId(1), "halo").is_err());
+        backend.delete_broadcast_list(&id).unwrap();
+        assert!(backend.broadcast_lists().is_empty());
+        assert!(backend.snapshot().chat(chat_id).is_none());
+        assert!(backend.drain_events().contains(&BackendEvent::BroadcastChanged));
+
+        // Privacy audiences and exception lists.
+        assert_eq!(backend.privacy_records().len(), 6);
+        backend.set_privacy_value(PrivacyCategory::ProfilePhoto, "contacts").unwrap();
+        backend.set_privacy_exceptions(PrivacyCategory::LastSeen, &["Alya".to_owned()]).unwrap();
+        let records = backend.privacy_records();
+        let last = records.iter().find(|r| r.category == PrivacyCategory::LastSeen).unwrap();
+        assert_eq!(last.value, "contact_blacklist");
+        assert_eq!(last.exceptions, vec!["Alya".to_owned()]);
+        assert!(backend.set_privacy_value(PrivacyCategory::LastSeen, "contact_blacklist").is_err());
+        assert!(backend.set_privacy_exceptions(PrivacyCategory::Calls, &[]).is_err());
+        assert!(backend.drain_events().contains(&BackendEvent::PrivacyChanged));
+
+        // Date search: a query narrows to the day, a
+        // blank query reads the day whole.
+        let today = backend.snapshot().now_minutes().div_euclid(24 * 60);
+        let day_hits = backend.search_messages_on("", Some(today));
+        assert!(!day_hits.is_empty());
+        assert!(day_hits.iter().all(|hit| hit.message.sent_at.div_euclid(24 * 60) == today));
+        assert!(backend.search_messages_on("", Some(today - 30)).is_empty());
+        assert!(backend.search_messages_on("", None).is_empty());
+        let all = backend.search_messages("slice");
+        let narrowed = backend.search_messages_on("slice", Some(today));
+        assert!(narrowed.len() <= all.len());
+        assert!(narrowed.iter().all(|hit| hit.message.sent_at.div_euclid(24 * 60) == today));
     }
 
     #[test]

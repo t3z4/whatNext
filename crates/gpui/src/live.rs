@@ -187,13 +187,13 @@ use backend::{
 
 use crate::backend::{
     assemble_snapshot, valid_user_jid, validate_label_name, validate_quick_reply, BackendError,
-    BackendEvent as PortEvent, BackendPort, BackendResult, BusinessCatalog, BusinessCategories,
-    BusinessCategory, BusinessDayHours, BusinessOrder, BusinessOrderItem, BusinessOrderLoad,
-    BusinessOrderSummary, BusinessProduct, BusinessProfile, BusinessProfileState,
-    BusinessProfileUpdate, CallControlKind, CallLinkPreview, CallParticipant, CallPhase,
-    CallWaitingUser, ChannelActionKind, CommunityActionKind, ContactCard, ContactLookup,
+    BackendEvent as PortEvent, BackendPort, BackendResult, BroadcastListInfo, BusinessCatalog,
+    BusinessCategories, BusinessCategory, BusinessDayHours, BusinessOrder, BusinessOrderItem,
+    BusinessOrderLoad, BusinessOrderSummary, BusinessProduct, BusinessProfile,
+    BusinessProfileState, BusinessProfileUpdate, CallControlKind, CallLinkPreview, CallParticipant,
+    CallPhase, CallWaitingUser, ChannelActionKind, CommunityActionKind, ContactCard, ContactLookup,
     EventDraftFields, InvitePreview, OutgoingMedia, OutgoingMediaKind, OutgoingStatusMedia,
-    QuickReply, SearchHit, StatusContactInfo,
+    PrivacyCategory, PrivacyRecord, QuickReply, SearchHit, StatusContactInfo,
 };
 use crate::model::{
     format_clock, is_meta_ai_jid, Call, CallDirection, CallId, CallKind, Channel, ChannelId,
@@ -882,6 +882,10 @@ pub struct LiveBackend {
     /// The standing pairing QR payload and when it dies.
     qr: Option<(String, std::time::Instant)>,
     privacy: BTreeMap<String, String>,
+    /// Confirmed privacy exception lists by wire
+    /// category, adopted from `PrivacyState`'s
+    /// `{category}_exceptions` keys.
+    privacy_exceptions: BTreeMap<String, Vec<String>>,
     search: Option<ArchiveSearch>,
 }
 
@@ -962,6 +966,7 @@ impl LiveBackend {
             settings: Settings::default(),
             qr: None,
             privacy: BTreeMap::new(),
+            privacy_exceptions: BTreeMap::new(),
             search: None,
         }
     }
@@ -3827,8 +3832,23 @@ impl LiveBackend {
             self.status_privacy_asked = true;
         }
         for (category, value) in state {
-            self.privacy.insert(category, value);
+            if let Some(base) = category.strip_suffix("_exceptions") {
+                // Confirmed exception lists ride the map
+                // comma-joined; adopt each named list so a
+                // rejected edit's read-back restores the
+                // server's list, the egui rule. A category
+                // with no key keeps its mirror.
+                let adopted: Vec<String> = value
+                    .split(',')
+                    .filter(|address| !address.is_empty())
+                    .map(|address| self.resolve_contact_address(address))
+                    .collect();
+                self.privacy_exceptions.insert(base.to_owned(), adopted);
+            } else {
+                self.privacy.insert(category, value);
+            }
         }
+        self.pending.push(PortEvent::PrivacyChanged);
         if let Some(last) = self.privacy.get("last") {
             self.settings.last_seen_privacy = match last.as_str() {
                 "contacts" => Privacy::MyContacts,
@@ -4869,6 +4889,146 @@ impl BackendPort for LiveBackend {
             .collect();
         hits.sort_by_key(|hit| (hit.message.sent_at, hit.message.id));
         hits
+    }
+
+    fn search_messages_on(&self, query: &str, day: Option<i64>) -> Vec<SearchHit> {
+        if !query.trim().is_empty() || day.is_none() {
+            // The store search has no date parameter; the
+            // day narrows its bounded hit page.
+            return self
+                .search_messages(query)
+                .into_iter()
+                .filter(|hit| day.is_none_or(|day| hit.message.sent_at.div_euclid(24 * 60) == day))
+                .collect();
+        }
+        // Jump to date with no query: this session's
+        // cached messages from that day, oldest first.
+        // The archive closure searches text only, so a
+        // day browse cannot reach past the cache; that
+        // bound stands in PARITY.md.
+        let day = day.unwrap_or_default();
+        let mut hits: Vec<SearchHit> = self
+            .messages
+            .iter()
+            .filter(|(_, message)| message.sent_at.div_euclid(24 * 60) == day)
+            .map(|((chat_jid, _), message)| SearchHit {
+                chat_id: message.chat_id,
+                chat_name: self
+                    .chats
+                    .get(chat_jid)
+                    .map_or_else(String::new, |entry| entry.chat.name.clone()),
+                message: message.clone(),
+            })
+            .collect();
+        hits.sort_by_key(|hit| (hit.message.sent_at, hit.message.id));
+        hits
+    }
+
+    fn broadcast_lists(&self) -> Vec<BroadcastListInfo> {
+        // The roster's broadcast chats, most recently
+        // active first. No recipient roster stands
+        // behind a linked-device list, so recipients stay
+        // empty and the count unknown, never invented.
+        let mut lists: Vec<BroadcastListInfo> = self
+            .chats
+            .iter()
+            .filter(|(_, entry)| entry.chat.kind == ChatKind::Broadcast)
+            .map(|(jid, entry)| BroadcastListInfo {
+                id: jid.clone(),
+                chat_id: Some(entry.chat.id),
+                name: entry.chat.name.clone(),
+                recipients: Vec::new(),
+                recipient_count: None,
+                last_activity: entry.chat.last_activity,
+                unread_count: entry.chat.unread_count,
+            })
+            .collect();
+        lists.sort_by_key(|list| std::cmp::Reverse(list.last_activity));
+        lists
+    }
+
+    fn create_broadcast_list(
+        &mut self,
+        _name: &str,
+        _recipients: &[String],
+    ) -> BackendResult<String> {
+        // No broadcast create stands in the contract:
+        // lists are a phone surface on a linked device.
+        Err(BackendError::Unsupported("broadcast lists on linked devices"))
+    }
+
+    fn update_broadcast_list(
+        &mut self,
+        _id: &str,
+        _name: &str,
+        _recipients: &[String],
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("broadcast lists on linked devices"))
+    }
+
+    fn delete_broadcast_list(&mut self, _id: &str) -> BackendResult<()> {
+        Err(BackendError::Unsupported("broadcast lists on linked devices"))
+    }
+
+    fn send_broadcast_message(
+        &mut self,
+        _chat_id: ChatId,
+        _body: &str,
+    ) -> BackendResult<MessageId> {
+        // The backend refuses sends addressed to a
+        // broadcast list; refuse here before any echo
+        // files under a send the wire will reject.
+        Err(BackendError::Unsupported("broadcast lists on linked devices"))
+    }
+
+    fn privacy_records(&self) -> Vec<PrivacyRecord> {
+        PrivacyCategory::ALL
+            .into_iter()
+            .filter_map(|category| {
+                self.privacy.get(category.wire()).map(|value| PrivacyRecord {
+                    category,
+                    value: value.clone(),
+                    exceptions: self
+                        .privacy_exceptions
+                        .get(category.wire())
+                        .cloned()
+                        .unwrap_or_default(),
+                })
+            })
+            .collect()
+    }
+
+    fn set_privacy_value(&mut self, category: PrivacyCategory, value: &str) -> BackendResult<()> {
+        self.poll();
+        // Dispatch first; the mirror moves only once the
+        // command left, and the answering PrivacyState
+        // re-asserts the confirmed record, the egui rule.
+        self.send(WireCommand::SetPrivacy {
+            category: category.wire().to_owned(),
+            value: value.to_owned(),
+        })?;
+        self.privacy.insert(category.wire().to_owned(), value.to_owned());
+        self.pending.push(PortEvent::PrivacyChanged);
+        Ok(())
+    }
+
+    fn set_privacy_exceptions(
+        &mut self,
+        category: PrivacyCategory,
+        exceptions: &[String],
+    ) -> BackendResult<()> {
+        self.poll();
+        if !category.has_exceptions() {
+            return Err(BackendError::Invalid("that setting has no exception list"));
+        }
+        self.send(WireCommand::SetPrivacyExceptions {
+            category: category.wire().to_owned(),
+            jids: exceptions.to_vec(),
+        })?;
+        self.privacy.insert(category.wire().to_owned(), "contact_blacklist".to_owned());
+        self.privacy_exceptions.insert(category.wire().to_owned(), exceptions.to_vec());
+        self.pending.push(PortEvent::PrivacyChanged);
+        Ok(())
     }
 
     fn statuses(&self) -> Vec<StatusUpdate> {
@@ -9808,6 +9968,76 @@ mod tests {
         let feed = live.statuses();
         assert_eq!(feed[0].media_fetch, StatusMediaFetch::Ready);
         assert_eq!(feed[0].media_bytes.as_deref(), Some(&[0xff, 0xd8, 0xff, 9][..]));
+    }
+
+    #[test]
+    fn privacy_broadcast_and_date_search_dispatch_exactly() {
+        let (mut live, cmd_rx) = manual();
+        // Privacy state with a confirmed exception list.
+        let mut state = BTreeMap::new();
+        state.insert("last".to_owned(), "contact_blacklist".to_owned());
+        state.insert("last_exceptions".to_owned(), "111@s.whatsapp.net".to_owned());
+        state.insert("profile".to_owned(), "contacts".to_owned());
+        live.apply_wire_event(WireEvent::PrivacyState(state));
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchStatusPrivacy)));
+        let records = live.privacy_records();
+        let last = records.iter().find(|r| r.category == PrivacyCategory::LastSeen).unwrap();
+        assert_eq!(last.value, "contact_blacklist");
+        assert_eq!(last.exceptions, vec!["111@s.whatsapp.net".to_owned()]);
+        assert!(live.drain_events().contains(&PortEvent::PrivacyChanged));
+
+        // Plain audience write dispatches SetPrivacy first.
+        live.set_privacy_value(PrivacyCategory::ProfilePhoto, "all").unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetPrivacy { ref category, ref value })
+                if category == "profile" && value == "all"
+        ));
+        // Exception toggle dispatches the whole list.
+        live.set_privacy_exceptions(
+            PrivacyCategory::LastSeen,
+            &["111@s.whatsapp.net".to_owned(), "222@s.whatsapp.net".to_owned()],
+        )
+        .unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::SetPrivacyExceptions { category, jids }) => {
+                assert_eq!(category, "last");
+                assert_eq!(jids.len(), 2);
+            }
+            other => panic!("expected SetPrivacyExceptions, got {other:?}"),
+        }
+        assert!(live.set_privacy_exceptions(PrivacyCategory::Calls, &[]).is_err());
+        assert!(cmd_rx.try_recv().is_err(), "refused category sends nothing");
+
+        // Broadcast: the roster list reads whole, every
+        // write refuses with nothing on the wire.
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            "1234567890@broadcast",
+            "Family list",
+            LiveChatKind::Broadcast,
+            1_700_000_000,
+        )));
+        let lists = live.broadcast_lists();
+        assert_eq!(lists.len(), 1);
+        assert_eq!(lists[0].name, "Family list");
+        assert_eq!(lists[0].recipient_count, None);
+        let chat_id = lists[0].chat_id.unwrap();
+        assert!(live.create_broadcast_list("A", &["1".to_owned()]).is_err());
+        assert!(live.update_broadcast_list(&lists[0].id, "A", &["1".to_owned()]).is_err());
+        assert!(live.delete_broadcast_list(&lists[0].id).is_err());
+        assert!(live.send_broadcast_message(chat_id, "halo").is_err());
+        assert!(cmd_rx.try_recv().is_err(), "broadcast writes send nothing");
+
+        // Date search over the session cache.
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            "111@s.whatsapp.net",
+            "Alya",
+            LiveChatKind::Dm,
+            1_700_000_000,
+        )));
+        let day = minutes(1_700_000_000).div_euclid(24 * 60);
+        assert!(live.search_messages_on("", Some(day)).is_empty());
+        assert!(live.search_messages_on("halo", Some(day)).is_empty());
     }
 
     #[test]

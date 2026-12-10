@@ -462,9 +462,11 @@ pub struct MessageHit {
     /// Message body or caption; highlighted in place.
     pub snippet: String,
     /// Date label at the row's right edge, caller-formatted.
-    /// The date filter compares against this same string, so
-    /// the caller sets one format for both.
     pub date_label: String,
+    /// Epoch day the message was sent on, the date
+    /// filter's comparison; `None` when the caller only
+    /// has the label, and the label compares instead.
+    pub sent_day: Option<i64>,
     /// What the message is.
     pub kind: HitKind,
     /// Starred hits wear the star glyph.
@@ -496,6 +498,7 @@ impl MessageHit {
             sender_label: None,
             snippet: snippet.into(),
             date_label: String::new(),
+            sent_day: None,
             kind: HitKind::Text,
             starred: false,
             chat_archived: false,
@@ -1074,9 +1077,20 @@ pub struct SearchState {
     pub filter: SearchFilter,
     /// The standing kind chip.
     pub kind_filter: KindFilter,
-    /// The standing date filter, a date label in the same
-    /// format message hits carry; `None` searches all dates.
+    /// The standing date filter's label; `None` searches
+    /// all dates. Kept beside [`SearchState::date_day`]
+    /// for the chip and for hits that carry only a label.
     pub date_filter: Option<String>,
+    /// The standing date filter as an epoch day.
+    pub date_day: Option<i64>,
+    /// The calendar picker stands open over the panel.
+    pub date_picker_open: bool,
+    /// The calendar's shown month, `(year, month)`.
+    pub date_shown: (i64, u32),
+    /// Today as an epoch day, stamped by the caller from
+    /// its snapshot clock before the picker opens; days
+    /// after it cannot be picked.
+    pub today_day: i64,
     /// Recent searches, newest first, capped and deduped.
     pub recent: Vec<String>,
     /// Starred page query.
@@ -1173,7 +1187,12 @@ impl SearchState {
             .iter()
             .filter(|hit| self.filter.matches_message(hit))
             .filter(|hit| self.kind_filter.matches(hit))
-            .filter(|hit| self.date_filter.as_deref().is_none_or(|date| hit.date_label == date))
+            .filter(|hit| match (self.date_day, hit.sent_day) {
+                (Some(day), Some(sent)) => sent == day,
+                (Some(_), None) | (None, _) => {
+                    self.date_filter.as_deref().is_none_or(|date| hit.date_label == date)
+                }
+            })
             .collect()
     }
 
@@ -1286,10 +1305,19 @@ pub enum SearchAction {
     /// Pick a kind chip; picking the standing one clears
     /// the kind narrowing back to every kind.
     SelectKindFilter(KindFilter),
-    /// The calendar chip: open the caller's date picker.
+    /// The calendar chip: open the date picker.
     OpenDateFilter,
     /// The date chip's clear disc.
     ClearDateFilter,
+    /// Close the calendar without picking.
+    CloseDateFilter,
+    /// Calendar: show the previous month.
+    DatePrevMonth,
+    /// Calendar: show the next month, never past today.
+    DateNextMonth,
+    /// Calendar: pick one epoch day; the picker closes
+    /// and the results narrow to that day.
+    PickDate(i64),
     /// Run a recent search again.
     RunRecent(String),
     /// Forget one recent search.
@@ -1359,6 +1387,10 @@ impl SearchState {
     /// index while the caller scrolls.
     pub fn apply(&mut self, action: &SearchAction) -> bool {
         match action {
+            SearchAction::Back if self.date_picker_open => {
+                self.date_picker_open = false;
+                true
+            }
             SearchAction::Back => match self.page.parent() {
                 Some(parent) => {
                     self.page = parent;
@@ -1389,9 +1421,43 @@ impl SearchState {
                 self.kind_filter = if self.kind_filter == *kind { KindFilter::All } else { *kind };
                 true
             }
-            SearchAction::OpenDateFilter => false,
+            SearchAction::OpenDateFilter => {
+                let (year, month, _) = civil_from_days(self.date_day.unwrap_or(self.today_day));
+                self.date_shown = (year, month);
+                self.date_picker_open = true;
+                true
+            }
             SearchAction::ClearDateFilter => {
                 self.date_filter = None;
+                self.date_day = None;
+                self.date_picker_open = false;
+                true
+            }
+            SearchAction::CloseDateFilter => {
+                self.date_picker_open = false;
+                true
+            }
+            SearchAction::DatePrevMonth => {
+                if let Some(shown) = shift_month(self.date_shown, -1) {
+                    self.date_shown = shown;
+                }
+                true
+            }
+            SearchAction::DateNextMonth => {
+                let (year, month, _) = civil_from_days(self.today_day);
+                if self.date_shown < (year, month) {
+                    if let Some(shown) = shift_month(self.date_shown, 1) {
+                        self.date_shown = shown;
+                    }
+                }
+                true
+            }
+            SearchAction::PickDate(day) => {
+                if *day <= self.today_day {
+                    self.date_day = Some(*day);
+                    self.date_filter = Some(date_label_en(*day));
+                    self.date_picker_open = false;
+                }
                 true
             }
             SearchAction::RunRecent(term) => {
@@ -2246,7 +2312,7 @@ fn global_chips<T: 'static>(
             chip(
                 theme,
                 "search-date-standing",
-                date.clone(),
+                state.date_day.map_or_else(|| date.clone(), |day| date_label(day, locale)),
                 true,
                 SearchAction::ClearDateFilter,
                 cx,
@@ -2420,7 +2486,7 @@ fn global_body<T: 'static>(
         LoadState::Failed(reason) => return failed_state(theme, strings, reason, cx, on_action),
         LoadState::Ready => {}
     }
-    if state.global_query.trim().is_empty() {
+    if state.global_query.trim().is_empty() && state.date_day.is_none() {
         return recent_body(theme, locale, strings, state, props, cx, on_action);
     }
     let chats = state.visible_chat_hits(props);
@@ -3459,6 +3525,307 @@ pub fn render_in_chat_bar<T: 'static>(
 /// The caller owns state, props, scheme and locale; this
 /// builds a fresh tree per frame and reports one action per
 /// tap. A standing confirmation paints over the page.
+/// Epoch day of a civil date (Howard Hinnant's
+/// algorithm, the core `rich` calendar's arithmetic).
+#[must_use]
+pub fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400);
+    let mp = if month > 2 { i64::from(month) - 3 } else { i64::from(month) + 9 };
+    let doy = (153 * mp + 2) / 5 + i64::from(day) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// The civil date of an epoch day, inverse of
+/// [`days_from_civil`].
+#[must_use]
+pub fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+fn shift_month((year, month): (i64, u32), delta: i64) -> Option<(i64, u32)> {
+    let total = year.checked_mul(12)?.checked_add(i64::from(month) - 1)?.checked_add(delta)?;
+    let (year, month) = (total.div_euclid(12), total.rem_euclid(12) as u32 + 1);
+    (1..=9999).contains(&year).then_some((year, month))
+}
+
+/// One month's grid shape: blank cells before the 1st in
+/// a Monday-first grid, and the month's day count.
+#[must_use]
+pub fn month_shape(year: i64, month: u32) -> (u32, u32) {
+    // Epoch day 0 was a Thursday, index 3 Monday-first.
+    let leading = (days_from_civil(year, month, 1) + 3).rem_euclid(7) as u32;
+    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    let days = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+        [(month.clamp(1, 12) - 1) as usize];
+    (leading, days)
+}
+
+const MONTHS_EN: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+const MONTHS_ID: [&str; 12] = [
+    "Januari",
+    "Februari",
+    "Maret",
+    "April",
+    "Mei",
+    "Juni",
+    "Juli",
+    "Agustus",
+    "September",
+    "Oktober",
+    "November",
+    "Desember",
+];
+const MONTHS_SHORT_EN: [&str; 12] =
+    ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/// A picked day's chip label in `locale`: `10 Dec 2026`.
+#[must_use]
+pub fn date_label(day: i64, locale: Locale) -> String {
+    let (year, month, date) = civil_from_days(day);
+    let name = match locale {
+        Locale::En => MONTHS_SHORT_EN[(month - 1) as usize],
+        Locale::Id => MONTHS_ID[(month - 1) as usize],
+    };
+    format!("{date} {name} {year}")
+}
+
+fn date_label_en(day: i64) -> String {
+    date_label(day, Locale::En)
+}
+
+/// The calendar date picker over the global panel: the
+/// native search-by-date sheet. Month navigation never
+/// passes today, future days stand disabled, picking a
+/// day closes and narrows the results to it, and the
+/// standing filter clears from the sheet's own verb.
+fn date_picker_overlay<T: 'static>(
+    theme: Theme,
+    locale: Locale,
+    strings: &Strings,
+    state: &SearchState,
+    cx: &mut Context<T>,
+    on_action: SearchHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    let (year, month) = state.date_shown;
+    let (leading, days) = month_shape(year, month);
+    let month_name = match locale {
+        Locale::En => MONTHS_EN[(month - 1) as usize],
+        Locale::Id => MONTHS_ID[(month - 1) as usize],
+    };
+    let weekdays: [&str; 7] = match locale {
+        Locale::En => ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+        Locale::Id => ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"],
+    };
+    let first = days_from_civil(year, month, 1);
+    let mut cells: Vec<AnyElement> = Vec::new();
+    for blank in 0..leading {
+        cells.push(
+            div().id(("search-date-blank", blank as usize)).size(px(40.0)).into_any_element(),
+        );
+    }
+    for date in 1..=days {
+        let day = first + i64::from(date) - 1;
+        let future = day > state.today_day;
+        let selected = state.date_day == Some(day);
+        let today = day == state.today_day;
+        let label = date_label(day, locale);
+        if future {
+            cells.push(
+                a11y::button(label)
+                    .with_disabled(true)
+                    .apply(div().id(("search-date-day", date as usize)))
+                    .size(px(40.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .text_size(px(theme.type_scale.body2))
+                    .text_color(colors.text_faint.gpui())
+                    .child(date.to_string())
+                    .into_any_element(),
+            );
+        } else {
+            cells.push(
+                pressable(
+                    theme,
+                    ("search-date-day", date as usize),
+                    a11y::toggle_button(label, selected),
+                    SearchAction::PickDate(day),
+                    cx,
+                    on_action,
+                )
+                .size(px(40.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .when(selected, |cell| cell.bg(colors.accent.gpui()))
+                .when(today && !selected, |cell| cell.border_1().border_color(colors.accent.gpui()))
+                .text_size(px(theme.type_scale.body2))
+                .font_weight(if selected || today {
+                    FontWeight::SEMIBOLD
+                } else {
+                    FontWeight::NORMAL
+                })
+                .text_color(if selected { colors.on_accent } else { colors.text_primary }.gpui())
+                .child(date.to_string())
+                .into_any_element(),
+            );
+        }
+    }
+    let (today_year, today_month, _) = civil_from_days(state.today_day);
+    let mut footer = div().flex().justify_end().gap(px(theme.spacing.s2)).pt(px(theme.spacing.s2));
+    if state.date_day.is_some() {
+        footer = footer.child(
+            pressable(
+                theme,
+                "search-date-clear",
+                a11y::button(i18n::t("search.clear", locale).to_owned()),
+                SearchAction::ClearDateFilter,
+                cx,
+                on_action,
+            )
+            .px(px(theme.spacing.s3))
+            .py(px(theme.spacing.s2))
+            .rounded(px(theme.radius.button_medium))
+            .text_size(px(theme.type_scale.body2))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(colors.accent.gpui())
+            .child(i18n::t("search.clear", locale).to_owned()),
+        );
+    }
+    footer = footer.child(
+        pressable(
+            theme,
+            "search-date-cancel",
+            a11y::button(i18n::t("common.cancel", locale).to_owned()),
+            SearchAction::CloseDateFilter,
+            cx,
+            on_action,
+        )
+        .px(px(theme.spacing.s3))
+        .py(px(theme.spacing.s2))
+        .rounded(px(theme.radius.button_medium))
+        .text_size(px(theme.type_scale.body2))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(colors.text_secondary.gpui())
+        .child(i18n::t("common.cancel", locale).to_owned()),
+    );
+    let card = a11y::dialog(strings.search_by_date.to_owned())
+        .apply(div().id("search-date-picker"))
+        .w(px(360.0))
+        .p(px(theme.layout.dialog_padding))
+        .flex()
+        .flex_col()
+        .gap(px(theme.spacing.s2))
+        .bg(colors.popup.gpui())
+        .border_1()
+        .border_color(colors.hairline.gpui())
+        .rounded(px(theme.radius.dialog))
+        .shadow_lg()
+        .child(
+            div()
+                .text_size(px(theme.type_scale.dialog_title))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(colors.text_primary.gpui())
+                .child(strings.search_by_date.to_owned()),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .child(icon_button(
+                    theme,
+                    "search-date-prev",
+                    Icon::ChevronLeft,
+                    "Previous month".to_owned(),
+                    colors.text_secondary,
+                    false,
+                    SearchAction::DatePrevMonth,
+                    cx,
+                    on_action,
+                ))
+                .child(
+                    div()
+                        .flex_1()
+                        .text_center()
+                        .text_size(px(theme.type_scale.body))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(colors.text_primary.gpui())
+                        .child(format!("{month_name} {year}")),
+                )
+                .child(if (year, month) < (today_year, today_month) {
+                    icon_button(
+                        theme,
+                        "search-date-next",
+                        Icon::ChevronRight,
+                        "Next month".to_owned(),
+                        colors.text_secondary,
+                        false,
+                        SearchAction::DateNextMonth,
+                        cx,
+                        on_action,
+                    )
+                    .into_any_element()
+                } else {
+                    icon_button_disabled(
+                        theme,
+                        "search-date-next",
+                        Icon::ChevronRight,
+                        "Next month".to_owned(),
+                    )
+                    .into_any_element()
+                }),
+        )
+        .child(div().flex().children(weekdays.into_iter().map(|name| {
+            div()
+                .w(px(40.0))
+                .text_center()
+                .text_size(px(theme.type_scale.caption))
+                .text_color(colors.text_faint.gpui())
+                .child(name.to_owned())
+                .into_any_element()
+        })))
+        .child(div().flex().flex_wrap().w(px(280.0)).children(cells))
+        .child(footer);
+    div()
+        .absolute()
+        .top(px(0.0))
+        .left(px(0.0))
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(colors.modal_backdrop.gpui())
+        .child(card)
+}
+
 pub fn render<T: 'static>(
     theme: Theme,
     locale: Locale,
@@ -3657,6 +4024,9 @@ pub fn render<T: 'static>(
                 .child(archived_body(theme, locale, &strings, state, props, cx, on_action))
         }
     };
+    if state.date_picker_open {
+        panel = panel.child(date_picker_overlay(theme, locale, &strings, state, cx, on_action));
+    }
     if let Some(confirm) = &state.confirm {
         panel = panel.child(confirm_overlay(theme, locale, &strings, confirm, cx, on_action));
     }
@@ -3991,13 +4361,48 @@ mod tests {
             SearchAction::RemoveFromLabel { label_id: "l1".to_owned(), chat_id: ChatId(1) },
             SearchAction::BlockContact,
             SearchAction::Unarchive(ChatId(6)),
-            SearchAction::OpenDateFilter,
             SearchAction::Retry,
         ] {
             assert!(!state.apply(&action), "{action:?} must hand back");
         }
         assert_eq!(state.global_query, "studio");
         assert_eq!(state.page, SearchPage::Global);
+    }
+
+    #[test]
+    fn calendar_picker_picks_a_day_and_refuses_the_future() {
+        // 10 Dec 2026 is epoch day 20797 (2026-12-10).
+        assert_eq!(days_from_civil(2026, 12, 10), 20_797);
+        assert_eq!(civil_from_days(20_797), (2026, 12, 10));
+        assert_eq!(civil_from_days(days_from_civil(2024, 2, 29)), (2024, 2, 29));
+        assert_eq!(month_shape(2026, 12), (1, 31));
+        assert_eq!(month_shape(2024, 2).1, 29);
+        assert_eq!(date_label(20_797, Locale::En), "10 Dec 2026");
+        let mut state = SearchState::new();
+        state.today_day = 20_797;
+        assert!(state.apply(&SearchAction::OpenDateFilter));
+        assert!(state.date_picker_open);
+        assert_eq!(state.date_shown, (2026, 12));
+        // Next month past today refuses; previous walks.
+        assert!(state.apply(&SearchAction::DateNextMonth));
+        assert_eq!(state.date_shown, (2026, 12));
+        assert!(state.apply(&SearchAction::DatePrevMonth));
+        assert_eq!(state.date_shown, (2026, 11));
+        // A future day never lands.
+        assert!(state.apply(&SearchAction::PickDate(20_798)));
+        assert_eq!(state.date_day, None);
+        assert!(state.date_picker_open);
+        assert!(state.apply(&SearchAction::PickDate(20_790)));
+        assert_eq!(state.date_day, Some(20_790));
+        assert_eq!(state.date_filter.as_deref(), Some("3 Dec 2026"));
+        assert!(!state.date_picker_open);
+        // Back closes the picker before it exits.
+        assert!(state.apply(&SearchAction::OpenDateFilter));
+        assert_eq!(state.date_shown, (2026, 12));
+        assert!(state.apply(&SearchAction::Back));
+        assert!(!state.date_picker_open);
+        assert!(state.apply(&SearchAction::ClearDateFilter));
+        assert_eq!(state.date_day, None);
     }
 
     #[test]

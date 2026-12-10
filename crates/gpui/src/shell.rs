@@ -154,10 +154,10 @@ use gpui::{
 
 use crate::a11y::{self, FocusEntry, FocusGroup, FocusRegistry};
 use crate::backend::{
-    BackendEvent, BackendPort, BusinessDayHours, BusinessHoursUpdate, BusinessOrderLoad,
-    BusinessProfileState, BusinessProfileUpdate, CallControlKind, CallPhase as BackendCallPhase,
-    ChannelActionKind, CommunityActionKind, ContactLookup, DemoBackend, OutgoingMedia,
-    OutgoingMediaKind, OutgoingStatusMedia,
+    BackendError, BackendEvent, BackendPort, BusinessDayHours, BusinessHoursUpdate,
+    BusinessOrderLoad, BusinessProfileState, BusinessProfileUpdate, CallControlKind,
+    CallPhase as BackendCallPhase, ChannelActionKind, CommunityActionKind, ContactLookup,
+    DemoBackend, OutgoingMedia, OutgoingMediaKind, OutgoingStatusMedia, PrivacyCategory,
 };
 use crate::business::{self, BusinessAction, BusinessState};
 use crate::calls::{self, CallsAction, CallsState};
@@ -1464,6 +1464,10 @@ impl Shell {
                 BackendEvent::SettingsChanged(settings) => {
                     self.scheme = scheme_of(settings.theme);
                 }
+                BackendEvent::PrivacyChanged => {
+                    self.fold_privacy_records();
+                }
+                BackendEvent::BroadcastChanged => {}
                 BackendEvent::MessageReceived(message) => {
                     if Some(message.chat_id) == self.open_chat {
                         refresh_rows = true;
@@ -2199,6 +2203,12 @@ impl Shell {
             // the answer repaints the privacy rows.
             let _ = self.backend.fetch_status_privacy();
         }
+        if destination == Destination::Surface(Surface::Settings) {
+            // Privacy rows paint the account's records,
+            // not the module defaults.
+            let _ = self.backend.fetch_status_privacy();
+            self.fold_privacy_records();
+        }
         self.destination = destination;
         self.mobile_page = MobilePage::Panel;
         // The settings root search paints a query but has
@@ -2910,7 +2920,14 @@ impl Shell {
         settings.keep_chats_archived = state.keep_chats_archived;
         settings.notifications_enabled = state.show_notifications;
         settings.message_preview_in_notifications = state.notification_preview;
-        settings.last_seen_privacy = state.last_seen.to_model();
+        // A list audience has no coarse model value and
+        // its write already went through the privacy
+        // port; folding it to contacts here would send a
+        // bare SetPrivacy that discards the exception
+        // list, so the standing value stays.
+        if !state.last_seen.needs_list() {
+            settings.last_seen_privacy = state.last_seen.to_model();
+        }
         match state.theme_choice {
             ThemeChoice::Dark => settings.theme = crate::model::Theme::Dark,
             ThemeChoice::Light => settings.theme = crate::model::Theme::Light,
@@ -2945,6 +2962,167 @@ impl Shell {
         let back = self.return_destination.take().unwrap_or(Destination::Chats);
         self.go(back, cx);
         true
+    }
+
+    /// Fold the port's privacy records into the settings
+    /// state the pages paint. A category with no record
+    /// keeps its standing value; the status audience
+    /// folds from its own record.
+    fn fold_privacy_records(&mut self) {
+        for record in self.backend.privacy_records() {
+            let audience = match record.value.as_str() {
+                "all" => settings_deep::Audience::Everyone,
+                "contacts" | "known" => settings_deep::Audience::MyContacts,
+                "none" => settings_deep::Audience::Nobody,
+                "contact_blacklist" => settings_deep::Audience::MyContactsExcept,
+                _ => continue,
+            };
+            match record.category {
+                PrivacyCategory::LastSeen => self.settings_state.last_seen = audience,
+                PrivacyCategory::Online => {
+                    self.settings_state.online = if record.value == "match_last_seen" {
+                        settings_deep::OnlineAudience::SameAsLastSeen
+                    } else {
+                        settings_deep::OnlineAudience::Everyone
+                    };
+                }
+                PrivacyCategory::ProfilePhoto => {
+                    self.settings_state.profile_photo = audience;
+                }
+                PrivacyCategory::About => self.settings_state.about_audience = audience,
+                PrivacyCategory::Groups => self.settings_state.groups_audience = audience,
+                PrivacyCategory::Calls => self.settings_state.calls_audience = audience,
+            }
+        }
+        if let Some(record) = self.backend.status_audience() {
+            self.settings_state.status_audience = match record.mode {
+                StatusAudienceMode::Contacts => settings_deep::Audience::MyContacts,
+                StatusAudienceMode::Except => settings_deep::Audience::MyContactsExcept,
+                StatusAudienceMode::ShareWith => settings_deep::Audience::OnlyShareWith,
+                StatusAudienceMode::CloseFriends => settings_deep::Audience::CloseFriends,
+            };
+        }
+    }
+
+    /// The privacy category one audience kind writes, or
+    /// `None` for Status, whose record is its own.
+    fn privacy_category(kind: settings_deep::AudienceKind) -> Option<PrivacyCategory> {
+        match kind {
+            settings_deep::AudienceKind::LastSeen => Some(PrivacyCategory::LastSeen),
+            settings_deep::AudienceKind::ProfilePhoto => Some(PrivacyCategory::ProfilePhoto),
+            settings_deep::AudienceKind::About => Some(PrivacyCategory::About),
+            settings_deep::AudienceKind::Status => None,
+            settings_deep::AudienceKind::Groups => Some(PrivacyCategory::Groups),
+            settings_deep::AudienceKind::Calls => Some(PrivacyCategory::Calls),
+        }
+    }
+
+    /// The standing list one picker edits: the status
+    /// audience list for Status, the category's
+    /// exception list otherwise.
+    fn privacy_list(&self, kind: settings_deep::AudienceKind) -> Vec<String> {
+        if kind == settings_deep::AudienceKind::Status {
+            return self.backend.status_audience().map_or_else(Vec::new, |r| r.list);
+        }
+        let Some(category) = Self::privacy_category(kind) else {
+            return Vec::new();
+        };
+        self.backend
+            .privacy_records()
+            .into_iter()
+            .find(|record| record.category == category)
+            .map_or_else(Vec::new, |record| record.exceptions)
+    }
+
+    /// One audience pick from the Privacy pages. A list
+    /// audience opens the contact picker and writes
+    /// nothing yet, the egui rule: only a contact toggle
+    /// sends, so merely looking cannot flip the
+    /// category. A plain audience writes through the
+    /// port first and the radio moves only once the
+    /// write left.
+    fn set_audience(
+        &mut self,
+        kind: settings_deep::AudienceKind,
+        audience: settings_deep::Audience,
+        cx: &mut Context<Self>,
+    ) {
+        if audience.needs_list() {
+            // The picker caption reads the audience being
+            // edited; the standing record still decides
+            // the checked rows until a toggle writes.
+            self.settings_state.apply(SettingsAction::SetAudience { kind, audience });
+            self.settings_state.page = SettingsPage::PrivacyContacts(kind);
+            cx.notify();
+            return;
+        }
+        let result = if kind == settings_deep::AudienceKind::Status {
+            let list = self.privacy_list(kind);
+            self.backend.set_status_privacy(StatusAudienceMode::Contacts, &list, None, None)
+        } else {
+            let value = match audience {
+                settings_deep::Audience::Everyone => "all",
+                settings_deep::Audience::MyContacts => "contacts",
+                settings_deep::Audience::Nobody => "none",
+                _ => "contacts",
+            };
+            match Self::privacy_category(kind) {
+                Some(category) => self.backend.set_privacy_value(category, value),
+                None => Ok(()),
+            }
+        };
+        match result {
+            Ok(()) => {
+                self.settings_state.apply(SettingsAction::SetAudience { kind, audience });
+                self.sync_settings(cx);
+                self.drain_backend_events();
+                self.fold_privacy_records();
+                cx.notify();
+            }
+            Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+        }
+    }
+
+    /// One contact toggle in the privacy list picker:
+    /// the whole new list writes through the port, the
+    /// egui exception editor's dispatch.
+    fn toggle_privacy_contact(
+        &mut self,
+        kind: settings_deep::AudienceKind,
+        index: usize,
+        cx: &mut Context<Self>,
+    ) {
+        let contacts = self.backend.status_contacts();
+        let Some(contact) = contacts.get(index) else {
+            return;
+        };
+        let mut list = self.privacy_list(kind);
+        if let Some(position) = list.iter().position(|id| id == &contact.id) {
+            list.remove(position);
+        } else {
+            list.push(contact.id.clone());
+        }
+        let result = if kind == settings_deep::AudienceKind::Status {
+            let mode = match self.settings_state.status_audience {
+                settings_deep::Audience::OnlyShareWith => StatusAudienceMode::ShareWith,
+                settings_deep::Audience::CloseFriends => StatusAudienceMode::CloseFriends,
+                _ => StatusAudienceMode::Except,
+            };
+            self.backend.set_status_privacy(mode, &list, None, None)
+        } else {
+            match Self::privacy_category(kind) {
+                Some(category) => self.backend.set_privacy_exceptions(category, &list),
+                None => Ok(()),
+            }
+        };
+        match result {
+            Ok(()) => {
+                self.drain_backend_events();
+                self.fold_privacy_records();
+                cx.notify();
+            }
+            Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+        }
     }
 
     fn on_settings_action(&mut self, action: SettingsAction, cx: &mut Context<Self>) {
@@ -3001,12 +3179,29 @@ impl Shell {
                 self.go(Destination::Surface(Surface::Lock), cx);
                 return;
             }
-            SettingsAction::SetAudience { audience, .. } if audience.needs_list() => {
-                // The choice settles in state; the contact
-                // list picker it needs has no backend yet.
-                self.settings_state.apply(action);
-                self.sync_settings(cx);
-                self.unavailable("Contact list picker", cx);
+            SettingsAction::SetAudience { kind, audience } => {
+                self.set_audience(kind, audience, cx);
+                return;
+            }
+            SettingsAction::SetOnlineAudience(online) => {
+                let value = match online {
+                    settings_deep::OnlineAudience::Everyone => "all",
+                    settings_deep::OnlineAudience::SameAsLastSeen => "match_last_seen",
+                };
+                match self.backend.set_privacy_value(PrivacyCategory::Online, value) {
+                    Ok(()) => {
+                        self.settings_state.apply(action);
+                        self.drain_backend_events();
+                        cx.notify();
+                    }
+                    Err(error) => {
+                        self.toast(ToastKind::Info, error.to_string(), None, cx);
+                    }
+                }
+                return;
+            }
+            SettingsAction::TogglePrivacyContact { kind, index } => {
+                self.toggle_privacy_contact(kind, index, cx);
                 return;
             }
             _ => {}
@@ -5551,9 +5746,10 @@ impl Shell {
     }
 
     /// Broadcast lists are a phone-only surface: the
-    /// linked-device backend carries no create, edit or
-    /// delete for them and refuses sends to one, so the
-    /// honest answer names that instead of a build gap.
+    /// linked-device contract carries no create, edit,
+    /// delete or send for them, so a live write refuses
+    /// in that wording instead of a build gap. The demo
+    /// backend applies the same writes locally.
     fn broadcast_unavailable(&mut self, cx: &mut Context<Self>) {
         self.toast(
             ToastKind::Info,
@@ -5561,6 +5757,18 @@ impl Shell {
             None,
             cx,
         );
+    }
+
+    /// A broadcast write's refusal in user words: the
+    /// linked-device gap names itself, anything else
+    /// speaks its own reason.
+    fn broadcast_error(error: &BackendError) -> String {
+        match error {
+            BackendError::Unsupported(_) => {
+                "Broadcast lists are not available on linked devices".to_owned()
+            }
+            other => other.to_string(),
+        }
     }
 
     fn new_chat_props(&self) -> new_chat::NewChatProps {
@@ -5582,11 +5790,21 @@ impl Shell {
             self_contact: self.backend.self_contact(),
             is_business: false,
             countries: Vec::new(),
-            // No recipient roster stands behind a
-            // broadcast row on a linked device, so the
-            // lists page paints its empty state rather
-            // than invented counts.
-            broadcast_lists: Vec::new(),
+            // The port's lists: demo lists with their
+            // recipient counts, live roster lists with
+            // the count unknown, never invented.
+            broadcast_lists: self
+                .backend
+                .broadcast_lists()
+                .into_iter()
+                .map(|list| new_chat::BroadcastList {
+                    id: list.id,
+                    name: list.name,
+                    recipient_count: list.recipient_count,
+                    last_label: self.time_label(list.last_activity),
+                    unread_count: list.unread_count,
+                })
+                .collect(),
             labels: self.label_props(),
             label_chats: self.label_chat_rows(match &self.new_chat_state.page {
                 new_chat::NewChatPage::LabelChats(id) => Some(id.as_str()),
@@ -5653,7 +5871,17 @@ impl Shell {
                     cx.notify();
                 }
                 Some(new_chat::Confirm::DeleteLabel { id, .. }) => self.delete_label(&id, cx),
-                Some(new_chat::Confirm::DeleteBroadcast { .. }) => self.broadcast_unavailable(cx),
+                Some(new_chat::Confirm::DeleteBroadcast { id, .. }) => {
+                    match self.backend.delete_broadcast_list(&id) {
+                        Ok(()) => {
+                            self.drain_backend_events();
+                            cx.notify();
+                        }
+                        Err(error) => {
+                            self.toast(ToastKind::Info, Self::broadcast_error(&error), None, cx)
+                        }
+                    }
+                }
                 _ => cx.notify(),
             },
             NewChatAction::SaveContact => {
@@ -5670,8 +5898,37 @@ impl Shell {
             }
             NewChatAction::SaveBroadcast => {
                 self.new_chat_state.begin_save_broadcast();
-                self.new_chat_state
-                    .settle_broadcast_failed("Broadcast lists are not available on linked devices");
+                let draft = self.new_chat_state.broadcast.clone();
+                // WhatsApp names a list after its
+                // recipients until it is renamed.
+                let contacts = self.new_chat_props().contacts;
+                let name = draft
+                    .recipients
+                    .iter()
+                    .map(|id| {
+                        contacts
+                            .iter()
+                            .find(|contact| &contact.id == id)
+                            .map_or_else(|| id.clone(), |contact| contact.name.clone())
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let result = match &draft.list_id {
+                    Some(id) => self
+                        .backend
+                        .update_broadcast_list(id, &name, &draft.recipients)
+                        .map(|()| id.clone()),
+                    None => self.backend.create_broadcast_list(&name, &draft.recipients),
+                };
+                match result {
+                    Ok(_) => {
+                        self.new_chat_state.settle_broadcast_saved();
+                        self.drain_backend_events();
+                    }
+                    Err(error) => {
+                        self.new_chat_state.settle_broadcast_failed(Self::broadcast_error(&error));
+                    }
+                }
                 cx.notify();
             }
             NewChatAction::RunLookup(query) => {
@@ -5736,15 +5993,36 @@ impl Shell {
                 }
             },
             NewChatAction::PickGroupPicture => self.prompt_picture(PictureTarget::GroupCreate, cx),
-            NewChatAction::OpenBroadcast(id) => match parse_chat_id(&id) {
-                Some(chat_id)
-                    if self.model().chat(chat_id).is_some_and(|chat| chat.is_broadcast()) =>
-                {
-                    self.activate_chat(chat_id, cx)
+            NewChatAction::OpenBroadcast(id) => {
+                let chat_id = self
+                    .backend
+                    .broadcast_lists()
+                    .into_iter()
+                    .find(|list| list.id == id)
+                    .and_then(|list| list.chat_id)
+                    .or_else(|| parse_chat_id(&id));
+                match chat_id {
+                    Some(chat_id)
+                        if self.model().chat(chat_id).is_some_and(|chat| chat.is_broadcast()) =>
+                    {
+                        self.activate_chat(chat_id, cx)
+                    }
+                    _ => self.broadcast_unavailable(cx),
                 }
-                _ => self.broadcast_unavailable(cx),
-            },
-            NewChatAction::EditBroadcast(_) => self.broadcast_unavailable(cx),
+            }
+            NewChatAction::EditBroadcast(id) => {
+                let list = self.backend.broadcast_lists().into_iter().find(|list| list.id == id);
+                match list {
+                    // A live list's recipients never reach a
+                    // linked device, so there is no roster
+                    // to edit; the refusal names that.
+                    Some(list) if list.recipient_count.is_some() => {
+                        self.new_chat_state.begin_edit_broadcast(list.id, list.recipients);
+                        cx.notify();
+                    }
+                    _ => self.broadcast_unavailable(cx),
+                }
+            }
             NewChatAction::EditLabel(id) => self.edit_label(&id, cx),
             NewChatAction::RemoveFromLabel { label_id, chat_id } => {
                 self.remove_from_label(&label_id, chat_id, cx)
@@ -5819,7 +6097,7 @@ impl Shell {
         };
         let message_hits = self
             .backend
-            .search_messages(&self.search_state.global_query)
+            .search_messages_on(&self.search_state.global_query, self.search_state.date_day)
             .iter()
             .filter_map(|hit| {
                 let chat = self.model().chat(hit.chat_id)?;
@@ -5833,6 +6111,7 @@ impl Shell {
                         hit.message.sent_at,
                         self.model().now_minutes(),
                     ),
+                    sent_day: Some(hit.message.sent_at.div_euclid(24 * 60)),
                     kind: hit_kind(&hit.message),
                     starred: hit.message.starred,
                     chat_archived: chat.archived,
@@ -5877,6 +6156,9 @@ impl Shell {
     }
 
     fn search_element(&mut self, theme: Theme, cx: &mut Context<Self>) -> gpui::AnyElement {
+        // The calendar's today rides the snapshot clock,
+        // the same local-day grid message stamps use.
+        self.search_state.today_day = self.model().now_minutes().div_euclid(24 * 60);
         let props = self.search_props();
         search::render(theme, self.locale, &self.search_state, &props, cx, Self::on_search_action)
             .into_any_element()
@@ -5985,11 +6267,9 @@ impl Shell {
                 self.reveal_in_chat_match();
                 cx.notify();
             }
-            // No date picker surface stands in the GPUI
-            // modules yet and the egui search has no date
-            // jump to mirror; the chip stays honest until
-            // that surface is sliced.
-            SearchAction::OpenDateFilter => self.unavailable("Date filter", cx),
+            // The calendar settles inside the module;
+            // this arm only keeps the match whole.
+            SearchAction::OpenDateFilter => cx.notify(),
             SearchAction::Retry => self.refresh_lists(cx),
             _ => self.unavailable("Search action", cx),
         }
@@ -7973,10 +8253,27 @@ impl Shell {
         match event {
             ComposerEvent::Send(text) => {
                 if let Some(id) = self.open_chat {
-                    if self.backend.send_message(id, &text).is_ok() {
-                        self.drain_backend_events();
-                        self.refresh_rows(RowsRefresh::Append);
-                        conversation::scroll_to_bottom(&self.list_state);
+                    // A broadcast list send goes through
+                    // its own port verb: demo files it,
+                    // live refuses before any echo, since
+                    // the backend rejects broadcast sends
+                    // on a linked device.
+                    let broadcast = self.model().chat(id).is_some_and(|chat| chat.is_broadcast());
+                    let result = if broadcast {
+                        self.backend.send_broadcast_message(id, &text)
+                    } else {
+                        self.backend.send_message(id, &text)
+                    };
+                    match result {
+                        Ok(_) => {
+                            self.drain_backend_events();
+                            self.refresh_rows(RowsRefresh::Append);
+                            conversation::scroll_to_bottom(&self.list_state);
+                        }
+                        Err(error) if broadcast => {
+                            self.toast(ToastKind::Info, Self::broadcast_error(&error), None, cx);
+                        }
+                        Err(_) => {}
                     }
                 }
                 cx.notify();
@@ -9057,12 +9354,48 @@ impl Shell {
             .filter_map(|id| self.model().chat(*id))
             .map(|chat| settings_deep::PersonRow { name: &chat.name, subtitle: &chat.subtitle })
             .collect();
+        // The privacy list picker's contacts, checked
+        // against the standing list for the kind being
+        // edited; owned rows the props borrow for the
+        // frame.
+        let picker_kind = match page.unwrap_or(self.settings_state.page) {
+            SettingsPage::PrivacyContacts(kind) => Some(kind),
+            _ => None,
+        };
+        let picker_list = picker_kind.map_or_else(Vec::new, |kind| self.privacy_list(kind));
+        let picker_rows: Vec<(String, String, bool)> = if picker_kind.is_some() {
+            self.backend
+                .status_contacts()
+                .into_iter()
+                .map(|contact| {
+                    let subtitle = contact
+                        .chat_id
+                        .and_then(|id| self.model().chat(id))
+                        .map_or_else(String::new, |chat| {
+                            chat.about.clone().unwrap_or_else(|| chat.subtitle.clone())
+                        });
+                    let checked = picker_list.iter().any(|id| id == &contact.id);
+                    (contact.name, subtitle, checked)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let privacy_contacts: Vec<settings_deep::PrivacyContact<'_>> = picker_rows
+            .iter()
+            .map(|(name, subtitle, checked)| settings_deep::PrivacyContact {
+                name,
+                subtitle,
+                checked: *checked,
+            })
+            .collect();
         let settings = &self.model().settings;
         let mut props = settings_deep::SettingsDeepProps::new(theme, &self.settings_state);
         props.profile_name = &settings.profile_name;
         props.about = &settings.about;
         props.blocked = &blocked;
         props.locked_chats = &locked;
+        props.privacy_contacts = &privacy_contacts;
         props.version = Some(env!("CARGO_PKG_VERSION"));
         props.search_query = &self.settings_search;
         match page {
