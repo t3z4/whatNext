@@ -820,13 +820,20 @@ impl App {
                 }
                 let _frame = crate::theme::popup_frame(t).show(ui, |ui| {
                     ui.set_width(size.x - 24.0);
-                    crate::widgets::text_field(
+                    let search_resp = crate::widgets::text_field(
                         ui,
                         t,
                         &mut self.session.country_search,
                         &crate::i18n::t("connect.search_country"),
                         size.x - 48.0,
                     );
+                    // The picker is a combobox: opening it
+                    // lands keyboard focus in the search
+                    // field, so typing, arrows and Enter work
+                    // without a first click into the field.
+                    if !was_open && !exiting {
+                        search_resp.request_focus();
+                    }
                     ui.add_space(SP_2);
                     // Only the visible rows are built
                     // (show_rows): building all ~225 rows
@@ -838,6 +845,19 @@ impl App {
                         .iter()
                         .filter(|c| crate::countries::matches(c, &self.session.country_search))
                         .collect();
+                    // Keyboard highlight over the filtered
+                    // rows, Enter picking it: the combobox
+                    // contract the pointer-only list lacked.
+                    let (highlight, highlight_moved, enter) = country_picker_highlight(
+                        ui,
+                        &self.session.country_search,
+                        was_open,
+                        !exiting && search_resp.has_focus(),
+                        filtered.len(),
+                    );
+                    if enter {
+                        chosen = filtered.get(highlight).copied();
+                    }
                     crate::widgets::show_scroll_rows(
                         ui,
                         "country_list",
@@ -845,64 +865,15 @@ impl App {
                         38.0,
                         filtered.len(),
                         |ui, range| {
-                            for &country in &filtered[range] {
-                                let (row, resp) = ui.allocate_exact_size(
-                                    Vec2::new(size.x - 24.0, 38.0),
-                                    Sense::click(),
-                                );
-                                let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-                                if resp.hovered() {
-                                    ui.painter().rect_filled(
-                                        row,
-                                        CornerRadius::same(t.radius.micro),
-                                        rgb(t.bg_panel_alt),
-                                    );
-                                }
-                                ui.painter().text(
-                                    Pos2::new(row.left() + 8.0, row.center().y),
-                                    Align2::LEFT_CENTER,
-                                    crate::countries::flag_emoji(country.iso),
-                                    FontId::proportional(tokens::connect::PICKER_FLAG_SIZE),
-                                    rgb(t.text_primary),
-                                );
-                                let dial_text = format!("+{}", country.dial);
-                                let dial_w = ui
-                                    .painter()
-                                    .layout_no_wrap(
-                                        dial_text.clone(),
-                                        FontId::proportional(tokens::TEXT_LABEL),
-                                        rgb(t.text_faint),
-                                    )
-                                    .size()
-                                    .x;
-                                // The name truncates before the
-                                // dial code: at the clamped
-                                // picker width the longest name
-                                // otherwise paints across it.
-                                let name_max_w =
-                                    (row.right() - 16.0 - dial_w - (row.left() + 48.0)).max(0.0);
-                                let name_galley = country_name_galley(
-                                    ui.painter(),
-                                    country.name,
-                                    name_max_w,
-                                    rgb(t.text_primary),
-                                );
-                                ui.painter().galley(
-                                    Pos2::new(
-                                        row.left() + 48.0,
-                                        row.center().y - name_galley.size().y / 2.0,
-                                    ),
-                                    name_galley,
-                                    rgb(t.text_primary),
-                                );
-                                ui.painter().text(
-                                    Pos2::new(row.right() - 8.0, row.center().y),
-                                    Align2::RIGHT_CENTER,
-                                    dial_text,
-                                    FontId::proportional(tokens::TEXT_LABEL),
-                                    rgb(t.text_faint),
-                                );
-                                if resp.clicked() {
+                            for (offset, &country) in filtered[range.clone()].iter().enumerate() {
+                                if country_picker_row(
+                                    ui,
+                                    t,
+                                    country,
+                                    size.x - 24.0,
+                                    range.start + offset == highlight,
+                                    highlight_moved,
+                                ) {
                                     chosen = Some(country);
                                 }
                             }
@@ -1395,6 +1366,135 @@ fn country_name_galley(
     job.wrap.max_rows = 1;
     job.wrap.overflow_character = Some('…');
     painter.layout_job(job)
+}
+
+/// The combobox highlight after one arrow step: moves by
+/// `delta` inside `len` rows and clamps at both ends (no
+/// wrap, so holding Down rests on the last match instead
+/// of jumping back to the first). An empty list rests at 0.
+fn combobox_highlight(current: usize, len: usize, delta: i32) -> usize {
+    if len == 0 {
+        return 0;
+    }
+    let next = current as i64 + i64::from(delta);
+    next.clamp(0, len as i64 - 1) as usize
+}
+
+/// One frame of the country picker's keyboard highlight:
+/// resets to the first match when the query changes or the
+/// picker just opened, arrows move it while the search
+/// field holds focus, and the third return reports Enter.
+/// State rides in temp data beside the picker, like its
+/// open latch.
+fn country_picker_highlight(
+    ui: &egui::Ui,
+    query: &str,
+    was_open: bool,
+    keys_live: bool,
+    len: usize,
+) -> (usize, bool, bool) {
+    let hl_id = egui::Id::unique("country_picker_highlight");
+    let hl_query_id = egui::Id::unique("country_picker_highlight_query");
+    let mut highlight = ui.ctx().data(|d| d.get_temp::<usize>(hl_id)).unwrap_or(0);
+    let hl_query = ui.ctx().data(|d| d.get_temp::<String>(hl_query_id)).unwrap_or_default();
+    if hl_query != query || !was_open {
+        highlight = 0;
+    }
+    let mut moved = false;
+    let mut enter = false;
+    if keys_live {
+        let (down, up, pressed_enter) = ui.ctx().input(|i| {
+            (
+                i.key_pressed(egui::Key::ArrowDown),
+                i.key_pressed(egui::Key::ArrowUp),
+                i.key_pressed(egui::Key::Enter),
+            )
+        });
+        if down {
+            highlight = combobox_highlight(highlight, len, 1);
+            moved = true;
+        }
+        if up {
+            highlight = combobox_highlight(highlight, len, -1);
+            moved = true;
+        }
+        enter = pressed_enter;
+    }
+    if highlight >= len {
+        highlight = len.saturating_sub(1);
+    }
+    ui.ctx().data_mut(|d| {
+        d.insert_temp(hl_id, highlight);
+        d.insert_temp(hl_query_id, query.to_owned());
+    });
+    (highlight, moved, enter)
+}
+
+/// One country picker row: flag, truncating name and dial
+/// code on the hover or keyboard-highlight wash. Returns
+/// true on a pointer click; Enter selection rides the
+/// highlight in the caller.
+fn country_picker_row(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    country: &crate::countries::Country,
+    width: f32,
+    highlighted: bool,
+    highlight_moved: bool,
+) -> bool {
+    let (row, resp) = ui.allocate_exact_size(Vec2::new(width, 38.0), Sense::click());
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::Role::Button,
+            true,
+            highlighted,
+            format!("{} +{}", country.name, country.dial),
+        )
+    });
+    if highlight_moved && highlighted {
+        ui.scroll_to_rect(row, None);
+    }
+    if resp.hovered() || highlighted {
+        ui.painter().rect_filled(row, CornerRadius::same(t.radius.micro), rgb(t.bg_panel_alt));
+    }
+    ui.painter().text(
+        Pos2::new(row.left() + 8.0, row.center().y),
+        Align2::LEFT_CENTER,
+        crate::countries::flag_emoji(country.iso),
+        FontId::proportional(tokens::connect::PICKER_FLAG_SIZE),
+        rgb(t.text_primary),
+    );
+    let dial_text = format!("+{}", country.dial);
+    let dial_w = ui
+        .painter()
+        .layout_no_wrap(
+            dial_text.clone(),
+            FontId::proportional(tokens::TEXT_LABEL),
+            rgb(t.text_faint),
+        )
+        .size()
+        .x;
+    // The name truncates before the
+    // dial code: at the clamped
+    // picker width the longest name
+    // otherwise paints across it.
+    let name_max_w = (row.right() - 16.0 - dial_w - (row.left() + 48.0)).max(0.0);
+    let name_galley =
+        country_name_galley(ui.painter(), country.name, name_max_w, rgb(t.text_primary));
+    ui.painter().galley(
+        Pos2::new(row.left() + 48.0, row.center().y - name_galley.size().y / 2.0),
+        name_galley,
+        rgb(t.text_primary),
+    );
+    ui.painter().text(
+        Pos2::new(row.right() - 8.0, row.center().y),
+        Align2::RIGHT_CENTER,
+        dial_text,
+        FontId::proportional(tokens::TEXT_LABEL),
+        rgb(t.text_faint),
+    );
+    resp.clicked()
 }
 
 fn country_picker_rect(

@@ -147,3 +147,18 @@ mod connect_flow_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod combobox_tests {
+    use super::super::combobox_highlight;
+
+    #[test]
+    fn highlight_moves_and_clamps_without_wrapping() {
+        assert_eq!(combobox_highlight(0, 5, 1), 1);
+        assert_eq!(combobox_highlight(4, 5, 1), 4, "rests on the last match");
+        assert_eq!(combobox_highlight(0, 5, -1), 0, "rests on the first match");
+        assert_eq!(combobox_highlight(2, 5, -1), 1);
+        assert_eq!(combobox_highlight(0, 0, 1), 0, "empty list rests at 0");
+        assert_eq!(combobox_highlight(3, 1, 1), 0);
+    }
+}
