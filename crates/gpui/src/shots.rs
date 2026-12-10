@@ -52,22 +52,38 @@
 //! GPU compositing, which still needs a real GPU window.
 //!
 //! The capture driver (feature `headless-shots`, Linux) opens
-//! the core surfaces in a `HeadlessAppContext` at fixed sizes
+//! every surface in a `HeadlessAppContext` at fixed sizes
 //! in light and dark and writes PNG files plus a structured
-//! report. The test platform window has a fixed scale factor
+//! report: 46 shots, the shell dark on desktop and mobile
+//! plus 22 module surfaces in both schemes (chat list,
+//! conversation, settings root and the account, privacy,
+//! chats and notifications sub-pages, status, channels,
+//! communities, calls, new chat, search with a standing
+//! query, media gallery and viewer, business, connect, the
+//! info drawer root and media sub-page, the drawer-push
+//! desktop composition, and the composer with its emoji
+//! picker and attach menu standing over the conversation).
+//! The test platform window has a fixed scale factor
 //! of 2.0, so PNG device pixels are twice the logical size
 //! on each axis (a 1440x900 shell shot is a 2880x1800 PNG).
 //! The shell only exposes its default dark scheme through
 //! its public API, so the shell shots are dark desktop and
 //! mobile, and the light and dark pairs come from composing
-//! the chat list, conversation, settings and status module
-//! renders directly. Run it through the ignored test:
+//! the module renders directly over the deterministic demo
+//! model, the same data mapping the shell applies. Run it
+//! through the ignored test:
 //!
 //! ```sh
-//! WHATNEXT_SHOTS_DIR=evidence/gpui cargo test -p gpui-app \
+//! RUSTFLAGS="-C overflow-checks=off" \
+//!   WHATNEXT_SHOTS_DIR=evidence/gpui cargo test -p gpui-app \
 //!   --features headless-shots capture_core_surface_shots \
 //!   -- --ignored --nocapture
 //! ```
+//!
+//! The overflow flag works around a recorded debug panic
+//! in the new chat section header element id (see
+//! PARITY.md, batch 8); it is needed for the capture run
+//! only, never for the regular gate.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -1011,34 +1027,196 @@ mod driver {
     use std::time::Duration;
 
     use gpui::{
-        div, prelude::*, px, size, App, Context, Entity, HeadlessAppContext, ListState, Render,
-        Window,
+        deferred, div, prelude::*, px, size, App, Context, Entity, HeadlessAppContext, ListState,
+        Render, Window,
     };
 
     use super::{pixel_stats, CpuAtlas, CpuHeadlessRenderer, SceneStats, ShotReport};
+    use crate::business::{self, BusinessAction, BusinessState};
+    use crate::calls::{self, CallsAction, CallsState};
+    use crate::channels::{self, ChannelsAction, ChannelsState};
     use crate::chat_list::{self, ChatListAction, ChatListState};
+    use crate::communities::{self, CommunitiesAction, CommunitiesState};
+    use crate::composer_view::ComposerView;
+    use crate::connect::{self, ConnectAction, ConnectStrings};
     use crate::conversation::{self, Conversation, ConversationAction, ConversationRow};
     use crate::i18n::Locale;
-    use crate::model::DemoModel;
-    use crate::settings_deep::{self, SettingsAction, SettingsDeepProps, SettingsDeepState};
+    use crate::info_dock::{self, InfoAction};
+    use crate::media::{self, MediaAction};
+    use crate::model::{ChatKind, DemoModel, MessageKind, Sender};
+    use crate::new_chat::{self, NewChatAction, NewChatState};
+    use crate::platform::ConnectState;
+    use crate::search::{self, SearchAction, SearchState};
+    use crate::settings_deep::{
+        self, SettingsAction, SettingsDeepProps, SettingsDeepState, SettingsPage,
+    };
     use crate::shell;
     use crate::status::{self, AudienceRecord, FeedLoad, StatusAction, StatusProps, StatusState};
     use crate::theme::{Scheme, Theme};
 
-    #[derive(Clone, Copy)]
+    /// Every surface the driver composes from public module
+    /// renders over the deterministic demo model, in one
+    /// scheme. The shell itself only exposes its default
+    /// (dark) scheme through its public API, so light and
+    /// dark pairs come from these compositions and the shell
+    /// shots stand as the dark desktop and mobile framing.
+    /// Panel surfaces paint at the native fixed 440 pt list
+    /// width (the info drawer at its own 408 pt), wide
+    /// surfaces at the desktop conversation width, and the
+    /// connect screen and drawer-push composition at the
+    /// full 1440 pt desktop framing, all 900 pt tall.
+    #[derive(Clone, Copy, PartialEq, Eq)]
     enum ShotKind {
         ChatList,
         Conversation,
         Settings,
+        SettingsAccount,
+        SettingsPrivacy,
+        SettingsChats,
+        SettingsNotifications,
         Status,
+        Channels,
+        Communities,
+        Calls,
+        NewChat,
+        Search,
+        MediaGallery,
+        MediaViewer,
+        Business,
+        Connect,
+        InfoDock,
+        InfoDockMedia,
+        DrawerPush,
+        ComposerEmoji,
+        ComposerAttach,
     }
 
-    /// One core surface composed from the public module
-    /// renders, in one scheme, over the demo model. The
-    /// shell itself only exposes its default (dark) scheme
-    /// through its public API, so light and dark pairs come
-    /// from these compositions and the shell shot stands as
-    /// the dark desktop and mobile framing.
+    impl ShotKind {
+        const ALL: [(Self, &'static str, f32); 22] = [
+            (Self::ChatList, "chat-list", 440.0),
+            (Self::Conversation, "conversation", 1000.0),
+            (Self::Settings, "settings", 440.0),
+            (Self::SettingsAccount, "settings-account", 440.0),
+            (Self::SettingsPrivacy, "settings-privacy", 440.0),
+            (Self::SettingsChats, "settings-chats", 440.0),
+            (Self::SettingsNotifications, "settings-notifications", 440.0),
+            (Self::Status, "status", 440.0),
+            (Self::Channels, "channels", 440.0),
+            (Self::Communities, "communities", 440.0),
+            (Self::Calls, "calls", 440.0),
+            (Self::NewChat, "new-chat", 440.0),
+            (Self::Search, "search", 440.0),
+            (Self::MediaGallery, "media-gallery", 440.0),
+            (Self::MediaViewer, "media-viewer", 1000.0),
+            (Self::Business, "business", 440.0),
+            (Self::Connect, "connect", 1440.0),
+            (Self::InfoDock, "info-dock", info_dock::WIDTH),
+            (Self::InfoDockMedia, "info-dock-media", info_dock::WIDTH),
+            (Self::DrawerPush, "drawer-push", 1440.0),
+            (Self::ComposerEmoji, "composer-emoji", 1000.0),
+            (Self::ComposerAttach, "composer-attach", 1000.0),
+        ];
+    }
+
+    /// Demo-clock minutes as the unix seconds the deep
+    /// modules take, the same mapping the shell uses.
+    fn demo_unix(minutes: i64) -> i64 {
+        minutes * 60
+    }
+
+    fn time_label(model: &DemoModel, minutes: i64) -> String {
+        let now = model.now_minutes();
+        if minutes.div_euclid(24 * 60) == now.div_euclid(24 * 60) {
+            crate::model::format_clock(minutes)
+        } else {
+            crate::model::format_day_label(minutes, now)
+        }
+    }
+
+    fn hit_kind(message: &crate::model::Message) -> search::HitKind {
+        match message.kind {
+            MessageKind::Image => search::HitKind::Photo,
+            MessageKind::Voice => search::HitKind::Voice,
+            MessageKind::Document => search::HitKind::Document,
+            MessageKind::Location => search::HitKind::Location,
+            MessageKind::Text if message.body.contains("http") => search::HitKind::Link,
+            MessageKind::Text => search::HitKind::Text,
+        }
+    }
+
+    fn sender_label(chat: &crate::model::Chat, message: &crate::model::Message) -> Option<String> {
+        match &message.sender {
+            Sender::Me => Some("You".to_owned()),
+            Sender::Other(name) if chat.is_group() => Some(name.clone()),
+            Sender::Other(_) => None,
+        }
+    }
+
+    fn starred_items(model: &DemoModel) -> Vec<search::StarredItem> {
+        let mut items = Vec::new();
+        for chat in model.chats() {
+            for message in model.messages_for(chat.id) {
+                if message.starred {
+                    items.push(search::StarredItem {
+                        chat_id: chat.id,
+                        message_id: message.id,
+                        chat_name: chat.name.clone(),
+                        sender_label: sender_label(chat, message),
+                        body: message.preview(),
+                        date_label: crate::model::format_day_label(
+                            message.sent_at,
+                            model.now_minutes(),
+                        ),
+                        kind: hit_kind(message),
+                        outgoing: message.is_outgoing(),
+                    });
+                }
+            }
+        }
+        items
+    }
+
+    /// The emoji set the shell offers its picker, mirrored
+    /// here because the shell keeps its table private; the
+    /// picker render under test is the public media one.
+    fn emoji_entries() -> Vec<media::EmojiEntry> {
+        const EMOJI: &[(&str, &str)] = &[
+            ("\u{1f600}", "grinning face"),
+            ("\u{1f602}", "face with tears of joy"),
+            ("\u{1f923}", "rolling on the floor laughing"),
+            ("\u{1f60a}", "smiling face with smiling eyes"),
+            ("\u{1f60d}", "smiling face with heart eyes"),
+            ("\u{1f618}", "face blowing a kiss"),
+            ("\u{1f60e}", "smiling face with sunglasses"),
+            ("\u{1f914}", "thinking face"),
+            ("\u{1f622}", "crying face"),
+            ("\u{1f62d}", "loudly crying face"),
+            ("\u{1f621}", "enraged face"),
+            ("\u{1f64f}", "folded hands"),
+            ("\u{1f44d}", "thumbs up"),
+            ("\u{1f44e}", "thumbs down"),
+            ("\u{1f44f}", "clapping hands"),
+            ("\u{1f525}", "fire"),
+            ("\u{2764}", "red heart"),
+            ("\u{1f389}", "party popper"),
+            ("\u{1f440}", "eyes"),
+            ("\u{1f4af}", "hundred points"),
+            ("\u{2705}", "check mark button"),
+            ("\u{274c}", "cross mark"),
+            ("\u{2b50}", "star"),
+            ("\u{1f319}", "crescent moon"),
+        ];
+        EMOJI
+            .iter()
+            .map(|(glyph, name)| media::EmojiEntry {
+                glyph: (*glyph).to_owned(),
+                name: (*name).to_owned(),
+                category: media::EmojiCategory::SmileysPeople,
+                recent: true,
+            })
+            .collect()
+    }
+
     struct ShotView {
         kind: ShotKind,
         theme: Theme,
@@ -1049,10 +1227,37 @@ mod driver {
         settings_state: SettingsDeepState,
         status_state: StatusState,
         audience: AudienceRecord,
+        status_feed: Vec<status::StatusItem>,
+        status_contacts: Vec<status::StatusContact>,
+        status_emoji: Vec<status::EmojiEntry>,
+        channels_state: ChannelsState,
+        channel_entries: Vec<channels::ChannelEntry>,
+        communities_state: CommunitiesState,
+        community_rows: Vec<communities::Community>,
+        calls_state: CallsState,
+        call_contacts: Vec<calls::Contact>,
+        call_history: Vec<calls::HistoryEntry>,
+        new_chat_state: NewChatState,
+        new_chat_props: new_chat::NewChatProps,
+        search_state: SearchState,
+        search_props: search::SearchProps,
+        gallery_state: media::GalleryState,
+        media_items: Vec<media::MediaItem>,
+        picker_state: media::PickerState,
+        emojis: Vec<media::EmojiEntry>,
+        attach_state: media::AttachState,
+        business_state: BusinessState,
+        business_catalog: business::CatalogData,
+        business_profile: business::ProfileLoad,
+        business_payments: business::PaymentsAvailability,
+        connect_state: ConnectState,
+        phone_form: connect::PhoneForm,
+        ceremony: connect::PasskeyCeremony,
+        composer: Entity<ComposerView>,
     }
 
     impl ShotView {
-        fn new(kind: ShotKind, scheme: Scheme) -> Self {
+        fn new(kind: ShotKind, scheme: Scheme, cx: &mut Context<Self>) -> Self {
             let model = DemoModel::demo();
             let rows = match model.visible_chats().first() {
                 Some(chat) => {
@@ -1062,6 +1267,338 @@ mod driver {
                 None => Rc::new(Vec::new()),
             };
             let list_state = conversation::new_list_state(rows.len());
+            let settings_state = SettingsDeepState {
+                page: match kind {
+                    ShotKind::SettingsAccount => SettingsPage::Account,
+                    ShotKind::SettingsPrivacy => SettingsPage::Privacy,
+                    ShotKind::SettingsChats => SettingsPage::Chats,
+                    ShotKind::SettingsNotifications => SettingsPage::Notifications,
+                    _ => SettingsPage::Root,
+                },
+                ..SettingsDeepState::default()
+            };
+            let direct_id = |name: &str| {
+                model
+                    .chats()
+                    .iter()
+                    .find(|chat| chat.kind == ChatKind::Direct && chat.name == name)
+                    .map(|chat| chat.id)
+            };
+            let status_feed = model
+                .statuses()
+                .iter()
+                .map(|update| {
+                    let author_id = direct_id(&update.author)
+                        .map(|id| id.0.to_string())
+                        .unwrap_or_else(|| update.author.clone());
+                    status::StatusItem {
+                        id: update.id.0.to_string(),
+                        muted: update.author_muted,
+                        author_id,
+                        author_name: update.author.clone(),
+                        author_photo: None,
+                        kind: status::StatusKind::Text {
+                            body: update.caption.clone(),
+                            background_argb: None,
+                            font: 0,
+                        },
+                        posted_at: demo_unix(update.posted_at),
+                        viewed: update.seen,
+                        viewers: Vec::new(),
+                        reactions: Vec::new(),
+                        my_reaction: None,
+                    }
+                })
+                .collect();
+            let status_contacts = model
+                .chats()
+                .iter()
+                .filter(|chat| chat.kind == ChatKind::Direct)
+                .map(|chat| status::StatusContact {
+                    id: chat.id.0.to_string(),
+                    name: chat.name.clone(),
+                    photo: None,
+                })
+                .collect();
+            let status_emoji = emoji_entries()
+                .into_iter()
+                .map(|entry| status::EmojiEntry { glyph: entry.glyph, keywords: entry.name })
+                .collect();
+            let channel_entries = model
+                .channels()
+                .iter()
+                .map(|channel| channels::ChannelEntry {
+                    role: channels::Role::Follower,
+                    muted: channel.muted,
+                    follower_muted: false,
+                    favorite: false,
+                    blocked: false,
+                    id: channel.id.0.to_string(),
+                    name: channel.name.clone(),
+                    description: String::new(),
+                    followers: channel.followers,
+                    verified: channel.verified,
+                    invite_code: None,
+                    created_label: None,
+                    unread: channel.unread_count,
+                    last_post: channel.last_post.clone(),
+                    last_time_label: time_label(&model, channel.last_activity),
+                    photo: None,
+                    category: None,
+                })
+                .collect();
+            let candidates: Vec<communities::GroupRow> = model
+                .chats()
+                .iter()
+                .filter(|chat| chat.is_group())
+                .map(|chat| communities::GroupRow {
+                    id: chat.id.0.to_string(),
+                    title: chat.name.clone(),
+                    preview: model.chat_preview(chat.id),
+                    time: time_label(&model, chat.last_activity),
+                    unread: chat.unread_count,
+                    mentions: 0,
+                    muted: chat.muted,
+                    pinned: chat.pinned,
+                    archived: chat.archived,
+                    member_count: None,
+                    photo: None,
+                })
+                .collect();
+            let community_rows = model
+                .communities()
+                .iter()
+                .map(|community| communities::Community {
+                    id: community.id.0.to_string(),
+                    name: community.name.clone(),
+                    description: None,
+                    photo: None,
+                    announcement: (!community.announcement.is_empty()).then(|| {
+                        communities::GroupRow {
+                            id: format!("community-{}-announcement", community.id.0),
+                            title: community.name.clone(),
+                            preview: Some(community.announcement.clone()),
+                            time: time_label(&model, community.last_activity),
+                            unread: community.unread_count,
+                            mentions: 0,
+                            muted: false,
+                            pinned: false,
+                            archived: false,
+                            member_count: Some(u64::from(community.member_count)),
+                            photo: None,
+                        }
+                    }),
+                    groups: Vec::new(),
+                    other_groups: Vec::new(),
+                    members: Vec::new(),
+                    own_admin: false,
+                    invite_link: None,
+                    link_candidates: candidates.clone(),
+                })
+                .collect();
+            let call_contacts = model
+                .chats()
+                .iter()
+                .map(|chat| calls::Contact {
+                    id: chat.id.0.to_string(),
+                    name: chat.name.clone(),
+                    address: None,
+                    subtitle: (!chat.subtitle.is_empty()).then(|| chat.subtitle.clone()),
+                    favorite: chat.favorite,
+                    locked: false,
+                    group: chat.is_group(),
+                    channel: false,
+                    avatar: None,
+                })
+                .collect();
+            let call_history = model
+                .calls()
+                .iter()
+                .map(|call| {
+                    let peer_chat = direct_id(&call.peer).and_then(|id| model.chat(id));
+                    calls::HistoryEntry {
+                        id: call.id.0.to_string(),
+                        group: peer_chat.is_some_and(|chat| chat.is_group()),
+                        peer_id: peer_chat
+                            .map(|chat| chat.id.0.to_string())
+                            .unwrap_or_else(|| call.peer.clone()),
+                        peer_name: Some(call.peer.clone()),
+                        address: None,
+                        kind: match call.kind {
+                            crate::model::CallKind::Audio => calls::CallKind::Voice,
+                            crate::model::CallKind::Video => calls::CallKind::Video,
+                        },
+                        direction: match call.direction {
+                            crate::model::CallDirection::Outgoing => calls::Direction::Outgoing,
+                            crate::model::CallDirection::Incoming
+                            | crate::model::CallDirection::Missed => calls::Direction::Incoming,
+                        },
+                        missed: call.direction == crate::model::CallDirection::Missed,
+                        started_at: demo_unix(call.started_at),
+                        duration_secs: call.duration_seconds.unwrap_or(0),
+                    }
+                })
+                .collect();
+            let new_chat_props = new_chat::NewChatProps {
+                contacts: model
+                    .chats()
+                    .iter()
+                    .filter(|chat| chat.kind == ChatKind::Direct)
+                    .map(|chat| new_chat::Contact {
+                        id: chat.id.0.to_string(),
+                        name: chat.name.clone(),
+                        phone: String::new(),
+                        username: String::new(),
+                        about: String::new(),
+                        chat_id: Some(chat.id),
+                        saved: false,
+                        blocked: false,
+                    })
+                    .collect(),
+                self_contact: None,
+                is_business: false,
+                countries: Vec::new(),
+                broadcast_lists: Vec::new(),
+                labels: Vec::new(),
+                label_chats: Vec::new(),
+                starred: starred_items(&model),
+                blocked: Vec::new(),
+                load: search::LoadState::Ready,
+            };
+            // A standing query with real hits in the demo
+            // data, so the search shot paints results and
+            // highlights instead of the empty page.
+            let search_state =
+                SearchState { global_query: "slic".to_owned(), ..SearchState::new() };
+            let query = search_state.global_query.clone();
+            let chat_hit = |chat: &crate::model::Chat| search::ChatHit {
+                chat_id: chat.id,
+                name: chat.name.clone(),
+                preview: model.chat_preview(chat.id).unwrap_or_default(),
+                time_label: time_label(&model, chat.last_activity),
+                unread_count: chat.unread_count,
+                pinned: chat.pinned,
+                muted: chat.muted,
+                archived: chat.archived,
+                favorite: chat.favorite,
+                group: chat.is_group(),
+            };
+            let search_props = search::SearchProps {
+                chat_hits: model
+                    .chats()
+                    .iter()
+                    .filter(|chat| {
+                        chat.name.to_lowercase().contains(&query)
+                            || model
+                                .chat_preview(chat.id)
+                                .is_some_and(|preview| preview.to_lowercase().contains(&query))
+                    })
+                    .map(chat_hit)
+                    .collect(),
+                message_hits: model
+                    .search_messages(&query)
+                    .iter()
+                    .filter_map(|message| {
+                        let chat = model.chat(message.chat_id)?;
+                        Some(search::MessageHit {
+                            chat_id: message.chat_id,
+                            message_id: message.id,
+                            chat_name: chat.name.clone(),
+                            sender_label: sender_label(chat, message),
+                            snippet: message.preview(),
+                            date_label: crate::model::format_day_label(
+                                message.sent_at,
+                                model.now_minutes(),
+                            ),
+                            kind: hit_kind(message),
+                            starred: message.starred,
+                            chat_archived: chat.archived,
+                            chat_unread_count: chat.unread_count,
+                            chat_favorite: chat.favorite,
+                            chat_group: chat.is_group(),
+                        })
+                    })
+                    .collect(),
+                recent_chats: model
+                    .chats()
+                    .iter()
+                    .filter(|chat| !chat.archived)
+                    .take(10)
+                    .map(chat_hit)
+                    .collect(),
+                starred: starred_items(&model),
+                labels: Vec::new(),
+                label_chats: Vec::new(),
+                blocked: Vec::new(),
+                archived: model
+                    .chats()
+                    .iter()
+                    .filter(|chat| chat.archived)
+                    .map(|chat| search::ArchivedItem {
+                        chat_id: chat.id,
+                        name: chat.name.clone(),
+                        preview: model.chat_preview(chat.id).unwrap_or_default(),
+                        time_label: time_label(&model, chat.last_activity),
+                        unread_count: chat.unread_count,
+                        muted: chat.muted,
+                        pinned: chat.pinned,
+                        group: chat.is_group(),
+                    })
+                    .collect(),
+                load: search::LoadState::Ready,
+            };
+            let mut media_items = Vec::new();
+            for chat in model.chats() {
+                for message in model.messages_for(chat.id) {
+                    let kind = match message.kind {
+                        MessageKind::Image => media::MediaKind::Photo,
+                        MessageKind::Document => media::MediaKind::Document {
+                            name: message.body.clone(),
+                            size_bytes: 0,
+                            page_count: None,
+                        },
+                        MessageKind::Text => {
+                            let Some(url) = message
+                                .body
+                                .split_whitespace()
+                                .find(|word| word.starts_with("http"))
+                            else {
+                                continue;
+                            };
+                            media::MediaKind::Link { url: url.to_owned(), title: String::new() }
+                        }
+                        MessageKind::Voice | MessageKind::Location => continue,
+                    };
+                    let mut item = media::MediaItem::photo(
+                        message.id.0,
+                        match &message.sender {
+                            Sender::Me => "You".to_owned(),
+                            Sender::Other(name) => name.clone(),
+                        },
+                        crate::model::format_day_label(message.sent_at, model.now_minutes()),
+                    );
+                    item.chat = Some(chat.id);
+                    item.chat_name = chat.name.clone();
+                    item.caption = match message.kind {
+                        MessageKind::Image => message.body.clone(),
+                        _ => String::new(),
+                    };
+                    item.kind = kind;
+                    item.starred = message.starred;
+                    item.mine = matches!(message.sender, Sender::Me);
+                    media_items.push((message.sent_at, item));
+                }
+            }
+            media_items.sort_by_key(|(sent_at, _)| std::cmp::Reverse(*sent_at));
+            let media_items: Vec<media::MediaItem> =
+                media_items.into_iter().map(|(_, item)| item).collect();
+            let mut attach_state = media::AttachState::default();
+            attach_state.open_first(&[]);
+            let composer = cx.new(ComposerView::new);
+            composer.update(cx, |composer, cx| {
+                composer.set_scheme(scheme, cx);
+                composer.set_text("Rail 64, list 440, drawer pushes.", cx);
+            });
             Self {
                 kind,
                 theme: Theme::for_scheme(scheme),
@@ -1069,10 +1606,186 @@ mod driver {
                 chat_list_state: ChatListState::new(),
                 rows,
                 list_state,
-                settings_state: SettingsDeepState::default(),
+                settings_state,
                 status_state: StatusState::new(),
                 audience: AudienceRecord::default(),
+                status_feed,
+                status_contacts,
+                status_emoji,
+                channels_state: ChannelsState::default(),
+                channel_entries,
+                communities_state: CommunitiesState::default(),
+                community_rows,
+                calls_state: CallsState::new(),
+                call_contacts,
+                call_history,
+                new_chat_state: NewChatState::new(),
+                new_chat_props,
+                search_state,
+                search_props,
+                gallery_state: media::GalleryState::global(),
+                media_items,
+                picker_state: media::PickerState::default(),
+                emojis: emoji_entries(),
+                attach_state,
+                business_state: BusinessState::default(),
+                business_catalog: business::CatalogData {
+                    collections: Some(Vec::new()),
+                    landed: true,
+                    ..business::CatalogData::default()
+                },
+                business_profile: business::ProfileLoad::NotBusiness,
+                business_payments: business::PaymentsAvailability::Unavailable(
+                    "Payments are not available in this build".to_owned(),
+                ),
+                connect_state: ConnectState::default(),
+                phone_form: connect::PhoneForm::default(),
+                ceremony: connect::PasskeyCeremony::default(),
+                composer,
             }
+        }
+
+        fn conversation_element(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+            let rows = Rc::clone(&self.rows);
+            let list_state = self.list_state.clone();
+            let chat = self.model.visible_chats().into_iter().next();
+            Conversation::new(self.theme, chat, rows, list_state)
+                .render(cx, ignore_conversation)
+                .into_any_element()
+        }
+
+        /// Conversation plus composer bar, with the emoji
+        /// picker or attach menu standing over it the way
+        /// the shell anchors them (picker bottom right,
+        /// attach bottom left, both above the composer).
+        fn composer_overlay_element(
+            &self,
+            emoji: bool,
+            cx: &mut Context<Self>,
+        ) -> gpui::AnyElement {
+            let theme = self.theme;
+            let overlay: gpui::AnyElement = if emoji {
+                let props =
+                    media::PickerProps::new(theme, &self.picker_state, &self.emojis, &[], &[]);
+                deferred(
+                    div()
+                        .absolute()
+                        .right(px(theme.spacing.s4))
+                        .bottom(px(88.0))
+                        .child(media::render_picker(&props, cx, ignore_media)),
+                )
+                .with_priority(1)
+                .into_any_element()
+            } else {
+                let props = media::AttachProps { theme, state: &self.attach_state, disabled: &[] };
+                deferred(
+                    div()
+                        .absolute()
+                        .left(px(theme.spacing.s4))
+                        .bottom(px(88.0))
+                        .child(media::render_attach(&props, cx, ignore_media)),
+                )
+                .with_priority(2)
+                .into_any_element()
+            };
+            div()
+                .relative()
+                .size_full()
+                .flex()
+                .flex_col()
+                .bg(theme.colors.bg_chat.gpui())
+                .child(div().flex_1().overflow_hidden().child(self.conversation_element(cx)))
+                .child(
+                    div()
+                        .flex_none()
+                        .px(px(theme.spacing.s4))
+                        .py(px(theme.spacing.s2))
+                        .bg(theme.colors.bg_panel.gpui())
+                        .child(self.composer.clone()),
+                )
+                .child(overlay)
+                .into_any_element()
+        }
+
+        fn info_dock_element(
+            &self,
+            subpage: info_dock::InfoSubpage,
+            cx: &mut Context<Self>,
+        ) -> gpui::AnyElement {
+            // The group chat carries the members for the
+            // root page; the media sub-page stands on the
+            // direct chat that carries the demo photo, so
+            // both pages paint their full anatomy instead
+            // of an empty state.
+            let chat = if matches!(subpage, info_dock::InfoSubpage::Media(_)) {
+                self.model
+                    .chats()
+                    .iter()
+                    .find(|chat| {
+                        self.model
+                            .messages_for(chat.id)
+                            .iter()
+                            .any(|message| message.kind == MessageKind::Image)
+                    })
+                    .or_else(|| self.model.chats().first())
+            } else {
+                self.model
+                    .chats()
+                    .iter()
+                    .find(|chat| chat.is_group())
+                    .or_else(|| self.model.chats().first())
+            }
+            .expect("demo model carries chats");
+            let messages = self.model.messages_for(chat.id);
+            let counts = info_dock::MediaCounts {
+                media: messages.iter().filter(|m| m.kind == MessageKind::Image).count(),
+                links: messages.iter().filter(|m| m.body.contains("http")).count(),
+                docs: messages.iter().filter(|m| m.kind == MessageKind::Document).count(),
+            };
+            let gallery_owned: Vec<(String, String)> = messages
+                .iter()
+                .filter(|message| message.kind == MessageKind::Image)
+                .map(|message| (message.preview(), crate::model::format_clock(message.sent_at)))
+                .collect();
+            let gallery: Vec<info_dock::GalleryItem<'_>> = gallery_owned
+                .iter()
+                .map(|(title, subtitle)| info_dock::GalleryItem { title, subtitle })
+                .collect();
+            let starred_owned: Vec<(String, String, String)> = self
+                .model
+                .chats()
+                .iter()
+                .flat_map(|chat| {
+                    self.model.messages_for(chat.id).into_iter().filter(|m| m.starred).map(
+                        |message| {
+                            let sender = match &message.sender {
+                                Sender::Me => "You".to_owned(),
+                                Sender::Other(name) => name.clone(),
+                            };
+                            (sender, crate::model::format_clock(message.sent_at), message.preview())
+                        },
+                    )
+                })
+                .collect();
+            let starred: Vec<info_dock::StarredEntry<'_>> = starred_owned
+                .iter()
+                .map(|(sender, meta, snippet)| info_dock::StarredEntry { sender, meta, snippet })
+                .collect();
+            let members: Vec<info_dock::Member<'_>> = if chat.is_group() {
+                chat.subtitle
+                    .split(", ")
+                    .map(|name| info_dock::Member { name, subtitle: "", admin: false })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let mut props = info_dock::InfoDockProps::new(self.theme, chat);
+            props.subpage = subpage;
+            props.counts = counts;
+            props.gallery_items = &gallery;
+            props.starred = &starred;
+            props.members = &members;
+            info_dock::render(&props, cx, ignore_info).into_any_element()
         }
     }
 
@@ -1080,25 +1793,34 @@ mod driver {
     fn ignore_conversation(_: &mut ShotView, _: ConversationAction, _: &mut Context<ShotView>) {}
     fn ignore_settings(_: &mut ShotView, _: SettingsAction, _: &mut Context<ShotView>) {}
     fn ignore_status(_: &mut ShotView, _: StatusAction, _: &mut Context<ShotView>) {}
+    fn ignore_channels(_: &mut ShotView, _: ChannelsAction, _: &mut Context<ShotView>) {}
+    fn ignore_communities(_: &mut ShotView, _: CommunitiesAction, _: &mut Context<ShotView>) {}
+    fn ignore_calls(_: &mut ShotView, _: CallsAction, _: &mut Context<ShotView>) {}
+    fn ignore_new_chat(_: &mut ShotView, _: NewChatAction, _: &mut Context<ShotView>) {}
+    fn ignore_search(_: &mut ShotView, _: SearchAction, _: &mut Context<ShotView>) {}
+    fn ignore_media(_: &mut ShotView, _: MediaAction, _: &mut Context<ShotView>) {}
+    fn ignore_business(_: &mut ShotView, _: BusinessAction, _: &mut Context<ShotView>) {}
+    fn ignore_connect(_: &mut ShotView, _: ConnectAction, _: &mut Context<ShotView>) {}
+    fn ignore_info(_: &mut ShotView, _: InfoAction, _: &mut Context<ShotView>) {}
 
     impl Render for ShotView {
         fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             let theme = self.theme;
-            let body = match self.kind {
+            let body: gpui::AnyElement = match self.kind {
                 ShotKind::ChatList => {
                     chat_list::render(theme, &self.model, &self.chat_list_state, cx, ignore_chat)
                         .into_any_element()
                 }
-                ShotKind::Conversation => {
-                    let rows = Rc::clone(&self.rows);
-                    let list_state = self.list_state.clone();
-                    let chat = self.model.visible_chats().into_iter().next();
-                    Conversation::new(theme, chat, rows, list_state)
-                        .render(cx, ignore_conversation)
-                        .into_any_element()
-                }
-                ShotKind::Settings => {
-                    let props = SettingsDeepProps::new(theme, &self.settings_state);
+                ShotKind::Conversation => self.conversation_element(cx),
+                ShotKind::Settings
+                | ShotKind::SettingsAccount
+                | ShotKind::SettingsPrivacy
+                | ShotKind::SettingsChats
+                | ShotKind::SettingsNotifications => {
+                    let mut props = SettingsDeepProps::new(theme, &self.settings_state);
+                    props.profile_name = &self.model.settings.profile_name;
+                    props.about = &self.model.settings.about;
+                    props.version = Some(env!("CARGO_PKG_VERSION"));
                     settings_deep::render(&props, cx, ignore_settings).into_any_element()
                 }
                 ShotKind::Status => {
@@ -1108,21 +1830,199 @@ mod driver {
                         locale: Locale::default(),
                         state: &self.status_state,
                         mine: &[],
-                        feed: &[],
-                        contacts: &[],
+                        feed: &self.status_feed,
+                        contacts: &self.status_contacts,
                         audience: &self.audience,
-                        my_name: "",
+                        my_name: &self.model.settings.profile_name,
                         my_photo: None,
                         load: &load,
-                        emoji: &[],
+                        emoji: &self.status_emoji,
                         emoji_tabs: &[],
-                        now_unix: self.model.now_minutes() * 60,
+                        now_unix: demo_unix(self.model.now_minutes()),
                         tz_offset_minutes: 0,
-                        width: 440.0,
+                        width: status::WIDTH,
                         height: 900.0,
                     };
                     status::render(&props, cx, ignore_status).into_any_element()
                 }
+                ShotKind::Channels => {
+                    let load = channels::LoadState::Ready;
+                    let props = channels::ChannelsProps {
+                        theme,
+                        locale: Locale::default(),
+                        state: &self.channels_state,
+                        followed: &self.channel_entries,
+                        followed_load: &load,
+                        directory: &[],
+                        directory_load: &load,
+                        directory_categories: &[],
+                        directory_has_more: false,
+                        open_channel: None,
+                        posts: &[],
+                        posts_load: &load,
+                        posts_has_older: false,
+                        admins: &[],
+                        admin_count: None,
+                        followers: &[],
+                        followers_is_sample: false,
+                        info_load: &load,
+                        media_count: 0,
+                        live_mode: false,
+                        report_available: false,
+                        width: channels::WIDTH,
+                    };
+                    channels::render(&props, cx, ignore_channels).into_any_element()
+                }
+                ShotKind::Communities => {
+                    let load = communities::LoadState::Ready;
+                    let props = communities::CommunitiesProps {
+                        theme,
+                        locale: Locale::default(),
+                        state: &self.communities_state,
+                        communities: &self.community_rows,
+                        load: &load,
+                        own_addresses: &[],
+                        live_mode: false,
+                        create_photo: None,
+                    };
+                    communities::render(&props, cx, ignore_communities).into_any_element()
+                }
+                ShotKind::Calls => {
+                    let load = calls::LoadState::Ready;
+                    let props = calls::CallsProps {
+                        theme,
+                        locale: Locale::default(),
+                        state: &self.calls_state,
+                        contacts: &self.call_contacts,
+                        history: &self.call_history,
+                        history_load: &load,
+                        portrait: false,
+                        live_mode: false,
+                        camera_available: false,
+                        now_unix: demo_unix(self.model.now_minutes()),
+                        tz_offset_minutes: 0,
+                        e2ee_footer: true,
+                        width: calls::WIDTH,
+                    };
+                    calls::render(&props, cx, ignore_calls).into_any_element()
+                }
+                ShotKind::NewChat => new_chat::render(
+                    theme,
+                    Locale::default(),
+                    &self.new_chat_state,
+                    &self.new_chat_props,
+                    cx,
+                    ignore_new_chat,
+                )
+                .into_any_element(),
+                ShotKind::Search => search::render(
+                    theme,
+                    Locale::default(),
+                    &self.search_state,
+                    &self.search_props,
+                    cx,
+                    ignore_search,
+                )
+                .into_any_element(),
+                ShotKind::MediaGallery => {
+                    let mut props =
+                        media::GalleryProps::new(theme, &self.gallery_state, &self.media_items);
+                    props.width = 440.0;
+                    media::render_gallery(&props, cx, ignore_media)
+                }
+                ShotKind::MediaViewer => {
+                    let item = self.media_items.first().expect("demo model carries a media item");
+                    let viewer = media::ViewerState::open(item.id);
+                    let strip: Vec<&media::MediaItem> = self.media_items.iter().collect();
+                    let props = media::ViewerProps {
+                        theme,
+                        state: &viewer,
+                        item,
+                        strip: &strip,
+                        width: 1000.0,
+                        in_channel: false,
+                    };
+                    media::render_viewer(&props, cx, ignore_media)
+                }
+                ShotKind::Business => {
+                    let props = business::BusinessProps {
+                        theme,
+                        state: &self.business_state,
+                        own: true,
+                        business_name: &self.model.settings.profile_name,
+                        profile: &self.business_profile,
+                        catalog: &self.business_catalog,
+                        orders: &[],
+                        order_load: None,
+                        quick_replies: &[],
+                        labels: &[],
+                        payments: &self.business_payments,
+                        payment_methods: &[],
+                        payment_history: &[],
+                        now: None,
+                        width: business::WIDTH,
+                    };
+                    business::render(&props, cx, ignore_business).into_any_element()
+                }
+                ShotKind::Connect => {
+                    let strings = ConnectStrings::default();
+                    let view = connect::ConnectView {
+                        state: &self.connect_state,
+                        qr: None,
+                        phone: &self.phone_form,
+                        ceremony: &self.ceremony,
+                        start_error: None,
+                        demo: true,
+                        can_go_back: true,
+                        window_width: 1440.0,
+                    };
+                    connect::connect_screen(theme, &view, &strings, cx, ignore_connect)
+                        .into_any_element()
+                }
+                ShotKind::InfoDock => self.info_dock_element(info_dock::InfoSubpage::Root, cx),
+                ShotKind::InfoDockMedia => self.info_dock_element(
+                    info_dock::InfoSubpage::Media(info_dock::MediaTab::Media),
+                    cx,
+                ),
+                ShotKind::DrawerPush => {
+                    // The desktop anatomy the critic checks:
+                    // fixed 440 pt list, conversation flexing
+                    // narrower, drawer as a push column on
+                    // the right, never an overlay.
+                    let list = chat_list::render(
+                        theme,
+                        &self.model,
+                        &self.chat_list_state,
+                        cx,
+                        ignore_chat,
+                    );
+                    let dock = self.info_dock_element(info_dock::InfoSubpage::Root, cx);
+                    div()
+                        .size_full()
+                        .flex()
+                        .child(
+                            div().w(px(440.0)).h_full().flex_none().overflow_hidden().child(list),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .h_full()
+                                .overflow_hidden()
+                                .bg(theme.colors.bg_chat.gpui())
+                                .child(self.conversation_element(cx)),
+                        )
+                        .child(
+                            div()
+                                .w(px(info_dock::WIDTH))
+                                .h_full()
+                                .flex_none()
+                                .overflow_hidden()
+                                .child(dock),
+                        )
+                        .into_any_element()
+                }
+                ShotKind::ComposerEmoji => self.composer_overlay_element(true, cx),
+                ShotKind::ComposerAttach => self.composer_overlay_element(false, cx),
             };
             div()
                 .size_full()
@@ -1170,11 +2070,11 @@ mod driver {
         Ok(ShotReport { name: name.to_owned(), path, file_bytes, scene, pixels })
     }
 
-    /// Capture the core surfaces at fixed sizes: the shell
-    /// (dark, desktop and mobile framing) and chat list,
-    /// conversation, settings and status panels in light and
-    /// dark. Writes one PNG per shot into `out_dir` and
-    /// returns the measured report for each.
+    /// Capture every surface at fixed sizes: the shell
+    /// (dark, desktop and mobile framing) plus each module
+    /// surface in light and dark. Writes one PNG per shot
+    /// into `out_dir` and returns the measured report for
+    /// each: 2 shell shots and 22 surfaces times 2 schemes.
     pub fn capture_core_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
         std::fs::create_dir_all(out_dir)?;
         let mut reports = Vec::new();
@@ -1184,17 +2084,11 @@ mod driver {
         reports.push(capture_one(out_dir, "shell-dark-mobile", 405.0, 720.0, |window, cx| {
             cx.new(|cx| shell::Shell::new(window, cx))
         })?);
-        let panels = [
-            (ShotKind::ChatList, "chat-list", 440.0),
-            (ShotKind::Conversation, "conversation", 1000.0),
-            (ShotKind::Settings, "settings", 440.0),
-            (ShotKind::Status, "status", 440.0),
-        ];
-        for (kind, slug, width) in panels {
+        for (kind, slug, width) in ShotKind::ALL {
             for (scheme, scheme_slug) in [(Scheme::Light, "light"), (Scheme::Dark, "dark")] {
                 let name = format!("{slug}-{scheme_slug}-desktop");
                 reports.push(capture_one(out_dir, &name, width, 900.0, move |_, cx| {
-                    cx.new(|_| ShotView::new(kind, scheme))
+                    cx.new(|cx| ShotView::new(kind, scheme, cx))
                 })?);
             }
         }
@@ -1221,7 +2115,7 @@ mod capture_tests {
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
         let reports = capture_core_shots(&out_dir).expect("core shots capture");
-        assert_eq!(reports.len(), 10);
+        assert_eq!(reports.len(), 46);
         let mut lines = Vec::new();
         for report in &reports {
             println!("{}", report.summary());

@@ -260,3 +260,193 @@ Main and staging are never touched. PR #624 stays draft.
   glyph placeholders instead of the `Icon` facade (the
   settings shot is byte-identical, paths 0) belong to their
   surface lanes to migrate.
+- Batch 8 surface shots and critic pass (branch
+  `feat/gpui-surface-shots`): the `src/shots.rs` driver now
+  captures every surface, 46 shots: shell dark desktop and
+  mobile plus 22 module surfaces in light and dark (chat
+  list, conversation, settings root and the account,
+  privacy, chats and notifications sub-pages, status,
+  channels, communities, calls, new chat, search with a
+  standing query, media gallery and viewer, business,
+  connect, info drawer root and media sub-page, the
+  drawer-push desktop composition at 1440 pt, and the
+  composer with its emoji picker and attach menu over the
+  conversation). Panels paint at the fixed native 440 pt,
+  the drawer at 408 pt, wide surfaces at 1000 pt, all
+  900 pt tall, composed from public module renders over
+  the deterministic demo model with the same data mapping
+  the shell applies. PNGs are not committed; the table
+  below is the record. Measured on the aarch64 worker box
+  (no GPU device), 10 Dec 2026. Gate: fmt clean, 367 tests,
+  clippy clean with and without `headless-shots`. Every
+  shot painted: glyphs above zero, skipped backgrounds and
+  missing tiles zero, translucent fraction zero, pure
+  black fraction at most 0.0001. Two runs of the full set
+  differ only in a few hundred bytes on the shell, media
+  viewer and composer shots (shadow raster noise); scene
+  counts and pixel means match.
+  One capture blocker found and recorded, not fixed here
+  because the file belongs to another lane: the new chat
+  panel panics in debug builds. Its section header element
+  id folds the label bytes with `acc * 31 + b` in
+  `new_chat.rs`, which overflows `usize` for any label
+  longer than about 13 characters (the contacts section
+  header is one), so rendering new chat with contacts
+  aborts a debug build; release builds wrap silently. The
+  capture run therefore uses
+  `RUSTFLAGS="-C overflow-checks=off"` for the shot test
+  only; the regular gate stays a plain debug build. Fix
+  belongs to the new chat lane (wrapping arithmetic or a
+  hashed id).
+  Run: `RUSTFLAGS="-C overflow-checks=off"
+  WHATNEXT_SHOTS_DIR=evidence/gpui cargo test -p gpui-app
+  --features headless-shots capture_core_surface_shots --
+  --ignored --nocapture`.
+
+  | shot | logical | png px | bytes | quads | glyphs | colors | mean rgb | sha256 |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | shell-dark-desktop | 1440x900 | 2880x1800 | 402315 | 69 | 696 | 1870 | 28.1,30.5,29.8 | aebaa97b782afe6d |
+  | shell-dark-mobile | 405x720 | 810x1440 | 193644 | 33 | 382 | 1130 | 31.1,33.8,33.4 | 39253331451832fc |
+  | chat-list-light-desktop | 440x900 | 880x1800 | 184377 | 28 | 344 | 1396 | 247.4,248.4,248.4 | 3555c337126e657c |
+  | chat-list-dark-desktop | 440x900 | 880x1800 | 183493 | 28 | 344 | 801 | 29.0,30.9,30.4 | a68378cd20bb97bb |
+  | conversation-light-desktop | 1000x900 | 2000x1800 | 196959 | 27 | 331 | 1857 | 243.9,241.6,236.3 | 60bac1fe9915c766 |
+  | conversation-dark-desktop | 1000x900 | 2000x1800 | 191734 | 27 | 331 | 1419 | 26.5,28.5,28.0 | 61a4b8732a906363 |
+  | settings-light-desktop | 440x900 | 880x1800 | 211788 | 5 | 432 | 450 | 249.0,249.1,249.2 | 18ca5418c3b0bcc9 |
+  | settings-dark-desktop | 440x900 | 880x1800 | 212446 | 5 | 432 | 328 | 28.1,29.1,29.1 | 425b4866b0e60024 |
+  | settings-account-light-desktop | 440x900 | 880x1800 | 171467 | 6 | 336 | 655 | 250.4,250.1,250.2 | 252bccfa50c2ae60 |
+  | settings-account-dark-desktop | 440x900 | 880x1800 | 172368 | 6 | 336 | 560 | 26.8,27.6,27.6 | 2cb7c89c5e074e75 |
+  | settings-privacy-light-desktop | 440x900 | 880x1800 | 211084 | 3 | 423 | 283 | 249.6,249.6,249.6 | 1d884f5d066b889f |
+  | settings-privacy-dark-desktop | 440x900 | 880x1800 | 211432 | 3 | 423 | 325 | 27.1,28.0,28.0 | 0c24d5cdda796c95 |
+  | settings-chats-light-desktop | 440x900 | 880x1800 | 204923 | 12 | 408 | 308 | 248.4,249.0,248.7 | e4c401f0c447e63d |
+  | settings-chats-dark-desktop | 440x900 | 880x1800 | 204183 | 12 | 408 | 350 | 27.0,28.8,28.3 | 3f75ae377228b0f2 |
+  | settings-notifications-light-desktop | 440x900 | 880x1800 | 253439 | 18 | 515 | 328 | 247.1,247.8,247.4 | cebeeb9ad0c0a627 |
+  | settings-notifications-dark-desktop | 440x900 | 880x1800 | 251945 | 18 | 515 | 351 | 28.1,30.1,29.5 | 6ba494c7cf2b78b5 |
+  | status-light-desktop | 440x900 | 880x1800 | 121109 | 12 | 154 | 700 | 251.8,252.1,252.1 | 53c95c69027535ff |
+  | status-dark-desktop | 440x900 | 880x1800 | 120064 | 12 | 154 | 558 | 24.7,26.0,25.8 | 42eb9713b1286f9d |
+  | channels-light-desktop | 440x900 | 880x1800 | 115268 | 16 | 184 | 965 | 251.5,251.9,251.9 | ea62ab30e91524f5 |
+  | channels-dark-desktop | 440x900 | 880x1800 | 113587 | 16 | 184 | 651 | 25.2,26.5,26.3 | 250b96520c44567b |
+  | communities-light-desktop | 440x900 | 880x1800 | 100970 | 11 | 149 | 585 | 250.8,251.5,251.2 | cb8f6c627070df77 |
+  | communities-dark-desktop | 440x900 | 880x1800 | 100427 | 11 | 149 | 513 | 24.7,26.6,26.1 | 8513a10d1e1f39db |
+  | calls-light-desktop | 440x900 | 880x1800 | 130144 | 14 | 236 | 1136 | 250.3,250.9,250.8 | e92ac714cfdc61cf |
+  | calls-dark-desktop | 440x900 | 880x1800 | 128632 | 14 | 236 | 774 | 25.9,27.6,27.1 | 385599a7380dc22c |
+  | new-chat-light-desktop | 440x900 | 880x1800 | 125656 | 15 | 164 | 697 | 247.8,249.4,248.9 | 56a5494c1c17cfb6 |
+  | new-chat-dark-desktop | 440x900 | 880x1800 | 125459 | 15 | 164 | 366 | 26.4,29.5,28.3 | edb01806179b8256 |
+  | search-light-desktop | 440x900 | 880x1800 | 141699 | 32 | 236 | 1085 | 250.5,251.1,250.9 | 331d59668de25c9b |
+  | search-dark-desktop | 440x900 | 880x1800 | 139340 | 32 | 236 | 810 | 25.9,27.5,27.2 | 7b5e02b48ae70adf |
+  | media-gallery-light-desktop | 440x900 | 880x1800 | 75488 | 10 | 104 | 628 | 252.3,252.5,252.7 | d492bf824d18aa65 |
+  | media-gallery-dark-desktop | 440x900 | 880x1800 | 74515 | 10 | 104 | 509 | 24.7,25.9,25.8 | 252220cb30812567 |
+  | media-viewer-light-desktop | 1000x900 | 2000x1800 | 95629 | 8 | 54 | 577 | 225.9,227.7,229.5 | 47766963be4e4876 |
+  | media-viewer-dark-desktop | 1000x900 | 2000x1800 | 87742 | 8 | 54 | 396 | 28.3,31.1,32.2 | 95b483e26b395120 |
+  | business-light-desktop | 440x900 | 880x1800 | 181629 | 11 | 354 | 748 | 248.7,250.5,249.9 | ace3af92bc7eb219 |
+  | business-dark-desktop | 440x900 | 880x1800 | 181259 | 11 | 354 | 597 | 26.2,27.6,27.5 | 13270f8e1490daaa |
+  | connect-light-desktop | 1440x900 | 2880x1800 | 286302 | 18 | 424 | 1429 | 250.8,246.4,239.7 | c86260b4146c6075 |
+  | connect-dark-desktop | 1440x900 | 2880x1800 | 282958 | 18 | 424 | 609 | 28.2,29.7,29.6 | 5bf2752e65f49bf2 |
+  | info-dock-light-desktop | 408x900 | 816x1800 | 147670 | 10 | 240 | 935 | 249.4,250.2,249.6 | 942b2c362dbadc2f |
+  | info-dock-dark-desktop | 408x900 | 816x1800 | 145748 | 10 | 240 | 673 | 26.2,28.1,27.7 | a147dbd2eb1e2c97 |
+  | info-dock-media-light-desktop | 408x900 | 816x1800 | 60521 | 7 | 58 | 652 | 251.6,252.2,252.3 | ffa0f7489fbafe7e |
+  | info-dock-media-dark-desktop | 408x900 | 816x1800 | 60100 | 7 | 58 | 502 | 25.1,26.5,26.4 | c1d2e447b05be2ce |
+  | drawer-push-light-desktop | 1440x900 | 2880x1800 | 494254 | 64 | 887 | 2770 | 246.1,246.1,243.8 | b1c8fdb0ce32a23b |
+  | drawer-push-dark-desktop | 1440x900 | 2880x1800 | 486055 | 64 | 887 | 1843 | 28.4,30.6,30.0 | 0c8f3a308514e7c7 |
+  | composer-emoji-light-desktop | 1000x900 | 2000x1800 | 271606 | 42 | 443 | 2291 | 244.2,243.2,239.2 | 97aca8afb7f565b2 |
+  | composer-emoji-dark-desktop | 1000x900 | 2000x1800 | 264875 | 42 | 443 | 1673 | 29.9,32.5,31.7 | 92f548049405829d |
+  | composer-attach-light-desktop | 1000x900 | 2000x1800 | 230356 | 45 | 436 | 2007 | 244.5,242.7,237.8 | 07f393b6f8b02a74 |
+  | composer-attach-dark-desktop | 1000x900 | 2000x1800 | 224877 | 45 | 436 | 1627 | 27.1,29.6,28.8 | 239ad5d8fe0ceb50 |
+
+  Critic verdicts from the PNGs, light and dark, against
+  native WhatsApp anatomy and the repo standards (rail
+  64, list 440, drawer push, radius 16, WDS tokens). No
+  surface passes 1:1 yet; the blocking class everywhere
+  is icon and avatar fidelity, then the per-surface gaps
+  listed. Gaps in other lanes are recorded here for the
+  next batches, not fixed in this lane.
+  - Shell dark desktop and mobile: BELUM. Anatomy holds
+    (rail, 440 list, conversation; portrait bottom bar
+    with five tabs and badges), but rail and header icons
+    paint as tofu boxes, avatars are initials instead of
+    photos or the native silhouette, and the mobile
+    header new-chat disc is clipped by the right edge.
+  - Chat list: BELUM, close. Rows, filter chips, archive
+    row, badges and times align; search, archive, pin,
+    mute and tick glyphs are tofu boxes and avatars are
+    initials.
+  - Conversation: BELUM. Bubble placement, date pill and
+    outgoing green are right, but the photo message is a
+    huge empty placeholder card with a tofu glyph, header
+    actions are tofu, and incoming bubbles sit far from
+    the stream edge the native margin sets.
+  - Settings root, account, chats, notifications: BELUM,
+    close. Row anatomy, switches and section order match;
+    icons are mixed glyphs and tofu, and long subtitles
+    on the chats and notifications pages run to the panel
+    edge instead of wrapping inside the padding.
+  - Settings privacy: BELUM. The read-receipts and link
+    preview explanations are clipped at the right edge
+    mid-sentence in both schemes; they neither wrap nor
+    truncate with an ellipsis.
+  - Status: BELUM, close. My status, recent and viewed
+    sections, green rings and the hidden row match;
+    header icons are tofu and avatars are initials.
+  - Channels: BELUM. Followed rows, verified marks and
+    unread badge align; trailing row icons and the search
+    glyph are tofu, and the create channel pill is a
+    full-width outline where native uses a plain row.
+  - Communities: BELUM. The announcement row time and
+    unread badge are clipped at the right edge, header
+    icons are tofu, and the announcement card indent
+    leaves the row narrower than the community rows.
+  - Calls: BELUM. Favorites, recent list and the
+    encryption footer match; call action icons are tofu
+    boxes, and the missed call date prints the demo epoch
+    (03/01/1970) because demo minutes map straight to unix
+    seconds.
+  - New chat: BELUM, plus the debug panic above. Section
+    list and contact rows align; the three green action
+    discs carry tofu glyphs and contacts show no About
+    line.
+  - Search: BELUM. Query highlights, chat and message
+    sections are right; the second filter chip row is cut
+    at the right edge mid-chip, and the group avatar is a
+    tofu rectangle.
+  - Media gallery: BELUM. Tabs with counts and the search
+    field match; the single photo tile is a placeholder
+    card with an unexplained dark disc in its corner.
+  - Media viewer: BELUM. The stage, header and thumbnail
+    strip occupy only the left three fifths of the
+    1000 pt width and the right side is empty backdrop in
+    both schemes; the stage is not centered and header
+    icons are tofu.
+  - Business: BELUM, close. Tools list and the no-profile
+    notice match native order; row icons are small glyphs
+    in discs instead of native icons.
+  - Connect: BELUM. The two-column card, steps and demo
+    slot paint, but there is no QR matrix to judge (demo
+    mode), so pairing parity stays UNVERIFIED until a
+    live payload stands behind it.
+  - Info drawer root: BELUM. Header X, action circles,
+    description and rows match the push drawer anatomy;
+    the group avatar glyph is an abstract mark, members
+    start below the fold with only the first visible at
+    900 pt, and row icons are glyphs.
+  - Info drawer media: BELUM. Counts and chips are right;
+    the one photo paints as a full-width caption card
+    instead of a grid thumbnail.
+  - Drawer push composition: BELUM on icons and avatars
+    only; the geometry passes. List stays 440, the drawer
+    pushes as a 408 column and the conversation wraps
+    narrower, never an overlay at desktop width.
+  - Composer emoji picker: BELUM. Panel placement, tabs
+    and search match; most emoji cells and the whole skin
+    tone row paint as tofu rectangles on the worker box
+    font set, so emoji fidelity is UNVERIFIED until a
+    color emoji font stands behind the capture.
+  - Composer attach menu: BELUM. Menu placement over the
+    conversation is right; row icons are tofu glyphs.
+  Still open after this lane: the new chat debug panic,
+  WDS SVG icons in place of glyphs and tofu, profile
+  photos or the native avatar silhouette, subtitle
+  wrapping on settings pages, right-edge clipping in
+  communities and search chips, media viewer stage
+  centering, grid thumbnails in the drawer media page,
+  a live QR payload for connect, a color emoji font for
+  the picker capture, shell light shots, and GPU-window
+  proof for compositing and frame time.
