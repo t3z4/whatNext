@@ -4103,6 +4103,11 @@ impl LiveBackend {
         // re-upsert never unplays a note it already
         // heard.
         let voice_played = self.messages.get(&key).is_some_and(|message| message.voice_played);
+        // The opened receipt is a session fact the wire
+        // upsert does not carry: a re-upsert never unopens
+        // a view-once message its receipt already spent.
+        let view_once_opened = live.view_once
+            && self.messages.get(&key).is_some_and(|message| message.view_once_opened);
         let video_secs = match &live.kind {
             LiveMessageKind::Media { media: MediaKind::Video, seconds, .. } => *seconds,
             _ => 0,
@@ -4145,6 +4150,7 @@ impl LiveBackend {
             reaction: live.my_reaction.as_deref().and_then(|emoji| emoji.chars().next()),
             media_bytes,
             view_once: live.view_once,
+            view_once_opened,
             edited: live.edited,
             voice_secs,
             voice_waveform: live
@@ -4346,6 +4352,20 @@ impl LiveBackend {
                 // unplayed dot leaves here too.
                 if kind == ReceiptKind::PlayedSelf {
                     message.voice_played = true;
+                }
+                // The opened receipt: a `played` or
+                // `played-self` receipt naming a view-once
+                // message is the phone reporting that the
+                // view was spent, to the sender (`played`)
+                // or to the account's own linked devices
+                // (`played-self`). A read receipt proves
+                // only that the chat was seen, never that
+                // the sealed media was opened, so it does
+                // not spend the view here.
+                if message.view_once
+                    && matches!(kind, ReceiptKind::Played | ReceiptKind::PlayedSelf)
+                {
+                    message.view_once_opened = true;
                 }
             }
         }
@@ -5538,6 +5558,7 @@ impl LiveBackend {
             reaction: None,
             media_bytes: if view_once { None } else { media_bytes },
             view_once,
+            view_once_opened: false,
             edited: false,
             voice_secs: 0,
             voice_waveform: None,
@@ -5852,6 +5873,7 @@ impl BackendPort for LiveBackend {
             reaction: None,
             media_bytes: None,
             view_once: false,
+            view_once_opened: false,
             edited: false,
             voice_secs: 0,
             voice_waveform: None,
@@ -6515,6 +6537,7 @@ impl BackendPort for LiveBackend {
                             reaction: None,
                             media_bytes: None,
                             view_once: false,
+                            view_once_opened: false,
                             edited: false,
                             voice_secs: 0,
                             voice_waveform: None,
@@ -13876,6 +13899,63 @@ mod tests {
             !live.drain_events().iter().any(|event| matches!(event, PortEvent::VoiceBytes { .. })),
             "view-once voice bytes dropped at the boundary"
         );
+    }
+
+    #[test]
+    fn played_receipt_opens_view_once_and_read_receipt_does_not() {
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        let receipt = |live: &mut LiveBackend, id: &str, kind: ReceiptKind| {
+            live.apply_wire_event(WireEvent::Receipt {
+                chat_jid: DM.to_owned(),
+                message_ids: vec![id.to_owned()],
+                kind,
+                at: 1_700_000_500,
+                actor: None,
+            });
+        };
+        let opened = |live: &LiveBackend, id: &str| {
+            let port_id = live.ids().message(DM, id);
+            live.messages(chat_id)
+                .unwrap()
+                .into_iter()
+                .find(|message| message.id == port_id)
+                .is_some_and(|message| message.view_once_opened)
+        };
+        // A view-once photo, video and voice note land
+        // sealed, and a read receipt (the chat was seen)
+        // spends none of them.
+        for (id, media) in [
+            ("once-photo", MediaKind::Photo),
+            ("once-video", MediaKind::Video),
+            ("once-voice", MediaKind::Voice),
+        ] {
+            let mut once = media_message(id, media, 1_700_000_400);
+            once.view_once = true;
+            live.apply_wire_event(WireEvent::MessageUpsert(once));
+            receipt(&mut live, id, ReceiptKind::ReadSelf);
+            assert!(!opened(&live, id), "read-self does not open {id}");
+        }
+        // The phone-side view reports as played-self for
+        // the account's own devices and as played to the
+        // sender; both spend the view, for every kind.
+        receipt(&mut live, "once-photo", ReceiptKind::PlayedSelf);
+        receipt(&mut live, "once-video", ReceiptKind::Played);
+        receipt(&mut live, "once-voice", ReceiptKind::PlayedSelf);
+        for id in ["once-photo", "once-video", "once-voice"] {
+            assert!(opened(&live, id), "played receipt opens {id}");
+        }
+        // A re-upsert carries no opened state and must not
+        // unopen what the receipt spent.
+        let mut again = media_message("once-photo", MediaKind::Photo, 1_700_000_400);
+        again.view_once = true;
+        live.apply_wire_event(WireEvent::MessageUpsert(again));
+        assert!(opened(&live, "once-photo"), "opened survives a re-upsert");
+        // A played receipt on ordinary media is just a
+        // played receipt, never an opened state.
+        let plain = media_message("plain-voice", MediaKind::Voice, 1_700_000_460);
+        live.apply_wire_event(WireEvent::MessageUpsert(plain));
+        receipt(&mut live, "plain-voice", ReceiptKind::PlayedSelf);
+        assert!(!opened(&live, "plain-voice"));
     }
 
     #[test]

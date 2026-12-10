@@ -1084,7 +1084,85 @@ fn text_body(theme: Theme, body: &str) -> Div {
 /// time and ticks over the image corner. With a caption the
 /// meta line returns under the caption text.
 fn meta_overlays_media(message: &Message) -> bool {
-    matches!(message.kind, MessageKind::Image | MessageKind::Video) && message.body.is_empty()
+    // A view-once bubble is a sealed row, never a tile, so
+    // its meta keeps the line under the body.
+    !message.view_once
+        && matches!(message.kind, MessageKind::Image | MessageKind::Video)
+        && message.body.is_empty()
+}
+
+/// Which view-once row a message paints, the egui
+/// bubble's three states: the sealed special row with
+/// its phone sentence, the opened photo or video row,
+/// and the collapsed opened receipt a spent voice note
+/// leaves. `None` for every message that is not
+/// view-once media, so no other body can reach a sealed
+/// row by accident.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ViewOnceRow {
+    Sealed(&'static str),
+    OpenedMedia,
+    OpenedReceipt,
+}
+
+fn view_once_row(message: &Message) -> Option<ViewOnceRow> {
+    if !message.view_once {
+        return None;
+    }
+    Some(match message.kind {
+        MessageKind::Image if message.view_once_opened => ViewOnceRow::OpenedMedia,
+        MessageKind::Image => ViewOnceRow::Sealed("view_once.photo"),
+        MessageKind::Video if message.view_once_opened => ViewOnceRow::OpenedMedia,
+        MessageKind::Video => ViewOnceRow::Sealed("view_once.video"),
+        MessageKind::Voice if message.view_once_opened => ViewOnceRow::OpenedReceipt,
+        MessageKind::Voice => ViewOnceRow::Sealed("view_once.voice"),
+        _ => return None,
+    })
+}
+
+/// Paints whichever view-once row the message stands in,
+/// or `None` when it is not view-once media. The sealed
+/// row is the egui `paint_view_once_special_row`
+/// anatomy; the opened rows are its spent counterparts,
+/// the looks-one glyph and the opened label in the
+/// faint text color, with the 52 pt thumbnail square
+/// standing empty for a photo or video because no
+/// thumbnail ever resolved on this device. No row here
+/// carries an open action, a fetch, or bytes.
+fn view_once_body(theme: Theme, message: &Message, locale: Locale) -> Option<Div> {
+    let colors = theme.colors;
+    let faint_label = |theme: Theme| {
+        div()
+            .text_color(theme.colors.text_faint.gpui())
+            .text_size(px(theme.type_scale.body))
+            .line_height(px(theme.type_scale.leading_body))
+            .child(i18n::t("message.opened", locale).to_owned())
+    };
+    Some(match view_once_row(message)? {
+        ViewOnceRow::Sealed(key) => view_once_sealed_row(theme, i18n::t(key, locale)),
+        ViewOnceRow::OpenedMedia => div()
+            .w(px(VOICE_W))
+            .flex()
+            .items_center()
+            .gap(px(theme.spacing.s2_5))
+            .child(
+                div()
+                    .size(px(52.0))
+                    .flex_none()
+                    .rounded(px(theme.radius.micro))
+                    .bg(colors.bg_tile.gpui()),
+            )
+            .child(icons::element_resting(Icon::LooksOne, icons::SIZE_CONTROL, colors.text_faint))
+            .child(faint_label(theme)),
+        ViewOnceRow::OpenedReceipt => div()
+            .w(px(VOICE_W))
+            .flex()
+            .items_center()
+            .gap(px(theme.spacing.s2_5))
+            .py(px(theme.spacing.s1))
+            .child(icons::element_resting(Icon::LooksOne, icons::SIZE_CONTROL, colors.text_faint))
+            .child(faint_label(theme)),
+    })
 }
 
 /// Photo body: the thumbnail tile, the caption under it when
@@ -1099,6 +1177,12 @@ fn meta_overlays_media(message: &Message) -> bool {
 fn media_body(theme: Theme, row: &MessageRow, locale: Locale) -> Div {
     let colors = theme.colors;
     let message = &row.message;
+    // View-once photo is the sealed row only, and its
+    // opened receipt once the phone reports the view
+    // spent: never a tile, never a thumbnail.
+    if let Some(body) = view_once_body(theme, message, locale) {
+        return body;
+    }
     let content: AnyElement = match row.photo.as_deref().and_then(crate::avatar::media_source) {
         Some(source) => {
             let loading = theme;
@@ -1229,8 +1313,8 @@ fn video_body<T: 'static>(
 ) -> Div {
     let colors = theme.colors;
     let message = &row.message;
-    if message.view_once {
-        return view_once_sealed_row(theme, i18n::t("view_once.video", locale));
+    if let Some(body) = view_once_body(theme, message, locale) {
+        return body;
     }
     // The presented frame belongs to this tile only:
     // a frame keyed to another message, or standing
@@ -1395,12 +1479,11 @@ fn voice_body<T: 'static>(
     // device, the native rule the backend enforces: the
     // bubble is the sealed special row, not a player, so
     // there is no play disc, waveform or seek to offer
-    // and nothing here can ask for its bytes. The egui
-    // `paint_view_once_special_row` anatomy: the
-    // looks-one glyph in the accent, the sentence beside
-    // it.
-    if message.view_once {
-        return view_once_sealed_row(theme, i18n::t("view_once.voice", locale));
+    // and nothing here can ask for its bytes. Once the
+    // opened receipt lands it collapses to the faint
+    // opened receipt, the egui `paint_opened_receipt`.
+    if let Some(body) = view_once_body(theme, message, locale) {
+        return body;
     }
     // The wire waveform when the note carried one, flat
     // bars when it did not: a waveform is never invented
@@ -2252,6 +2335,59 @@ mod tests {
         // loops, view-once least of all.
         assert_eq!(gif_tile_candidate(&rows, |_| false), None);
         assert_eq!(gif_tile_candidate(&rows, |index| index == row_of(1)), None);
+    }
+
+    #[test]
+    fn view_once_rows_paint_sealed_then_opened_in_both_locales() {
+        let model = DemoModel::demo();
+        let mut message = model.messages_for(ChatId(1))[0].clone();
+        // Ordinary media never reaches a view-once row.
+        message.kind = MessageKind::Image;
+        assert_eq!(view_once_row(&message), None);
+        assert!(!meta_overlays_media(&message) || message.body.is_empty());
+        // Sealed: the phone sentence per kind, in both
+        // locales, and no meta overlay on a tile that
+        // does not stand.
+        message.view_once = true;
+        message.body.clear();
+        assert!(!meta_overlays_media(&message));
+        for (kind, key, en, id) in [
+            (
+                MessageKind::Image,
+                "view_once.photo",
+                "View once photo. For your privacy, it opens only on your phone.",
+                "Foto lihat sekali. Demi privasi Anda, foto ini hanya terbuka di telepon Anda.",
+            ),
+            (
+                MessageKind::Video,
+                "view_once.video",
+                "View once video. For your privacy, it opens only on your phone.",
+                "Video lihat sekali. Demi privasi Anda, video ini hanya terbuka di telepon Anda.",
+            ),
+            (
+                MessageKind::Voice,
+                "view_once.voice",
+                "View once voice message. For your privacy, it opens only on your phone.",
+                "Pesan suara lihat sekali. Demi privasi Anda, pesan ini hanya terbuka di telepon Anda.",
+            ),
+        ] {
+            message.kind = kind;
+            assert_eq!(view_once_row(&message), Some(ViewOnceRow::Sealed(key)));
+            assert_eq!(i18n::t(key, Locale::En), en);
+            assert_eq!(i18n::t(key, Locale::Id), id);
+        }
+        // Opened: photo and video keep the media row,
+        // voice collapses to the receipt, both labelled
+        // opened in the pane locale.
+        message.view_once_opened = true;
+        message.kind = MessageKind::Image;
+        assert_eq!(view_once_row(&message), Some(ViewOnceRow::OpenedMedia));
+        message.kind = MessageKind::Video;
+        assert_eq!(view_once_row(&message), Some(ViewOnceRow::OpenedMedia));
+        message.kind = MessageKind::Voice;
+        assert_eq!(view_once_row(&message), Some(ViewOnceRow::OpenedReceipt));
+        assert_eq!(i18n::t("message.opened", Locale::En), "Opened");
+        assert_eq!(i18n::t("message.opened", Locale::Id), "Dibuka");
     }
 
     #[test]

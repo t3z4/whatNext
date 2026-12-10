@@ -4396,3 +4396,62 @@ Main and staging are never touched. PR #624 stays draft.
   (574 tests on the lane tree) were superseded by
   the batch 26 integration gate recorded below.
 
+- Batch 26 opened-receipt lane (branch
+  `feat/gpui-opened26`, base `0baa3ee`): the opened
+  receipt after a phone-side view-once view, the batch
+  23 and 24 UNVERIFIED item, wired from the seam the
+  wire already carries. The audit: no dedicated opened
+  event or message update exists in the backend
+  contract or in whatsapp-rust at the pinned revision
+  (its receipt types are delivered, sent, sender,
+  retry, enc-rekey-retry, read, read-self, played,
+  played-self, server-error, inactive, peer-msg,
+  hist-sync and other, and the backend translate drops
+  every kind past the six it surfaces); the opened
+  signal is the `played` receipt, which the protocol
+  sends when a view-once media message is opened, to
+  the sender as `played` and to the account's own
+  linked devices as `played-self`, for photo, video
+  and voice alike. A read or read-self receipt proves
+  only that the chat was seen and never spends the
+  view. The port model gains `view_once_opened`, set
+  in the live adapter when a played or played-self
+  receipt names a view-once message and preserved
+  across re-upserts, which carry no opened state. The
+  conversation paints the egui states: sealed, the
+  looks-one glyph in the accent beside the phone
+  sentence per kind in both locales (the photo
+  sentence joins the core tables, now 595 of 595
+  key-identical, and the view-once photo bubble is
+  the sealed row instead of a placeholder tile, its
+  meta on the line under the body); opened, a photo
+  or video keeps the egui 52 pt row with the square
+  standing empty, the glyph and the opened label
+  faint, and a voice note collapses to the faint
+  opened receipt, "Opened" and "Dibuka". No state
+  fetches, saves, replays, thumbnails or opens
+  anything: bytes and references stay dropped at the
+  boundary exactly as before. Gate once on the lane
+  box (folk-upstash-opened26, noted-scorpion-80494,
+  created for this lane, cloned at `0baa3ee`, patch
+  gzip sha256
+  `d1feb7df703a03e4e6a96895a9774a5ecbba5ed68cc69032b163aafd4e3ff5af`
+  verified identical local and box before applying,
+  dev packages including dbus, cmake and xcb
+  installed): fmt clean, clippy `--all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 581 tests passed in both
+  configurations (579 before, 2 new: the played
+  receipt mapping with the read receipt refused as
+  proof, and the sealed then opened row decision in
+  both locales; 1 ignored capture with the feature,
+  2 ignored doc tests in both), box paused after.
+  Still UNVERIFIED: the opened receipt against a real
+  linked account (no QR scan in this lane, so no
+  phone-side view has reported through this build),
+  the sealed and opened rows in a real GPU window,
+  and whether a receipt that overtakes its message
+  upsert on a live session is buffered by the backend
+  before it reaches the adapter, which drops receipts
+  for messages it does not hold yet, the same rule
+  its delivery ticks already stand on.

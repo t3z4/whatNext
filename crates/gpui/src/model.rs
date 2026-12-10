@@ -243,6 +243,15 @@ pub struct Message {
     /// fetched, or painted from this model; surfaces show
     /// the labelled tile only.
     pub view_once: bool,
+    /// The opened receipt for a view-once message has
+    /// landed: the wire `played` or `played-self` receipt
+    /// naming it, which is how the phone reports a
+    /// view-once view to the sender and to the account's
+    /// own linked devices. Only meaningful with
+    /// `view_once`; the sealed row paints the faint
+    /// opened receipt instead of the phone sentence, and
+    /// no bytes ever stand behind either state.
+    pub view_once_opened: bool,
     /// The sender edited this message; the bubble meta
     /// carries the native edited mark beside the time.
     pub edited: bool,
@@ -292,6 +301,7 @@ impl Message {
             reaction: None,
             media_bytes: None,
             view_once: false,
+            view_once_opened: false,
             edited: false,
             voice_secs: 0,
             voice_waveform: None,
