@@ -5,25 +5,36 @@
 //! tokens, touch-target floor, focus order) and the preference
 //! resolution for reduced motion and high contrast.
 //!
-//! API basis, read before writing: docs.rs/gpui-ce (the crate
-//! `Cargo.toml` pins as `gpui = { package = "gpui-ce", version =
-//! "0.2" }`), `Role` (the AccessKit role enum, 182 variants,
-//! mostly ARIA roles), `Toggled::{False, True, Mixed}`, and
-//! `StatefulInteractiveElement`: `role`, `accessibility_id`,
-//! `aria_label`, `aria_description`, `aria_keyshortcuts`,
-//! `aria_hidden`, `aria_active_descendant`, `aria_selected`,
-//! `aria_expanded`, `aria_toggled`, `aria_disabled`,
-//! `aria_numeric_value`, `aria_numeric_value_step`, `aria_value`,
-//! `aria_placeholder`, `aria_min_numeric_value`,
-//! `aria_max_numeric_value`, `aria_orientation`, `aria_level`,
-//! `aria_position_in_set`, `aria_size_of_set`, `aria_modal`,
-//! `aria_live`, `aria_live_atomic`, and `focusable`. Two rules
-//! from those docs shape this module: the builders need an `id`
-//! first (accessibility nodes are matched across frames by id),
-//! and a node is only reported to assistive technology when it
-//! has both a stable id and a non-`None` role. [`A11y::apply`]
-//! therefore takes an already-identified element and always sets
-//! the role; callers keep owning the id.
+//! API basis: docs.rs/gpui-ce, checked against the crate
+//! `Cargo.toml` pins (`gpui = { package = "gpui-ce", version =
+//! "0.2" }`) by the compile gate, not just the latest docs.
+//! Proven present in the pinned 0.2: `Role`, `Toggled`, and
+//! `Orientation` re-exported at the crate root, and on
+//! `StatefulInteractiveElement`: `role`, `aria_label`,
+//! `aria_description`, `aria_keyshortcuts`,
+//! `aria_active_descendant`, `aria_selected`, `aria_expanded`,
+//! `aria_toggled`, `aria_numeric_value`,
+//! `aria_numeric_value_step`, `aria_value`, `aria_placeholder`,
+//! `aria_min_numeric_value`, `aria_max_numeric_value`,
+//! `aria_orientation`, `aria_level`, `aria_position_in_set`,
+//! and `aria_size_of_set`. Proven absent in 0.2 (the gate
+//! rejected each one; the newer 0.3 docs add
+//! `accessibility_id` but still list no hidden, disabled,
+//! modal, or live builder): `aria_hidden`,
+//! `accessibility_id`, `aria_disabled`, `aria_modal`,
+//! `aria_live`, `aria_live_atomic`, and a crate-root `Live`
+//! type. That state therefore lives only in [`A11y`] itself:
+//! constructors set it, [`A11y::validate`] audits it, and
+//! [`A11y::apply`] does not stamp it onto the element. Hidden
+//! is the one case with a real equivalent: a node is only
+//! reported to assistive technology when it has both a stable
+//! id and a non-`None` role, so `apply` stamps nothing at all
+//! on a hidden node and it stays unreported. For everything
+//! else the builders need an `id` first (accessibility nodes
+//! are matched across frames by id), so `apply` takes an
+//! already-identified element and always sets the role;
+//! callers keep owning the id. When the pin moves past 0.2,
+//! re-check the absent list before wiring any of it up.
 //!
 //! The label names the element and the description supplements
 //! it, announced after name, role, and value. Helpers below keep
@@ -33,29 +44,14 @@
 //! The one exception is [`chat_row_label`]: unread count, mute,
 //! and pin have no AccessKit state, so they ride in the label.
 //!
-//! UNVERIFIED against gpui-ce 0.2 specifically (read in the
-//! latest docs, which are a newer minor than the pin, and not
-//! compiled; no build runs on this VM, the Upstash gate decides):
-//! - `aria_expanded`, `aria_toggled`, `aria_disabled`,
-//!   `aria_numeric_value` and friends, `aria_orientation`,
-//!   `aria_level`, `aria_position_in_set`, `aria_size_of_set`,
-//!   `aria_modal`, `aria_live`, `aria_live_atomic`,
-//!   `aria_keyshortcuts`, `aria_hidden`,
-//!   `aria_active_descendant`, `accessibility_id`, and
-//!   `focusable` existing with these exact signatures in 0.2.
-//!   Only `role`, `aria_label`, `aria_description`, `aria_value`,
-//!   `aria_placeholder`, and `aria_selected` are already used by
-//!   `composer_view.rs`, `shell.rs`, and `media.rs` in this spike.
-//! - `gpui::{Toggled, Orientation, Live}` being re-exported at
-//!   the crate root (`Toggled` is documented there; `Orientation`
-//!   and `Live` are AccessKit types the trait page links to).
-//! - OS preference detection. GPUI exposes no reduced-motion or
-//!   high-contrast query in the docs read, so [`OsHints`] is fed
-//!   by the platform layer when it learns one; until then the
-//!   in-app override is the only source and defaults are off.
+//! Still UNVERIFIED: OS preference detection. GPUI exposes no
+//! reduced-motion or high-contrast query in the docs read, so
+//! [`OsHints`] is fed by the platform layer when it learns
+//! one; until then the in-app override is the only source and
+//! defaults are off.
 //!
-//! Wiring the shell still owes (not done here, this file is one
-//! module): declare `mod a11y;`, route icon buttons and rows
+////! Wiring the shell still owes (not done here, this file is one
+//! module): route icon buttons and rows
 //! through the constructors instead of hand-rolled `role` plus
 //! `aria_label` pairs, register focusable surfaces in a
 //! [`FocusRegistry`] per window, and read [`A11yPrefs`] from the
@@ -63,7 +59,7 @@
 
 use std::time::Duration;
 
-use gpui::{prelude::*, Live, Orientation, Role, Toggled};
+use gpui::{prelude::*, Orientation, Role, Toggled};
 
 use crate::theme::{Color, Theme};
 
@@ -127,7 +123,9 @@ impl Axis {
 
 /// Live-region urgency for toasts and status lines. `Polite`
 /// waits for a pause, `Assertive` interrupts; reserve the latter
-/// for failures the user must act on.
+/// for failures the user must act on. Own state only for now:
+/// the pinned gpui-ce 0.2 exports no `Live` type and no
+/// `aria_live` builder to stamp it with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LiveRegion {
     /// Changes are not announced.
@@ -136,16 +134,6 @@ pub enum LiveRegion {
     Polite,
     /// Announced immediately, interrupting.
     Assertive,
-}
-
-impl LiveRegion {
-    const fn gpui(self) -> Live {
-        match self {
-            Self::Off => Live::Off,
-            Self::Polite => Live::Polite,
-            Self::Assertive => Live::Assertive,
-        }
-    }
 }
 
 /// One accessibility node as data: role, name, and every state
@@ -164,15 +152,18 @@ pub struct A11y {
     /// Supplementary text announced after name, role, and value
     /// (a settings subtitle, a hint). Never repeats the label.
     pub description: Option<String>,
-    /// Author identifier exposed to accessibility clients,
-    /// stable across runs and unique in the tree. Distinct from
-    /// the GPUI element id, which stays internal.
+    /// Author identifier for accessibility clients, stable
+    /// across runs and unique in the tree. Distinct from the
+    /// GPUI element id, which stays internal. Kept as state
+    /// only: the pinned gpui-ce 0.2 has no `accessibility_id`
+    /// builder, so [`A11y::apply`] cannot stamp it yet.
     pub accessibility_id: Option<String>,
     /// Shortcut assistive technology announces, in the same
     /// spelling the keymap binds. Announces only, binds nothing.
     pub keyshortcuts: Option<String>,
-    /// Hide this element and its descendants from assistive
-    /// technology. Never set on anything focusable.
+    /// Hide this element from assistive technology: `apply`
+    /// stamps nothing, and a role-less node is not reported.
+    /// Never set on anything focusable.
     pub hidden: bool,
     /// Report this node as the focused one while a composite
     /// ancestor (menu, listbox) holds keyboard focus.
@@ -183,8 +174,10 @@ pub struct A11y {
     pub expanded: Option<bool>,
     /// Toggled state: checkbox, switch, radio, toggle button.
     pub toggled: Option<TriState>,
-    /// Disabled state. The control rejects input and assistive
-    /// technology announces it as unavailable.
+    /// Disabled state. Kept as state only: the pinned
+    /// gpui-ce 0.2 has no `aria_disabled` builder, so the
+    /// control must reject input itself and assistive
+    /// technology is not told yet.
     pub disabled: Option<bool>,
     /// Text value: input contents, progress readout.
     pub value: Option<String>,
@@ -202,11 +195,15 @@ pub struct A11y {
     pub position_in_set: Option<usize>,
     /// Size of the set `position_in_set` counts into.
     pub size_of_set: Option<usize>,
-    /// Modal dialog: the rest of the window is inert.
+    /// Modal dialog: the rest of the window is inert. Kept
+    /// as state only; gpui-ce 0.2 has no `aria_modal`.
     pub modal: Option<bool>,
-    /// Live-region urgency for changing content.
+    /// Live-region urgency for changing content. Kept as
+    /// state only; gpui-ce 0.2 has no `aria_live`.
     pub live: Option<LiveRegion>,
     /// Announce a live change as a whole instead of the diff.
+    /// Kept as state only; gpui-ce 0.2 has no
+    /// `aria_live_atomic`.
     pub live_atomic: Option<bool>,
 }
 
@@ -295,10 +292,14 @@ impl A11y {
     /// between frames; without it the builders have nothing to
     /// match the accessibility node to.
     pub fn apply<E: StatefulInteractiveElement>(&self, element: E) -> E {
-        let mut element = element;
+        // The pinned gpui-ce 0.2 has no `aria_hidden`, so a
+        // hidden node is kept out of the accessibility tree
+        // the way the docs describe for role-less nodes: stamp
+        // nothing, and without a role it is not reported.
         if self.hidden {
-            element = element.aria_hidden();
+            return element;
         }
+        let mut element = element;
         if let Some(role) = self.role {
             element = element.role(role);
         }
@@ -307,9 +308,6 @@ impl A11y {
         }
         if let Some(description) = &self.description {
             element = element.aria_description(description.clone());
-        }
-        if let Some(id) = &self.accessibility_id {
-            element = element.accessibility_id(id.clone());
         }
         if let Some(shortcuts) = &self.keyshortcuts {
             element = element.aria_keyshortcuts(shortcuts.clone());
@@ -325,9 +323,6 @@ impl A11y {
         }
         if let Some(toggled) = self.toggled {
             element = element.aria_toggled(toggled.gpui());
-        }
-        if let Some(disabled) = self.disabled {
-            element = element.aria_disabled(disabled);
         }
         if let Some(value) = &self.value {
             element = element.aria_value(value.clone());
@@ -355,15 +350,6 @@ impl A11y {
         }
         if let Some(size) = self.size_of_set {
             element = element.aria_size_of_set(size);
-        }
-        if let Some(modal) = self.modal {
-            element = element.aria_modal(modal);
-        }
-        if let Some(live) = self.live {
-            element = element.aria_live(live.gpui());
-        }
-        if let Some(atomic) = self.live_atomic {
-            element = element.aria_live_atomic(atomic);
         }
         element
     }
