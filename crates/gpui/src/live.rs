@@ -5057,6 +5057,20 @@ impl LiveBackend {
             .ok_or(BackendError::UnknownCommunity(id))
     }
 
+    /// The wire id of one standing status update, feed
+    /// or own; an id the session no longer holds refuses
+    /// before any dispatch.
+    fn status_wire_id(&self, id: StatusId) -> BackendResult<String> {
+        self.ids()
+            .status_wire
+            .get(&id)
+            .cloned()
+            .filter(|wire_id| {
+                self.statuses.contains_key(wire_id) || self.own_statuses.contains_key(wire_id)
+            })
+            .ok_or(BackendError::UnknownStatus(id))
+    }
+
     fn chat_jid(&self, id: ChatId) -> BackendResult<String> {
         self.ids()
             .chat_wire
@@ -6555,15 +6569,7 @@ impl BackendPort for LiveBackend {
 
     fn fetch_status_media(&mut self, id: StatusId, retry: bool) -> BackendResult<()> {
         self.poll();
-        let wire_id = self
-            .ids()
-            .status_wire
-            .get(&id)
-            .cloned()
-            .filter(|wire_id| {
-                self.statuses.contains_key(wire_id) || self.own_statuses.contains_key(wire_id)
-            })
-            .ok_or(BackendError::UnknownStatus(id))?;
+        let wire_id = self.status_wire_id(id)?;
         let command = {
             let entry = self
                 .statuses
@@ -6600,6 +6606,45 @@ impl BackendPort for LiveBackend {
             return Err(error);
         }
         Ok(())
+    }
+
+    fn forward_status(&mut self, id: StatusId, to: ChatId) -> BackendResult<()> {
+        self.poll();
+        let wire_id = self.status_wire_id(id)?;
+        let to_jid = self.chat_jid(to)?;
+        // Dispatch only, no optimistic copy: the forward
+        // lands from its own upsert in the target chat,
+        // and a status the session cache never held (a
+        // history-synced post) answers the backend's
+        // session-only refusal as the shell's notice.
+        self.send(WireCommand::ForwardMessage {
+            from_chat_jid: STATUS_BROADCAST_JID.to_owned(),
+            message_id: wire_id,
+            to_chat_jid: to_jid,
+        })
+    }
+
+    fn download_status_media(&mut self, id: StatusId) -> BackendResult<()> {
+        self.poll();
+        let wire_id = self.status_wire_id(id)?;
+        let kind = self
+            .statuses
+            .get(&wire_id)
+            .or_else(|| self.own_statuses.get(&wire_id))
+            .map(|entry| &entry.status.kind)
+            .expect("wire id filtered to a standing status");
+        if !matches!(kind, StatusKind::Photo | StatusKind::Video { .. }) {
+            return Err(BackendError::Invalid("That status has no photo or video to save."));
+        }
+        // No archived reference rides this command, so a
+        // status from before this session answers through
+        // the backend's own failure event rather than a
+        // guessed reference, the message download's rule.
+        self.send(WireCommand::DownloadMedia {
+            chat_jid: STATUS_BROADCAST_JID.to_owned(),
+            message_id: wire_id,
+            document_ref: None,
+        })
     }
 
     fn channels(&self) -> Vec<Channel> {
@@ -12465,6 +12510,35 @@ mod tests {
         let feed = live.statuses();
         assert_eq!(feed[0].media_fetch, StatusMediaFetch::Ready);
         assert_eq!(feed[0].media_bytes.as_deref(), Some(&[0xff, 0xd8, 0xff, 9][..]));
+
+        // Forward and download dispatch from the
+        // broadcast address, dispatch only: no local copy
+        // files here, the upsert and the saved notice
+        // settle them.
+        let target = live.status_contacts()[0].chat_id.unwrap();
+        live.forward_status(feed[0].id, target).unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::ForwardMessage { from_chat_jid, message_id, to_chat_jid }) => {
+                assert_eq!(from_chat_jid, STATUS_BROADCAST_JID);
+                assert_eq!(message_id, "st-photo");
+                assert_eq!(to_chat_jid, DM);
+            }
+            other => panic!("expected ForwardMessage, got {other:?}"),
+        }
+        live.download_status_media(feed[0].id).unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::DownloadMedia { chat_jid, message_id, document_ref }) => {
+                assert_eq!(chat_jid, STATUS_BROADCAST_JID);
+                assert_eq!(message_id, "st-photo");
+                assert!(document_ref.is_none());
+            }
+            other => panic!("expected DownloadMedia, got {other:?}"),
+        }
+        // Unknown status and unknown chat refuse with
+        // nothing on the wire.
+        assert!(live.forward_status(StatusId(99), target).is_err());
+        assert!(live.download_status_media(StatusId(99)).is_err());
+        assert!(cmd_rx.try_recv().is_err(), "refusals send nothing");
     }
 
     #[test]
