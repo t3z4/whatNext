@@ -51,3 +51,11 @@ Main and staging are never touched. PR #624 stays draft.
 - Still open: screenshot parity pairs, frame time on a real GPU
   window, backend wiring to core/store, removing dead-code allowance,
   moving the crate out of experiments into the workspace.
+- Batch 5 (11 commits): shell deep wiring, icons/a11y/i18n in lists,
+  surfaces unified on theme, search, calls. Gate: 264 tests.
+- Batch 6 (11 commits): status, channels, communities, new chat
+  deep surfaces, shell routes them with text fields. Gate: 345
+  tests, clippy clean after one question-mark fix.
+- Screenshot attempt: release binary under Xvfb on the worker box
+  paints black (no GPU paint headless). Screenshot parity still
+  needs a real GPU window or the headless GPUI test renderer.
