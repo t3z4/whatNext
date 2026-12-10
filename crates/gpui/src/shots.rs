@@ -1041,7 +1041,9 @@ mod driver {
     use crate::new_chat::{self, NewChatAction, NewChatState};
     use crate::platform::ConnectState;
     use crate::search::{self, SearchAction, SearchState};
-    use crate::settings_deep::{self, SettingsAction, SettingsDeepProps, SettingsDeepState, SettingsPage};
+    use crate::settings_deep::{
+        self, SettingsAction, SettingsDeepProps, SettingsDeepState, SettingsPage,
+    };
     use crate::shell;
     use crate::status::{self, AudienceRecord, FeedLoad, StatusAction, StatusProps, StatusState};
     use crate::theme::{Scheme, Theme};
@@ -1548,8 +1550,10 @@ mod driver {
                             page_count: None,
                         },
                         MessageKind::Text => {
-                            let Some(url) =
-                                message.body.split_whitespace().find(|word| word.starts_with("http"))
+                            let Some(url) = message
+                                .body
+                                .split_whitespace()
+                                .find(|word| word.starts_with("http"))
                             else {
                                 continue;
                             };
@@ -1905,10 +1909,7 @@ mod driver {
                     media::render_gallery(&props, cx, ignore_media)
                 }
                 ShotKind::MediaViewer => {
-                    let item = self
-                        .media_items
-                        .first()
-                        .expect("demo model carries a media item");
+                    let item = self.media_items.first().expect("demo model carries a media item");
                     let viewer = media::ViewerState::open(item.id);
                     let strip: Vec<&media::MediaItem> = self.media_items.iter().collect();
                     let props = media::ViewerProps {
@@ -1956,9 +1957,7 @@ mod driver {
                     connect::connect_screen(theme, &view, &strings, cx, ignore_connect)
                         .into_any_element()
                 }
-                ShotKind::InfoDock => {
-                    self.info_dock_element(info_dock::InfoSubpage::Root, cx)
-                }
+                ShotKind::InfoDock => self.info_dock_element(info_dock::InfoSubpage::Root, cx),
                 ShotKind::InfoDockMedia => self.info_dock_element(
                     info_dock::InfoSubpage::Media(info_dock::MediaTab::Media),
                     cx,
@@ -1980,12 +1979,7 @@ mod driver {
                         .size_full()
                         .flex()
                         .child(
-                            div()
-                                .w(px(440.0))
-                                .h_full()
-                                .flex_none()
-                                .overflow_hidden()
-                                .child(list),
+                            div().w(px(440.0)).h_full().flex_none().overflow_hidden().child(list),
                         )
                         .child(
                             div()
