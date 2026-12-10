@@ -236,8 +236,11 @@ impl SearchFilter {
 
 /// The kind narrowing under the filter chips: message results
 /// by what the message is, the media-type row native search
-/// offers. `All` is the resting state and paints no chip of
-/// its own beyond the row's first.
+/// offers. `All` is the resting state and paints no chip:
+/// the filter row already carries the one selected "All",
+/// and a second selected "All" in this row read as two
+/// dimensions standing at once. Tapping the standing kind
+/// chip again returns here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum KindFilter {
     /// Every kind.
@@ -254,14 +257,11 @@ pub enum KindFilter {
 }
 
 impl KindFilter {
-    /// Every kind chip, in row order.
-    pub const ALL: [KindFilter; 5] = [
-        KindFilter::All,
-        KindFilter::Media,
-        KindFilter::Links,
-        KindFilter::Documents,
-        KindFilter::Audio,
-    ];
+    /// Every painted kind chip, in row order. The resting
+    /// `All` state is absent on purpose: no chip stands
+    /// selected while every kind is in scope.
+    pub const CHIPS: [KindFilter; 4] =
+        [KindFilter::Media, KindFilter::Links, KindFilter::Documents, KindFilter::Audio];
 
     /// Whether a message hit stands under this chip. Chat
     /// hits are not kind-filtered: a name match is a name
@@ -1283,7 +1283,8 @@ pub enum SearchAction {
     ClearSearch,
     /// Pick a filter chip.
     SelectFilter(SearchFilter),
-    /// Pick a kind chip.
+    /// Pick a kind chip; picking the standing one clears
+    /// the kind narrowing back to every kind.
     SelectKindFilter(KindFilter),
     /// The calendar chip: open the caller's date picker.
     OpenDateFilter,
@@ -1382,7 +1383,10 @@ impl SearchState {
                 true
             }
             SearchAction::SelectKindFilter(kind) => {
-                self.kind_filter = *kind;
+                // The kind row has no All chip to return to,
+                // so the standing chip toggles back to the
+                // resting state; any other chip replaces it.
+                self.kind_filter = if self.kind_filter == *kind { KindFilter::All } else { *kind };
                 true
             }
             SearchAction::OpenDateFilter => false,
@@ -2184,7 +2188,7 @@ fn global_chips<T: 'static>(
             .into_any_element()
         })
         .collect();
-    let mut kind_chips: Vec<AnyElement> = KindFilter::ALL
+    let mut kind_chips: Vec<AnyElement> = KindFilter::CHIPS
         .iter()
         .enumerate()
         .map(|(index, kind)| {
@@ -3677,6 +3681,30 @@ mod tests {
     }
 
     #[test]
+    fn only_one_all_chip_stands_selected() {
+        // The painted kind row carries no All chip, so at
+        // rest the filter row's All is the only selected
+        // chip across both dimensions.
+        assert!(!KindFilter::CHIPS.contains(&KindFilter::All));
+        let mut state = SearchState::new();
+        assert_eq!(state.filter, SearchFilter::All);
+        assert_eq!(state.kind_filter, KindFilter::All);
+        assert!(KindFilter::CHIPS.iter().all(|kind| state.kind_filter != *kind));
+        // A kind chip stands alone in its row and leaves
+        // the filter dimension untouched.
+        assert!(state.apply(&SearchAction::SelectKindFilter(KindFilter::Media)));
+        assert_eq!(state.kind_filter, KindFilter::Media);
+        assert_eq!(state.filter, SearchFilter::All);
+        // Another kind replaces it; tapping the standing
+        // chip returns to rest with nothing selected.
+        assert!(state.apply(&SearchAction::SelectKindFilter(KindFilter::Links)));
+        assert_eq!(state.kind_filter, KindFilter::Links);
+        assert!(state.apply(&SearchAction::SelectKindFilter(KindFilter::Links)));
+        assert_eq!(state.kind_filter, KindFilter::All);
+        assert!(KindFilter::CHIPS.iter().all(|kind| state.kind_filter != *kind));
+    }
+
+    #[test]
     fn kind_chip_row_is_wider_than_the_panel_and_must_wrap() {
         // Lower bound per chip: label at a conservative
         // 6 pt per character plus the s3 padding both
@@ -3687,7 +3715,7 @@ mod tests {
         let theme = Theme::dark();
         let inset = WIDTH - 2.0 * theme.spacing.s4;
         for strings in [Strings::EN, Strings::ID] {
-            let labels: Vec<&str> = KindFilter::ALL
+            let labels: Vec<&str> = KindFilter::CHIPS
                 .iter()
                 .map(|kind| kind.label(&strings))
                 .chain([strings.search_by_date])

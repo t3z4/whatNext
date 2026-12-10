@@ -1329,3 +1329,49 @@ Main and staging are never touched. PR #624 stays draft.
   correction is not in its diff. UNVERIFIED: a live
   paired session reading real message times (no live
   pairing in this lane).
+- Batch 14 anatomy critic gaps lane (branch
+  `fix/gpui-anatomy-critic-gaps`, base `742045a`): the
+  three small anatomy gaps the batch 11 critic recorded
+  close in their own files. Calls favorite rows carried
+  only the phone action in every painted shot because
+  the video disc stood behind `camera_available`, which
+  the shell and the shot driver both feed as false; the
+  video action now stands beside voice on favorite,
+  picker and detail rows as native paints it, through
+  the existing `StartCall` action, and
+  `camera_available` gates only the in-call stage camera
+  disc. A video tap the caller cannot serve still stops
+  honestly at the shell, no call backend is invented.
+  Search painted two selected "All" chips at once, one
+  per chip dimension; the kind row no longer paints an
+  All chip, its resting state selects nothing, and
+  tapping the standing kind chip clears the narrowing,
+  so the filter row's All is the only selected All.
+  Media gallery tiles carried a kebab disc overlapping
+  the tile corner; the disc is gone, the tile matches
+  the plain info drawer grid tile, and the item menu
+  opens on right click as the native context menu does,
+  while document and link rows keep their trailing menu
+  control. The one pre-existing rustfmt diff in
+  `media.rs` is folded into the media commit. Gate on
+  the lane box (folk-upstash-133, vocal-mosquito-97487,
+  tree hashes verified identical to the lane head): the
+  base head itself is red outside this lane, one compile
+  error at `shell.rs:6038` (`get_or_insert_with` on
+  `&mut TextStyleRefinement`, batch 13 emoji lane) and
+  20 rustfmt diffs in conversation, emoji_font,
+  info_dock, live and shell; the box tree carried that
+  one shell line shimmed for the gate only, never
+  committed here, and the lane files are fmt clean.
+  With the shim: clippy clean with and without
+  `headless-shots` under `-D warnings`, 438 tests passed
+  with and without `headless-shots` (1 ignored capture),
+  and the capture re-ran all 48 shots painted with
+  `missing_tiles=0` on every shot. Before proof for the
+  search gap: a probe test tapping the standing kind
+  chip failed on the base (`left: Media, right: All`)
+  and the shipped test covers the toggle. Still
+  UNVERIFIED: a live video call end to end (no camera
+  or call backend), keyboard access to the gallery item
+  menu now that the kebab disc is gone, and GPU-window
+  compositing.
