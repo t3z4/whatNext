@@ -2130,7 +2130,7 @@ mod capture_tests {
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
         let reports = capture_core_shots(&out_dir).expect("core shots capture");
-        assert_eq!(reports.len(), 46);
+        assert_eq!(reports.len(), 48);
         let mut lines = Vec::new();
         for report in &reports {
             println!("{}", report.summary());
