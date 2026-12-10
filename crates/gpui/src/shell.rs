@@ -1152,6 +1152,69 @@ fn status_jpeg_thumbnail(bytes: &[u8]) -> Vec<u8> {
     out
 }
 
+/// One staged video's duration in whole seconds, probed
+/// from the ISO-BMFF movie header (`mvhd` inside `moov`)
+/// MP4 and MOV files carry: duration units over the
+/// header's timescale, rounded like the egui demuxer
+/// probe. Zero when the container states none (another
+/// container, a truncated header, a zero timescale): the
+/// post states no duration rather than a guessed one.
+/// The poster frame still needs the egui decoder, which
+/// this shell does not carry yet, so a video posts
+/// without a thumbnail, never a fabricated one.
+fn status_video_seconds(bytes: &[u8]) -> u32 {
+    fn boxes(bytes: &[u8]) -> impl Iterator<Item = (&[u8; 4], &[u8])> {
+        let mut rest = bytes;
+        std::iter::from_fn(move || {
+            if rest.len() < 8 {
+                return None;
+            }
+            let size = u32::from_be_bytes(rest[0..4].try_into().ok()?) as usize;
+            let kind: &[u8; 4] = rest[4..8].try_into().ok()?;
+            let (header, total) = match size {
+                0 => (8, rest.len()),
+                1 => {
+                    if rest.len() < 16 {
+                        return None;
+                    }
+                    (16, usize::try_from(u64::from_be_bytes(rest[8..16].try_into().ok()?)).ok()?)
+                }
+                _ => (8, size),
+            };
+            if total < header || total > rest.len() {
+                return None;
+            }
+            let body = &rest[header..total];
+            rest = &rest[total..];
+            Some((kind, body))
+        })
+    }
+    let Some((_, moov)) = boxes(bytes).find(|(kind, _)| *kind == b"moov") else {
+        return 0;
+    };
+    let Some((_, mvhd)) = boxes(moov).find(|(kind, _)| *kind == b"mvhd") else {
+        return 0;
+    };
+    // Version 0: 32-bit creation, modification, timescale,
+    // duration. Version 1: 64-bit times, then timescale
+    // and a 64-bit duration.
+    let (timescale, duration) = match mvhd.first() {
+        Some(0) if mvhd.len() >= 20 => (
+            u64::from(u32::from_be_bytes(mvhd[12..16].try_into().unwrap())),
+            u64::from(u32::from_be_bytes(mvhd[16..20].try_into().unwrap())),
+        ),
+        Some(1) if mvhd.len() >= 32 => (
+            u64::from(u32::from_be_bytes(mvhd[20..24].try_into().unwrap())),
+            u64::from_be_bytes(mvhd[24..32].try_into().unwrap()),
+        ),
+        _ => return 0,
+    };
+    if timescale == 0 {
+        return 0;
+    }
+    u32::try_from((duration + timescale / 2) / timescale).unwrap_or(u32::MAX)
+}
+
 // ---------------------------------------------------------------------------
 // Overlays
 // ---------------------------------------------------------------------------
@@ -6865,10 +6928,11 @@ impl Shell {
 
     /// Stage the picked status file: kind and MIME from
     /// the extension (a GIF posts as a photo, the egui
-    /// rule), the JPEG thumbnail made here for a photo.
-    /// A video carries no poster and no probed duration
-    /// in this shell yet; the post states neither rather
-    /// than inventing them.
+    /// rule), the JPEG thumbnail made here for a photo,
+    /// and a video's duration probed from its movie
+    /// header. A video carries no poster in this shell
+    /// yet; the post states none rather than inventing
+    /// one.
     fn stage_status_selection(
         &mut self,
         selection: platform::AttachSelection,
@@ -6915,10 +6979,11 @@ impl Shell {
             format!("image/{}", if ext == "jpg" { "jpeg" } else { ext.as_str() })
         };
         let thumbnail = if video { Vec::new() } else { status_jpeg_thumbnail(&data) };
+        let seconds = if video { status_video_seconds(&data) } else { 0 };
         let size_label = file.size_bytes.map_or_else(String::new, format_bytes);
         let image = (!video).then(|| ImageSource::from(file.path.clone()));
         self.status_staged =
-            Some(StagedStatusFile { name: name.clone(), video, mime, data, thumbnail, seconds: 0 });
+            Some(StagedStatusFile { name: name.clone(), video, mime, data, thumbnail, seconds });
         self.status_state.open_media_composer(status::StagedMedia {
             name,
             size_label,
@@ -14589,6 +14654,39 @@ fn shortcut_label(action: ShortcutAction) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn status_video_seconds_probes_the_movie_header() {
+        fn bx(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+            let mut out = u32::try_from(body.len() + 8).unwrap().to_be_bytes().to_vec();
+            out.extend_from_slice(kind);
+            out.extend_from_slice(body);
+            out
+        }
+        // Version 0 mvhd: 7.5 seconds at timescale 600
+        // rounds to 8, behind an ftyp box.
+        let mut mvhd = vec![0u8; 4];
+        mvhd.extend_from_slice(&[0; 8]);
+        mvhd.extend_from_slice(&600u32.to_be_bytes());
+        mvhd.extend_from_slice(&4_500u32.to_be_bytes());
+        let mut file = bx(b"ftyp", b"isom");
+        file.extend(bx(b"moov", &bx(b"mvhd", &mvhd)));
+        assert_eq!(status_video_seconds(&file), 8);
+        // Version 1 mvhd: 64-bit times and duration.
+        let mut mvhd = vec![1u8, 0, 0, 0];
+        mvhd.extend_from_slice(&[0; 16]);
+        mvhd.extend_from_slice(&1_000u32.to_be_bytes());
+        mvhd.extend_from_slice(&12_400u64.to_be_bytes());
+        assert_eq!(status_video_seconds(&bx(b"moov", &bx(b"mvhd", &mvhd))), 12);
+        // No movie header, a truncated box and a zero
+        // timescale state no duration.
+        assert_eq!(status_video_seconds(b"not a video"), 0);
+        assert_eq!(status_video_seconds(&file[..file.len() - 4]), 0);
+        let mut mvhd = vec![0u8; 12];
+        mvhd.extend_from_slice(&0u32.to_be_bytes());
+        mvhd.extend_from_slice(&4_500u32.to_be_bytes());
+        assert_eq!(status_video_seconds(&bx(b"moov", &bx(b"mvhd", &mvhd))), 0);
+    }
 
     #[test]
     fn place_results_parse_and_skip_bad_coordinates() {
