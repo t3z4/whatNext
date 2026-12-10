@@ -54,8 +54,10 @@
 //! The capture driver (feature `headless-shots`, Linux) opens
 //! every surface in a `HeadlessAppContext` at fixed sizes
 //! in light and dark and writes PNG files plus a structured
-//! report: 88 shots, the shell in both schemes on desktop
-//! and mobile, 32 module surfaces in both schemes, and the
+//! report: 92 shots, the shell in both schemes on desktop
+//! and mobile, the message menu and reply bar standing
+//! over the shell conversation in both schemes, 32
+//! module surfaces in both schemes, and the
 //! ten deep settings pages again in Indonesian in both
 //! schemes at the same 440 pt panel framing (chat list,
 //! conversation, settings root and the account, privacy,
@@ -2426,6 +2428,36 @@ mod driver {
                 shell
             })
         })?);
+        for (scheme, scheme_slug) in [(Scheme::Light, "light"), (Scheme::Dark, "dark")] {
+            reports.push(capture_one(
+                out_dir,
+                &format!("shell-message-menu-{scheme_slug}-desktop"),
+                1440.0,
+                900.0,
+                move |window, cx| {
+                    cx.new(|cx| {
+                        let mut shell = shell::Shell::new(window, cx);
+                        shell.set_scheme(scheme, cx);
+                        shell.open_message_menu(crate::model::MessageId(3), cx);
+                        shell
+                    })
+                },
+            )?);
+            reports.push(capture_one(
+                out_dir,
+                &format!("shell-reply-bar-{scheme_slug}-desktop"),
+                1440.0,
+                900.0,
+                move |window, cx| {
+                    cx.new(|cx| {
+                        let mut shell = shell::Shell::new(window, cx);
+                        shell.set_scheme(scheme, cx);
+                        shell.arm_reply(crate::model::MessageId(3), cx);
+                        shell
+                    })
+                },
+            )?);
+        }
         for (kind, slug, width) in ShotKind::ALL {
             for (scheme, scheme_slug) in [(Scheme::Light, "light"), (Scheme::Dark, "dark")] {
                 let name = format!("{slug}-{scheme_slug}-desktop");
@@ -2468,7 +2500,7 @@ mod capture_tests {
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
         let reports = capture_core_shots(&out_dir).expect("core shots capture");
-        assert_eq!(reports.len(), 88);
+        assert_eq!(reports.len(), 92);
         let mut lines = Vec::new();
         for report in &reports {
             println!("{}", report.summary());

@@ -53,6 +53,7 @@
 //! | forward / download | wire `ForwardMessage` (dispatch only, no optimistic copy) / `DownloadMedia` answered by `MediaSaved` |
 //! | voice note send / recording state / played / fetch | wire `SendMedia` voice kind, `SetRecording`, `MarkAsPlayed`, `FetchVoice` answered by `VoiceBytes` |
 //! | message edit | wire `EditMessage` (channel posts `EditChannelUpdate`), optimistic with `EditMessageFailed` rollback |
+//! | message menu | reply rides `SendText` with a `QuotedRef` resolved at send time; pin `PinMessage` and revoke `RevokeMessage` (channel posts `RevokeChannelUpdate`) optimistic with `PinFailed` / `RevokeMessageFailed` rollback; delete-for-me `DeleteMessageForMe` with `DeleteForMeFailed` restore; report `ReportSpam` naming the message; reactions tally per actor over `ReactionUpdate` |
 //! | contact cards | direct chats whose address is a phone number, the egui contact picker's roster rule |
 //! | self chat | the own JID from `OwnProfile`, row filed on first open |
 //! | [`Label`] | `LiveLabel` plus chat associations (`LabelEdited`, `ChatLabelChanged`) |
@@ -97,8 +98,9 @@ use std::fmt;
 
 use crate::model::{
     Call, Channel, ChannelId, ChannelPost, ChannelRole, Chat, ChatFilter, ChatId, ChatKind,
-    Community, CommunityId, DemoModel, Label, Message, MessageId, PhotoBytes, Settings,
-    StatusAudience, StatusAudienceMode, StatusId, StatusKind, StatusUpdate, MAX_PINNED_CHATS,
+    Community, CommunityId, DemoModel, Label, Message, MessageId, PhotoBytes, PinDuration,
+    Settings, StatusAudience, StatusAudienceMode, StatusId, StatusKind, StatusUpdate,
+    MAX_PINNED_CHATS,
 };
 use crate::storage::{ClearOutcome, StorageClear, StorageReport};
 
@@ -196,7 +198,17 @@ pub enum BackendEvent {
     /// write or confirmed back from the wire
     /// (`ReactionUpdate`, or a `ReactionFailed` rollback).
     /// `None` is the cleared reaction.
-    MessageReactionChanged { chat_id: ChatId, message_id: MessageId, reaction: Option<char> },
+    MessageReactionChanged { chat_id: ChatId, message_id: MessageId, reaction: Option<String> },
+    /// A message's pin changed, by this shell's write,
+    /// confirmed back from the wire (`MessagePinChanged`),
+    /// or rolled back (`PinFailed`).
+    MessagePinChanged { chat_id: ChatId, message_id: MessageId, pinned: bool },
+    /// A message was deleted for everyone: the tombstone
+    /// stands (the wire `MessageRevoked`, or this shell's
+    /// optimistic revoke). A refused revoke answers
+    /// [`BackendEvent::ActionFailed`] after the message
+    /// is restored whole.
+    MessageRevoked { chat_id: ChatId, message_id: MessageId },
     /// A genuinely new feed status post landed: its id
     /// was not held before, so a redelivery of a held
     /// update, its media bytes landing
@@ -1355,11 +1367,60 @@ pub trait BackendPort {
     /// Messages of one chat, oldest first.
     fn messages(&self, chat_id: ChatId) -> BackendResult<Vec<Message>>;
 
-    /// Sends a text message. Sending unarchives the chat and clears
-    /// its unread count, matching native behaviour.
-    fn send_message(&mut self, chat_id: ChatId, body: &str) -> BackendResult<MessageId>;
+    /// Sends a text message, quoting `reply_to` when it
+    /// stands: the quote resolves at send time against
+    /// the open chat, so a target deleted since the reply
+    /// was armed quotes its placeholder and a view-once
+    /// target quotes its kind label alone. A reply target
+    /// outside the chat refuses the send whole rather
+    /// than sending unquoted behind the reply bar's back.
+    /// Sending unarchives the chat and clears its unread
+    /// count, matching native behaviour.
+    fn send_message(
+        &mut self,
+        chat_id: ChatId,
+        body: &str,
+        reply_to: Option<MessageId>,
+    ) -> BackendResult<MessageId>;
 
+    /// Deletes a message for me only: it leaves this
+    /// account's chats on every device. The live adapter
+    /// dispatches the wire `DeleteMessageForMe` first and
+    /// removes the local copy once the command left; a
+    /// `DeleteForMeFailed` restores the removed message
+    /// whole and answers [`BackendEvent::ActionFailed`].
     fn delete_message(&mut self, id: MessageId) -> BackendResult<()>;
+
+    /// Deletes a message for everyone (revoke): my own
+    /// message, a group member's under my admin role, or
+    /// a channel's own post through the channel contract.
+    /// Optimistic tombstone; a `RevokeMessageFailed`
+    /// restores the message whole. The default refuses.
+    fn delete_message_for_everyone(&mut self, _id: MessageId) -> BackendResult<()> {
+        Err(BackendError::Unsupported("delete for everyone"))
+    }
+
+    /// Pins or unpins a message in its chat for the
+    /// picked duration (unpinning ignores it). Optimistic
+    /// with `PinFailed` rollback, the star rule. Setting
+    /// the standing value is a no-op. The default refuses.
+    fn set_message_pinned(
+        &mut self,
+        _id: MessageId,
+        _pinned: bool,
+        _duration: PinDuration,
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("pin message"))
+    }
+
+    /// Reports one received message as spam, the wire
+    /// `ReportSpam` naming it by its archived timestamp.
+    /// Settled by [`BackendEvent::ChatReported`] or
+    /// [`BackendEvent::ActionFailed`]. The default refuses:
+    /// reporting needs a live session, the egui rule.
+    fn report_message(&mut self, _id: MessageId) -> BackendResult<()> {
+        Err(BackendError::Unsupported("report message"))
+    }
 
     /// Sends a poll to a chat. The live adapter sends the
     /// wire `CreatePoll` exactly as the egui builder does
@@ -1578,9 +1639,25 @@ pub trait BackendPort {
     fn set_message_reaction(
         &mut self,
         _id: MessageId,
-        _reaction: Option<char>,
+        _reaction: Option<&str>,
     ) -> BackendResult<()> {
         Err(BackendError::Unsupported("reaction write"))
+    }
+
+    /// Sets or clears (`None`) my reaction on a channel
+    /// post, the one route every channel pick takes (the
+    /// conversation menu strip and picker, and the
+    /// channels surface pills alike), so the tally has a
+    /// single source. Settlement is owned by the channel
+    /// settlement lane keyed by (channel JID, server ID),
+    /// the wire key; this lane keeps no second pending
+    /// snapshot for channel posts. The default refuses.
+    fn set_channel_reaction(
+        &mut self,
+        _id: MessageId,
+        _reaction: Option<&str>,
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("channel reaction write"))
     }
 
     /// Global search across every chat, oldest first. A blank query
@@ -3631,13 +3708,25 @@ impl BackendPort for DemoBackend {
         Ok(self.model.messages_for(chat_id).into_iter().cloned().collect())
     }
 
-    fn send_message(&mut self, chat_id: ChatId, body: &str) -> BackendResult<MessageId> {
+    fn send_message(
+        &mut self,
+        chat_id: ChatId,
+        body: &str,
+        reply_to: Option<MessageId>,
+    ) -> BackendResult<MessageId> {
         self.require_chat(chat_id)?;
         if body.trim().is_empty() {
             return Err(BackendError::EmptyMessage);
         }
+        if let Some(target) = reply_to {
+            match self.model.message(target) {
+                Some(message) if message.chat_id == chat_id => {}
+                _ => return Err(BackendError::UnknownMessage(target)),
+            }
+        }
         let had_draft = !self.model.draft(chat_id).is_empty();
-        let id = self.model.send_message_to(chat_id, body).ok_or(BackendError::EmptyMessage)?;
+        let id =
+            self.model.send_reply_to(chat_id, body, reply_to).ok_or(BackendError::EmptyMessage)?;
         if had_draft {
             self.events.push(BackendEvent::DraftChanged { chat_id, draft: String::new() });
         }
@@ -3662,6 +3751,37 @@ impl BackendPort for DemoBackend {
         self.model.delete_message(id);
         self.events.push(BackendEvent::MessageDeleted { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
+        Ok(())
+    }
+
+    fn delete_message_for_everyone(&mut self, id: MessageId) -> BackendResult<()> {
+        let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
+        if message.deleted {
+            return Err(BackendError::Invalid("This message was already deleted."));
+        }
+        let chat_id = message.chat_id;
+        self.model.delete_for_everyone(id);
+        self.events.push(BackendEvent::MessageRevoked { chat_id, message_id: id });
+        self.push_chat_upsert(chat_id);
+        Ok(())
+    }
+
+    fn set_message_pinned(
+        &mut self,
+        id: MessageId,
+        pinned: bool,
+        _duration: PinDuration,
+    ) -> BackendResult<()> {
+        let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
+        if pinned && message.deleted {
+            return Err(BackendError::Invalid("A deleted message cannot be pinned."));
+        }
+        if message.pinned == pinned {
+            return Ok(());
+        }
+        let chat_id = message.chat_id;
+        self.model.set_pinned(id, pinned);
+        self.events.push(BackendEvent::MessagePinChanged { chat_id, message_id: id, pinned });
         Ok(())
     }
 
@@ -3818,6 +3938,9 @@ impl BackendPort for DemoBackend {
         if original.view_once {
             return Err(BackendError::Invalid("View-once media cannot be forwarded."));
         }
+        if original.deleted {
+            return Err(BackendError::Invalid("This message was deleted."));
+        }
         self.require_chat(to)?;
         let copy = self.model.forward_message_to(id, to).ok_or(BackendError::UnknownMessage(id))?;
         self.events.push(BackendEvent::MessageSent { chat_id: to, message_id: copy });
@@ -3912,9 +4035,12 @@ impl BackendPort for DemoBackend {
         Ok(())
     }
 
-    fn set_message_reaction(&mut self, id: MessageId, reaction: Option<char>) -> BackendResult<()> {
+    fn set_message_reaction(&mut self, id: MessageId, reaction: Option<&str>) -> BackendResult<()> {
         let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
-        if message.reaction == reaction {
+        if message.deleted {
+            return Err(BackendError::Invalid("A deleted message cannot be reacted to."));
+        }
+        if message.my_reaction.as_deref() == reaction {
             return Ok(());
         }
         let chat_id = message.chat_id;
@@ -3922,9 +4048,24 @@ impl BackendPort for DemoBackend {
         self.events.push(BackendEvent::MessageReactionChanged {
             chat_id,
             message_id: id,
-            reaction,
+            reaction: reaction.map(str::to_owned),
         });
         Ok(())
+    }
+
+    fn set_channel_reaction(&mut self, id: MessageId, reaction: Option<&str>) -> BackendResult<()> {
+        // A channel post standing as a model message takes
+        // the same tally write through the channel route;
+        // the demo channels surface's standing post is
+        // keyed by its channel id in the model record.
+        let channel_id = crate::model::ChannelId(u32::try_from(id.0).unwrap_or(u32::MAX));
+        if self.model.set_channel_post_reaction(channel_id, reaction) {
+            return Ok(());
+        }
+        if self.model.message(id).is_some() {
+            return self.set_message_reaction(id, reaction);
+        }
+        Err(BackendError::UnknownMessage(id))
     }
 
     fn draft(&self, chat_id: ChatId) -> BackendResult<String> {
@@ -4074,7 +4215,7 @@ impl BackendPort for DemoBackend {
         if chat.kind != ChatKind::Broadcast {
             return Err(BackendError::Invalid("that chat is not a broadcast list"));
         }
-        self.send_message(chat_id, body)
+        self.send_message(chat_id, body, None)
     }
 
     fn privacy_records(&self) -> Vec<PrivacyRecord> {
@@ -5633,7 +5774,7 @@ mod tests {
     fn send_message_emits_events_and_unarchives() {
         let mut backend = DemoBackend::demo();
         backend.drain_events();
-        let id = backend.send_message(ChatId(6), "  Back again.  ").unwrap();
+        let id = backend.send_message(ChatId(6), "  Back again.  ", None).unwrap();
         let events = backend.drain_events();
         assert_eq!(events[0], BackendEvent::MessageSent { chat_id: ChatId(6), message_id: id });
         match &events[1] {
@@ -5654,9 +5795,9 @@ mod tests {
     fn send_refusals_do_not_mutate_or_emit() {
         let mut backend = DemoBackend::demo();
         backend.drain_events();
-        assert_eq!(backend.send_message(ChatId(1), "   "), Err(BackendError::EmptyMessage));
+        assert_eq!(backend.send_message(ChatId(1), "   ", None), Err(BackendError::EmptyMessage));
         assert_eq!(
-            backend.send_message(ChatId(99), "hello"),
+            backend.send_message(ChatId(99), "hello", None),
             Err(BackendError::UnknownChat(ChatId(99)))
         );
         assert!(backend.drain_events().is_empty());
@@ -5719,12 +5860,25 @@ mod tests {
     }
 
     #[test]
+    fn channel_reaction_writes_the_one_backend_tally() {
+        let mut backend = DemoBackend::demo();
+        let channel_id = backend.channels()[0].id;
+        assert_eq!(backend.channel_posts(channel_id)[0].my_reaction, None);
+        backend.set_channel_reaction(MessageId(u64::from(channel_id.0)), Some("\u{2764}")).unwrap();
+        let post = &backend.channel_posts(channel_id)[0];
+        assert_eq!(post.my_reaction.as_deref(), Some("\u{2764}"));
+        assert_eq!(post.reactions, vec![("\u{2764}".to_owned(), 1)]);
+        backend.set_channel_reaction(MessageId(u64::from(channel_id.0)), None).unwrap();
+        assert_eq!(backend.channel_posts(channel_id)[0].my_reaction, None);
+    }
+
+    #[test]
     fn star_and_reaction_writes_mutate_and_emit() {
         let mut backend = DemoBackend::demo();
         backend.drain_events();
         // Message 1 starts unstarred with no reaction.
         backend.set_message_starred(MessageId(1), true).unwrap();
-        backend.set_message_reaction(MessageId(1), Some('\u{1f44d}')).unwrap();
+        backend.set_message_reaction(MessageId(1), Some("\u{1f44d}")).unwrap();
         assert_eq!(
             backend.drain_events(),
             vec![
@@ -5736,29 +5890,67 @@ mod tests {
                 BackendEvent::MessageReactionChanged {
                     chat_id: ChatId(1),
                     message_id: MessageId(1),
-                    reaction: Some('\u{1f44d}'),
+                    reaction: Some("\u{1f44d}".to_owned()),
                 },
             ]
         );
         let message = &backend.messages(ChatId(1)).unwrap()[0];
         assert!(message.starred);
-        assert_eq!(message.reaction, Some('\u{1f44d}'));
+        assert_eq!(message.my_reaction.as_deref(), Some("\u{1f44d}"));
+        assert_eq!(message.reactions, vec![("\u{1f44d}".to_owned(), 1)]);
         // Same values again: no mutation, no event.
         backend.set_message_starred(MessageId(1), true).unwrap();
-        backend.set_message_reaction(MessageId(1), Some('\u{1f44d}')).unwrap();
+        backend.set_message_reaction(MessageId(1), Some("\u{1f44d}")).unwrap();
         assert!(backend.drain_events().is_empty());
         // Clearing the reaction and unstar round-trip.
         backend.set_message_reaction(MessageId(1), None).unwrap();
         backend.set_message_starred(MessageId(1), false).unwrap();
         let message = &backend.messages(ChatId(1)).unwrap()[0];
         assert!(!message.starred);
-        assert_eq!(message.reaction, None);
+        assert_eq!(message.my_reaction, None);
+        assert!(message.reactions.is_empty());
         assert_eq!(
             backend.set_message_starred(MessageId(99), true),
             Err(BackendError::UnknownMessage(MessageId(99)))
         );
         assert_eq!(
             backend.set_message_reaction(MessageId(99), None),
+            Err(BackendError::UnknownMessage(MessageId(99)))
+        );
+    }
+
+    #[test]
+    fn reply_pin_and_revoke_writes_mutate_and_emit() {
+        let mut backend = DemoBackend::demo();
+        backend.drain_events();
+        let id = backend.send_message(ChatId(1), "quoted", Some(MessageId(1))).unwrap();
+        let sent = backend.messages(ChatId(1)).unwrap().into_iter().find(|m| m.id == id).unwrap();
+        assert_eq!(sent.reply_to, Some(MessageId(1)));
+        assert!(sent.quoted_body.is_some());
+        // A foreign reply target refuses the send whole.
+        assert_eq!(
+            backend.send_message(ChatId(1), "wrong", Some(MessageId(6))),
+            Err(BackendError::UnknownMessage(MessageId(6)))
+        );
+        backend.set_message_pinned(MessageId(1), true, PinDuration::Days7).unwrap();
+        backend.set_message_pinned(MessageId(1), true, PinDuration::Days7).unwrap();
+        backend.delete_message_for_everyone(MessageId(1)).unwrap();
+        let events = backend.drain_events();
+        assert!(events.contains(&BackendEvent::MessagePinChanged {
+            chat_id: ChatId(1),
+            message_id: MessageId(1),
+            pinned: true,
+        }));
+        assert!(events.contains(&BackendEvent::MessageRevoked {
+            chat_id: ChatId(1),
+            message_id: MessageId(1),
+        }));
+        let tombstone = &backend.messages(ChatId(1)).unwrap()[0];
+        assert!(tombstone.deleted && tombstone.body.is_empty());
+        // Forwarding the tombstone refuses.
+        assert!(backend.forward_message(MessageId(1), ChatId(2)).is_err());
+        assert_eq!(
+            backend.set_message_pinned(MessageId(99), true, PinDuration::Hours24),
             Err(BackendError::UnknownMessage(MessageId(99)))
         );
     }
@@ -5787,7 +5979,7 @@ mod tests {
         assert_eq!(snapshot.draft_preview(ChatId(1)), Some("half typed"));
         assert_eq!(snapshot.drafts().len(), 2);
         // Sending clears only that chat's draft.
-        backend.send_message(ChatId(1), "half typed, finished").unwrap();
+        backend.send_message(ChatId(1), "half typed, finished", None).unwrap();
         assert_eq!(backend.draft(ChatId(1)).unwrap(), "");
         assert_eq!(backend.draft(ChatId(3)).unwrap(), "other chat");
         assert!(backend
@@ -6685,7 +6877,7 @@ mod tests {
     fn port_is_usable_as_a_trait_object() {
         let mut backend: Box<dyn BackendPort> = Box::new(DemoBackend::demo());
         assert_eq!(backend.chats(ChatFilter::All, "").len(), 7);
-        assert!(backend.send_message(ChatId(1), "via the port").is_ok());
+        assert!(backend.send_message(ChatId(1), "via the port", None).is_ok());
         assert!(!backend.drain_events().is_empty());
     }
 
@@ -6737,8 +6929,13 @@ mod tests {
             fn messages(&self, chat_id: ChatId) -> BackendResult<Vec<Message>> {
                 self.0.messages(chat_id)
             }
-            fn send_message(&mut self, chat_id: ChatId, body: &str) -> BackendResult<MessageId> {
-                self.0.send_message(chat_id, body)
+            fn send_message(
+                &mut self,
+                chat_id: ChatId,
+                body: &str,
+                reply_to: Option<MessageId>,
+            ) -> BackendResult<MessageId> {
+                self.0.send_message(chat_id, body, reply_to)
             }
             fn delete_message(&mut self, id: MessageId) -> BackendResult<()> {
                 self.0.delete_message(id)
