@@ -52,6 +52,14 @@ archive = ["dep:store"]
 # CPU renderer in src/shots.rs needs neither, so the default
 # build stays free of test-support.
 headless-shots = ["gpui/test-support", "dep:gpui_wgpu"]
+# The real WhatsApp session behind the live entry path
+# (`--live` in src/main.rs). Off by default for the same
+# reason as the archive feature: the protocol stack stays
+# out of surface builds and gates. Without it, `--live`
+# runs the deterministic FakeBackend through the same live
+# adapter and says so in the log; it never pretends to be
+# a linked account.
+whatsapp = ["backend/whatsapp"]
 
 [dependencies]
 gpui = { package = "gpui-ce", version = "0.2" }
