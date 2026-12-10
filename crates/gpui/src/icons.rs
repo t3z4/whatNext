@@ -1,6 +1,6 @@
 //! Icon facade for the GPUI rewrite: one [`Icon`] enum, one
 //! render entry point ([`element`]), no hand-drawn paths and
-//! no glyph fallback. Every one of the 116 icons paints as
+//! no glyph fallback. Every one of the 118 icons paints as
 //! vector paths on the shared 24 by 24 grid ([`VIEW_BOX`])
 //! through a GPUI canvas and `PathBuilder`, in exactly the
 //! two families the egui shell uses:
@@ -19,7 +19,7 @@
 //!   `crates/ui-kit/src/icons/generated.rs`). Five of the ten
 //!   have a distinct filled file; the other five ship one
 //!   file for both states, exactly as in the egui fonts.
-//! * The other 106 glyphs are Material Symbols Rounded
+//! * The other 108 glyphs are Material Symbols Rounded
 //!   outlines from `icons_data.rs`, extracted mechanically
 //!   from the bundled subset fonts
 //!   (`crates/ui-kit/assets/fonts/material-symbols.ttf`, FILL
@@ -30,7 +30,7 @@
 //!   each variant is the egui `glyph()` table below, the same
 //!   table `scripts/check-icons.py` fences against those
 //!   fonts; the extraction maps font units onto the 24 grid.
-//!   73 of the 106 outlines differ between FILL 0 and FILL 1;
+//!   74 of the 108 outlines differ between FILL 0 and FILL 1;
 //!   the rest are identical by upstream design.
 //!
 //! Selected means filled, resting means outline, and hover
@@ -260,6 +260,8 @@ pub enum Icon {
     BugReport,
     SwitchAccount,
     LockPerson,
+    Contrast,
+    Database,
 }
 
 /// Every icon in declaration order: the inventory the
@@ -382,6 +384,8 @@ pub const ALL_ICONS: &[Icon] = &[
     Icon::BugReport,
     Icon::SwitchAccount,
     Icon::LockPerson,
+    Icon::Contrast,
+    Icon::Database,
 ];
 
 /// Which asset family paints an [`Icon`].
@@ -575,6 +579,8 @@ impl Icon {
             Icon::Headphones => material("headphones"),
             Icon::SwapHoriz => material("swap_horiz"),
             Icon::BugReport => material("bug_report"),
+            Icon::Contrast => material("contrast"),
+            Icon::Database => material("database"),
         }
     }
 
@@ -826,6 +832,8 @@ impl Icon {
             Icon::Headphones => '\u{f01f}',                           // headphones
             Icon::SwapHoriz => '\u{e8d4}',                            // swap_horiz
             Icon::BugReport => '\u{e868}',                            // bug_report
+            Icon::Contrast => '\u{eb37}',                             // contrast
+            Icon::Database => '\u{f20e}',                             // database
         }
     }
 
@@ -1540,10 +1548,10 @@ mod tests {
 
     #[test]
     fn every_icon_maps_to_vector_paths_on_the_shared_grid() {
-        // 116 variants: the ten WDS glyphs plus 106 Material
+        // 118 variants: the ten WDS glyphs plus 108 Material
         // outlines. No variant may fall back to a font glyph.
-        assert_eq!(ALL_ICONS.len(), 116);
-        assert_eq!(crate::icons_data::MATERIAL_PATHS.len(), 106);
+        assert_eq!(ALL_ICONS.len(), 118);
+        assert_eq!(crate::icons_data::MATERIAL_PATHS.len(), 108);
         let mut material_filled_differs = 0;
         for icon in ALL_ICONS {
             for selected in [false, true] {
@@ -1601,7 +1609,7 @@ mod tests {
         // by upstream design (a check mark has no outline
         // form). Pin the count so a stale generated table
         // fails here instead of silently flattening states.
-        assert_eq!(material_filled_differs, 73);
+        assert_eq!(material_filled_differs, 74);
     }
 
     #[test]
