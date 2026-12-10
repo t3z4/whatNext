@@ -2361,6 +2361,31 @@ impl Shell {
     /// so nothing of the old account can paint, notify
     /// or submit under the next link.
     fn reset_account_state(&mut self) {
+        // A viewer standing fullscreen when the session
+        // ended closes with the account mirrors below,
+        // and this path holds no window to leave
+        // fullscreen through: latch the exit for the
+        // next render pass or poll tick, or the fresh
+        // connect screen strands fullscreen with no
+        // toggle in sight. The conversation player
+        // drops with its viewer, worker and all.
+        if respawn_fullscreen_exit_due(
+            self.window_fullscreen,
+            self.gallery_state.viewer.is_some(),
+            self.status_state.viewer.is_some(),
+        ) {
+            self.fullscreen_exit.latch();
+        }
+        self.conv_video = None;
+        self.conv_video_timer = None;
+        // Account overlays close with the account: the
+        // bug center and the update dialog never stand
+        // over the fresh connect screen. The update
+        // offer itself is device state and stands.
+        self.bug_open = false;
+        self.bug_query.clear();
+        self.bug_expanded = None;
+        self.update_dialog_open = false;
         self.own_photo = None;
         self.filter = ChatFilter::All;
         self.search_query.clear();
@@ -16705,6 +16730,13 @@ impl FullscreenExitLatch {
         self.pending
     }
 
+    /// Latch an exit outright, for a close no viewer
+    /// transition reports: the account reset on
+    /// respawn, which holds no window either.
+    fn latch(&mut self) {
+        self.pending = true;
+    }
+
     /// Take the latched exit to apply it; a second take
     /// without a new close applies nothing.
     fn take(&mut self) -> bool {
@@ -16716,6 +16748,18 @@ impl FullscreenExitLatch {
     fn clear(&mut self) {
         self.pending = false;
     }
+}
+
+/// Whether an account reset owes the window a
+/// fullscreen exit: the window stands fullscreen, or a
+/// viewer that could have taken it there stands open.
+/// A plain logout from the chat list owes nothing.
+fn respawn_fullscreen_exit_due(
+    window_fullscreen: bool,
+    gallery_viewer_open: bool,
+    status_viewer_open: bool,
+) -> bool {
+    window_fullscreen || gallery_viewer_open || status_viewer_open
 }
 
 fn stepped_chat(visible: &[ChatId], current: Option<ChatId>, delta: i32) -> Option<ChatId> {
@@ -17020,6 +17064,24 @@ mod tests {
         gallery.close_viewer();
         assert!(!latch.note_viewer_transition(was_open, gallery.viewer.is_some()));
         assert!(!latch.take());
+    }
+
+    #[test]
+    fn respawn_reset_latches_the_fullscreen_exit_it_owes() {
+        // Fullscreen with either viewer open, or the
+        // window fullscreen alone: the reset owes an
+        // exit, latched for the pass holding the window.
+        assert!(respawn_fullscreen_exit_due(true, true, false));
+        assert!(respawn_fullscreen_exit_due(true, false, true));
+        assert!(respawn_fullscreen_exit_due(true, false, false));
+        assert!(respawn_fullscreen_exit_due(false, true, false));
+        assert!(respawn_fullscreen_exit_due(false, false, true));
+        // A plain logout owes nothing.
+        assert!(!respawn_fullscreen_exit_due(false, false, false));
+        let mut latch = FullscreenExitLatch::default();
+        latch.latch();
+        assert!(latch.take(), "the latched exit applies once");
+        assert!(!latch.take(), "and never twice");
     }
 
     #[test]
