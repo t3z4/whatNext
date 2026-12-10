@@ -2312,6 +2312,7 @@ mod driver {
                         start_error: None,
                         demo: true,
                         can_go_back: true,
+                        has_other_accounts: false,
                         window_width: 1440.0,
                     };
                     connect::connect_screen(theme, &view, &strings, cx, ignore_connect)

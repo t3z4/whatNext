@@ -504,10 +504,11 @@ fn releases_url() -> String {
 /// Fold the backend's standing pairing QR payload
 /// ([`BackendPort::qr_payload`]) into the connect state
 /// machine. Returns whether anything moved, so the poll
-/// timer knows to repaint: the wire `QrCode` and
-/// `QrExpired` events produce no port event, so this
-/// comparison on the drain cadence is the only signal
-/// that a payload arrived, rotated or died.
+/// timer knows to repaint: the wire `QrCode` produces
+/// no port event, so this comparison on the drain
+/// cadence is the signal that a payload arrived or
+/// rotated; `QrExpired` answers its own port event and
+/// settles the attempt there.
 ///
 /// The rules keep the platform gate honest: a payload is
 /// refused once linked, settled or passkey-gated (the
@@ -603,6 +604,25 @@ enum SwitchDecision {
     AlreadyCurrent,
     Respawn,
     Refused,
+}
+
+/// The way back a switch or add-account leaves behind:
+/// the slot being parked, unless that slot's own start
+/// already failed behind an earlier way back, which
+/// stands instead. A failed switch must never strand
+/// the user on the failed slot with the working
+/// account unreachable, and chaining switches from a
+/// failure keeps pointing at the last working slot.
+fn way_back(
+    current: Option<String>,
+    existing: Option<String>,
+    current_failed: bool,
+) -> Option<String> {
+    if current_failed && existing.is_some() {
+        existing
+    } else {
+        current.or(existing)
+    }
 }
 
 fn switch_decision(current: Option<&str>, target: &str, registered: &[String]) -> SwitchDecision {
@@ -1924,9 +1944,11 @@ pub struct Shell {
     /// the shared crate's type both shells drive.
     ceremony_slot: passkey::CeremonySlot,
     /// The worker crash standing over the shell, with
-    /// whether the supervisor already restarted it:
-    /// restart is offered only when it did not.
-    crash: Option<(String, bool)>,
+    /// whether the supervisor already restarted it
+    /// (restart is offered only when it did not) and
+    /// the bug-log fingerprint of its crash entry, the
+    /// identity a report settles by.
+    crash: Option<(String, bool, String)>,
     /// The slot parked when the demo was entered from a
     /// live shell, resumed on exit, the egui rule.
     demo_return_slot: Option<String>,
@@ -2975,9 +2997,15 @@ impl Shell {
                         // Continuity already proven: the
                         // code is never shown, but the
                         // confirmation command is still
-                        // owed, the egui rule.
+                        // owed, the egui rule. A dispatch
+                        // that never left settles the gate
+                        // as failed in the confirmation
+                        // stage's words, like the assertion
+                        // submit failure: a notice alone
+                        // would strand the ceremony on a
+                        // confirmation that can never land.
                         if let Err(error) = self.backend.confirm_passkey_link() {
-                            self.pending_notices.push(error.to_string());
+                            self.settle_passkey_confirm_failure(&error.to_string());
                         }
                     } else {
                         self.ceremony_slot.retire();
@@ -2985,6 +3013,49 @@ impl Shell {
                         self.platform.connect.passkey_assertion_accepted(code);
                     }
                     if !self.platform.connect.phase.is_linked() {
+                        self.destination = Destination::Connect;
+                    }
+                }
+                BackendEvent::PairingFailed(message) => {
+                    // The wire refused the link attempt
+                    // (a pairing code the server would
+                    // not issue): the shown latch resets
+                    // and the phase names the failure, so
+                    // the panel returns to the number
+                    // form, the egui `Error` arm.
+                    self.pair_code_at = None;
+                    self.phone_form.code_shown = false;
+                    self.ceremony_slot.retire();
+                    self.ceremony_slot.submitted = false;
+                    self.platform.connect.pairing_failed(message.clone());
+                    self.pending_notices.push(message);
+                    if !self.platform.connect.phase.is_linked() {
+                        self.destination = Destination::Connect;
+                    }
+                }
+                BackendEvent::TemporaryBan { code } => {
+                    // The ban ends any code on screen and
+                    // resets the shown latch, the egui
+                    // `apply_temporary_ban`.
+                    self.pair_code_at = None;
+                    self.phone_form.code_shown = false;
+                    self.ceremony_slot.retire();
+                    self.ceremony_slot.submitted = false;
+                    self.platform.connect.temporary_ban(code);
+                    self.destination = Destination::Connect;
+                }
+                BackendEvent::QrExpired => {
+                    // Unless a code stands or its request
+                    // is still outstanding, the attempt
+                    // settles as failed, the egui guard;
+                    // the latch resets under the same
+                    // guard so the panel never strands on
+                    // empty tiles.
+                    let outstanding =
+                        self.phone_form.code_shown && self.platform.connect.pair_code.is_none();
+                    if self.platform.connect.qr_expired(outstanding) {
+                        self.pair_code_at = None;
+                        self.phone_form.code_shown = false;
                         self.destination = Destination::Connect;
                     }
                 }
@@ -3005,11 +3076,8 @@ impl Shell {
                     self.ceremony_slot.submitted = false;
                     self.pair_code_at = None;
                     self.phone_form.code_shown = false;
-                    self.platform.bugs.log_error(
-                        &summary,
-                        platform::Severity::Critical,
-                        self.snapshot_now_unix(),
-                    );
+                    let fingerprint =
+                        self.platform.bugs.log_crash(&summary, self.snapshot_now_unix());
                     self.platform.connect.crashed(summary.clone());
                     if restarted {
                         // The supervisor revived the
@@ -3020,7 +3088,15 @@ impl Shell {
                         // until closed or the link lands.
                         self.platform.connect.restart_pairing();
                     }
-                    self.crash = Some((summary, restarted));
+                    if self.crash.is_none() {
+                        // The modal takes keyboard focus:
+                        // Tab traps in its stops and Escape
+                        // closes it, focus returning to
+                        // where it stood.
+                        self.focus_return = self.focus_stop.clone();
+                        self.focus_stop = Some("crash-close".to_owned());
+                    }
+                    self.crash = Some((summary, restarted, fingerprint));
                     if self.mode == ShellMode::Live && !self.platform.connect.phase.is_linked() {
                         self.destination = Destination::Connect;
                     }
@@ -3837,7 +3913,7 @@ impl Shell {
     fn sync_qr_payload(&mut self) -> bool {
         let payload = self.backend.qr_payload();
         let moved = sync_connect_qr(&mut self.platform.connect, payload);
-        if moved && matches!(self.crash, Some((_, true))) {
+        if moved && matches!(self.crash, Some((_, true, _))) {
             // The restarted worker is pairing again;
             // its crash dialog has said its piece.
             self.crash = None;
@@ -13507,8 +13583,14 @@ impl Shell {
                     self.unavailable("Switch account", cx);
                     return;
                 }
+                let back = way_back(
+                    self.backend.current_account_slot(),
+                    self.return_account.take(),
+                    connect::phase_is_failure(&self.platform.connect.phase)
+                        || self.start_error.is_some(),
+                );
                 self.park_current_session();
-                self.return_account = None;
+                self.return_account = back.filter(|slot| slot != target);
                 self.demo_return_slot = None;
                 self.respawn_to(RespawnRequest::Slot(target.to_owned()));
                 cx.notify();
@@ -13526,7 +13608,11 @@ impl Shell {
             return;
         }
         let fresh = self.backend.next_account_slot();
-        self.return_account = self.backend.current_account_slot();
+        self.return_account = way_back(
+            self.backend.current_account_slot(),
+            self.return_account.take(),
+            connect::phase_is_failure(&self.platform.connect.phase) || self.start_error.is_some(),
+        );
         self.park_current_session();
         self.respawn_to(RespawnRequest::AddAccount(fresh));
         cx.notify();
@@ -13579,6 +13665,20 @@ impl Shell {
         cx.notify();
     }
 
+    /// A passkey confirmation dispatch that never left
+    /// settles the gate as failed in the confirmation
+    /// stage's words, ceremony retired, the assertion
+    /// submit failure's shape: the gate must not strand
+    /// on a confirmation that can never land.
+    fn settle_passkey_confirm_failure(&mut self, message: &str) {
+        self.ceremony_slot.retire();
+        self.ceremony_slot.submitted = false;
+        self.platform.connect.passkey_failed_stage(message, true);
+        if !self.platform.connect.phase.is_linked() {
+            self.destination = Destination::Connect;
+        }
+    }
+
     /// Crash restart: respawn the current slot through
     /// the factory (its store stands; only the worker
     /// died), the crash dialog's restart. Without a
@@ -13628,7 +13728,7 @@ impl Shell {
             }
             None => {
                 let url = match &self.crash {
-                    Some((summary, _)) => core::error_report::issue_url_for(
+                    Some((summary, _, _)) => core::error_report::issue_url_for(
                         &format!("Crash: {}", core::crash::scrub_for_display(summary)),
                         &format!(
                             "{}\n\n- App version: {}\n- OS: {} ({})\n",
@@ -13641,19 +13741,13 @@ impl Shell {
                     None => core::crash::bug_issue_url(),
                 };
                 cx.open_url(&url);
-                if let Some((summary, _)) = self.crash.take() {
-                    // Settle the crash's bug-log entry
-                    // the reported way, like the indexed
-                    // path, and dismiss the dialog.
-                    if let Some(index) = self
-                        .platform
-                        .bugs
-                        .entries()
-                        .iter()
-                        .position(|entry| entry.message == summary)
-                    {
-                        self.platform.bugs.set_state(index, platform::IssueState::Reported, None);
-                    }
+                if let Some((_, _, fingerprint)) = self.crash.take() {
+                    // Settle the crash's own bug-log
+                    // entry by its fingerprint identity,
+                    // dismissed like the indexed crash
+                    // path, never an older entry that
+                    // happens to carry the same message.
+                    self.platform.bugs.dismiss_crash(&fingerprint);
                 }
             }
         }
@@ -13851,8 +13945,7 @@ impl Shell {
             ConnectAction::ConfirmPasskey => {
                 if self.platform.connect.can_confirm_passkey() {
                     if let Err(error) = self.backend.confirm_passkey_link() {
-                        self.toast(ToastKind::Info, error.to_string(), None, cx);
-                        return;
+                        self.settle_passkey_confirm_failure(&error.to_string());
                     }
                 }
                 cx.notify();
@@ -13995,7 +14088,7 @@ impl Shell {
                     .or_else(|| {
                         self.crash
                             .as_ref()
-                            .map(|(summary, _)| core::crash::scrub_for_display(summary))
+                            .map(|(summary, _, _)| core::crash::scrub_for_display(summary))
                     })
                     .unwrap_or_else(|| self.bug_bundle());
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
@@ -14795,6 +14888,7 @@ impl Shell {
             self.close_menu();
         } else if self.crash.is_some() {
             self.crash = None;
+            self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
         } else if self.bug_open {
             self.bug_open = false;
             self.text_target = TextTarget::None;
@@ -15181,6 +15275,13 @@ impl Shell {
             return;
         }
 
+        // Enter and Space activate the standing focus
+        // stop on the connect, account and crash
+        // surfaces, the same action its click fires.
+        if matches!(key, "enter" | "space") && self.activate_focus_stop(cx) {
+            cx.stop_propagation();
+            return;
+        }
         // Tab walks the accessibility focus registry; the
         // stop it lands on is the shell's focus record, and
         // the composer stop hands real focus to the composer
@@ -15205,6 +15306,27 @@ impl Shell {
             let id = entry.id.clone();
             self.pending_focus =
                 if id == "composer" { PendingFocus::Composer } else { PendingFocus::Shell };
+            // Landing on a painted field focuses its
+            // editor, so typing works from the keyboard
+            // alone; landing anywhere else releases a
+            // connect field's editor.
+            self.text_target = match id.as_str() {
+                "connect-phone" => TextTarget::PhoneNumber,
+                "connect-country-search" => TextTarget::CountrySearch,
+                "connect-passkey-pin" => TextTarget::PasskeyPin,
+                "bug-search" => TextTarget::BugSearch,
+                _ if matches!(
+                    self.text_target,
+                    TextTarget::PhoneNumber
+                        | TextTarget::CountrySearch
+                        | TextTarget::PasskeyPin
+                        | TextTarget::BugSearch
+                ) =>
+                {
+                    TextTarget::None
+                }
+                _ => self.text_target,
+            };
             self.focus_stop = Some(id);
             cx.notify();
         }
@@ -15233,7 +15355,17 @@ impl Shell {
             TextTarget::Profile(field) => self.save_profile_field(field, cx),
             TextTarget::GradientStop => self.save_gradient_stop(cx),
             TextTarget::PhoneNumber => self.on_connect_action(ConnectAction::RequestPairCode, cx),
-            TextTarget::CountrySearch => cx.notify(),
+            TextTarget::CountrySearch => {
+                // Enter picks the first filtered row,
+                // the egui picker's highlighted row.
+                if let Some(country) = self.phone_form.countries.first() {
+                    let iso = country.iso.clone();
+                    self.on_connect_action(ConnectAction::PickCountry(iso), cx);
+                    self.focus_stop = Some("connect-phone".to_owned());
+                } else {
+                    cx.notify();
+                }
+            }
             TextTarget::PasskeyPin => self.on_connect_action(ConnectAction::AnswerPasskeyPin, cx),
             TextTarget::Calls(calls::Field::LinkInput) => {
                 self.on_calls_action(CallsAction::PreviewLink, cx)
@@ -17266,20 +17398,32 @@ impl Shell {
             window_width: self.platform.window.width,
             window_height: self.platform.window.height,
         };
+        // On the connect screen there is no rail avatar
+        // to anchor to, so the switcher centres; in the
+        // shell it anchors at the rail's foot.
+        let anchor = if self.destination == Destination::Connect {
+            div()
+                .absolute()
+                .top(px(0.0))
+                .left(px(0.0))
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+        } else {
+            div()
+                .absolute()
+                .left(px(theme.layout.rail + theme.spacing.s2))
+                .bottom(px(theme.spacing.s3))
+        };
         Some(
-            deferred(
-                div()
-                    .absolute()
-                    .left(px(theme.layout.rail + theme.spacing.s2))
-                    .bottom(px(theme.spacing.s3))
-                    .child(connect::account_switcher(
-                        theme,
-                        &view,
-                        &strings,
-                        cx,
-                        Self::on_connect_action,
-                    )),
-            )
+            deferred(anchor.child(connect::account_switcher(
+                theme,
+                &view,
+                &strings,
+                cx,
+                Self::on_connect_action,
+            )))
             .with_priority(2)
             .into_any_element(),
         )
@@ -17291,7 +17435,7 @@ impl Shell {
     /// was spent (`restarted` false). Closing dismisses
     /// the dialog; the bug log keeps the entry.
     fn crash_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
-        let (summary, restarted) = self.crash.clone()?;
+        let (summary, restarted, _) = self.crash.clone()?;
         let strings = self.connect_strings();
         let message = core::crash::scrub_for_display(&summary);
         let view = connect::CrashView { message: &message, details: None, can_restart: !restarted };
@@ -17442,9 +17586,98 @@ impl Shell {
             start_error: self.start_error.as_deref(),
             demo: self.mode == ShellMode::Demo,
             can_go_back: !self.platform.connect.gate_holds() || self.return_account.is_some(),
+            has_other_accounts: self.mode == ShellMode::Live
+                && self.backend.account_slots().iter().any(|slot| {
+                    Some(slot.id.as_str()) != self.backend.current_account_slot().as_deref()
+                }),
             window_width: self.platform.window.width,
         };
         connect::connect_screen(theme, &view, &strings, cx, Self::on_connect_action)
+    }
+
+    /// The connect screen's keyboard stops for the
+    /// standing frame, from the same view the screen
+    /// paints.
+    fn connect_focus_stops_now(&self) -> Vec<connect::ConnectFocusStop> {
+        let strings = self.connect_strings();
+        let ceremony = ceremony_snapshot(&self.ceremony_slot);
+        let view = connect::ConnectView {
+            state: &self.platform.connect,
+            qr: None,
+            phone: &self.phone_form,
+            ceremony: &ceremony,
+            start_error: self.start_error.as_deref(),
+            demo: self.mode == ShellMode::Demo,
+            can_go_back: !self.platform.connect.gate_holds() || self.return_account.is_some(),
+            has_other_accounts: self.mode == ShellMode::Live
+                && self.backend.account_slots().iter().any(|slot| {
+                    Some(slot.id.as_str()) != self.backend.current_account_slot().as_deref()
+                }),
+            window_width: self.platform.window.width,
+        };
+        connect::connect_focus_stops(&view, &strings)
+    }
+
+    /// The account switcher's keyboard stops for the
+    /// standing roster.
+    fn account_focus_stops_now(&self) -> Vec<connect::ConnectFocusStop> {
+        let strings = self.connect_strings();
+        let current_slot = self.backend.current_account_slot();
+        let current = connect::AccountSlotView {
+            id: current_slot.clone().unwrap_or_default(),
+            label: String::new(),
+            subtitle: String::new(),
+            initial: String::new(),
+            unread: 0,
+        };
+        let others: Vec<connect::AccountSlotView> = if self.mode == ShellMode::Demo {
+            Vec::new()
+        } else {
+            self.backend
+                .account_slots()
+                .into_iter()
+                .filter(|slot| Some(slot.id.as_str()) != current_slot.as_deref())
+                .map(|slot| connect::AccountSlotView {
+                    initial: String::new(),
+                    id: slot.id,
+                    label: slot.label,
+                    subtitle: String::new(),
+                    unread: 0,
+                })
+                .collect()
+        };
+        let view = connect::AccountSwitcherView {
+            current: &current,
+            others: &others,
+            can_log_out: self.backend.can_log_out(),
+            demo_active: self.mode == ShellMode::Demo,
+            app_lock_enabled: self.settings_state.app_lock_enabled,
+            window_width: self.platform.window.width,
+            window_height: self.platform.window.height,
+        };
+        connect::account_focus_stops(&view, &strings)
+    }
+
+    /// Fires the standing focus stop's action on the
+    /// connect, account-switcher and crash surfaces.
+    /// Returns whether a stop claimed the key.
+    fn activate_focus_stop(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(stop) = self.focus_stop.clone() else { return false };
+        let strings = self.connect_strings();
+        let stops = if let Some((_, restarted, _)) = &self.crash {
+            connect::crash_focus_stops(!restarted, &strings)
+        } else if self.account_open {
+            self.account_focus_stops_now()
+        } else if self.destination == Destination::Connect {
+            self.connect_focus_stops_now()
+        } else {
+            return false;
+        };
+        let Some(found) = stops.into_iter().find(|candidate| candidate.entry.id == stop) else {
+            return false;
+        };
+        self.on_connect_action(found.action, cx);
+        true
     }
 
     /// Rebuild the focus registry from what stands open:
@@ -17470,6 +17703,28 @@ impl Shell {
             self.platform.drawer_open,
         ) {
             let _ = registry.register(entry);
+        }
+        // The connect screen's stops are its painted
+        // controls, not one whole-screen stop; the
+        // account switcher's are its rows; the crash
+        // dialog's trap Tab inside the modal.
+        if self.destination == Destination::Connect {
+            registry.unregister("connect-screen");
+            for stop in self.connect_focus_stops_now() {
+                let _ = registry.register(stop.entry);
+            }
+        }
+        if self.account_open {
+            registry.unregister("account-switcher");
+            for stop in self.account_focus_stops_now() {
+                let _ = registry.register(stop.entry);
+            }
+        }
+        if let Some((_, restarted, _)) = &self.crash {
+            let strings = self.connect_strings();
+            for stop in connect::crash_focus_stops(!restarted, &strings) {
+                let _ = registry.register(stop.entry);
+            }
         }
         self.focus_registry = registry;
     }
@@ -18886,6 +19141,24 @@ mod tests {
         ));
         assert!(drawer.iter().any(|id| id == "info-drawer"));
         assert!(!drawer.iter().any(|id| id == "composer" || id == "chat-list"));
+    }
+
+    #[test]
+    fn way_back_survives_a_failed_switch() {
+        // A to B: B's way back is A.
+        assert_eq!(way_back(Some("gpui".to_owned()), None, false), Some("gpui".to_owned()));
+        // B failed and the user tries C: the way back
+        // stays A, never the failed B.
+        assert_eq!(
+            way_back(Some("gpui-2".to_owned()), Some("gpui".to_owned()), true),
+            Some("gpui".to_owned())
+        );
+        // A healthy hop repoints the way back.
+        assert_eq!(
+            way_back(Some("gpui-2".to_owned()), Some("gpui".to_owned()), false),
+            Some("gpui-2".to_owned())
+        );
+        assert_eq!(way_back(None, None, false), None);
     }
 
     #[test]

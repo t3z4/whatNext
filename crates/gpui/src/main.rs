@@ -111,25 +111,38 @@ const ACCOUNT_ID: &str = "gpui";
 /// Opens this slot's encrypted archive for search, when the
 /// `archive` feature is built in. Returns the database key
 /// (the same key encrypts the session store, the egui app's
-/// arrangement) and the search closure to attach. Any failure
-/// degrades to session-cache search with a log line: a launch
-/// must not die because search lost its archive, and the
-/// shell never claims archive coverage it does not have.
+/// arrangement) and the search closure to attach. The key
+/// decision fails closed for a real session, the egui
+/// `key_decision`: an unreadable key aborts the start
+/// instead of handing the backend a substitute key. The
+/// fake session is the one exception (it never opens a
+/// database). An archive that will not open under a valid
+/// key still degrades to session-cache search with a log
+/// line: a launch must not die because search lost its
+/// archive, and the shell never claims archive coverage it
+/// does not have.
+///
+/// # Errors
+/// The user-facing abort reason when a real start's key
+/// could not be read.
 #[cfg(feature = "archive")]
 fn open_archive(
     data_dir: &std::path::Path,
     slot: &str,
-) -> ([u8; 32], Option<gpui_app::live::ArchiveSearch>) {
-    let key = match store::load_or_create_key(data_dir) {
-        Ok(key) => key,
-        Err(error) => {
-            eprintln!(
-                "whatNext-gpui: database key unavailable ({error}); archive search off, \
-                 session-cache search only"
-            );
-            return ([0; 32], None);
-        }
-    };
+    fake: bool,
+) -> Result<([u8; 32], Option<gpui_app::live::ArchiveSearch>), String> {
+    let key_result = store::load_or_create_key(data_dir).map_err(|error| error.to_string());
+    let key_unreadable = key_result.is_err();
+    let key = gpui_app::backend::live_key_decision(key_result, fake)?;
+    if key_unreadable {
+        // Only the fake session reaches here, under the
+        // placeholder key: no archive opens under it.
+        eprintln!(
+            "whatNext-gpui: database key unavailable; the fake session runs without \
+             archive search"
+        );
+        return Ok((key, None));
+    }
     // The egui slot rule: a non-default account keeps its
     // archive beside its session store.
     let archive_path = data_dir.join("accounts").join(slot).join("archive.db");
@@ -145,58 +158,14 @@ fn open_archive(
                     std::fs::set_permissions(&archive_path, std::fs::Permissions::from_mode(0o600));
             }
             let shared = Arc::new(std::sync::Mutex::new(store));
-            (key, Some(gpui_app::live::store_search(shared)))
+            Ok((key, Some(gpui_app::live::store_search(shared))))
         }
         Err(error) => {
             eprintln!(
                 "whatNext-gpui: chat archive unavailable ({error}); archive search off, \
                  session-cache search only"
             );
-            (key, None)
-        }
-    }
-}
-
-/// Sets one slot's stranded databases aside after the
-/// user's start-fresh confirm: the session store and
-/// the archive (with their SQLite sidecars) move into
-/// a `stranded-<unix seconds>` folder inside the slot,
-/// never deleted, the egui start-fresh rule scoped to
-/// this binary's slot so the egui binary's stores in
-/// the shared data directory are never touched. A move
-/// failure is logged and the spawn proceeds: the fresh
-/// start then fails honestly on the stranded store
-/// instead of pretending the data moved.
-fn move_stranded_slot_aside(slot_dir: &std::path::Path) {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let mut backup = slot_dir.join(format!("stranded-{stamp}"));
-    let mut n = 1;
-    while backup.exists() {
-        n += 1;
-        backup = slot_dir.join(format!("stranded-{stamp}-{n}"));
-    }
-    if let Err(error) = std::fs::create_dir_all(&backup) {
-        eprintln!("whatNext-gpui: start fresh could not create the backup folder: {error}");
-        return;
-    }
-    for name in [
-        "session.db",
-        "session.db-wal",
-        "session.db-shm",
-        "session.db-journal",
-        "archive.db",
-        "archive.db-wal",
-        "archive.db-shm",
-        "archive.db-journal",
-    ] {
-        let file = slot_dir.join(name);
-        if file.exists() {
-            if let Err(error) = std::fs::rename(&file, backup.join(name)) {
-                eprintln!("whatNext-gpui: start fresh could not set {name} aside: {error}");
-            }
+            Ok((key, None))
         }
     }
 }
@@ -216,9 +185,22 @@ fn spawn_live(slot: &str, fresh: bool, start_fresh: bool) -> LiveBackend {
     let slot = if gpui_app::backend::is_gpui_slot(slot) { slot } else { ACCOUNT_ID };
     let data_dir = backend::data_dir();
     let slot_dir = data_dir.join("accounts").join(slot);
+    let settings_path = slot_dir.join("settings.json");
+    let storage_roots = StorageRoots { data_dir: data_dir.clone(), slot_dir: slot_dir.clone() };
     if start_fresh {
-        move_stranded_slot_aside(&slot_dir);
-        gpui_app::live::clear_persisted_account_state(&slot_dir.join("settings.json"));
+        // The stranded move is the recovery: when it
+        // fails, nothing spawns over the half-moved
+        // slot and the failed-start panel says so, the
+        // egui `start_fresh` rule.
+        if let Err(error) = gpui_app::backend::move_stranded_gpui_slot(&data_dir, slot) {
+            eprintln!("whatNext-gpui: start fresh could not set the old data aside: {error}");
+            return LiveBackend::failed_start(format!(
+                "whatNext could not set the old data aside, so nothing was changed. {error}"
+            ))
+            .with_settings_file(settings_path)
+            .with_storage_roots(storage_roots);
+        }
+        gpui_app::live::clear_persisted_account_state(&settings_path);
     }
     if fresh {
         // A relink respawn after a log out: the ended
@@ -230,16 +212,28 @@ fn spawn_live(slot: &str, fresh: bool, start_fresh: bool) -> LiveBackend {
         // egui end-of-session teardown. A fake session
         // never owned an archive and leaves the file
         // alone. Local preferences stand.
-        gpui_app::live::clear_persisted_account_state(&slot_dir.join("settings.json"));
+        gpui_app::live::clear_persisted_account_state(&settings_path);
         #[cfg(feature = "whatsapp")]
         gpui_app::storage::remove_archive_files(&slot_dir);
     }
+    // A real session always carries the archive feature
+    // (the `whatsapp` feature turns it on), so its key
+    // comes from the fail-closed decision; without the
+    // feature only the fake session runs, under the
+    // placeholder key that encrypts nothing.
     #[cfg(feature = "archive")]
-    let (db_key, archive_search) = open_archive(&data_dir, slot);
+    let (db_key, archive_search) = match open_archive(&data_dir, slot, !cfg!(feature = "whatsapp"))
+    {
+        Ok(opened) => opened,
+        Err(message) => {
+            eprintln!("whatNext-gpui: live start aborted: {message}");
+            return LiveBackend::failed_start(message)
+                .with_settings_file(settings_path)
+                .with_storage_roots(storage_roots);
+        }
+    };
     #[cfg(not(feature = "archive"))]
     let db_key = [0; 32];
-    let settings_path = slot_dir.join("settings.json");
-    let storage_roots = StorageRoots { data_dir: data_dir.clone(), slot_dir };
     let config = backend::BackendConfig { data_dir, account_id: slot.to_owned(), db_key };
     #[cfg(feature = "whatsapp")]
     let channels = {

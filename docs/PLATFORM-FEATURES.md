@@ -28,8 +28,8 @@ stated here, this document is the record.
 | Ceremony seam | `crates/passkey/src/lib.rs` (traits, request parsing, assertion assembly, failure vocabulary; extracted from the egui app in batch 28 so both shells drive one ceremony, `crates/app/src/passkey.rs` is the egui shim) |
 | Platform adapter | `crates/passkey/src/engine.rs` (Linux), the unsupported engine in `crates/passkey/src/lib.rs` (everywhere else) |
 | Fake backend | the passkey fixture in `crates/backend/src/fake/mod.rs`, toggles in `crates/backend/src/fake/env.rs` |
-| App adoption | `crates/app/src/live/events/sync.rs`, `crates/app/src/live/session/passkey_link.rs` |
-| UI | `crates/app/src/connect_passkey.rs`, swapped into the connect card by `crates/app/src/connect.rs` |
+| App adoption | egui: `crates/app/src/live/events/sync.rs`, `crates/app/src/live/session/passkey_link.rs`; GPUI: the live adapter and shell ceremony slot in `crates/gpui/src/live.rs` and `crates/gpui/src/shell.rs`, settling through `ConnectState` in `crates/gpui/src/platform.rs` |
+| UI | egui: `crates/app/src/connect_passkey.rs`, swapped into the connect card by `crates/app/src/connect.rs`; GPUI: the passkey presentation in `crates/gpui/src/connect.rs` |
 | Locales | the `connect.` keys in `crates/app/locales/shell.toml` |
 | Tests | named per layer in the test section below |
 | Demo reachability | the `connect-passkey-gate` scenario in `scripts/shots.toml` |

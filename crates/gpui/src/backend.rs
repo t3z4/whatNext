@@ -128,6 +128,12 @@ pub enum BackendError {
     /// The backend is not connected, so the operation cannot run.
     /// Carries the human-readable reason for the shell to surface.
     Unavailable(String),
+    /// The live start aborted before anything spawned (a
+    /// database key that could not be read, a stranded
+    /// move that failed): the message is the whole
+    /// user-facing reason, the egui failed-start panel's
+    /// words, with no prefix to strip.
+    StartFailed(String),
 }
 
 impl fmt::Display for BackendError {
@@ -146,6 +152,7 @@ impl fmt::Display for BackendError {
             }
             Self::Unsupported(what) => write!(f, "{what} is not supported by this backend"),
             Self::Unavailable(reason) => write!(f, "backend unavailable: {reason}"),
+            Self::StartFailed(message) => write!(f, "{message}"),
         }
     }
 }
@@ -203,6 +210,27 @@ pub enum BackendEvent {
         /// Whether the failure was at verification.
         continuation: bool,
     },
+    /// A wire `Error` landed while no account is linked:
+    /// a refused pairing-code request answers this way,
+    /// and the egui shell settles the link attempt as
+    /// failed instead of leaving the code tiles waiting
+    /// on a code that will never arrive. The message is
+    /// already scrubbed for display, the egui rule.
+    PairingFailed(String),
+    /// The server temporarily banned this account (the
+    /// wire `TemporaryBan`); `code` is its reason code,
+    /// which the connect surface names as the ban
+    /// duration, the egui `LinkStatus::Banned` shape.
+    TemporaryBan {
+        /// Server ban reason code.
+        code: u32,
+    },
+    /// The QR rotation budget ran out (the wire
+    /// `QrExpired`): no further codes issue for this
+    /// session, so the shell settles the attempt unless
+    /// a pairing code stands or is still outstanding,
+    /// the egui guard.
+    QrExpired,
     /// The backend worker crashed (the wire `Crashed`,
     /// summary already scrubbed by the supervisor);
     /// `restarted` says whether its bounded restart
@@ -1467,6 +1495,146 @@ pub fn discover_gpui_slots(
     });
     slots.sort_by(|a, b| (a.id != "gpui").cmp(&(b.id != "gpui")).then(a.id.cmp(&b.id)));
     slots
+}
+
+/// The registry text with `slot`'s label line removed,
+/// every other line preserved verbatim: a start fresh
+/// retires the slot's recorded label with its stranded
+/// stores, so the switcher never names the fresh slot
+/// with the old account's label.
+#[must_use]
+pub fn clear_registry_label(text: &str, slot: &str) -> String {
+    let mut out = String::new();
+    for line in text.lines() {
+        if line.split_once('\t').is_some_and(|(id, _)| id.trim() == slot) {
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
+/// Whether a database outside `slot` stands under
+/// `data_dir`: the egui first slot's top-level archive,
+/// or any other slot's session store (the egui slots
+/// and this binary's other slots alike). Every database
+/// in the shared directory encrypts under the one
+/// `db.key`, so its presence decides whether a start
+/// fresh may set the key aside with this slot's stores.
+#[must_use]
+pub fn other_database_stands(data_dir: &std::path::Path, slot: &str) -> bool {
+    fn present(path: &std::path::Path) -> bool {
+        std::fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() > 0)
+    }
+    if present(&data_dir.join("archive.db")) {
+        return true;
+    }
+    let Ok(entries) = std::fs::read_dir(data_dir.join("accounts")) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        entry.file_name().to_str() != Some(slot) && present(&entry.path().join("session.db"))
+    })
+}
+
+/// The files a start fresh sets aside for `slot`: its
+/// session store and archive with their SQLite
+/// sidecars, plus the shared `db.key` only when no
+/// database outside the slot stands under it. Moving
+/// the key while another slot's store remains would
+/// strand that account behind a key it no longer has,
+/// so the key stays and the fresh slot links under it;
+/// with nothing else standing, the key moves with the
+/// stores it stranded, the egui rule scoped to this
+/// binary's namespace.
+#[must_use]
+pub fn stranded_gpui_files(data_dir: &std::path::Path, slot: &str) -> Vec<std::path::PathBuf> {
+    let slot_dir = data_dir.join("accounts").join(slot);
+    let mut files = Vec::new();
+    for name in [
+        "session.db",
+        "session.db-wal",
+        "session.db-shm",
+        "session.db-journal",
+        "archive.db",
+        "archive.db-wal",
+        "archive.db-shm",
+        "archive.db-journal",
+    ] {
+        files.push(slot_dir.join(name));
+    }
+    if !other_database_stands(data_dir, slot) {
+        files.push(data_dir.join("db.key"));
+    }
+    files.retain(|path| path.exists());
+    files
+}
+
+/// Sets `slot`'s stranded databases aside into a fresh
+/// `stranded-<unix seconds>` folder inside the slot,
+/// moved never deleted, and clears the slot's registry
+/// label. Returns the backup folder.
+///
+/// # Errors
+/// The first I/O failure (creating the folder, moving a
+/// file, rewriting the registry). The caller aborts the
+/// start on it, the egui rule: spawning over a
+/// half-moved slot would pair against the stranded
+/// store it meant to set aside.
+pub fn move_stranded_gpui_slot(
+    data_dir: &std::path::Path,
+    slot: &str,
+) -> std::io::Result<std::path::PathBuf> {
+    let slot_dir = data_dir.join("accounts").join(slot);
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let mut backup = slot_dir.join(format!("stranded-{stamp}"));
+    let mut n = 1;
+    while backup.exists() {
+        n += 1;
+        backup = slot_dir.join(format!("stranded-{stamp}-{n}"));
+    }
+    std::fs::create_dir_all(&backup)?;
+    for file in stranded_gpui_files(data_dir, slot) {
+        let Some(name) = file.file_name() else { continue };
+        std::fs::rename(&file, backup.join(name))?;
+    }
+    let registry = data_dir.join("accounts-registry.txt");
+    if let Ok(text) = std::fs::read_to_string(&registry) {
+        std::fs::write(&registry, clear_registry_label(&text, slot))?;
+    }
+    Ok(backup)
+}
+
+/// Decides a live start's database key from the key
+/// load, the egui `key_decision`: a real start fails
+/// closed on a load error, because a substitute key
+/// would open or create the session store under a
+/// publicly known key and strand the linked account.
+/// The fake session is the one exception: it never
+/// opens a database, so the placeholder key encrypts
+/// nothing.
+///
+/// # Errors
+/// The user-facing abort reason for a real start whose
+/// key could not be read.
+pub fn live_key_decision(
+    key_result: Result<[u8; 32], String>,
+    fake: bool,
+) -> Result<[u8; 32], String> {
+    match key_result {
+        Ok(key) => Ok(key),
+        Err(_) if fake => Ok([0; 32]),
+        Err(error) => Err(format!(
+            "whatNext could not unlock your saved chats, so it did not connect. \
+             The unlock key stored on this device could not be read ({error}). \
+             Nothing was changed. Make the key available again (the key file \
+             in the app data folder, or unlock your keyring) and try connecting again."
+        )),
+    }
 }
 
 /// The contract every GPUI surface is sliced against.
@@ -7188,6 +7356,72 @@ mod tests {
         assert_eq!(recorded.matches("gpui-2\t").count(), 1);
         let added = record_registry_label(&recorded, "gpui-3", "New");
         assert!(added.ends_with("gpui-3\tNew\n"));
+    }
+
+    #[test]
+    fn stranded_move_scopes_the_key_to_its_namespace() {
+        let dir = std::env::temp_dir().join(format!("gpui-stranded-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let slot = dir.join("accounts").join("gpui");
+        std::fs::create_dir_all(&slot).unwrap();
+        for name in ["session.db", "session.db-wal", "archive.db"] {
+            std::fs::write(slot.join(name), b"x").unwrap();
+        }
+        std::fs::write(dir.join("db.key"), b"key").unwrap();
+        std::fs::write(
+            dir.join("accounts-registry.txt"),
+            "default\tEgui\ngpui\tMain\ngpui-2\tWork\n",
+        )
+        .unwrap();
+        // An egui store stands under the shared key: the
+        // key must stay, or that account strands.
+        let egui = dir.join("accounts").join("default");
+        std::fs::create_dir_all(&egui).unwrap();
+        std::fs::write(egui.join("session.db"), b"x").unwrap();
+        assert!(other_database_stands(&dir, "gpui"));
+        let files = stranded_gpui_files(&dir, "gpui");
+        assert_eq!(files.len(), 3);
+        assert!(!files.iter().any(|f| f.ends_with("db.key")));
+        let backup = move_stranded_gpui_slot(&dir, "gpui").unwrap();
+        assert!(backup.join("session.db").is_file());
+        assert!(backup.join("archive.db").is_file());
+        assert!(!slot.join("session.db").exists());
+        assert!(dir.join("db.key").is_file(), "the shared key stays for the egui slot");
+        assert!(egui.join("session.db").is_file(), "the egui store is untouched");
+        let registry = std::fs::read_to_string(dir.join("accounts-registry.txt")).unwrap();
+        assert_eq!(registry, "default\tEgui\ngpui-2\tWork\n", "only the slot label clears");
+        // With nothing else standing, the key moves with
+        // the stores it stranded.
+        std::fs::remove_dir_all(&egui).unwrap();
+        std::fs::write(slot.join("session.db"), b"x").unwrap();
+        assert!(!other_database_stands(&dir, "gpui"));
+        let backup = move_stranded_gpui_slot(&dir, "gpui").unwrap();
+        assert!(backup.join("db.key").is_file());
+        assert!(!dir.join("db.key").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stranded_move_failure_is_an_error_not_a_spawn() {
+        // A backup folder that cannot be created (the
+        // slot path is a file) fails the move whole, so
+        // the caller aborts instead of spawning over the
+        // stranded store.
+        let dir = std::env::temp_dir().join(format!("gpui-stranded-fail-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("accounts")).unwrap();
+        std::fs::write(dir.join("accounts").join("gpui"), b"not a folder").unwrap();
+        assert!(move_stranded_gpui_slot(&dir, "gpui").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn live_key_decision_fails_closed_except_for_the_fake() {
+        assert_eq!(live_key_decision(Ok([7; 32]), false), Ok([7; 32]));
+        assert_eq!(live_key_decision(Err("locked".to_owned()), true), Ok([0; 32]));
+        let abort = live_key_decision(Err("locked".to_owned()), false).unwrap_err();
+        assert!(abort.contains("did not connect"));
+        assert!(abort.contains("locked"));
     }
 
     #[test]

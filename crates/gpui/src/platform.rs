@@ -2493,6 +2493,34 @@ impl BugLog {
         self.record(BugKind::Error, message, severity, now_unix);
     }
 
+    /// Records a worker crash under the crash kind, so
+    /// the bug center settles it by dismissal like the
+    /// egui crash entry, never as a reported error.
+    /// Returns the entry's fingerprint: the identity a
+    /// later settle keys on, so an older entry that
+    /// happens to carry the same message is never the
+    /// one dismissed.
+    pub fn log_crash(&mut self, message: &str, now_unix: i64) -> String {
+        self.record(BugKind::Crash, message, Severity::Critical, now_unix);
+        // `record` moves the entry to the front, fresh
+        // or deduplicated, so the front entry is it.
+        self.entries.first().map_or_else(String::new, BugEntry::fingerprint)
+    }
+
+    /// Dismisses the crash entry `fingerprint` names,
+    /// and only that entry. Returns whether it stood.
+    pub fn dismiss_crash(&mut self, fingerprint: &str) -> bool {
+        let Some(index) = self
+            .entries
+            .iter()
+            .position(|e| e.kind == BugKind::Crash && e.fingerprint() == fingerprint)
+        else {
+            return false;
+        };
+        self.dismiss(index);
+        true
+    }
+
     /// Records the pending crash report from a previous
     /// run, once per session. Later calls change nothing,
     /// whatever they carry.
@@ -2912,11 +2940,66 @@ impl ConnectState {
         true
     }
 
+    /// A wire error settled the link attempt, the egui
+    /// `Error` arm: the held code and QR retire and the
+    /// phase names the failure, so the panel returns to
+    /// the number form. A linked session is never
+    /// unsettled by it; the caller only forwards the
+    /// error while unlinked, and this guard keeps a
+    /// late one honest.
+    pub fn pairing_failed(&mut self, message: String) {
+        if self.phase.is_linked() {
+            return;
+        }
+        self.clear_pairing_secrets();
+        self.phase = ConnectPhase::Failed(message);
+    }
+
+    /// The server temporarily banned this account, the
+    /// egui `apply_temporary_ban`: the QR and any code
+    /// on screen retire and the phase names the ban.
+    pub fn temporary_ban(&mut self, code: u32) {
+        self.clear_pairing_secrets();
+        self.phase = ConnectPhase::Banned(code);
+    }
+
+    /// The QR rotation budget ran out, the egui
+    /// `QrExpired` arm: the payload retires, and unless
+    /// a pairing code stands on screen or a code
+    /// request is still outstanding (that flow outlives
+    /// the QR budget), the attempt settles as failed
+    /// instead of waiting forever. Returns whether the
+    /// attempt settled, so the caller resets its shown
+    /// latch with the same guard.
+    pub fn qr_expired(&mut self, code_outstanding: bool) -> bool {
+        self.qr_payload = None;
+        if self.phase.is_linked()
+            || self.phase == ConnectPhase::CodeReady
+            || self.pair_code.is_some()
+            || code_outstanding
+        {
+            return false;
+        }
+        self.clear_pairing_secrets();
+        self.phase = ConnectPhase::Failed(
+            "The QR code expired before it was scanned. Restart whatNext to link.".to_owned(),
+        );
+        true
+    }
+
     /// The backend worker crashed: pairing secrets
     /// retire and the phase names the crash. A restarted
     /// worker re-pairs or restores on its own; the shell
-    /// offers restart only when the budget is spent.
+    /// offers restart only when the budget is spent. A
+    /// linked session keeps its phase: the crash dialog
+    /// speaks for the crash, and overwriting Linked
+    /// would re-raise the connect gate over a session
+    /// the supervisor is restoring, with the account
+    /// header naming a crash it is not in.
     pub fn crashed(&mut self, summary: String) {
+        if self.phase.is_linked() {
+            return;
+        }
         self.clear_pairing_secrets();
         self.phase = ConnectPhase::Crashed(summary);
     }
@@ -4031,6 +4114,61 @@ mod tests {
         assert_eq!(connect.pair_code, None);
         assert_eq!(connect.phase, ConnectPhase::WaitingQr);
         assert!(!connect.code_expired());
+    }
+
+    #[test]
+    fn pairing_error_ban_and_qr_expiry_settle_like_egui() {
+        // A refused pair-code request returns the panel
+        // to the number form: code retired, phase failed.
+        let mut connect = ConnectState::default();
+        assert!(connect.code_ready("ABCD-1234".to_owned()));
+        connect.pairing_failed("refused".to_owned());
+        assert_eq!(connect.pair_code, None);
+        assert_eq!(connect.phase, ConnectPhase::Failed("refused".to_owned()));
+        // A linked session is never unsettled by a late
+        // pairing error or crash.
+        let mut linked = ConnectState::default();
+        linked.linked();
+        linked.pairing_failed("late".to_owned());
+        assert_eq!(linked.phase, ConnectPhase::Linked);
+        linked.crashed("worker died".to_owned());
+        assert_eq!(linked.phase, ConnectPhase::Linked, "the dialog speaks, the phase stands");
+        assert!(!linked.gate_holds());
+        // A ban clears the code panel whole.
+        let mut banned = ConnectState::default();
+        assert!(banned.code_ready("ABCD-1234".to_owned()));
+        banned.temporary_ban(401);
+        assert_eq!(banned.pair_code, None);
+        assert_eq!(banned.phase, ConnectPhase::Banned(401));
+        // QR expiry settles failed, unless a code stands
+        // or its request is outstanding.
+        let mut waiting = ConnectState::default();
+        assert!(waiting.qr_received("payload".to_owned()));
+        assert!(waiting.qr_expired(false));
+        assert_eq!(waiting.qr_payload, None);
+        assert!(
+            matches!(waiting.phase, ConnectPhase::Failed(message) if message.contains("QR code expired"))
+        );
+        let mut coded = ConnectState::default();
+        assert!(coded.code_ready("ABCD-1234".to_owned()));
+        assert!(!coded.qr_expired(false), "a standing code outlives the QR budget");
+        assert_eq!(coded.phase, ConnectPhase::CodeReady);
+        let mut outstanding = ConnectState::default();
+        assert!(outstanding.qr_received("payload".to_owned()));
+        assert!(!outstanding.qr_expired(true), "an outstanding request outlives it too");
+        assert_eq!(outstanding.phase, ConnectPhase::WaitingQr);
+    }
+
+    #[test]
+    fn crash_log_settles_by_identity_not_message() {
+        let mut log = BugLog::new();
+        log.log_error("worker died", Severity::Critical, 10);
+        let fingerprint = log.log_crash("worker died", 20);
+        assert_eq!(log.entries()[0].kind, BugKind::Crash);
+        assert!(log.dismiss_crash(&fingerprint));
+        assert_eq!(log.entries().len(), 1);
+        assert_eq!(log.entries()[0].kind, BugKind::Error, "the same-message error stands");
+        assert!(!log.dismiss_crash(&fingerprint), "a settled crash settles once");
     }
 
     #[test]
