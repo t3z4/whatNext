@@ -69,9 +69,10 @@
 //! into connection, scheme and row refresh; a live shell
 //! also polls on a timer so incoming rows land while the
 //! window idles. UI state the port has no vocabulary for
-//! yet (chat filter, search text, drafts, star and reaction
-//! toggles) lives in the shell and is stamped onto each
-//! snapshot, never written back as if the backend owned it.
+//! yet (chat filter, search text) lives in the shell and is
+//! stamped onto each snapshot, never written back as if the
+//! backend owned it. Drafts, star and reaction writes are
+//! port vocabulary and go through it.
 //! Menus, the confirm dialog and the toast render through
 //! `primitives` and anchor with GPUI's `deferred`/`anchored`
 //! pair, clamped into the window by `primitives::clamp_origin`.
@@ -664,13 +665,6 @@ pub struct Shell {
     filter: ChatFilter,
     /// Trimmed chat search query the list filters by.
     search_query: String,
-    /// Per-chat composer drafts; shell-local, the port has
-    /// no draft vocabulary.
-    drafts: HashMap<ChatId, String>,
-    /// Star toggles the port cannot write yet, by message.
-    starred_overrides: HashMap<MessageId, bool>,
-    /// Reaction toggles the port cannot write yet, by message.
-    reaction_overrides: HashMap<MessageId, Option<char>>,
     /// Live event poll cadence while the window idles.
     poll_timer: Option<Task<()>>,
     scheme: Scheme,
@@ -835,9 +829,6 @@ impl Shell {
             own_photo,
             filter: ChatFilter::All,
             search_query: String::new(),
-            drafts: HashMap::new(),
-            starred_overrides: HashMap::new(),
-            reaction_overrides: HashMap::new(),
             poll_timer: None,
             scheme,
             locale: Locale::default(),
@@ -1005,65 +996,38 @@ impl Shell {
     }
 
     /// Rebuild the render snapshot from the port and stamp
-    /// the shell-local state onto it: filter, search query,
-    /// drafts, the open chat as selection, and the star and
-    /// reaction toggles the port cannot write yet. Backend
-    /// rows are never edited here; the stamps are the same
-    /// local overrides the shell already keeps for locks and
-    /// blocks.
+    /// the shell-local state onto it: filter, search query
+    /// and the open chat as selection. Drafts, stars and
+    /// reactions are port data and ride the snapshot itself.
     fn refresh_view(&mut self) {
         let mut view = self.backend.snapshot();
         view.set_filter(self.filter);
         view.set_search_query(&self.search_query);
-        for (chat_id, draft) in &self.drafts {
-            view.set_draft(*chat_id, draft);
-        }
         // Selection only: the read transition runs through
         // the port when a chat opens or a message lands in
         // the open chat, never as a snapshot side effect.
         view.set_selected_chat(self.open_chat);
-        for (id, starred) in &self.starred_overrides {
-            let current = view
-                .chats()
-                .iter()
-                .any(|chat| view.messages_for(chat.id).iter().any(|m| m.id == *id && m.starred));
-            if current != *starred {
-                view.toggle_starred(*id);
-            }
-        }
-        for (id, reaction) in &self.reaction_overrides {
-            let current = view
-                .chats()
-                .iter()
-                .flat_map(|chat| view.messages_for(chat.id))
-                .find(|message| message.id == *id)
-                .and_then(|message| message.reaction);
-            if current != *reaction {
-                let toggle = (*reaction).or(current).unwrap_or('\u{2764}');
-                view.toggle_reaction(*id, toggle);
-            }
-        }
         if self.own_photo.as_ref().map(|(bytes, _)| bytes) != view.settings.own_photo.as_ref() {
             self.own_photo = photo_source(view.settings.own_photo.as_ref());
         }
         self.view = view;
     }
 
-    /// Toggle a message's star. The port has no star write
-    /// yet, so the toggle is a shell-local override stamped
-    /// onto every snapshot until that vocabulary lands.
-    fn toggle_starred_local(&mut self, id: MessageId) {
+    /// Toggle a message's star through the port; the drain
+    /// rebuilds the snapshot from the confirmed or
+    /// optimistic value the backend holds.
+    fn toggle_starred(&mut self, id: MessageId) {
         let current =
             self.view.chats().iter().any(|chat| {
                 self.view.messages_for(chat.id).iter().any(|m| m.id == id && m.starred)
             });
-        self.starred_overrides.insert(id, !current);
-        self.view.toggle_starred(id);
+        let _ = self.backend.set_message_starred(id, !current);
+        self.drain_backend_events();
     }
 
-    /// Toggle a heart reaction, shell-local for the same
-    /// reason as the star above.
-    fn toggle_reaction_local(&mut self, id: MessageId) {
+    /// Toggle a heart reaction through the port, the same
+    /// write path as the star above.
+    fn toggle_reaction(&mut self, id: MessageId) {
         let current = self
             .view
             .chats()
@@ -1072,8 +1036,8 @@ impl Shell {
             .find(|message| message.id == id)
             .and_then(|message| message.reaction);
         let next = if current == Some('\u{2764}') { None } else { Some('\u{2764}') };
-        self.reaction_overrides.insert(id, next);
-        self.view.toggle_reaction(id, '\u{2764}');
+        let _ = self.backend.set_message_reaction(id, next);
+        self.drain_backend_events();
     }
 
     /// Route queued backend events into shell state and
@@ -1127,7 +1091,16 @@ impl Shell {
                 BackendEvent::ChatUpserted(_) => {
                     roster_moved = true;
                 }
-                BackendEvent::StatusSeen(_)
+                BackendEvent::MessageStarChanged { chat_id, .. }
+                | BackendEvent::MessageReactionChanged { chat_id, .. } => {
+                    refresh_rows |= Some(chat_id) == self.open_chat;
+                }
+                // Draft and own-status changes repaint from
+                // the rebuilt snapshot alone; no row moves.
+                BackendEvent::DraftChanged { .. }
+                | BackendEvent::OwnStatusChanged(_)
+                | BackendEvent::OwnStatusDeleted(_)
+                | BackendEvent::StatusSeen(_)
                 | BackendEvent::ChannelUpdated(_)
                 | BackendEvent::CommunityUpdated(_) => {}
             }
@@ -1244,23 +1217,19 @@ impl Shell {
         names.into_iter().map(|name| MentionCandidate::new(name, "")).collect()
     }
 
-    /// Record a composer draft shell-locally and stamp it
-    /// into the standing snapshot, so the chat list draft
-    /// line moves without a full snapshot rebuild per
-    /// keystroke.
-    fn set_draft_local(&mut self, id: ChatId, text: &str) {
-        if text.is_empty() {
-            self.drafts.remove(&id);
-        } else {
-            self.drafts.insert(id, text.to_owned());
-        }
+    /// Park a composer draft in the port and stamp it into
+    /// the standing snapshot, so the chat list draft line
+    /// moves without a full snapshot rebuild per keystroke.
+    /// The queued DraftChanged settles on the next drain.
+    fn set_draft(&mut self, id: ChatId, text: &str) {
+        let _ = self.backend.set_draft(id, text);
         self.view.set_draft(id, text);
     }
 
     fn save_draft(&mut self, cx: &mut Context<Self>) {
         if let Some(id) = self.open_chat {
             let text = self.composer.read(cx).text().to_owned();
-            self.set_draft_local(id, &text);
+            self.set_draft(id, &text);
         }
     }
 
@@ -1607,12 +1576,12 @@ impl Shell {
                 }
             }
             (MenuKind::Message(id), 0) => {
-                self.toggle_reaction_local(id);
+                self.toggle_reaction(id);
                 self.refresh_rows(RowsRefresh::Remeasure);
                 cx.notify();
             }
             (MenuKind::Message(id), 1) => {
-                self.toggle_starred_local(id);
+                self.toggle_starred(id);
                 self.refresh_rows(RowsRefresh::Remeasure);
                 cx.notify();
             }
@@ -2238,7 +2207,7 @@ impl Shell {
                 .any(|message| message.id == message_id && message.starred)
         });
         if starred {
-            self.toggle_starred_local(message_id);
+            self.toggle_starred(message_id);
             self.refresh_rows(RowsRefresh::Remeasure);
         }
     }
@@ -3812,7 +3781,7 @@ impl Shell {
         match action {
             media::ItemAction::Open => self.on_media_action(MediaAction::OpenItem(id), cx),
             media::ItemAction::ToggleStar => {
-                self.toggle_starred_local(MessageId(id.0));
+                self.toggle_starred(MessageId(id.0));
                 cx.notify();
             }
             media::ItemAction::CopyLink => {
@@ -4130,7 +4099,7 @@ impl Shell {
                 self.text_target = TextTarget::None;
                 if let Some(id) = self.open_chat {
                     let text = composer.read(cx).text().to_owned();
-                    self.set_draft_local(id, &text);
+                    self.set_draft(id, &text);
                 }
                 cx.notify();
             }
