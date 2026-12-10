@@ -17,6 +17,20 @@ use std::time::Instant;
 use gpui::{prelude::*, App, QuitMode};
 use gpui_app::{live::LiveBackend, r#virtual, shell};
 
+/// Resident set size of this process from `/proc`, Linux
+/// only; `None` elsewhere rather than a made-up zero.
+fn rss_bytes() -> Option<u64> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    let line = status.lines().find(|line| line.starts_with("VmRSS:"))?;
+    let kib: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
+    Some(kib * 1024)
+}
+
+/// Headless proof numbers, no window and no GPU: model build,
+/// search, and the two virtual scroll hot paths at the
+/// rewrite plan's 10,000-row scale, plus resident memory.
+/// Frame time on a real GPU window stays a separate proof;
+/// nothing here claims it.
 fn bench() {
     let started = Instant::now();
     let chats: Vec<String> = (0..10_000).map(|i| format!("Contact {i:05}")).collect();
@@ -25,6 +39,24 @@ fn bench() {
     let hits: usize =
         (0..100).map(|_| chats.iter().filter(|name| name.contains("00042")).count()).sum();
     println!("search_100x10000_ms={:.3} hits={hits}", started.elapsed().as_secs_f64() * 1000.0);
+    // Chat list scroll: uniform rows, one window query per
+    // scroll step through all 10,000 chats.
+    let chat_list = r#virtual::UniformList::new(10_000, 72.0);
+    let report = r#virtual::benchmark_uniform_window_queries(&chat_list, 10_000, 900.0, 200.0);
+    println!(
+        "chat_scroll_10000_per_query_ns={:.1} checksum={}",
+        report.per_query_ns(),
+        report.checksum
+    );
+    // Conversation scroll: variable bubbles at the same scale.
+    let heights = r#virtual::synthetic_bubble_heights(10_000, 42);
+    let mut list = r#virtual::VariableList::from_heights(heights, 64.0);
+    let report = r#virtual::benchmark_window_queries(&mut list, 10_000, 800.0, 200.0);
+    println!(
+        "bubble_scroll_10000_per_query_ns={:.1} checksum={}",
+        report.per_query_ns(),
+        report.checksum
+    );
     let heights = r#virtual::synthetic_bubble_heights(100_000, 42);
     let mut list = r#virtual::VariableList::from_heights(heights, 64.0);
     let report = r#virtual::benchmark_window_queries(&mut list, 10_000, 800.0, 200.0);
@@ -33,6 +65,10 @@ fn bench() {
         report.per_query_ns(),
         report.checksum
     );
+    match rss_bytes() {
+        Some(rss) => println!("rss_bytes={rss}"),
+        None => println!("rss_bytes=unavailable"),
+    }
 }
 
 /// Whether the host explicitly asked for a live session.

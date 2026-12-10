@@ -520,6 +520,27 @@ impl BenchReport {
     }
 }
 
+/// Time uniform window queries scrolling through the whole
+/// list, the hot path of a 10,000-chat list. The checksum is
+/// the rendered row count summed over the scroll, so a run
+/// that rendered nothing cannot read as fast.
+pub fn benchmark_uniform_window_queries(
+    list: &UniformList,
+    iterations: usize,
+    viewport_height: f64,
+    overscan_px: f64,
+) -> BenchReport {
+    let total = list.total_height();
+    let started = Instant::now();
+    let mut checksum = 0usize;
+    for step in 0..iterations {
+        let fraction = if iterations <= 1 { 0.0 } else { step as f64 / (iterations - 1) as f64 };
+        let window = list.window(total * fraction, viewport_height, overscan_px);
+        checksum += black_box(window.range.end - window.range.start);
+    }
+    BenchReport { items: list.len(), iterations, elapsed: started.elapsed(), checksum }
+}
+
 /// Time window queries scrolling through the whole list, the hot path of
 /// a 10,000-bubble conversation. Pair with `synthetic_bubble_heights`.
 pub fn benchmark_window_queries(
@@ -568,6 +589,18 @@ mod tests {
         assert_eq!(list.index_at_offset(499.0), Some(9));
         assert_eq!(list.index_at_offset(500.0), None);
         assert!(UniformList::new(0, 72.0).window(0.0, 600.0, 100.0).range.is_empty());
+    }
+
+    #[test]
+    fn uniform_scroll_bench_renders_rows_at_10k() {
+        let list = UniformList::new(10_000, 72.0);
+        let report = benchmark_uniform_window_queries(&list, 1_001, 900.0, 200.0);
+        assert_eq!(report.items, 10_000);
+        assert_eq!(report.iterations, 1_001);
+        // Every scroll step renders a bounded screenful, never
+        // the whole list and never nothing.
+        assert!(report.checksum > 1_001 * 10);
+        assert!(report.checksum < 1_001 * 30);
     }
 
     #[test]
