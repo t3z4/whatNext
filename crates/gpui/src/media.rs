@@ -52,7 +52,7 @@ use std::collections::BTreeSet;
 
 use gpui::{
     div, image_cache, img, prelude::*, px, retain_all, AnyElement, Context, Div, FontWeight,
-    ImageSource, ObjectFit, Role, Stateful, StyledImage,
+    ImageSource, MouseButton, ObjectFit, Role, Stateful, StyledImage,
 };
 
 use crate::icons::{self, Icon};
@@ -373,9 +373,7 @@ impl MediaItem {
     pub fn apply_message_media(&mut self, message: &Message) {
         self.view_once = message.view_once;
         if matches!(self.kind, MediaKind::Photo | MediaKind::Sticker | MediaKind::Gif { .. }) {
-            self.set_photo_bytes(
-                message.paintable_media_bytes().map(|bytes| &bytes[..]),
-            );
+            self.set_photo_bytes(message.paintable_media_bytes().map(|bytes| &bytes[..]));
         } else if self.view_once {
             self.thumb = None;
             self.full = None;
@@ -2966,10 +2964,13 @@ fn gallery_grid<T: 'static>(
 }
 
 /// One grid cell: cover thumbnail, video play disc and
-/// duration, view-once lock with no content, selection ring,
-/// and the item menu control. A tap opens or toggles
-/// selection; the menu control is its own tap target so no
-/// action is right-click only.
+/// duration, view-once lock with no content, and the
+/// selection ring. The tile carries no kebab disc over its
+/// corner, the native gallery anatomy the info drawer grid
+/// already paints; a tap opens or toggles selection and a
+/// right click opens the item context menu, as native
+/// does. Document and link rows keep their trailing menu
+/// control, the row anatomy.
 fn media_cell<T: 'static>(
     props: &GalleryProps<'_>,
     item: &MediaItem,
@@ -3091,23 +3092,11 @@ fn media_cell<T: 'static>(
     }
     let id = item.id;
     let selecting = state.selecting;
-    tile.child(
-        div()
-            .id(("media-cell-menu", index))
-            .absolute()
-            .top(px(theme.spacing.s1))
-            .right(px(theme.spacing.s1))
-            .size(px(28.0))
-            .rounded_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(colors.modal_backdrop.gpui())
-            .cursor_pointer()
-            .child(icons::element_resting(Icon::MoreVert, icons::SIZE_ROW, ON_SCRIM))
-            .on_click(cx.listener(move |this, _event, _window, cx| {
-                on_action(this, MediaAction::OpenItemMenu(id), cx);
-            })),
+    tile.on_mouse_down(
+        MouseButton::Right,
+        cx.listener(move |this, _event, _window, cx| {
+            on_action(this, MediaAction::OpenItemMenu(id), cx);
+        }),
     )
     .on_click(cx.listener(move |this, _event, _window, cx| {
         if selecting {
