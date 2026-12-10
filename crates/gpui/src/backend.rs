@@ -34,6 +34,7 @@
 //! | leave group | wire `LeaveGroup`, optimistic archive with failure rollback |
 //! | status reaction | wire `React` to the status broadcast, optimistic with rollback |
 //! | channel follow | wire `FollowChannel` / `UnfollowChannel`, optimistic with rollback |
+//! | community actions | wire `CreateCommunity`, subgroup create/join, link/unlink, member remove/promote/demote, invite fetch/reset, deactivate, exit as `LeaveGroup` on the parent; settled by their answer events, failures roll the optimistic half back |
 //! | poll / event send | wire `CreatePoll` / `CreateEvent` from the attach drafts |
 //! | self chat | the own JID from `OwnProfile`, row filed on first open |
 //! | [`Channel`] | `LiveChannel` |
@@ -171,6 +172,22 @@ pub enum BackendEvent {
     ChannelUpdated(Channel),
     /// A community's unread state changed.
     CommunityUpdated(Community),
+    /// A community action settled on the backend: the
+    /// answer event landed (`success`) or the wire refused
+    /// it and any optimistic half was rolled back. The
+    /// shell releases the matching in-flight guard and
+    /// speaks `message` when one stands (a refusal reason,
+    /// or an approval-pending notice on a settled join).
+    CommunityActionSettled {
+        community_id: Option<CommunityId>,
+        action: CommunityActionKind,
+        success: bool,
+        message: Option<String>,
+    },
+    /// What an invite link points at, answering
+    /// [`BackendPort::preview_invite_link`]: the join
+    /// dialog's preview card, for exactly that link.
+    InvitePreviewReady(InvitePreview),
     /// A chat's composer draft changed; an empty draft is
     /// the cleared state (sent, or emptied by hand). The
     /// chat list repaints its native draft preview from
@@ -190,6 +207,42 @@ pub enum BackendEvent {
     ActionFailed(String),
     /// Settings were replaced; theme and privacy readers re-render.
     SettingsChanged(Settings),
+}
+
+/// Which community action a settlement answers. The
+/// join carries its group so the shell releases that
+/// row's guard and no other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommunityActionKind {
+    Create,
+    PreviewInvite,
+    JoinByLink,
+    CreateSubgroup,
+    JoinGroup(ChatId),
+    LinkGroup,
+    UnlinkGroup,
+    RemoveMember,
+    MemberAdmin,
+    FetchInvite,
+    ResetInvite,
+    Deactivate,
+    Exit,
+}
+
+/// What an invite link points at, once fetched: the
+/// join dialog's preview card. The wire
+/// `GroupInviteInfo` whole, creator already resolved to
+/// a display label (never a raw JID).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InvitePreview {
+    pub link: String,
+    pub title: String,
+    pub member_count: u32,
+    pub description: Option<String>,
+    pub creator_label: Option<String>,
+    /// The target is a community rather than a plain
+    /// group: the tile wears the rounded square.
+    pub community: bool,
 }
 
 /// One global-search hit: the matched message plus the chat context
@@ -421,6 +474,124 @@ pub trait BackendPort {
 
     fn communities(&self) -> Vec<Community>;
     fn mark_community_read(&mut self, id: CommunityId) -> BackendResult<()>;
+
+    /// The account's own addresses (phone JID and LID when
+    /// known), so a member list can name the self row.
+    /// The demo account knows one labelled address.
+    fn own_addresses(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// Asks for one community's structure: its subgroups,
+    /// its linked participants and the parent member list
+    /// that names the own-admin role, plus member lists
+    /// for link-candidate groups whose role is unknown.
+    /// Fetch-once per community per session, the egui
+    /// query rule; a failed query releases the latch so
+    /// reopening asks again. The demo data stands already,
+    /// so the default is a no-op.
+    fn request_community_details(&mut self, _id: CommunityId) -> BackendResult<()> {
+        Ok(())
+    }
+
+    /// Creates a community. The live adapter sends the
+    /// wire `CreateCommunity` and settles on
+    /// `CommunityCreated`; the demo backend creates it
+    /// locally at once. Both answer with a
+    /// [`BackendEvent::CommunityActionSettled`] create
+    /// settlement. The default refuses.
+    fn create_community(&mut self, _name: &str, _description: Option<&str>) -> BackendResult<()> {
+        Err(BackendError::Unsupported("create community"))
+    }
+
+    /// Creates a subgroup inside a community (wire
+    /// `CreateCommunitySubgroup`, settled by its answer;
+    /// demo files a real group chat at once).
+    fn create_community_subgroup(&mut self, _id: CommunityId, _name: &str) -> BackendResult<()> {
+        Err(BackendError::Unsupported("create subgroup"))
+    }
+
+    /// Joins one of a community's not-yet-joined subgroups
+    /// (wire `JoinCommunitySubgroup`; an approval-gated
+    /// join settles with the pending-approval notice, the
+    /// egui rule).
+    fn join_community_group(&mut self, _id: CommunityId, _group: ChatId) -> BackendResult<()> {
+        Err(BackendError::Unsupported("join group"))
+    }
+
+    /// Links an existing group into a community (wire
+    /// `LinkCommunityGroups`; a refused link settles as a
+    /// failure naming the refusal count).
+    fn link_community_group(&mut self, _id: CommunityId, _group: ChatId) -> BackendResult<()> {
+        Err(BackendError::Unsupported("link group"))
+    }
+
+    /// Unlinks a subgroup from its community (wire
+    /// `UnlinkCommunityGroups`); the group survives
+    /// standalone.
+    fn unlink_community_group(&mut self, _id: CommunityId, _group: ChatId) -> BackendResult<()> {
+        Err(BackendError::Unsupported("unlink group"))
+    }
+
+    /// Removes a member from the whole community: parent
+    /// group and every linked subgroup (wire
+    /// `RemoveCommunityParticipants`).
+    fn remove_community_member(&mut self, _id: CommunityId, _address: &str) -> BackendResult<()> {
+        Err(BackendError::Unsupported("remove member"))
+    }
+
+    /// Promotes or demotes a community member: the wire
+    /// `GroupParticipants` op on the parent group, with
+    /// the member-list refresh the egui op sends after.
+    fn set_community_member_admin(
+        &mut self,
+        _id: CommunityId,
+        _address: &str,
+        _admin: bool,
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("member admin change"))
+    }
+
+    /// Fetches the community invite link, optionally
+    /// resetting it first. A dispatched reset drops the
+    /// standing link at once, the egui rule: a revoked
+    /// link never stays copyable while the fresh one is
+    /// in flight or after a failure.
+    fn fetch_community_invite(&mut self, _id: CommunityId, _reset: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("invite link"))
+    }
+
+    /// Deactivates a community (wire
+    /// `DeactivateCommunity`). Nothing changes locally
+    /// until the answer lands, the egui rule.
+    fn deactivate_community(&mut self, _id: CommunityId) -> BackendResult<()> {
+        Err(BackendError::Unsupported("deactivate community"))
+    }
+
+    /// Leaves a community: the wire `LeaveGroup` on the
+    /// announcement (parent) group, optimistic like
+    /// [`BackendPort::leave_group`], rolled back whole on
+    /// `LeaveGroupFailed`.
+    fn exit_community(&mut self, _id: CommunityId) -> BackendResult<()> {
+        Err(BackendError::Unsupported("leave community"))
+    }
+
+    /// Fetches what an invite link points at, without
+    /// joining (wire `FetchGroupInviteInfo`, answered by
+    /// [`BackendEvent::InvitePreviewReady`] or a preview
+    /// settlement failure). Live only, the egui join
+    /// dialog rule; the demo backend refuses.
+    fn preview_invite_link(&mut self, _link: &str) -> BackendResult<()> {
+        Err(BackendError::Unsupported("join by link"))
+    }
+
+    /// Joins a group or community from an invite link
+    /// (wire `JoinGroupByLink`, settled by the joined
+    /// roster row, an approval-pending answer, or a wire
+    /// error). Live only, like the preview.
+    fn join_by_invite_link(&mut self, _link: &str) -> BackendResult<()> {
+        Err(BackendError::Unsupported("join by link"))
+    }
 
     fn calls(&self) -> Vec<Call>;
     fn missed_call_count(&self) -> usize;
@@ -1034,6 +1205,128 @@ impl BackendPort for DemoBackend {
         Ok(())
     }
 
+    fn own_addresses(&self) -> Vec<String> {
+        vec!["you@s.whatsapp.net".to_owned()]
+    }
+
+    fn create_community(&mut self, name: &str, description: Option<&str>) -> BackendResult<()> {
+        let id = self
+            .model
+            .create_community(name, description)
+            .ok_or(BackendError::Invalid("community name is required"))?;
+        self.push_community_update(id);
+        self.settle_community(Some(id), CommunityActionKind::Create, true, None);
+        Ok(())
+    }
+
+    fn create_community_subgroup(&mut self, id: CommunityId, name: &str) -> BackendResult<()> {
+        if name.trim().is_empty() {
+            return Err(BackendError::Invalid("group name is required"));
+        }
+        let group = self
+            .model
+            .create_community_subgroup(id, name)
+            .ok_or(BackendError::UnknownCommunity(id))?;
+        self.push_chat_upsert(group);
+        self.push_community_update(id);
+        self.settle_community(Some(id), CommunityActionKind::CreateSubgroup, true, None);
+        Ok(())
+    }
+
+    fn join_community_group(&mut self, id: CommunityId, group: ChatId) -> BackendResult<()> {
+        if !self.model.communities().iter().any(|community| community.id == id) {
+            return Err(BackendError::UnknownCommunity(id));
+        }
+        if !self.model.join_community_group(id, group) {
+            return Err(BackendError::UnknownChat(group));
+        }
+        self.push_chat_upsert(group);
+        self.push_community_update(id);
+        self.settle_community(Some(id), CommunityActionKind::JoinGroup(group), true, None);
+        Ok(())
+    }
+
+    fn link_community_group(&mut self, id: CommunityId, group: ChatId) -> BackendResult<()> {
+        if !self.model.communities().iter().any(|community| community.id == id) {
+            return Err(BackendError::UnknownCommunity(id));
+        }
+        if !self.model.link_community_group(id, group) {
+            return Err(BackendError::UnknownChat(group));
+        }
+        self.push_community_update(id);
+        self.settle_community(Some(id), CommunityActionKind::LinkGroup, true, None);
+        Ok(())
+    }
+
+    fn unlink_community_group(&mut self, id: CommunityId, group: ChatId) -> BackendResult<()> {
+        if !self.model.unlink_community_group(id, group) {
+            return Err(BackendError::UnknownCommunity(id));
+        }
+        self.push_community_update(id);
+        self.settle_community(Some(id), CommunityActionKind::UnlinkGroup, true, None);
+        Ok(())
+    }
+
+    fn remove_community_member(&mut self, id: CommunityId, address: &str) -> BackendResult<()> {
+        if !self.model.remove_community_member(id, address) {
+            return Err(BackendError::UnknownCommunity(id));
+        }
+        self.push_community_update(id);
+        self.settle_community(Some(id), CommunityActionKind::RemoveMember, true, None);
+        Ok(())
+    }
+
+    fn set_community_member_admin(
+        &mut self,
+        id: CommunityId,
+        address: &str,
+        admin: bool,
+    ) -> BackendResult<()> {
+        if !self.model.set_community_member_admin(id, address, admin) {
+            return Err(BackendError::UnknownCommunity(id));
+        }
+        self.push_community_update(id);
+        self.settle_community(Some(id), CommunityActionKind::MemberAdmin, true, None);
+        Ok(())
+    }
+
+    fn fetch_community_invite(&mut self, id: CommunityId, reset: bool) -> BackendResult<()> {
+        if self.model.fetch_community_invite(id, reset).is_none() {
+            return Err(BackendError::UnknownCommunity(id));
+        }
+        self.push_community_update(id);
+        let kind =
+            if reset { CommunityActionKind::ResetInvite } else { CommunityActionKind::FetchInvite };
+        self.settle_community(Some(id), kind, true, None);
+        Ok(())
+    }
+
+    fn deactivate_community(&mut self, id: CommunityId) -> BackendResult<()> {
+        if !self.model.deactivate_community(id) {
+            return Err(BackendError::UnknownCommunity(id));
+        }
+        self.settle_community(Some(id), CommunityActionKind::Deactivate, true, None);
+        Ok(())
+    }
+
+    fn exit_community(&mut self, id: CommunityId) -> BackendResult<()> {
+        if !self.model.exit_community(id) {
+            return Err(BackendError::UnknownCommunity(id));
+        }
+        self.settle_community(Some(id), CommunityActionKind::Exit, true, None);
+        Ok(())
+    }
+
+    fn preview_invite_link(&mut self, _link: &str) -> BackendResult<()> {
+        // Joining by link is live only, the egui dialog
+        // rule; the demo backend invents no preview.
+        Err(BackendError::Unsupported("join by link"))
+    }
+
+    fn join_by_invite_link(&mut self, _link: &str) -> BackendResult<()> {
+        Err(BackendError::Unsupported("join by link"))
+    }
+
     fn calls(&self) -> Vec<Call> {
         self.model.calls().into_iter().cloned().collect()
     }
@@ -1067,6 +1360,29 @@ impl BackendPort for DemoBackend {
 }
 
 impl DemoBackend {
+    fn push_community_update(&mut self, id: CommunityId) {
+        if let Some(community) =
+            self.model.communities().iter().find(|community| community.id == id)
+        {
+            self.events.push(BackendEvent::CommunityUpdated(community.clone()));
+        }
+    }
+
+    fn settle_community(
+        &mut self,
+        community_id: Option<CommunityId>,
+        action: CommunityActionKind,
+        success: bool,
+        message: Option<String>,
+    ) {
+        self.events.push(BackendEvent::CommunityActionSettled {
+            community_id,
+            action,
+            success,
+            message,
+        });
+    }
+
     fn push_channel_update(&mut self, id: ChannelId) {
         if let Some(channel) = self.model.channels().iter().find(|channel| channel.id == id) {
             self.events.push(BackendEvent::ChannelUpdated(channel.clone()));
@@ -1470,6 +1786,79 @@ mod tests {
         assert!(events.contains(&BackendEvent::StatusSeen(StatusId(1))));
         assert!(events.iter().any(|e| matches!(e, BackendEvent::ChannelUpdated(_))));
         assert!(events.iter().any(|e| matches!(e, BackendEvent::CommunityUpdated(_))));
+    }
+
+    #[test]
+    fn community_actions_settle_through_the_port() {
+        let mut backend = DemoBackend::demo();
+        backend.drain_events();
+
+        backend.create_community("Kelas Pagi", Some("Info kelas")).unwrap();
+        let events = backend.drain_events();
+        assert!(events.iter().any(|event| matches!(
+            event,
+            BackendEvent::CommunityActionSettled {
+                action: CommunityActionKind::Create,
+                success: true,
+                ..
+            }
+        )));
+        let created = backend.communities()[0].id;
+        assert!(backend.communities()[0].announcement_chat.is_some());
+
+        backend.create_community_subgroup(created, "Tugas").unwrap();
+        backend.join_community_group(CommunityId(1), ChatId(201)).unwrap();
+        backend.link_community_group(CommunityId(1), ChatId(5)).unwrap();
+        backend.unlink_community_group(CommunityId(1), ChatId(5)).unwrap();
+        backend.set_community_member_admin(CommunityId(1), "bimo@s.whatsapp.net", true).unwrap();
+        backend.remove_community_member(CommunityId(1), "bimo@s.whatsapp.net").unwrap();
+        backend.fetch_community_invite(CommunityId(1), false).unwrap();
+        let invite_of = |backend: &DemoBackend| {
+            backend
+                .communities()
+                .iter()
+                .find(|community| community.id == CommunityId(1))
+                .unwrap()
+                .invite_link
+                .clone()
+        };
+        let link = invite_of(&backend).unwrap();
+        backend.fetch_community_invite(CommunityId(1), true).unwrap();
+        assert_ne!(invite_of(&backend).as_deref(), Some(link.as_str()));
+        backend.deactivate_community(created).unwrap();
+        backend.exit_community(CommunityId(2)).unwrap();
+        let events = backend.drain_events();
+        for kind in [
+            CommunityActionKind::CreateSubgroup,
+            CommunityActionKind::JoinGroup(ChatId(201)),
+            CommunityActionKind::LinkGroup,
+            CommunityActionKind::UnlinkGroup,
+            CommunityActionKind::MemberAdmin,
+            CommunityActionKind::RemoveMember,
+            CommunityActionKind::FetchInvite,
+            CommunityActionKind::ResetInvite,
+            CommunityActionKind::Deactivate,
+            CommunityActionKind::Exit,
+        ] {
+            assert!(
+                events.iter().any(|event| matches!(
+                    event,
+                    BackendEvent::CommunityActionSettled { action, success: true, .. }
+                        if *action == kind
+                )),
+                "missing settlement for {kind:?}"
+            );
+        }
+        assert_eq!(backend.communities().len(), 1);
+
+        // Join by link is live only in demo, and unknown
+        // communities refuse without settling.
+        assert!(backend.preview_invite_link("https://chat.whatsapp.com/x").is_err());
+        assert!(backend.join_by_invite_link("https://chat.whatsapp.com/x").is_err());
+        assert_eq!(
+            backend.deactivate_community(CommunityId(99)),
+            Err(BackendError::UnknownCommunity(CommunityId(99)))
+        );
     }
 
     #[test]

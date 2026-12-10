@@ -146,20 +146,20 @@ use std::sync::{Mutex, MutexGuard};
 
 use backend::{
     mint_message_id, BackendChannels, BackendCommand as WireCommand, BackendEvent as WireEvent,
-    CallRecord, ChatAction, CommunityOverview, DeliveryState, LiveChannel, LiveChannelRole,
-    LiveChat, LiveChatKind, LiveMessage, LiveMessageKind, LiveStatus, MediaKind, PhotoRef,
-    ReceiptKind,
+    CallRecord, ChatAction, CommunityOverview, CommunitySubgroupInfo, DeliveryState, LiveChannel,
+    LiveChannelRole, LiveChat, LiveChatKind, LiveMessage, LiveMessageKind, LiveStatus, MediaKind,
+    ParticipantOp, PhotoRef, ReceiptKind,
 };
 
 use crate::backend::{
     assemble_snapshot, BackendError, BackendEvent as PortEvent, BackendPort, BackendResult,
-    EventDraftFields, SearchHit,
+    CommunityActionKind, EventDraftFields, InvitePreview, SearchHit,
 };
 use crate::model::{
     format_clock, is_meta_ai_jid, Call, CallDirection, CallId, CallKind, Channel, ChannelId, Chat,
-    ChatFilter, ChatId, ChatKind, Community, CommunityId, DemoModel, Message, MessageId,
-    MessageKind, MessageStatus, PhotoBytes, Privacy, Sender, Settings, StatusId, StatusUpdate,
-    MAX_PINNED_CHATS,
+    ChatFilter, ChatId, ChatKind, Community, CommunityId, CommunityMember, CommunityOtherGroup,
+    DemoModel, Message, MessageId, MessageKind, MessageStatus, PhotoBytes, Privacy, Sender,
+    Settings, StatusId, StatusUpdate, MAX_PINNED_CHATS,
 };
 
 /// The broadcast address statuses arrive under. It is never a
@@ -242,6 +242,21 @@ fn unix_from_wall_minutes(wall_minutes: i64) -> i64 {
 /// and this is that same derivation, so both apps tint
 /// one identity with one hue. Whether native assigns the
 /// same slot stays UNVERIFIED, as the egui table records.
+/// Wire member rows into port members. An empty display
+/// name stays empty here; the shell resolves its label
+/// from the roster or masks the address, never painting
+/// a raw phone number or LID as a name.
+fn member_rows(rows: Vec<(String, String, bool, Option<String>)>) -> Vec<CommunityMember> {
+    rows.into_iter()
+        .map(|(address, label, admin, member_label)| CommunityMember {
+            address,
+            label,
+            admin,
+            member_label,
+        })
+        .collect()
+}
+
 fn avatar_seed(jid: &str) -> u8 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in jid.bytes() {
@@ -447,6 +462,21 @@ impl Ids {
 /// the port itself has no vocabulary for (pairing and the
 /// channel/community list fetches); everything else goes through
 /// the port.
+/// One dispatched community action awaiting its wire
+/// settlement. Most community commands answer with a
+/// typed event; their failures surface as the generic
+/// wire `Error`, so the oldest pending action is the one
+/// an `Error` settles, and its optimistic half (an exit's
+/// removed community, a reset's dropped link) rolls back
+/// from the snapshot kept here.
+struct PendingCommunityAction {
+    kind: CommunityActionKind,
+    community_jid: Option<String>,
+    /// The community as it stood before an optimistic
+    /// exit removed it; restored whole on failure.
+    exit_snapshot: Option<Community>,
+}
+
 pub struct LiveBackend {
     commands: CommandSender<WireCommand>,
     events_rx: Receiver<WireEvent>,
@@ -496,6 +526,35 @@ pub struct LiveBackend {
     muted_status_authors: HashSet<String>,
     channels: BTreeMap<String, ChannelEntry>,
     communities: BTreeMap<String, Community>,
+    /// Server-reported subgroup lists by community JID,
+    /// the query side's answer. Joined versus joinable is
+    /// read off the roster at snapshot time.
+    community_subgroups: BTreeMap<String, Vec<CommunitySubgroupInfo>>,
+    /// Linked-participant member rows by community JID.
+    community_members: BTreeMap<String, Vec<CommunityMember>>,
+    /// Parent-group member rows by chat JID, the fallback
+    /// member list and the own-admin source.
+    group_members: BTreeMap<String, Vec<CommunityMember>>,
+    /// Own-admin standing by group JID, from each
+    /// `GroupMembers` answer; unknown until fetched.
+    group_own_admin: BTreeMap<String, bool>,
+    /// Communities whose structure fetch already left
+    /// this session, the egui query latch. A failed query
+    /// releases its latch.
+    community_details_requested: HashSet<String>,
+    /// Groups whose member list was already asked for
+    /// (link candidates and parents), fetch-once.
+    group_members_requested: HashSet<String>,
+    /// Dispatched community actions awaiting settlement,
+    /// oldest first.
+    pending_community_actions: Vec<PendingCommunityAction>,
+    /// The description of a create in flight, filed when
+    /// `CommunityCreated` registers the community, the
+    /// egui pending-create rule.
+    pending_community_create: Option<Option<String>>,
+    /// The invite link whose preview fetch is in flight;
+    /// a stale answer for another link is dropped.
+    pending_invite_preview: Option<String>,
     calls: BTreeMap<String, Call>,
     call_peers: BTreeMap<String, String>,
     settings: Settings,
@@ -535,6 +594,15 @@ impl LiveBackend {
             muted_status_authors: HashSet::new(),
             channels: BTreeMap::new(),
             communities: BTreeMap::new(),
+            community_subgroups: BTreeMap::new(),
+            community_members: BTreeMap::new(),
+            group_members: BTreeMap::new(),
+            group_own_admin: BTreeMap::new(),
+            community_details_requested: HashSet::new(),
+            group_members_requested: HashSet::new(),
+            pending_community_actions: Vec::new(),
+            pending_community_create: None,
+            pending_invite_preview: None,
             calls: BTreeMap::new(),
             call_peers: BTreeMap::new(),
             settings: Settings::default(),
@@ -657,9 +725,24 @@ impl LiveBackend {
                 }
             }
             WireEvent::Error { message } => {
+                // A pending community action's failure
+                // surfaces here, the contract's rule; the
+                // settlement speaks it and rolls back.
+                self.settle_oldest_community_failure(&message);
                 self.last_error = Some(message);
             }
-            WireEvent::ChatUpsert(chat) => self.upsert_chat(chat),
+            WireEvent::ChatUpsert(chat) => {
+                self.upsert_chat(chat);
+                // A join-by-link settles on the joined
+                // roster row, the contract's answer.
+                if self
+                    .pending_community_actions
+                    .iter()
+                    .any(|pending| pending.kind == CommunityActionKind::JoinByLink)
+                {
+                    self.settle_community(CommunityActionKind::JoinByLink, None, true, None);
+                }
+            }
             WireEvent::ChatRenamed { chat_jid, title, .. } => {
                 if let Some(entry) = self.chats.get_mut(&chat_jid) {
                     entry.chat.name = title;
@@ -726,6 +809,16 @@ impl LiveBackend {
                 self.pending.push(PortEvent::ActionFailed(message));
             }
             WireEvent::LeaveGroupFailed { chat_jid, message } => {
+                // A community exit rides LeaveGroup on the
+                // parent: its failure restores the removed
+                // community whole before the archive rule
+                // below restores the parent row.
+                if let Some(at) = self.pending_community_actions.iter().position(|pending| {
+                    pending.kind == CommunityActionKind::Exit
+                        && pending.community_jid.as_deref() == Some(chat_jid.as_str())
+                }) {
+                    self.settle_pending_community_failure(at, &message);
+                }
                 if let Some(previous) = self.pending_leave.remove(&chat_jid) {
                     if let Some(entry) = self.chats.get_mut(&chat_jid) {
                         entry.chat.archived = previous;
@@ -998,24 +1091,323 @@ impl LiveBackend {
                 }
             }
             WireEvent::ParticipatingCommunities { communities } => {
+                // The server's set replaces the locally
+                // derived one wholesale, the egui rule: a
+                // community the fetch did not report is not
+                // offered, however the roster tags read.
+                let reported: HashSet<String> =
+                    communities.iter().map(|community| community.jid.clone()).collect();
+                self.communities.retain(|jid, _| reported.contains(jid));
                 for community in communities {
                     self.upsert_community(community);
                 }
             }
             WireEvent::CommunityCreated { jid, name } => {
+                let description = self.pending_community_create.take().flatten();
                 self.upsert_community(CommunityOverview {
-                    jid,
+                    jid: jid.clone(),
                     name: Some(name),
-                    description: None,
+                    description,
                     participant_count: None,
                 });
+                // The creator admins the new community; the
+                // parent member answer confirms it when the
+                // home first asks.
+                self.group_own_admin.insert(jid.clone(), true);
+                self.settle_community(CommunityActionKind::Create, Some(&jid), true, None);
+            }
+            WireEvent::CommunityGroupsLinked { community_jid, linked, failed } => {
+                for group_jid in &linked {
+                    if let Some(entry) = self.chats.get_mut(group_jid) {
+                        entry.parent_jid = Some(community_jid.clone());
+                    }
+                }
+                if let Some(snapshot) = self.community_snapshot(&community_jid) {
+                    self.pending.push(PortEvent::CommunityUpdated(snapshot));
+                }
+                let (success, message) = if failed.is_empty() {
+                    (true, None)
+                } else {
+                    (
+                        false,
+                        Some(format!("The server refused {} of the group links.", failed.len())),
+                    )
+                };
+                self.settle_community(
+                    CommunityActionKind::LinkGroup,
+                    Some(&community_jid),
+                    success,
+                    message,
+                );
+            }
+            WireEvent::CommunityGroupsUnlinked { community_jid, unlinked, failed } => {
+                for group_jid in &unlinked {
+                    if let Some(entry) = self.chats.get_mut(group_jid) {
+                        entry.parent_jid = None;
+                    }
+                }
+                if let Some(snapshot) = self.community_snapshot(&community_jid) {
+                    self.pending.push(PortEvent::CommunityUpdated(snapshot));
+                }
+                let (success, message) = if failed.is_empty() {
+                    (true, None)
+                } else {
+                    (
+                        false,
+                        Some(format!("The server refused {} of the group unlinks.", failed.len())),
+                    )
+                };
+                self.settle_community(
+                    CommunityActionKind::UnlinkGroup,
+                    Some(&community_jid),
+                    success,
+                    message,
+                );
+            }
+            WireEvent::CommunitySubgroupCreated { community_jid, group } => {
+                // The cached subgroup list predates the
+                // creation: file the new group into it, the
+                // egui rule, so the home renders it beside
+                // the reported subgroups.
+                if let Some(subgroups) = self.community_subgroups.get_mut(&community_jid) {
+                    if !subgroups.iter().any(|subgroup| subgroup.jid == group.jid) {
+                        subgroups.push(CommunitySubgroupInfo {
+                            jid: group.jid.clone(),
+                            subject: group.title.clone(),
+                            participant_count: None,
+                            is_default_sub_group: false,
+                            is_general_chat: false,
+                            is_hidden_group: false,
+                        });
+                    }
+                }
+                self.upsert_chat(group);
+                if let Some(snapshot) = self.community_snapshot(&community_jid) {
+                    self.pending.push(PortEvent::CommunityUpdated(snapshot));
+                }
+                self.settle_community(
+                    CommunityActionKind::CreateSubgroup,
+                    Some(&community_jid),
+                    true,
+                    None,
+                );
+            }
+            WireEvent::CommunitySubgroupJoined { community_jid, group } => {
+                let group_id = self.ids().chat(&group.jid);
+                self.upsert_chat(group);
+                if let Some(snapshot) = self.community_snapshot(&community_jid) {
+                    self.pending.push(PortEvent::CommunityUpdated(snapshot));
+                }
+                self.settle_community(
+                    CommunityActionKind::JoinGroup(group_id),
+                    Some(&community_jid),
+                    true,
+                    None,
+                );
+            }
+            WireEvent::CommunitySubgroupJoinApprovalRequired { community_jid, subgroup_jid } => {
+                let group_id = self.ids().chat(&subgroup_jid);
+                let title = self
+                    .community_subgroups
+                    .get(&community_jid)
+                    .and_then(|subgroups| {
+                        subgroups.iter().find(|subgroup| subgroup.jid == subgroup_jid)
+                    })
+                    .map_or_else(|| "the group".to_owned(), |subgroup| subgroup.subject.clone());
+                self.settle_community(
+                    CommunityActionKind::JoinGroup(group_id),
+                    Some(&community_jid),
+                    true,
+                    Some(format!("Your request to join {title} is pending approval.")),
+                );
+            }
+            WireEvent::CommunityParticipantsRemoved { community_jid, participants } => {
+                if let Some(members) = self.community_members.get_mut(&community_jid) {
+                    members.retain(|member| !participants.contains(&member.address));
+                }
+                if let Some(members) = self.group_members.get_mut(&community_jid) {
+                    members.retain(|member| !participants.contains(&member.address));
+                }
+                if let Some(snapshot) = self.community_snapshot(&community_jid) {
+                    self.pending.push(PortEvent::CommunityUpdated(snapshot));
+                }
+                self.settle_community(
+                    CommunityActionKind::RemoveMember,
+                    Some(&community_jid),
+                    true,
+                    None,
+                );
             }
             WireEvent::CommunityDeactivated { community_jid } => {
+                // Subgroups survive as ordinary groups; the
+                // parent chat drops locally, the egui
+                // deactivation rule.
+                for entry in self.chats.values_mut() {
+                    if entry.parent_jid.as_deref() == Some(community_jid.as_str()) {
+                        entry.parent_jid = None;
+                    }
+                }
+                let community_id = self.community_id(&community_jid);
                 self.communities.remove(&community_jid);
+                self.community_subgroups.remove(&community_jid);
+                self.community_members.remove(&community_jid);
+                self.community_details_requested.remove(&community_jid);
+                if self.chats.remove(&community_jid).is_some() {
+                    let chat_id = self.ids().chat(&community_jid);
+                    self.pending.push(PortEvent::ChatDeleted(chat_id));
+                }
+                // The community no longer stands, so the
+                // settlement names the id captured before
+                // removal; the shell closes its home off it.
+                self.pending_community_actions.retain(|pending| {
+                    !(pending.kind == CommunityActionKind::Deactivate
+                        && pending.community_jid.as_deref() == Some(community_jid.as_str()))
+                });
+                self.pending.push(PortEvent::CommunityActionSettled {
+                    community_id,
+                    action: CommunityActionKind::Deactivate,
+                    success: true,
+                    message: None,
+                });
             }
-            WireEvent::CommunitySubgroupCreated { group, .. }
-            | WireEvent::CommunitySubgroupJoined { group, .. } => {
-                self.upsert_chat(group);
+            WireEvent::CommunitySubgroups { community_jid, subgroups } => {
+                for subgroup in &subgroups {
+                    if let Some(entry) = self.chats.get_mut(&subgroup.jid) {
+                        if subgroup.jid != community_jid {
+                            entry.parent_jid = Some(community_jid.clone());
+                        }
+                    }
+                }
+                self.community_subgroups.insert(community_jid.clone(), subgroups);
+                if let Some(snapshot) = self.community_snapshot(&community_jid) {
+                    self.pending.push(PortEvent::CommunityUpdated(snapshot));
+                }
+            }
+            WireEvent::CommunityLinkedParticipants { community_jid, members } => {
+                self.community_members.insert(community_jid.clone(), member_rows(members));
+                if let Some(snapshot) = self.community_snapshot(&community_jid) {
+                    self.pending.push(PortEvent::CommunityUpdated(snapshot));
+                }
+            }
+            WireEvent::CommunityQueryFailed { community_jid, message } => {
+                // A failed query releases its latch, so
+                // reopening asks again instead of waiting
+                // out the session; the failure speaks like a
+                // backend error, the egui rule.
+                if let Some(jid) = &community_jid {
+                    self.community_details_requested.remove(jid);
+                }
+                self.last_error = Some(message.clone());
+                self.pending.push(PortEvent::ActionFailed(message));
+            }
+            WireEvent::GroupMembers { chat_jid, members, own_admin, .. } => {
+                self.group_members.insert(chat_jid.clone(), member_rows(members));
+                self.group_own_admin.insert(chat_jid.clone(), own_admin);
+                if let Some(snapshot) = self.community_snapshot(&chat_jid) {
+                    self.pending.push(PortEvent::CommunityUpdated(snapshot));
+                }
+                // A member-admin change settles on the
+                // refreshed parent list, the egui op's
+                // second leg.
+                if self.pending_community_actions.iter().any(|pending| {
+                    pending.kind == CommunityActionKind::MemberAdmin
+                        && pending.community_jid.as_deref() == Some(chat_jid.as_str())
+                }) {
+                    self.settle_community(
+                        CommunityActionKind::MemberAdmin,
+                        Some(&chat_jid),
+                        true,
+                        None,
+                    );
+                }
+            }
+            WireEvent::GroupInviteLink { chat_jid, link } => {
+                if let Some(community) = self.communities.get_mut(&chat_jid) {
+                    community.invite_link = Some(link);
+                    if let Some(snapshot) = self.community_snapshot(&chat_jid) {
+                        self.pending.push(PortEvent::CommunityUpdated(snapshot));
+                    }
+                    for kind in [CommunityActionKind::FetchInvite, CommunityActionKind::ResetInvite]
+                    {
+                        if self.pending_community_actions.iter().any(|pending| {
+                            pending.kind == kind
+                                && pending.community_jid.as_deref() == Some(chat_jid.as_str())
+                        }) {
+                            self.settle_community(kind, Some(&chat_jid), true, None);
+                        }
+                    }
+                }
+            }
+            WireEvent::GroupInviteInfo {
+                link,
+                group_jid,
+                title,
+                member_count,
+                description,
+                creator_jid,
+            } => {
+                // Only the outstanding preview fetch moves
+                // the dialog; a stale answer is dropped.
+                if self.pending_invite_preview.as_deref() == Some(link.as_str()) {
+                    self.pending_invite_preview = None;
+                    let creator_label = creator_jid
+                        .as_deref()
+                        .and_then(|jid| self.chats.get(jid))
+                        .map(|entry| entry.chat.name.clone())
+                        .filter(|name| !name.is_empty());
+                    let community = self.communities.contains_key(&group_jid)
+                        || self.chats.get(&group_jid).is_some_and(|entry| entry.is_parent);
+                    self.pending.push(PortEvent::InvitePreviewReady(InvitePreview {
+                        link,
+                        title,
+                        member_count,
+                        description,
+                        creator_label,
+                        community,
+                    }));
+                }
+            }
+            WireEvent::GroupInviteInfoFailed { link, message } => {
+                if self.pending_invite_preview.as_deref() == Some(link.as_str()) {
+                    self.pending_invite_preview = None;
+                    self.pending.push(PortEvent::CommunityActionSettled {
+                        community_id: None,
+                        action: CommunityActionKind::PreviewInvite,
+                        success: false,
+                        message: Some(message),
+                    });
+                }
+            }
+            WireEvent::JoinRequestPending => {
+                // An approval-gated join by link: no roster
+                // row appears, the request stands pending.
+                self.settle_community(
+                    CommunityActionKind::JoinByLink,
+                    None,
+                    true,
+                    Some("Your request to join is pending approval.".to_owned()),
+                );
+            }
+            WireEvent::ParticipantsRefused { chat_jid, op, refused } => {
+                // The refused half speaks by name and reason;
+                // the half that landed shows in the refreshed
+                // member list, the egui rule.
+                let verb = match op {
+                    ParticipantOp::Add => "could not be added",
+                    ParticipantOp::Remove => "could not be removed",
+                    ParticipantOp::Promote => "could not be made admin",
+                    ParticipantOp::Demote => "could not be removed as admin",
+                };
+                let lines: Vec<String> = refused
+                    .iter()
+                    .map(|(address, reason)| format!("{address} {verb}: {reason}"))
+                    .collect();
+                if !lines.is_empty() {
+                    let message = lines.join(" ");
+                    self.last_error = Some(message.clone());
+                    self.pending.push(PortEvent::ActionFailed(message));
+                }
+                let _ = chat_jid;
             }
             WireEvent::CallHistoryRecord { record } => self.upsert_call(record),
             WireEvent::CallMissed { call_id, chat_jid, at } => {
@@ -1590,45 +1982,168 @@ impl LiveBackend {
     fn upsert_community(&mut self, live: CommunityOverview) {
         let id = self.ids().community(&live.jid);
         let previous = self.communities.get(&live.jid);
-        let community = Community {
+        let mut community = Community::bare(
             id,
-            name: live
-                .name
+            live.name
                 .filter(|name| !name.is_empty())
                 .or_else(|| previous.map(|community| community.name.clone()))
                 .unwrap_or_else(|| live.jid.clone()),
-            member_count: live
-                .participant_count
-                .or_else(|| previous.map(|community| community.member_count))
-                .unwrap_or(0),
-            // Derived from subgroup chats at read time.
-            unread_count: 0,
-            announcement: live
-                .description
-                .or_else(|| previous.map(|community| community.announcement.clone()))
-                .unwrap_or_default(),
-            last_activity: 0,
-        };
+        );
+        community.description =
+            live.description.or_else(|| previous.and_then(|c| c.description.clone()));
+        community.member_count = live
+            .participant_count
+            .or_else(|| previous.map(|community| community.member_count))
+            .unwrap_or(0);
+        community.invite_link = previous.and_then(|c| c.invite_link.clone());
         self.communities.insert(live.jid.clone(), community);
         if let Some(snapshot) = self.community_snapshot(&live.jid) {
             self.pending.push(PortEvent::CommunityUpdated(snapshot));
         }
     }
 
-    /// A community snapshot with unread and activity derived
-    /// from its subgroup chats (the overview carries neither).
-    /// The announcement group itself is excluded: its unread is
-    /// the community's own row, not a subgroup's.
+    /// The port id of a community JID, when the community
+    /// stands in the cache.
+    fn community_id(&self, jid: &str) -> Option<CommunityId> {
+        self.communities.get(jid).map(|community| community.id)
+    }
+
+    /// Queues a settlement for the shell and drops the
+    /// matching pending dispatch, when one stands.
+    fn settle_community(
+        &mut self,
+        kind: CommunityActionKind,
+        community_jid: Option<&str>,
+        success: bool,
+        message: Option<String>,
+    ) {
+        if let Some(at) = self.pending_community_actions.iter().position(|pending| {
+            pending.kind == kind && pending.community_jid.as_deref() == community_jid
+        }) {
+            self.pending_community_actions.remove(at);
+        }
+        let community_id = community_jid.and_then(|jid| self.community_id(jid));
+        self.pending.push(PortEvent::CommunityActionSettled {
+            community_id,
+            action: kind,
+            success,
+            message,
+        });
+    }
+
+    /// A generic wire `Error` settles the oldest pending
+    /// community action as failed, rolling its optimistic
+    /// half back; with none pending it is the plain error
+    /// record it always was. Returns whether it settled
+    /// one, so the caller knows the notice already spoke.
+    fn settle_oldest_community_failure(&mut self, message: &str) -> bool {
+        if self.pending_community_actions.is_empty() {
+            return false;
+        }
+        self.settle_pending_community_failure(0, message);
+        true
+    }
+
+    /// Settles the pending action at `at` as failed, with
+    /// its rollback.
+    fn settle_pending_community_failure(&mut self, at: usize, message: &str) {
+        let pending = self.pending_community_actions.remove(at);
+        if let (Some(jid), Some(snapshot)) = (&pending.community_jid, pending.exit_snapshot) {
+            // The exit never landed: the community stands
+            // again exactly as it did.
+            self.communities.insert(jid.clone(), snapshot);
+            if let Some(restored) = self.community_snapshot(jid) {
+                self.pending.push(PortEvent::CommunityUpdated(restored));
+            }
+        }
+        if pending.kind == CommunityActionKind::Create {
+            self.pending_community_create = None;
+        }
+        let community_id = pending.community_jid.as_deref().and_then(|jid| self.community_id(jid));
+        self.pending.push(PortEvent::CommunityActionSettled {
+            community_id,
+            action: pending.kind,
+            success: false,
+            message: Some(message.to_owned()),
+        });
+    }
+
+    /// A community snapshot with its structure derived
+    /// from the caches: joined subgroups from the parent
+    /// tags and the subgroup answer, joinable ones from
+    /// the answer alone, members from the linked report
+    /// with the parent list as fallback, own-admin and
+    /// invite link as learned, unread and activity from
+    /// the subgroup chats, and the announcement preview
+    /// from the parent chat. The overview carries none of
+    /// this; nothing here is invented, unknown stays
+    /// empty.
     fn community_snapshot(&self, jid: &str) -> Option<Community> {
         let mut community = self.communities.get(jid)?.clone();
+        let mut joined: Vec<ChatId> = Vec::new();
         let mut unread = 0_u32;
         let mut activity = community.last_activity;
         for (chat_jid, entry) in &self.chats {
             if entry.parent_jid.as_deref() == Some(jid) && chat_jid != jid {
+                joined.push(entry.chat.id);
                 unread = unread.saturating_add(entry.chat.unread_count);
                 activity = activity.max(entry.chat.last_activity);
             }
         }
+        let mut other: Vec<CommunityOtherGroup> = Vec::new();
+        if let Some(subgroups) = self.community_subgroups.get(jid) {
+            for subgroup in subgroups {
+                if subgroup.jid == jid {
+                    continue;
+                }
+                match self.chats.get(&subgroup.jid) {
+                    Some(entry) => {
+                        if !joined.contains(&entry.chat.id) {
+                            joined.push(entry.chat.id);
+                        }
+                    }
+                    None => other.push(CommunityOtherGroup {
+                        id: self.ids().chat(&subgroup.jid),
+                        name: subgroup.subject.clone(),
+                        member_count: subgroup.participant_count,
+                    }),
+                }
+            }
+        }
+        joined.sort_by(|a, b| {
+            let activity_of = |id: &ChatId| {
+                self.chats
+                    .values()
+                    .find(|entry| entry.chat.id == *id)
+                    .map_or(0, |entry| entry.chat.last_activity)
+            };
+            activity_of(b).cmp(&activity_of(a)).then_with(|| a.cmp(b))
+        });
+        community.groups = joined;
+        community.other_groups = other;
+        community.members = match self.community_members.get(jid) {
+            Some(members) if !members.is_empty() => members.clone(),
+            _ => self.group_members.get(jid).cloned().unwrap_or_default(),
+        };
+        if community.member_count == 0 {
+            community.member_count = community.members.len() as u32;
+        }
+        community.own_admin = self.group_own_admin.get(jid).copied().unwrap_or(false);
+        community.announcement_chat = self.chats.get(jid).map(|entry| entry.chat.id);
+        community.announcement =
+            self.chats.get(jid).map_or_else(String::new, |entry| entry.preview.clone());
+        community.link_candidates = self
+            .chats
+            .iter()
+            .filter(|(chat_jid, entry)| {
+                entry.chat.is_group()
+                    && entry.parent_jid.is_none()
+                    && !entry.is_parent
+                    && chat_jid.as_str() != jid
+                    && self.group_own_admin.get(chat_jid.as_str()).copied().unwrap_or(false)
+            })
+            .map(|(_, entry)| entry.chat.id)
+            .collect();
         community.unread_count = unread;
         community.last_activity = activity;
         Some(community)
@@ -1811,6 +2326,15 @@ fn status_kind_and_body(live: &LiveStatus) -> (MessageKind, String) {
 // ---------------------------------------------------------------------------
 
 impl LiveBackend {
+    fn community_jid(&self, id: CommunityId) -> BackendResult<String> {
+        self.ids()
+            .community_wire
+            .get(&id)
+            .cloned()
+            .filter(|jid| self.communities.contains_key(jid))
+            .ok_or(BackendError::UnknownCommunity(id))
+    }
+
     fn chat_jid(&self, id: ChatId) -> BackendResult<String> {
         self.ids()
             .chat_wire
@@ -2581,6 +3105,284 @@ impl BackendPort for LiveBackend {
         Ok(())
     }
 
+    fn own_addresses(&self) -> Vec<String> {
+        [self.own_jid.clone(), self.own_lid.clone()]
+            .into_iter()
+            .filter(|address| !address.is_empty())
+            .collect()
+    }
+
+    fn request_community_details(&mut self, id: CommunityId) -> BackendResult<()> {
+        self.poll();
+        let jid = self.community_jid(id)?;
+        if !self.community_details_requested.contains(&jid) {
+            // The query side's per-community fetches, once
+            // per community per session; the latch stands
+            // only when both sends left, the egui rule.
+            let subgroups_sent =
+                self.send(WireCommand::FetchCommunitySubgroups { community_jid: jid.clone() });
+            let members_sent = self
+                .send(WireCommand::FetchCommunityLinkedParticipants { community_jid: jid.clone() });
+            if subgroups_sent.is_ok() && members_sent.is_ok() {
+                self.community_details_requested.insert(jid.clone());
+            } else {
+                subgroups_sent?;
+                members_sent?;
+            }
+        }
+        // The parent member list names the own-admin role;
+        // link candidates need theirs learned the same
+        // way, only for groups whose role is unknown.
+        let mut member_fetches = vec![jid.clone()];
+        member_fetches.extend(
+            self.chats
+                .iter()
+                .filter(|(chat_jid, entry)| {
+                    entry.chat.is_group()
+                        && entry.parent_jid.is_none()
+                        && !entry.is_parent
+                        && chat_jid.as_str() != jid
+                        && !self.group_own_admin.contains_key(chat_jid.as_str())
+                })
+                .map(|(chat_jid, _)| chat_jid.clone()),
+        );
+        for chat_jid in member_fetches {
+            if self.group_members_requested.contains(&chat_jid) {
+                continue;
+            }
+            if self.send(WireCommand::FetchGroupMembers { chat_jid: chat_jid.clone() }).is_ok() {
+                self.group_members_requested.insert(chat_jid);
+            }
+        }
+        Ok(())
+    }
+
+    fn create_community(&mut self, name: &str, description: Option<&str>) -> BackendResult<()> {
+        self.poll();
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(BackendError::Invalid("community name is required"));
+        }
+        let description =
+            description.map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned);
+        self.send(WireCommand::CreateCommunity {
+            name: name.to_owned(),
+            description: description.clone(),
+        })?;
+        self.pending_community_create = Some(description);
+        self.pending_community_actions.push(PendingCommunityAction {
+            kind: CommunityActionKind::Create,
+            community_jid: None,
+            exit_snapshot: None,
+        });
+        Ok(())
+    }
+
+    fn create_community_subgroup(&mut self, id: CommunityId, name: &str) -> BackendResult<()> {
+        self.poll();
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(BackendError::Invalid("group name is required"));
+        }
+        let jid = self.community_jid(id)?;
+        self.send(WireCommand::CreateCommunitySubgroup {
+            community_jid: jid.clone(),
+            name: name.to_owned(),
+        })?;
+        self.pending_community_actions.push(PendingCommunityAction {
+            kind: CommunityActionKind::CreateSubgroup,
+            community_jid: Some(jid),
+            exit_snapshot: None,
+        });
+        Ok(())
+    }
+
+    fn join_community_group(&mut self, id: CommunityId, group: ChatId) -> BackendResult<()> {
+        self.poll();
+        let jid = self.community_jid(id)?;
+        // The joinable subgroup has no roster row yet, so
+        // its wire identity comes from the interning map
+        // alone, not the roster-filtered lookup.
+        let subgroup_jid =
+            self.ids().chat_wire.get(&group).cloned().ok_or(BackendError::UnknownChat(group))?;
+        self.send(WireCommand::JoinCommunitySubgroup { community_jid: jid.clone(), subgroup_jid })?;
+        self.pending_community_actions.push(PendingCommunityAction {
+            kind: CommunityActionKind::JoinGroup(group),
+            community_jid: Some(jid),
+            exit_snapshot: None,
+        });
+        Ok(())
+    }
+
+    fn link_community_group(&mut self, id: CommunityId, group: ChatId) -> BackendResult<()> {
+        self.poll();
+        let jid = self.community_jid(id)?;
+        let group_jid = self.chat_jid(group)?;
+        self.send(WireCommand::LinkCommunityGroups {
+            community_jid: jid.clone(),
+            group_jids: vec![group_jid],
+        })?;
+        self.pending_community_actions.push(PendingCommunityAction {
+            kind: CommunityActionKind::LinkGroup,
+            community_jid: Some(jid),
+            exit_snapshot: None,
+        });
+        Ok(())
+    }
+
+    fn unlink_community_group(&mut self, id: CommunityId, group: ChatId) -> BackendResult<()> {
+        self.poll();
+        let jid = self.community_jid(id)?;
+        let group_jid = self.chat_jid(group)?;
+        self.send(WireCommand::UnlinkCommunityGroups {
+            community_jid: jid.clone(),
+            group_jids: vec![group_jid],
+        })?;
+        self.pending_community_actions.push(PendingCommunityAction {
+            kind: CommunityActionKind::UnlinkGroup,
+            community_jid: Some(jid),
+            exit_snapshot: None,
+        });
+        Ok(())
+    }
+
+    fn remove_community_member(&mut self, id: CommunityId, address: &str) -> BackendResult<()> {
+        self.poll();
+        let jid = self.community_jid(id)?;
+        self.send(WireCommand::RemoveCommunityParticipants {
+            community_jid: jid.clone(),
+            participants: vec![address.to_owned()],
+        })?;
+        self.pending_community_actions.push(PendingCommunityAction {
+            kind: CommunityActionKind::RemoveMember,
+            community_jid: Some(jid),
+            exit_snapshot: None,
+        });
+        Ok(())
+    }
+
+    fn set_community_member_admin(
+        &mut self,
+        id: CommunityId,
+        address: &str,
+        admin: bool,
+    ) -> BackendResult<()> {
+        self.poll();
+        let jid = self.community_jid(id)?;
+        let op = if admin { ParticipantOp::Promote } else { ParticipantOp::Demote };
+        self.send(WireCommand::GroupParticipants {
+            chat_jid: jid.clone(),
+            participants: vec![address.to_owned()],
+            op,
+        })?;
+        // The refreshed member list shows the result and
+        // settles the action, the egui op's second leg.
+        self.send(WireCommand::FetchGroupMembers { chat_jid: jid.clone() })?;
+        self.pending_community_actions.push(PendingCommunityAction {
+            kind: CommunityActionKind::MemberAdmin,
+            community_jid: Some(jid),
+            exit_snapshot: None,
+        });
+        Ok(())
+    }
+
+    fn fetch_community_invite(&mut self, id: CommunityId, reset: bool) -> BackendResult<()> {
+        self.poll();
+        let jid = self.community_jid(id)?;
+        self.send(WireCommand::FetchGroupInviteLink { chat_jid: jid.clone(), reset })?;
+        if reset {
+            // The old link is being revoked: it must not
+            // stay copyable while the fresh one is in
+            // flight, or after a failure.
+            if let Some(community) = self.communities.get_mut(&jid) {
+                community.invite_link = None;
+            }
+            if let Some(snapshot) = self.community_snapshot(&jid) {
+                self.pending.push(PortEvent::CommunityUpdated(snapshot));
+            }
+        }
+        self.pending_community_actions.push(PendingCommunityAction {
+            kind: if reset {
+                CommunityActionKind::ResetInvite
+            } else {
+                CommunityActionKind::FetchInvite
+            },
+            community_jid: Some(jid),
+            exit_snapshot: None,
+        });
+        Ok(())
+    }
+
+    fn deactivate_community(&mut self, id: CommunityId) -> BackendResult<()> {
+        self.poll();
+        let jid = self.community_jid(id)?;
+        // Nothing changes locally until the answer lands.
+        self.send(WireCommand::DeactivateCommunity { community_jid: jid.clone() })?;
+        self.pending_community_actions.push(PendingCommunityAction {
+            kind: CommunityActionKind::Deactivate,
+            community_jid: Some(jid),
+            exit_snapshot: None,
+        });
+        Ok(())
+    }
+
+    fn exit_community(&mut self, id: CommunityId) -> BackendResult<()> {
+        self.poll();
+        let jid = self.community_jid(id)?;
+        // Leaving the announcement group is leaving the
+        // community, the egui exit rule.
+        self.send(WireCommand::LeaveGroup { chat_jid: jid.clone() })?;
+        let snapshot = self.communities.remove(&jid);
+        let previous = self.chats.get(&jid).is_some_and(|entry| entry.chat.archived);
+        self.pending_leave.entry(jid.clone()).or_insert(previous);
+        if let Some(entry) = self.chats.get_mut(&jid) {
+            entry.chat.archived = true;
+        }
+        self.push_chat_upsert(&jid);
+        self.pending_community_actions.push(PendingCommunityAction {
+            kind: CommunityActionKind::Exit,
+            community_jid: Some(jid.clone()),
+            exit_snapshot: snapshot,
+        });
+        // No success event stands behind LeaveGroup; the
+        // optimistic removal is the settlement the shell
+        // closes on, and a failure settlement restores
+        // the community whole.
+        self.pending.push(PortEvent::CommunityActionSettled {
+            community_id: Some(id),
+            action: CommunityActionKind::Exit,
+            success: true,
+            message: None,
+        });
+        Ok(())
+    }
+
+    fn preview_invite_link(&mut self, link: &str) -> BackendResult<()> {
+        self.poll();
+        let link = link.trim();
+        if link.is_empty() {
+            return Err(BackendError::Invalid("invite link is required"));
+        }
+        self.send(WireCommand::FetchGroupInviteInfo { link: link.to_owned() })?;
+        self.pending_invite_preview = Some(link.to_owned());
+        Ok(())
+    }
+
+    fn join_by_invite_link(&mut self, link: &str) -> BackendResult<()> {
+        self.poll();
+        let link = link.trim();
+        if link.is_empty() {
+            return Err(BackendError::Invalid("invite link is required"));
+        }
+        self.send(WireCommand::JoinGroupByLink { link: link.to_owned() })?;
+        self.pending_community_actions.push(PendingCommunityAction {
+            kind: CommunityActionKind::JoinByLink,
+            community_jid: None,
+            exit_snapshot: None,
+        });
+        Ok(())
+    }
+
     fn calls(&self) -> Vec<Call> {
         let mut calls: Vec<Call> = self
             .calls
@@ -2876,6 +3678,341 @@ mod tests {
         let chat_id = live.chats(ChatFilter::All, "")[0].id;
         live.drain_events();
         (live, cmd_rx, chat_id)
+    }
+
+    fn community_seeded() -> (LiveBackend, MpscReceiver<WireCommand>, CommunityId) {
+        let (mut live, cmd_rx) = manual();
+        let mut parent = live_chat(COMMUNITY, "Informatika 26", LiveChatKind::Group, 1_700_000_400);
+        parent.is_parent = true;
+        parent.parent_jid = Some(COMMUNITY.to_owned());
+        parent.preview = "Praktikum pindah lab".to_owned();
+        live.apply_wire_event(WireEvent::ChatUpsert(parent));
+        let mut subgroup = live_chat(GROUP, "General", LiveChatKind::Group, 1_700_000_200);
+        subgroup.parent_jid = Some(COMMUNITY.to_owned());
+        live.apply_wire_event(WireEvent::ChatUpsert(subgroup));
+        live.apply_wire_event(WireEvent::ParticipatingCommunities {
+            communities: vec![CommunityOverview {
+                jid: COMMUNITY.to_owned(),
+                name: Some("Informatika 26".to_owned()),
+                description: Some("Komunitas angkatan".to_owned()),
+                participant_count: Some(114),
+            }],
+        });
+        let id = live.communities()[0].id;
+        live.drain_events();
+        (live, cmd_rx, id)
+    }
+
+    #[test]
+    fn community_details_fetch_once_and_structure_derives() {
+        let (mut live, cmd_rx, id) = community_seeded();
+        live.request_community_details(id).unwrap();
+        let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert!(sent.iter().any(|cmd| matches!(
+            cmd,
+            WireCommand::FetchCommunitySubgroups { community_jid } if community_jid == COMMUNITY
+        )));
+        assert!(sent.iter().any(|cmd| matches!(
+            cmd,
+            WireCommand::FetchCommunityLinkedParticipants { community_jid }
+                if community_jid == COMMUNITY
+        )));
+        assert!(sent.iter().any(|cmd| matches!(
+            cmd,
+            WireCommand::FetchGroupMembers { chat_jid } if chat_jid == COMMUNITY
+        )));
+        // Fetch-once: a second ask sends nothing new.
+        live.request_community_details(id).unwrap();
+        assert!(cmd_rx.try_recv().is_err());
+
+        live.apply_wire_event(WireEvent::CommunitySubgroups {
+            community_jid: COMMUNITY.to_owned(),
+            subgroups: vec![
+                CommunitySubgroupInfo {
+                    jid: GROUP.to_owned(),
+                    subject: "General".to_owned(),
+                    participant_count: Some(40),
+                    is_default_sub_group: false,
+                    is_general_chat: true,
+                    is_hidden_group: false,
+                },
+                CommunitySubgroupInfo {
+                    jid: "120207333333333333@g.us".to_owned(),
+                    subject: "Praktikum".to_owned(),
+                    participant_count: Some(38),
+                    is_default_sub_group: false,
+                    is_general_chat: false,
+                    is_hidden_group: false,
+                },
+            ],
+        });
+        live.apply_wire_event(WireEvent::GroupMembers {
+            chat_jid: COMMUNITY.to_owned(),
+            members: vec![
+                (DM.to_owned(), "Sarah Miller".to_owned(), false, None),
+                ("10000000002@s.whatsapp.net".to_owned(), "Bimo".to_owned(), true, None),
+            ],
+            own_admin: true,
+            own_label: None,
+        });
+        let community = &live.communities()[0];
+        assert_eq!(community.description.as_deref(), Some("Komunitas angkatan"));
+        assert_eq!(community.announcement, "Praktikum pindah lab");
+        assert!(community.announcement_chat.is_some());
+        assert_eq!(community.groups.len(), 1);
+        assert_eq!(community.other_groups.len(), 1);
+        assert_eq!(community.other_groups[0].name, "Praktikum");
+        assert_eq!(community.members.len(), 2);
+        assert!(community.own_admin);
+
+        // A failed query releases the latch.
+        live.apply_wire_event(WireEvent::CommunityQueryFailed {
+            community_jid: Some(COMMUNITY.to_owned()),
+            message: "query failed".to_owned(),
+        });
+        live.drain_events();
+        live.request_community_details(id).unwrap();
+        assert!(cmd_rx
+            .try_iter()
+            .any(|cmd| matches!(cmd, WireCommand::FetchCommunitySubgroups { .. })));
+    }
+
+    #[test]
+    fn community_actions_dispatch_and_settle() {
+        let (mut live, cmd_rx, id) = community_seeded();
+        let other = {
+            live.apply_wire_event(WireEvent::CommunitySubgroups {
+                community_jid: COMMUNITY.to_owned(),
+                subgroups: vec![CommunitySubgroupInfo {
+                    jid: "120207333333333333@g.us".to_owned(),
+                    subject: "Praktikum".to_owned(),
+                    participant_count: Some(38),
+                    is_default_sub_group: false,
+                    is_general_chat: false,
+                    is_hidden_group: false,
+                }],
+            });
+            live.communities()[0].other_groups[0].id
+        };
+        live.drain_events();
+
+        // Join subgroup: dispatch, approval settlement.
+        live.join_community_group(id, other).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::JoinCommunitySubgroup { ref subgroup_jid, .. })
+                if subgroup_jid == "120207333333333333@g.us"
+        ));
+        live.apply_wire_event(WireEvent::CommunitySubgroupJoinApprovalRequired {
+            community_jid: COMMUNITY.to_owned(),
+            subgroup_jid: "120207333333333333@g.us".to_owned(),
+        });
+        let events = live.drain_events();
+        assert!(events.iter().any(|event| matches!(
+            event,
+            PortEvent::CommunityActionSettled {
+                action: CommunityActionKind::JoinGroup(group),
+                success: true,
+                message: Some(message),
+                ..
+            } if *group == other && message.contains("pending approval")
+        )));
+
+        // Create subgroup settles on its answer and files
+        // the group under the community.
+        live.create_community_subgroup(id, "Tugas").unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::CreateCommunitySubgroup { ref name, .. }) if name == "Tugas"
+        ));
+        let mut created =
+            live_chat("120207444444444444@g.us", "Tugas", LiveChatKind::Group, 1_700_000_500);
+        created.parent_jid = Some(COMMUNITY.to_owned());
+        live.apply_wire_event(WireEvent::CommunitySubgroupCreated {
+            community_jid: COMMUNITY.to_owned(),
+            group: created,
+        });
+        assert!(live.communities()[0].groups.len() >= 2);
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::CommunityActionSettled {
+                action: CommunityActionKind::CreateSubgroup,
+                success: true,
+                ..
+            }
+        )));
+
+        // Invite fetch and reset: reset drops the standing
+        // link at dispatch.
+        live.fetch_community_invite(id, false).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::FetchGroupInviteLink { reset: false, .. })
+        ));
+        live.apply_wire_event(WireEvent::GroupInviteLink {
+            chat_jid: COMMUNITY.to_owned(),
+            link: "https://chat.whatsapp.com/abc".to_owned(),
+        });
+        assert_eq!(
+            live.communities()[0].invite_link.as_deref(),
+            Some("https://chat.whatsapp.com/abc")
+        );
+        live.drain_events();
+        live.fetch_community_invite(id, true).unwrap();
+        assert!(live.communities()[0].invite_link.is_none());
+        let _ = cmd_rx.try_recv();
+
+        // Member admin change dispatches the op plus the
+        // member refresh, settles on the refreshed list.
+        live.set_community_member_admin(id, DM, true).unwrap();
+        let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert!(sent.iter().any(|cmd| matches!(
+            cmd,
+            WireCommand::GroupParticipants { op: ParticipantOp::Promote, .. }
+        )));
+        assert!(sent.iter().any(|cmd| matches!(cmd, WireCommand::FetchGroupMembers { .. })));
+        live.apply_wire_event(WireEvent::GroupMembers {
+            chat_jid: COMMUNITY.to_owned(),
+            members: vec![(DM.to_owned(), "Sarah Miller".to_owned(), true, None)],
+            own_admin: true,
+            own_label: None,
+        });
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::CommunityActionSettled {
+                action: CommunityActionKind::MemberAdmin,
+                success: true,
+                ..
+            }
+        )));
+
+        // A wire error settles the oldest pending action
+        // as failed (the invite reset still stands).
+        live.apply_wire_event(WireEvent::Error { message: "reset refused".to_owned() });
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::CommunityActionSettled {
+                action: CommunityActionKind::ResetInvite,
+                success: false,
+                ..
+            }
+        )));
+    }
+
+    #[test]
+    fn community_create_exit_and_deactivate_settle() {
+        let (mut live, cmd_rx, id) = community_seeded();
+
+        // Create settles on CommunityCreated and files the
+        // pending description.
+        live.create_community("Kelas Pagi", Some("Info kelas")).unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::CreateCommunity { .. })));
+        live.apply_wire_event(WireEvent::CommunityCreated {
+            jid: "120207555555555555@g.us".to_owned(),
+            name: "Kelas Pagi".to_owned(),
+        });
+        let created = live
+            .communities()
+            .into_iter()
+            .find(|community| community.name == "Kelas Pagi")
+            .unwrap();
+        assert_eq!(created.description.as_deref(), Some("Info kelas"));
+        assert!(created.own_admin);
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::CommunityActionSettled {
+                action: CommunityActionKind::Create,
+                success: true,
+                ..
+            }
+        )));
+
+        // Exit removes optimistically; LeaveGroupFailed
+        // restores the community whole.
+        live.exit_community(id).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::LeaveGroup { ref chat_jid }) if chat_jid == COMMUNITY
+        ));
+        assert!(!live.communities().iter().any(|community| community.id == id));
+        live.drain_events();
+        live.apply_wire_event(WireEvent::LeaveGroupFailed {
+            chat_jid: COMMUNITY.to_owned(),
+            message: "leave refused".to_owned(),
+        });
+        assert!(live.communities().iter().any(|community| community.id == id));
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::CommunityActionSettled {
+                action: CommunityActionKind::Exit,
+                success: false,
+                ..
+            }
+        )));
+
+        // Deactivate waits for its answer, then subgroups
+        // survive unparented and the parent chat drops.
+        live.deactivate_community(id).unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::DeactivateCommunity { .. })));
+        assert!(live.communities().iter().any(|community| community.id == id));
+        live.apply_wire_event(WireEvent::CommunityDeactivated {
+            community_jid: COMMUNITY.to_owned(),
+        });
+        assert!(!live.communities().iter().any(|community| community.id == id));
+        assert!(live.chats(ChatFilter::All, "").iter().any(|chat| chat.name == "General"));
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::CommunityActionSettled {
+                action: CommunityActionKind::Deactivate,
+                success: true,
+                community_id: Some(settled),
+                ..
+            } if *settled == id
+        )));
+    }
+
+    #[test]
+    fn invite_preview_and_join_by_link_settle() {
+        let (mut live, cmd_rx, _id) = community_seeded();
+        live.preview_invite_link("https://chat.whatsapp.com/abc").unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchGroupInviteInfo { .. })));
+        // A stale answer for another link is dropped.
+        live.apply_wire_event(WireEvent::GroupInviteInfo {
+            link: "https://chat.whatsapp.com/other".to_owned(),
+            group_jid: GROUP.to_owned(),
+            title: "Other".to_owned(),
+            member_count: 3,
+            description: None,
+            creator_jid: None,
+        });
+        assert!(live.drain_events().is_empty());
+        live.apply_wire_event(WireEvent::GroupInviteInfo {
+            link: "https://chat.whatsapp.com/abc".to_owned(),
+            group_jid: COMMUNITY.to_owned(),
+            title: "Informatika 26".to_owned(),
+            member_count: 114,
+            description: None,
+            creator_jid: None,
+        });
+        let events = live.drain_events();
+        assert!(events.iter().any(|event| matches!(
+            event,
+            PortEvent::InvitePreviewReady(preview)
+                if preview.title == "Informatika 26" && preview.community
+        )));
+
+        live.join_by_invite_link("https://chat.whatsapp.com/abc").unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::JoinGroupByLink { .. })));
+        live.apply_wire_event(WireEvent::JoinRequestPending);
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::CommunityActionSettled {
+                action: CommunityActionKind::JoinByLink,
+                success: true,
+                message: Some(_),
+                ..
+            }
+        )));
     }
 
     #[test]

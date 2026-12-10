@@ -1420,7 +1420,7 @@ mod driver {
                 .map(|community| communities::Community {
                     id: community.id.0.to_string(),
                     name: community.name.clone(),
-                    description: None,
+                    description: community.description.clone(),
                     photo: None,
                     announcement: (!community.announcement.is_empty()).then(|| {
                         communities::GroupRow {
@@ -1437,12 +1437,55 @@ mod driver {
                             photo: None,
                         }
                     }),
-                    groups: Vec::new(),
-                    other_groups: Vec::new(),
-                    members: Vec::new(),
-                    own_admin: false,
-                    invite_link: None,
-                    link_candidates: candidates.clone(),
+                    groups: candidates
+                        .iter()
+                        .filter(|row| {
+                            row.id.parse::<u32>().is_ok_and(|raw| {
+                                community.groups.contains(&crate::model::ChatId(raw))
+                            })
+                        })
+                        .cloned()
+                        .collect(),
+                    other_groups: community
+                        .other_groups
+                        .iter()
+                        .map(|group| communities::GroupRow {
+                            id: group.id.0.to_string(),
+                            title: group.name.clone(),
+                            preview: None,
+                            time: String::new(),
+                            unread: 0,
+                            mentions: 0,
+                            muted: false,
+                            pinned: false,
+                            archived: false,
+                            member_count: group.member_count.map(u64::from),
+                            photo: None,
+                        })
+                        .collect(),
+                    members: community
+                        .members
+                        .iter()
+                        .map(|member| communities::MemberRow {
+                            address: member.address.clone(),
+                            label: member.label.clone(),
+                            detail: None,
+                            admin: member.admin,
+                            member_label: member.member_label.clone(),
+                            photo: None,
+                        })
+                        .collect(),
+                    own_admin: community.own_admin,
+                    invite_link: community.invite_link.clone(),
+                    link_candidates: candidates
+                        .iter()
+                        .filter(|row| {
+                            row.id.parse::<u32>().is_ok_and(|raw| {
+                                community.link_candidates.contains(&crate::model::ChatId(raw))
+                            })
+                        })
+                        .cloned()
+                        .collect(),
                 })
                 .collect();
             let call_contacts = model

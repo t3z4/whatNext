@@ -1588,3 +1588,58 @@ Main and staging are never touched. PR #624 stays draft.
   real linked account (no QR scan in this lane), the
   deep door pages and Back return in a real GPU window,
   and GPU-window compositing.
+- Batch 16 communities wiring lane (branch
+  `feat/gpui-comm16-wire`, base `44d771a`): every
+  Communities unavailable toast became a real action
+  over new port vocabulary, grounded in the egui
+  panels and the backend contract. The port model
+  community now carries description, announcement chat,
+  joined and joinable subgroups, members, own-admin,
+  invite link and link candidates; the live adapter
+  derives them from the participating set (replaced
+  wholesale on its answer), subgroup and
+  linked-participant queries (fetch-once per community,
+  latch released on `CommunityQueryFailed`), parent
+  member lists (own-admin and candidate roles) and
+  parent tags. Wired with dispatch plus settlement
+  (`CommunityActionSettled`, the egui rule): create
+  community (pending description filed on
+  `CommunityCreated`), create subgroup, join subgroup
+  (approval-pending notice), link and unlink (refusal
+  counts spoken), remove member, member promote and
+  demote (parent `GroupParticipants` plus the member
+  refresh that settles it), invite fetch and reset (a
+  dispatched reset drops the standing link at once),
+  deactivate (nothing local until `CommunityDeactivated`,
+  subgroups survive unparented, parent chat drops),
+  exit community (`LeaveGroup` on the parent,
+  optimistic removal restored whole on
+  `LeaveGroupFailed`), join by link two-step
+  (`FetchGroupInviteInfo` preview, stale answers
+  dropped, then `JoinGroupByLink` settled by the
+  joined row or `JoinRequestPending`), the announcement
+  row opening the parent chat when the roster carries
+  it, and the examples link opening the native FAQ
+  page. Generic wire `Error` settles the oldest pending
+  community action as failed with rollback, since the
+  contract reports those failures that way. Demo
+  implements the same actions locally (labelled demo
+  invite fixture, seeded admin community with members
+  and a joinable subgroup); join by link stays live
+  only in demo, the egui dialog rule, and the shell now
+  passes real `live_mode` and own addresses. Still
+  honestly unavailable: the create photo picker (no OS
+  picker behind the GPUI shell on any surface) and the
+  seeded demo announcement chat (no chat behind that
+  row; a demo-created community's announcement opens).
+  Gate on the lane box (folk-upstash-134,
+  still-drake-30601, changed-file sha256 verified
+  identical local versus box before and after
+  formatting): fmt clean, clippy `--all-targets
+  -D warnings` clean with and without `headless-shots`,
+  467 tests passed in both configurations (1 ignored
+  capture with the feature). Still UNVERIFIED: every
+  live community wire path against a real linked
+  account (no QR scan in this lane), member photos and
+  detail lines (the port carries neither), and
+  GPU-window compositing.

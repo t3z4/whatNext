@@ -366,14 +366,91 @@ pub struct Channel {
     pub last_activity: i64,
 }
 
+/// One member of a community's parent group, as the
+/// linked-participants report (or the parent member list
+/// fallback) carries them: address, display label, admin
+/// flag and the member's own label. The egui `MemberRow`
+/// shape minus photo and detail, which the port does not
+/// carry yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommunityMember {
+    pub address: String,
+    pub label: String,
+    pub admin: bool,
+    pub member_label: Option<String>,
+}
+
+/// A subgroup of a community this account has not joined:
+/// no roster chat stands behind it, so the row carries
+/// its own title and reported member count. Its id is
+/// interned like a chat id so joining files the roster
+/// row under the same identity.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommunityOtherGroup {
+    pub id: ChatId,
+    pub name: String,
+    pub member_count: Option<u32>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Community {
     pub id: CommunityId,
     pub name: String,
+    /// The community description, when reported. Never
+    /// the announcement preview relabelled.
+    pub description: Option<String>,
     pub member_count: u32,
     pub unread_count: u32,
+    /// The announcement group's latest preview text, empty
+    /// when none is known.
     pub announcement: String,
+    /// The announcement (parent) group's chat, when the
+    /// roster carries it. `None` in the seeded demo data,
+    /// whose announcement row has no chat behind it.
+    pub announcement_chat: Option<ChatId>,
+    /// Joined subgroups, as roster chat ids.
+    pub groups: Vec<ChatId>,
+    /// Subgroups this account can still join.
+    pub other_groups: Vec<CommunityOtherGroup>,
+    /// The parent group's members; empty until fetched
+    /// (and in surfaces that never asked).
+    pub members: Vec<CommunityMember>,
+    /// Whether this account admins the community. Gates
+    /// every management control, the egui rule.
+    pub own_admin: bool,
+    /// The community invite link, once fetched. A reset
+    /// dispatch clears it at once so a revoked link never
+    /// stays copyable.
+    pub invite_link: Option<String>,
+    /// Groups that could be linked in: own-admin groups
+    /// carrying no community of their own.
+    pub link_candidates: Vec<ChatId>,
     pub last_activity: i64,
+}
+
+impl Community {
+    /// A community with no structure learned yet: the
+    /// shape a fresh overview or a demo create starts
+    /// from, filled in as answers land.
+    #[must_use]
+    pub fn bare(id: CommunityId, name: String) -> Self {
+        Self {
+            id,
+            name,
+            description: None,
+            member_count: 0,
+            unread_count: 0,
+            announcement: String::new(),
+            announcement_chat: None,
+            groups: Vec::new(),
+            other_groups: Vec::new(),
+            members: Vec::new(),
+            own_admin: false,
+            invite_link: None,
+            link_candidates: Vec::new(),
+            last_activity: 0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -699,22 +776,62 @@ impl DemoModel {
             },
         ];
 
+        // Labelled demo fixtures in the same shape the live
+        // adapter derives: Informatika 26 is admined by this
+        // account with Studio Slicing linked in, a joinable
+        // subgroup and a member list, so the management
+        // surface paints in demo; Rust Indonesia is a plain
+        // membership. The invite link starts unfetched, the
+        // native order.
         let communities = vec![
             Community {
-                id: CommunityId(1),
-                name: "Informatika 26".to_owned(),
+                description: Some("Komunitas mahasiswa Informatika angkatan 26.".to_owned()),
                 member_count: 114,
                 unread_count: 4,
                 announcement: "Praktikum minggu ini pindah ke lab 3.".to_owned(),
+                groups: vec![ChatId(2)],
+                other_groups: vec![CommunityOtherGroup {
+                    id: ChatId(201),
+                    name: "Praktikum Fisika".to_owned(),
+                    member_count: Some(38),
+                }],
+                members: vec![
+                    CommunityMember {
+                        address: "you@s.whatsapp.net".to_owned(),
+                        label: "You".to_owned(),
+                        admin: true,
+                        member_label: None,
+                    },
+                    CommunityMember {
+                        address: "alya@s.whatsapp.net".to_owned(),
+                        label: "Alya Prameswari".to_owned(),
+                        admin: true,
+                        member_label: None,
+                    },
+                    CommunityMember {
+                        address: "bimo@s.whatsapp.net".to_owned(),
+                        label: "Bimo Aditama".to_owned(),
+                        admin: false,
+                        member_label: None,
+                    },
+                    CommunityMember {
+                        address: "citra@s.whatsapp.net".to_owned(),
+                        label: "Citra Lestari".to_owned(),
+                        admin: false,
+                        member_label: None,
+                    },
+                ],
+                own_admin: true,
+                link_candidates: vec![ChatId(5)],
                 last_activity: at(3, 10, 15),
+                ..Community::bare(CommunityId(1), "Informatika 26".to_owned())
             },
             Community {
-                id: CommunityId(2),
-                name: "Rust Indonesia".to_owned(),
+                description: Some("Komunitas Rust Indonesia.".to_owned()),
                 member_count: 2_340,
-                unread_count: 0,
                 announcement: "Meetup bulan depan di Jakarta.".to_owned(),
                 last_activity: at(1, 19, 45),
+                ..Community::bare(CommunityId(2), "Rust Indonesia".to_owned())
             },
         ];
 
@@ -1377,6 +1494,208 @@ impl DemoModel {
         }
     }
 
+    fn community_mut(&mut self, id: CommunityId) -> Option<&mut Community> {
+        self.communities.iter_mut().find(|c| c.id == id)
+    }
+
+    fn next_chat_id(&self) -> ChatId {
+        let from_chats = self.chats.iter().map(|chat| chat.id.0).max().unwrap_or(0);
+        let from_other = self
+            .communities
+            .iter()
+            .flat_map(|community| community.other_groups.iter().map(|group| group.id.0))
+            .max()
+            .unwrap_or(0);
+        ChatId(from_chats.max(from_other) + 1)
+    }
+
+    /// Creates a community locally, the demo counterpart of
+    /// the wire `CreateCommunity`: the announcement group
+    /// is a real roster chat under the community's name,
+    /// this account admins it, and the community lands at
+    /// the head of the list. `None` for a blank name.
+    pub fn create_community(
+        &mut self,
+        name: &str,
+        description: Option<&str>,
+    ) -> Option<CommunityId> {
+        let name = name.trim();
+        if name.is_empty() {
+            return None;
+        }
+        let chat_id = self.next_chat_id();
+        let at = self.tick();
+        let mut announcement = Chat::new(chat_id.0, name, ChatKind::Group, "", at);
+        announcement.subtitle = "Announcements".to_owned();
+        self.chats.push(announcement);
+        let id = CommunityId(
+            self.communities.iter().map(|community| community.id.0).max().unwrap_or(0) + 1,
+        );
+        let mut community = Community::bare(id, name.to_owned());
+        community.description =
+            description.map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned);
+        community.member_count = 1;
+        community.announcement_chat = Some(chat_id);
+        community.own_admin = true;
+        community.last_activity = at;
+        self.communities.insert(0, community);
+        Some(id)
+    }
+
+    /// Creates a subgroup inside a community: a real group
+    /// chat filed under it. `None` for an unknown
+    /// community or a blank name.
+    pub fn create_community_subgroup(&mut self, id: CommunityId, name: &str) -> Option<ChatId> {
+        let name = name.trim();
+        if name.is_empty() || self.community_mut(id).is_none() {
+            return None;
+        }
+        let chat_id = self.next_chat_id();
+        let at = self.tick();
+        self.chats.push(Chat::new(chat_id.0, name, ChatKind::Group, "", at));
+        if let Some(community) = self.community_mut(id) {
+            community.groups.push(chat_id);
+            community.last_activity = at;
+        }
+        Some(chat_id)
+    }
+
+    /// Joins a not-yet-joined subgroup: it becomes a roster
+    /// group chat under the community. `false` when the
+    /// group is not joinable here.
+    pub fn join_community_group(&mut self, id: CommunityId, group: ChatId) -> bool {
+        let Some(community) = self.community_mut(id) else {
+            return false;
+        };
+        let Some(at) = community.other_groups.iter().position(|other| other.id == group) else {
+            return false;
+        };
+        let other = community.other_groups.remove(at);
+        community.groups.push(group);
+        let at = self.tick();
+        let mut chat = Chat::new(group.0, &other.name, ChatKind::Group, "", at);
+        chat.last_activity = at;
+        self.chats.push(chat);
+        true
+    }
+
+    /// Links an existing group into a community. `false`
+    /// for an unknown community, a non-group chat, or a
+    /// group already filed under a community.
+    pub fn link_community_group(&mut self, id: CommunityId, group: ChatId) -> bool {
+        let is_group = self.chat(group).is_some_and(|chat| chat.is_group());
+        let filed = self.communities.iter().any(|community| {
+            community.groups.contains(&group) || community.announcement_chat == Some(group)
+        });
+        if !is_group || filed {
+            return false;
+        }
+        let Some(community) = self.community_mut(id) else {
+            return false;
+        };
+        community.groups.push(group);
+        community.link_candidates.retain(|candidate| *candidate != group);
+        true
+    }
+
+    /// Unlinks a subgroup; the group survives standalone.
+    pub fn unlink_community_group(&mut self, id: CommunityId, group: ChatId) -> bool {
+        let Some(community) = self.community_mut(id) else {
+            return false;
+        };
+        let before = community.groups.len();
+        community.groups.retain(|filed| *filed != group);
+        if community.groups.len() == before {
+            return false;
+        }
+        if !community.link_candidates.contains(&group) {
+            community.link_candidates.push(group);
+        }
+        true
+    }
+
+    /// Removes a member from the whole community.
+    pub fn remove_community_member(&mut self, id: CommunityId, address: &str) -> bool {
+        let Some(community) = self.community_mut(id) else {
+            return false;
+        };
+        let before = community.members.len();
+        community.members.retain(|member| member.address != address);
+        if community.members.len() == before {
+            return false;
+        }
+        community.member_count = community.member_count.saturating_sub(1);
+        true
+    }
+
+    /// Promotes or demotes a community member.
+    pub fn set_community_member_admin(
+        &mut self,
+        id: CommunityId,
+        address: &str,
+        admin: bool,
+    ) -> bool {
+        let Some(community) = self.community_mut(id) else {
+            return false;
+        };
+        match community.members.iter_mut().find(|member| member.address == address) {
+            Some(member) => {
+                member.admin = admin;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Fetches (or resets) the demo invite link. The link
+    /// is a labelled demo fixture, never a real invite:
+    /// it names the demo community and a reset generation.
+    pub fn fetch_community_invite(&mut self, id: CommunityId, reset: bool) -> Option<String> {
+        let community = self.community_mut(id)?;
+        if reset || community.invite_link.is_none() {
+            let generation = community
+                .invite_link
+                .as_deref()
+                .and_then(|link| link.rsplit('-').next())
+                .and_then(|tail| tail.parse::<u32>().ok())
+                .map_or(1, |generation| generation + 1);
+            community.invite_link =
+                Some(format!("https://chat.whatsapp.com/demo-community-{}-{generation}", id.0));
+        }
+        community.invite_link.clone()
+    }
+
+    /// Deactivates a community: subgroups survive as
+    /// ordinary groups, the announcement chat goes away.
+    pub fn deactivate_community(&mut self, id: CommunityId) -> bool {
+        let Some(at) = self.communities.iter().position(|community| community.id == id) else {
+            return false;
+        };
+        let community = self.communities.remove(at);
+        if let Some(chat_id) = community.announcement_chat {
+            self.chats.retain(|chat| chat.id != chat_id);
+            self.messages.retain(|message| message.chat_id != chat_id);
+            if self.selected_chat == Some(chat_id) {
+                self.selected_chat = None;
+            }
+        }
+        true
+    }
+
+    /// Leaves a community: it drops out of the list and
+    /// its announcement chat is archived, the leave-group
+    /// rule applied to the parent group.
+    pub fn exit_community(&mut self, id: CommunityId) -> bool {
+        let Some(at) = self.communities.iter().position(|community| community.id == id) else {
+            return false;
+        };
+        let community = self.communities.remove(at);
+        if let Some(chat_id) = community.announcement_chat {
+            let _ = self.set_archived(chat_id, true);
+        }
+        true
+    }
+
     // -- calls ---------------------------------------------------------------
 
     /// Most recent call first.
@@ -1721,6 +2040,71 @@ mod tests {
         let order: Vec<u32> = model.calls().iter().map(|c| c.id.0).collect();
         assert_eq!(order, vec![1, 2, 3]);
         assert_eq!(model.missed_call_count(), 1);
+    }
+
+    #[test]
+    fn community_actions_mutate_the_demo_structure() {
+        let mut model = DemoModel::demo();
+        // Create: announcement chat stands, creator admins.
+        let id = model.create_community("Kelas Pagi", Some("Info kelas")).unwrap();
+        let created = &model.communities()[0];
+        assert_eq!(created.id, id);
+        assert!(created.own_admin);
+        let announcement = created.announcement_chat.unwrap();
+        assert!(model.chat(announcement).is_some());
+        assert!(model.create_community("  ", None).is_none());
+
+        // Subgroup, link, unlink.
+        let subgroup = model.create_community_subgroup(id, "Tugas").unwrap();
+        assert!(model.communities()[0].groups.contains(&subgroup));
+        assert!(model.link_community_group(CommunityId(1), ChatId(5)));
+        assert!(!model.link_community_group(CommunityId(1), ChatId(5)));
+        assert!(model.unlink_community_group(CommunityId(1), ChatId(5)));
+        assert!(model
+            .communities()
+            .iter()
+            .find(|community| community.id == CommunityId(1))
+            .unwrap()
+            .link_candidates
+            .contains(&ChatId(5)));
+
+        // Join a joinable subgroup of the seeded community.
+        assert!(model.join_community_group(CommunityId(1), ChatId(201)));
+        assert!(model.chat(ChatId(201)).is_some());
+        assert!(!model.join_community_group(CommunityId(1), ChatId(201)));
+
+        // Member admin change and removal.
+        assert!(model.set_community_member_admin(CommunityId(1), "bimo@s.whatsapp.net", true));
+        assert!(
+            model
+                .communities()
+                .iter()
+                .find(|community| community.id == CommunityId(1))
+                .unwrap()
+                .members
+                .iter()
+                .find(|member| member.address == "bimo@s.whatsapp.net")
+                .unwrap()
+                .admin
+        );
+        assert!(model.remove_community_member(CommunityId(1), "bimo@s.whatsapp.net"));
+        assert!(!model.remove_community_member(CommunityId(1), "bimo@s.whatsapp.net"));
+
+        // Invite fetch stands, reset mints a new generation.
+        let first = model.fetch_community_invite(CommunityId(1), false).unwrap();
+        assert_eq!(model.fetch_community_invite(CommunityId(1), false).unwrap(), first);
+        let reset = model.fetch_community_invite(CommunityId(1), true).unwrap();
+        assert_ne!(reset, first);
+
+        // Deactivate drops the community and its
+        // announcement chat; subgroups survive.
+        assert!(model.deactivate_community(id));
+        assert!(model.chat(announcement).is_none());
+        assert!(model.chat(subgroup).is_some());
+
+        // Exit drops the community.
+        assert!(model.exit_community(CommunityId(2)));
+        assert_eq!(model.communities().len(), 1);
     }
 
     #[test]
