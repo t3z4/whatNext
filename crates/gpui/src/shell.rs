@@ -1809,6 +1809,19 @@ impl Shell {
         self.view = view;
     }
 
+    /// An own-profile save settled on the backend's
+    /// answer. Success needs no notice: the read-back
+    /// already repainted the standing values. A failure
+    /// speaks the backend's words; the editor surface
+    /// keeps its draft for a retry.
+    fn settle_own_profile_save(&mut self, success: bool, message: Option<String>) {
+        if !success {
+            self.pending_notices.push(
+                message.unwrap_or_else(|| "Saving your profile failed.".to_owned()),
+            );
+        }
+    }
+
     /// Toggle a message's star through the port; the drain
     /// rebuilds the snapshot from the confirmed or
     /// optimistic value the backend holds.
@@ -1873,6 +1886,9 @@ impl Shell {
                 }
                 BackendEvent::SettingsChanged(settings) => {
                     self.scheme = scheme_of(settings.theme);
+                }
+                BackendEvent::OwnProfileSaveSettled { success, message } => {
+                    self.settle_own_profile_save(success, message);
                 }
                 BackendEvent::PrivacyChanged => {
                     self.fold_privacy_records();

@@ -317,6 +317,20 @@ pub enum BackendEvent {
     VoiceFetchFailed { message_id: MessageId, message: String },
     /// Settings were replaced; theme and privacy readers re-render.
     SettingsChanged(Settings),
+    /// An own-profile save dispatched through
+    /// [`BackendPort::update_settings`] settled: the live
+    /// adapter answers success only on the backend's
+    /// `OwnProfile` read-back carrying the saved fields,
+    /// and failure on its `OwnProfileSaveFailed`, so the
+    /// editor never claims a save the server refused and
+    /// keeps its draft for a retry. The demo backend
+    /// applies locally and settles success at once.
+    OwnProfileSaveSettled {
+        /// The backend confirmed the saved fields.
+        success: bool,
+        /// The refusal in user words, on failure.
+        message: Option<String>,
+    },
     /// The label set or one association changed, by this
     /// shell's write, its rollback, or app-state sync from
     /// another device; label readers repaint from
@@ -2552,8 +2566,26 @@ pub trait BackendPort {
 
     fn settings(&self) -> Settings;
 
+    /// Asks for a fresh own-profile read-back (name,
+    /// About, photo, reserved username), the editor-open
+    /// refresh. The answer lands in
+    /// [`BackendEvent::SettingsChanged`]. The demo
+    /// backend holds its profile locally and answers at
+    /// once; the live adapter sends the wire
+    /// `FetchOwnProfile`.
+    fn request_own_profile(&mut self) -> BackendResult<()> {
+        Err(BackendError::Unsupported("own profile"))
+    }
+
     /// Replaces settings wholesale; the settings surface edits a copy
     /// and commits it, so partial updates never interleave.
+    /// The profile fields (name, About, photo) are account
+    /// state: the live adapter dispatches them and holds
+    /// the standing values until the backend confirms,
+    /// answering [`BackendEvent::OwnProfileSaveSettled`];
+    /// the demo backend applies them locally and settles
+    /// at once. A second profile save while one is in
+    /// flight is refused, never queued over it.
     fn update_settings(&mut self, settings: Settings) -> BackendResult<()>;
 
     /// Takes every queued event, oldest first. The shell drains once
@@ -4758,12 +4790,28 @@ impl BackendPort for DemoBackend {
         self.model.settings.clone()
     }
 
+    fn request_own_profile(&mut self) -> BackendResult<()> {
+        // The demo profile stands locally; nothing to fetch.
+        Ok(())
+    }
+
     fn update_settings(&mut self, settings: Settings) -> BackendResult<()> {
         if self.model.settings == settings {
             return Ok(());
         }
+        let profile_changed = settings.profile_name != self.model.settings.profile_name
+            || settings.about != self.model.settings.about
+            || settings.own_photo != self.model.settings.own_photo;
         self.model.settings = settings;
         self.events.push(BackendEvent::SettingsChanged(self.model.settings.clone()));
+        if profile_changed {
+            // No account stands behind the demo data, so
+            // the local apply is the settlement.
+            self.events.push(BackendEvent::OwnProfileSaveSettled {
+                success: true,
+                message: None,
+            });
+        }
         Ok(())
     }
 
@@ -5955,10 +6003,13 @@ mod tests {
         backend.update_settings(settings).unwrap();
         assert_eq!(backend.settings().theme, Theme::Light);
         match &backend.drain_events()[..] {
-            [BackendEvent::SettingsChanged(changed)] => {
+            [
+                BackendEvent::SettingsChanged(changed),
+                BackendEvent::OwnProfileSaveSettled { success: true, message: None },
+            ] => {
                 assert_eq!(changed.profile_name, "Rifan");
             }
-            other => panic!("expected one settings event, got {other:?}"),
+            other => panic!("expected settings and settled events, got {other:?}"),
         }
     }
 

@@ -822,6 +822,12 @@ pub struct Settings {
     /// The own account's encoded profile photo bytes, when
     /// the backend read one back (`OwnProfile.photo`).
     pub own_photo: Option<PhotoBytes>,
+    /// The account's reserved @username without the `@`,
+    /// as the backend read it back (`OwnProfile.username`).
+    /// Read-only in this client: the backend contract
+    /// carries no username edit command, so the profile
+    /// page displays it and never offers to change it.
+    pub username: Option<String>,
     pub theme: Theme,
     pub notifications_enabled: bool,
     /// The granular local notification switches
@@ -857,6 +863,7 @@ impl Default for Settings {
             profile_name: "You".to_owned(),
             about: "Hey there! I am using whatNext.".to_owned(),
             own_photo: None,
+            username: None,
             theme: Theme::Dark,
             notifications_enabled: true,
             notify_messages: true,
