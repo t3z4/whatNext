@@ -32,6 +32,14 @@ const HELP_CENTER_URL: &str = "https://faq.whatsapp.com";
 /// The WhatsApp Privacy Policy the WhatsApp group's row opens.
 const PRIVACY_POLICY_URL: &str = "https://www.whatsapp.com/legal/privacy-policy";
 
+/// Whether a stored Help sub-page name is one the page
+/// can paint. Anything else is stale state and clears
+/// back to the index instead of falling through to the
+/// WhatsApp sub-page under a wrong title.
+fn help_sub_valid(sub: &str) -> bool {
+    matches!(sub, "about" | "github" | "whatsapp")
+}
+
 /// A Help sub-page's title: the same wording the index
 /// row that opens it carries.
 fn help_sub_title(sub: &str) -> String {
@@ -43,6 +51,19 @@ fn help_sub_title(sub: &str) -> String {
 }
 
 impl App {
+    /// The open Help sub-page when it names a real
+    /// sub-page; stale names clear to the index.
+    fn valid_help_subpage(&mut self) -> Option<&'static str> {
+        match self.panels.help_subpage {
+            Some(name) if help_sub_valid(name) => Some(name),
+            Some(_) => {
+                self.panels.help_subpage = None;
+                None
+            }
+            None => None,
+        }
+    }
+
     /// The page body, painted by the settings dispatch where
     /// the shared header already carries the title (the
     /// single-pane layout). The two-pane layout presents the
@@ -50,7 +71,7 @@ impl App {
     /// sub-page slides in over the index, the Privacy page's
     /// drill treatment.
     pub(crate) fn page_help(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
-        let sub = self.panels.help_subpage;
+        let sub = self.valid_help_subpage();
         let (key, depth) = match sub {
             Some(name) => (crate::shell::panel_key_str(name), 1),
             None => (0, 0),
@@ -71,7 +92,7 @@ impl App {
     /// back step and title; the body below is the index or
     /// the sub-page, in the same column.
     pub(crate) fn draw_help_page(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
-        let sub = self.panels.help_subpage;
+        let sub = self.valid_help_subpage();
         ui.add_space(SP_4);
         ui.horizontal(|ui| {
             ui.add_space(28.0);
@@ -464,5 +485,16 @@ mod tests {
         assert_eq!(help_sub_title("about"), crate::i18n::t("help_page.about_row"));
         assert_eq!(help_sub_title("github"), crate::i18n::t("help_page.group_project"));
         assert_eq!(help_sub_title("whatsapp"), crate::i18n::t("help_page.group_whatsapp"));
+    }
+
+    #[test]
+    fn stale_help_subpage_clears_to_the_index() {
+        let ctx = egui::Context::default();
+        let mut app = demo_app(&ctx);
+        app.panels.help_subpage = Some("whatsapp");
+        assert_eq!(app.valid_help_subpage(), Some("whatsapp"));
+        app.panels.help_subpage = Some("removed-page");
+        assert_eq!(app.valid_help_subpage(), None);
+        assert_eq!(app.panels.help_subpage, None);
     }
 }

@@ -595,8 +595,16 @@ impl BugLog {
         self.entries.len().saturating_sub(self.seen_count)
     }
 
-    /// Marks every current entry seen (opening the panel):
-    /// the rail dot clears and New issues become Seen.
+    /// Opening the popup clears the rail dot only. Issue
+    /// state stays New while the popup is open, so the
+    /// summary line and the New filter describe what the
+    /// user is looking at instead of reading zero.
+    pub(crate) fn mark_opened(&mut self) {
+        self.seen_count = self.entries.len();
+    }
+
+    /// Closing the popup marks every current entry seen:
+    /// New issues become Seen and persist that way.
     pub(crate) fn mark_seen(&mut self) {
         self.seen_count = self.entries.len();
         let mut changed = Vec::new();
@@ -618,6 +626,7 @@ impl BugLog {
     pub(crate) fn clear(&mut self) {
         self.entries.clear();
         self.seen_count = 0;
+        self.expanded = None;
     }
 
     /// Drops one entry by index. A crash entry also records the
@@ -625,6 +634,9 @@ impl BugLog {
     pub(crate) fn dismiss(&mut self, index: usize) {
         if index >= self.entries.len() {
             return;
+        }
+        if self.expanded.as_deref() == Some(self.entries[index].fingerprint().as_str()) {
+            self.expanded = None;
         }
         if let Some(report) = &self.entries[index].crash {
             let dir = backend::data_dir().join("crashes");

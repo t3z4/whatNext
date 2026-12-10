@@ -1,3 +1,5 @@
+use super::rows_preview::chat_row_accessible_label;
+pub(crate) use super::rows_preview::{chat_preview_display, chat_preview_line};
 use super::*;
 use crate::state::App;
 use crate::theme::rgb;
@@ -49,42 +51,6 @@ pub(super) enum RowPick {
     ClearChat,
     /// Open the delete-chat confirmation for the chat.
     DeleteChat,
-}
-
-pub(crate) fn chat_preview_line(chat: &Chat) -> String {
-    match (&chat.preview_sender, chat.kind) {
-        (Some(s), ChatKind::Group) => format!("{s}: {}", chat.preview),
-        _ => chat.preview.clone(),
-    }
-}
-
-/// Whether a chat's preview text says anything beyond the
-/// media label that stands beside it: a captioned photo's
-/// preview is its caption (it adds), an uncaptioned photo's
-/// preview is the bare word "Photo" (it adds nothing, and
-/// painting both produced the duplicated "Photo Photo").
-pub(super) fn preview_adds_beyond_label(preview: &str, label: &str) -> bool {
-    !(preview.is_empty() || preview == label || label.starts_with(preview))
-}
-
-/// The full preview segment a chat row paints, media label
-/// included: the media word appears exactly once. When the
-/// preview adds a caption, the label leads it as before; when
-/// it does not, the composed line is the sender prefix (for
-/// groups) plus the label, whose form also carries what the
-/// bare preview lacks (a voice note's duration).
-pub(crate) fn chat_preview_display(chat: &Chat) -> String {
-    let line = chat_preview_line(chat);
-    let Some(media) = chat.preview_media else { return line };
-    let label = media.label();
-    if preview_adds_beyond_label(&chat.preview, &label) {
-        format!("{label} {line}")
-    } else {
-        match (&chat.preview_sender, chat.kind) {
-            (Some(s), ChatKind::Group) => format!("{s}: {label}"),
-            _ => label.to_owned(),
-        }
-    }
 }
 
 /// The preview sender a group row keeps when its preview is
@@ -245,21 +211,27 @@ impl App {
     /// the demo account's name in demo mode. No fetch is made
     /// for display purposes. Empty when nothing is known.
     pub(crate) fn own_display_name(&self) -> String {
+        self.own_display_name_ref().to_owned()
+    }
+
+    /// [`Self::own_display_name`] borrowed, for the row
+    /// painter's per-row identity check.
+    pub(crate) fn own_display_name_ref(&self) -> &str {
         if let Some(account) = &self.panels.my_profile.account {
             if !account.name.trim().is_empty() {
-                return account.name.trim().to_owned();
+                return account.name.trim();
             }
         }
         if !self.panels.my_profile.name.trim().is_empty() {
-            return self.panels.my_profile.name.trim().to_owned();
+            return self.panels.my_profile.name.trim();
         }
         // Demo mode has no read-back and no persisted name yet:
         // the demo dataset's own account is the identity, so the
         // account surfaces still have a self to show.
         if self.demo_account().is_some() {
-            return core::model::demo_account().name.to_owned();
+            return core::model::demo_account().name;
         }
-        String::new()
+        ""
     }
 }
 
@@ -308,30 +280,39 @@ impl App {
     /// constants; a real session knows nothing yet and the set
     /// is empty.
     pub(crate) fn own_jids(&self) -> Vec<String> {
-        let mut jids = Vec::new();
+        let (jids, len) = self.own_jid_refs();
+        jids[..len].iter().map(|jid| (*jid).to_owned()).collect()
+    }
+
+    /// [`Self::own_jids`] borrowed: the two address slots
+    /// and how many are filled, packed at the front.
+    pub(crate) fn own_jid_refs(&self) -> ([&str; 2], usize) {
+        let mut jids = ["", ""];
+        let mut len = 0;
         if let Some(account) = &self.panels.my_profile.account {
             for candidate in [&account.jid, &account.lid] {
                 let candidate = candidate.trim();
                 if !candidate.is_empty() {
-                    jids.push(candidate.to_owned());
+                    jids[len] = candidate;
+                    len += 1;
                 }
             }
         }
-        if jids.is_empty() {
+        if len == 0 {
             if let Some(session) = &self.session.live {
                 if session.fake {
-                    jids.push(backend::fake::FAKE_OWN_JID.to_owned());
-                    jids.push(backend::fake::FAKE_OWN_LID.to_owned());
+                    jids = [backend::fake::FAKE_OWN_JID, backend::fake::FAKE_OWN_LID];
+                    len = 2;
                 }
             }
         }
-        if jids.is_empty() {
+        if len == 0 {
             if let Some(demo) = self.demo_account() {
-                jids.push(demo.jid.to_owned());
-                jids.push(demo.lid.to_owned());
+                jids = [demo.jid, demo.lid];
+                len = 2;
             }
         }
-        jids
+        (jids, len)
     }
 }
 
@@ -343,16 +324,19 @@ impl App {
     /// conversation header, the global search results and the
     /// forward picker all share, so the self chat reads the
     /// same everywhere and no surface renames the stored data.
-    pub(crate) fn display_chat_title(&self, chat: &Chat) -> String {
-        let own_name = self.own_display_name();
-        let own_jids = self.own_jids();
-        let own_jids: Vec<&str> = own_jids.iter().map(String::as_str).collect();
+    pub(crate) fn display_chat_title<'a>(&'a self, chat: &'a Chat) -> std::borrow::Cow<'a, str> {
+        let own_name = self.own_display_name_ref();
+        let (own_jids, own_len) = self.own_jid_refs();
         let chat_jid =
             self.session.live.as_ref().and_then(|s| s.jids.get(&chat.id)).map(String::as_str);
-        if is_self_chat(chat, &own_jids, chat_jid, &own_name) {
-            self_chat_title(&chat.title, &own_name, &crate::i18n::t("chat.you_suffix"))
+        if is_self_chat(chat, &own_jids[..own_len], chat_jid, own_name) {
+            std::borrow::Cow::Owned(self_chat_title(
+                &chat.title,
+                own_name,
+                crate::i18n::ts("chat.you_suffix"),
+            ))
         } else {
-            chat.title.clone()
+            std::borrow::Cow::Borrowed(chat.title.as_str())
         }
     }
 }
@@ -364,12 +348,11 @@ impl App {
     /// chat wears the own account's neutral gray default avatar
     /// rather than a contact tint pair.
     pub(crate) fn is_own_chat(&self, chat: &Chat) -> bool {
-        let own_name = self.own_display_name();
-        let own_jids = self.own_jids();
-        let own_jids: Vec<&str> = own_jids.iter().map(String::as_str).collect();
+        let own_name = self.own_display_name_ref();
+        let (own_jids, own_len) = self.own_jid_refs();
         let chat_jid =
             self.session.live.as_ref().and_then(|s| s.jids.get(&chat.id)).map(String::as_str);
-        is_self_chat(chat, &own_jids, chat_jid, &own_name)
+        is_self_chat(chat, &own_jids[..own_len], chat_jid, own_name)
     }
 }
 
@@ -413,6 +396,7 @@ pub(crate) fn chat_row_impl(
     // parent-line slots; the chat list's height table reads
     // the same condition through `chat_has_parent_line`, so
     // the two cannot disagree about a row's height.
+    let display_title = title.to_owned();
     let parent =
         if parent_line && chat_has_parent_line(chat) { chat.community.as_deref() } else { None };
     let (parent_dy, title_dy, snippet_dy) = if parent.is_some() {
@@ -510,10 +494,15 @@ pub(crate) fn chat_row_impl(
     let stack = badge_stack(unread_w, chat.mentions > 0);
     let stack_w = if stack.width > 0.0 { stack.width + BADGE_GAP } else { 0.0 };
     let title_font = crate::theme::medium(tokens::chatlist::TITLE_SIZE);
+    // A muted row's bell sits between the timestamp and the
+    // right edge, so the title budget gives up its slot
+    // too: without it the title ellipsized into the width
+    // the timestamp and bell already paint in.
+    let bell_w = if chat.muted { 16.0 } else { 0.0 };
     let title_budget = if parent.is_some() {
         (rect.right() - 6.0 - stack_w - badges_w - text_left).max(0.0)
     } else {
-        (rect.right() - 6.0 - time_w - 8.0 - badges_w - text_left).max(0.0)
+        (rect.right() - 6.0 - bell_w - time_w - 8.0 - badges_w - text_left).max(0.0)
     };
     // The line the timestamp (and the muted bell beside it)
     // sits on: the parent line on a parent-line row, the
@@ -683,8 +672,17 @@ pub(crate) fn chat_row_impl(
     if row_state.is_none() && chat.preview_mine {
         match chat.preview_delivery {
             Some(core::model::Delivery::Sending) => {
-                crate::bubble::paint_clock(painter, Pos2::new(x + 5.0, line_y), rgb(t.text_faint));
-                x += 15.0;
+                // The clock centres in its span and advances
+                // by it, the bubble meta row's own geometry:
+                // a narrower advance let the glyph spill left
+                // of the text column and made the snippet jump
+                // when the clock gave way to the sent tick.
+                crate::bubble::paint_clock(
+                    painter,
+                    Pos2::new(x + crate::bubble::clock_span() / 2.0, line_y),
+                    rgb(t.text_faint),
+                );
+                x += crate::bubble::clock_span() + 5.0;
             }
             Some(delivery) => {
                 let ticks = crate::bubble::tick_count(Some(delivery));
@@ -800,10 +798,39 @@ pub(crate) fn chat_row_impl(
             rgb(t.text_secondary),
             row.surface,
         );
+        let chevron_label = crate::i18n::t("conversation.more_options");
+        chevron.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, chevron_label.clone())
+        });
+        if chevron.has_focus() {
+            crate::widgets::paint_row_focus_ring(ui, t, chevron_rect);
+        }
         if chevron.clicked() {
             menu_anchor = Some(chevron_rect.left_bottom());
         }
     }
+    // The accessible name carries what the row paints: the
+    // resolved display title (not its ellipsized form), the
+    // snippet line in its current state, and the unread
+    // count, with the selection state beside it.
+    let snippet_label = match &row_state {
+        Some(RowState::Typing(name)) => match (name, chat.kind) {
+            (Some(n), ChatKind::Group) => crate::i18n::tf("chats.typing_named", "name", n),
+            _ => crate::i18n::t("chats.typing"),
+        },
+        Some(RowState::Draft(draft)) => {
+            format!("{} {}", crate::i18n::t("chats.draft"), draft.trim())
+        }
+        None => chat_preview_display(chat),
+    };
+    let unread_label = (chat.unread > 0).then(|| {
+        crate::i18n::tf("conversation.unread_messages", "count", &chat.unread.to_string())
+    });
+    let row_label =
+        chat_row_accessible_label(&display_title, &snippet_label, unread_label.as_deref());
+    row.response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, true, selected, row_label.clone())
+    });
     // The row keeps the default arrow cursor, like native
     // no pointing hand on list rows.
     ChatRowOutcome { response: row.response, menu_anchor }

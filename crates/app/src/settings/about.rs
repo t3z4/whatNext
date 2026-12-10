@@ -19,7 +19,18 @@ impl App {
                 }
                 None => crate::i18n::t("about_page.status_available_generic"),
             },
-            UpdatePhase::Downloading => crate::i18n::t("about_page.status_downloading"),
+            UpdatePhase::Downloading => {
+                // The status line carries the same live
+                // percent as the background toast.
+                let (received, total) = self
+                    .services
+                    .update
+                    .progress
+                    .as_ref()
+                    .map(|progress| progress.snapshot())
+                    .unwrap_or((0, 0));
+                crate::update::download_toast_text(received, total)
+            }
             UpdatePhase::Ready => crate::i18n::t(ready_status_key(
                 crate::update::target_is_installer(self.services.update.target.as_deref()),
             )),
@@ -133,7 +144,7 @@ impl App {
             switch_row_with(ui, t, &crate::i18n::t("about_page.auto_check"), "", &mut auto);
             if auto != self.services.update.auto_check {
                 self.services.update.auto_check = auto;
-                let _ = self.persist_settings();
+                self.persist_settings_or_notice();
             }
             self.update_offer_rows(ui, t, install_kind, &ctx);
         });
@@ -253,7 +264,7 @@ impl App {
     /// to match on the next frame with no further wiring.
     pub(crate) fn apply_tray_residence(&mut self, v: bool) {
         self.services.tray_residence = v;
-        let _ = self.persist_settings();
+        self.persist_settings_or_notice();
     }
 
     pub(crate) fn page_about(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {

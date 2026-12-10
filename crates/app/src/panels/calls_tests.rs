@@ -1,7 +1,7 @@
-use super::calls_favorites::{favorite_chats, title_matches_query};
+use super::calls_favorites::favorite_chats;
 use super::{
-    call_back_icon, call_log_source, day_time_line, format_duration_label, group_calls,
-    missed_date_label, picker_call_actions, picker_targets, relative_day,
+    call_back_icon, call_log_source, call_search_matches, day_time_line, format_duration_label,
+    group_calls, missed_date_label, picker_call_actions, picker_targets, relative_day,
 };
 use crate::state::{App, Args};
 use core::model::{CallDirection, CallEntry, CallKind, ChatKind};
@@ -27,12 +27,13 @@ fn durations_read_like_the_reference() {
 }
 
 #[test]
-fn epoch_day_was_a_thursday() {
-    // Local midnight on 1970-01-01: the row shows the
-    // weekday, and that day was a Thursday in every zone.
-    // The raw epoch instant is still 1969-12-31 west of
-    // UTC, so the test names the local wall time instead.
-    assert_eq!(relative_day(crate::live::unix_from_local_wall(0)), "Thursday");
+fn epoch_day_states_its_date() {
+    // Local midnight on 1970-01-01 is far outside the past
+    // week, so the row states the calendar date instead of
+    // a weekday that could mean any week. The raw epoch
+    // instant is still 1969-12-31 west of UTC, so the test
+    // names the local wall time instead.
+    assert_eq!(relative_day(crate::live::unix_from_local_wall(0)), "01/01/1970");
 }
 
 #[test]
@@ -50,25 +51,25 @@ fn relative_days_name_today_yesterday_and_weekdays() {
     let epoch = relative_day(crate::live::unix_from_local_wall(0));
     assert_eq!(today, "Today");
     assert_eq!(yesterday, "Yesterday");
-    assert_eq!(epoch, "Thursday", "older days fall back to the weekday name");
+    assert_eq!(epoch, "01/01/1970", "days past the week state their date");
 }
 
 #[test]
 fn day_time_line_reads_like_the_reference_log() {
-    // Local midnight on 1970-01-01 was a Thursday at
-    // 00:00 in every zone: a connected call appends its
+    // Local midnight on 1970-01-01 was 00:00 in every
+    // zone: a connected call appends its
     // talk time, a missed call never does.
     let midnight = crate::live::unix_from_local_wall(0);
     let mut connected = entry(1, 4, CallDirection::Incoming, false, midnight);
     connected.duration_secs = 131;
-    assert_eq!(day_time_line(&connected), "Thursday, 00:00 · 2 min 11 s");
+    assert_eq!(day_time_line(&connected), "01/01/1970, 00:00 · 2 min 11 s");
     let missed = entry(2, 4, CallDirection::Incoming, true, midnight);
-    assert_eq!(day_time_line(&missed), "Thursday, 00:00");
+    assert_eq!(day_time_line(&missed), "01/01/1970, 00:00");
     // A connected call without a recorded duration shows
     // no suffix either.
     let unrecorded =
         entry(3, 4, CallDirection::Outgoing, false, crate::live::unix_from_local_wall(3_600));
-    assert_eq!(day_time_line(&unrecorded), "Thursday, 01:00");
+    assert_eq!(day_time_line(&unrecorded), "01/01/1970, 01:00");
 }
 
 /// The Calls surfaces render exactly one source
@@ -133,6 +134,22 @@ fn consecutive_same_chat_entries_group_with_a_count() {
     assert_eq!((rows[1].entry.id, rows[1].count), (3, 1));
     assert_eq!((rows[2].entry.id, rows[2].count), (4, 1));
     assert_eq!((rows[3].entry.id, rows[3].count), (5, 1));
+}
+
+#[test]
+fn consecutive_voice_and_video_entries_do_not_group() {
+    // Same chat, direction and outcome, different kind: the
+    // rows stay separate so each call-back restarts its own
+    // kind instead of folding under the newest entry's.
+    let mut video = entry(1, 4, CallDirection::Incoming, false, 300);
+    video.kind = CallKind::Video;
+    let voice = entry(2, 4, CallDirection::Incoming, false, 200);
+    let entries = [video, voice];
+    let refs: Vec<&CallEntry> = entries.iter().collect();
+    let rows = group_calls(&refs);
+    assert_eq!(rows.len(), 2);
+    assert_eq!((rows[0].entry.kind, rows[0].count), (CallKind::Video, 1));
+    assert_eq!((rows[1].entry.kind, rows[1].count), (CallKind::Voice, 1));
 }
 
 /// Batch 6: the row's trailing call-back action carries the
@@ -211,6 +228,26 @@ fn picker_search_narrows_by_name() {
     assert_eq!(targets[0].id, 1, "only the matching chat survives");
     let targets = picker_targets(&chats, "");
     assert_eq!(targets.len(), 3, "an empty query leaves the list alone");
+}
+
+/// The Calls search keeps the hint's promise: a number
+/// typed with formatting finds the chat by its digits,
+/// through the title of an unsaved chat or the live
+/// address of a saved one, and the @ form matches the
+/// name. A short digit run is a name query, not a
+/// number match against every address carrying it.
+#[test]
+fn call_search_matches_numbers_and_usernames() {
+    let saved = picker_chat(1, ChatKind::Dm, "Maya Chen");
+    assert!(call_search_matches(&saved, Some("628123456789@s.whatsapp.net"), "+62 812-3456"));
+    assert!(call_search_matches(&saved, None, "@maya"));
+    assert!(!call_search_matches(&saved, Some("628123456789@s.whatsapp.net"), "62"));
+    assert!(!call_search_matches(&saved, Some("628123456789@s.whatsapp.net"), "9999"));
+    let unsaved = picker_chat(2, ChatKind::Dm, "+62 851-9651-9731");
+    assert!(call_search_matches(&unsaved, None, "8519651"));
+    let targets = picker_targets(&[saved, unsaved], "851 9651");
+    assert_eq!(targets.len(), 1);
+    assert_eq!(targets[0].id, 2, "the picker search finds the number too");
 }
 
 /// Batch 6: the unified row has no per-row info button left
@@ -632,18 +669,6 @@ fn favorites_section_honors_search_lock_and_channel_rules() {
     assert_eq!(found[0].title, "Liam Walker");
     assert!(favorite_chats(&chats, "").iter().all(|c| c.id != locked_id));
     assert!(favorite_chats(&chats, "nobody").is_empty());
-}
-
-#[test]
-fn title_matches_query_keeps_case_insensitive_semantics() {
-    assert!(title_matches_query("Liam Walker", "liam"));
-    assert!(title_matches_query("Liam Walker", "WALK".to_lowercase().as_str()));
-    assert!(!title_matches_query("Liam Walker", "nobody"));
-    assert!(title_matches_query("Liam Walker", ""));
-    assert!(!title_matches_query("Li", "liam"));
-    // Non-ASCII titles keep Unicode lowercase matching.
-    assert!(title_matches_query("Søren Åse", "søren"));
-    assert!(title_matches_query("Søren Åse", "åse"));
 }
 
 #[test]

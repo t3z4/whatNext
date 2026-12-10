@@ -116,7 +116,7 @@ impl App {
             );
             if v != self.settings.replace_emoticons {
                 self.settings.replace_emoticons = v;
-                let _ = self.persist_settings();
+                self.persist_settings_or_notice();
             }
             divider(ui, t);
             let mut v = self.settings.enter_sends;
@@ -129,7 +129,7 @@ impl App {
             );
             if v != self.settings.enter_sends {
                 self.settings.enter_sends = v;
-                let _ = self.persist_settings();
+                self.persist_settings_or_notice();
             }
             divider(ui, t);
             let mut v = self.settings.animated_autoplay;
@@ -142,7 +142,7 @@ impl App {
             );
             if v != self.settings.animated_autoplay {
                 self.settings.animated_autoplay = v;
-                let _ = self.persist_settings();
+                self.persist_settings_or_notice();
             }
         });
     }
@@ -180,7 +180,7 @@ impl App {
             );
             if doodle != self.settings.chat_doodle {
                 self.settings.chat_doodle = doodle;
-                let _ = self.persist_settings();
+                self.persist_settings_or_notice();
             }
         });
         ui.add_space(SP_4);
@@ -209,7 +209,7 @@ impl App {
         );
         if v != self.settings.spell_check {
             self.settings.spell_check = v;
-            let _ = self.persist_settings();
+            self.persist_settings_or_notice();
         }
         if self.settings.spell_check {
             divider(ui, t);
@@ -258,7 +258,7 @@ impl App {
                 if let Some(checker) = &mut self.settings.spell_checker {
                     checker.set_personal(&self.settings.spell_personal);
                 }
-                let _ = self.persist_settings();
+                self.persist_settings_or_notice();
             }
         }
     }
@@ -336,12 +336,15 @@ mod tests {
         // inherits one rhythm. This test lives here, with
         // the page that used to carry private copies of
         // these values, so settings/mod.rs does not grow.
-        let src = include_str!("mod.rs");
+        let src = include_str!("shell.rs");
         let label_start = src.find("fn group_label").expect("group_label exists");
         let card_start = src.find("fn settings_card").expect("settings_card exists");
         let card_end = card_start + src[card_start..].find("\n}\n").expect("the card fn closes");
         let label_body = &src[label_start..card_start];
-        assert!(label_body.contains("semibold(14.0)"), "the section label is semibold 14");
+        assert!(
+            label_body.contains("semibold(crate::tokens::TEXT_BODY2)"),
+            "the section label is semibold 14"
+        );
         let card_body = &src[card_start..card_end];
         assert_eq!(card_body.matches("add_space(SP_4)").count(), 2, "the close is SP_4 twice");
         assert!(!card_body.contains("border"), "the group close paints no hairline");

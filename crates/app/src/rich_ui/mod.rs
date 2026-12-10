@@ -652,12 +652,12 @@ impl App {
         // Flag chips carry an icon-font glyph beside the word,
         // never an emoji: the strip is permanent chrome, and
         // chrome speaks the one icon language.
-        let mut texts: Vec<(crate::icons::Icon, &'static str)> = Vec::new();
+        let mut texts: Vec<(crate::icons::Icon, String)> = Vec::new();
         if msg.pinned {
-            texts.push((crate::icons::Icon::Pin, "Pinned"));
+            texts.push((crate::icons::Icon::Pin, crate::i18n::t("conversation.pinned")));
         }
         if msg.kept {
-            texts.push((crate::icons::Icon::Bookmark, "Kept"));
+            texts.push((crate::icons::Icon::Bookmark, crate::i18n::t("conversation.kept")));
         }
         if texts.is_empty() {
             return;

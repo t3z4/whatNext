@@ -862,6 +862,28 @@ pub fn pressed_step(fill: Rgb) -> Rgb {
     }
 }
 
+/// The active surface step: the fill a selected list row, the
+/// selected rail disc and the search field rest on, composited
+/// over the surface under them. The reference design tokens
+/// define it as an alpha wash rather than a fixed rung: white
+/// at 10 percent on dark schemes, a warm grey (194, 189, 184)
+/// at 15 percent on light ones. Compositing the wash over the
+/// caller's own surface lands on the measured native values
+/// (the dark rail disc at #343535 over the #1D1F1F rail, one
+/// step under the sampled native disc, and the dark selected
+/// row at #2D2E2E over the #161717 panel) and
+/// follows custom themes from their own colors. The scheme
+/// side is read from the text token, the same anchor
+/// [`raised_edge`] uses.
+#[must_use]
+pub fn active_surface_step(surface: Rgb, text: Rgb) -> Rgb {
+    if relative_luminance(text) > relative_luminance(surface) {
+        mix(surface, WHITE, 0.10)
+    } else {
+        mix(surface, Rgb(194, 189, 184), 0.15)
+    }
+}
+
 /// The raised top edge for a solid raised surface (a bubble, the
 /// composer, a selected row): the fill stepped a small way toward
 /// the scheme's text color on dark fills, toward white on light
@@ -1027,6 +1049,42 @@ impl Tokens {
     #[must_use]
     pub fn on_danger(&self) -> Rgb {
         on_color(self.danger)
+    }
+
+    /// The keyboard focus ring color: the accent, stepped
+    /// toward the primary text tone only as far as it must go
+    /// to clear 3.5:1 against every resting surface a ring
+    /// lands on (panel, app ground, search pill, selected
+    /// chip). The raw light accent clears the panel at 3.01:1
+    /// but falls to 2.68:1 on the search pill, under the
+    /// 3:1 non-text floor; the dark accent already clears
+    /// every surface, so it returns unchanged and the native
+    /// ring keeps its measured color. The walk mirrors
+    /// [`label_tag_color`]: toward the text token first, then
+    /// past it to its pole, so a custom accent in the
+    /// luminance dead zone still lands on a visible ring.
+    #[must_use]
+    pub fn focus_ring(&self) -> Rgb {
+        let surfaces = [self.bg_panel, self.bg_app, self.bg_search, self.chip_active];
+        let clears = |c: Rgb| surfaces.iter().all(|bg| contrast_ratio(c, *bg) >= 3.5);
+        for step in 0..=20 {
+            let candidate = mix(self.accent, self.text_primary, step as f32 / 20.0);
+            if clears(candidate) {
+                return candidate;
+            }
+        }
+        let pole = if relative_luminance(self.text_primary) > relative_luminance(self.bg_panel) {
+            WHITE
+        } else {
+            BLACK
+        };
+        for step in 1..=20 {
+            let candidate = mix(self.text_primary, pole, step as f32 / 20.0);
+            if clears(candidate) {
+                return candidate;
+            }
+        }
+        pole
     }
 }
 

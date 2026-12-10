@@ -80,24 +80,8 @@ pub(super) fn favorite_chats<'a>(chats: &'a [Chat], query: &str) -> Vec<&'a Chat
     chats
         .iter()
         .filter(|c| c.favorite && !c.locked && c.kind != ChatKind::Channel)
-        .filter(|c| query.is_empty() || title_matches_query(&c.title, query))
+        .filter(|c| super::call_search_matches(c, None, query))
         .collect()
-}
-
-/// Whether `title` contains the already-lowercased `query`,
-/// case-insensitively. The panels re-run this per row per
-/// frame while a search is typed, so the common ASCII title
-/// is matched in place instead of allocating a lowercased
-/// copy of every title on every frame; a non-ASCII title
-/// keeps the exact Unicode lowercase semantics.
-pub(super) fn title_matches_query(title: &str, query: &str) -> bool {
-    if title.is_ascii() && query.is_ascii() {
-        let (hay, needle) = (title.as_bytes(), query.as_bytes());
-        needle.is_empty()
-            || hay.windows(needle.len()).any(|window| window.eq_ignore_ascii_case(needle))
-    } else {
-        title.to_lowercase().contains(query)
-    }
 }
 
 /// The favorites as identity clones: row paint needs no
@@ -167,6 +151,15 @@ fn green_outline_pill(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str) ->
     painter.rect_filled(rect, radius, rgb(fill));
     painter.rect_stroke(rect, radius, Stroke::new(1.0, rgb(t.accent)), egui::StrokeKind::Inside);
     painter.text(rect.center(), egui::Align2::CENTER_CENTER, label, font, rgb(t.accent));
+    if response.has_focus() {
+        painter.rect_stroke(
+            rect.expand(2.0),
+            CornerRadius::same(((rect.height() + 4.0) / 2.0).round() as u8),
+            Stroke::new(1.5, rgb(t.accent)),
+            egui::StrokeKind::Outside,
+        );
+    }
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -211,10 +204,12 @@ pub(super) fn draw_favorite_row(
     t: core::theme::Tokens,
     chat: &Chat,
     photo: crate::widgets::AvatarPhoto,
+    nav_index: Option<usize>,
 ) -> FavoriteActions {
     let mut actions = FavoriteActions::default();
     let row =
         crate::widgets::list_row_std(ui, t, ("call_favorite_row", chat.id), false, Sense::click());
+    crate::widgets::list_nav_register_at(ui, &row.response, nav_index);
     let rect = row.rect;
     let painter = ui.painter();
     crate::widgets::paint_chat_avatar_state(
@@ -251,8 +246,14 @@ pub(super) fn draw_favorite_row(
         let resp =
             ui.interact(zone, egui::Id::unique(("call_favorite", chat.id, video)), Sense::click());
         if resp.hovered() {
-            painter.circle_filled(zone.center(), 17.0, rgb(t.bg_panel_alt));
+            painter.circle_filled(zone.center(), 17.0, crate::theme::panel_step_fill(t));
         }
+        if resp.has_focus() {
+            painter.circle_stroke(zone.center(), 19.0, Stroke::new(1.5, rgb(t.accent)));
+        }
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::t(label_key))
+        });
         crate::icons::draw(
             painter,
             icon,
@@ -261,6 +262,13 @@ pub(super) fn draw_favorite_row(
             rgb(t.text_secondary),
             rgb(t.bg_panel),
         );
+        let zone_label = format!("{}, {}", crate::i18n::t(label_key), chat.title);
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, zone_label.clone())
+        });
+        if resp.has_focus() {
+            painter.circle_stroke(zone.center(), 16.25, egui::Stroke::new(1.5_f32, rgb(t.accent)));
+        }
         let resp = resp
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .on_hover_text(crate::i18n::t(label_key));
@@ -268,6 +276,9 @@ pub(super) fn draw_favorite_row(
             actions.call = Some((chat.id, video));
         }
     }
+    let row_label = chat.title.clone();
+    row.response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
     if row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
         && actions.call.is_none()
     {
@@ -296,7 +307,7 @@ pub(super) fn draw_favorites_section(
     ui.add_space(crate::theme::SP_1);
     for chat in favorites.iter().take(FAVORITES_COLLAPSED) {
         let row_actions =
-            draw_favorite_row(ui, t, chat, photos.get(&chat.id).copied().unwrap_or_default());
+            draw_favorite_row(ui, t, chat, photos.get(&chat.id).copied().unwrap_or_default(), None);
         if row_actions.open.is_some() {
             actions.open = row_actions.open;
         }
@@ -320,25 +331,41 @@ pub(super) fn draw_recent_rows(
     chats: &[Chat],
     photos: &std::collections::HashMap<u64, crate::widgets::AvatarPhoto>,
     nav_inset: f32,
+    nav_offset: usize,
 ) -> (Option<(u64, super::CallKind)>, f32) {
     let mut open = None;
     let mut painted = 0..0;
+    // A navigation target outside the painted range
+    // scrolls into the viewport first, then takes focus
+    // on the frame its row paints.
+    let mut area = egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .content_margin(egui::Margin { bottom: nav_inset as i8, ..Default::default() });
+    if let Some(offset) = crate::widgets::list_nav_pending_offset(
+        ui.ctx(),
+        "calls_panel",
+        64.0,
+        ui.spacing().item_spacing.y,
+        ui.available_height(),
+        nav_offset,
+    ) {
+        area = area.vertical_scroll_offset(offset);
+    }
     let out = crate::widgets::show_scroll_rows_at_panel_edge(
         ui,
         salt,
-        egui::ScrollArea::vertical()
-            .auto_shrink([false, false])
-            .content_margin(egui::Margin { bottom: nav_inset as i8, ..Default::default() }),
+        area,
         64.0,
         rows.len(),
         |ui, range| {
             painted = range.clone();
-            for row in &rows[range] {
+            for (idx, row) in rows.iter().enumerate().skip(range.start).take(range.len()) {
                 let chat = chats.iter().find(|c| c.id == row.entry.chat_id);
                 let photo = chat.map_or(crate::widgets::AvatarPhoto::Absent, |c| {
                     photos.get(&c.id).copied().unwrap_or_default()
                 });
-                if super::draw_call_row(ui, t, &row.entry, row.count, chat, photo) {
+                if super::draw_call_row(ui, t, &row.entry, row.count, chat, photo, nav_offset + idx)
+                {
                     open = Some((row.entry.chat_id, row.entry.kind));
                 }
             }
@@ -346,4 +373,57 @@ pub(super) fn draw_recent_rows(
     );
     store_painted_range(ui.ctx(), salt, &painted);
     (open, out.inner_rect.top() + out.content_size.y)
+}
+
+/// Opens the Calls panel's arrow-key walk: the favorites
+/// section first, then Recent, with ArrowDown entering
+/// from the search field. Returns how many favorites the
+/// collapsed section shows, the Recent rows' index offset
+/// in the walk.
+pub(super) fn calls_panel_nav_begin(
+    ui: &egui::Ui,
+    favorites: usize,
+    recent: usize,
+    viewport_h: f32,
+) -> usize {
+    let fav_shown = favorites.min(FAVORITES_COLLAPSED);
+    crate::widgets::list_nav_begin(
+        ui.ctx(),
+        "calls_panel",
+        Some(egui::Id::unique("calls_search")),
+        Some(fav_shown + recent),
+        viewport_h,
+    );
+    fav_shown
+}
+
+/// Opens the full Favorites list's arrow-key walk and
+/// returns its scroll area, scrolled to a navigation
+/// target outside the painted range when one waits.
+pub(super) fn favorites_page_area(
+    ui: &egui::Ui,
+    favorites: usize,
+    nav_inset: f32,
+) -> egui::ScrollArea {
+    crate::widgets::list_nav_begin(
+        ui.ctx(),
+        "calls_favorites_page",
+        None,
+        Some(favorites),
+        ui.available_height(),
+    );
+    let mut area = egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .content_margin(egui::Margin { bottom: nav_inset as i8, ..Default::default() });
+    if let Some(offset) = crate::widgets::list_nav_pending_offset(
+        ui.ctx(),
+        "calls_favorites_page",
+        64.0,
+        ui.spacing().item_spacing.y,
+        ui.available_height(),
+        0,
+    ) {
+        area = area.vertical_scroll_offset(offset);
+    }
+    area
 }

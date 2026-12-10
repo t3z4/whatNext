@@ -143,6 +143,21 @@ fn mention_row(
             rgb(t.text_secondary),
         );
     }
+    let row_label = match &row.detail {
+        Some(detail) if !detail.is_empty() => format!("{}, {}", row.label, detail),
+        _ => row.label.clone(),
+    };
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, true, selected, row_label.clone())
+    });
+    if resp.has_focus() {
+        ui.painter().rect_stroke(
+            rect,
+            egui::CornerRadius::same(t.radius.micro),
+            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -273,7 +288,7 @@ pub(crate) fn draw_mention_chooser(
         ui.ctx(),
         egui::Id::unique("mention_popup"),
         egui::Order::Foreground,
-        (full_rect.width() - fmargin * 2.0 - 90.0).max(200.0) + 24.0,
+        super::composer_popup_width(full_rect.width(), fmargin) + 24.0,
     );
     // The shared menu entrance (fade, rise, scale from the
     // composer's edge): the chooser used to pop in at full
@@ -294,7 +309,7 @@ pub(crate) fn draw_mention_chooser(
                 ui.set_opacity(phase);
             }
             crate::theme::popup_frame(t).show(ui, |ui| {
-                ui.set_width((full_rect.width() - fmargin * 2.0 - 90.0).max(200.0));
+                ui.set_width(super::composer_popup_width(full_rect.width(), fmargin));
                 // Six rows stand, the rest scroll: a bare `@`
                 // in a large group matched eight rows and the
                 // popup grew past the conversation's top on a
@@ -365,4 +380,24 @@ pub(crate) fn send_live_text_from_composer(
 ) {
     let mentions = crate::live::mention_send_set(body, &app.conversation.composer.mentions);
     app.send_live_text(body, quoted, &mentions);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::composer_popup_width;
+
+    #[test]
+    fn composer_popup_width_yields_to_a_scaled_pane() {
+        // Desktop pane: the reserved send slot comes off.
+        assert_eq!(composer_popup_width(800.0, 44.0), 622.0);
+        // Narrow pane: the 200 pt floor stands while it fits.
+        assert_eq!(composer_popup_width(320.0, 10.0), 210.0);
+        // A raised render scale leaves 213 pt of pane: the
+        // floor yields so popup plus frame stays inside the
+        // side margins instead of painting past the edge.
+        let w = composer_popup_width(213.0, 10.0);
+        assert_eq!(w, 169.0);
+        assert!(10.0 + w + 24.0 <= 213.0 - 10.0);
+        assert_eq!(composer_popup_width(30.0, 10.0), 0.0);
+    }
 }
