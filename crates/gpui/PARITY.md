@@ -2601,3 +2601,66 @@ Main and staging are never touched. PR #624 stays draft.
   Still UNVERIFIED: every batch 19 live wire path
   against a real linked account (no QR scan in this
   batch) and GPU-window compositing.
+- Batch 20 group lane (branch `feat/gpui-group20-wire`,
+  base `4c2027f`): the batch 19 group remainder, all
+  of it backed by real backend commands, so nothing
+  stayed invented. Membership requests review drills
+  inside the dock under approval (Review fetch,
+  approve and reject per request settled by the
+  refreshed `JoinRequests` list, an approval then
+  refreshing the member list; requester labels resolve
+  from the roster or mask, never the raw address).
+  The invite page paints the fetched link as a QR
+  encoded locally through the connect encoder (the
+  egui 208 pt measure, quiet zone and centre disc)
+  over its text, copy and reset. Member search
+  toggles from the member header and filters name,
+  member label and the self row's "You", and the
+  200-row cap gains its See all (N more) tail lifting
+  the cap in place, rows keeping their full-list
+  index for their actions. The own member label
+  editor stands in group settings and under the
+  member list from the self row's Add member tag
+  action, saving only a changed draft through
+  `SetOwnMemberLabel` and applying only on its
+  answer, with `MemberLabelChanged` following other
+  devices. Add participant gains the Share recent
+  messages switch: on, the add rides
+  `AddGroupParticipantsWithHistory` over the newest
+  100 loaded text records, the outcome speaking its
+  added, refused and shared parts apart, and a
+  retryable failure standing on the record with the
+  Retry sharing button resuming it through
+  `RetryGroupHistoryShare`. Reported messages drill
+  inside the dock for admins (fetch-once on open,
+  archived snippet or the not-on-device line,
+  reporters resolved to labels, failure line with
+  retry), and a group message gains Report to admins
+  in its menu only where the group allows admin
+  reports, behind the egui confirm and settled by
+  its answer pair. The demo backend seeds the first
+  group with approval, two pending requests and one
+  reported message in the same fields, and applies
+  each write locally. Still honestly unavailable: a
+  group description the wire never reported (the
+  dock prints the native empty line until this
+  client saves one), and history records past the
+  loaded message cache (mentions ride empty, the
+  cache carrying none). Gate on the lane box
+  (folk-upstash-147, assuring-bull-45029, resumed,
+  cloned at the remote `gpui` base `4c2027f`, patch
+  gzip sha256 verified identical local and box
+  before applying, the dev packages already standing
+  on the box, formatted files synced back
+  hash-identical): fmt clean (`cargo fmt --all --
+  --check`), clippy `--all-targets -D warnings`
+  clean with and without `headless-shots`, 514 tests
+  passed in both configurations (1 ignored capture
+  with the feature), one of them a new live wire
+  test for requests, reported, label and history
+  beside the extended demo group test. Still
+  UNVERIFIED: every new live wire path against a
+  real linked account (no QR scan in this lane), the
+  review and reported pages, member search and the
+  invite QR in a real GPU window, and GPU-window
+  compositing.

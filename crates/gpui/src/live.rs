@@ -189,9 +189,9 @@ use backend::{
     mint_message_id, BackendChannels, BackendCommand as WireCommand, BackendEvent as WireEvent,
     CallAudioControl as WireCallAudioControl, CallControl as WireCallControl,
     CallPhase as WireCallPhase, CallRecord, ChatAction, CommunityOverview, CommunitySubgroupInfo,
-    DeliveryState, LabelAction, LiveChannel, LiveChannelRole, LiveChat, LiveChatKind, LiveMessage,
-    LiveMessageKind, LiveStatus, MediaKind, ParticipantOp, PhotoRef, QuotedRef, ReceiptKind,
-    VideoRef, VoiceRef,
+    DeliveryState, HistoryMessageRecord, HistoryShareReport, LabelAction, LiveChannel,
+    LiveChannelRole, LiveChat, LiveChatKind, LiveMessage, LiveMessageKind, LiveStatus, MediaKind,
+    ParticipantOp, PhotoRef, QuotedRef, ReceiptKind, VideoRef, VoiceRef,
 };
 
 use crate::backend::{
@@ -201,9 +201,9 @@ use crate::backend::{
     BusinessOrderLoad, BusinessOrderSummary, BusinessProduct, BusinessProfile,
     BusinessProfileState, BusinessProfileUpdate, CallControlKind, CallLinkPreview, CallParticipant,
     CallPhase, CallWaitingUser, ChannelActionKind, CommunityActionKind, ContactCard, ContactLookup,
-    EventDraftFields, GroupActionKind, GroupInfo, GroupMember, GroupPermission, GroupPermissions,
-    InvitePreview, OutgoingMedia, OutgoingMediaKind, OutgoingStatusMedia, PrivacyCategory,
-    PrivacyRecord, QuickReply, SearchHit, StatusContactInfo,
+    EventDraftFields, GroupActionKind, GroupInfo, GroupJoinRequest, GroupMember, GroupPermission,
+    GroupPermissions, GroupReportedMessage, InvitePreview, OutgoingMedia, OutgoingMediaKind,
+    OutgoingStatusMedia, PrivacyCategory, PrivacyRecord, QuickReply, SearchHit, StatusContactInfo,
 };
 use crate::model::{
     format_clock, is_meta_ai_jid, Call, CallDirection, CallId, CallKind, Channel, ChannelId,
@@ -397,6 +397,35 @@ fn member_rows(rows: Vec<(String, String, bool, Option<String>)>) -> Vec<Communi
             member_label,
         })
         .collect()
+}
+
+/// The label for one person the wire named by address:
+/// a roster name or a backend-carried name wins, else
+/// the formatted number for a phone address (the
+/// native unsaved-contact label) or the masked
+/// identifier for a LID, the egui
+/// `resolve_person_label` rule. Never a raw JID.
+fn person_label(roster_name: Option<&str>, backend_name: &str, address: &str) -> String {
+    let backend_name = backend_name.trim();
+    if !backend_name.is_empty() && !backend_name.contains('\u{2022}') {
+        return backend_name.to_owned();
+    }
+    if let Some(name) = roster_name.map(str::trim).filter(|name| !name.is_empty()) {
+        return name.to_owned();
+    }
+    let user = address.split('@').next().unwrap_or(address);
+    let user = user.split(':').next().unwrap_or(user);
+    if address.ends_with("@s.whatsapp.net")
+        && (7..=15).contains(&user.len())
+        && user.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return format!("+{user}");
+    }
+    if user.len() >= 7 && user.bytes().all(|byte| byte.is_ascii_digit()) {
+        format!("{} \u{2022}\u{2022}\u{2022} {}", &user[..3], &user[user.len() - 4..])
+    } else {
+        user.to_owned()
+    }
 }
 
 /// A username as the picker classified it: no `@`,
@@ -976,6 +1005,16 @@ pub struct LiveBackend {
     /// Permission standings by group JID, each field
     /// unknown until its state answer lands.
     group_permissions: BTreeMap<String, GroupPermissions>,
+    /// Pending membership requests by group JID, once
+    /// a fetch or review answered.
+    group_join_requests: BTreeMap<String, Vec<GroupJoinRequest>>,
+    /// Reported messages by group JID, once the admin
+    /// fetch answered, and its failure line apart.
+    group_reported: BTreeMap<String, Vec<GroupReportedMessage>>,
+    group_reported_error: BTreeMap<String, String>,
+    /// Groups whose history share failed retryably;
+    /// the prepared bundle stands backend-side.
+    group_history_retry: HashSet<String>,
     /// Communities whose structure fetch already left
     /// this session, the egui query latch. A failed query
     /// releases its latch.
@@ -1088,6 +1127,10 @@ impl LiveBackend {
             group_descriptions: BTreeMap::new(),
             group_invite_links: BTreeMap::new(),
             group_permissions: BTreeMap::new(),
+            group_join_requests: BTreeMap::new(),
+            group_reported: BTreeMap::new(),
+            group_reported_error: BTreeMap::new(),
+            group_history_retry: HashSet::new(),
             community_details_requested: HashSet::new(),
             group_members_requested: HashSet::new(),
             pending_group_actions: Vec::new(),
@@ -2371,6 +2414,195 @@ impl LiveBackend {
                     true,
                     Some("Your request to join is pending approval.".to_owned()),
                 );
+            }
+            WireEvent::JoinRequests { chat_jid, requests } => {
+                let rows = requests
+                    .into_iter()
+                    .map(|(address, name)| {
+                        let roster = self.chats.get(&address).map(|entry| entry.chat.name.as_str());
+                        GroupJoinRequest { label: person_label(roster, &name, &address), address }
+                    })
+                    .collect();
+                self.group_join_requests.insert(chat_jid.clone(), rows);
+                let reviewed = self.pending_group_actions.iter().any(|pending| {
+                    pending.kind == GroupActionKind::ReviewJoinRequest
+                        && pending.chat_jid.as_deref() == Some(chat_jid.as_str())
+                });
+                for kind in [GroupActionKind::FetchJoinRequests, GroupActionKind::ReviewJoinRequest]
+                {
+                    if self.pending_group_actions.iter().any(|pending| {
+                        pending.kind == kind
+                            && pending.chat_jid.as_deref() == Some(chat_jid.as_str())
+                    }) {
+                        self.settle_group(kind, Some(&chat_jid), true, None);
+                    }
+                }
+                if reviewed {
+                    // An approval joins the member list;
+                    // refresh it off the review's own
+                    // answer, never racing the write.
+                    let _ =
+                        self.send(WireCommand::FetchGroupMembers { chat_jid: chat_jid.clone() });
+                }
+                self.push_chat_upsert(&chat_jid);
+            }
+            WireEvent::GroupHistoryReported { chat_jid, added, refused, report } => {
+                // The outcome speaks in parts, each only
+                // what the backend reported, the egui
+                // wording; the retryable failure stands
+                // on the record for the settings page.
+                let mut parts: Vec<String> = Vec::new();
+                if !added.is_empty() {
+                    parts.push(format!("Added {} member(s).", added.len()));
+                }
+                for (address, reason) in &refused {
+                    let roster = self.chats.get(address).map(|entry| entry.chat.name.as_str());
+                    parts.push(format!(
+                        "{} could not be added: {reason}.",
+                        person_label(roster, "", address)
+                    ));
+                }
+                let mut success = true;
+                match &report {
+                    HistoryShareReport::Shared { messages } => {
+                        parts.push(format!("Shared {messages} recent messages with them."));
+                        self.group_history_retry.remove(&chat_jid);
+                    }
+                    HistoryShareReport::NotRequested => {}
+                    HistoryShareReport::Skipped { reason } => {
+                        parts.push(format!("No history was shared: {reason}."));
+                    }
+                    HistoryShareReport::Failed { error, retryable } => {
+                        success = false;
+                        parts.push(error.clone());
+                        if *retryable {
+                            self.group_history_retry.insert(chat_jid.clone());
+                        } else {
+                            self.group_history_retry.remove(&chat_jid);
+                        }
+                    }
+                }
+                let kind = if self.pending_group_actions.iter().any(|pending| {
+                    pending.kind == GroupActionKind::RetryHistory
+                        && pending.chat_jid.as_deref() == Some(chat_jid.as_str())
+                }) {
+                    GroupActionKind::RetryHistory
+                } else {
+                    GroupActionKind::AddWithHistory
+                };
+                self.settle_group(
+                    kind,
+                    Some(&chat_jid),
+                    success,
+                    (!parts.is_empty()).then(|| parts.join(" ")),
+                );
+                self.push_chat_upsert(&chat_jid);
+            }
+            WireEvent::MemberLabelSet { chat_jid, label } => {
+                let standing = (!label.is_empty()).then_some(label);
+                self.group_own_label.insert(chat_jid.clone(), standing.clone());
+                let own = self.own_addresses();
+                if let Some(rows) = self.group_members.get_mut(&chat_jid) {
+                    for row in rows.iter_mut() {
+                        if own.iter().any(|address| {
+                            address == &row.address
+                                || address.split(['@', ':']).next()
+                                    == row.address.split(['@', ':']).next()
+                        }) {
+                            row.member_label = standing.clone();
+                        }
+                    }
+                }
+                self.settle_group(GroupActionKind::SetMemberLabel, Some(&chat_jid), true, None);
+                self.push_chat_upsert(&chat_jid);
+            }
+            WireEvent::MemberLabelFailed { chat_jid, message } => {
+                self.last_error = Some(message.clone());
+                self.settle_group(
+                    GroupActionKind::SetMemberLabel,
+                    Some(&chat_jid),
+                    false,
+                    Some(message),
+                );
+            }
+            WireEvent::MemberLabelChanged { chat_jid, member_jid, label } => {
+                if let Some(rows) = self.group_members.get_mut(&chat_jid) {
+                    if let Some(row) = rows.iter_mut().find(|row| row.address == member_jid) {
+                        row.member_label = label.clone();
+                    }
+                }
+                if self.own_addresses().iter().any(|address| address == &member_jid) {
+                    self.group_own_label.insert(chat_jid.clone(), label);
+                }
+                self.push_chat_upsert(&chat_jid);
+            }
+            WireEvent::MessageReportedToAdmins { chat_jid, .. } => {
+                // The standing reported list predates the
+                // new report; drop it so the admin page
+                // refetches instead of painting stale.
+                self.group_reported.remove(&chat_jid);
+                self.settle_group(
+                    GroupActionKind::ReportToAdmins,
+                    Some(&chat_jid),
+                    true,
+                    Some("Reported to the group admins.".to_owned()),
+                );
+            }
+            WireEvent::ReportToAdminsFailed { chat_jid, message, .. } => {
+                self.last_error = Some(message.clone());
+                self.settle_group(
+                    GroupActionKind::ReportToAdmins,
+                    Some(&chat_jid),
+                    false,
+                    Some(message),
+                );
+            }
+            WireEvent::ReportedMessages { chat_jid, reports } => {
+                let rows = reports
+                    .into_iter()
+                    .map(|entry| {
+                        let reporters = entry
+                            .reporters
+                            .iter()
+                            .map(|reporter| {
+                                if reporter.contains('@') {
+                                    let roster = self
+                                        .chats
+                                        .get(reporter)
+                                        .map(|entry| entry.chat.name.as_str());
+                                    person_label(roster, "", reporter)
+                                } else {
+                                    reporter.clone()
+                                }
+                            })
+                            .collect();
+                        let snippet = self
+                            .messages
+                            .get(&(chat_jid.clone(), entry.message_id.clone()))
+                            .map(|message| {
+                                let sender = match &message.sender {
+                                    Sender::Me => "You".to_owned(),
+                                    Sender::Other(name) => name.clone(),
+                                };
+                                (sender, message.body.clone())
+                            });
+                        GroupReportedMessage { snippet, reporters }
+                    })
+                    .collect();
+                self.group_reported.insert(chat_jid.clone(), rows);
+                self.group_reported_error.remove(&chat_jid);
+                self.settle_group(GroupActionKind::FetchReported, Some(&chat_jid), true, None);
+                self.push_chat_upsert(&chat_jid);
+            }
+            WireEvent::ReportedMessagesFailed { chat_jid, message } => {
+                self.group_reported_error.insert(chat_jid.clone(), message.clone());
+                self.settle_group(
+                    GroupActionKind::FetchReported,
+                    Some(&chat_jid),
+                    false,
+                    Some(message),
+                );
+                self.push_chat_upsert(&chat_jid);
             }
             WireEvent::ParticipantsRefused { chat_jid, op, refused } => {
                 // The refused half speaks by name and reason;
@@ -3929,6 +4161,55 @@ impl LiveBackend {
             count: 30,
             before: None,
         });
+    }
+
+    /// The group JID behind a chat id, refusing a
+    /// non-group in the management writes' words.
+    fn group_jid(&self, chat_id: ChatId) -> BackendResult<String> {
+        let jid = self.chat_jid(chat_id)?;
+        if !self.chats[&jid].chat.is_group() {
+            return Err(BackendError::Invalid("Only a group carries group settings."));
+        }
+        Ok(jid)
+    }
+
+    /// The shareable history records for a group from
+    /// this device's loaded messages: plain text only,
+    /// the newest 100, oldest first, the egui archive
+    /// rule over the cache this adapter holds. The
+    /// library applies its own eligibility on top.
+    fn history_records(&self, chat_jid: &str) -> Vec<HistoryMessageRecord> {
+        let mut records: Vec<HistoryMessageRecord> = self
+            .messages
+            .iter()
+            .filter(|((jid, _), message)| {
+                jid == chat_jid
+                    && message.kind == MessageKind::Text
+                    && !message.body.trim().is_empty()
+            })
+            .map(|((_, wire_id), message)| {
+                let meta = self.message_meta.get(&(chat_jid.to_owned(), wire_id.clone()));
+                HistoryMessageRecord {
+                    id: wire_id.clone(),
+                    author_jid: meta.and_then(|meta| meta.sender_jid.clone()),
+                    from_me: meta.is_some_and(|meta| meta.from_me),
+                    timestamp: meta.map_or(0, |meta| meta.timestamp),
+                    body: message.body.clone(),
+                    mentions: Vec::new(),
+                    delivery: meta.filter(|meta| meta.from_me).map(|_| match message.status {
+                        MessageStatus::Sending => DeliveryState::Sending,
+                        MessageStatus::Failed => DeliveryState::Failed,
+                        MessageStatus::Sent => DeliveryState::Sent,
+                        MessageStatus::Delivered => DeliveryState::Delivered,
+                        MessageStatus::Read => DeliveryState::Read,
+                    }),
+                }
+            })
+            .collect();
+        records.sort_by_key(|record| record.timestamp);
+        let excess = records.len().saturating_sub(100);
+        records.drain(..excess);
+        records
     }
 
     /// One participant write plus the member-list
@@ -6590,6 +6871,10 @@ impl BackendPort for LiveBackend {
             description: self.group_descriptions.get(&jid).cloned(),
             invite_link: self.group_invite_links.get(&jid).cloned(),
             permissions: self.group_permissions.get(&jid).copied().unwrap_or_default(),
+            join_requests: self.group_join_requests.get(&jid).cloned(),
+            reported: self.group_reported.get(&jid).cloned(),
+            reported_error: self.group_reported_error.get(&jid).cloned(),
+            history_retry: self.group_history_retry.contains(&jid),
         })
     }
 
@@ -6777,6 +7062,139 @@ impl BackendPort for LiveBackend {
         self.send(command)?;
         self.pending_group_actions.push(PendingGroupAction {
             kind: GroupActionKind::SetPermission,
+            chat_jid: Some(jid),
+            info: None,
+        });
+        Ok(())
+    }
+
+    fn add_group_participants_with_history(
+        &mut self,
+        chat_id: ChatId,
+        participants: &[ChatId],
+    ) -> BackendResult<()> {
+        self.poll();
+        if participants.is_empty() {
+            return Err(BackendError::Invalid("Add at least one participant."));
+        }
+        let jid = self.group_jid(chat_id)?;
+        let mut addresses = Vec::new();
+        for id in participants {
+            let participant = self.chat_jid(*id)?;
+            if self.chats[&participant].chat.kind != ChatKind::Direct {
+                return Err(BackendError::Invalid("A participant is not a contact chat."));
+            }
+            addresses.push(participant);
+        }
+        let history = self.history_records(&jid);
+        self.send(WireCommand::AddGroupParticipantsWithHistory {
+            chat_jid: jid.clone(),
+            participants: addresses,
+            history,
+        })?;
+        // The refreshed member list still lands through
+        // its own fetch, the egui second leg.
+        self.send(WireCommand::FetchGroupMembers { chat_jid: jid.clone() })?;
+        self.pending_group_actions.push(PendingGroupAction {
+            kind: GroupActionKind::AddWithHistory,
+            chat_jid: Some(jid),
+            info: None,
+        });
+        Ok(())
+    }
+
+    fn retry_group_history_share(&mut self, chat_id: ChatId) -> BackendResult<()> {
+        self.poll();
+        let jid = self.group_jid(chat_id)?;
+        self.send(WireCommand::RetryGroupHistoryShare { chat_jid: jid.clone() })?;
+        self.pending_group_actions.push(PendingGroupAction {
+            kind: GroupActionKind::RetryHistory,
+            chat_jid: Some(jid),
+            info: None,
+        });
+        Ok(())
+    }
+
+    fn set_own_member_label(&mut self, chat_id: ChatId, label: &str) -> BackendResult<()> {
+        self.poll();
+        let jid = self.group_jid(chat_id)?;
+        self.send(WireCommand::SetOwnMemberLabel {
+            chat_jid: jid.clone(),
+            label: label.trim().to_owned(),
+        })?;
+        self.pending_group_actions.push(PendingGroupAction {
+            kind: GroupActionKind::SetMemberLabel,
+            chat_jid: Some(jid),
+            info: None,
+        });
+        Ok(())
+    }
+
+    fn request_join_requests(&mut self, chat_id: ChatId) -> BackendResult<()> {
+        self.poll();
+        let jid = self.group_jid(chat_id)?;
+        self.send(WireCommand::FetchJoinRequests { chat_jid: jid.clone() })?;
+        self.pending_group_actions.push(PendingGroupAction {
+            kind: GroupActionKind::FetchJoinRequests,
+            chat_jid: Some(jid),
+            info: None,
+        });
+        Ok(())
+    }
+
+    fn review_join_request(
+        &mut self,
+        chat_id: ChatId,
+        address: &str,
+        approve: bool,
+    ) -> BackendResult<()> {
+        self.poll();
+        let jid = self.group_jid(chat_id)?;
+        self.send(WireCommand::ReviewJoinRequest {
+            chat_jid: jid.clone(),
+            participant: address.to_owned(),
+            approve,
+        })?;
+        self.pending_group_actions.push(PendingGroupAction {
+            kind: GroupActionKind::ReviewJoinRequest,
+            chat_jid: Some(jid),
+            info: None,
+        });
+        Ok(())
+    }
+
+    fn request_reported_messages(&mut self, chat_id: ChatId) -> BackendResult<()> {
+        self.poll();
+        let jid = self.group_jid(chat_id)?;
+        self.group_reported_error.remove(&jid);
+        self.send(WireCommand::FetchReportedMessages { chat_jid: jid.clone() })?;
+        self.pending_group_actions.push(PendingGroupAction {
+            kind: GroupActionKind::FetchReported,
+            chat_jid: Some(jid),
+            info: None,
+        });
+        Ok(())
+    }
+
+    fn report_message_to_admins(
+        &mut self,
+        chat_id: ChatId,
+        message_id: MessageId,
+    ) -> BackendResult<()> {
+        self.poll();
+        let jid = self.group_jid(chat_id)?;
+        let (chat_jid, wire_id) = self
+            .ids()
+            .message_wire
+            .get(&message_id)
+            .cloned()
+            .filter(|(chat_jid, wire_id)| {
+                chat_jid == &jid && self.messages.contains_key(&(chat_jid.clone(), wire_id.clone()))
+            })
+            .ok_or(BackendError::UnknownMessage(message_id))?;
+        self.send(WireCommand::ReportMessageToAdmins { chat_jid, message_id: wire_id })?;
+        self.pending_group_actions.push(PendingGroupAction {
+            kind: GroupActionKind::ReportToAdmins,
             chat_jid: Some(jid),
             info: None,
         });
@@ -10632,6 +11050,149 @@ mod tests {
                 "settled {kind:?}"
             );
         }
+    }
+
+    #[test]
+    fn group_requests_reported_label_and_history_dispatch_and_settle() {
+        let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            GROUP,
+            "Studio",
+            LiveChatKind::Group,
+            1_700_000_100,
+        )));
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_100,
+        )));
+        let group_id = live
+            .chats(ChatFilter::All, "")
+            .into_iter()
+            .find(|chat| chat.is_group())
+            .expect("group row")
+            .id;
+        let dm_id = live
+            .chats(ChatFilter::All, "")
+            .into_iter()
+            .find(|chat| !chat.is_group())
+            .expect("dm row")
+            .id;
+        live.drain_events();
+
+        // Requests fetch and review; labels resolve from
+        // the roster or mask, never the raw address.
+        live.request_join_requests(group_id).unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchJoinRequests { .. })));
+        live.apply_wire_event(WireEvent::JoinRequests {
+            chat_jid: GROUP.to_owned(),
+            requests: vec![
+                (DM.to_owned(), String::new()),
+                ("123456789012345@lid".to_owned(), String::new()),
+            ],
+        });
+        let requests = live.group_info(group_id).unwrap().join_requests.expect("requests");
+        assert_eq!(requests[0].label, "Sarah Miller");
+        assert!(!requests[1].label.contains('@'));
+        live.review_join_request(group_id, DM, true).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::ReviewJoinRequest { approve: true, ref participant, .. })
+                if participant == DM
+        ));
+        live.apply_wire_event(WireEvent::JoinRequests {
+            chat_jid: GROUP.to_owned(),
+            requests: Vec::new(),
+        });
+        // The review answer refreshes the member list.
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchGroupMembers { .. })));
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::GroupActionSettled {
+                action: GroupActionKind::ReviewJoinRequest,
+                success: true,
+                ..
+            }
+        )));
+
+        // Own label settles only on its answer; a change
+        // from another device follows the member row.
+        live.set_own_member_label(group_id, "Ketua").unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetOwnMemberLabel { ref label, .. }) if label == "Ketua"
+        ));
+        assert_eq!(live.group_info(group_id).unwrap().own_label, None);
+        live.apply_wire_event(WireEvent::MemberLabelSet {
+            chat_jid: GROUP.to_owned(),
+            label: "Ketua".to_owned(),
+        });
+        assert_eq!(live.group_info(group_id).unwrap().own_label.as_deref(), Some("Ketua"));
+
+        // Add with history carries the loaded text
+        // records and settles in parts; a retryable
+        // failure stands until the retry lands.
+        live.add_group_participants_with_history(group_id, &[dm_id]).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::AddGroupParticipantsWithHistory { ref participants, .. })
+                if participants == &[DM.to_owned()]
+        ));
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchGroupMembers { .. })));
+        live.apply_wire_event(WireEvent::GroupHistoryReported {
+            chat_jid: GROUP.to_owned(),
+            added: vec![DM.to_owned()],
+            refused: Vec::new(),
+            report: HistoryShareReport::Failed {
+                error: "sharing failed".to_owned(),
+                retryable: true,
+            },
+        });
+        assert!(live.group_info(group_id).unwrap().history_retry);
+        live.retry_group_history_share(group_id).unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::RetryGroupHistoryShare { .. })));
+        live.apply_wire_event(WireEvent::GroupHistoryReported {
+            chat_jid: GROUP.to_owned(),
+            added: Vec::new(),
+            refused: Vec::new(),
+            report: HistoryShareReport::Shared { messages: 3 },
+        });
+        assert!(!live.group_info(group_id).unwrap().history_retry);
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::GroupActionSettled {
+                action: GroupActionKind::RetryHistory,
+                success: true,
+                message: Some(message),
+                ..
+            } if message.contains("Shared 3")
+        )));
+
+        // Reported fetch files rows with resolved
+        // reporters; its failure stands on the record.
+        live.request_reported_messages(group_id).unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchReportedMessages { .. })));
+        live.apply_wire_event(WireEvent::ReportedMessages {
+            chat_jid: GROUP.to_owned(),
+            reports: vec![backend::ReportedMessageEntry {
+                message_id: "missing".to_owned(),
+                reporters: vec![DM.to_owned()],
+            }],
+        });
+        let reported = live.group_info(group_id).unwrap().reported.expect("reported");
+        assert_eq!(reported[0].snippet, None);
+        assert_eq!(reported[0].reporters, ["Sarah Miller"]);
+        live.request_reported_messages(group_id).unwrap();
+        let _ = cmd_rx.try_recv();
+        live.apply_wire_event(WireEvent::ReportedMessagesFailed {
+            chat_jid: GROUP.to_owned(),
+            message: "load failed".to_owned(),
+        });
+        assert_eq!(
+            live.group_info(group_id).unwrap().reported_error.as_deref(),
+            Some("load failed")
+        );
     }
 
     #[test]

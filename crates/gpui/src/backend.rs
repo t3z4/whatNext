@@ -43,6 +43,7 @@
 //! | group create | wire `CreateGroup` over the picked direct chats, settled by the answering group upsert (the picked picture then rides `SetGroupPicture`), a wire `Error` settling it failed; the demo files the group at once |
 //! | group info / members | wire `FetchGroupMembers` (its `GroupMembers`, `GroupApprovalState`, `GroupModesState` and `GroupPermissionsState` answers), `SetGroupInfo` settled by `GroupInfoSaved` / `GroupInfoFailed`, `GroupParticipants` add/remove/promote/demote settled by the refreshed member list, invite fetch/reset, approval, announce/locked and the permission setters settled by their state answers; the demo applies each locally |
 //! | group picture | wire `SetGroupPicture` (a community create's photo rides it on the parent) |
+//! | group requests / reported / label / history | wire `FetchJoinRequests` and `ReviewJoinRequest` answered by `JoinRequests`, `FetchReportedMessages` answered by `ReportedMessages` / `ReportedMessagesFailed`, `ReportMessageToAdmins` settled by its answer pair, `SetOwnMemberLabel` settled by `MemberLabelSet` / `MemberLabelFailed` with `MemberLabelChanged` following other devices, `AddGroupParticipantsWithHistory` and `RetryGroupHistoryShare` settled by `GroupHistoryReported` (the retryable failure standing on the record); the demo applies each locally over seeded requests and reports |
 //! | chat report | wire `ReportSpam` over the chat's latest incoming message, the egui dock rule |
 //! | community actions | wire `CreateCommunity`, subgroup create/join, link/unlink, member remove/promote/demote, invite fetch/reset, deactivate, exit as `LeaveGroup` on the parent; settled by their answer events, failures roll the optimistic half back |
 //! | poll / event send | wire `CreatePoll` / `CreateEvent` from the attach drafts |
@@ -624,6 +625,13 @@ pub enum GroupActionKind {
     SetAnnounce,
     SetLocked,
     SetPermission,
+    AddWithHistory,
+    RetryHistory,
+    SetMemberLabel,
+    FetchJoinRequests,
+    ReviewJoinRequest,
+    FetchReported,
+    ReportToAdmins,
 }
 
 /// One group member as the info dock paints it: the
@@ -680,6 +688,26 @@ pub enum GroupPermission {
     LimitSharing,
 }
 
+/// One pending membership request as the review page
+/// paints it: the wire address the review names, and
+/// the label resolved from the roster or masked, never
+/// the raw address.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupJoinRequest {
+    pub address: String,
+    pub label: String,
+}
+
+/// One message reported to a group's admins, as the
+/// admin page paints it: the archived sender and body
+/// when this device holds the message, and the
+/// reporters resolved to labels, never raw addresses.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupReportedMessage {
+    pub snippet: Option<(String, String)>,
+    pub reporters: Vec<String>,
+}
+
 /// One group's management record: members, own role,
 /// description, invite link and permissions, each
 /// unknown until the backend reported it.
@@ -695,6 +723,20 @@ pub struct GroupInfo {
     pub description: Option<String>,
     pub invite_link: Option<String>,
     pub permissions: GroupPermissions,
+    /// Pending membership requests; `None` until a
+    /// fetch or review answered, so an unasked page
+    /// never reads as an empty queue.
+    pub join_requests: Option<Vec<GroupJoinRequest>>,
+    /// Messages reported to the admins; `None` until
+    /// the admin fetch answered.
+    pub reported: Option<Vec<GroupReportedMessage>>,
+    /// The reported fetch's failure, in words; the
+    /// page paints it with its retry.
+    pub reported_error: Option<String>,
+    /// A history share failed retryably and the
+    /// prepared bundle stands, so the settings page
+    /// offers the retry, the egui standing flag.
+    pub history_retry: bool,
 }
 
 /// Which community action a settlement answers. The
@@ -2025,6 +2067,82 @@ pub trait BackendPort {
         Err(BackendError::Unsupported("group permission"))
     }
 
+    /// Adds the picked direct chats to a group and
+    /// shares the group's recent text history with
+    /// them (wire `AddGroupParticipantsWithHistory`
+    /// over the newest 100 eligible records this
+    /// device holds, settled by `GroupHistoryReported`
+    /// with the add and share outcomes apart; a
+    /// retryable share failure stands on the record).
+    /// The demo adds at once and shares its seeded
+    /// text count.
+    fn add_group_participants_with_history(
+        &mut self,
+        _chat_id: ChatId,
+        _participants: &[ChatId],
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("add with shared history"))
+    }
+
+    /// Resumes a retryable history share (wire
+    /// `RetryGroupHistoryShare`; the members are not
+    /// added again), settled like the add. The demo
+    /// lands its standing retry.
+    fn retry_group_history_share(&mut self, _chat_id: ChatId) -> BackendResult<()> {
+        Err(BackendError::Unsupported("retry history share"))
+    }
+
+    /// Sets or clears this account's own member label
+    /// in a group (wire `SetOwnMemberLabel`, settled
+    /// by `MemberLabelSet` / `MemberLabelFailed`;
+    /// nothing applies at click time). An empty label
+    /// clears it. The demo applies at once.
+    fn set_own_member_label(&mut self, _chat_id: ChatId, _label: &str) -> BackendResult<()> {
+        Err(BackendError::Unsupported("member label"))
+    }
+
+    /// Asks for a group's pending membership requests
+    /// (wire `FetchJoinRequests`, answered by
+    /// `JoinRequests` on the record). The demo data
+    /// stands already, so the default is a no-op.
+    fn request_join_requests(&mut self, _chat_id: ChatId) -> BackendResult<()> {
+        Ok(())
+    }
+
+    /// Approves or rejects one pending membership
+    /// request by address (wire `ReviewJoinRequest`,
+    /// settled by the refreshed request list). The
+    /// demo applies at once, an approval joining the
+    /// member list.
+    fn review_join_request(
+        &mut self,
+        _chat_id: ChatId,
+        _address: &str,
+        _approve: bool,
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("review member request"))
+    }
+
+    /// Asks for the messages reported to a group's
+    /// admins (wire `FetchReportedMessages`, answered
+    /// on the record or its failure line). The demo
+    /// data stands already, so the default is a no-op.
+    fn request_reported_messages(&mut self, _chat_id: ChatId) -> BackendResult<()> {
+        Ok(())
+    }
+
+    /// Reports one group message to the group's own
+    /// admins (wire `ReportMessageToAdmins`, settled
+    /// by its answer pair; not a spam report). The
+    /// demo files it on the reported list at once.
+    fn report_message_to_admins(
+        &mut self,
+        _chat_id: ChatId,
+        _message_id: crate::model::MessageId,
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("report to admins"))
+    }
+
     /// Sets a group's profile picture to the given JPEG
     /// bytes, cropped and sized by the caller. The live
     /// adapter sends the wire `SetGroupPicture`; the
@@ -2993,7 +3111,7 @@ impl DemoBackend {
         // subtitle names; You is the admin, so the
         // management pages paint through the same reads
         // a live fetch feeds.
-        let groups = model
+        let mut groups: BTreeMap<ChatId, GroupInfo> = model
             .chats()
             .iter()
             .filter(|chat| chat.is_group())
@@ -3038,6 +3156,49 @@ impl DemoBackend {
                 )
             })
             .collect();
+        // The first seeded group carries the approval
+        // queue and one reported message, labelled demo
+        // data in the same fields a live fetch fills, so
+        // the review and reported pages paint in demo
+        // the way the fake backend scripts them live.
+        let seeded = model.chats().iter().find(|chat| chat.is_group()).map(|chat| chat.id);
+        if let Some((chat_id, info)) =
+            seeded.and_then(|chat_id| groups.get_mut(&chat_id).map(|info| (chat_id, info)))
+        {
+            info.permissions.approval = Some(true);
+            info.join_requests = Some(vec![
+                GroupJoinRequest {
+                    address: "demo:Ava Thompson".to_owned(),
+                    label: "Ava Thompson".to_owned(),
+                },
+                GroupJoinRequest {
+                    address: "demo:David Kim".to_owned(),
+                    label: "David Kim".to_owned(),
+                },
+            ]);
+            let snippet = model
+                .messages_for(chat_id)
+                .iter()
+                .find(|message| message.sender != crate::model::Sender::Me)
+                .map(|message| {
+                    let sender = match &message.sender {
+                        crate::model::Sender::Other(name) => name.clone(),
+                        crate::model::Sender::Me => "You".to_owned(),
+                    };
+                    (sender, message.body.clone())
+                });
+            let reporter = info
+                .members
+                .iter()
+                .find(|member| !member.is_self)
+                .map(|member| member.label.clone());
+            info.reported = Some(match (snippet, reporter) {
+                (Some(snippet), Some(reporter)) => {
+                    vec![GroupReportedMessage { snippet: Some(snippet), reporters: vec![reporter] }]
+                }
+                _ => Vec::new(),
+            });
+        }
         Self {
             model,
             events: vec![BackendEvent::Connected],
@@ -4257,6 +4418,143 @@ impl BackendPort for DemoBackend {
             GroupPermission::LimitSharing => permissions.limit_sharing = Some(enabled),
         }
         self.settle_group(Some(chat_id), GroupActionKind::SetPermission, true, None);
+        Ok(())
+    }
+
+    fn add_group_participants_with_history(
+        &mut self,
+        chat_id: ChatId,
+        participants: &[ChatId],
+    ) -> BackendResult<()> {
+        // The plain add's local filing, then the share
+        // outcome spoken the wire's way: the seeded
+        // text messages this device holds, capped at
+        // the newest 100 the caption promises.
+        self.add_group_participants(chat_id, participants)?;
+        let shared = self
+            .model
+            .messages_for(chat_id)
+            .iter()
+            .filter(|message| {
+                message.kind == crate::model::MessageKind::Text && !message.body.trim().is_empty()
+            })
+            .count()
+            .min(100);
+        if let Some(info) = self.groups.get_mut(&chat_id) {
+            info.history_retry = false;
+        }
+        self.settle_group(
+            Some(chat_id),
+            GroupActionKind::AddWithHistory,
+            true,
+            Some(format!(
+                "Added {} member(s). Shared {shared} recent messages with them.",
+                participants.len()
+            )),
+        );
+        Ok(())
+    }
+
+    fn retry_group_history_share(&mut self, chat_id: ChatId) -> BackendResult<()> {
+        let info = self.demo_group(chat_id)?;
+        if !info.history_retry {
+            return Err(BackendError::Invalid(
+                "No history share is waiting to be retried in this group.",
+            ));
+        }
+        info.history_retry = false;
+        self.settle_group(Some(chat_id), GroupActionKind::RetryHistory, true, None);
+        Ok(())
+    }
+
+    fn set_own_member_label(&mut self, chat_id: ChatId, label: &str) -> BackendResult<()> {
+        let label = label.trim();
+        let info = self.demo_group(chat_id)?;
+        info.own_label = (!label.is_empty()).then(|| label.to_owned());
+        for member in &mut info.members {
+            if member.is_self {
+                member.member_label = info.own_label.clone();
+            }
+        }
+        self.settle_group(Some(chat_id), GroupActionKind::SetMemberLabel, true, None);
+        Ok(())
+    }
+
+    fn request_join_requests(&mut self, chat_id: ChatId) -> BackendResult<()> {
+        let info = self.demo_group(chat_id)?;
+        if info.join_requests.is_none() {
+            info.join_requests = Some(Vec::new());
+        }
+        Ok(())
+    }
+
+    fn review_join_request(
+        &mut self,
+        chat_id: ChatId,
+        address: &str,
+        approve: bool,
+    ) -> BackendResult<()> {
+        let info = self.demo_group(chat_id)?;
+        let requests = info.join_requests.get_or_insert_with(Vec::new);
+        let Some(at) = requests.iter().position(|request| request.address == address) else {
+            return Err(BackendError::Invalid("That request is no longer pending."));
+        };
+        let request = requests.remove(at);
+        if approve && !info.members.iter().any(|member| member.address == request.address) {
+            info.members.push(GroupMember {
+                address: request.address,
+                label: request.label,
+                admin: false,
+                member_label: None,
+                chat_id: None,
+                is_self: false,
+            });
+        }
+        self.settle_group(Some(chat_id), GroupActionKind::ReviewJoinRequest, true, None);
+        Ok(())
+    }
+
+    fn request_reported_messages(&mut self, chat_id: ChatId) -> BackendResult<()> {
+        let info = self.demo_group(chat_id)?;
+        info.reported_error = None;
+        if info.reported.is_none() {
+            info.reported = Some(Vec::new());
+        }
+        Ok(())
+    }
+
+    fn report_message_to_admins(
+        &mut self,
+        chat_id: ChatId,
+        message_id: crate::model::MessageId,
+    ) -> BackendResult<()> {
+        if !self.require_chat(chat_id)?.is_group() {
+            return Err(BackendError::Invalid("Only a group carries admins to report to."));
+        }
+        let snippet = self
+            .model
+            .messages_for(chat_id)
+            .iter()
+            .find(|message| message.id == message_id)
+            .map(|message| {
+                let sender = match &message.sender {
+                    crate::model::Sender::Other(name) => name.clone(),
+                    crate::model::Sender::Me => "You".to_owned(),
+                };
+                (sender, message.body.clone())
+            })
+            .ok_or(BackendError::UnknownMessage(message_id))?;
+        let info = self.demo_group(chat_id)?;
+        info.reported.get_or_insert_with(Vec::new).push(GroupReportedMessage {
+            snippet: Some(snippet),
+            reporters: vec!["You".to_owned()],
+        });
+        self.settle_group(
+            Some(chat_id),
+            GroupActionKind::ReportToAdmins,
+            true,
+            Some("Reported to the group admins.".to_owned()),
+        );
         Ok(())
     }
 
@@ -5678,6 +5976,48 @@ mod tests {
         assert_eq!(permissions.locked, Some(true));
         assert_eq!(permissions.limit_sharing, Some(true));
         assert!(backend.group_info(ChatId(1)).is_none());
+
+        // Requests, reported, label and history apply
+        // locally over the seeded first group.
+        let seeded = seeded_group_id.unwrap();
+        let info = backend.group_info(seeded).expect("seeded group info");
+        assert_eq!(info.permissions.approval, Some(true));
+        let requests = info.join_requests.clone().expect("seeded requests");
+        assert_eq!(requests.len(), 2);
+        assert!(info.reported.as_ref().is_some_and(|rows| rows.len() == 1));
+        backend.review_join_request(seeded, &requests[0].address, true).unwrap();
+        let info = backend.group_info(seeded).unwrap();
+        assert_eq!(info.join_requests.as_ref().map(Vec::len), Some(1));
+        assert!(info.members.iter().any(|member| member.label == requests[0].label));
+        backend.review_join_request(seeded, &requests[1].address, false).unwrap();
+        assert_eq!(
+            backend.group_info(seeded).unwrap().join_requests.as_ref().map(Vec::len),
+            Some(0)
+        );
+        assert!(backend.review_join_request(seeded, &requests[1].address, false).is_err());
+        backend.set_own_member_label(seeded, " Ketua ").unwrap();
+        assert_eq!(backend.group_info(seeded).unwrap().own_label.as_deref(), Some("Ketua"));
+        backend.set_own_member_label(seeded, "").unwrap();
+        assert_eq!(backend.group_info(seeded).unwrap().own_label, None);
+        let incoming = backend
+            .messages(seeded)
+            .unwrap()
+            .into_iter()
+            .find(|message| message.sender != crate::model::Sender::Me)
+            .expect("seeded incoming");
+        backend.report_message_to_admins(seeded, incoming.id).unwrap();
+        assert_eq!(backend.group_info(seeded).unwrap().reported.as_ref().map(Vec::len), Some(2));
+        assert!(backend.retry_group_history_share(seeded).is_err());
+        backend.add_group_participants_with_history(created.id, &[ChatId(1)]).unwrap();
+        assert!(backend.drain_events().iter().any(|event| matches!(
+            event,
+            BackendEvent::GroupActionSettled {
+                action: GroupActionKind::AddWithHistory,
+                success: true,
+                message: Some(message),
+                ..
+            } if message.contains("Shared")
+        )));
 
         // Report accepts over a standing incoming message
         // and refuses a chat with nothing reportable.
