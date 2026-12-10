@@ -600,7 +600,7 @@ impl Canvas {
         if color[3] <= 0.0 {
             return;
         }
-        for triangle in path.vertices.chunks_exact(3) {
+        for triangle in path.vertices.as_chunks::<3>().0 {
             let points = [
                 [triangle[0].xy_position.x.0, triangle[0].xy_position.y.0],
                 [triangle[1].xy_position.x.0, triangle[1].xy_position.y.0],
