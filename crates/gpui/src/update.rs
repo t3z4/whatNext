@@ -262,6 +262,27 @@ pub fn check_latest_release_blocking() -> Result<ReleaseInfo, UpdateFailure> {
     ReleaseInfo::parse(&body).map_err(failure_from)
 }
 
+/// Runs one blocking worker body behind a panic guard: a
+/// worker panic reports as a typed stopped failure, never
+/// strands the phase it was settling or takes the app down,
+/// the egui worker rule for both the check and the download.
+fn guard_worker<T>(
+    work: impl FnOnce() -> Result<T, UpdateFailure>,
+    stopped: &'static str,
+) -> Result<T, UpdateFailure> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
+        .unwrap_or_else(|_| Err(UpdateFailure::new(UpdateErrorKind::WorkerStopped, stopped)))
+}
+
+/// One update check, panic-guarded; the shell runs it on the
+/// background executor.
+pub fn check_latest_release() -> Result<ReleaseInfo, UpdateFailure> {
+    guard_worker(
+        check_latest_release_blocking,
+        "The update check stopped unexpectedly. Please try again.",
+    )
+}
+
 /// The three assets a download needs, selected from a release
 /// before any byte moves: this platform's binary (or the
 /// Windows installer), the checksums, and their signature. A
@@ -545,6 +566,18 @@ pub fn download_verify_stage(
     verify_and_stage(&plan.asset.name, staged_path, &expected, target)
 }
 
+/// The download worker, panic-guarded like the check; the
+/// shell runs it on the background executor.
+pub fn download_verify_stage_guarded(
+    plan: &DownloadPlan,
+    progress: &UpdateProgress,
+) -> Result<PathBuf, UpdateFailure> {
+    guard_worker(
+        || download_verify_stage(plan, progress),
+        "The update download stopped unexpectedly. Please try again.",
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -672,6 +705,14 @@ mod tests {
         assert!(launch_failure_message(&launched).contains("nothing was installed"));
         assert!(launch_failure_message(&target).contains("update is installed"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_worker_panic_reports_as_stopped_not_a_stranded_phase() {
+        let err = guard_worker::<()>(|| panic!("worker died"), "stopped").unwrap_err();
+        assert_eq!(err.kind, UpdateErrorKind::WorkerStopped);
+        assert_eq!(err.message, "stopped");
+        assert_eq!(guard_worker(|| Ok(7), "stopped").expect("passthrough"), 7);
     }
 
     #[test]

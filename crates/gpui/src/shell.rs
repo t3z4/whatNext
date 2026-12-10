@@ -12062,7 +12062,7 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let outcome = cx
                 .background_executor()
-                .spawn(async move { crate::update::check_latest_release_blocking() })
+                .spawn(async move { crate::update::check_latest_release() })
                 .await;
             this.update(cx, |shell, cx| {
                 let now = std::time::SystemTime::now()
@@ -12166,19 +12166,9 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let outcome = cx
                 .background_executor()
-                .spawn(async move {
-                    // A worker panic must report as a failed
-                    // download, never take the app down.
-                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        crate::update::download_verify_stage(&plan, &progress)
-                    }))
-                    .unwrap_or_else(|_| {
-                        Err(platform::UpdateFailure::new(
-                            platform::UpdateErrorKind::WorkerStopped,
-                            "The update download stopped unexpectedly. Please try again.",
-                        ))
-                    })
-                })
+                .spawn(
+                    async move { crate::update::download_verify_stage_guarded(&plan, &progress) },
+                )
                 .await;
             this.update(cx, |shell, cx| {
                 match outcome {

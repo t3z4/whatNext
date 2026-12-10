@@ -2870,18 +2870,22 @@ Main and staging are never touched. PR #624 stays draft.
   end instead of collapsing into network. Startup
   retires a previous swap's `.old` backup, and an
   `APPIMAGE` path is only trusted when it proves it
-  is this app's own image. Gate on the lane box
+  is this app's own image. Both workers run behind
+  the egui panic guard, so a worker panic reports
+  worker stopped instead of stranding its phase.
+  Gate on the lane box
   (folk-upstash-update21, famous-elk-43070, cloned
   at `b2ba6e4`, every changed file sha256 identical
   local and box, box paused after): fmt clean,
   clippy `--all-targets -D warnings` exit 0 with
-  and without `headless-shots`, 524 tests passed in
+  and without `headless-shots`, 525 tests passed in
   both configurations (1 ignored capture with the
-  feature, 2 ignored doc tests in both), five of
+  feature, 2 ignored doc tests in both), six of
   them new in the update module (plan selection and
   unverifiable-release refusals, verified swap,
   checksum mismatch deletion, installer staged
-  never swapped, unparseable own version). Still
+  never swapped, unparseable own version, worker
+  panic guard). Still
   UNVERIFIED: a real download from a published
   GitHub release, the swap and restart of a real
   installed binary, the Windows installer launch,
