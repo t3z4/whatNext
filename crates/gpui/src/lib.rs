@@ -12,6 +12,7 @@
 #![allow(dead_code)]
 
 pub mod a11y;
+pub mod avatar;
 pub mod backend;
 pub mod business;
 pub mod calls;

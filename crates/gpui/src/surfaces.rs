@@ -303,7 +303,7 @@ fn settings(theme: Theme) -> Div {
             .px_4()
             .py_3()
             .w_full()
-            .child(avatar(theme, Icon::Person, 56.))
+            .child(crate::avatar::element(theme, "", crate::avatar::AvatarKind::Own, None, 56.))
             .child(text_block(
                 theme,
                 tr("settings.panel_profile"),

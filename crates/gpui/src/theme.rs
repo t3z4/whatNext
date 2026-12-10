@@ -110,6 +110,57 @@ impl Color {
     }
 }
 
+/// One default-avatar tint pair: the disc and the mark laid
+/// over it, one hue family. Ported from ui-kit
+/// `AVATAR_PAIRS_DARK` / `AVATAR_PAIRS_LIGHT`, sampled from
+/// the owner's WhatsApp: identity colors, not scheme tokens,
+/// so they do not follow the accent. Light slots 2, 5, 6
+/// and 7 extend the sampled register and are UNVERIFIED, as
+/// is the seed-to-slot assignment itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AvatarPair {
+    /// The disc fill.
+    pub disc: Color,
+    /// The initial letter or glyph tone over the disc.
+    pub glyph: Color,
+}
+
+const fn pair(disc: u32, glyph: u32) -> AvatarPair {
+    AvatarPair { disc: Color::opaque(disc), glyph: Color::opaque(glyph) }
+}
+
+/// The dark-register pairs, slot order shared with light so
+/// an identity keeps its hue family across schemes.
+pub const AVATAR_PAIRS_DARK: [AvatarPair; 8] = [
+    pair(0x32_1b28, 0xeb_7c9f),
+    pair(0x32_231e, 0xf0_9c7c),
+    pair(0x1a_3428, 0xd9_f6e3),
+    pair(0x2b_2135, 0xc4_a6e8),
+    pair(0x1e_2a38, 0x8f_b8e8),
+    pair(0x22_331c, 0xa8_d68f),
+    pair(0x33_301c, 0xe8_d88f),
+    pair(0x1c_3038, 0x8f_d4e8),
+];
+
+/// The light-register pairs: pale pastel disc, deep
+/// saturated glyph. Slots 0, 1, 3 and 4 are pixel-sampled
+/// from the owner's native light chat list.
+pub const AVATAR_PAIRS_LIGHT: [AvatarPair; 8] = [
+    pair(0xff_dae7, 0xd4_2a66),
+    pair(0xfe_e2d8, 0xc4_532d),
+    pair(0xd8_f3e5, 0x0e_7a52),
+    pair(0xe8_e0ff, 0x5e_47de),
+    pair(0xd2_e8fe, 0x00_63cb),
+    pair(0xdf_f2cc, 0x55_8b0f),
+    pair(0xfc_efc7, 0x9c_7a08),
+    pair(0xd0_f0f4, 0x0e_7c96),
+];
+
+/// The own account's pair: neutral grays, sampled from the
+/// owner's WhatsApp settings home. WhatsApp gives the
+/// signed-in account (and channels) no hue.
+pub const OWN_AVATAR_PAIR: AvatarPair = pair(0x66_7683, 0xd0_d7dd);
+
 /// Semantic colors. Field names mirror `core::theme::Tokens` so a
 /// surface porting from egui keeps its vocabulary; the last group
 /// is the floating-surface derivations ui-kit computed per frame,
@@ -621,6 +672,24 @@ impl Theme {
             Scheme::Dark => Shadow::BUBBLE_DARK,
             Scheme::Light => Shadow::BUBBLE_LIGHT,
         }
+    }
+
+    /// The default-avatar tint pair for an identity seed in
+    /// this scheme's register; the slot is the seed modulo
+    /// the eight hue families.
+    #[must_use]
+    pub const fn avatar_pair(self, seed: u8) -> AvatarPair {
+        match self.scheme {
+            Scheme::Dark => AVATAR_PAIRS_DARK[(seed % 8) as usize],
+            Scheme::Light => AVATAR_PAIRS_LIGHT[(seed % 8) as usize],
+        }
+    }
+
+    /// The neutral pair the own account, channels and Meta
+    /// AI paint in, identical in both schemes.
+    #[must_use]
+    pub const fn own_avatar_pair(self) -> AvatarPair {
+        OWN_AVATAR_PAIR
     }
 }
 

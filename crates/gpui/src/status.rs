@@ -2131,61 +2131,22 @@ fn stage_button<T: 'static>(
     node.apply(button)
 }
 
-/// Avatar: the caller's photo when fetched, else initials
-/// on the tile rung. Never a fake photo, and the initials
-/// are decorative to assistive tech (the row names the
-/// person).
+/// Avatar through the shared facade: the caller's photo
+/// when fetched, else the native default form. Never a
+/// fake photo, and the mark is decorative to assistive
+/// tech (the row names the person).
 fn avatar(theme: Theme, name: &str, photo: Option<&ImageSource>, size: f32) -> AnyElement {
-    let colors = theme.colors;
-    match photo {
-        Some(source) => {
-            let loading = theme;
-            let fallback_name = crate::conversation::initials(name);
-            img(source.clone())
-                .w(px(size))
-                .h(px(size))
-                .flex_none()
-                .rounded_full()
-                .object_fit(ObjectFit::Cover)
-                .with_loading(move || {
-                    div()
-                        .size(px(size))
-                        .flex_none()
-                        .rounded_full()
-                        .bg(loading.colors.bg_tile.gpui())
-                        .into_any_element()
-                })
-                .with_fallback(move || {
-                    div()
-                        .size(px(size))
-                        .flex_none()
-                        .rounded_full()
-                        .bg(colors.bg_tile.gpui())
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_color(colors.text_secondary.gpui())
-                        .text_size(px(size * 0.38))
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(fallback_name.clone())
-                        .into_any_element()
-                })
-                .into_any_element()
-        }
-        None => div()
-            .size(px(size))
-            .flex_none()
-            .rounded_full()
-            .bg(colors.bg_tile.gpui())
-            .flex()
-            .items_center()
-            .justify_center()
-            .text_color(colors.text_secondary.gpui())
-            .text_size(px(size * 0.38))
-            .font_weight(FontWeight::MEDIUM)
-            .child(crate::conversation::initials(name))
-            .into_any_element(),
-    }
+    crate::avatar::element(theme, name, crate::avatar::AvatarKind::Person, photo, size)
+}
+
+fn avatar_kind(
+    theme: Theme,
+    name: &str,
+    kind: crate::avatar::AvatarKind,
+    photo: Option<&ImageSource>,
+    size: f32,
+) -> AnyElement {
+    crate::avatar::element(theme, name, kind, photo, size)
 }
 
 /// The status ring around an avatar: accent while anything
@@ -2196,6 +2157,18 @@ fn avatar(theme: Theme, name: &str, photo: Option<&ImageSource>, size: f32) -> A
 fn ringed_avatar(
     theme: Theme,
     name: &str,
+    photo: Option<&ImageSource>,
+    size: f32,
+    segments: &[bool],
+    muted: bool,
+) -> Div {
+    ringed_avatar_kind(theme, name, crate::avatar::AvatarKind::Person, photo, size, segments, muted)
+}
+
+fn ringed_avatar_kind(
+    theme: Theme,
+    name: &str,
+    kind: crate::avatar::AvatarKind,
     photo: Option<&ImageSource>,
     size: f32,
     segments: &[bool],
@@ -2213,7 +2186,7 @@ fn ringed_avatar(
         .flex()
         .items_center()
         .justify_center()
-        .child(avatar(theme, name, photo, size))
+        .child(avatar_kind(theme, name, kind, photo, size))
 }
 
 /// The add badge riding the My Status avatar's lower right:
@@ -2663,10 +2636,24 @@ fn my_status_row<T: 'static>(
         .flex_none()
         .cursor_pointer()
         .child(if has_mine {
-            ringed_avatar(theme, props.my_name, props.my_photo, AVATAR, &segments, false)
-                .into_any_element()
+            ringed_avatar_kind(
+                theme,
+                props.my_name,
+                crate::avatar::AvatarKind::Own,
+                props.my_photo,
+                AVATAR,
+                &segments,
+                false,
+            )
+            .into_any_element()
         } else {
-            avatar(theme, props.my_name, props.my_photo, AVATAR + 6.0)
+            avatar_kind(
+                theme,
+                props.my_name,
+                crate::avatar::AvatarKind::Own,
+                props.my_photo,
+                AVATAR + 6.0,
+            )
         })
         .child(add_badge(theme))
         .on_click(cx.listener(move |this, _event, _window, cx| {
@@ -3851,9 +3838,10 @@ fn my_status_card<T: 'static>(
                 .right(px(0.0))
                 .flex()
                 .justify_center()
-                .child(ringed_avatar(
+                .child(ringed_avatar_kind(
                     theme,
                     props.my_name,
+                    crate::avatar::AvatarKind::Own,
                     props.my_photo,
                     CARD_AVATAR,
                     &segments,
@@ -3913,7 +3901,13 @@ fn add_status_card<T: 'static>(
                     div()
                         .relative()
                         .flex_none()
-                        .child(avatar(theme, props.my_name, props.my_photo, CARD_AVATAR + 6.0))
+                        .child(avatar_kind(
+                            theme,
+                            props.my_name,
+                            crate::avatar::AvatarKind::Own,
+                            props.my_photo,
+                            CARD_AVATAR + 6.0,
+                        ))
                         .child(add_badge(theme)),
                 ),
         )

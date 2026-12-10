@@ -1551,30 +1551,12 @@ fn icon_button_disabled(
         .child(icons::element_resting(icon, icons::SIZE_CONTROL, theme.colors.text_faint))
 }
 
-/// Avatar seat: the initial disc until profile photos land
-/// (the chat-list stand-in), the group glyph for groups, the
-/// blocked glyph where the contact is blocked.
-fn avatar(theme: Theme, name: &str, group: bool) -> Div {
-    let colors = theme.colors;
-    let seat = div()
-        .size(px(theme.layout.avatar_list))
-        .flex_none()
-        .rounded_full()
-        .bg(colors.bg_search.gpui())
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_color(colors.text_secondary.gpui());
-    if group {
-        seat.child(icons::element_resting(Icon::Group, icons::SIZE_LARGE, colors.text_secondary))
-    } else {
-        let initial = name
-            .trim()
-            .chars()
-            .next()
-            .map_or_else(|| "?".to_owned(), |c| c.to_uppercase().collect::<String>());
-        seat.text_size(px(theme.type_scale.heading)).child(initial)
-    }
+/// Avatar seat through the shared facade: the native
+/// default form until this surface's model carries photos.
+fn avatar(theme: Theme, name: &str, group: bool) -> AnyElement {
+    let kind =
+        if group { crate::avatar::AvatarKind::Group } else { crate::avatar::AvatarKind::Person };
+    crate::avatar::element(theme, name, kind, None, theme.layout.avatar_list)
 }
 
 /// Unread badge: the native green disc, quiet on muted
