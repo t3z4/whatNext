@@ -135,8 +135,8 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     anchored, deferred, div, point, prelude::*, px, App, Context, Div, Entity, FocusHandle,
-    FontWeight, ImageFormat, ImageSource, KeyDownEvent, ListState, MouseButton, Subscription,
-    Task, Window, WindowOptions,
+    FontWeight, ImageFormat, ImageSource, KeyDownEvent, ListState, MouseButton, Subscription, Task,
+    Window, WindowOptions,
 };
 
 use crate::a11y::{self, FocusEntry, FocusGroup, FocusRegistry};
@@ -853,8 +853,7 @@ impl Shell {
                 view.toggle_reaction(*id, toggle);
             }
         }
-        if self.own_photo.as_ref().map(|(bytes, _)| bytes) != view.settings.profile_photo.as_ref()
-        {
+        if self.own_photo.as_ref().map(|(bytes, _)| bytes) != view.settings.profile_photo.as_ref() {
             self.own_photo = photo_source(view.settings.profile_photo.as_ref());
         }
         self.view = view;

@@ -59,9 +59,7 @@ const ACCOUNT_ID: &str = "gpui";
 /// must not die because search lost its archive, and the
 /// shell never claims archive coverage it does not have.
 #[cfg(feature = "archive")]
-fn open_archive(
-    data_dir: &std::path::Path,
-) -> ([u8; 32], Option<gpui_app::live::ArchiveSearch>) {
+fn open_archive(data_dir: &std::path::Path) -> ([u8; 32], Option<gpui_app::live::ArchiveSearch>) {
     let key = match store::load_or_create_key(data_dir) {
         Ok(key) => key,
         Err(error) => {
@@ -83,10 +81,8 @@ fn open_archive(
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
-                let _ = std::fs::set_permissions(
-                    &archive_path,
-                    std::fs::Permissions::from_mode(0o600),
-                );
+                let _ =
+                    std::fs::set_permissions(&archive_path, std::fs::Permissions::from_mode(0o600));
             }
             let shared = Arc::new(std::sync::Mutex::new(store));
             (key, Some(gpui_app::live::store_search(shared)))
@@ -112,11 +108,7 @@ fn spawn_live() -> LiveBackend {
     let (db_key, archive_search) = open_archive(&data_dir);
     #[cfg(not(feature = "archive"))]
     let db_key = [0; 32];
-    let config = backend::BackendConfig {
-        data_dir,
-        account_id: ACCOUNT_ID.to_owned(),
-        db_key,
-    };
+    let config = backend::BackendConfig { data_dir, account_id: ACCOUNT_ID.to_owned(), db_key };
     #[cfg(feature = "whatsapp")]
     let channels = {
         eprintln!(

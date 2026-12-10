@@ -691,10 +691,7 @@ impl LiveBackend {
                 let about = info.as_ref().and_then(|info| info.about.clone());
                 let forms: Vec<String> = info
                     .map(|info| {
-                        [Some(info.jid), info.pn_jid, info.lid]
-                            .into_iter()
-                            .flatten()
-                            .collect()
+                        [Some(info.jid), info.pn_jid, info.lid].into_iter().flatten().collect()
                     })
                     .unwrap_or_default();
                 let target = forms
@@ -732,10 +729,8 @@ impl LiveBackend {
                     // The identity is on screen already; refresh
                     // now instead of painting the stale default
                     // form until the next navigation.
-                    let community =
-                        self.chats.get(&jid).is_some_and(|entry| entry.is_parent);
-                    if self.send(WireCommand::FetchAvatar { jid: jid.clone(), community }).is_ok()
-                    {
+                    let community = self.chats.get(&jid).is_some_and(|entry| entry.is_parent);
+                    if self.send(WireCommand::FetchAvatar { jid: jid.clone(), community }).is_ok() {
                         self.avatar_requested.insert(jid);
                     }
                 }
@@ -1773,19 +1768,17 @@ impl BackendPort for LiveBackend {
         let (is_direct, community) = self
             .chats
             .get(&jid)
-            .map_or((false, false), |entry| (entry.wire_kind == LiveChatKind::Dm, entry.is_parent));
+            .map_or((false, false), |entry| {
+                (entry.wire_kind == LiveChatKind::Dm, entry.is_parent)
+            });
         if is_direct && !self.about_requested.contains(&jid) {
             self.send(WireCommand::FetchContactAbout { chat_jid: jid.clone() })?;
             self.about_requested.insert(jid.clone());
         }
         if !self.avatar_requested.contains(&jid) {
-            if let Err(error) =
-                self.send(WireCommand::FetchAvatar { jid: jid.clone(), community })
-            {
-                // The About ask above may already have left;
-                // it stays marked, this one retries later.
-                return Err(error);
-            }
+            // On failure the About ask above may already have
+            // left and stays marked; this one retries later.
+            self.send(WireCommand::FetchAvatar { jid: jid.clone(), community })?;
             self.avatar_requested.insert(jid);
         }
         Ok(())
@@ -2370,10 +2363,7 @@ mod tests {
         let (mut live, cmd_rx) = manual();
         live.request_lists().unwrap();
         assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchChannels)));
-        assert!(matches!(
-            cmd_rx.try_recv(),
-            Ok(WireCommand::FetchParticipatingCommunities)
-        ));
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchParticipatingCommunities)));
         assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchOwnProfile)));
         live.apply_wire_event(WireEvent::OwnProfile(backend::OwnProfile {
             name: "Rifan".to_owned(),
@@ -2393,12 +2383,7 @@ mod tests {
         live.update_settings(changed).unwrap();
         assert!(matches!(
             cmd_rx.try_recv(),
-            Ok(WireCommand::UpdateOwnProfile {
-                name: None,
-                about: None,
-                photo: Some(None),
-                ..
-            })
+            Ok(WireCommand::UpdateOwnProfile { name: None, about: None, photo: Some(None), .. })
         ));
     }
 
