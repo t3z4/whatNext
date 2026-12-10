@@ -1,11 +1,21 @@
 //! Thin entry point for the GPUI application. All surfaces live in
-//! the `gpui_app` library; this file only parses the bench flag and
-//! opens the main window.
+//! the `gpui_app` library; this file only parses the launch flags
+//! and opens the main window.
+//!
+//! The default launch is the demo shell. A live session stands
+//! behind an explicit `--live` flag (or `WHATNEXT_GPUI_LIVE=1`)
+//! until the pairing surface is ready to be the front door:
+//! with the `whatsapp` feature the real session spawns through
+//! `backend::spawn_backend`, without it the deterministic
+//! `FakeBackend` runs through the same live adapter and the log
+//! says so. A fake session is never presented as a linked
+//! account.
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use gpui::{prelude::*, App, QuitMode};
-use gpui_app::{r#virtual, shell};
+use gpui_app::{live::LiveBackend, r#virtual, shell};
 
 fn bench() {
     let started = Instant::now();
@@ -25,17 +35,82 @@ fn bench() {
     );
 }
 
+/// Whether the host explicitly asked for a live session.
+fn live_requested() -> bool {
+    std::env::args().any(|arg| arg == "--live")
+        || std::env::var("WHATNEXT_GPUI_LIVE").is_ok_and(|value| value == "1")
+}
+
+/// Spawns the backend worker and wraps its channels in the
+/// live adapter. The wake callback is a no-op: the shell
+/// polls the adapter on its own cadence, because the entity
+/// does not exist yet when the worker spawns.
+fn spawn_live() -> LiveBackend {
+    // A separate account slot from the egui app's "default":
+    // this binary does not own the keyring key yet, so it
+    // must never open the shipping session store. The zero
+    // key is a placeholder the fake ignores and the real
+    // session would encrypt with, which is exactly why the
+    // slot stays separate and the log says so out loud.
+    let config = backend::BackendConfig {
+        data_dir: backend::data_dir(),
+        account_id: "gpui".to_owned(),
+        db_key: [0; 32],
+    };
+    #[cfg(feature = "whatsapp")]
+    let channels = {
+        eprintln!(
+            "whatNext-gpui: --live with the real WhatsApp session on the gpui account slot; \
+             pairing QR is not in the shell yet, so only a stored session can link, and the \
+             keyring database key is not wired yet"
+        );
+        backend::spawn_backend(
+            || Box::new(backend::WhatsappBackend) as Box<dyn backend::Backend>,
+            config,
+            Arc::new(|| {}),
+        )
+    };
+    #[cfg(not(feature = "whatsapp"))]
+    let channels = {
+        eprintln!(
+            "whatNext-gpui: --live without the whatsapp feature runs FakeBackend through the \
+             live adapter; this is a scripted fake session, not a linked WhatsApp account"
+        );
+        backend::spawn_backend(
+            || Box::new(backend::FakeBackend::demo()) as Box<dyn backend::Backend>,
+            config,
+            Arc::new(|| {}),
+        )
+    };
+    LiveBackend::new(channels)
+}
+
 fn main() {
     if std::env::args().any(|arg| arg == "--bench") {
         bench();
         return;
     }
-    gpui_platform::application().with_quit_mode(QuitMode::LastWindowClosed).run(|cx: &mut App| {
-        shell::register(cx);
-        cx.open_window(shell::window_options(), |window, cx| {
-            cx.new(|cx| shell::Shell::new(window, cx))
-        })
-        .expect("open main window");
-        cx.activate(true);
-    });
+    let live = live_requested();
+    if !live {
+        eprintln!(
+            "whatNext-gpui: demo shell; pass --live for a backend session \
+             (FakeBackend unless built with --features whatsapp)"
+        );
+    }
+    gpui_platform::application().with_quit_mode(QuitMode::LastWindowClosed).run(
+        move |cx: &mut App| {
+            shell::register(cx);
+            cx.open_window(shell::window_options(), move |window, cx| {
+                cx.new(|cx| {
+                    if live {
+                        shell::Shell::live(window, cx, spawn_live())
+                    } else {
+                        shell::Shell::new(window, cx)
+                    }
+                })
+            })
+            .expect("open main window");
+            cx.activate(true);
+        },
+    );
 }

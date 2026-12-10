@@ -565,6 +565,42 @@ impl DemoModel {
         }
     }
 
+    /// Builds a model from port snapshot rows. The shell renders
+    /// from this shape whichever backend stands behind the port,
+    /// so a live snapshot and the demo dataset share one render
+    /// contract. Selection, filter, search and drafts start
+    /// empty: those are shell-local state the shell stamps in
+    /// after taking the snapshot, never backend data.
+    #[must_use]
+    #[allow(clippy::too_many_arguments)]
+    pub fn from_parts(
+        chats: Vec<Chat>,
+        messages: Vec<Message>,
+        statuses: Vec<StatusUpdate>,
+        channels: Vec<Channel>,
+        communities: Vec<Community>,
+        calls: Vec<Call>,
+        settings: Settings,
+        now_minutes: i64,
+    ) -> Self {
+        let next_message_id = messages.iter().map(|m| m.id.0).max().unwrap_or(0) + 1;
+        Self {
+            chats,
+            messages,
+            statuses,
+            channels,
+            communities,
+            calls,
+            settings,
+            selected_chat: None,
+            search_query: String::new(),
+            filter: ChatFilter::All,
+            drafts: BTreeMap::new(),
+            now_minutes,
+            next_message_id,
+        }
+    }
+
     // -- clock -------------------------------------------------------------
 
     #[must_use]
@@ -691,6 +727,13 @@ impl DemoModel {
     #[must_use]
     pub fn selected_chat(&self) -> Option<ChatId> {
         self.selected_chat
+    }
+
+    /// Stamps the selection without the read transition, for
+    /// a shell rebuilding its snapshot from a backend that
+    /// already owns the read state.
+    pub fn set_selected_chat(&mut self, id: Option<ChatId>) {
+        self.selected_chat = id.filter(|id| self.chat(*id).is_some());
     }
 
     /// Opens a chat and marks it read, like tapping a row natively.

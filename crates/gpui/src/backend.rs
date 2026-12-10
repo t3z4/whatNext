@@ -42,7 +42,13 @@
 //! [`BackendEvent`] for anything the rest of the shell must react to,
 //! where the real backend confirms asynchronously over its channel.
 //! [`BackendPort::drain_events`] is that channel, drained once per
-//! frame by the shell.
+//! frame by the shell. The shell renders from
+//! [`BackendPort::snapshot`], one owned [`DemoModel`] assembled
+//! from the port reads, so demo and live data paint through the
+//! exact same surface code; shell-local state the port has no
+//! vocabulary for (filter, search, drafts, star and reaction
+//! toggles) is stamped onto the snapshot by the shell and never
+//! pretends to be backend data.
 
 use std::fmt;
 
@@ -219,6 +225,70 @@ pub trait BackendPort {
     /// Takes every queued event, oldest first. The shell drains once
     /// per frame and routes each event to the surfaces it touches.
     fn drain_events(&mut self) -> Vec<BackendEvent>;
+
+    /// Starts the session (pairing or restore) when the backend
+    /// needs one. The demo backend stands linked, so the default
+    /// is a no-op; the live adapter sends its connect command.
+    fn connect(&mut self) -> BackendResult<()> {
+        Ok(())
+    }
+
+    /// Asks for the channel and community lists after linking.
+    /// The demo backend carries both lists already, so the
+    /// default is a no-op; the live adapter fetches them over
+    /// the wire and the answers arrive as events.
+    fn request_lists(&mut self) -> BackendResult<()> {
+        Ok(())
+    }
+
+    /// One owned render snapshot assembled from the port reads:
+    /// every chat (archived included), every cached message,
+    /// statuses, channels, communities, calls and settings.
+    /// The clock is the newest row time, which keeps ordering
+    /// and day labels stable for a backend with no clock of its
+    /// own; backends that know better (the demo clock, the live
+    /// wall clock) override this.
+    fn snapshot(&self) -> DemoModel {
+        assemble_snapshot(self, None)
+    }
+}
+
+/// Assembles a render snapshot from any port's reads. `now`
+/// overrides the clock; without it the newest row time stands,
+/// which keeps ordering and day labels stable for a backend
+/// with no clock of its own.
+pub(crate) fn assemble_snapshot<B: BackendPort + ?Sized>(
+    backend: &B,
+    now: Option<i64>,
+) -> DemoModel {
+    let mut chats = backend.chats(ChatFilter::All, "");
+    chats.extend(backend.chats(ChatFilter::Archived, ""));
+    let messages: Vec<Message> =
+        chats.iter().flat_map(|chat| backend.messages(chat.id).unwrap_or_default()).collect();
+    let statuses = backend.statuses();
+    let channels = backend.channels();
+    let communities = backend.communities();
+    let calls = backend.calls();
+    let now = now.unwrap_or_else(|| {
+        chats
+            .iter()
+            .map(|chat| chat.last_activity)
+            .chain(messages.iter().map(|message| message.sent_at))
+            .chain(statuses.iter().map(|status| status.posted_at))
+            .chain(calls.iter().map(|call| call.started_at))
+            .max()
+            .unwrap_or(0)
+    });
+    DemoModel::from_parts(
+        chats,
+        messages,
+        statuses,
+        channels,
+        communities,
+        calls,
+        backend.settings(),
+        now,
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -540,6 +610,12 @@ impl BackendPort for DemoBackend {
     fn drain_events(&mut self) -> Vec<BackendEvent> {
         std::mem::take(&mut self.events)
     }
+
+    /// The exact demo model, demo clock included, so demo
+    /// renders and headless shots stay byte-stable.
+    fn snapshot(&self) -> DemoModel {
+        self.model.clone()
+    }
 }
 
 impl DemoBackend {
@@ -800,6 +876,121 @@ mod tests {
         assert_eq!(backend.chats(ChatFilter::All, "").len(), 6);
         assert!(backend.send_message(ChatId(1), "via the port").is_ok());
         assert!(!backend.drain_events().is_empty());
+    }
+
+    #[test]
+    fn demo_snapshot_is_the_exact_demo_model() {
+        let backend: Box<dyn BackendPort> = Box::new(DemoBackend::demo());
+        assert_eq!(backend.snapshot(), DemoModel::demo());
+    }
+
+    #[test]
+    fn default_snapshot_assembles_every_row_kind() {
+        // A port wrapper that hides the demo override proves the
+        // default assembly path a foreign backend would get.
+        struct Wrapped(DemoBackend);
+        impl BackendPort for Wrapped {
+            fn chats(&self, filter: ChatFilter, query: &str) -> Vec<Chat> {
+                self.0.chats(filter, query)
+            }
+            fn chat(&self, id: ChatId) -> BackendResult<Chat> {
+                self.0.chat(id)
+            }
+            fn unread_badge_count(&self) -> u32 {
+                self.0.unread_badge_count()
+            }
+            fn archived_count(&self) -> usize {
+                self.0.archived_count()
+            }
+            fn mark_read(&mut self, id: ChatId) -> BackendResult<()> {
+                self.0.mark_read(id)
+            }
+            fn mark_unread(&mut self, id: ChatId) -> BackendResult<()> {
+                self.0.mark_unread(id)
+            }
+            fn set_archived(&mut self, id: ChatId, archived: bool) -> BackendResult<()> {
+                self.0.set_archived(id, archived)
+            }
+            fn set_muted(&mut self, id: ChatId, muted: bool) -> BackendResult<()> {
+                self.0.set_muted(id, muted)
+            }
+            fn set_pinned(&mut self, id: ChatId, pinned: bool) -> BackendResult<()> {
+                self.0.set_pinned(id, pinned)
+            }
+            fn set_favorite(&mut self, id: ChatId, favorite: bool) -> BackendResult<()> {
+                self.0.set_favorite(id, favorite)
+            }
+            fn messages(&self, chat_id: ChatId) -> BackendResult<Vec<Message>> {
+                self.0.messages(chat_id)
+            }
+            fn send_message(&mut self, chat_id: ChatId, body: &str) -> BackendResult<MessageId> {
+                self.0.send_message(chat_id, body)
+            }
+            fn delete_message(&mut self, id: MessageId) -> BackendResult<()> {
+                self.0.delete_message(id)
+            }
+            fn search_messages(&self, query: &str) -> Vec<SearchHit> {
+                self.0.search_messages(query)
+            }
+            fn statuses(&self) -> Vec<StatusUpdate> {
+                self.0.statuses()
+            }
+            fn unseen_status_count(&self) -> usize {
+                self.0.unseen_status_count()
+            }
+            fn mark_status_seen(&mut self, id: StatusId) -> BackendResult<()> {
+                self.0.mark_status_seen(id)
+            }
+            fn channels(&self) -> Vec<Channel> {
+                self.0.channels()
+            }
+            fn channel_unread_count(&self) -> u32 {
+                self.0.channel_unread_count()
+            }
+            fn mark_channel_read(&mut self, id: ChannelId) -> BackendResult<()> {
+                self.0.mark_channel_read(id)
+            }
+            fn set_channel_muted(&mut self, id: ChannelId, muted: bool) -> BackendResult<()> {
+                self.0.set_channel_muted(id, muted)
+            }
+            fn communities(&self) -> Vec<Community> {
+                self.0.communities()
+            }
+            fn mark_community_read(&mut self, id: CommunityId) -> BackendResult<()> {
+                self.0.mark_community_read(id)
+            }
+            fn calls(&self) -> Vec<Call> {
+                self.0.calls()
+            }
+            fn missed_call_count(&self) -> usize {
+                self.0.missed_call_count()
+            }
+            fn settings(&self) -> Settings {
+                self.0.settings()
+            }
+            fn update_settings(&mut self, settings: Settings) -> BackendResult<()> {
+                self.0.update_settings(settings)
+            }
+            fn drain_events(&mut self) -> Vec<BackendEvent> {
+                self.0.drain_events()
+            }
+        }
+        let backend = Wrapped(DemoBackend::demo());
+        let snapshot = backend.snapshot();
+        // Archived chats ride along, messages cover every chat,
+        // and the secondary row kinds are all present.
+        assert_eq!(snapshot.chats().len(), 7);
+        assert_eq!(snapshot.archived_count(), 1);
+        assert_eq!(snapshot.messages_for(ChatId(1)).len(), 5);
+        assert_eq!(snapshot.statuses().len(), 4);
+        assert_eq!(snapshot.channels().len(), 2);
+        assert_eq!(snapshot.communities().len(), 2);
+        assert_eq!(snapshot.calls().len(), 3);
+        assert_eq!(snapshot.settings, Settings::default());
+        // The assembled clock is the newest row, never invented.
+        assert_eq!(snapshot.now_minutes(), snapshot.chats()[0].last_activity);
+        // Selection starts empty; the shell stamps its own.
+        assert_eq!(snapshot.selected_chat(), None);
     }
 
     #[test]
