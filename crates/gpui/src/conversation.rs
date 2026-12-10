@@ -145,6 +145,15 @@ pub struct MessageRow {
     /// Group sender name line, shown on the first incoming bubble
     /// of a run in a group chat.
     pub sender_name: Option<String>,
+    /// Group chat, incoming message: reserve the sender-avatar
+    /// column at the bubble's left, so every bubble of a run
+    /// aligns on the same edge (the egui stream's
+    /// `avatar_column`).
+    pub avatar_column: bool,
+    /// Paint the sender's avatar in the reserved column: the
+    /// last message of an incoming group run, bottom-aligned
+    /// with its bubble (the egui stream's `show_avatar`).
+    pub show_avatar: bool,
     /// Resolved reply quote, when the message replies to one.
     pub quote: Option<Quote>,
 }
@@ -195,7 +204,7 @@ pub fn build_rows_localized(
     let mut notice_placed = false;
     let mut previous: Option<&Message> = None;
 
-    for message in messages {
+    for (index, message) in messages.iter().enumerate() {
         let day = message.sent_at.div_euclid(24 * 60);
         if last_day != Some(day) {
             rows.push(ConversationRow::DateChip(day_label(message.sent_at, now_minutes, locale)));
@@ -212,11 +221,21 @@ pub fn build_rows_localized(
             (Sender::Other(name), true, true) => Some(name.clone()),
             _ => None,
         };
+        // The sender avatar column stands for every incoming
+        // group bubble and the disc paints on the run's last
+        // one: the next message is another sender, another
+        // day, or there is no next message.
+        let avatar_column = chat.is_group() && matches!(message.sender, Sender::Other(_));
+        let last_in_run = messages.get(index + 1).is_none_or(|next| {
+            next.sender != message.sender || next.sent_at.div_euclid(24 * 60) != day
+        });
         let quote = message.reply_to.map(|id| resolve_quote(messages, id, locale));
         rows.push(ConversationRow::Message(Box::new(MessageRow {
             message: (*message).clone(),
             first_in_run,
             sender_name,
+            avatar_column,
+            show_avatar: avatar_column && last_in_run,
             quote,
         })));
         previous = Some(message);
@@ -486,37 +505,49 @@ fn header<T: 'static>(
         .child(div().flex().items_center().gap(px(theme.spacing.s1)).children(buttons))
 }
 
-/// Header avatar: initials on the search rung until profile
-/// photos land. No presence dot: WhatsApp shows online state
-/// as the subtitle text only, never as a badge on the avatar.
-fn avatar(theme: Theme, chat: &Chat) -> Div {
-    let colors = theme.colors;
-    div()
-        .size(px(theme.layout.avatar_header))
-        .flex_none()
-        .rounded_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(colors.bg_search.gpui())
-        .text_color(colors.text_primary.gpui())
-        .text_size(px(theme.type_scale.body))
-        .child(initials(&chat.name))
+/// Header avatar through the shared facade: one initial
+/// letter in the identity tint pair for a named person, the
+/// silhouette for a bare number, the group glyph for a
+/// group. The model carries no profile photo yet, so the
+/// photo slot stands empty. No presence dot: WhatsApp shows
+/// online state as the subtitle text only, never as a badge
+/// on the avatar.
+fn avatar(theme: Theme, chat: &Chat) -> gpui::AnyElement {
+    let kind = if chat.is_group() {
+        crate::avatar::AvatarKind::Group
+    } else {
+        crate::avatar::AvatarKind::Person
+    };
+    crate::avatar::element(theme, &chat.name, kind, None, theme.layout.avatar_header)
 }
 
-/// First letters of the first two words, the native fallback disc.
-#[must_use]
-pub fn initials(name: &str) -> String {
-    let mut letters = name
-        .split_whitespace()
-        .filter_map(|word| word.chars().next())
-        .take(2)
-        .collect::<String>()
-        .to_uppercase();
-    if letters.is_empty() {
-        letters.push('?');
+/// Width of the group sender-avatar column reserved at the
+/// left of incoming group bubbles: a 26 pt disc plus the gap
+/// to the bubble (the egui stream's `AVATAR_SLOT`).
+const SENDER_AVATAR_SLOT: f32 = 36.0;
+/// The sender avatar disc diameter (the egui painter's
+/// 13 pt radius).
+const SENDER_AVATAR: f32 = 26.0;
+
+/// The reserved sender-avatar column: the disc paints only
+/// on the run's last bubble, bottom-aligned with it, in the
+/// sender's own tint pair through the shared facade; the
+/// other bubbles of the run keep the empty seat so their
+/// edges align.
+fn sender_avatar_seat(theme: Theme, row: &MessageRow) -> Div {
+    let seat = div().w(px(SENDER_AVATAR_SLOT)).flex_none().flex();
+    match (&row.message.sender, row.show_avatar) {
+        (Sender::Other(name), true) => {
+            seat.child(div().ml(px(1.0)).mb(px(1.0)).child(crate::avatar::element(
+                theme,
+                name,
+                crate::avatar::AvatarKind::Person,
+                None,
+                SENDER_AVATAR,
+            )))
+        }
+        _ => seat,
     }
-    letters
 }
 
 // ----------------------------------------------------------------
@@ -634,7 +665,9 @@ fn message_row<T: 'static>(
     let bottom = if message.reaction.is_some() { REACTION_CLEARANCE } else { 0.0 };
 
     let bubble = bubble(theme, row, locale, weak, on_action);
-    let line = if failed {
+    let line = if row.avatar_column {
+        div().flex().items_end().child(sender_avatar_seat(theme, row)).child(bubble)
+    } else if failed {
         div()
             .flex()
             .items_center()
@@ -1276,6 +1309,26 @@ mod tests {
             })
             .collect();
         assert_eq!(names, vec![Some("Bimo Aditama"), Some("Citra Lestari")]);
+        // Both incoming group bubbles reserve the avatar
+        // column; each is its own run, so both paint the
+        // sender disc on their last (only) bubble.
+        let seats: Vec<(bool, bool)> = rows
+            .iter()
+            .filter_map(|row| match row {
+                ConversationRow::Message(row) => Some((row.avatar_column, row.show_avatar)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(seats, vec![(true, true), (true, true)]);
+    }
+
+    #[test]
+    fn direct_rows_reserve_no_sender_avatar_column() {
+        let (_model, rows) = demo_rows();
+        assert!(rows.iter().all(|row| match row {
+            ConversationRow::Message(row) => !row.avatar_column && !row.show_avatar,
+            _ => true,
+        }));
     }
 
     #[test]
@@ -1327,10 +1380,7 @@ mod tests {
     }
 
     #[test]
-    fn initials_and_ticks_follow_native_grammar() {
-        assert_eq!(initials("Alya Prameswari"), "AP");
-        assert_eq!(initials("Keluarga"), "K");
-        assert_eq!(initials("  "), "?");
+    fn ticks_follow_native_grammar() {
         let theme = Theme::dark();
         assert_eq!(tick_icon(MessageStatus::Sent, theme).0, Some(Icon::Done));
         assert_eq!(tick_icon(MessageStatus::Read, theme).0, Some(Icon::DoneAll));

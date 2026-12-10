@@ -34,9 +34,10 @@
 //! Honesty notes: icons paint through the `icons` facade (WDS
 //! SVG for ChatPlus, Material glyphs for the rest), core strings
 //! resolve through `i18n` for the caller's locale, interactive
-//! nodes carry `a11y` roles and labels, the
-//! avatar is an initial disc rather than a profile photo, hover
-//! and selected washes are derived from the theme rungs by
+//! nodes carry `a11y` roles and labels, the avatar paints
+//! through the shared avatar facade (the model carries no
+//! profile photo yet, so the native default form stands),
+//! hover and selected washes are derived from the theme rungs by
 //! [`row_washes`] because the theme table carries no dedicated
 //! row-wash tokens (UNVERIFIED against a native capture), and
 //! font weights need the bundled families registered before the
@@ -478,6 +479,10 @@ fn archived_explainer(theme: Theme, locale: Locale) -> Div {
 struct RowData {
     id: ChatId,
     name: String,
+    /// Group rows wear the group glyph in the avatar facade,
+    /// direct rows the person form; the kind is the chat's
+    /// fact, snapshotted with the rest of the row.
+    group: bool,
     preview: String,
     /// Delivery ticks for an outgoing last message: icon plus
     /// whether it wears the read blue. A failed send wears the
@@ -524,6 +529,7 @@ impl RowData {
         Self {
             id: chat.id,
             name: chat.name.clone(),
+            group: chat.is_group(),
             preview,
             ticks,
             draft: (!draft.is_empty()).then(|| draft.to_owned()),
@@ -640,36 +646,26 @@ fn chat_row<T: 'static>(
     }))
 }
 
-/// The 49 pt initial disc, standing in for the profile photo
-/// (or the native default avatar) until photos land. The fill
-/// is the theme search rung with primary ink, the same neutral
-/// fallback the conversation header paints: WhatsApp assigns
-/// no per-contact color, so neither does this list, and no raw
-/// color lives outside the theme table.
-fn avatar_colors(theme: Theme) -> (Color, Color) {
-    (theme.colors.bg_search, theme.colors.text_primary)
-}
-
+/// The 49 pt avatar in its seat, through the shared facade:
+/// a named person paints one initial letter in the identity
+/// tint pair, a bare number the silhouette, a group the group
+/// glyph in its pair. The model carries no profile photo
+/// yet, so the photo slot stands empty and the native
+/// default form paints; the seat keeps the text column at
+/// [`TEXT_X`] exactly as before.
 fn avatar(theme: Theme, row: &RowData) -> Div {
-    let (fill, ink) = avatar_colors(theme);
-    let initial = row
-        .name
-        .chars()
-        .find(|ch| ch.is_alphanumeric())
-        .map_or_else(|| "?".to_owned(), |ch| ch.to_uppercase().collect());
-    div().w(px(TEXT_X)).flex_none().flex().justify_center().child(
-        div()
-            .size(px(theme.layout.avatar_list))
-            .rounded_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(fill.gpui())
-            .text_size(px(theme.type_scale.dialog_title))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(ink.gpui())
-            .child(initial),
-    )
+    let kind = if row.group {
+        crate::avatar::AvatarKind::Group
+    } else {
+        crate::avatar::AvatarKind::Person
+    };
+    div().w(px(TEXT_X)).flex_none().flex().justify_center().child(crate::avatar::element(
+        theme,
+        &row.name,
+        kind,
+        None,
+        theme.layout.avatar_list,
+    ))
 }
 
 /// Name, then the timestamp and the muted bell at the right
@@ -991,13 +987,15 @@ mod tests {
     }
 
     #[test]
-    fn avatar_fallback_is_the_neutral_theme_rung() {
-        for theme in [Theme::dark(), Theme::light()] {
-            let (fill, ink) = avatar_colors(theme);
-            assert_eq!(fill, theme.colors.bg_search);
-            assert_eq!(ink, theme.colors.text_primary);
-            assert_ne!(fill, theme.colors.bg_panel, "disc separates from the panel");
-        }
+    fn snapshot_carries_the_avatar_kind_fact() {
+        let model = DemoModel::demo();
+        let rows = snapshot(&model, Locale::En);
+        // Studio Slicing and Keluarga are the demo groups;
+        // every other visible row is a direct chat, so the
+        // facade paints the group glyph only where native
+        // does.
+        let groups: Vec<u32> = rows.iter().filter(|row| row.group).map(|row| row.id.0).collect();
+        assert_eq!(groups, vec![2, 5]);
     }
 
     #[test]
