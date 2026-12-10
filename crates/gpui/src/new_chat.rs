@@ -16,7 +16,11 @@
 //! New contact, New broadcast list, then Message yourself when
 //! the caller knows the own identity) over the contacts in
 //! alphabetical sections, the About line as the row's second
-//! line. A query that reads as a phone number or an
+//! line whenever the caller supplies one. The demo and live
+//! roster models carry no per-contact About yet (their chat
+//! subtitle is presence, not About), so those rows honestly
+//! stand name-only until a real About source lands; presence
+//! is never relabelled as About to fill the line. A query that reads as a phone number or an
 //! `@username` earns the native lookup row instead of a dead
 //! end, and the lookup outcomes stay distinct in the state: in
 //! flight, a definitive not-on-WhatsApp answer, a username key
