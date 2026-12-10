@@ -5137,6 +5137,8 @@ impl BackendPort for DemoBackend {
         }
         let profile_changed = settings.profile_name != self.model.settings.profile_name
             || settings.about != self.model.settings.about
+            || settings.about_emoji != self.model.settings.about_emoji
+            || settings.about_expiry_secs != self.model.settings.about_expiry_secs
             || settings.own_photo != self.model.settings.own_photo;
         self.model.settings = settings;
         self.events.push(BackendEvent::SettingsChanged(self.model.settings.clone()));

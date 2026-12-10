@@ -53,7 +53,7 @@ use gpui::{div, prelude::*, px, AnyElement, Context, Div, FontWeight, Stateful};
 
 use crate::app_lock::{self, LockAction};
 use crate::icons::{self, Icon};
-use crate::model::Privacy;
+use crate::model::{format_clock, Privacy};
 use crate::primitives::{slider, SliderState};
 use crate::theme::{Color, Theme};
 
@@ -832,6 +832,68 @@ pub enum SettingToggle {
 /// chars like its counter (the egui About dialog's cap).
 pub const ABOUT_MAX_CHARS: usize = 50;
 
+/// The About dialog's duration choices, in seconds; `None`
+/// is "until I change it", the native last choice (the
+/// egui dialog's table whole).
+pub const ABOUT_DURATIONS: [(Option<u64>, &str); 6] = [
+    (Some(3_600), "1 hour"),
+    (Some(14_400), "4 hours"),
+    (Some(28_800), "8 hours"),
+    (Some(86_400), "1 day"),
+    (Some(604_800), "1 week"),
+    (None, "Until I change it"),
+];
+
+/// The native preset thoughts: emoji plus label, the egui
+/// dialog's table whole. A pick writes both into the
+/// dialog draft; nothing saves until the confirm check.
+pub const ABOUT_PRESETS: [(&str, &str); 5] = [
+    ("\u{1f7e2}", "Available to chat"),
+    ("\u{23f0}", "Slow to respond"),
+    ("\u{1f973}", "Hanging with friends"),
+    ("\u{2708}\u{fe0f}", "Traveling"),
+    ("\u{1f525}", "Exciting!"),
+];
+
+/// The duration subline under the About row and inside
+/// the dialog: "Until I change it", or the until moment
+/// in the native form ("Until Thursday at 12:15") from
+/// the caller's snapshot minute, the egui line whole.
+#[must_use]
+pub fn about_duration_line(expiry_secs: Option<u64>, now_minutes: i64) -> String {
+    match expiry_secs {
+        None => "Until I change it".to_owned(),
+        Some(secs) => {
+            let until = now_minutes + i64::try_from(secs / 60).unwrap_or(i64::MAX);
+            const WEEKDAYS: [&str; 7] = [
+                "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
+            ];
+            let weekday =
+                WEEKDAYS[usize::try_from((until.div_euclid(24 * 60) + 4).rem_euclid(7)).unwrap_or(0)];
+            format!("Until {weekday} at {}", format_clock(until))
+        }
+    }
+}
+
+/// The About dialog's own draft while it stands open: the
+/// emoji and duration picks, seeded from the standing
+/// values on open and written back only on confirm. The
+/// thought text itself rides the editor's About draft, so
+/// the shell's text routing and the 50-character cap stay
+/// the one path; cancelling reseeds it from the standing
+/// value, discarding the dialog's typing whole.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AboutDialogState {
+    /// Emoji pick, empty for none.
+    pub emoji: String,
+    /// Duration pick; `None` never expires.
+    pub expiry_secs: Option<u64>,
+    /// The emoji grid stands open under the field.
+    pub emoji_open: bool,
+    /// The duration list stands open under its field.
+    pub duration_open: bool,
+}
+
 /// One editable own-profile field. The photo saves as it
 /// is picked and the reserved username has no edit path
 /// in the backend contract, so neither is a field here.
@@ -868,7 +930,18 @@ pub struct ProfileEditorState {
     pub name: String,
     /// About draft.
     pub about: String,
-    /// The field whose inline editor stands open.
+    /// Standing About emoji, empty for none; the dialog
+    /// confirm writes its pick here before the save
+    /// dispatches, so a refused save retries from the
+    /// attempted pair.
+    pub about_emoji: String,
+    /// Standing About duration; `None` never expires.
+    pub about_expiry_secs: Option<u64>,
+    /// The About dialog while it stands open.
+    pub about_dialog: Option<AboutDialogState>,
+    /// The field whose inline editor stands open. About
+    /// edits through its dialog, never inline, the egui
+    /// anatomy; the variant stays for the text routing.
     pub editing: Option<ProfileField>,
     /// A save is dispatched and unsettled.
     pub saving: bool,
@@ -883,6 +956,24 @@ impl ProfileEditorState {
     pub fn seed(&mut self, name: &str, about: &str) {
         self.name = name.to_owned();
         self.about = about.to_owned();
+    }
+
+    /// Seeds the About emoji and duration beside
+    /// [`Self::seed`], from the standing settings.
+    pub fn seed_about(&mut self, emoji: &str, expiry_secs: Option<u64>) {
+        self.about_emoji = emoji.to_owned();
+        self.about_expiry_secs = expiry_secs;
+    }
+
+    /// Opens the About dialog seeded from the standing
+    /// emoji and duration, both pickers closed.
+    pub fn open_about_dialog(&mut self) {
+        self.about_dialog = Some(AboutDialogState {
+            emoji: self.about_emoji.clone(),
+            expiry_secs: self.about_expiry_secs,
+            emoji_open: false,
+            duration_open: false,
+        });
     }
 
     /// The draft text behind one field.
@@ -1407,6 +1498,15 @@ impl SettingsDeepState {
             | SettingsAction::EditProfileField(_)
             | SettingsAction::SaveProfileField(_)
             | SettingsAction::CancelProfileEdit
+            | SettingsAction::OpenAboutDialog
+            | SettingsAction::CloseAboutDialog
+            | SettingsAction::ToggleAboutEmojiPicker
+            | SettingsAction::PickAboutEmoji(_)
+            | SettingsAction::ToggleAboutDurationPicker
+            | SettingsAction::PickAboutDuration(_)
+            | SettingsAction::PickAboutPreset(_)
+            | SettingsAction::OpenAboutVisibility
+            | SettingsAction::ConfirmAboutDialog
             | SettingsAction::ChangeProfilePhoto
             | SettingsAction::CopyProfilePhone
             | SettingsAction::ChangeNumber
@@ -1470,6 +1570,32 @@ pub enum SettingsAction {
     SaveProfileField(ProfileField),
     /// Profile: abandon the open field's draft.
     CancelProfileEdit,
+    /// Profile: the About row, opening its dialog
+    /// (emoji, thought, visibility, duration, presets).
+    OpenAboutDialog,
+    /// About dialog: the X, the scrim or Escape; the
+    /// draft is discarded whole.
+    CloseAboutDialog,
+    /// About dialog: the emoji button toggles its grid.
+    ToggleAboutEmojiPicker,
+    /// About dialog: an emoji grid pick, by index into
+    /// the caller's catalog slice.
+    PickAboutEmoji(usize),
+    /// About dialog: the duration field toggles its list.
+    ToggleAboutDurationPicker,
+    /// About dialog: a duration pick, seconds from the
+    /// save; `None` never expires.
+    PickAboutDuration(Option<u64>),
+    /// About dialog: a preset thought pick, by index
+    /// into [`ABOUT_PRESETS`].
+    PickAboutPreset(usize),
+    /// About dialog: the visibility row; the caller
+    /// opens Privacy on the About audience page, where
+    /// the audience actually lives.
+    OpenAboutVisibility,
+    /// About dialog: the confirm check; the caller
+    /// dispatches the save and settles on the answer.
+    ConfirmAboutDialog,
     /// Profile: the avatar disc, change the profile photo
     /// (the caller's file picker; the pick saves at once).
     ChangeProfilePhoto,
@@ -1724,6 +1850,16 @@ pub struct SettingsDeepProps<'a> {
     /// Profile page paints from it; `None` paints the
     /// standing values read-only.
     pub profile_editor: Option<&'a ProfileEditorState>,
+    /// The About visibility audience label, when the
+    /// caller holds the privacy record; `None` paints
+    /// the unknown line, never a guessed audience.
+    pub about_visibility: Option<&'a str>,
+    /// The About duration subline, caller-formatted from
+    /// the standing expiry at its clock.
+    pub about_duration: &'a str,
+    /// The emoji glyphs the About dialog's grid offers,
+    /// the caller's standing catalog.
+    pub about_emoji_catalog: &'a [&'a str],
     /// Own phone number as the account reports it; `None`
     /// prints the pending line.
     pub phone: Option<&'a str>,
@@ -1765,6 +1901,9 @@ impl<'a> SettingsDeepProps<'a> {
             own_photo: None,
             username: None,
             profile_editor: None,
+            about_visibility: None,
+            about_duration: "Until I change it",
+            about_emoji_catalog: &[],
             phone: None,
             blocked: &[],
             locked_chats: &[],
@@ -2665,7 +2804,14 @@ fn profile_field_section<T: 'static>(
                 if props.about.trim().is_empty() {
                     ("Share a thought".to_owned(), true)
                 } else {
-                    (props.about.to_owned(), false)
+                    // The chosen emoji rides before the
+                    // thought, the egui row whole.
+                    let emoji = editor.map_or("", |editor| editor.about_emoji.trim());
+                    if emoji.is_empty() {
+                        (props.about.to_owned(), false)
+                    } else {
+                        (format!("{emoji} {}", props.about), false)
+                    }
                 }
             }
         };
@@ -2676,7 +2822,7 @@ fn profile_field_section<T: 'static>(
         section = section
             .child(profile_value_row(props, field, leading, value, muted, saving, cx, on_action));
         if field == ProfileField::About {
-            section = section.child(prose(theme, "Until I change it"));
+            section = section.child(prose(theme, props.about_duration));
         }
     }
     section.into_any_element()
@@ -2732,7 +2878,14 @@ fn profile_value_row<T: 'static>(
     } else {
         row.cursor_pointer().hover(|style| style.bg(theme.colors.bg_search.gpui())).on_click(
             cx.listener(move |this, _event, _window, cx| {
-                on_action(this, SettingsAction::EditProfileField(field), cx);
+                on_action(
+                    this,
+                    match field {
+                        ProfileField::Name => SettingsAction::EditProfileField(field),
+                        ProfileField::About => SettingsAction::OpenAboutDialog,
+                    },
+                    cx,
+                );
             }),
         )
     };
@@ -2820,6 +2973,387 @@ fn profile_icon_button<T: 'static>(
         button
     };
     button.into_any_element()
+}
+
+
+/// The About dialog over the profile page, sliced to the
+/// egui modal whole: scrim, X plus title, the emoji button
+/// beside the rounded thought field with its 0/50 counter,
+/// the visibility row, the duration outlined dropdown with
+/// its until line, the preset list, and the confirm check
+/// FAB. Confirming writes the picks and raises the save;
+/// the emoji and duration ride that same save. `None`
+/// while no dialog stands. The caller places it in the
+/// overlay layer; the card stops its clicks so only the
+/// scrim, the X and Escape close it.
+pub fn render_about_dialog<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    width: f32,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Option<AnyElement> {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let editor = props.profile_editor?;
+    let dialog = editor.about_dialog.as_ref()?;
+    let draft = &editor.about;
+    let mut children: Vec<AnyElement> = Vec::new();
+    // X plus title.
+    children.push(
+        div()
+            .flex()
+            .items_center()
+            .gap(px(theme.spacing.s2))
+            .child(profile_icon_button(
+                theme,
+                "settings-about-dialog-close",
+                Icon::X,
+                true,
+                SettingsAction::CloseAboutDialog,
+                cx,
+                on_action,
+            ))
+            .child(
+                div()
+                    .text_size(px(theme.type_scale.heading))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("About"),
+            )
+            .into_any_element(),
+    );
+    // Emoji button beside the thought field.
+    let emoji = dialog.emoji.trim();
+    let emoji_button = div()
+        .id("settings-about-dialog-emoji")
+        .role(gpui::Role::Button)
+        .aria_label("Share a thought")
+        .size(px(48.0))
+        .flex_none()
+        .rounded(px(theme.radius.small))
+        .border_1()
+        .border_color(colors.border.gpui())
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .hover(|style| style.bg(colors.bg_search.gpui()))
+        .child(if emoji.is_empty() {
+            icons::element_resting(Icon::Smile, 26.0, colors.accent).into_any_element()
+        } else {
+            div().text_size(px(24.0)).child(emoji.to_owned()).into_any_element()
+        })
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, SettingsAction::ToggleAboutEmojiPicker, cx);
+        }));
+    let shown = if draft.is_empty() { "Share a thought".to_owned() } else { draft.clone() };
+    children.push(
+        div()
+            .flex()
+            .items_center()
+            .gap(px(theme.spacing.s2))
+            .child(emoji_button)
+            .child(
+                div()
+                    .id("settings-about-dialog-field")
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .min_h(px(48.0))
+                    .px(px(theme.spacing.s4))
+                    .py(px(theme.spacing.s2_5))
+                    .flex()
+                    .items_center()
+                    .rounded(px(theme.radius.small))
+                    .border_1()
+                    .border_color(colors.accent.gpui())
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .text_size(px(theme.type_scale.body))
+                            .text_color(
+                                if draft.is_empty() {
+                                    colors.text_secondary
+                                } else {
+                                    colors.text_primary
+                                }
+                                .gpui(),
+                            )
+                            .child(shown),
+                    ),
+            )
+            .into_any_element(),
+    );
+    children.push(
+        div()
+            .flex()
+            .justify_end()
+            .text_size(px(theme.type_scale.caption))
+            .text_color(colors.text_secondary.gpui())
+            .child(format!("{}/{ABOUT_MAX_CHARS}", draft.chars().count()))
+            .into_any_element(),
+    );
+    if dialog.emoji_open {
+        let cells: Vec<AnyElement> = props
+            .about_emoji_catalog
+            .iter()
+            .enumerate()
+            .map(|(index, glyph)| {
+                let glyph = (*glyph).to_owned();
+                div()
+                    .id(("settings-about-emoji-cell", index))
+                    .role(gpui::Role::Button)
+                    .aria_label(glyph.clone())
+                    .size(px(40.0))
+                    .flex_none()
+                    .rounded(px(theme.radius.micro))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .hover(|style| style.bg(colors.bg_search.gpui()))
+                    .text_size(px(22.0))
+                    .child(glyph)
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        on_action(this, SettingsAction::PickAboutEmoji(index), cx);
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+        children.push(
+            div()
+                .id("settings-about-emoji-grid")
+                .max_h(px(160.0))
+                .overflow_y_scroll()
+                .flex()
+                .flex_wrap()
+                .gap(px(theme.spacing.half))
+                .children(cells)
+                .into_any_element(),
+        );
+    }
+    // Visibility row: lock, label, chevron. No read-back
+    // yet means the audience is unknown, not a guessed
+    // one, the egui rule.
+    let visibility = match props.about_visibility {
+        Some(audience) => format!("Visible in chats for: {audience}"),
+        None => "Visible in chats for: \u{2026}".to_owned(),
+    };
+    children.push(
+        div()
+            .id("settings-about-dialog-visibility")
+            .role(gpui::Role::Button)
+            .aria_label(visibility.clone())
+            .min_h(px(44.0))
+            .flex()
+            .items_center()
+            .gap(px(theme.spacing.s3))
+            .cursor_pointer()
+            .hover(|style| style.bg(colors.bg_search.gpui()))
+            .child(icons::element_resting(Icon::Lock, icons::SIZE_MENU, colors.text_secondary))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .text_size(px(theme.type_scale.body2))
+                    .text_color(colors.text_secondary.gpui())
+                    .child(visibility),
+            )
+            .child(icons::element_resting(
+                Icon::ChevronRight,
+                icons::SIZE_ROW,
+                colors.text_secondary,
+            ))
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                on_action(this, SettingsAction::OpenAboutVisibility, cx);
+            }))
+            .into_any_element(),
+    );
+    // Duration dropdown.
+    let duration_label = ABOUT_DURATIONS
+        .iter()
+        .find(|(secs, _)| *secs == dialog.expiry_secs)
+        .map_or("Until I change it", |(_, label)| *label);
+    children.push(
+        div()
+            .flex()
+            .items_center()
+            .gap(px(theme.spacing.s3))
+            .child(icons::element_resting(Icon::Schedule, icons::SIZE_MENU, colors.text_secondary))
+            .child(
+                div()
+                    .id("settings-about-dialog-duration")
+                    .role(gpui::Role::Button)
+                    .aria_label(duration_label)
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .min_h(px(48.0))
+                    .px(px(theme.spacing.s3))
+                    .py(px(theme.spacing.s2))
+                    .rounded(px(theme.radius.small))
+                    .border_1()
+                    .border_color(colors.border.gpui())
+                    .flex()
+                    .items_center()
+                    .gap(px(theme.spacing.s2))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(colors.bg_search.gpui()))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .text_size(px(theme.type_scale.caption))
+                                    .text_color(colors.text_secondary.gpui())
+                                    .child("Duration"),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(theme.type_scale.body))
+                                    .child(duration_label),
+                            ),
+                    )
+                    .child(icons::element_resting(
+                        Icon::ChevronDown,
+                        icons::SIZE_ROW,
+                        colors.text_secondary,
+                    ))
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        on_action(this, SettingsAction::ToggleAboutDurationPicker, cx);
+                    })),
+            )
+            .into_any_element(),
+    );
+    if dialog.duration_open {
+        for (secs, label) in ABOUT_DURATIONS {
+            let selected = secs == dialog.expiry_secs;
+            children.push(
+                div()
+                    .id(("settings-about-duration", label))
+                    .role(gpui::Role::Button)
+                    .aria_label(label)
+                    .min_h(px(40.0))
+                    .pl(px(52.0))
+                    .flex()
+                    .items_center()
+                    .rounded(px(theme.radius.small))
+                    .when(selected, |row| row.bg(colors.bg_panel_alt.gpui()))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(colors.bg_search.gpui()))
+                    .text_size(px(theme.type_scale.body))
+                    .child(label)
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        on_action(this, SettingsAction::PickAboutDuration(secs), cx);
+                    }))
+                    .into_any_element(),
+            );
+        }
+    }
+    children.push(
+        div()
+            .pl(px(52.0))
+            .text_size(px(theme.type_scale.body2))
+            .text_color(colors.text_secondary.gpui())
+            .child(props.about_duration.to_owned())
+            .into_any_element(),
+    );
+    children.push(divider(theme).into_any_element());
+    for (index, (glyph, label)) in ABOUT_PRESETS.iter().enumerate() {
+        children.push(
+            div()
+                .id(("settings-about-preset", index))
+                .role(gpui::Role::Button)
+                .aria_label(*label)
+                .min_h(px(48.0))
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s3))
+                .rounded(px(theme.radius.small))
+                .cursor_pointer()
+                .hover(|style| style.bg(colors.bg_search.gpui()))
+                .child(
+                    div()
+                        .w(px(40.0))
+                        .flex_none()
+                        .flex()
+                        .justify_center()
+                        .text_size(px(20.0))
+                        .child((*glyph).to_owned()),
+                )
+                .child(div().text_size(px(theme.type_scale.body)).child(*label))
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, SettingsAction::PickAboutPreset(index), cx);
+                }))
+                .into_any_element(),
+        );
+    }
+    // Confirm check FAB, bottom right.
+    children.push(
+        div()
+            .flex()
+            .justify_end()
+            .child(
+                div()
+                    .id("settings-about-dialog-confirm")
+                    .role(gpui::Role::Button)
+                    .aria_label("Save")
+                    .size(px(52.0))
+                    .rounded_full()
+                    .bg(colors.accent.gpui())
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .child(icons::element_resting(Icon::Check, 24.0, colors.on_accent))
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        on_action(this, SettingsAction::ConfirmAboutDialog, cx);
+                    })),
+            )
+            .into_any_element(),
+    );
+    let card = div()
+        .id("settings-about-dialog")
+        .role(gpui::Role::Dialog)
+        .aria_label("About")
+        .w(px(width))
+        .max_h(px(720.0))
+        .rounded(px(theme.radius.dialog))
+        .bg(colors.bg_panel.gpui())
+        .text_color(colors.text_primary.gpui())
+        .p(px(theme.layout.dialog_padding))
+        .flex()
+        .flex_col()
+        .gap(px(theme.spacing.s3))
+        .child(
+            div()
+                .id("settings-about-dialog-scroll")
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .gap(px(theme.spacing.s3))
+                .children(children),
+        )
+        .on_click(cx.listener(|_this, _event, _window, cx| {
+            cx.stop_propagation();
+        }));
+    Some(
+        div()
+            .absolute()
+            .top(px(0.0))
+            .left(px(0.0))
+            .size_full()
+            .bg(colors.modal_backdrop.gpui())
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(card)
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                on_action(this, SettingsAction::CloseAboutDialog, cx);
+            }))
+            .into_any_element(),
+    )
 }
 
 // ----------------------------------------------------------------
@@ -5224,6 +5758,33 @@ mod tests {
         // An empty About is a clear, never a refusal.
         editor.about.clear();
         assert_eq!(editor.validation_error(ProfileField::About), None);
+    }
+
+    #[test]
+    fn about_dialog_seeds_and_duration_line_reads_the_native_form() {
+        let mut editor = ProfileEditorState::default();
+        editor.seed("Rifan", "Hey there");
+        editor.seed_about("\u{1f525}", Some(3_600));
+        editor.open_about_dialog();
+        let dialog = editor.about_dialog.as_ref().unwrap();
+        assert_eq!(dialog.emoji, "\u{1f525}");
+        assert_eq!(dialog.expiry_secs, Some(3_600));
+        assert!(!dialog.emoji_open && !dialog.duration_open);
+        assert_eq!(ABOUT_DURATIONS.len(), 6);
+        assert_eq!(ABOUT_DURATIONS[5], (None, "Until I change it"));
+        assert_eq!(ABOUT_PRESETS.len(), 5);
+        // No expiry reads the native standing line; an
+        // hour from a Thursday noon reads its until form.
+        assert_eq!(about_duration_line(None, 0), "Until I change it");
+        let thursday_noon = 12 * 60;
+        assert_eq!(
+            about_duration_line(Some(3_600), thursday_noon),
+            "Until Thursday at 13:00"
+        );
+        assert_eq!(
+            about_duration_line(Some(86_400), thursday_noon),
+            "Until Friday at 12:00"
+        );
     }
 
     #[test]

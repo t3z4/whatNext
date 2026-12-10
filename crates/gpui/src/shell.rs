@@ -1937,6 +1937,7 @@ impl Shell {
                 }
                 let settings = self.backend.settings();
                 self.profile_editor.seed(&settings.profile_name, &settings.about);
+                self.profile_editor.seed_about(&settings.about_emoji, settings.about_expiry_secs);
             } else {
                 // The draft stays whole for a retry; only
                 // the refusal is new.
@@ -2029,9 +2030,11 @@ impl Shell {
                     // user's until they save or cancel.
                     if self.settings_state.page == SettingsPage::Profile
                         && self.profile_editor.editing.is_none()
+                        && self.profile_editor.about_dialog.is_none()
                         && !self.profile_editor.saving
                     {
                         self.profile_editor.seed(&settings.profile_name, &settings.about);
+                self.profile_editor.seed_about(&settings.about_emoji, settings.about_expiry_secs);
                     }
                 }
                 BackendEvent::OwnProfileSaveSettled { success, message } => {
@@ -4664,8 +4667,17 @@ impl Shell {
         if !self.profile_editor.saving {
             let settings = self.backend.settings();
             self.profile_editor.seed(&settings.profile_name, &settings.about);
+            self.profile_editor.seed_about(&settings.about_emoji, settings.about_expiry_secs);
             self.profile_editor.failed = None;
-            self.profile_editor.editing = field;
+            // About edits through its dialog, the egui
+            // anatomy; only Name stands inline.
+            self.profile_editor.editing = match field {
+                Some(settings_deep::ProfileField::Name) => field,
+                _ => None,
+            };
+            if field == Some(settings_deep::ProfileField::About) {
+                self.profile_editor.open_about_dialog();
+            }
         }
         if let Err(error) = self.backend.request_own_profile() {
             self.toast(ToastKind::Info, error.to_string(), None, cx);
@@ -4702,10 +4714,14 @@ impl Shell {
             }
             settings_deep::ProfileField::About => {
                 settings.about = self.profile_editor.about.trim().to_owned();
+                settings.about_emoji = self.profile_editor.about_emoji.trim().to_owned();
+                settings.about_expiry_secs = self.profile_editor.about_expiry_secs;
             }
         }
         if settings.profile_name == self.backend.settings().profile_name
             && settings.about == self.backend.settings().about
+            && settings.about_emoji == self.backend.settings().about_emoji
+            && settings.about_expiry_secs == self.backend.settings().about_expiry_secs
         {
             // Nothing differs from the standing profile:
             // close the editor without sending, the egui
@@ -4737,12 +4753,96 @@ impl Shell {
         }
         let settings = self.backend.settings();
         self.profile_editor.seed(&settings.profile_name, &settings.about);
+        self.profile_editor.seed_about(&settings.about_emoji, settings.about_expiry_secs);
+        self.profile_editor.about_dialog = None;
         self.profile_editor.editing = None;
         self.profile_editor.failed = None;
         if matches!(self.text_target, TextTarget::Profile(_)) {
             self.text_target = TextTarget::None;
         }
         cx.notify();
+    }
+
+    /// Opens the About dialog on the profile page: the
+    /// draft reseeds from the standing profile (typed
+    /// text from an abandoned edit never leaks in), the
+    /// dialog seeds its emoji and duration picks, and
+    /// the thought field takes the text routing.
+    fn open_about_dialog(&mut self, cx: &mut Context<Self>) {
+        if self.profile_editor.saving {
+            return;
+        }
+        let settings = self.backend.settings();
+        self.profile_editor.seed(&settings.profile_name, &settings.about);
+        self.profile_editor.seed_about(&settings.about_emoji, settings.about_expiry_secs);
+        self.profile_editor.failed = None;
+        self.profile_editor.editing = None;
+        self.profile_editor.open_about_dialog();
+        self.text_target = TextTarget::Profile(settings_deep::ProfileField::About);
+        self.pending_focus = PendingFocus::Shell;
+        cx.notify();
+    }
+
+    /// Confirms the About dialog: its picks write into
+    /// the editor's standing pair, the dialog closes, and
+    /// the save dispatches through the one profile path,
+    /// settling on the backend's answer with the draft
+    /// kept whole on refusal, the egui confirm.
+    fn confirm_about_dialog(&mut self, cx: &mut Context<Self>) {
+        let Some(dialog) = self.profile_editor.about_dialog.take() else {
+            return;
+        };
+        self.profile_editor.about_emoji = dialog.emoji.trim().to_owned();
+        self.profile_editor.about_expiry_secs = dialog.expiry_secs;
+        self.save_profile_field(settings_deep::ProfileField::About, cx);
+    }
+
+    /// The About visibility audience label from the
+    /// standing privacy record, the egui value labels
+    /// whole; `None` while no record stands, so the
+    /// dialog paints its unknown line instead of naming
+    /// an audience the app has not read.
+    fn about_visibility_label(&self) -> Option<&'static str> {
+        let record = self
+            .backend
+            .privacy_records()
+            .into_iter()
+            .find(|record| record.category == PrivacyCategory::About)?;
+        Some(match record.value.as_str() {
+            "all" => "Everyone",
+            "contacts" => "My contacts",
+            "none" => "Nobody",
+            "contact_blacklist" => "My contacts except\u{2026}",
+            "known" => "Known contacts",
+            _ => return None,
+        })
+    }
+
+    /// The About dialog in the overlay layer while it
+    /// stands, over the profile page it was opened from.
+    fn about_dialog_overlay(
+        &mut self,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        self.profile_editor.about_dialog.as_ref()?;
+        let entries = emoji_entries();
+        let catalog: Vec<&str> = entries.iter().map(|entry| entry.glyph.as_str()).collect();
+        let mut props = settings_deep::SettingsDeepProps::new(theme, &self.settings_state);
+        props.profile_editor = Some(&self.profile_editor);
+        props.about_visibility = self.about_visibility_label();
+        let about_duration = settings_deep::about_duration_line(
+            self.profile_editor
+                .about_dialog
+                .as_ref()
+                .map_or(self.profile_editor.about_expiry_secs, |dialog| dialog.expiry_secs),
+            self.model().now_minutes(),
+        );
+        props.about_duration = &about_duration;
+        props.about_emoji_catalog = &catalog;
+        let width = 460.0_f32.min((self.platform.window.width - 32.0).max(280.0));
+        settings_deep::render_about_dialog(&props, width, cx, Self::on_settings_action)
+            .map(|element| deferred(element).with_priority(3).into_any_element())
     }
 
     // -- app lock -----------------------------------------------------------
@@ -5222,6 +5322,73 @@ impl Shell {
             }
             SettingsAction::CancelProfileEdit => {
                 self.cancel_profile_edit(cx);
+                return;
+            }
+            SettingsAction::OpenAboutDialog => {
+                self.open_about_dialog(cx);
+                return;
+            }
+            SettingsAction::CloseAboutDialog => {
+                self.cancel_profile_edit(cx);
+                return;
+            }
+            SettingsAction::ToggleAboutEmojiPicker => {
+                if let Some(dialog) = &mut self.profile_editor.about_dialog {
+                    dialog.emoji_open = !dialog.emoji_open;
+                    dialog.duration_open = false;
+                }
+                cx.notify();
+                return;
+            }
+            SettingsAction::PickAboutEmoji(index) => {
+                let glyph = emoji_entries().get(index).map(|entry| entry.glyph.clone());
+                if let (Some(dialog), Some(glyph)) =
+                    (&mut self.profile_editor.about_dialog, glyph)
+                {
+                    dialog.emoji = glyph;
+                    dialog.emoji_open = false;
+                }
+                cx.notify();
+                return;
+            }
+            SettingsAction::ToggleAboutDurationPicker => {
+                if let Some(dialog) = &mut self.profile_editor.about_dialog {
+                    dialog.duration_open = !dialog.duration_open;
+                    dialog.emoji_open = false;
+                }
+                cx.notify();
+                return;
+            }
+            SettingsAction::PickAboutDuration(secs) => {
+                if let Some(dialog) = &mut self.profile_editor.about_dialog {
+                    dialog.expiry_secs = secs;
+                    dialog.duration_open = false;
+                }
+                cx.notify();
+                return;
+            }
+            SettingsAction::PickAboutPreset(index) => {
+                if let Some((glyph, label)) = settings_deep::ABOUT_PRESETS.get(index) {
+                    if let Some(dialog) = &mut self.profile_editor.about_dialog {
+                        dialog.emoji = (*glyph).to_owned();
+                    }
+                    self.profile_editor.about = (*label).to_owned();
+                }
+                cx.notify();
+                return;
+            }
+            SettingsAction::OpenAboutVisibility => {
+                // The audience lives on the Privacy page:
+                // discard the dialog draft whole and drill
+                // there, the egui visibility row.
+                self.cancel_profile_edit(cx);
+                self.settings_state.page =
+                    SettingsPage::PrivacyAudience(settings_deep::AudienceKind::About);
+                cx.notify();
+                return;
+            }
+            SettingsAction::ConfirmAboutDialog => {
+                self.confirm_about_dialog(cx);
                 return;
             }
             SettingsAction::ChangeProfilePhoto => {
@@ -11392,7 +11559,9 @@ impl Shell {
     }
 
     fn escape(&mut self, cx: &mut Context<Self>) {
-        if self.profile_editor.editing.is_some() && !self.profile_editor.saving {
+        if self.profile_editor.about_dialog.is_some() && !self.profile_editor.saving {
+            self.cancel_profile_edit(cx);
+        } else if self.profile_editor.editing.is_some() && !self.profile_editor.saving {
             self.cancel_profile_edit(cx);
         } else if self.dialog.is_some() {
             self.dialog = None;
@@ -11807,6 +11976,11 @@ impl Shell {
             }
             TextTarget::GroupInfo(GroupField::MemberSearch) => cx.notify(),
             TextTarget::GroupInfo(_) => self.on_info_action(InfoAction::SaveGroupInfo, cx),
+            TextTarget::Profile(settings_deep::ProfileField::About)
+                if self.profile_editor.about_dialog.is_some() =>
+            {
+                self.confirm_about_dialog(cx)
+            }
             TextTarget::Profile(field) => self.save_profile_field(field, cx),
             TextTarget::Calls(calls::Field::LinkInput) => {
                 self.on_calls_action(CallsAction::PreviewLink, cx)
@@ -12497,6 +12671,15 @@ impl Shell {
         props.own_photo = settings.own_photo.as_deref();
         props.username = settings.username.as_deref();
         props.profile_editor = Some(&self.profile_editor);
+        props.about_visibility = self.about_visibility_label();
+        let about_duration = settings_deep::about_duration_line(
+            self.profile_editor
+                .about_dialog
+                .as_ref()
+                .map_or(settings.about_expiry_secs, |dialog| dialog.expiry_secs),
+            self.model().now_minutes(),
+        );
+        props.about_duration = &about_duration;
         let phone = self.backend.self_contact().map(|(_, phone)| phone);
         props.phone = phone.as_deref();
         props.blocked = &blocked;
@@ -14009,6 +14192,9 @@ impl Render for Shell {
                 root = root.child(overlay);
             }
             if let Some(overlay) = self.dialog_overlay(theme, cx) {
+                root = root.child(overlay);
+            }
+            if let Some(overlay) = self.about_dialog_overlay(theme, cx) {
                 root = root.child(overlay);
             }
         }
