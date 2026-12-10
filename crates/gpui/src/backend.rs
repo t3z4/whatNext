@@ -30,6 +30,12 @@
 //! | [`StatusUpdate`] | `LiveStatus` (own updates apart from the feed, `own_statuses`) |
 //! | draft | parked per-chat composer text, the egui `chat_drafts` map; no wire command |
 //! | star / reaction write | wire `StarMessage` / `React`, optimistic with failure rollback |
+//! | clear / delete chat | wire `ClearChat` / `DeleteChat`, applied only on the confirming event |
+//! | leave group | wire `LeaveGroup`, optimistic archive with failure rollback |
+//! | status reaction | wire `React` to the status broadcast, optimistic with rollback |
+//! | channel follow | wire `FollowChannel` / `UnfollowChannel`, optimistic with rollback |
+//! | poll / event send | wire `CreatePoll` / `CreateEvent` from the attach drafts |
+//! | self chat | the own JID from `OwnProfile`, row filed on first open |
 //! | [`Channel`] | `LiveChannel` |
 //! | [`Community`] | core `Community` / `CommunityOverview` |
 //! | [`Call`] | `CallRecord` / core `CallEntry` (missed is a flag there, a direction here) |

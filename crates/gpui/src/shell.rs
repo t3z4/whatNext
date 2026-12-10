@@ -94,25 +94,30 @@
 //! `overflow_hidden` rather than reflowing their internals;
 //! actions with no backing transition yet (placing a call,
 //! posting a status, group and community creation, channel
-//! follows and saves, file and camera pickers, business
-//! saves, sends of location/contact/poll/event payloads,
-//! external help pages, clear/delete-chat) say so in a
-//! toast, or settle through the owning module's failure
-//! note where it has one, instead of pretending to work.
+//! saves, file and camera pickers, business saves, sends
+//! of location and contact payloads, forwarding media
+//! without a destination picker, channel poll voting
+//! without post data in the port, external help pages)
+//! say so in a toast, or settle through the owning
+//! module's failure note where it has one, instead of
+//! pretending to work. Clear, delete and leave a chat,
+//! the status heart, channel follow and unfollow, list
+//! retries, the self chat, poll and event sends, and
+//! media deletion run through the port for real.
 //! The deep panels read the backend snapshot's real rows
 //! (statuses, channels, communities, calls, chats and
 //! messages) mapped into each module's props; what the
 //! backend does not carry (a channel directory, community
-//! groups and members, labels, broadcast lists, countries,
-//! my own statuses) stays an honest empty list, never
+//! groups and members, labels, broadcast lists, countries)
+//! stays an honest empty list, never
 //! invented rows. Snapshot minutes map onto unix seconds
 //! one-to-one (`minutes * 60`, zone offset zero) so the
 //! status and calls modules age their rows on the snapshot
 //! clock; the port carries no timezone offset yet, so live
 //! clock labels read UTC until that vocabulary lands. Shell-local overrides the port cannot write yet
 //! (muted status authors, the status audience record,
-//! channel favorites, follower mutes, blocks, unfollows
-//! and post reactions, cleared call peers) live beside
+//! channel favorites, follower mutes, blocks and post
+//! reactions, cleared call peers) live beside
 //! their module state and fold into the props mapping,
 //! exactly like the locked and blocked chat sets. The demo
 //! backend carries no business data, so the business pages
