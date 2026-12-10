@@ -164,3 +164,54 @@ fn dev_actions_navigate_and_reject_unknown() {
     let state = app.dev_action(&ctx, "state", &serde_json::json!({})).expect("state works");
     assert_eq!(state["screen"], "settings");
 }
+
+/// The mutating and asserting dev actions work in demo mode,
+/// return counts instead of bodies, and refuse a real linked
+/// account.
+#[test]
+fn dev_actions_search_archive_assert_and_gate() {
+    let mut app = debug_app();
+    let ctx = egui::Context::default();
+    assert!(!app.session.live_mode, "the debug fixture is demo mode");
+    let chat_id = app.chatlist.chats[0].id;
+    let archived = app
+        .dev_action(
+            &ctx,
+            "archive",
+            &serde_json::json!({"chat_id": chat_id, "archived": true}),
+        )
+        .expect("archive works in demo mode");
+    assert_eq!(archived["archived"], true);
+    assert!(app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().archived);
+    let search = app
+        .dev_action(&ctx, "search", &serde_json::json!({"query": "no-such-token-zzz"}))
+        .expect("search works");
+    assert_eq!(search["matches"], 0);
+    let assertion = app
+        .dev_action(
+            &ctx,
+            "assert_state",
+            &serde_json::json!({"field": "live_mode", "equals": false}),
+        )
+        .expect("assert_state works");
+    assert_eq!(assertion["ok"], true);
+    assert!(app
+        .dev_action(&ctx, "assert_state", &serde_json::json!({"field": "nope", "equals": 1}))
+        .is_err());
+    // A real linked account refuses mutations.
+    app.session.live_mode = true;
+    assert!(app
+        .dev_action(
+            &ctx,
+            "archive",
+            &serde_json::json!({"chat_id": chat_id, "archived": false}),
+        )
+        .is_err());
+    assert!(app
+        .dev_action(
+            &ctx,
+            "send_text",
+            &serde_json::json!({"chat_id": chat_id, "text": "hello"}),
+        )
+        .is_err());
+}
