@@ -3661,7 +3661,7 @@ fn status_chip(theme: Theme, status: &OrderStatus) -> Div {
                 .text_size(px(theme.type_scale.caption))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(ink.gpui())
-                .child(word)
+                .child(word.to_string())
         }
         None => div(),
     }
