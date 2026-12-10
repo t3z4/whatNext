@@ -228,6 +228,10 @@ fn main() {
         println!("HARNESS dry run only; pass --live with the owner present to pair");
         return;
     }
+    run_live(&options, started);
+}
+
+fn run_live(options: &Options, started: Instant) {
     let phone = options.phone.clone();
     let mut cases: Vec<(&str, bool)> = Vec::new();
     let mut send_requested = false;
