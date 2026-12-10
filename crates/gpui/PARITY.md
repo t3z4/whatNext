@@ -2579,3 +2579,25 @@ Main and staging are never touched. PR #624 stays draft.
   against a real linked account (no QR scan in this
   lane), the dock business section and browsed catalog
   in a real GPU window, and GPU-window compositing.
+- Batch 19 integration (merge-in of the group, status,
+  settings and business lanes onto the batch 18
+  integration head `48375ff`): union resolutions where
+  the lanes met, the group member and photo confirm
+  arms standing beside the all-chats sweep arms, the
+  group and business dock sections and actions sharing
+  one info dock, the drawer open asking for group info
+  on a group and the business profile on a direct chat,
+  and the group dock actions cloned into their click
+  closures now that the business link action dropped
+  `Copy` from the info action. Gate on the integration
+  box (folk-upstash-59, obliging-salmon-73968, cloned
+  at `48375ff`, patch gzip sha256 verified identical
+  before applying, the dev packages already standing
+  on the box): fmt clean, clippy `--all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 513 tests passed in both
+  configurations (1 ignored capture with the feature),
+  every changed file sha256 identical local and box.
+  Still UNVERIFIED: every batch 19 live wire path
+  against a real linked account (no QR scan in this
+  batch) and GPU-window compositing.
