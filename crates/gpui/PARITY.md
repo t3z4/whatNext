@@ -494,3 +494,10 @@ Main and staging are never touched. PR #624 stays draft.
     leaves the tile face and rides only in the accessible
     label; the cell paints the vector image mark on the
     tile rung while no pixels reach the dock.
+  - Mobile shell: the panel paint width follows the
+    surface (full page in portrait, page minus rail in
+    single-pane, the yielded measure in narrow two-pane)
+    and the chat list measure yields under 440 to match,
+    with the flex chain allowed to shrink to zero minimum,
+    so the header new-chat disc stands inside the right
+    edge on a 405 pt phone instead of clipping.
