@@ -200,7 +200,7 @@ use crate::backend::{
     BusinessCategories, BusinessCategory, BusinessDayHours, BusinessOrder, BusinessOrderItem,
     BusinessOrderLoad, BusinessOrderSummary, BusinessProduct, BusinessProfile,
     BusinessProfileState, BusinessProfileUpdate, CallControlKind, CallLinkPreview, CallParticipant,
-    CallPhase, CallWaitingUser, ChannelActionKind, CommunityActionKind, ContactCard, ContactLookup, GroupActionKind,
+    CallPhase, CallWaitingUser, ChannelActionKind, CommunityActionKind, ContactCard, ContactLookup, GroupActionKind, GroupInfo, GroupMember, GroupPermission, GroupPermissions,
     EventDraftFields, InvitePreview, OutgoingMedia, OutgoingMediaKind, OutgoingStatusMedia,
     PrivacyCategory, PrivacyRecord, QuickReply, SearchHit, StatusContactInfo,
 };
@@ -758,6 +758,10 @@ struct PendingChannelAction {
 struct PendingGroupAction {
     kind: GroupActionKind,
     chat_jid: Option<String>,
+    /// An info save's subject and description, applied
+    /// only when `GroupInfoSaved` answers, the egui
+    /// pending queue.
+    info: Option<(Option<String>, Option<String>)>,
 }
 
 struct PendingCommunityAction {
@@ -945,6 +949,19 @@ pub struct LiveBackend {
     /// Own-admin standing by group JID, from each
     /// `GroupMembers` answer; unknown until fetched.
     group_own_admin: BTreeMap<String, bool>,
+    /// Own member label by group JID, from each
+    /// `GroupMembers` answer.
+    group_own_label: BTreeMap<String, Option<String>>,
+    /// Description this client last saved per group;
+    /// the wire reports none on the roster, so unknown
+    /// stays empty, the egui seed.
+    group_descriptions: BTreeMap<String, String>,
+    /// Invite link by group JID once fetched; a reset
+    /// dispatch drops it at once.
+    group_invite_links: BTreeMap<String, String>,
+    /// Permission standings by group JID, each field
+    /// unknown until its state answer lands.
+    group_permissions: BTreeMap<String, GroupPermissions>,
     /// Communities whose structure fetch already left
     /// this session, the egui query latch. A failed query
     /// releases its latch.
@@ -1053,6 +1070,10 @@ impl LiveBackend {
             community_members: BTreeMap::new(),
             group_members: BTreeMap::new(),
             group_own_admin: BTreeMap::new(),
+            group_own_label: BTreeMap::new(),
+            group_descriptions: BTreeMap::new(),
+            group_invite_links: BTreeMap::new(),
+            group_permissions: BTreeMap::new(),
             community_details_requested: HashSet::new(),
             group_members_requested: HashSet::new(),
             pending_group_actions: Vec::new(),
@@ -2124,9 +2145,28 @@ impl LiveBackend {
                 self.last_error = Some(message.clone());
                 self.pending.push(PortEvent::ActionFailed(message));
             }
-            WireEvent::GroupMembers { chat_jid, members, own_admin, .. } => {
+            WireEvent::GroupMembers { chat_jid, members, own_admin, own_label } => {
                 self.group_members.insert(chat_jid.clone(), member_rows(members));
                 self.group_own_admin.insert(chat_jid.clone(), own_admin);
+                self.group_own_label.insert(chat_jid.clone(), own_label);
+                // A participant write settles on the
+                // refreshed list, the egui op's second
+                // leg; the refusal half, if any, speaks
+                // through `ParticipantsRefused`.
+                for kind in [
+                    GroupActionKind::AddParticipants,
+                    GroupActionKind::RemoveMember,
+                    GroupActionKind::MemberAdmin,
+                ] {
+                    if self.pending_group_actions.iter().any(|pending| {
+                        pending.kind == kind && pending.chat_jid.as_deref() == Some(chat_jid.as_str())
+                    }) {
+                        self.settle_group(kind, Some(&chat_jid), true, None);
+                    }
+                }
+                // Repaint signal for the dock reading the
+                // refreshed record.
+                self.push_chat_upsert(&chat_jid);
                 if let Some(snapshot) = self.community_snapshot(&chat_jid) {
                     self.pending.push(PortEvent::CommunityUpdated(snapshot));
                 }
@@ -2146,6 +2186,21 @@ impl LiveBackend {
                 }
             }
             WireEvent::GroupInviteLink { chat_jid, link } => {
+                // An ordinary group's link files on the
+                // group record and settles its fetch; a
+                // community parent's rides the community
+                // snapshot below.
+                if !self.communities.contains_key(&chat_jid) {
+                    self.group_invite_links.insert(chat_jid.clone(), link.clone());
+                    for kind in [GroupActionKind::FetchInvite, GroupActionKind::ResetInvite] {
+                        if self.pending_group_actions.iter().any(|pending| {
+                            pending.kind == kind
+                                && pending.chat_jid.as_deref() == Some(chat_jid.as_str())
+                        }) {
+                            self.settle_group(kind, Some(&chat_jid), true, None);
+                        }
+                    }
+                }
                 if let Some(community) = self.communities.get_mut(&chat_jid) {
                     community.invite_link = Some(link);
                     if let Some(snapshot) = self.community_snapshot(&chat_jid) {
@@ -2160,6 +2215,82 @@ impl LiveBackend {
                             self.settle_community(kind, Some(&chat_jid), true, None);
                         }
                     }
+                }
+            }
+            WireEvent::GroupInfoSaved { chat_jid } => {
+                // The save landed: apply its subject and
+                // description only now, the egui rule.
+                let info = self
+                    .pending_group_actions
+                    .iter()
+                    .find(|pending| {
+                        pending.kind == GroupActionKind::UpdateInfo
+                            && pending.chat_jid.as_deref() == Some(chat_jid.as_str())
+                    })
+                    .and_then(|pending| pending.info.clone());
+                if let Some((subject, description)) = info {
+                    if let Some(subject) = subject {
+                        if let Some(entry) = self.chats.get_mut(&chat_jid) {
+                            entry.chat.name = subject;
+                        }
+                    }
+                    if let Some(description) = description {
+                        self.group_descriptions.insert(chat_jid.clone(), description);
+                    }
+                    self.push_chat_upsert(&chat_jid);
+                }
+                self.settle_group(GroupActionKind::UpdateInfo, Some(&chat_jid), true, None);
+            }
+            WireEvent::GroupInfoFailed { chat_jid, message } => {
+                self.last_error = Some(message.clone());
+                self.settle_group(
+                    GroupActionKind::UpdateInfo,
+                    Some(&chat_jid),
+                    false,
+                    Some(message),
+                );
+            }
+            WireEvent::GroupApprovalState { chat_jid, enabled } => {
+                self.group_permissions.entry(chat_jid.clone()).or_default().approval =
+                    Some(enabled);
+                if self.pending_group_actions.iter().any(|pending| {
+                    pending.kind == GroupActionKind::SetApproval
+                        && pending.chat_jid.as_deref() == Some(chat_jid.as_str())
+                }) {
+                    self.settle_group(GroupActionKind::SetApproval, Some(&chat_jid), true, None);
+                }
+            }
+            WireEvent::GroupModesState { chat_jid, announce, locked } => {
+                let permissions = self.group_permissions.entry(chat_jid.clone()).or_default();
+                permissions.announce = Some(announce);
+                permissions.locked = Some(locked);
+                for kind in [GroupActionKind::SetAnnounce, GroupActionKind::SetLocked] {
+                    if self.pending_group_actions.iter().any(|pending| {
+                        pending.kind == kind && pending.chat_jid.as_deref() == Some(chat_jid.as_str())
+                    }) {
+                        self.settle_group(kind, Some(&chat_jid), true, None);
+                    }
+                }
+            }
+            WireEvent::GroupPermissionsState {
+                chat_jid,
+                member_add_admins_only,
+                member_link_admins_only,
+                no_frequently_forwarded,
+                allow_admin_reports,
+                limit_sharing,
+            } => {
+                let permissions = self.group_permissions.entry(chat_jid.clone()).or_default();
+                permissions.member_add_admins_only = Some(member_add_admins_only);
+                permissions.member_link_admins_only = Some(member_link_admins_only);
+                permissions.no_frequently_forwarded = Some(no_frequently_forwarded);
+                permissions.allow_admin_reports = Some(allow_admin_reports);
+                permissions.limit_sharing = Some(limit_sharing);
+                if self.pending_group_actions.iter().any(|pending| {
+                    pending.kind == GroupActionKind::SetPermission
+                        && pending.chat_jid.as_deref() == Some(chat_jid.as_str())
+                }) {
+                    self.settle_group(GroupActionKind::SetPermission, Some(&chat_jid), true, None);
                 }
             }
             WireEvent::GroupInviteInfo {
@@ -3661,6 +3792,31 @@ impl LiveBackend {
             count: 30,
             before: None,
         });
+    }
+
+    /// One participant write plus the member-list
+    /// refresh that settles it, the egui op's two legs.
+    /// The pending mark arms only when both left.
+    fn group_participant_op(
+        &mut self,
+        chat_id: ChatId,
+        participants: Vec<String>,
+        op: ParticipantOp,
+        kind: GroupActionKind,
+    ) -> BackendResult<()> {
+        let jid = self.chat_jid(chat_id)?;
+        if !self.chats[&jid].chat.is_group() {
+            return Err(BackendError::Invalid("Only a group carries participants."));
+        }
+        self.send(WireCommand::GroupParticipants {
+            chat_jid: jid.clone(),
+            participants,
+            op,
+        })?;
+        self.send(WireCommand::FetchGroupMembers { chat_jid: jid.clone() })?;
+        self.pending_group_actions
+            .push(PendingGroupAction { kind, chat_jid: Some(jid), info: None });
+        Ok(())
     }
 
     /// Queues a group settlement and drops the matching
@@ -6169,7 +6325,239 @@ impl BackendPort for LiveBackend {
         // answering upsert lands, the egui rule.
         self.send(WireCommand::CreateGroup { name: name.to_owned(), participants: addresses })?;
         self.pending_group_actions
-            .push(PendingGroupAction { kind: GroupActionKind::Create, chat_jid: None });
+            .push(PendingGroupAction { kind: GroupActionKind::Create, chat_jid: None, info: None });
+        Ok(())
+    }
+
+    fn group_info(&self, chat_id: ChatId) -> Option<GroupInfo> {
+        let jid = self.ids().chat_wire.get(&chat_id)?.clone();
+        let entry = self.chats.get(&jid)?;
+        if !entry.chat.is_group() {
+            return None;
+        }
+        let own = self.own_addresses();
+        let members = self
+            .group_members
+            .get(&jid)
+            .map(|rows| {
+                rows.iter()
+                    .map(|row| {
+                        let roster = self.chats.get(&row.address);
+                        let label = if row.label.is_empty() {
+                            roster.map_or_else(String::new, |entry| entry.chat.name.clone())
+                        } else {
+                            row.label.clone()
+                        };
+                        GroupMember {
+                            address: row.address.clone(),
+                            label,
+                            admin: row.admin,
+                            member_label: row.member_label.clone(),
+                            chat_id: roster.map(|entry| entry.chat.id),
+                            is_self: own.iter().any(|address| {
+                                address == &row.address
+                                    || address.split(['@', ':']).next()
+                                        == row.address.split(['@', ':']).next()
+                            }),
+                        }
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        Some(GroupInfo {
+            members_loaded: self.group_members.contains_key(&jid),
+            members,
+            own_admin: self.group_own_admin.get(&jid).copied().unwrap_or(false),
+            own_label: self.group_own_label.get(&jid).cloned().flatten(),
+            description: self.group_descriptions.get(&jid).cloned(),
+            invite_link: self.group_invite_links.get(&jid).cloned(),
+            permissions: self.group_permissions.get(&jid).copied().unwrap_or_default(),
+        })
+    }
+
+    fn request_group_info(&mut self, chat_id: ChatId) -> BackendResult<()> {
+        self.poll();
+        let jid = self.chat_jid(chat_id)?;
+        if !self.chats[&jid].chat.is_group() {
+            return Err(BackendError::Invalid("Only a group carries group settings."));
+        }
+        if !self.group_members_requested.contains(&jid) {
+            self.send(WireCommand::FetchGroupMembers { chat_jid: jid.clone() })?;
+            self.group_members_requested.insert(jid);
+        }
+        Ok(())
+    }
+
+    fn update_group_info(
+        &mut self,
+        chat_id: ChatId,
+        subject: Option<&str>,
+        description: Option<&str>,
+    ) -> BackendResult<()> {
+        self.poll();
+        let jid = self.chat_jid(chat_id)?;
+        if !self.chats[&jid].chat.is_group() {
+            return Err(BackendError::Invalid("Only a group carries group settings."));
+        }
+        if subject.is_some_and(|subject| subject.trim().is_empty()) {
+            return Err(BackendError::Invalid("Group name is required."));
+        }
+        // An empty description keeps the current one,
+        // the egui data-loss guard.
+        let subject = subject.map(|subject| subject.trim().to_owned());
+        let description = description
+            .map(|text| text.trim().to_owned())
+            .filter(|text| !text.is_empty());
+        if subject.is_none() && description.is_none() {
+            return Err(BackendError::Invalid("Nothing to save."));
+        }
+        self.send(WireCommand::SetGroupInfo {
+            chat_jid: jid.clone(),
+            subject: subject.clone(),
+            description: description.clone(),
+        })?;
+        self.pending_group_actions.push(PendingGroupAction {
+            kind: GroupActionKind::UpdateInfo,
+            chat_jid: Some(jid),
+            info: Some((subject, description)),
+        });
+        Ok(())
+    }
+
+    fn add_group_participants(
+        &mut self,
+        chat_id: ChatId,
+        participants: &[ChatId],
+    ) -> BackendResult<()> {
+        self.poll();
+        if participants.is_empty() {
+            return Err(BackendError::Invalid("Add at least one participant."));
+        }
+        let mut addresses = Vec::new();
+        for id in participants {
+            let jid = self.chat_jid(*id)?;
+            if self.chats[&jid].chat.kind != ChatKind::Direct {
+                return Err(BackendError::Invalid("A participant is not a contact chat."));
+            }
+            addresses.push(jid);
+        }
+        self.group_participant_op(chat_id, addresses, ParticipantOp::Add, GroupActionKind::AddParticipants)
+    }
+
+    fn remove_group_member(&mut self, chat_id: ChatId, address: &str) -> BackendResult<()> {
+        self.poll();
+        self.group_participant_op(
+            chat_id,
+            vec![address.to_owned()],
+            ParticipantOp::Remove,
+            GroupActionKind::RemoveMember,
+        )
+    }
+
+    fn set_group_member_admin(
+        &mut self,
+        chat_id: ChatId,
+        address: &str,
+        admin: bool,
+    ) -> BackendResult<()> {
+        self.poll();
+        let op = if admin { ParticipantOp::Promote } else { ParticipantOp::Demote };
+        self.group_participant_op(
+            chat_id,
+            vec![address.to_owned()],
+            op,
+            GroupActionKind::MemberAdmin,
+        )
+    }
+
+    fn fetch_group_invite(&mut self, chat_id: ChatId, reset: bool) -> BackendResult<()> {
+        self.poll();
+        let jid = self.chat_jid(chat_id)?;
+        if !self.chats[&jid].chat.is_group() {
+            return Err(BackendError::Invalid("Only a group carries an invite link."));
+        }
+        self.send(WireCommand::FetchGroupInviteLink { chat_jid: jid.clone(), reset })?;
+        if reset {
+            // A revoked link never stays copyable while
+            // the fresh one is in flight.
+            self.group_invite_links.remove(&jid);
+        }
+        self.pending_group_actions.push(PendingGroupAction {
+            kind: if reset { GroupActionKind::ResetInvite } else { GroupActionKind::FetchInvite },
+            chat_jid: Some(jid),
+            info: None,
+        });
+        Ok(())
+    }
+
+    fn set_group_approval(&mut self, chat_id: ChatId, enabled: bool) -> BackendResult<()> {
+        self.poll();
+        let jid = self.chat_jid(chat_id)?;
+        self.send(WireCommand::SetMembershipApproval { chat_jid: jid.clone(), enabled })?;
+        self.pending_group_actions.push(PendingGroupAction {
+            kind: GroupActionKind::SetApproval,
+            chat_jid: Some(jid),
+            info: None,
+        });
+        Ok(())
+    }
+
+    fn set_group_announce(&mut self, chat_id: ChatId, announce: bool) -> BackendResult<()> {
+        self.poll();
+        let jid = self.chat_jid(chat_id)?;
+        self.send(WireCommand::SetGroupAnnounce { chat_jid: jid.clone(), announce })?;
+        self.pending_group_actions.push(PendingGroupAction {
+            kind: GroupActionKind::SetAnnounce,
+            chat_jid: Some(jid),
+            info: None,
+        });
+        Ok(())
+    }
+
+    fn set_group_locked(&mut self, chat_id: ChatId, locked: bool) -> BackendResult<()> {
+        self.poll();
+        let jid = self.chat_jid(chat_id)?;
+        self.send(WireCommand::SetGroupLocked { chat_jid: jid.clone(), locked })?;
+        self.pending_group_actions.push(PendingGroupAction {
+            kind: GroupActionKind::SetLocked,
+            chat_jid: Some(jid),
+            info: None,
+        });
+        Ok(())
+    }
+
+    fn set_group_permission(
+        &mut self,
+        chat_id: ChatId,
+        permission: GroupPermission,
+        enabled: bool,
+    ) -> BackendResult<()> {
+        self.poll();
+        let jid = self.chat_jid(chat_id)?;
+        let command = match permission {
+            GroupPermission::MemberAddAdminsOnly => {
+                WireCommand::SetGroupMemberAddMode { chat_jid: jid.clone(), admins_only: enabled }
+            }
+            GroupPermission::MemberLinkAdminsOnly => {
+                WireCommand::SetGroupMemberLinkMode { chat_jid: jid.clone(), admins_only: enabled }
+            }
+            GroupPermission::NoFrequentlyForwarded => WireCommand::SetGroupNoFrequentlyForwarded {
+                chat_jid: jid.clone(),
+                restrict: enabled,
+            },
+            GroupPermission::AllowAdminReports => {
+                WireCommand::SetGroupAllowAdminReports { chat_jid: jid.clone(), allow: enabled }
+            }
+            GroupPermission::LimitSharing => {
+                WireCommand::SetGroupLimitSharing { chat_jid: jid.clone(), enabled }
+            }
+        };
+        self.send(command)?;
+        self.pending_group_actions.push(PendingGroupAction {
+            kind: GroupActionKind::SetPermission,
+            chat_jid: Some(jid),
+            info: None,
+        });
         Ok(())
     }
 
@@ -9813,6 +10201,202 @@ mod tests {
                 message: Some(message),
             } if message.contains("refused")
         )));
+    }
+
+    #[test]
+    fn group_management_dispatches_and_settles() {
+        let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            GROUP,
+            "Studio",
+            LiveChatKind::Group,
+            1_700_000_100,
+        )));
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_100,
+        )));
+        let group_id = live
+            .chats(ChatFilter::All, "")
+            .into_iter()
+            .find(|chat| chat.is_group())
+            .expect("group row")
+            .id;
+        let dm_id = live
+            .chats(ChatFilter::All, "")
+            .into_iter()
+            .find(|chat| !chat.is_group())
+            .expect("dm row")
+            .id;
+        live.drain_events();
+
+        // Info request fetches once; the answers file
+        // members, own role and permission standings.
+        live.request_group_info(group_id).unwrap();
+        live.request_group_info(group_id).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::FetchGroupMembers { ref chat_jid }) if chat_jid == GROUP
+        ));
+        assert!(cmd_rx.try_recv().is_err());
+        live.apply_wire_event(WireEvent::GroupMembers {
+            chat_jid: GROUP.to_owned(),
+            members: vec![
+                (DM.to_owned(), String::new(), true, None),
+                ("10000000002@s.whatsapp.net".to_owned(), "Bimo".to_owned(), false, None),
+            ],
+            own_admin: true,
+            own_label: Some("Ketua".to_owned()),
+        });
+        live.apply_wire_event(WireEvent::GroupApprovalState {
+            chat_jid: GROUP.to_owned(),
+            enabled: true,
+        });
+        live.apply_wire_event(WireEvent::GroupModesState {
+            chat_jid: GROUP.to_owned(),
+            announce: true,
+            locked: false,
+        });
+        live.apply_wire_event(WireEvent::GroupPermissionsState {
+            chat_jid: GROUP.to_owned(),
+            member_add_admins_only: true,
+            member_link_admins_only: false,
+            no_frequently_forwarded: true,
+            allow_admin_reports: false,
+            limit_sharing: true,
+        });
+        let info = live.group_info(group_id).expect("group info");
+        assert!(info.members_loaded && info.own_admin);
+        assert_eq!(info.own_label.as_deref(), Some("Ketua"));
+        assert_eq!(info.members[0].label, "Sarah Miller");
+        assert_eq!(info.members[0].chat_id, Some(dm_id));
+        assert_eq!(info.permissions.approval, Some(true));
+        assert_eq!(info.permissions.announce, Some(true));
+        assert_eq!(info.permissions.member_add_admins_only, Some(true));
+        assert_eq!(info.permissions.limit_sharing, Some(true));
+        live.drain_events();
+
+        // Info save applies only on its answer.
+        live.update_group_info(group_id, Some("Studio Baru"), Some("Info")).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetGroupInfo { ref subject, ref description, .. })
+                if subject.as_deref() == Some("Studio Baru")
+                    && description.as_deref() == Some("Info")
+        ));
+        assert_eq!(live.chat(group_id).unwrap().name, "Studio");
+        live.apply_wire_event(WireEvent::GroupInfoSaved { chat_jid: GROUP.to_owned() });
+        assert_eq!(live.chat(group_id).unwrap().name, "Studio Baru");
+        assert_eq!(live.group_info(group_id).unwrap().description.as_deref(), Some("Info"));
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::GroupActionSettled {
+                action: GroupActionKind::UpdateInfo,
+                success: true,
+                ..
+            }
+        )));
+
+        // Participant writes dispatch plus the refresh
+        // that settles them.
+        live.set_group_member_admin(group_id, "10000000002@s.whatsapp.net", true).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::GroupParticipants { op: ParticipantOp::Promote, .. })
+        ));
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchGroupMembers { .. })));
+        live.apply_wire_event(WireEvent::GroupMembers {
+            chat_jid: GROUP.to_owned(),
+            members: vec![(DM.to_owned(), String::new(), true, None)],
+            own_admin: true,
+            own_label: None,
+        });
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::GroupActionSettled {
+                action: GroupActionKind::MemberAdmin,
+                success: true,
+                ..
+            }
+        )));
+        live.add_group_participants(group_id, &[dm_id]).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::GroupParticipants { op: ParticipantOp::Add, ref participants, .. })
+                if participants == &[DM.to_owned()]
+        ));
+        let _ = cmd_rx.try_recv();
+        live.remove_group_member(group_id, DM).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::GroupParticipants { op: ParticipantOp::Remove, .. })
+        ));
+        let _ = cmd_rx.try_recv();
+
+        // Invite fetch and reset; a reset drops the
+        // standing link until the answer lands.
+        live.fetch_group_invite(group_id, false).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::FetchGroupInviteLink { reset: false, .. })
+        ));
+        live.apply_wire_event(WireEvent::GroupInviteLink {
+            chat_jid: GROUP.to_owned(),
+            link: "https://chat.whatsapp.com/abc".to_owned(),
+        });
+        assert_eq!(
+            live.group_info(group_id).unwrap().invite_link.as_deref(),
+            Some("https://chat.whatsapp.com/abc")
+        );
+        live.fetch_group_invite(group_id, true).unwrap();
+        assert!(live.group_info(group_id).unwrap().invite_link.is_none());
+        let _ = cmd_rx.try_recv();
+        live.drain_events();
+
+        // Permission setters dispatch their wire commands
+        // and settle on the state answers.
+        live.set_group_approval(group_id, false).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetMembershipApproval { enabled: false, .. })
+        ));
+        live.apply_wire_event(WireEvent::GroupApprovalState {
+            chat_jid: GROUP.to_owned(),
+            enabled: false,
+        });
+        live.set_group_announce(group_id, false).unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SetGroupAnnounce { .. })));
+        live.set_group_locked(group_id, true).unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SetGroupLocked { .. })));
+        live.apply_wire_event(WireEvent::GroupModesState {
+            chat_jid: GROUP.to_owned(),
+            announce: false,
+            locked: true,
+        });
+        live.set_group_permission(group_id, GroupPermission::MemberLinkAdminsOnly, true)
+            .unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetGroupMemberLinkMode { admins_only: true, .. })
+        ));
+        let events = live.drain_events();
+        for kind in [
+            GroupActionKind::FetchInvite,
+            GroupActionKind::SetApproval,
+            GroupActionKind::SetAnnounce,
+            GroupActionKind::SetLocked,
+        ] {
+            assert!(
+                events.iter().any(|event| matches!(
+                    event,
+                    PortEvent::GroupActionSettled { action, success: true, .. }
+                        if *action == kind
+                )),
+                "settled {kind:?}"
+            );
+        }
     }
 
     #[test]

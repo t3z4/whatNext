@@ -2399,6 +2399,15 @@ impl Shell {
                     );
                 }
             }
+            // Management writes paint from the refreshed
+            // group record; a refusal speaks as a notice.
+            _ => {
+                if !success {
+                    if let Some(message) = message {
+                        self.pending_notices.push(message);
+                    }
+                }
+            }
         }
     }
 
