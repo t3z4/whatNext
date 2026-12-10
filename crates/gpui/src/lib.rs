@@ -42,6 +42,7 @@ pub mod settings_deep;
 pub mod shell;
 pub mod shots;
 pub mod status;
+pub mod storage;
 pub mod surfaces;
 pub mod theme;
 pub mod r#virtual;

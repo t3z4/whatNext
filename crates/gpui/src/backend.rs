@@ -98,6 +98,7 @@ use crate::model::{
     Community, CommunityId, DemoModel, Label, Message, MessageId, PhotoBytes, Settings,
     StatusAudience, StatusAudienceMode, StatusId, StatusKind, StatusUpdate, MAX_PINNED_CHATS,
 };
+use crate::storage::{ClearOutcome, StorageClear, StorageReport};
 
 // ---------------------------------------------------------------------------
 // Errors
@@ -2692,6 +2693,40 @@ pub trait BackendPort {
     // -- settings and events -------------------------------------------------
 
     fn settings(&self) -> Settings;
+
+    /// Measured local storage for the Storage and data
+    /// page, when this backend stands on real files.
+    /// The demo backend holds no files and answers
+    /// `None`, so the page says unavailable instead of
+    /// inventing figures. Measuring walks the slot and
+    /// media folders; callers cache the answer per page
+    /// opening, never per frame.
+    fn storage_report(&self) -> Option<StorageReport> {
+        None
+    }
+
+    /// Empties one shared media folder (cached videos
+    /// or saved downloads) after the shell's confirm.
+    /// The default refuses: a backend with no files has
+    /// nothing to clear.
+    fn clear_storage(&mut self, _target: StorageClear) -> BackendResult<ClearOutcome> {
+        Err(BackendError::Unsupported("clear storage"))
+    }
+
+    /// Removes one chat's saved downloads and cached
+    /// videos by stem user part, answering files
+    /// removed. The part comes from the measured
+    /// report, so a chat since deleted still clears.
+    fn clear_chat_media(&mut self, _user_part: &str) -> BackendResult<usize> {
+        Err(BackendError::Unsupported("clear chat media"))
+    }
+
+    /// The chat name behind one download stem user
+    /// part, when a standing chat carries that address.
+    /// `None` paints the part itself, never a guess.
+    fn chat_name_for_user_part(&self, _user_part: &str) -> Option<String> {
+        None
+    }
 
     /// Asks for a fresh own-profile read-back (name,
     /// About, photo, reserved username), the editor-open

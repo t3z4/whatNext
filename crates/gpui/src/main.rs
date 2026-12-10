@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use gpui::{prelude::*, App, QuitMode};
-use gpui_app::{emoji_font, live::LiveBackend, r#virtual, shell};
+use gpui_app::{emoji_font, live::LiveBackend, r#virtual, shell, storage::StorageRoots};
 
 /// Resident set size of this process from `/proc`, Linux
 /// only; `None` elsewhere rather than a made-up zero.
@@ -144,7 +144,9 @@ fn spawn_live() -> LiveBackend {
     let (db_key, archive_search) = open_archive(&data_dir);
     #[cfg(not(feature = "archive"))]
     let db_key = [0; 32];
-    let settings_path = data_dir.join("accounts").join(ACCOUNT_ID).join("settings.json");
+    let slot_dir = data_dir.join("accounts").join(ACCOUNT_ID);
+    let settings_path = slot_dir.join("settings.json");
+    let storage_roots = StorageRoots { data_dir: data_dir.clone(), slot_dir };
     let config = backend::BackendConfig { data_dir, account_id: ACCOUNT_ID.to_owned(), db_key };
     #[cfg(feature = "whatsapp")]
     let channels = {
@@ -174,7 +176,9 @@ fn spawn_live() -> LiveBackend {
     // (theme, enter to send, keep archived, notifications)
     // persist beside this slot's archive, never in the
     // egui app's own settings document.
-    let live = LiveBackend::new(channels).with_settings_file(settings_path);
+    let live = LiveBackend::new(channels)
+        .with_settings_file(settings_path)
+        .with_storage_roots(storage_roots);
     #[cfg(feature = "archive")]
     let live = match archive_search {
         Some(search) => {

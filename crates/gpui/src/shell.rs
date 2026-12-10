@@ -200,6 +200,7 @@ use crate::settings_deep::{
     SettingsDeepState, SettingsPage, ThemeChoice,
 };
 use crate::status::{self, StatusAction, StatusState};
+use crate::storage::{StorageClear, StorageReport};
 use crate::surfaces::{DeepRoute, Surface};
 use crate::theme::{Color, Scheme, Theme};
 use crate::voice::{self, RecordingState, VoiceSpeed};
@@ -1193,6 +1194,13 @@ enum ConfirmAction {
     ClearAllChats,
     /// Settings chat history: delete every chat.
     DeleteAllChats,
+    /// Settings manage storage: clear cached videos.
+    ClearVideoCache,
+    /// Settings manage storage: clear saved downloads.
+    ClearDownloads,
+    /// Settings manage storage: clear the staged
+    /// chat's media (`storage_clear_chat`).
+    ClearChatMedia,
 }
 
 /// One settings chat-history sweep over every chat.
@@ -1341,6 +1349,16 @@ pub struct Shell {
     /// seeded from the backend settings on open and
     /// settled only by the backend's answer.
     profile_editor: settings_deep::ProfileEditorState,
+    /// The measured storage report behind the Storage
+    /// pages, taken when a storage page opens and after
+    /// a clear, never per frame: walking the folders is
+    /// far too expensive to repeat per repaint. `None`
+    /// before the first measure or on a backend with no
+    /// files (demo), which the page says plainly.
+    storage_report: Option<StorageReport>,
+    /// The chat media clear staged behind its confirm:
+    /// stem user part and the name the dialog worded.
+    storage_clear_chat: Option<(String, String)>,
     /// A business-profile name save dispatched through
     /// the own-profile path and awaiting its settlement;
     /// the business editor's guard releases on that
@@ -1686,6 +1704,8 @@ impl Shell {
             settings_state,
             settings_search: String::new(),
             profile_editor: settings_deep::ProfileEditorState::default(),
+            storage_report: None,
+            storage_clear_chat: None,
             business_name_save_pending: false,
             status_state: StatusState::new(),
             status_staged: None,
@@ -2781,8 +2801,13 @@ impl Shell {
             None => Vec::new(),
         };
         // Full photo bytes for the rows about to paint, so
-        // image bubbles resolve past their thumbnails.
-        let _ = self.backend.request_photo_bytes(&conversation::shown_photo_ids(&rows));
+        // image bubbles resolve past their thumbnails,
+        // unless the storage page's auto-download choice
+        // says never: then bubbles keep their thumbnails
+        // and no fetch leaves on its own.
+        if self.settings_state.download_photos != settings_deep::AutoDownload::Never {
+            let _ = self.backend.request_photo_bytes(&conversation::shown_photo_ids(&rows));
+        }
         // Stamp the voice playback standing onto the
         // rows: per-message speed, the session's
         // playhead and the fetch dim.
@@ -3658,6 +3683,11 @@ impl Shell {
             | ConfirmAction::DeleteAllChats => {
                 unreachable!("all-chats confirm has its own path")
             }
+            ConfirmAction::ClearVideoCache
+            | ConfirmAction::ClearDownloads
+            | ConfirmAction::ClearChatMedia => {
+                unreachable!("storage confirm has its own path")
+            }
         };
         self.open_confirm(&title, &body, label, true, action, cx);
     }
@@ -3753,6 +3783,24 @@ impl Shell {
                     self.toast(ToastKind::Info, error.to_string(), None, cx);
                 }
             },
+            ConfirmAction::ClearVideoCache => self.run_clear_storage(StorageClear::VideoCache, cx),
+            ConfirmAction::ClearDownloads => self.run_clear_storage(StorageClear::Downloads, cx),
+            ConfirmAction::ClearChatMedia => {
+                if let Some((user_part, name)) = self.storage_clear_chat.take() {
+                    match self.backend.clear_chat_media(&user_part) {
+                        Ok(files) => {
+                            self.storage_report = self.backend.storage_report();
+                            self.toast(
+                                ToastKind::Info,
+                                format!("Cleared {files} media files from {name}"),
+                                None,
+                                cx,
+                            );
+                        }
+                        Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+                    }
+                }
+            }
             ConfirmAction::ArchiveAllChats => self.run_all_chats(AllChats::Archive, cx),
             ConfirmAction::ClearAllChats => self.run_all_chats(AllChats::Clear, cx),
             ConfirmAction::DeleteAllChats => self.run_all_chats(AllChats::Delete, cx),
@@ -3840,6 +3888,70 @@ impl Shell {
         let archived: Vec<ChatId> =
             self.backend.chats(ChatFilter::Archived, "").into_iter().map(|chat| chat.id).collect();
         all_chats_ids(&unarchived, &archived, kind)
+    }
+
+    /// Runs a confirmed media-folder clear, then
+    /// re-measures so the page paints what stands now,
+    /// not what stood before the confirm.
+    fn run_clear_storage(&mut self, target: StorageClear, cx: &mut Context<Self>) {
+        match self.backend.clear_storage(target) {
+            Ok(outcome) => {
+                self.storage_report = self.backend.storage_report();
+                let what = match target {
+                    StorageClear::VideoCache => "cached videos",
+                    StorageClear::Downloads => "downloads",
+                };
+                let freed = settings_deep::format_bytes(outcome.bytes);
+                let text = if outcome.failed == 0 {
+                    format!("Cleared {} {what} ({freed})", outcome.files)
+                } else {
+                    format!(
+                        "Cleared {} {what} ({freed}); {} could not be removed",
+                        outcome.files, outcome.failed
+                    )
+                };
+                self.toast(ToastKind::Info, text, None, cx);
+            }
+            Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+        }
+        cx.notify();
+    }
+
+    /// The storage clear confirms, worded with the
+    /// measured size and what the clear can and cannot
+    /// take. An empty folder says so instead of opening
+    /// a dialog that would do nothing.
+    fn confirm_clear_storage(&mut self, target: StorageClear, cx: &mut Context<Self>) {
+        let Some(report) = &self.storage_report else {
+            self.unavailable("Manage storage", cx);
+            return;
+        };
+        let (bytes, title, body, label, action) = match target {
+            StorageClear::VideoCache => (
+                report.video_cache_bytes,
+                "Clear cached videos?",
+                "Videos you played download again when you play them. Saved downloads and \
+                 messages stay."
+                    .to_owned(),
+                "Clear",
+                ConfirmAction::ClearVideoCache,
+            ),
+            StorageClear::Downloads => (
+                report.downloads_bytes,
+                "Clear downloads?",
+                "Media you saved from chats is deleted from this device, including media \
+                 saved from other accounts here. The messages stay in their chats."
+                    .to_owned(),
+                "Clear",
+                ConfirmAction::ClearDownloads,
+            ),
+        };
+        if bytes == 0 {
+            self.toast(ToastKind::Info, "Nothing to clear", None, cx);
+            return;
+        }
+        let body = format!("{} will be freed. {body}", settings_deep::format_bytes(bytes));
+        self.open_confirm(title, &body, label, true, action, cx);
     }
 
     /// Runs a confirmed all-chats action through the
@@ -4373,6 +4485,13 @@ impl Shell {
         settings.notification_sound = state.notification_sound;
         settings.message_preview_in_notifications = state.notification_preview;
         settings.update_auto_check = state.update_auto_check;
+        settings.auto_download_photos = match state.download_photos {
+            settings_deep::AutoDownload::Never => crate::model::MediaAutoDownload::Never,
+            settings_deep::AutoDownload::Wifi => crate::model::MediaAutoDownload::Wifi,
+            settings_deep::AutoDownload::WifiAndMobile => {
+                crate::model::MediaAutoDownload::WifiAndMobile
+            }
+        };
         // App lock stands only with its verifier; the
         // verifier itself rides the backend settings
         // untouched here and persists through the live
@@ -5206,6 +5325,52 @@ impl Shell {
                 self.toggle_privacy_contact(kind, index, cx);
                 return;
             }
+            SettingsAction::OpenPage(SettingsPage::Storage | SettingsPage::ManageStorage) => {
+                // Measured on opening, the egui Data and
+                // Storage rule: walking the folders per
+                // repaint is far too expensive.
+                self.storage_report = self.backend.storage_report();
+            }
+            SettingsAction::ClearVideoCache => {
+                self.confirm_clear_storage(StorageClear::VideoCache, cx);
+                return;
+            }
+            SettingsAction::ClearDownloads => {
+                self.confirm_clear_storage(StorageClear::Downloads, cx);
+                return;
+            }
+            SettingsAction::ClearChatMedia(index) => {
+                let row = self
+                    .storage_report
+                    .as_ref()
+                    .and_then(|report| report.per_chat.get(index))
+                    .cloned();
+                match row {
+                    Some(row) => {
+                        let name = self
+                            .backend
+                            .chat_name_for_user_part(&row.user_part)
+                            .unwrap_or_else(|| row.user_part.clone());
+                        let body = format!(
+                            "{} in {} files will be removed from this device. The messages \
+                             stay in the chat.",
+                            settings_deep::format_bytes(row.bytes),
+                            row.files
+                        );
+                        self.storage_clear_chat = Some((row.user_part, name.clone()));
+                        self.open_confirm(
+                            &format!("Clear media from {name}?"),
+                            &body,
+                            "Clear",
+                            true,
+                            ConfirmAction::ClearChatMedia,
+                            cx,
+                        );
+                    }
+                    None => self.unavailable("Manage storage", cx),
+                }
+                return;
+            }
             _ => {}
         }
         if self.settings_state.apply(action) {
@@ -5223,7 +5388,9 @@ impl Shell {
             SettingsAction::PickWallpaperPhoto => "Wallpaper photo picker",
             SettingsAction::BackUpNow => "Chat backup",
             SettingsAction::ExportChat => "Export chat",
-            SettingsAction::ManageStorage => "Manage storage",
+            SettingsAction::ClearVideoCache
+            | SettingsAction::ClearDownloads
+            | SettingsAction::ClearChatMedia(_) => "Manage storage",
             SettingsAction::EditGradientStop { .. } => "Gradient stop editing",
             _ => "Settings action",
         };
@@ -12440,6 +12607,40 @@ impl Shell {
         props.locked_chats = &locked;
         props.privacy_contacts = &privacy_contacts;
         props.version = Some(env!("CARGO_PKG_VERSION"));
+        props.storage = self.storage_report.as_ref().map(|report| settings_deep::StorageUsage {
+            chats_bytes: report.chats_bytes,
+            downloads_bytes: report.downloads_bytes,
+            video_cache_bytes: report.video_cache_bytes,
+            other_bytes: report.other_bytes,
+        });
+        let manage_owned: Vec<(String, String)> = self
+            .storage_report
+            .as_ref()
+            .map(|report| {
+                report
+                    .per_chat
+                    .iter()
+                    .map(|row| {
+                        let name = self
+                            .backend
+                            .chat_name_for_user_part(&row.user_part)
+                            .unwrap_or_else(|| row.user_part.clone());
+                        let subtitle = format!(
+                            "{} in {} {}",
+                            settings_deep::format_bytes(row.bytes),
+                            row.files,
+                            if row.files == 1 { "file" } else { "files" }
+                        );
+                        (name, subtitle)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let manage_rows: Vec<settings_deep::ManageRow<'_>> = manage_owned
+            .iter()
+            .map(|(name, subtitle)| settings_deep::ManageRow { name, subtitle })
+            .collect();
+        props.manage_rows = &manage_rows;
         props.search_query = &self.settings_search;
         let pin_masked = self.setup_entry.masked_entry();
         props.pin_masked = &pin_masked;
@@ -13992,6 +14193,13 @@ fn settings_seed(model: &DemoModel) -> SettingsDeepState {
         notification_sound: settings.notification_sound,
         notification_preview: settings.message_preview_in_notifications,
         update_auto_check: settings.update_auto_check,
+        download_photos: match settings.auto_download_photos {
+            crate::model::MediaAutoDownload::Never => settings_deep::AutoDownload::Never,
+            crate::model::MediaAutoDownload::Wifi => settings_deep::AutoDownload::Wifi,
+            crate::model::MediaAutoDownload::WifiAndMobile => {
+                settings_deep::AutoDownload::WifiAndMobile
+            }
+        },
         app_lock_enabled: settings.app_lock_enabled && settings.lock_code.is_some(),
         last_seen: match settings.last_seen_privacy {
             Privacy::Everyone => settings_deep::Audience::Everyone,
