@@ -9,17 +9,22 @@
 //! StatusNotifier watcher accepted the item's registration
 //! AND a StatusNotifierHost is registered with that
 //! watcher to display it. A watcher with no host displays
-//! nothing, so a window hidden on the watcher's say-so
-//! alone would vanish with no visible way back and no
-//! reachable Quit; `hosted()` therefore reads the
-//! conjunction, and the shell brings a hidden window back
-//! when the hosting disappears under it. Other platforms
-//! compile an honest stub: no icon is rendered, `hosted()`
-//! is always false, and closes quit for real instead of
-//! hiding into a tray that is not there. The egui shell's
+//! nothing, so `hosted()` reads the conjunction. Other
+//! platforms compile an honest stub: no icon is rendered
+//! and `hosted()` is always false. The egui shell's
 //! Windows and macOS tray-icon backends are not ported yet;
 //! PARITY.md records that gap rather than this module
 //! pretending otherwise.
+//!
+//! Close-to-tray residence is off, honestly: gpui-ce
+//! 0.2.2 exposes no window hide, show or visibility API
+//! (see [`WINDOW_HIDE_SUPPORTED`]), so closing the window
+//! quits even while the tray icon stands. The tray menu's
+//! Open and Quit and a click on the icon itself still
+//! work, and the settings caption says closing quits
+//! instead of promising a hide this build cannot perform.
+//! Minimizing is not a substitute and is never used as
+//! one.
 //!
 //! Menu picks queue as [`TrayAction`] values for the shell
 //! to drain; the ksni service thread never touches the
@@ -36,91 +41,31 @@
 //! unsupported error there and the settings switch reverts
 //! instead of claiming a registration that never landed.
 
+#[cfg(target_os = "linux")]
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(target_os = "linux")]
 use std::sync::{Arc, Mutex};
 
-use crate::platform::{CloseDecision, TrayAction, TrayState};
+use crate::platform::{TrayAction, TrayState};
 
-/// The close decision state shared between the shell and
-/// the window's should-close callback. The callback runs
-/// with a `Window` and an `App`, never with the shell
-/// entity, so the tray state it decides from stands here
-/// behind a mutex; the shell keeps `enabled`, `hosted`,
-/// `unread` and the notice lines current on every tray
-/// step, and the callback records hides, shows and the
-/// hide-failure latch back into the same value.
-#[derive(Debug, Clone)]
-pub struct TrayClose {
-    /// The tray residence state machine.
-    pub state: TrayState,
-    /// The first-hide notice has fired this run.
-    pub hide_notice_shown: bool,
-    /// The hide-failure notice has fired this run.
-    pub hide_failed_notice_shown: bool,
-    /// Localized first-hide notice lines, refreshed by the
-    /// shell when the interface language changes.
-    pub still_running: (String, String),
-    /// Localized hide-failure notice lines.
-    pub hide_failed: (String, String),
-}
+/// Whether this build can hide the main window to the
+/// tray. It cannot, read in the pinned registry sources:
+/// gpui-ce 0.2.2 `Window` offers `activate_window` and
+/// `minimize_window` and no hide, show or visibility
+/// method, its `PlatformWindow` trait likewise offers
+/// `activate` and `minimize` only, and the one hide that
+/// exists, `App::hide`, is a logged no-op in the Linux
+/// platform (gpui_ce_linux 0.1.0, "hide is not implemented
+/// on Linux, ignoring the call"). The `is_visible` and
+/// `set_visible` names in gpui-ce belong to the macOS
+/// system window tab controller, not to a window. Until
+/// gpui-ce grows a real window hide, close-to-tray
+/// residence stays off and closing the window quits; the
+/// platform tray state machine stands ready for the day
+/// the API lands. PARITY.md records the blocker.
+pub const WINDOW_HIDE_SUPPORTED: bool = false;
 
-impl Default for TrayClose {
-    fn default() -> Self {
-        Self {
-            state: TrayState::default(),
-            hide_notice_shown: false,
-            hide_failed_notice_shown: false,
-            still_running: (String::new(), String::new()),
-            hide_failed: (String::new(), String::new()),
-        }
-    }
-}
-
-/// One should-close decision, applied to the shared state.
-/// `presenting` is whether the platform is presenting the
-/// window's frames right now (`Window::is_visible`): a
-/// close that finds a previously hidden window presenting
-/// again past the verify grace proves the hide never took,
-/// which latches in the state machine. A close aimed at a
-/// window that was never hidden is aimed at a shown (or
-/// minimized) window, so it can hide. The caller hides the
-/// window and cancels the close on
-/// [`CloseDecision::HideToTray`], and fires `notice` when
-/// one stands: the first hide says where the window went,
-/// a proven hide failure says why closes quit from now on,
-/// each once per run, the egui rule.
-pub fn decide_window_close(
-    close: &mut TrayClose,
-    presenting: bool,
-    now_ms: u64,
-) -> (CloseDecision, Option<(String, String)>) {
-    close.state.window_visible = close.state.hidden_since_ms.is_none() || presenting;
-    let was_failed = close.state.hide_failed;
-    let decision = close.state.decide_close(now_ms);
-    let notice = match decision {
-        CloseDecision::HideToTray => {
-            close.state.record_hide(now_ms);
-            if close.hide_notice_shown {
-                None
-            } else {
-                close.hide_notice_shown = true;
-                Some(close.still_running.clone())
-            }
-        }
-        CloseDecision::Quit if close.state.hide_failed && !was_failed => {
-            if close.hide_failed_notice_shown {
-                None
-            } else {
-                close.hide_failed_notice_shown = true;
-                Some(close.hide_failed.clone())
-            }
-        }
-        _ => None,
-    };
-    (decision, notice)
-}
-
-/// Whether the tray can genuinely take the window: the
+/// Whether the tray icon is genuinely displayed: the
 /// watcher accepted the registration AND a host displays
 /// the item. Either half alone displays nothing reachable.
 #[must_use]
@@ -150,9 +95,7 @@ impl TrayRuntime {
     /// Starts the tray backend with the menu labels in the
     /// active interface language and the standing unread
     /// count. Creation does not fail on Linux: a missing
-    /// session bus reads as no host, the safe direction,
-    /// and closes behave normally until a watcher and a
-    /// host both stand.
+    /// session bus reads as no host, the safe direction.
     #[must_use]
     pub fn start(open_label: String, quit_label: String, unread: u32) -> Self {
         let (sender, actions) = std::sync::mpsc::channel();
@@ -181,8 +124,8 @@ impl TrayRuntime {
         }
     }
 
-    /// The tray is really displayed: a close may hide into
-    /// it. Always false where no backend renders an icon.
+    /// The tray icon is really displayed. Always false
+    /// where no backend renders an icon.
     #[must_use]
     pub fn hosted(&self) -> bool {
         #[cfg(target_os = "linux")]
@@ -317,11 +260,9 @@ impl ksni::Tray for LinuxTrayState {
 }
 
 /// How often the host monitor re-reads the watcher's host
-/// property. The close path reads the shared flag, never
-/// the bus, so a wedged bus cannot stall a frame; the
-/// worst case is a sub-second stale answer, and the
-/// shell's unhide step covers a hide that lands inside
-/// that gap.
+/// property. Readers take the shared flag, never the bus,
+/// so a wedged bus cannot stall a frame; the worst case
+/// is a sub-second stale answer.
 #[cfg(target_os = "linux")]
 const HOST_POLL: std::time::Duration = std::time::Duration::from_millis(500);
 
@@ -350,8 +291,7 @@ fn session_bus_reachable() -> bool {
 /// `IsStatusNotifierHostRegistered` property into the
 /// shared flag until told to stop. Any failure (no session
 /// bus, no watcher, no answer, a read past its deadline)
-/// reads as no host: the safe direction, since a window
-/// that cannot prove it would be displayed must not hide.
+/// reads as no host, the safe direction.
 #[cfg(target_os = "linux")]
 fn spawn_host_monitor(host: Arc<AtomicBool>, stop: Arc<AtomicBool>) {
     std::thread::spawn(move || {
@@ -390,8 +330,7 @@ fn spawn_host_monitor(host: Arc<AtomicBool>, stop: Arc<AtomicBool>) {
             }
             let deadline = std::time::Instant::now() + HOST_READ_TIMEOUT;
             let mut registered = false;
-            while let Some(remaining) = deadline.checked_duration_since(std::time::Instant::now())
-            {
+            while let Some(remaining) = deadline.checked_duration_since(std::time::Instant::now()) {
                 match tell_rx.recv_timeout(remaining) {
                     Ok((answered, value)) if answered == seq => {
                         registered = value;
@@ -478,8 +417,9 @@ fn sync_file_entry(
 
 #[cfg(target_os = "linux")]
 fn linux_autostart_path() -> Option<std::path::PathBuf> {
-    directories::BaseDirs::new()
-        .map(|dirs| dirs.config_dir().join("autostart").join(crate::platform::AUTOSTART_DESKTOP_FILE))
+    directories::BaseDirs::new().map(|dirs| {
+        dirs.config_dir().join("autostart").join(crate::platform::AUTOSTART_DESKTOP_FILE)
+    })
 }
 
 #[cfg(target_os = "macos")]
@@ -529,73 +469,12 @@ pub fn sync_autostart(enabled: bool) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
-    fn live_close() -> TrayClose {
-        TrayClose {
-            state: TrayState { enabled: true, hosted: true, ..TrayState::default() },
-            still_running: ("still".to_owned(), "running".to_owned()),
-            hide_failed: ("cannot".to_owned(), "hide".to_owned()),
-            ..TrayClose::default()
-        }
-    }
-
     #[test]
     fn genuine_hosting_needs_a_watcher_and_a_host() {
         assert!(genuinely_hosted(true, true));
         assert!(!genuinely_hosted(true, false), "a watcher with no host displays nothing");
         assert!(!genuinely_hosted(false, true));
         assert!(!genuinely_hosted(false, false));
-    }
-
-    #[test]
-    fn close_hides_once_with_notice_then_stays_silent() {
-        let mut close = live_close();
-        let (decision, notice) = decide_window_close(&mut close, true, 1_000);
-        assert_eq!(decision, CloseDecision::HideToTray);
-        assert_eq!(notice, Some(("still".to_owned(), "running".to_owned())));
-        assert!(close.state.hidden());
-        // Shown again, closed again: hides, no second notice.
-        close.state.record_show();
-        let (decision, notice) = decide_window_close(&mut close, true, 5_000);
-        assert_eq!(decision, CloseDecision::HideToTray);
-        assert_eq!(notice, None);
-    }
-
-    #[test]
-    fn close_without_hosting_or_with_quit_quits() {
-        let mut close = live_close();
-        close.state.hosted = false;
-        assert_eq!(decide_window_close(&mut close, true, 0).0, CloseDecision::Quit);
-        let mut close = live_close();
-        close.state.quit_requested = true;
-        assert_eq!(decide_window_close(&mut close, true, 0).0, CloseDecision::Quit);
-        let mut close = live_close();
-        close.state.enabled = false;
-        assert_eq!(decide_window_close(&mut close, true, 0).0, CloseDecision::Quit);
-    }
-
-    #[test]
-    fn close_aimed_at_the_hidden_window_passes_through() {
-        let mut close = live_close();
-        assert_eq!(decide_window_close(&mut close, true, 0).0, CloseDecision::HideToTray);
-        // Still hidden and not presenting: a shell Quit
-        // aimed at the hidden window is a real close.
-        assert_eq!(decide_window_close(&mut close, false, 500).0, CloseDecision::PassThrough);
-    }
-
-    #[test]
-    fn an_ignored_hide_latches_and_notices_once() {
-        let mut close = live_close();
-        assert_eq!(decide_window_close(&mut close, true, 0).0, CloseDecision::HideToTray);
-        // Past the grace the window is presenting again:
-        // the platform ignored the hide, so this close is
-        // real, the failure latches, and the notice fires.
-        let (decision, notice) = decide_window_close(&mut close, true, 2_000);
-        assert_eq!(decision, CloseDecision::Quit);
-        assert_eq!(notice, Some(("cannot".to_owned(), "hide".to_owned())));
-        assert!(close.state.hide_failed);
-        let (decision, notice) = decide_window_close(&mut close, true, 9_000);
-        assert_eq!(decision, CloseDecision::Quit, "later closes stay real");
-        assert_eq!(notice, None, "the failure notice fires once");
     }
 
     #[cfg(target_os = "linux")]
@@ -625,8 +504,8 @@ mod tests {
 
     #[test]
     fn file_entry_sync_writes_and_removes() {
-        let dir =
-            std::env::temp_dir().join(format!("whatNext-gpui-autostart-test-{}", std::process::id()));
+        let dir = std::env::temp_dir()
+            .join(format!("whatNext-gpui-autostart-test-{}", std::process::id()));
         let path = dir.join("nested/whatNext.desktop");
         sync_file_entry(&path, true, crate::platform::linux_autostart_entry)
             .expect("enable writes the entry");

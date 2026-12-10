@@ -147,7 +147,6 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -173,7 +172,7 @@ use crate::communities::{self, CommunitiesAction, CommunitiesState};
 use crate::composer_view::{self, ComposerEvent, ComposerView, MentionCandidate};
 use crate::connect::{self, ConnectAction, ConnectStrings, ConnectionState};
 use crate::conversation::{self, Conversation, ConversationAction, ConversationRow};
-use crate::desktop::{self, TrayClose, TrayRuntime};
+use crate::desktop::{self, TrayRuntime};
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::info_dock::{
@@ -1317,14 +1316,10 @@ pub struct Shell {
     /// notification-click paths that raise it from outside
     /// a render pass.
     window_handle: gpui::AnyWindowHandle,
-    /// The running tray backend while tray residence is
+    /// The running tray backend while the tray setting is
     /// on (live mode only; demo and tests never register
     /// a real tray icon).
     tray: Option<TrayRuntime>,
-    /// The close decision state shared with the window's
-    /// should-close callback, which runs without this
-    /// entity. The tray step keeps it current.
-    tray_close: Arc<Mutex<TrayClose>>,
     /// Chat ids from clicked OS notification popups,
     /// drained on the poll cadence.
     notification_clicks: std::sync::mpsc::Receiver<u64>,
@@ -1654,55 +1649,11 @@ impl Shell {
         let gate = (view.settings.app_lock_enabled && view.settings.lock_code.is_some())
             .then(|| GateState::new(GatePurpose::App));
 
+        // No close interception: gpui-ce 0.2.2 has no
+        // window hide API (desktop::WINDOW_HIDE_SUPPORTED),
+        // so closing the window quits even while the tray
+        // icon stands. Residence returns when the API does.
         let started = Instant::now();
-        // The shared close state, seeded from the standing
-        // settings. Hosting starts false: until the tray
-        // backend reports a watcher and a host, a close
-        // quits for real, never hides into nothing. Demo
-        // never enables it, so a demo window closes plainly.
-        let tray_close = Arc::new(Mutex::new(TrayClose {
-            state: platform::TrayState {
-                enabled: mode == ShellMode::Live && view.settings.tray_residence,
-                ..platform::TrayState::default()
-            },
-            still_running: (
-                i18n::t("tray.still_running_title", Locale::En).to_owned(),
-                i18n::t("tray.still_running_body", Locale::En).to_owned(),
-            ),
-            hide_failed: (
-                i18n::t("tray.hide_failed_title", Locale::En).to_owned(),
-                i18n::t("tray.hide_failed_body", Locale::En).to_owned(),
-            ),
-            ..TrayClose::default()
-        }));
-        // Close-to-tray interception, the GPUI window
-        // lifecycle hook: returning false cancels the
-        // close, and the window hides at the platform
-        // level instead of closing, so the app (and its
-        // backend session) stays resident behind the tray
-        // icon. The decision itself is the platform state
-        // machine's, hide verification and latch included.
-        {
-            let tray_close = tray_close.clone();
-            window.on_window_should_close(cx, move |window, _cx| {
-                let now_ms = started.elapsed().as_millis() as u64;
-                let (decision, notice) = {
-                    let mut close =
-                        tray_close.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-                    desktop::decide_window_close(&mut close, window.is_visible(), now_ms)
-                };
-                if let Some((title, body)) = notice {
-                    platform::fire_os_notification(title, body, false);
-                }
-                match decision {
-                    platform::CloseDecision::HideToTray => {
-                        window.set_visible(false);
-                        false
-                    }
-                    platform::CloseDecision::Quit | platform::CloseDecision::PassThrough => true,
-                }
-            });
-        }
         let composer = cx.new(ComposerView::new);
         let subscriptions = vec![
             cx.subscribe(&composer, |this, composer, event, cx| {
@@ -1736,7 +1687,6 @@ impl Shell {
             platform: Platform::new(WindowSize::default()),
             window_handle: window.window_handle(),
             tray: None,
-            tray_close,
             notification_clicks: platform::register_notification_clicks(),
             destination: match mode {
                 ShellMode::Demo => Destination::Chats,
@@ -1928,10 +1878,10 @@ impl Shell {
                     // The app gate halts the backend poll,
                     // the egui lock rule: nothing drains
                     // behind a locked window.
-                    // Tray picks and hosting changes answer
-                    // even behind the app gate and while the
-                    // window is hidden in the tray: Open and
-                    // Quit are the way back in.
+                    // Tray picks and notification clicks
+                    // answer even behind the app gate: Open
+                    // raises the window, Quit quits, and a
+                    // click never opens a chat past the gate.
                     shell.tray_step(cx, true);
                     shell.drain_notification_clicks(cx);
                     if shell.app_locked() {
@@ -3320,18 +3270,17 @@ impl Shell {
         )
     }
 
-    /// Brings the main window forward: show, then
-    /// activate, the egui raise order. Used by tray Open,
-    /// the hosting-lost rescue and notification clicks.
+    /// Brings the main window forward with gpui-ce's
+    /// `activate_window`, the raise the pinned source
+    /// actually offers (X11 `_NET_ACTIVE_WINDOW`, a Wayland
+    /// activation token). Used by tray Open and
+    /// notification clicks. There is no unhide step: the
+    /// window is never hidden, because gpui-ce 0.2.2 has
+    /// no window hide API.
     fn raise_window(&mut self, cx: &mut Context<Self>) {
-        {
-            let mut close = self.tray_close.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            close.state.record_show();
-            self.platform.tray = close.state.clone();
-        }
+        self.platform.tray.record_show();
         let _ = self.window_handle.update(cx, |_, window, _cx| {
-            window.set_visible(true);
-            window.activate();
+            window.activate_window();
         });
         cx.notify();
     }
@@ -3339,12 +3288,14 @@ impl Shell {
     /// The per-step tray drive, run on the poll cadence
     /// and each render: start or stop the backend to match
     /// the setting, push labels and the unread count, keep
-    /// the shared close state honest (enabled, genuinely
-    /// hosted, notice lines in the active language), bring
-    /// a hidden window back when its hosting disappears,
-    /// and, when `drain_actions` stands, apply the menu
-    /// picks. Live mode only: demo and tests never register
-    /// a real tray icon, and their closes quit plainly.
+    /// the platform tray state honest (enabled, genuinely
+    /// hosted, unread), and, when `drain_actions` stands,
+    /// apply the menu picks. Open raises the window, Quit
+    /// quits. Closing the window also quits: gpui-ce
+    /// 0.2.2 has no window hide API, so close-to-tray
+    /// residence is off and the icon is a launcher and a
+    /// quit switch, not a residence. Live mode only: demo
+    /// and tests never register a real tray icon.
     fn tray_step(&mut self, cx: &mut Context<Self>, drain_actions: bool) {
         if self.mode != ShellMode::Live {
             return;
@@ -3364,42 +3315,9 @@ impl Shell {
             tray.set_labels(open_label, quit_label);
             tray.set_unread(unread);
         }
-        let hosted = self.tray.as_ref().is_some_and(|tray| tray.hosted());
-        let should_unhide = {
-            let mut close = self.tray_close.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            close.state.enabled = settings.tray_residence;
-            close.state.hosted = hosted;
-            close.state.unread = unread;
-            close.still_running = (
-                self.label("tray.still_running_title", "whatNext is still running").to_owned(),
-                self.label(
-                    "tray.still_running_body",
-                    "whatNext moved to the system tray. Open it again from the tray icon, or quit from the tray icon's menu.",
-                )
-                .to_owned(),
-            );
-            close.hide_failed = (
-                self.label(
-                    "tray.hide_failed_title",
-                    "whatNext cannot hide to the tray on this desktop",
-                )
-                .to_owned(),
-                self.label(
-                    "tray.hide_failed_body",
-                    "The window stayed visible when whatNext tried to move it to the tray, so closing the window now quits whatNext instead.",
-                )
-                .to_owned(),
-            );
-            self.platform.tray = close.state.clone();
-            close.state.should_unhide()
-        };
-        if should_unhide {
-            // The tray this window hid into is no longer
-            // genuinely hosted: bring the window back rather
-            // than strand the session where nothing is
-            // displayed and no Quit can be reached.
-            self.raise_window(cx);
-        }
+        self.platform.tray.enabled = settings.tray_residence;
+        self.platform.tray.hosted = self.tray.as_ref().is_some_and(|tray| tray.hosted());
+        self.platform.tray.unread = unread;
         if !drain_actions {
             return;
         }
@@ -3408,16 +3326,7 @@ impl Shell {
             match action {
                 platform::TrayAction::Open => self.raise_window(cx),
                 platform::TrayAction::Quit => {
-                    // The shared flag tells the close path
-                    // not to intercept this quit into a hide.
-                    {
-                        let mut close = self
-                            .tray_close
-                            .lock()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner());
-                        close.state.quit_requested = true;
-                        self.platform.tray = close.state.clone();
-                    }
+                    self.platform.tray.quit_requested = true;
                     cx.quit();
                 }
             }

@@ -55,12 +55,14 @@
 //! unsupported error elsewhere), deep-link scheme
 //! registration, the update download, and the passkey
 //! ceremony: this module decides, a backend performs. The
-//! window half is GPUI's own documented surface, read in
-//! the gpui-ce 0.2.2 source: `Window::on_window_should_close`
-//! cancels a close, `Window::set_visible` hides and shows,
-//! `Window::activate` raises, and `Window::is_visible`
-//! reports whether frames are presenting, which is what
-//! the hide verification reads.
+//! window half is GPUI's own surface, read in the
+//! gpui-ce 0.2.2 source: `Window::activate_window` raises
+//! and focuses, and there is no window hide, show or
+//! visibility method at all, which is why close-to-tray
+//! residence is off in the shell (see
+//! `desktop::WINDOW_HIDE_SUPPORTED`) while the tray state
+//! machine below stands as the model for the day gpui-ce
+//! grows one.
 //!
 //! Time is injected as plain numbers (milliseconds or unix
 //! seconds, named per type), never read from a clock, so
@@ -904,15 +906,21 @@ pub enum CloseDecision {
 /// What the shell does with a tray pick.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayEffect {
-    /// Unhide, un-minimize, then focus, in that order.
+    /// Raise and focus the window. (With a window hide API
+    /// this would unhide first; today the window was never
+    /// hidden, so raising is the whole effect.)
     RaiseWindow,
     /// Quit for real; the next close is not intercepted.
     QuitApp,
 }
 
-/// Tray residence state: while the setting is on and the
-/// tray is genuinely hosted, closing the window hides the
-/// app to the tray instead of quitting. The safety-critical
+/// Tray residence state, the model for close-to-tray:
+/// while the setting is on and the tray is genuinely
+/// hosted, closing the window would hide the app to the
+/// tray instead of quitting. The shell does not wire that
+/// hide today because gpui-ce 0.2.2 has no window hide
+/// API, so closes quit and only the tray icon, its menu
+/// and the unread title are live. The safety-critical
 /// rule is the hide verification: a compositor can silently
 /// keep a window it was asked to unmap, so a hide that
 /// provably never took latches for the rest of the run and
@@ -1493,11 +1501,9 @@ pub fn register_notification_clicks() -> std::sync::mpsc::Receiver<u64> {
     receiver
 }
 
-fn click_sender_cell(
-) -> &'static std::sync::Mutex<Option<std::sync::mpsc::Sender<u64>>> {
-    static SENDER: std::sync::OnceLock<
-        std::sync::Mutex<Option<std::sync::mpsc::Sender<u64>>>,
-    > = std::sync::OnceLock::new();
+fn click_sender_cell() -> &'static std::sync::Mutex<Option<std::sync::mpsc::Sender<u64>>> {
+    static SENDER: std::sync::OnceLock<std::sync::Mutex<Option<std::sync::mpsc::Sender<u64>>>> =
+        std::sync::OnceLock::new();
     SENDER.get_or_init(|| std::sync::Mutex::new(None))
 }
 
@@ -1550,10 +1556,9 @@ const MAX_NOTIFICATION_CLICK_WAITERS: usize = 8;
 /// with the failed closure and sends against the channel
 /// fail disconnected, which the caller treats as
 /// best-effort loss.
-fn spawn_notify_worker(
-) -> std::sync::mpsc::SyncSender<(String, String, bool, Option<u64>, String)> {
-    let (tx, rx) =
-        std::sync::mpsc::sync_channel::<(String, String, bool, Option<u64>, String)>(16);
+fn spawn_notify_worker() -> std::sync::mpsc::SyncSender<(String, String, bool, Option<u64>, String)>
+{
+    let (tx, rx) = std::sync::mpsc::sync_channel::<(String, String, bool, Option<u64>, String)>(16);
     std::thread::Builder::new()
         .name("whatNext-notify".to_owned())
         .spawn(move || {
@@ -1588,33 +1593,27 @@ fn spawn_notify_worker(
                     });
                     if let Some(chat_id) = clickable {
                         n.action("default", &open_label);
-                        match n.show() {
-                            Ok(handle) => {
-                                waiters.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                                let waiters = waiters.clone();
-                                std::thread::Builder::new()
-                                    .name("whatNext-notify-click".to_owned())
-                                    .spawn(move || {
-                                        handle.wait_for_action(|action| {
-                                            if action == "default" {
-                                                let cell = click_sender_cell();
-                                                let sender = cell
-                                                    .lock()
-                                                    .unwrap_or_else(
-                                                        std::sync::PoisonError::into_inner,
-                                                    )
-                                                    .clone();
-                                                if let Some(sender) = sender {
-                                                    let _ = sender.send(chat_id);
-                                                }
+                        if let Ok(handle) = n.show() {
+                            waiters.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            let waiters = waiters.clone();
+                            std::thread::Builder::new()
+                                .name("whatNext-notify-click".to_owned())
+                                .spawn(move || {
+                                    handle.wait_for_action(|action| {
+                                        if action == "default" {
+                                            let cell = click_sender_cell();
+                                            let sender = cell
+                                                .lock()
+                                                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                                .clone();
+                                            if let Some(sender) = sender {
+                                                let _ = sender.send(chat_id);
                                             }
-                                        });
-                                        waiters
-                                            .fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
-                                    })
-                                    .ok();
-                            }
-                            Err(_) => {}
+                                        }
+                                    });
+                                    waiters.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+                                })
+                                .ok();
                         }
                         continue;
                     }

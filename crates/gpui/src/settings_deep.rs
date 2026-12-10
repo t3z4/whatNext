@@ -3978,13 +3978,17 @@ fn help_body<T: 'static>(
             on_action,
         ),
         // The two desktop-behaviour switches, in the egui
-        // About page's order and wording. They are this
-        // app's own behaviour, not WhatsApp settings, so
-        // they stand with the project rows, never on a
-        // WhatsApp page, and never only in the tray menu:
-        // that menu exists only while tray residence is on
-        // and a host is present, so the residence switch
-        // could never turn itself back on from there.
+        // About page's order. They are this app's own
+        // behaviour, not WhatsApp settings, so they stand
+        // with the project rows, never on a WhatsApp page,
+        // and never only in the tray menu: that menu exists
+        // only while the tray setting is on and a host is
+        // present, so the switch could never turn itself
+        // back on from there. The tray caption departs from
+        // the egui wording on purpose: gpui-ce 0.2.2 has no
+        // window hide API, so closing quits in this build
+        // and the caption says so instead of promising a
+        // hide to the tray.
         switch_row(
             props,
             "settings-help-autostart",
@@ -3998,7 +4002,7 @@ fn help_body<T: 'static>(
             props,
             "settings-help-tray",
             "Keep whatNext in the system tray",
-            "Closing the window hides whatNext to the tray instead of quitting, while a tray host is running",
+            "Show the tray icon with Open and Quit while whatNext runs. Closing the window still quits in this build",
             SettingToggle::TrayResidence,
             cx,
             on_action,
