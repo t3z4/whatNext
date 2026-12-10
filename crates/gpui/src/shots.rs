@@ -74,16 +74,15 @@
 //! through the ignored test:
 //!
 //! ```sh
-//! RUSTFLAGS="-C overflow-checks=off" \
-//!   WHATNEXT_SHOTS_DIR=evidence/gpui cargo test -p gpui-app \
+//! WHATNEXT_SHOTS_DIR=evidence/gpui cargo test -p gpui-app \
 //!   --features headless-shots capture_core_surface_shots \
 //!   -- --ignored --nocapture
 //! ```
 //!
-//! The overflow flag works around a recorded debug panic
-//! in the new chat section header element id (see
-//! PARITY.md, batch 8); it is needed for the capture run
-//! only, never for the regular gate.
+//! No overflow workaround stands behind this run: the new
+//! chat section header id that panicked debug builds in
+//! batch 8 folds with wrapping arithmetic since batch 9,
+//! so the capture runs as a plain debug build.
 
 use std::borrow::Cow;
 use std::collections::HashMap;

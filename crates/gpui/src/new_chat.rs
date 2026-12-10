@@ -2243,11 +2243,20 @@ fn search_pill<T: 'static>(
     div().flex_none().child(pill)
 }
 
+/// Stable element id seed for a section label. The fold
+/// wraps on purpose: a plain `acc * 31 + b` overflows
+/// `usize` for labels past about thirteen characters and
+/// panics debug builds, which the contacts section header
+/// proved in the batch 8 capture.
+fn section_id(label: &str) -> usize {
+    label.bytes().fold(0usize, |acc, b| acc.wrapping_mul(31).wrapping_add(b as usize))
+}
+
 /// An alphabetical or named section header.
 fn section_header(theme: Theme, label: String) -> Stateful<Div> {
     a11y::heading(label.clone(), 2).apply(
         div()
-            .id(("new-chat-section", label.bytes().fold(0usize, |acc, b| acc * 31 + b as usize)))
+            .id(("new-chat-section", section_id(&label)))
             .px(px(theme.spacing.s4))
             .pt(px(theme.spacing.s3))
             .pb(px(theme.spacing.s1))
@@ -4504,6 +4513,17 @@ mod tests {
         let names: Vec<&str> = sections[0].1.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, vec!["Andi", "andi"]);
         assert!(visible_contacts(&contacts, "bella").is_empty());
+    }
+
+    /// Section ids stay stable and panic-free in debug
+    /// builds for labels far past the old overflow point.
+    #[test]
+    fn section_id_wraps_for_long_labels() {
+        let long = "Contacts on WhatsApp, a label well past thirteen characters";
+        assert_eq!(section_id(long), section_id(long));
+        assert_ne!(section_id(long), section_id("Contacts"));
+        assert_ne!(section_id(&"A".repeat(200)), section_id(&"B".repeat(200)));
+        assert_eq!(section_id(""), 0);
     }
 
     /// Search matches name, About, username and phone
