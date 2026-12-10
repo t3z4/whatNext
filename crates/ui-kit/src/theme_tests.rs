@@ -297,6 +297,9 @@ fn panel_step_fill_separates_from_the_panel_in_both_schemes() {
 fn roboto_digits_are_tabular() {
     let ctx = egui::Context::default();
     install_fonts(&ctx);
+    // Fonts exist only after the first pass.
+    let mut warm = ctx.run_pass(egui::RawInput::default(), |_| {});
+    warm.textures_delta.clear();
     let width = |text: &str| {
         ctx.fonts_mut(|f| {
             f.layout_no_wrap(

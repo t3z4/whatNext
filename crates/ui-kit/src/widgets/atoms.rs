@@ -210,6 +210,8 @@ mod tests {
         let solid = {
             let ctx = egui::Context::default();
             crate::theme::install_fonts(&ctx);
+            let mut warm = ctx.run_pass(egui::RawInput::default(), |_| {});
+            warm.textures_delta.clear();
             ctx.fonts_mut(|f| {
                 f.layout_no_wrap(
                     "RECENT".to_owned(),
