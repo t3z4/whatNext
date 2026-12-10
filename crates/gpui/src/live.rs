@@ -992,6 +992,8 @@ impl LiveBackend {
             starred: live.starred,
             reply_to,
             reaction: live.my_reaction.as_deref().and_then(|emoji| emoji.chars().next()),
+            media_bytes: None,
+            view_once: live.view_once,
         };
         let key = (live.chat_jid.clone(), live.id.clone());
         let is_new = !self.messages.contains_key(&key);
@@ -1531,6 +1533,8 @@ impl BackendPort for LiveBackend {
             starred: false,
             reply_to: None,
             reaction: None,
+            media_bytes: None,
+            view_once: false,
         };
         let key = (jid.clone(), wire_id);
         self.message_meta
@@ -1614,6 +1618,8 @@ impl BackendPort for LiveBackend {
                             starred: false,
                             reply_to: None,
                             reaction: None,
+                            media_bytes: None,
+                            view_once: false,
                         },
                     }
                 })

@@ -188,6 +188,21 @@ pub struct Message {
     pub starred: bool,
     pub reply_to: Option<MessageId>,
     pub reaction: Option<char>,
+    /// Encoded media preview bytes the message itself
+    /// carries: the wire thumbnail for an image (photo,
+    /// video poster frame, or sticker still), document,
+    /// or location map snapshot, upgraded in place to the
+    /// fetched full photo pixels when that fetch lands.
+    /// Shared behind an `Arc`, so snapshot clones are a
+    /// refcount, never a copy of the picture. `None` for
+    /// text and voice, for media whose payload carried no
+    /// thumbnail, and always for view-once media, whose
+    /// bytes are never stored on this model.
+    pub media_bytes: Option<PhotoBytes>,
+    /// View-once media. Its bytes are never stored,
+    /// fetched, or painted from this model; surfaces show
+    /// the labelled tile only.
+    pub view_once: bool,
 }
 
 impl Message {
@@ -203,6 +218,8 @@ impl Message {
             starred: false,
             reply_to: None,
             reaction: None,
+            media_bytes: None,
+            view_once: false,
         }
     }
 
@@ -217,6 +234,20 @@ impl Message {
     #[must_use]
     pub fn is_outgoing(&self) -> bool {
         self.sender == Sender::Me
+    }
+
+    /// The media bytes a surface may paint for this
+    /// message, or `None` when it must stand on its
+    /// labelled tile. View-once media never paints from
+    /// the model, even if bytes were attached by mistake:
+    /// this is the one gate every tile reads through.
+    #[must_use]
+    pub fn paintable_media_bytes(&self) -> Option<&PhotoBytes> {
+        if self.view_once {
+            None
+        } else {
+            self.media_bytes.as_ref()
+        }
     }
 
     /// One-line preview used by the chat list, with a media label when the
@@ -473,6 +504,11 @@ impl DemoModel {
         let mut photo =
             Message::incoming(4, 1, "Alya Prameswari", "the new hero slice", at(3, 18, 39));
         photo.kind = MessageKind::Image;
+        // Labelled demo bytes in the same field the live
+        // adapter fills from the wire thumbnail, so the
+        // demo tile, drawer gallery, and media gallery
+        // paint through the one live path.
+        photo.media_bytes = Some(Arc::from(DEMO_PHOTO_PNG));
         let mut voice = Message::incoming(9, 4, "Citra Lestari", "0:42", at(3, 9, 31));
         voice.kind = MessageKind::Voice;
         let mut starred =
@@ -1419,6 +1455,30 @@ mod tests {
         assert!(model.delete_message(MessageId(5)));
         assert_eq!(model.chat_preview(ChatId(1)).as_deref(), Some("Photo: the new hero slice"));
         assert!(!model.delete_message(MessageId(5)));
+    }
+
+    #[test]
+    fn media_bytes_ride_the_message_and_view_once_never_paints() {
+        let model = DemoModel::demo();
+        let photo = model
+            .messages_for(ChatId(1))
+            .into_iter()
+            .find(|message| message.kind == MessageKind::Image)
+            .expect("demo dataset carries a photo");
+        // The labelled demo bytes stand in the field the
+        // live adapter fills from the wire thumbnail.
+        assert_eq!(photo.paintable_media_bytes().map(|bytes| &bytes[..]), Some(DEMO_PHOTO_PNG));
+        assert!(!photo.view_once);
+        // Text carries no media bytes.
+        let text = model.messages_for(ChatId(1))[0];
+        assert!(text.media_bytes.is_none());
+        assert!(text.paintable_media_bytes().is_none());
+        // View-once never paints, even with bytes attached
+        // by mistake: the gate, not the caller, decides.
+        let mut once = photo.clone();
+        once.view_once = true;
+        assert!(once.media_bytes.is_some());
+        assert!(once.paintable_media_bytes().is_none());
     }
 
     #[test]

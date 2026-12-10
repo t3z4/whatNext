@@ -33,6 +33,7 @@
 //! | [`Call`] | `CallRecord` / core `CallEntry` (missed is a flag there, a direction here) |
 //! | [`Settings`] | own profile (name, About, photo bytes) plus privacy commands |
 //! | `Chat.about` / `Chat.photo` | `FetchContactAbout` / `FetchAvatar` answers (`ContactAbout`, `AvatarBytes`) |
+//! | `Message.media_bytes` | wire media thumbnails, upgraded by the `FetchPhoto` answer (`PhotoBytes`); view-once carries none |
 //! | `Chat.avatar_seed` | derived from the JID, the egui derivation; the wire carries no seed |
 //! | pairing QR | wire `QrCode` payload, encoded by `backend::qr_matrix` |
 //! | [`SearchHit`] | store `SearchHit` |
@@ -249,6 +250,34 @@ pub trait BackendPort {
     /// (the egui picker's rule: only rows actually shown
     /// are asked about).
     fn request_contact_details(&mut self, _ids: &[ChatId]) -> BackendResult<()> {
+        Ok(())
+    }
+
+    /// Asks the backend for the full display bytes of the
+    /// named photo messages, the rows a conversation or
+    /// gallery is about to paint. The wire thumbnail
+    /// already rides on [`Message::media_bytes`], so this
+    /// fetch only upgrades preview fidelity to the photo
+    /// itself; the answer replaces `media_bytes` on the
+    /// message. Fetch-once per message: an in-flight,
+    /// landed, or failed fetch is skipped, never re-asked
+    /// per paint (the egui `ensure_photo_fetch` rule), and
+    /// view-once photos are never fetched at all. The
+    /// demo backend carries its labelled demo bytes in
+    /// the model already, so the default is a no-op; the
+    /// live adapter sends the wire `FetchPhoto` per
+    /// message, never a bulk history fetch.
+    fn request_photo_bytes(&mut self, _ids: &[MessageId]) -> BackendResult<()> {
+        Ok(())
+    }
+
+    /// Re-runs a failed full-photo fetch, the retry
+    /// gesture of opening the viewer on a failed photo
+    /// (the egui `retry_photo_fetch` rule). A fetch that
+    /// never failed is left exactly as
+    /// [`BackendPort::request_photo_bytes`] leaves it,
+    /// and view-once photos stay unfetched.
+    fn retry_photo_bytes(&mut self, _ids: &[MessageId]) -> BackendResult<()> {
         Ok(())
     }
 
@@ -709,6 +738,30 @@ mod tests {
         assert_eq!(messages.len(), 5);
         assert!(messages.windows(2).all(|pair| pair[0].sent_at <= pair[1].sent_at));
         assert_eq!(backend.messages(ChatId(99)), Err(BackendError::UnknownChat(ChatId(99))));
+    }
+
+    #[test]
+    fn demo_photo_bytes_ride_the_port_and_fetch_is_a_no_op() {
+        let mut backend = DemoBackend::demo();
+        let messages = backend.messages(ChatId(1)).unwrap();
+        let photo = messages
+            .iter()
+            .find(|message| message.kind == crate::model::MessageKind::Image)
+            .expect("demo dataset carries a photo");
+        // The labelled demo bytes are already on the
+        // message, so asking for full bytes changes
+        // nothing and queues nothing.
+        assert_eq!(
+            photo.paintable_media_bytes().map(|bytes| &bytes[..]),
+            Some(crate::model::DEMO_PHOTO_PNG)
+        );
+        backend.drain_events();
+        backend.request_photo_bytes(&[photo.id]).unwrap();
+        backend.retry_photo_bytes(&[photo.id]).unwrap();
+        assert!(backend.drain_events().is_empty());
+        let after = backend.messages(ChatId(1)).unwrap();
+        let after = after.iter().find(|message| message.id == photo.id).unwrap();
+        assert_eq!(after.media_bytes, photo.media_bytes, "demo bytes stand");
     }
 
     #[test]
