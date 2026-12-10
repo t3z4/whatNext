@@ -2264,7 +2264,11 @@ mod tests {
     #[test]
     fn search_reads_a_real_in_memory_store() {
         let store = Arc::new(std::sync::Mutex::new(store::Store::open_in_memory().unwrap()));
-        store.lock().unwrap().upsert_chat(&live_chat(DM, "Sarah Miller", LiveChatKind::Dm, 1_700_000_300)).unwrap();
+        store
+            .lock()
+            .unwrap()
+            .upsert_chat(&live_chat(DM, "Sarah Miller", LiveChatKind::Dm, 1_700_000_300))
+            .unwrap();
         store
             .lock()
             .unwrap()
