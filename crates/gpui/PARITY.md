@@ -2533,3 +2533,49 @@ Main and staging are never touched. PR #624 stays draft.
   live wire path against a real linked account (no
   QR scan in this lane) and the silent check against
   the real release endpoint from a GPU window.
+- Batch 19 business wire lane (branch
+  `feat/gpui-biz19-wire`, base `48375ff`): the
+  customer side of business, which the port already
+  carried (`business_profile`, catalog and collections
+  by chat) but no surface opened. A direct chat's info
+  dock now asks for its business profile on open and
+  paints the egui dock's business section in its order
+  when one answers (category line, the business marker,
+  the open/closed status row expanding to the week's
+  hours, description, email and website link lines
+  opening through the OS, address, and the View catalog
+  row); loading paints its line, a failure its retry,
+  and a fetched non-business paints no section. View
+  catalog opens the business panel browsing that chat
+  with `own` false: its profile, catalog with
+  collections (hidden products dropped), product
+  detail, and a cart scoped to that business, with
+  catalog, collections and profile retries, load-more,
+  share copying the browsed profile's first website,
+  and Message business opening that chat with the
+  product named in the draft. The catalog and profile
+  backs return to the chat and its dock instead of the
+  own tools list, and the tools entry always restands
+  on the own business. Demo serves one labelled demo
+  shop behind the first direct chat (profile, catalog
+  with a hidden item for the browsing filter to drop)
+  and an empty landed catalog for other chats. Still
+  honestly unavailable, each naming its reason:
+  placing or accepting an order, catalog item writes,
+  away and greeting saves, saving the business as a
+  contact, and payments (no linked-device command
+  stands in the backend contract for any of them).
+  Gate on the lane box (folk-upstash-biz19,
+  trusty-raven-09924, created for this lane, cloned at
+  `48375ff`, patch gzip sha256 verified before
+  applying, formatted files synced back
+  hash-identical; the box needed alsa, opus, cmake,
+  fontconfig, xcb, xkbcommon with its x11 part,
+  wayland and ssl dev packages): fmt clean, clippy
+  `--all-targets -D warnings` clean with and without
+  `headless-shots`, 509 tests passed in both
+  configurations (1 ignored capture with the feature).
+  Still UNVERIFIED: every chat business live wire path
+  against a real linked account (no QR scan in this
+  lane), the dock business section and browsed catalog
+  in a real GPU window, and GPU-window compositing.

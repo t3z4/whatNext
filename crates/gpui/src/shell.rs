@@ -1344,6 +1344,12 @@ pub struct Shell {
     /// the voice call, the egui dial resolution.
     pending_dial_call: Option<ChatId>,
     business_state: BusinessState,
+    /// The chat whose business is being browsed from its
+    /// info dock; `None` stands the panel on the account's
+    /// own business tools.
+    business_browse_chat: Option<ChatId>,
+    /// The dock business section's hours expander.
+    business_dock_hours_expanded: bool,
     business_payments: business::PaymentsAvailability,
     /// The business save in flight, settled by
     /// `BusinessSaveSettled` (profile, hours, quick reply
@@ -1613,6 +1619,8 @@ impl Shell {
             pending_outgoing_call: None,
             pending_dial_call: None,
             business_state: BusinessState::default(),
+            business_browse_chat: None,
+            business_dock_hours_expanded: false,
             business_payments: business::PaymentsAvailability::Unavailable(
                 "Payments are not available in this build".to_owned(),
             ),
@@ -2682,14 +2690,27 @@ impl Shell {
             self.request_list_contact_details();
         }
         if destination == Destination::Business {
-            // The tools pages paint the own profile, its
-            // catalog and the category directory; ask once,
-            // the port latches failures until a retry.
-            let _ = self.backend.request_own_business_profile(false);
-            let _ = self.backend.request_business_categories();
-            let _ = self.backend.request_business_catalog(None, false);
-            let _ = self.backend.request_business_collections(None);
-            let _ = self.backend.request_verified_name(None);
+            match self.business_browse_chat {
+                // Browsing another business asks for its
+                // profile, catalog and collections; the
+                // port latches failures until a retry.
+                Some(chat_id) => {
+                    let _ = self.backend.request_business_profile(chat_id, false);
+                    let _ = self.backend.request_business_catalog(Some(chat_id), false);
+                    let _ = self.backend.request_business_collections(Some(chat_id));
+                }
+                // The tools pages paint the own profile, its
+                // catalog and the category directory; ask
+                // once, the port latches failures until a
+                // retry.
+                None => {
+                    let _ = self.backend.request_own_business_profile(false);
+                    let _ = self.backend.request_business_categories();
+                    let _ = self.backend.request_business_catalog(None, false);
+                    let _ = self.backend.request_business_collections(None);
+                    let _ = self.backend.request_verified_name(None);
+                }
+            }
             self.drain_backend_events();
         }
         if destination == Destination::Surface(Surface::Status) {
@@ -2889,6 +2910,16 @@ impl Shell {
                     self.seed_group_drafts();
                 }
             }
+            self.business_dock_hours_expanded = false;
+            // A direct chat's dock paints its business
+            // section when one answers; ask once on open,
+            // the port deduplicates and latches failures.
+            if let Some(chat) = self.open_chat.and_then(|id| self.model().chat(id)) {
+                if chat.kind == ChatKind::Direct {
+                    let _ = self.backend.request_business_profile(chat.id, false);
+                    self.drain_backend_events();
+                }
+            }
         }
         cx.notify();
     }
@@ -3061,7 +3092,13 @@ impl Shell {
                 self.open_new_chat(new_chat::NewChatPage::GroupParticipants, cx)
             }
             (MenuKind::ListKebab, 1) => self.open_search_page(search::SearchPage::Starred, cx),
-            (MenuKind::ListKebab, 2) => self.go(Destination::Business, cx),
+            (MenuKind::ListKebab, 2) => {
+                // The tools entry always stands on the own
+                // business, never a browsed chat's catalog.
+                self.business_browse_chat = None;
+                self.business_state.page = business::BusinessPage::Tools;
+                self.go(Destination::Business, cx);
+            }
             (MenuKind::ListKebab, 3) => {
                 self.gallery_state = GalleryState::global();
                 self.go(Destination::Surface(Surface::Media), cx);
@@ -3768,6 +3805,25 @@ impl Shell {
                     backend.set_group_permission(id, permission, enabled)
                 })
             }
+            InfoAction::OpenBusinessCatalog => {
+                if let Some(chat_id) = self.open_chat {
+                    self.open_business_browse(chat_id, business::BusinessPage::Catalog, cx);
+                }
+            }
+            InfoAction::OpenBusinessLink(target) => {
+                cx.open_url(&target);
+            }
+            InfoAction::ToggleBusinessHours => {
+                self.business_dock_hours_expanded = !self.business_dock_hours_expanded;
+                cx.notify();
+            }
+            InfoAction::RetryBusinessProfile => {
+                if let Some(chat_id) = self.open_chat {
+                    let _ = self.backend.request_business_profile(chat_id, true);
+                    self.drain_backend_events();
+                    cx.notify();
+                }
+            }
         }
     }
 
@@ -4211,13 +4267,25 @@ impl Shell {
     /// name folded in from the account (the certified
     /// name when one answered, else the profile name).
     fn business_profile_load(&self) -> business::ProfileLoad {
-        match self.backend.own_business_profile() {
+        Self::map_business_profile(self.backend.own_business_profile(), self.business_name())
+    }
+
+    /// One chat's business profile as the module paints
+    /// it, the chat's name folded in (the contract profile
+    /// carries no name).
+    fn chat_business_profile_load(&self, chat_id: ChatId) -> business::ProfileLoad {
+        let name = self.model().chat(chat_id).map(|chat| chat.name.clone()).unwrap_or_default();
+        Self::map_business_profile(self.backend.business_profile(chat_id), name)
+    }
+
+    fn map_business_profile(state: BusinessProfileState, name: String) -> business::ProfileLoad {
+        match state {
             BusinessProfileState::Loading => business::ProfileLoad::Loading,
             BusinessProfileState::Failed(message) => business::ProfileLoad::Failed(message),
             BusinessProfileState::NotBusiness => business::ProfileLoad::NotBusiness,
             BusinessProfileState::Loaded(profile) => {
                 business::ProfileLoad::Loaded(business::BusinessProfile {
-                    name: self.business_name(),
+                    name,
                     description: profile.description,
                     email: profile.email,
                     websites: profile.websites,
@@ -4243,6 +4311,49 @@ impl Shell {
         }
     }
 
+    /// The local weekday and minute the business status
+    /// rows read, from the model clock.
+    fn business_now(&self) -> (business::Weekday, u32) {
+        let now_minutes = self.model().now_minutes();
+        let weekday = business::Weekday::WEEK
+            [usize::try_from((now_minutes.div_euclid(24 * 60) + 4).rem_euclid(7)).unwrap_or(0)];
+        (weekday, u32::try_from(now_minutes.rem_euclid(24 * 60)).unwrap_or(0))
+    }
+
+    /// Opens one chat's business browsing on `page` from
+    /// its info dock: a fresh cart and query for this
+    /// business, its fetches asked through `go`.
+    fn open_business_browse(
+        &mut self,
+        chat_id: ChatId,
+        page: business::BusinessPage,
+        cx: &mut Context<Self>,
+    ) {
+        if self.business_browse_chat != Some(chat_id) {
+            self.business_state.cart = business::Cart::default();
+            self.business_state.catalog_query.clear();
+            self.business_state.open_product_id = None;
+            self.business_state.hours_expanded = false;
+        }
+        self.business_browse_chat = Some(chat_id);
+        self.business_state.page = page;
+        self.business_state.save_failed = None;
+        self.platform.drawer_open = false;
+        self.go(Destination::Business, cx);
+    }
+
+    /// Leaves browsing back to the chat and its dock, the
+    /// step the catalog and profile backs take while
+    /// browsing (their module parent is the tools list,
+    /// which is the own business, not this one).
+    fn close_business_browse(&mut self, cx: &mut Context<Self>) {
+        self.business_browse_chat = None;
+        self.business_state.page = business::BusinessPage::Tools;
+        self.go(Destination::Chats, cx);
+        self.platform.drawer_open = self.open_chat.is_some();
+        cx.notify();
+    }
+
     fn business_name(&self) -> String {
         self.backend
             .verified_name(None)
@@ -4250,10 +4361,11 @@ impl Shell {
             .unwrap_or_else(|| self.model().settings.profile_name.clone())
     }
 
-    /// The own catalog as the module paints it, product
-    /// image bytes as image sources.
+    /// The standing catalog as the module paints it: the
+    /// browsed chat's while browsing, the own otherwise.
+    /// Product image bytes ride as image sources.
     fn business_catalog_data(&self) -> business::CatalogData {
-        let catalog = self.backend.business_catalog(None);
+        let catalog = self.backend.business_catalog(self.business_browse_chat);
         let product = |product: crate::backend::BusinessProduct| business::Product {
             id: product.id,
             name: product.name,
@@ -4602,6 +4714,16 @@ impl Shell {
 
     fn on_business_action(&mut self, action: BusinessAction, cx: &mut Context<Self>) {
         match &action {
+            BusinessAction::Back
+                if self.business_browse_chat.is_some()
+                    && matches!(
+                        self.business_state.page,
+                        business::BusinessPage::Catalog | business::BusinessPage::Profile
+                    ) =>
+            {
+                self.close_business_browse(cx);
+                return;
+            }
             BusinessAction::Back if self.business_state.page.parent().is_none() => {
                 self.go(Destination::Chats, cx);
                 return;
@@ -4618,14 +4740,23 @@ impl Shell {
                 // seeds its editor, the native entry rule.
                 match page {
                     business::BusinessPage::Profile | business::BusinessPage::Hours => {
-                        let _ = self.backend.request_own_business_profile(false);
-                        let _ = self.backend.request_business_categories();
+                        match self.business_browse_chat {
+                            Some(chat_id) => {
+                                let _ = self.backend.request_business_profile(chat_id, false);
+                            }
+                            None => {
+                                let _ = self.backend.request_own_business_profile(false);
+                                let _ = self.backend.request_business_categories();
+                                self.seed_business_drafts();
+                            }
+                        }
                         self.drain_backend_events();
-                        self.seed_business_drafts();
                     }
                     business::BusinessPage::Catalog => {
-                        let _ = self.backend.request_business_catalog(None, false);
-                        let _ = self.backend.request_business_collections(None);
+                        let _ =
+                            self.backend.request_business_catalog(self.business_browse_chat, false);
+                        let _ =
+                            self.backend.request_business_collections(self.business_browse_chat);
                         self.drain_backend_events();
                     }
                     _ => {}
@@ -4771,17 +4902,17 @@ impl Shell {
         }
         match action {
             BusinessAction::RetryCatalog => {
-                let _ = self.backend.request_business_catalog(None, false);
+                let _ = self.backend.request_business_catalog(self.business_browse_chat, false);
                 self.drain_backend_events();
                 cx.notify();
             }
             BusinessAction::LoadMoreCatalog => {
-                let _ = self.backend.request_business_catalog(None, true);
+                let _ = self.backend.request_business_catalog(self.business_browse_chat, true);
                 self.drain_backend_events();
                 cx.notify();
             }
             BusinessAction::RetryCollections => {
-                let _ = self.backend.request_business_collections(None);
+                let _ = self.backend.request_business_collections(self.business_browse_chat);
                 self.drain_backend_events();
                 cx.notify();
             }
@@ -4800,23 +4931,42 @@ impl Shell {
                 cx.notify();
             }
             BusinessAction::RetryProfile => {
-                let _ = self.backend.request_own_business_profile(true);
+                match self.business_browse_chat {
+                    Some(chat_id) => {
+                        let _ = self.backend.request_business_profile(chat_id, true);
+                    }
+                    None => {
+                        let _ = self.backend.request_own_business_profile(true);
+                    }
+                }
                 self.drain_backend_events();
                 cx.notify();
             }
             BusinessAction::MessageBusiness(product_id) => {
-                // The own catalog's message action opens
-                // the self chat with the product named in
-                // the composer draft; no product-message
-                // command stands in the contract to quote
-                // it on the wire.
-                let name = self
-                    .business_catalog_data()
+                // The message action opens the business's
+                // chat (the browsed chat, or the self chat
+                // for the own catalog) with the product
+                // named in the composer draft; no
+                // product-message command stands in the
+                // contract to quote it on the wire.
+                let catalog = self.business_catalog_data();
+                let name = catalog
                     .products
                     .into_iter()
+                    .chain(
+                        catalog
+                            .collections
+                            .unwrap_or_default()
+                            .into_iter()
+                            .flat_map(|collection| collection.products),
+                    )
                     .find(|product| product.id == product_id)
                     .and_then(|product| product.name);
-                match self.backend.open_self_chat() {
+                let opened = match self.business_browse_chat {
+                    Some(chat_id) => Ok(chat_id),
+                    None => self.backend.open_self_chat(),
+                };
+                match opened {
                     Ok(chat_id) => {
                         self.drain_backend_events();
                         self.refresh_view();
@@ -4835,7 +4985,11 @@ impl Shell {
                 // The desktop share: copy the profile's
                 // first website, the egui channel share
                 // rule. No link stands without one.
-                let link = match self.backend.own_business_profile() {
+                let standing = match self.business_browse_chat {
+                    Some(chat_id) => self.backend.business_profile(chat_id),
+                    None => self.backend.own_business_profile(),
+                };
+                let link = match standing {
                     BusinessProfileState::Loaded(profile) => profile
                         .websites
                         .iter()
@@ -4992,7 +5146,14 @@ impl Shell {
                 );
             }
             BusinessAction::AddContact => {
-                self.toast(ToastKind::Info, "This is your own business profile", None, cx);
+                // No contact-save command stands in the
+                // contract; say which wall was hit.
+                let words = if self.business_browse_chat.is_some() {
+                    "Saving a contact is not available in this build yet"
+                } else {
+                    "This is your own business profile"
+                };
+                self.toast(ToastKind::Info, words, None, cx);
             }
             BusinessAction::SaveCatalogItem | BusinessAction::DeleteCatalogItem => {
                 self.toast(
@@ -10206,6 +10367,15 @@ impl Shell {
         } else if self.platform.drawer_open {
             self.platform.drawer_open = false;
         } else if self.destination == Destination::Business
+            && self.business_browse_chat.is_some()
+            && matches!(
+                self.business_state.page,
+                business::BusinessPage::Catalog | business::BusinessPage::Profile
+            )
+        {
+            self.close_business_browse(cx);
+            return;
+        } else if self.destination == Destination::Business
             && self.business_state.page.parent().is_some()
         {
             self.business_state.apply(BusinessAction::Back);
@@ -11207,22 +11377,32 @@ impl Shell {
             )
             .into_any_element(),
             Destination::Business => {
-                let profile = self.business_profile_load();
+                // Browsing paints the chat's profile and
+                // catalog with own=false and none of the
+                // own tools' lists; the tools stand on the
+                // own business as before.
+                let browse = self.business_browse_chat;
+                let profile = match browse {
+                    Some(chat_id) => self.chat_business_profile_load(chat_id),
+                    None => self.business_profile_load(),
+                };
                 let catalog = self.business_catalog_data();
-                let orders = self.business_order_props();
-                let order_load = self.business_order_load();
-                let quick_replies = self.business_quick_reply_props();
-                let labels = self.label_props();
-                let business_name = self.business_name();
-                let now_minutes = self.model().now_minutes();
-                let weekday = business::Weekday::WEEK[usize::try_from(
-                    (now_minutes.div_euclid(24 * 60) + 4).rem_euclid(7),
-                )
-                .unwrap_or(0)];
+                let orders =
+                    if browse.is_some() { Vec::new() } else { self.business_order_props() };
+                let order_load = if browse.is_some() { None } else { self.business_order_load() };
+                let quick_replies =
+                    if browse.is_some() { Vec::new() } else { self.business_quick_reply_props() };
+                let labels = if browse.is_some() { Vec::new() } else { self.label_props() };
+                let business_name = match browse {
+                    Some(chat_id) => {
+                        self.model().chat(chat_id).map(|chat| chat.name.clone()).unwrap_or_default()
+                    }
+                    None => self.business_name(),
+                };
                 let props = business::BusinessProps {
                     theme,
                     state: &self.business_state,
-                    own: true,
+                    own: browse.is_none(),
                     business_name: &business_name,
                     profile: &profile,
                     catalog: &catalog,
@@ -11233,10 +11413,7 @@ impl Shell {
                     payments: &self.business_payments,
                     payment_methods: &[],
                     payment_history: &[],
-                    now: Some((
-                        weekday,
-                        u32::try_from(now_minutes.rem_euclid(24 * 60)).unwrap_or(0),
-                    )),
+                    now: Some(self.business_now()),
                     width: business::WIDTH,
                 };
                 business::render(&props, cx, Self::on_business_action).into_any_element()
@@ -11673,7 +11850,15 @@ impl Shell {
             .iter()
             .map(|name| Member { name, subtitle: "", admin: false, is_self: false })
             .collect();
+        let business_profile =
+            (chat.kind == ChatKind::Direct).then(|| self.chat_business_profile_load(chat.id));
         let mut props = InfoDockProps::new(theme, chat);
+        props.business =
+            business_profile.as_ref().map(|profile| crate::info_dock::BusinessSection {
+                profile,
+                now: Some(self.business_now()),
+                hours_expanded: self.business_dock_hours_expanded,
+            });
         props.subpage = self.drawer_subpage;
         props.counts = counts;
         props.gallery_items = &gallery;
