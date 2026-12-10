@@ -1805,3 +1805,22 @@ Main and staging are never touched. PR #624 stays draft.
   account (no QR scan in this lane), the file picker,
   drop and place search in a real GPU window, and
   GPU-window compositing.
+
+- Batch 16 integration (merge-in of the channels,
+  communities, labels and media lanes onto `44d771a`):
+  the four lanes landed one by one with union
+  resolutions where their port vocabulary, event arms
+  and parity entries met, the media send's optimistic
+  message metadata completed with the channel post
+  fields the channels lane added, and the merge
+  imports formatted. Gate on the integration box
+  (folk-upstash-138, alive-monkfish-57554, cloned at
+  the lane base, patch sha256 verified identical
+  before applying, system dev packages installed for
+  fontconfig, xcb, xkbcommon and wayland): fmt clean,
+  clippy `--all-targets -D warnings` clean with and
+  without `headless-shots`, 478 tests passed in both
+  configurations (1 ignored capture with the
+  feature). Still UNVERIFIED: every batch 16 live
+  wire path against a real linked account (no QR
+  scan in this batch) and GPU-window compositing.
