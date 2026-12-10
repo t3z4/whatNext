@@ -40,9 +40,12 @@
 //! and a failure says so with its retry (the catalog honesty
 //! rule from the egui `CatalogState::view_kind`). Hidden
 //! products are not customer-facing and never paint in the
-//! browsing catalog. Glyphs stand in for the WDS SVG icons
-//! until the asset pipeline lands, the same stand-in the
-//! other surfaces use. Light and dark paint through the one
+//! browsing catalog. Icons paint through the vector
+//! [`crate::icons`] facade (WDS and Material paths, never
+//! font glyphs); the cart button and the incoming-payment
+//! arrow use the nearest facade marks (storefront, download)
+//! because the bundled Material subset carries no cart or
+//! downward-arrow glyph. Light and dark paint through the one
 //! [`Theme`] token set; the only raw colors are the label
 //! palette, ported from core's `LABEL_PALETTE` (WhatsApp's
 //! Android label palette in native order).
@@ -52,6 +55,7 @@ use gpui::{
     Stateful, StyledImage,
 };
 
+use crate::icons::{self, Icon};
 use crate::theme::{Color, Theme};
 
 // ----------------------------------------------------------------
@@ -1993,7 +1997,7 @@ impl<'a> BusinessProps<'a> {
 fn icon_button<T: 'static>(
     theme: Theme,
     id: impl Into<gpui::ElementId>,
-    glyph: &'static str,
+    icon: Icon,
     label: &'static str,
     action: BusinessAction,
     cx: &mut Context<T>,
@@ -2009,11 +2013,9 @@ fn icon_button<T: 'static>(
         .flex()
         .items_center()
         .justify_center()
-        .text_color(theme.colors.text_primary.gpui())
-        .text_size(px(theme.type_scale.heading))
         .cursor_pointer()
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-        .child(glyph)
+        .child(icons::element_resting(icon, icons::SIZE_MENU, theme.colors.text_primary))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, action.clone(), cx);
         }))
@@ -2082,7 +2084,7 @@ fn text_button<T: 'static>(
         }))
 }
 
-/// A search pill: glyph, query or placeholder, clear control
+/// A search pill: search icon, query or placeholder, clear control
 /// while a query stands. Editing is the caller's text field.
 #[allow(clippy::too_many_arguments)]
 fn search_field<T: 'static>(
@@ -2107,7 +2109,7 @@ fn search_field<T: 'static>(
         .rounded(px(theme.radius.small))
         .bg(colors.bg_search.gpui())
         .cursor_pointer()
-        .child(div().text_color(colors.text_secondary.gpui()).child("\u{2315}"))
+        .child(icons::element_resting(Icon::Search, icons::SIZE_MENU, colors.text_secondary))
         .child(
             div()
                 .flex_1()
@@ -2129,9 +2131,8 @@ fn search_field<T: 'static>(
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_color(colors.text_secondary.gpui())
                 .cursor_pointer()
-                .child("\u{2715}")
+                .child(icons::element_resting(Icon::X, icons::SIZE_ROW, colors.text_secondary))
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, BusinessAction::ClearSearch(target), cx);
                 })),
@@ -2337,7 +2338,7 @@ fn radio_row<T: 'static>(
         }))
 }
 
-/// A navigation row: glyph seat, title and subtitle, the
+/// A navigation row: icon seat, title and subtitle, the
 /// chevron at the right edge. A disabled row rests in the
 /// faint voice and answers no click (payments while
 /// unavailable), so a blocked door looks blocked.
@@ -2345,7 +2346,7 @@ fn radio_row<T: 'static>(
 fn nav_row<T: 'static>(
     theme: Theme,
     id: impl Into<gpui::ElementId>,
-    glyph: &'static str,
+    icon: Icon,
     title: String,
     subtitle: Option<String>,
     enabled: bool,
@@ -2371,9 +2372,11 @@ fn nav_row<T: 'static>(
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_size(px(theme.type_scale.body))
-                .text_color(if enabled { colors.text_secondary } else { colors.text_faint }.gpui())
-                .child(glyph),
+                .child(icons::element_resting(
+                    icon,
+                    icons::SIZE_MENU,
+                    if enabled { colors.text_secondary } else { colors.text_faint },
+                )),
         )
         .child(
             div()
@@ -2398,12 +2401,7 @@ fn nav_row<T: 'static>(
                     )
                 }),
         )
-        .child(
-            div()
-                .text_color(colors.text_faint.gpui())
-                .text_size(px(theme.type_scale.body))
-                .child("\u{203a}"),
-        );
+        .child(icons::element_resting(Icon::ChevronRight, icons::SIZE_MENU, colors.text_faint));
     if enabled {
         row.cursor_pointer().hover(|style| style.bg(colors.bg_search.gpui())).on_click(cx.listener(
             move |this, _event, _window, cx| {
@@ -2449,9 +2447,9 @@ fn prose(theme: Theme, text: String) -> Div {
         .child(text)
 }
 
-/// The native empty state: glyph disc, centred title over
+/// The native empty state: icon disc, centred title over
 /// its caption, nothing else, centred in the space given.
-fn empty_state(theme: Theme, glyph: &'static str, title: &'static str, body: &'static str) -> Div {
+fn empty_state(theme: Theme, icon: Icon, title: &'static str, body: &'static str) -> Div {
     let colors = theme.colors;
     div()
         .flex_1()
@@ -2471,9 +2469,7 @@ fn empty_state(theme: Theme, glyph: &'static str, title: &'static str, body: &'s
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_color(colors.text_secondary.gpui())
-                .text_size(px(theme.type_scale.headline1))
-                .child(glyph),
+                .child(icons::element_resting(icon, icons::SIZE_LARGE, colors.text_secondary)),
         )
         .child(
             div()
@@ -2540,7 +2536,7 @@ fn loading_rows(theme: Theme, count: usize) -> Div {
 /// instead of stranding the view until a reopen.
 fn failed_state<T: 'static>(
     theme: Theme,
-    glyph: &'static str,
+    icon: Icon,
     title: &'static str,
     retry: BusinessAction,
     cx: &mut Context<T>,
@@ -2550,7 +2546,7 @@ fn failed_state<T: 'static>(
         .flex_1()
         .flex()
         .flex_col()
-        .child(empty_state(theme, glyph, title, "Check your connection and try again."))
+        .child(empty_state(theme, icon, title, "Check your connection and try again."))
         .child(div().flex().justify_center().pb(px(theme.spacing.s6)).child(pill_button(
             theme,
             "business-retry",
@@ -2694,8 +2690,11 @@ fn product_image(theme: Theme, product: &Product, size: f32) -> AnyElement {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_color(fallback.colors.text_faint.gpui())
-                        .child("\u{25a3}")
+                        .child(icons::element_resting(
+                            Icon::Storefront,
+                            icons::SIZE_MENU,
+                            fallback.colors.text_faint,
+                        ))
                         .into_any_element()
                 })
                 .into_any_element()
@@ -2708,13 +2707,11 @@ fn product_image(theme: Theme, product: &Product, size: f32) -> AnyElement {
             .flex()
             .items_center()
             .justify_center()
-            .text_color(colors.text_faint.gpui())
-            .text_size(px(if size > PRODUCT_THUMB {
-                theme.type_scale.title
-            } else {
-                theme.type_scale.body
-            }))
-            .child("\u{25a3}")
+            .child(icons::element_resting(
+                Icon::Storefront,
+                if size > PRODUCT_THUMB { icons::SIZE_LARGE } else { icons::SIZE_MENU },
+                colors.text_faint,
+            ))
             .into_any_element(),
     }
 }
@@ -2749,7 +2746,7 @@ fn header<T: 'static>(
             bar.child(icon_button(
                 theme,
                 "business-back",
-                "\u{2190}",
+                Icon::ArrowBack,
                 "Back",
                 BusinessAction::Back,
                 cx,
@@ -2779,11 +2776,13 @@ fn header<T: 'static>(
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_color(theme.colors.text_primary.gpui())
-                    .text_size(px(theme.type_scale.heading))
                     .cursor_pointer()
                     .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-                    .child("\u{25a6}")
+                    .child(icons::element_resting(
+                        Icon::Storefront,
+                        icons::SIZE_MENU,
+                        theme.colors.text_primary,
+                    ))
                     .when(count > 0, |button| {
                         button.child(
                             div()
@@ -2873,7 +2872,7 @@ pub fn render<T: 'static>(
 /// One Business tools entry before rendering.
 struct ToolEntry {
     page: BusinessPage,
-    glyph: &'static str,
+    icon: Icon,
     title: &'static str,
     subtitle: &'static str,
 }
@@ -2884,49 +2883,49 @@ struct ToolEntry {
 const TOOLS: &[ToolEntry] = &[
     ToolEntry {
         page: BusinessPage::Profile,
-        glyph: "\u{25a3}",
+        icon: Icon::Storefront,
         title: "Business profile",
         subtitle: "Address, hours, email, websites",
     },
     ToolEntry {
         page: BusinessPage::Catalog,
-        glyph: "\u{25a4}",
+        icon: Icon::GridView,
         title: "Catalog",
         subtitle: "Showcase products and services",
     },
     ToolEntry {
         page: BusinessPage::AwayMessage,
-        glyph: "\u{25d0}",
+        icon: Icon::Schedule,
         title: "Away message",
         subtitle: "Reply automatically when you're away",
     },
     ToolEntry {
         page: BusinessPage::GreetingMessage,
-        glyph: "\u{2709}",
+        icon: Icon::Chat,
         title: "Greeting message",
         subtitle: "Welcome new customers automatically",
     },
     ToolEntry {
         page: BusinessPage::QuickReplies,
-        glyph: "\u{21a9}",
+        icon: Icon::Reply,
         title: "Quick replies",
         subtitle: "Reuse frequent messages",
     },
     ToolEntry {
         page: BusinessPage::Labels,
-        glyph: "\u{25c9}",
+        icon: Icon::Label,
         title: "Labels",
         subtitle: "Organize chats and customers",
     },
     ToolEntry {
         page: BusinessPage::Orders,
-        glyph: "\u{25a6}",
+        icon: Icon::Receipt,
         title: "Orders",
         subtitle: "Track orders from your catalog",
     },
     ToolEntry {
         page: BusinessPage::Payments,
-        glyph: "\u{25ce}",
+        icon: Icon::Bolt,
         title: "Payments",
         subtitle: "Payment methods and history",
     },
@@ -2953,7 +2952,7 @@ fn tools_body<T: 'static>(
             nav_row(
                 theme,
                 ("business-tool", index),
-                entry.glyph,
+                entry.icon,
                 entry.title.to_owned(),
                 Some(entry.subtitle.to_owned()),
                 true,
@@ -3020,7 +3019,7 @@ fn product_row<T: 'static>(
         row = row.child(icon_button(
             theme,
             ("business-product-add", index),
-            "+",
+            Icon::Plus,
             "Add to cart",
             BusinessAction::AddToCart(product.id.clone()),
             cx,
@@ -3068,7 +3067,7 @@ fn catalog_body<T: 'static>(
         body = body.child(nav_row(
             theme,
             "business-catalog-add",
-            "+",
+            Icon::Plus,
             "Add new item".to_owned(),
             None,
             true,
@@ -3082,7 +3081,7 @@ fn catalog_body<T: 'static>(
         CatalogView::Failed => {
             return body.child(failed_state(
                 theme,
-                "\u{25a4}",
+                Icon::GridView,
                 "The catalog could not be loaded.",
                 BusinessAction::RetryCatalog,
                 cx,
@@ -3092,7 +3091,7 @@ fn catalog_body<T: 'static>(
         CatalogView::Empty => {
             body = body.child(empty_state(
                 theme,
-                "\u{25a4}",
+                Icon::GridView,
                 "No catalog items",
                 if props.own {
                     "Add items to showcase your products and services."
@@ -3182,7 +3181,7 @@ fn catalog_body<T: 'static>(
     if !any_visible && !query.is_empty() {
         body = body.child(empty_state(
             theme,
-            "\u{2315}",
+            Icon::Search,
             "No results",
             "No catalog items match your search.",
         ));
@@ -3223,7 +3222,7 @@ fn product_detail_body<T: 'static>(
     let Some(product) = props.open_product() else {
         return div().flex().flex_col().child(empty_state(
             theme,
-            "\u{25a4}",
+            Icon::GridView,
             "Item unavailable",
             "This catalog item is no longer available.",
         ));
@@ -3477,7 +3476,7 @@ fn quantity_stepper<T: 'static>(
         .child(icon_button(
             theme,
             ("business-cart-minus", index),
-            "\u{2212}",
+            Icon::Minus,
             "Remove one",
             BusinessAction::SetCartQuantity {
                 product_id: product_id.to_owned(),
@@ -3498,7 +3497,7 @@ fn quantity_stepper<T: 'static>(
         .child(icon_button(
             theme,
             ("business-cart-plus", index),
-            "+",
+            Icon::Plus,
             "Add one",
             BusinessAction::SetCartQuantity {
                 product_id: product_id.to_owned(),
@@ -3524,7 +3523,7 @@ fn cart_body<T: 'static>(
     if cart.items.is_empty() {
         return div().flex().flex_col().child(empty_state(
             theme,
-            "\u{25a6}",
+            Icon::Storefront,
             "Your cart is empty",
             "Items you add from the catalog will show here.",
         ));
@@ -3571,7 +3570,7 @@ fn cart_body<T: 'static>(
                 .child(icon_button(
                     theme,
                     ("business-cart-remove", index),
-                    "\u{2715}",
+                    Icon::X,
                     "Remove item",
                     BusinessAction::RemoveCartItem(product.id.clone()),
                     cx,
@@ -3691,7 +3690,7 @@ fn orders_body<T: 'static>(
     if props.orders.is_empty() {
         return body.child(empty_state(
             theme,
-            "\u{25a6}",
+            Icon::Receipt,
             "No orders yet",
             "Orders from your catalog will show here.",
         ));
@@ -3723,8 +3722,11 @@ fn orders_body<T: 'static>(
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_color(colors.text_secondary.gpui())
-                        .child("\u{25a6}"),
+                        .child(icons::element_resting(
+                            Icon::Receipt,
+                            icons::SIZE_MENU,
+                            colors.text_secondary,
+                        )),
                 )
                 .child(
                     div()
@@ -3773,7 +3775,7 @@ fn orders_body<T: 'static>(
     if !any_visible {
         body = body.child(empty_state(
             theme,
-            "\u{2315}",
+            Icon::Search,
             "No results",
             "No orders match your search.",
         ));
@@ -3795,7 +3797,7 @@ fn order_detail_body<T: 'static>(
     let Some(order) = props.open_order() else {
         return div().flex().flex_col().child(empty_state(
             theme,
-            "\u{25a6}",
+            Icon::Receipt,
             "Order unavailable",
             "This order is no longer available.",
         ));
@@ -3971,12 +3973,12 @@ fn link_line<T: 'static>(
 }
 
 /// One action circle of the business identity area: a filled
-/// disc carrying its glyph with its label under it, the
+/// disc carrying its icon with its label under it, the
 /// native Add / Share controls.
 fn identity_circle<T: 'static>(
     theme: Theme,
     id: &'static str,
-    glyph: &'static str,
+    icon: Icon,
     label: &'static str,
     action: BusinessAction,
     cx: &mut Context<T>,
@@ -3999,9 +4001,7 @@ fn identity_circle<T: 'static>(
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_size(px(theme.type_scale.heading))
-                .text_color(colors.text_primary.gpui())
-                .child(glyph),
+                .child(icons::element_resting(icon, icons::SIZE_MENU, colors.text_primary)),
         )
         .child(
             div()
@@ -4073,7 +4073,7 @@ fn other_profile_body<T: 'static>(
             .child(identity_circle(
                 theme,
                 "business-add-circle",
-                "+",
+                Icon::Plus,
                 "Add",
                 BusinessAction::AddContact,
                 cx,
@@ -4082,7 +4082,7 @@ fn other_profile_body<T: 'static>(
             .child(identity_circle(
                 theme,
                 "business-share-circle",
-                "\u{21aa}",
+                Icon::Share,
                 "Share",
                 BusinessAction::ShareProfile,
                 cx,
@@ -4102,12 +4102,7 @@ fn other_profile_body<T: 'static>(
                     .font_weight(FontWeight::MEDIUM)
                     .child("This is a business account."),
             )
-            .child(
-                div()
-                    .text_size(px(theme.type_scale.body))
-                    .text_color(colors.accent.gpui())
-                    .child("\u{24d8}"),
-            ),
+            .child(icons::element_resting(Icon::Info, icons::SIZE_MENU, colors.accent)),
     );
     if let Some((open, summary)) = &status {
         let expanded = props.state.hours_expanded;
@@ -4131,8 +4126,11 @@ fn other_profile_body<T: 'static>(
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_color(colors.text_secondary.gpui())
-                        .child("\u{25d0}"),
+                        .child(icons::element_resting(
+                            Icon::Schedule,
+                            icons::SIZE_MENU,
+                            colors.text_secondary,
+                        )),
                 )
                 .child(
                     div()
@@ -4155,11 +4153,11 @@ fn other_profile_body<T: 'static>(
                                 .child(summary.clone()),
                         ),
                 )
-                .child(div().text_color(colors.text_faint.gpui()).child(if expanded {
-                    "\u{2303}"
-                } else {
-                    "\u{2304}"
-                }))
+                .child(icons::element_resting(
+                    if expanded { Icon::ChevronUp } else { Icon::ChevronDown },
+                    icons::SIZE_MENU,
+                    colors.text_faint,
+                ))
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, BusinessAction::ToggleHoursExpanded, cx);
                 })),
@@ -4194,7 +4192,7 @@ fn other_profile_body<T: 'static>(
     body = body.child(divider(theme)).child(nav_row(
         theme,
         "business-view-catalog",
-        "\u{25a4}",
+        Icon::GridView,
         "View catalog".to_owned(),
         None,
         true,
@@ -4403,7 +4401,11 @@ fn own_profile_body<T: 'static>(
                     .text_color(colors.text_primary.gpui())
                     .cursor_pointer()
                     .child(name.clone())
-                    .child(div().text_color(colors.text_secondary.gpui()).child("\u{2715}"))
+                    .child(icons::element_resting(
+                        Icon::X,
+                        icons::SIZE_BADGE,
+                        colors.text_secondary,
+                    ))
                     .on_click(cx.listener(move |this, _event, _window, cx| {
                         on_action(this, BusinessAction::RemoveCategory(remove.clone()), cx);
                     }))
@@ -4416,7 +4418,7 @@ fn own_profile_body<T: 'static>(
     body = body.child(divider(theme)).child(nav_row(
         theme,
         "business-profile-hours",
-        "\u{25d0}",
+        Icon::Schedule,
         "Opening hours".to_owned(),
         Some(hours_summary(&props.state.hours_draft)),
         true,
@@ -4474,7 +4476,7 @@ fn profile_body<T: 'static>(
         ProfileLoad::Loading => div().flex().flex_col().child(loading_rows(theme, 3)),
         ProfileLoad::Failed(_) => div().flex().flex_col().child(failed_state(
             theme,
-            "\u{25a3}",
+            Icon::Storefront,
             if props.own {
                 "Your business profile could not be loaded."
             } else {
@@ -4486,7 +4488,7 @@ fn profile_body<T: 'static>(
         )),
         ProfileLoad::NotBusiness => div().flex().flex_col().child(empty_state(
             theme,
-            "\u{25a3}",
+            Icon::Storefront,
             "No business profile",
             "This account has no business profile.",
         )),
@@ -4769,7 +4771,7 @@ fn quick_replies_body<T: 'static>(
     let mut body = div().flex().flex_col().child(nav_row(
         theme,
         "business-quick-add",
-        "+",
+        Icon::Plus,
         "Add quick reply".to_owned(),
         None,
         true,
@@ -4780,7 +4782,7 @@ fn quick_replies_body<T: 'static>(
     if props.quick_replies.is_empty() {
         return body.child(empty_state(
             theme,
-            "\u{21a9}",
+            Icon::Reply,
             "No quick replies yet",
             "Create shortcuts for messages you send often. Type / in a chat to use one.",
         ));
@@ -4833,7 +4835,11 @@ fn quick_replies_body<T: 'static>(
                                 .child(reply.message.clone()),
                         ),
                 )
-                .child(div().text_color(colors.text_faint.gpui()).child("\u{203a}"))
+                .child(icons::element_resting(
+                    Icon::ChevronRight,
+                    icons::SIZE_MENU,
+                    colors.text_faint,
+                ))
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, BusinessAction::EditQuickReply(Some(id.clone())), cx);
                 })),
@@ -4942,7 +4948,7 @@ fn labels_body<T: 'static>(
     let mut body = div().flex().flex_col().child(nav_row(
         theme,
         "business-label-add",
-        "+",
+        Icon::Plus,
         "New label".to_owned(),
         None,
         true,
@@ -4953,7 +4959,7 @@ fn labels_body<T: 'static>(
     if props.labels.is_empty() {
         return body.child(empty_state(
             theme,
-            "\u{25c9}",
+            Icon::Label,
             "No labels yet",
             "Labels keep chats and messages organized, synced across your devices.",
         ));
@@ -5015,7 +5021,7 @@ fn labels_body<T: 'static>(
                 .child(icon_button(
                     theme,
                     ("business-label-edit", index),
-                    "\u{270e}",
+                    Icon::Edit,
                     "Edit label",
                     BusinessAction::EditLabel(Some(edit_id)),
                     cx,
@@ -5093,12 +5099,11 @@ fn label_editor_body<T: 'static>(
                             .items_center()
                             .justify_center()
                             .when(selected, |disc| {
-                                disc.child(
-                                    div()
-                                        .text_size(px(theme.type_scale.body))
-                                        .text_color(colors.on_accent.gpui())
-                                        .child("\u{2713}"),
-                                )
+                                disc.child(icons::element_resting(
+                                    Icon::Check,
+                                    icons::SIZE_ROW,
+                                    colors.on_accent,
+                                ))
                             }),
                     )
                     .on_click(cx.listener(move |this, _event, _window, cx| {
@@ -5174,7 +5179,7 @@ fn payments_body<T: 'static>(
         body = body.child(nav_row(
             theme,
             ("business-payment-method", index),
-            "\u{25ce}",
+            Icon::Bolt,
             method.name.clone(),
             method.detail.clone(),
             available,
@@ -5186,7 +5191,7 @@ fn payments_body<T: 'static>(
     body = body.child(nav_row(
         theme,
         "business-payment-add",
-        "+",
+        Icon::Plus,
         "Add payment method".to_owned(),
         None,
         available,
@@ -5198,7 +5203,7 @@ fn payments_body<T: 'static>(
     if props.payment_history.is_empty() {
         body = body.child(empty_state(
             theme,
-            "\u{25ce}",
+            Icon::Bolt,
             "No payment history",
             "Payments you send and receive will show here.",
         ));
@@ -5226,8 +5231,11 @@ fn payments_body<T: 'static>(
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_color(colors.text_secondary.gpui())
-                        .child(if record.incoming { "\u{2193}" } else { "\u{2191}" }),
+                        .child(icons::element_resting(
+                            if record.incoming { Icon::Download } else { Icon::ArrowUp },
+                            icons::SIZE_MENU,
+                            colors.text_secondary,
+                        )),
                 )
                 .child(
                     div()

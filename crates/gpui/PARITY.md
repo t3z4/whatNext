@@ -466,3 +466,29 @@ Main and staging are never touched. PR #624 stays draft.
   carried into batch 9: new-chat section header ids overflow
   `usize` in debug builds, so the capture still runs with
   overflow checks off until that fold is fixed.
+
+- Batch 9 glyph migration (branch `fix/gpui-glyph-migration`):
+  settings root and the account, privacy, chats and
+  notifications sub-pages, business tools and the connect
+  surfaces now paint row and action marks through the vector
+  `Icon` facade instead of unicode text glyphs, with two
+  facade additions (contrast and database). Long settings
+  and surface row text wraps inside the panel padding
+  instead of running to the edge. No non-ASCII glyph
+  placeholders remain in business, connect, settings_deep
+  or surfaces beyond legitimate punctuation. Gate on the
+  worker box: fmt clean, 373 tests passed, clippy clean
+  with and without `headless-shots`, 373 tests with
+  `headless-shots` (1 ignored capture). Headless capture
+  re-ran all 46 shots painted, zero black and zero
+  translucent pixels, zero missing tiles; the migrated
+  surfaces now carry icon paths in light and dark
+  (settings root paths 12 glyphs 421, account 13/323,
+  privacy 20/392, chats 10/398, notifications 3/512,
+  business 16/338, connect 6/419). Recorded subset gaps,
+  by icon availability rather than omission: the font-size
+  row keeps a letter mark, cart maps to storefront,
+  incoming maps to download, the connect brand mark is the
+  WDS chat icon, and warning maps to info. Still
+  UNVERIFIED: GPU-window compositing and frame time, and
+  a live QR payload on connect.

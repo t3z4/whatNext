@@ -591,6 +591,7 @@ fn header(theme: Theme, title: &'static str) -> Div {
 fn text_block(theme: Theme, title: &'static str, subtitle: &'static str) -> Div {
     div()
         .flex_1()
+        .min_w(px(0.0))
         .flex()
         .flex_col()
         .gap_1()
