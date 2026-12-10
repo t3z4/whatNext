@@ -727,12 +727,7 @@ impl ViewerState {
     /// Open the viewer on one item, paused at the start.
     #[must_use]
     pub const fn open(current: MediaId) -> Self {
-        Self {
-            current,
-            zoom: 1.0,
-            chrome: true,
-            fullscreen: false,
-        }
+        Self { current, zoom: 1.0, chrome: true, fullscreen: false }
     }
 
     /// Position of the current item in a viewable id list.
