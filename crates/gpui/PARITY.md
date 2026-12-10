@@ -735,3 +735,67 @@ Main and staging are never touched. PR #624 stays draft.
   and frame time, the Meta AI flower pixels, the tint
   slot assignment, and profile photos end to end (no demo
   surface carries a photo source into the facade yet).
+- Batch 11 critic lane (branch `fix/gpui-critic-batch11`):
+  independent critic pass over a fresh 48-shot capture at
+  the batch 10 merge head (b46a451), light and dark, judged
+  against native WhatsApp anatomy (rail 64, list 440,
+  drawer push 408, radius 16, WDS tokens). Geometry
+  measured from the PNGs passes: shell rail seam at 64 pt,
+  list seam at 503 pt (64 + 440 less the border), drawer
+  seam at 1032 pt on the 1440 pt composition, so the
+  drawer stands as a 408 pt push column and never an
+  overlay at desktop width. No surface passes 1:1 yet.
+  Verdicts, BELUM everywhere, closest first: settings
+  root and sub-pages, status, communities, calls, search,
+  business, info drawer contact root and media, channels,
+  chat list, new chat, composer attach, shell desktop and
+  mobile, drawer push composition (geometry passes, ink
+  does not), conversation, composer emoji, media gallery,
+  media viewer, connect. Blocking classes in order:
+  avatar adoption still missing on chat list, channels and
+  the conversation header (neutral one and two letter
+  initials where the facade paints tinted initials, group
+  and channel glyphs); no photo pixels anywhere (photo
+  message, gallery tile, viewer stage and drawer media
+  cell all paint the placeholder mark); no live QR payload
+  on connect, so pairing parity stays UNVERIFIED and the
+  card stands top aligned over empty space; emoji cells
+  and the skin tone row paint tofu on the worker box font
+  set, so picker fidelity stays UNVERIFIED until a color
+  emoji font stands behind the capture.
+  Fixes in this lane, both shot proven: the settings
+  profile block and account page painted an initial disc
+  (the demo name "You" printed a Y at 56 and 96 pt) and
+  blocked or locked person rows painted a neutral initial;
+  all three now paint through the avatar facade, Own
+  silhouette for the account and the tinted Person form
+  for person rows, and the composer mention popup rows
+  paint the same Person form instead of a neutral initial
+  disc. Settings shot paths 12 to 13, glyphs 421 to 420,
+  in both schemes.
+  Batch 12 queue, recorded with shot evidence, not fixed
+  here: group info shot coverage is lost. The batch 10
+  chat list lane pointed the info dock shot at the direct
+  chat carrying the demo photo so the root media count
+  agrees with the gallery, and the drawer push composition
+  follows it, so neither shot shows group info, members or
+  the group avatar any more. Proposal for the shots lane
+  owner: add an info-dock-group shot kind (and point the
+  drawer push composition at the group chat), standing the
+  group root on the group chat with its members while the
+  media sub-page keeps the counted direct chat; this lane
+  does not edit `shots.rs`. Also queued: chat list,
+  channels and conversation header avatar adoption (adopt
+  lane files); connect QR payload and card centering
+  (adopt and backend lanes); search paints two selected
+  "All" chips at once, one per chip dimension, over three
+  chip rows at panel width; media gallery tile carries an
+  unexplained kebab disc overlapping its top corner;
+  primitives (menu, dialog, toast, slider, combobox)
+  have no shot coverage at all; business row icons stand
+  in discs where settings rows stand plain; calls
+  favorites rows carry only the phone action where native
+  carries video beside it. Still UNVERIFIED: GPU-window
+  compositing and frame time, a live QR payload, color
+  emoji, profile photos end to end, and the Meta AI
+  flower pixels.

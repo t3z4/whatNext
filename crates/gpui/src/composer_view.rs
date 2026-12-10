@@ -1186,18 +1186,13 @@ impl ComposerView {
                     .rounded(px(theme.radius.micro))
                     .cursor_pointer()
                     .when(index == highlight, |row| row.bg(colors.menu_hover().gpui()))
-                    .child(
-                        div()
-                            .size(px(theme.layout.avatar_header))
-                            .flex_none()
-                            .rounded_full()
-                            .bg(colors.bg_search.gpui())
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .text_color(colors.text_primary.gpui())
-                            .child(name.chars().next().map_or_else(String::new, |c| c.to_string())),
-                    )
+                    .child(crate::avatar::element(
+                        theme,
+                        &name,
+                        crate::avatar::AvatarKind::Person,
+                        None,
+                        theme.layout.avatar_header,
+                    ))
                     .child(
                         div()
                             .flex_1()
