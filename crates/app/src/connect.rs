@@ -1453,7 +1453,7 @@ fn country_picker_row(
         )
     });
     if highlight_moved && highlighted {
-        ui.scroll_to_rect(row, Some(egui::Align::Center));
+        ui.scroll_to_rect(row, None);
     }
     if resp.hovered() || highlighted {
         ui.painter().rect_filled(row, CornerRadius::same(t.radius.micro), rgb(t.bg_panel_alt));
