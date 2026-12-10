@@ -3697,3 +3697,52 @@ Main and staging are never touched. PR #624 stays draft.
   macOS tray rendering remains an honest stub and
   close-to-tray residence still waits on a gpui-ce
   window hide API.
+
+- Batch 23 integration (merges `0ff89b8` i18n,
+  `c9e814e` account, `2b723f2` video, `7e408e2`
+  windows, style `26da29a`, on base `5174e18`): the
+  four lanes land whole. The only conflicts were
+  this file, resolved as a union keeping every lane
+  entry above; `i18n.rs`, `shell.rs`, `status.rs`,
+  `live.rs`, `platform.rs`, the manifests and
+  `Cargo.lock` auto-merged, and the seams were
+  checked after: the core tables stand at 592 keys
+  each (590 from the i18n lane plus the two log out
+  keys), sorted, no duplicate, key-identical, and
+  every deep settings fallback equals its English
+  value; the log out wiring and the status video
+  stage both stand in the shell; `crates/video`
+  joins the workspace and the Windows tray-icon and
+  muda entries join the lockfile beside it. One fmt
+  drift from the merge, two long Indonesian status
+  video lines, was wrapped in the style commit.
+  Gate on the integration box (folk-upstash-59,
+  obliging-salmon-73968, resumed; clone reset to
+  `2ddc8b4`, binary patch gzip sha256
+  `0701329ce6112b993eb576b74ca8bd87c3dd3b0248141d24bc49f650e3ff5cbd`
+  verified identical local and box, key file hashes
+  identical after applying): fmt clean after the
+  style wrap (hash-identical on the box), clippy
+  `--all-targets -D warnings` clean for gpui-app
+  with and without `headless-shots` and for app
+  plus video, gpui-app 554 tests passed in both
+  configurations (548 before, 5 video, 1 account;
+  1 ignored capture with the feature, 2 ignored doc
+  tests), video 20 passed, app 1696 passed with 5
+  ignored and no failure (the batch 23 video lane
+  flake in `session_starts_empty_after_logout` did
+  not recur), and the headless capture wrote 69
+  shots, exit 0. The integrated
+  `x86_64-pc-windows-gnu` check did not rerun here:
+  the integration box carries no mingw or zig and
+  its disk stood full after the gate, so the windows
+  lane check above stands for the ported code and
+  the integrated tree check is UNVERIFIED. Still
+  UNVERIFIED, combined: relinking after log out
+  (shell session respawn), conversation and
+  view-once video playback, the transport
+  fullscreen control, RenderImage atlas eviction
+  across a long video, every Windows runtime path,
+  and live playback and live log out against a real
+  linked account, plus the Indonesian deep settings
+  paint on a real desktop window.
