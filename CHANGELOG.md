@@ -8,6 +8,8 @@ versioning.
 
 ### Changed
 
+- The Custom Theme radius scale slider wears the
+  native track and thumb anatomy
 - Update checks run in the background with toast results;
   the dialog is reserved for the update offer and restart
 - Avatar glyphs are centered on their ink in the disc
