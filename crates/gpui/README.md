@@ -12,8 +12,9 @@ emoji mentions formatting and bidi, virtual lists, primitives
 (menu, dialog, combobox, slider, toast, tooltip, popover), status,
 channels, communities, calls, deep settings, custom theme, app
 lock, location, media and pickers, search, business, connect QR
-and passkey, platform state machines, backend port, English and
-Indonesian strings, accessibility facade, parity harness.
+and passkey, platform state machines, backend port with a live adapter
+over the real backend contract, English and Indonesian
+strings, accessibility facade, parity harness.
 
 Native measurements throughout: 64 pt rail, 440 pt chat list,
 drawer pushes the conversation on desktop, single pane with a
@@ -39,9 +40,6 @@ cargo clippy -p gpui-app --all-targets -- -D warnings
 cargo fmt -p gpui-app -- --check
 ```
 
-Open proof items live in PARITY.md: screenshot pairs per surface,
-frame time on a real GPU window, and backend wiring to core/store.
-
 Headless parity screenshots run on a worker box with no GPU.
 The pinned GPUI stack ships no Linux headless renderer
 (`current_headless_renderer` is macOS-only, the Linux headless
@@ -63,3 +61,17 @@ factor is fixed at 2.0), with scene and pixel statistics per
 shot in `shots-report.txt`. Approximations and the measured
 run live in PARITY.md. GPU compositing proof still needs a
 real GPU window.
+
+The live adapter (`src/live.rs`) implements the backend port
+over the real `backend` contract (core and backend are path
+dependencies, backend with default features off so the protocol
+stack stays out of the default build). Archive search binds to
+the real store behind the opt-in `archive` feature:
+
+```sh
+cargo test -p gpui-app --features archive
+```
+
+Open proof items live in PARITY.md: screenshot pairs per surface
+and frame time on a real GPU window. The shell still renders
+the demo backend; wiring it to the live adapter is next.

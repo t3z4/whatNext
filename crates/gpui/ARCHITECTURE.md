@@ -11,8 +11,15 @@ varying rows, `anchored` and `deferred` for popovers and overlays.
 
 - `theme` WDS tokens, spacing, radius, typography. No raw colors
   outside this module.
-- `model` deterministic demo state and transitions. Backend, core,
-  and store contracts replace demo data behind the same types.
+- `model` deterministic demo state and transitions, and the
+  snapshot types every surface renders.
+- `backend` the port contract surfaces talk to, plus the demo
+  implementation over the model.
+- `live` the live port implementation: drains real backend
+  events into a snapshot cache, interns wire identities to port
+  ids, translates mutations into wire commands, and takes
+  archive search as an injected closure (a real store behind
+  the `archive` feature). Surfaces never name wire types.
 - `composer` pure text state: selection, undo, IME marked text,
   mentions, formatting, bidi. Platform glue implements
   `EntityInputHandler` in one small adapter.

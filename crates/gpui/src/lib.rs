@@ -26,6 +26,7 @@ pub mod harness;
 pub mod i18n;
 pub mod icons;
 pub mod info_dock;
+pub mod live;
 pub mod media;
 pub mod model;
 pub mod new_chat;

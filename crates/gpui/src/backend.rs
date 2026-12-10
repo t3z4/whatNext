@@ -16,8 +16,12 @@
 //! * `crates/store` owns the archive, including global search
 //!   (`SearchHit`, newest first over visible text).
 //!
-//! This spike crate deliberately has no workspace dependencies, so the
-//! port speaks in [`crate::model`] types and the mapping is:
+//! The port speaks in [`crate::model`] types so surfaces never
+//! name wire types. Two implementations sit behind it:
+//! [`DemoBackend`] over the deterministic demo model, and
+//! [`crate::live::LiveBackend`] over the real backend channels
+//! (the same adapter for the WhatsApp session and for
+//! `backend::FakeBackend`). The mapping is:
 //!
 //! | port type | real counterpart |
 //! |---|---|

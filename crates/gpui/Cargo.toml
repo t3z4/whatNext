@@ -31,6 +31,28 @@ module_name_repetitions = "allow"
 must_use_candidate = "allow"
 missing_errors_doc = "allow"
 
+[features]
+default = []
+# The encrypted chat archive. Off by default for one measured
+# reason: the store crate depends on the backend crate with its
+# default features, and the backend default is the whatsapp
+# feature, so depending on the store unconditionally would pull
+# the whole whatsapp-rust protocol stack into every GPUI surface
+# build and gate. That stack is exactly what a shipping live
+# binary wants, so it stays one explicit feature away instead of
+# taxing the default build. The live adapter takes its archive
+# search as an injected closure (see src/live.rs), so the
+# default build still compiles and tests the full adapter; this
+# feature only adds the closure constructor that binds it to a
+# real store::Store.
+archive = ["dep:store"]
+# Headless parity screenshots: gpui test-support exposes
+# HeadlessAppContext, and the wgpu crate supplies the real
+# CosmicTextSystem the Linux platform paints text with. The
+# CPU renderer in src/shots.rs needs neither, so the default
+# build stays free of test-support.
+headless-shots = ["gpui/test-support", "dep:gpui_wgpu"]
+
 [dependencies]
 gpui = { package = "gpui-ce", version = "0.2" }
 gpui_platform = { package = "gpui_ce_platform", version = "0.1" }
@@ -38,14 +60,23 @@ gpui_platform = { package = "gpui_ce_platform", version = "0.1" }
 # PlatformHeadlessRenderer trait names; already in the tree
 # through gpui-ce, pinned to the same major line.
 image = "0.25"
-
-[features]
-# Headless parity screenshots: gpui test-support exposes
-# HeadlessAppContext, and the wgpu crate supplies the real
-# CosmicTextSystem the Linux platform paints text with. The
-# CPU renderer in src/shots.rs needs neither, so the default
-# build stays free of test-support.
-headless-shots = ["gpui/test-support", "dep:gpui_wgpu"]
+# The presentation model and pure logic the egui app renders.
+# Default features only: the keyring credential backend stays
+# off until the GPUI binary owns account startup.
+core = { path = "../core" }
+# The protocol boundary: BackendCommand, BackendEvent, the
+# LiveChat/LiveMessage/LiveStatus/LiveChannel payloads, the
+# Backend trait, spawn_backend, and the deterministic
+# FakeBackend. Default features are off on purpose: the default
+# is the whatsapp feature (whatsapp-rust plus diesel, tokio, and
+# friends), and the adapter only needs the contract and the
+# fake. A host that spawns the real session enables
+# backend/whatsapp itself; feature unification then turns the
+# real implementation on for this crate too.
+backend = { path = "../backend", default-features = false }
+# The chat archive (see the archive feature above for why this
+# is optional). Search is the one archive read the port needs.
+store = { path = "../store", optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gpui_wgpu = { package = "gpui_ce_wgpu", version = "0.1", optional = true }
