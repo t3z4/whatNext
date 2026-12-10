@@ -183,7 +183,9 @@ pub(super) fn trace_media_summary(
 /// The trace summary for one upserted message: chat and
 /// sender by JID only, the body attached for the local
 /// inspector (see `trace_event`).
-pub(super) fn trace_message_upsert(message: &backend::LiveMessage) -> (&'static str, String, Option<String>) {
+pub(super) fn trace_message_upsert(
+    message: &backend::LiveMessage,
+) -> (&'static str, String, Option<String>) {
     (
         "message",
         format!(

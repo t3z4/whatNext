@@ -17,7 +17,6 @@ use core::debug;
 #[cfg(any(debug_assertions, test))]
 use eframe::egui::{self, RichText};
 
-
 #[cfg(any(debug_assertions, test))]
 impl App {
     /// Records one trace entry (no-op unless debug mode is on)
