@@ -1513,6 +1513,25 @@ pub trait BackendPort {
         Err(BackendError::Unsupported("voice messages"))
     }
 
+    /// Auto-download prefetch of one voice note: the
+    /// adapter asks once per note (idle only), a
+    /// failed prefetch never retries on its own and
+    /// never toasts, and a landed note never
+    /// prefetches again. The default has nothing to
+    /// prefetch.
+    fn prefetch_voice(&mut self, _id: MessageId) -> BackendResult<()> {
+        Ok(())
+    }
+
+    /// The live name directory for spell checking:
+    /// saved-contact and certified names the adapter
+    /// knows, beside the chat titles the shell adds,
+    /// the egui session names. The default knows
+    /// none.
+    fn spell_names(&self) -> Vec<String> {
+        Vec::new()
+    }
+
     /// Fetches a video message's moving picture for
     /// playback, the wire `FetchVideo` with the archived
     /// reference the adapter kept beside the message.

@@ -22,6 +22,8 @@ and the client crates never draw anything.
 | `crates/core` | Pure logic, no GUI: data model, theme tokens, credentials, crash reports, rich-message reducers, update logic, debug redaction. |
 | `crates/backend` | The `Backend` trait plus the event/command protocol, the real WhatsApp backend, a deterministic fake backend for tests and screenshots, QR encoding, audio, and the panic-containing supervisor. |
 | `crates/store` | The app's own chat archive on SQLite, with versioned migrations. |
+| `crates/spell` | Composer spell checking shared by both shells: the Hunspell engine wrapper plus the bundled English and Indonesian dictionaries. |
+| `crates/video` | Received-video playback shared by both shells: the MP4 demuxer, OpenH264 decode and the worker player. |
 | `crates/camera` | Camera capture for video calls, one module per platform behind a single `Camera` API. |
 | `crates/macos-url` | macOS delivery of clicked `whatNext://` links to the running app (Apple Events; macOS does not pass them in argv). |
 | `crates/features/*` | One crate per native feature: `stickers`. Every feature is compiled in and always present; there is no plugin system and there are no feature switches. Quick replies are not a feature crate: the synced set lives in the store (`crates/store/src/chats.rs`) and is applied by the live business sync and the composer. |
@@ -31,7 +33,8 @@ and the client crates never draw anything.
 | Path | Role |
 |---|---|
 | `crates/app` | The egui application; ships the `whatNext` binary. A thin shell over `core`: screens, live session wiring, demo data. |
-| `crates/ui-kit` | Pure drawing: widgets, icons, fonts, and theme helpers shared by the app's surfaces. It never sees app state or the backend. |
+| `crates/ui-kit` | Pure drawing: widgets, icons, fonts, and theme helpers shared by the app's surfaces, plus the vendored chat doodle tiles both shells paint. It never sees app state or the backend. |
+| `crates/gpui` | The GPUI rewrite of the interface, surface by surface behind the same backend and store contracts; parity standing lives in `crates/gpui/PARITY.md`. |
 | `crates/app/src/conversation/` | The open conversation: `composer.rs` (input row, send path) and `stream.rs` (day chips, unread divider, scrolling). |
 | `crates/app/src/rich_ui/` | Rich message surfaces: `pickers.rs`, `menus.rs`, `poll.rs`. |
 | `crates/app/src/settings/` | One module per Settings category; the panel search filters the panel rows only. |

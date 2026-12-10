@@ -1022,6 +1022,9 @@ enum TextTarget {
     Profile(settings_deep::ProfileField),
     /// The open gradient stop editor's hex draft.
     GradientStop,
+    /// The personal dictionary field under the spell
+    /// check switch.
+    SpellPersonal,
 }
 
 /// Which attach sub-picker stands over the conversation.
@@ -1626,6 +1629,10 @@ pub struct Shell {
     text_target: TextTarget,
     settings_state: SettingsDeepState,
     settings_search: String,
+    /// The personal dictionary editor's text, seeded
+    /// from the persisted words joined with commas,
+    /// the egui `spell_personal_text`.
+    spell_personal_text: String,
     /// The own-profile editor's draft and save standing,
     /// seeded from the backend settings on open and
     /// settled only by the backend's answer.
@@ -2001,6 +2008,7 @@ impl Shell {
             ShellMode::Live => None,
         };
         let settings_state = settings_seed(&view);
+        let spell_personal_text = view.settings.spell_personal.join(", ");
         // The persisted language choice stands from the
         // first paint: an explicit choice wins, System
         // resolves through the POSIX locale variables.
@@ -2089,6 +2097,7 @@ impl Shell {
             text_target: TextTarget::None,
             settings_state,
             settings_search: String::new(),
+            spell_personal_text,
             profile_editor: settings_deep::ProfileEditorState::default(),
             gradient_editor: None,
             storage_report: None,
@@ -2580,6 +2589,7 @@ impl Shell {
         let fresh = self.backend.snapshot();
         self.scheme = scheme_of(fresh.settings.theme);
         self.settings_state = settings_seed(&fresh);
+        self.spell_personal_text = fresh.settings.spell_personal.join(", ");
         self.settings_search.clear();
         self.profile_editor = settings_deep::ProfileEditorState::default();
         self.gradient_editor = None;
@@ -3308,10 +3318,14 @@ impl Shell {
                     if self.voice_pending_seek.is_some_and(|(id, _)| id == message_id) {
                         self.voice_pending_seek = None;
                     }
+                    // Only a note the user actually asked
+                    // to hear speaks its failure; an
+                    // auto-download prefetch that failed
+                    // stays silent and waits for the tap.
                     if self.voice_wanted == Some(message_id) {
                         self.voice_wanted = None;
+                        self.pending_notices.push(message);
                     }
-                    self.pending_notices.push(message);
                 }
                 BackendEvent::StatusReceived { status, live } => {
                     if live {
@@ -3659,7 +3673,10 @@ impl Shell {
             for id in conversation::shown_voice_ids(&rows, |id| {
                 held.contains_key(&id) || fetching.contains(&id)
             }) {
-                if self.backend.fetch_voice(id).is_ok() {
+                // The adapter's per-message mark asks
+                // once: a failed or landed note never
+                // prefetches again on a row refresh.
+                if self.backend.prefetch_voice(id).is_ok() {
                     self.voice_fetching.insert(id);
                 }
             }
@@ -3706,8 +3723,12 @@ impl Shell {
         let replace_emoticons = self.model().settings.replace_emoticons;
         let spell_check = self.model().settings.spell_check;
         let spell_personal = self.model().settings.spell_personal.clone();
-        let spell_names: Vec<String> =
+        // Chat titles plus the live name directory
+        // (saved contacts, certified names), the egui
+        // seeding.
+        let mut spell_names: Vec<String> =
             self.model().chats().iter().map(|chat| chat.name.clone()).collect();
+        spell_names.extend(self.backend.spell_names());
         let draft = self.open_chat.map(|id| self.model().draft(id).to_owned()).unwrap_or_default();
         let mentions = self.mention_candidates();
         self.composer.update(cx, |composer, cx| {
@@ -5829,6 +5850,51 @@ impl Shell {
         cx.notify();
     }
 
+    /// Persist the personal dictionary as typed, the
+    /// egui editor rule: comma or whitespace
+    /// separated, stored sorted and deduplicated, the
+    /// live checker following at once through the
+    /// composer. A refused write reseeds the field
+    /// from the standing words and says so.
+    fn sync_spell_personal(&mut self, cx: &mut Context<Self>) {
+        if self.text_target != TextTarget::SpellPersonal {
+            return;
+        }
+        let words = settings_deep::parse_spell_personal(&self.spell_personal_text);
+        let mut settings = self.backend.settings();
+        if settings.spell_personal == words {
+            return;
+        }
+        settings.spell_personal = words;
+        match self.backend.update_settings(settings) {
+            Ok(()) => {
+                self.drain_backend_events();
+                let spell_check = self.settings_state.spell_check;
+                let replace = self.settings_state.replace_emoticons;
+                let personal = self.backend.settings().spell_personal;
+                self.composer.update(cx, |composer, _cx| {
+                    composer.set_chat_settings(replace, spell_check, &personal);
+                });
+            }
+            Err(error) => {
+                self.spell_personal_text = self.backend.settings().spell_personal.join(", ");
+                self.toast(ToastKind::Info, error.to_string(), None, cx);
+            }
+        }
+    }
+
+    /// Reseed the settings paint state from the
+    /// backend's standing settings after a refused
+    /// write, keeping the page and the values with no
+    /// model counterpart (audiences past the coarse
+    /// last-seen, backup cadence, renderer rows, the
+    /// app-lock prompt) exactly as they stand.
+    fn reseed_settings_state(&mut self) {
+        let standing = self.backend.snapshot();
+        self.settings_state = reseeded_settings_state(self.settings_state, &standing);
+        self.spell_personal_text = standing.settings.spell_personal.join(", ");
+    }
+
     /// Fold the settings pages' standing values back into
     /// the backend settings the model carries, and apply
     /// the ones that change the shell itself: scheme,
@@ -5838,7 +5904,12 @@ impl Shell {
     /// port: the live adapter writes its slot settings
     /// document on this call. Values with no model
     /// counterpart (renderer, audiences past last seen)
-    /// stay in `settings_state` for the session.
+    /// stay in `settings_state` for the session. A
+    /// refused write reseeds the whole paint state from
+    /// the backend's standing settings, so no row keeps
+    /// painting a value that never settled; fields the
+    /// wire already took stand in those settings and
+    /// keep painting, never reverting under the account.
     fn sync_settings(&mut self, cx: &mut Context<Self>) -> Result<(), BackendError> {
         let state = self.settings_state;
         let mut settings = self.backend.settings();
@@ -5939,12 +6010,27 @@ impl Shell {
                 settings.theme_system = true;
             }
         }
+        let attempted = settings.clone();
         let result = self.backend.update_settings(settings);
         self.drain_backend_events();
-        // Nothing settled on a refused write: locale,
-        // cache caps and the composer keep the standing
-        // values until a sync lands.
-        result.as_ref().map_err(Clone::clone)?;
+        if result.is_err() {
+            // Reseed every painted row from the
+            // backend's standing settings: unsent
+            // values revert whole (doodle, font,
+            // auto-download, autoplay, language, cache,
+            // notifications, theme, wallpaper included),
+            // sent or assigned values keep standing.
+            self.reseed_settings_state();
+            if self.backend.settings() != attempted {
+                // Nothing settled whole: locale, cache
+                // caps and the composer keep the standing
+                // values until a sync lands.
+                return result;
+            }
+            // The settings assigned and only the persist
+            // failed: the shell side effects follow the
+            // standing values, then the error speaks.
+        }
         crate::asset_cache::set_cache_scale(state.cache_scale);
         self.locale = match state.language {
             LanguageChoice::Indonesian => Locale::Id,
@@ -7024,18 +7110,18 @@ impl Shell {
             }
             _ => {}
         }
+        if action == SettingsAction::EditSpellPersonal {
+            self.text_target = TextTarget::SpellPersonal;
+            cx.notify();
+            return;
+        }
         if self.settings_state.apply(action) {
             if let Err(error) = self.sync_settings(cx) {
-                // A refused write settles nothing: the
-                // wire-owned rows paint the standing
-                // backend values again and the failure
-                // says so, instead of a switch that
-                // looks settled over a dead channel.
-                let standing = self.backend.settings();
-                self.settings_state.disable_link_previews = !standing.link_previews;
-                self.settings_state.default_timer =
-                    settings_deep::TimerChoice::from_secs(standing.default_ephemeral_secs);
-                self.settings_state.read_receipts = standing.read_receipts;
+                // sync_settings already reseeded the
+                // paint from the standing backend
+                // settings; the failure says so instead
+                // of a switch that looks settled over a
+                // dead channel.
                 self.toast(ToastKind::Info, error.to_string(), None, cx);
             }
             cx.notify();
@@ -14439,6 +14525,7 @@ impl Shell {
                     self.edit_text_target(|text| {
                         text.pop();
                     });
+                    self.sync_spell_personal(cx);
                     cx.notify();
                     cx.stop_propagation();
                 }
@@ -14449,6 +14536,7 @@ impl Shell {
                         if !text.chars().any(char::is_control) {
                             let text = text.to_owned();
                             self.edit_text_target(|target| target.push_str(&text));
+                            self.sync_spell_personal(cx);
                             cx.notify();
                             cx.stop_propagation();
                         }
@@ -14509,6 +14597,10 @@ impl Shell {
             }
             TextTarget::Profile(field) => self.save_profile_field(field, cx),
             TextTarget::GradientStop => self.save_gradient_stop(cx),
+            TextTarget::SpellPersonal => {
+                self.text_target = TextTarget::None;
+                cx.notify();
+            }
             TextTarget::Calls(calls::Field::LinkInput) => {
                 self.on_calls_action(CallsAction::PreviewLink, cx)
             }
@@ -14690,6 +14782,7 @@ impl Shell {
                     }
                 }
             },
+            TextTarget::SpellPersonal => edit(&mut self.spell_personal_text),
             TextTarget::GradientStop => {
                 if let Some(editor) = &mut self.gradient_editor {
                     edit(&mut editor.draft);
@@ -15318,6 +15411,8 @@ impl Shell {
         props.username = settings.username.as_deref();
         props.profile_editor = Some(&self.profile_editor);
         props.gradient_editor = self.gradient_editor.as_ref();
+        props.spell_personal_text = &self.spell_personal_text;
+        props.spell_personal_focused = self.text_target == TextTarget::SpellPersonal;
         props.wallpaper_photo_standing = settings.wallpaper_photo.is_some()
             && self.settings_state.wallpaper == settings_deep::WallpaperChoice::Photo;
         props.wallpaper_photo = settings.wallpaper_photo.as_deref();
@@ -16999,6 +17094,38 @@ fn auto_download_choice(choice: crate::model::MediaAutoDownload) -> settings_dee
     }
 }
 
+/// The paint state a refused settings write falls
+/// back to: every model-backed row reseeded from the
+/// standing settings, the page and the rows with no
+/// model counterpart kept as they stand.
+fn reseeded_settings_state(current: SettingsDeepState, standing: &DemoModel) -> SettingsDeepState {
+    let mut seeded = settings_seed(standing);
+    seeded.page = current.page;
+    seeded.security_notifications = current.security_notifications;
+    if current.last_seen.needs_list() {
+        seeded.last_seen = current.last_seen;
+    }
+    seeded.online = current.online;
+    seeded.profile_photo = current.profile_photo;
+    seeded.about_audience = current.about_audience;
+    seeded.status_audience = current.status_audience;
+    seeded.groups_audience = current.groups_audience;
+    seeded.calls_audience = current.calls_audience;
+    seeded.backup_frequency = current.backup_frequency;
+    seeded.backup_include_videos = current.backup_include_videos;
+    seeded.backup_encrypted = current.backup_encrypted;
+    seeded.renderer = current.renderer;
+    seeded.render_scale = current.render_scale;
+    seeded.frame_cap = current.frame_cap;
+    seeded.animations = current.animations;
+    seeded.app_lock_stage = current.app_lock_stage;
+    seeded.pin_len = current.pin_len;
+    seeded.pin_use_password = current.pin_use_password;
+    seeded.pin_reveal = current.pin_reveal;
+    seeded.app_lock_error = current.app_lock_error;
+    seeded
+}
+
 fn settings_seed(model: &DemoModel) -> SettingsDeepState {
     let settings = &model.settings;
     SettingsDeepState {
@@ -17597,6 +17724,43 @@ mod tests {
         assert!(!sync_connect_qr(&mut linked, Some("2@LATE".to_owned())));
         assert_eq!(linked.qr_payload, None);
         assert_eq!(linked.phase, platform::ConnectPhase::Linked);
+    }
+
+    #[test]
+    fn refused_settings_write_reseeds_the_whole_paint() {
+        // Standing backend values: doodle on, font 16,
+        // autoplay on, downloads allowed, English.
+        let mut standing = DemoModel::demo();
+        standing.settings.chat_doodle = true;
+        standing.settings.font_size_points = 16;
+        standing.settings.animated_autoplay = true;
+        standing.settings.language = Some(Locale::En);
+        // The paint after a refused edit of every row
+        // family at once.
+        let mut current = settings_seed(&standing);
+        current.page = SettingsPage::Chats;
+        current.chat_doodle = false;
+        current.font_size = settings_deep::FontSizeChoice::from_points(18);
+        current.animated_autoplay = false;
+        current.download_audio = settings_deep::AutoDownload::Never;
+        current.language = LanguageChoice::Indonesian;
+        current.cache_scale = 200;
+        current.show_notifications = false;
+        current.theme_choice = ThemeChoice::Light;
+        current.wallpaper = settings_deep::WallpaperChoice::Photo;
+        current.disable_link_previews = true;
+        current.read_receipts = false;
+        let reseeded = reseeded_settings_state(current, &standing);
+        assert_eq!(reseeded.page, SettingsPage::Chats, "the page stands");
+        assert!(reseeded.chat_doodle);
+        assert_eq!(reseeded.font_size.points(), 16.0);
+        assert!(reseeded.animated_autoplay);
+        assert_ne!(reseeded.download_audio, settings_deep::AutoDownload::Never);
+        assert_eq!(reseeded.language, LanguageChoice::English);
+        assert_eq!(reseeded.cache_scale, standing.settings.advanced_cache_scale);
+        assert_eq!(reseeded.show_notifications, standing.settings.notifications_enabled);
+        assert_eq!(reseeded.disable_link_previews, !standing.settings.link_previews);
+        assert_eq!(reseeded.read_receipts, standing.settings.read_receipts);
     }
 
     #[test]

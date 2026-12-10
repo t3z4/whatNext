@@ -3,12 +3,22 @@
 //! natural size, anchored at the area's top-left, the way
 //! WhatsApp Web tiles its chat wallpaper pattern. The
 //! artwork itself is the original WhatsApp tile, vendored
-//! and prepared by the app (see the app-side doodle
-//! module); this module only paints. Painted by the
-//! message stream under the bubbles when the Appearance
-//! setting is on.
+//! in this crate's `assets/` so both shells paint the
+//! same files; each shell prepares its own texture from
+//! the bytes below. Painted by the message stream under
+//! the bubbles when the Appearance setting is on.
 
 use egui::{Color32, Painter, Pos2, Rect, TextureId, Vec2};
+
+/// The dark scheme's tile (540x981, white ink), as
+/// served by WhatsApp Web
+/// (`/img/bg-chat-tile-dark_a4be512e7195b6b733d9110b408f075d.png`).
+pub const DOODLE_DARK_PNG: &[u8] = include_bytes!("../assets/doodle-dark.png");
+
+/// The light scheme's tile (550x999, black ink), as
+/// served by WhatsApp Web
+/// (`/img/bg-chat-tile_9e8a2898faedb7db9bf5638405cf81ae.png`).
+pub const DOODLE_LIGHT_PNG: &[u8] = include_bytes!("../assets/doodle-light.png");
 
 /// The origins of the natural-size tiles covering `rect`,
 /// anchored at the rect's top-left and stepping by the

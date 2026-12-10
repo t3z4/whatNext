@@ -391,16 +391,26 @@ pub fn shown_video_ids(rows: &[ConversationRow]) -> Vec<MessageId> {
         .collect()
 }
 
+/// How many voice notes auto-download prefetches at
+/// once: the shell byte cache's own bound, so a long
+/// history never queues downloads the cache would
+/// evict before a tap.
+pub const VOICE_PREFETCH_LIMIT: usize = 8;
+
 /// The voice message ids an auto-download prefetch
-/// should ask about: every shown voice row whose bytes
-/// the shell does not hold yet. View-once notes never
-/// prefetch.
+/// should ask about: the most recent shown voice rows
+/// whose bytes the shell does not hold yet, capped at
+/// [`VOICE_PREFETCH_LIMIT`]. View-once notes never
+/// prefetch, and the adapter's per-message mark keeps
+/// each ask once-only.
 #[must_use]
 pub fn shown_voice_ids(
     rows: &[ConversationRow],
     held: impl Fn(MessageId) -> bool,
 ) -> Vec<MessageId> {
-    rows.iter()
+    let mut ids: Vec<MessageId> = rows
+        .iter()
+        .rev()
         .filter_map(|row| match row {
             ConversationRow::Message(row)
                 if row.message.kind == MessageKind::Voice
@@ -411,7 +421,10 @@ pub fn shown_voice_ids(
             }
             _ => None,
         })
-        .collect()
+        .take(VOICE_PREFETCH_LIMIT)
+        .collect();
+    ids.reverse();
+    ids
 }
 
 /// The GIF tile that owns the one looping player:
@@ -656,13 +669,16 @@ pub fn scaled_theme(mut theme: Theme, font_size_points: u32) -> Theme {
     theme
 }
 
-/// The vendored WhatsApp doodle tiles, the same files
-/// the egui shell paints (sourcing record in its
-/// doodle module): dark 540x981 white ink, light
-/// 550x999 black ink, attenuated to the WDS chat
-/// foreground wallpaper token exactly as egui does.
-const DOODLE_DARK_PNG: &[u8] = include_bytes!("../../app/assets/doodle-dark.png");
-const DOODLE_LIGHT_PNG: &[u8] = include_bytes!("../../app/assets/doodle-light.png");
+/// The vendored WhatsApp doodle tiles, held by the
+/// shared ui-kit crate both shells paint from
+/// (sourcing record in its doodle module): dark
+/// 540x981 white ink, light 550x999 black ink,
+/// attenuated to the WDS chat foreground wallpaper
+/// token exactly as egui does. The bytes ride a path
+/// include because depending on ui-kit would pull
+/// egui into this build.
+const DOODLE_DARK_PNG: &[u8] = include_bytes!("../../ui-kit/assets/doodle-dark.png");
+const DOODLE_LIGHT_PNG: &[u8] = include_bytes!("../../ui-kit/assets/doodle-light.png");
 
 fn doodle_source(dark: bool) -> Option<ImageSource> {
     thread_local! {
@@ -702,25 +718,46 @@ fn doodle_source(dark: bool) -> Option<ImageSource> {
     })
 }
 
-/// The doodle tiled at natural size behind the stream:
-/// enough tiles to cover the widest pane, clipped by
-/// the layer itself.
+/// The tile origins covering a `width` by `height`
+/// pane at natural tile size, anchored top-left and
+/// stepping until the bottom-right is covered, the
+/// egui `tile_origins` rule. Degenerate sizes cover
+/// nothing.
+#[must_use]
+pub fn doodle_origins(width: f32, height: f32, tile_w: f32, tile_h: f32) -> Vec<(f32, f32)> {
+    if width <= 0.0 || height <= 0.0 || tile_w <= 0.0 || tile_h <= 0.0 {
+        return Vec::new();
+    }
+    let columns = (width / tile_w).ceil() as usize;
+    let rows = (height / tile_h).ceil() as usize;
+    let mut origins = Vec::with_capacity(columns * rows);
+    for row in 0..rows {
+        for col in 0..columns {
+            origins.push((col as f32 * tile_w, row as f32 * tile_h));
+        }
+    }
+    origins
+}
+
+/// The widest pane the doodle grid covers: an 8K
+/// window whole, so no pane this shell can open
+/// shows an empty strip past the last tile. The
+/// layer clips the rest.
+const DOODLE_COVER_W: f32 = 7680.0;
+const DOODLE_COVER_H: f32 = 4320.0;
+
+/// The doodle tiled at natural size behind the
+/// stream, columns and rows derived from the cover
+/// bounds, clipped by the layer itself.
 fn doodle_layer(theme: Theme) -> Div {
     let dark = theme.scheme == crate::theme::Scheme::Dark;
     let (tile_w, tile_h) = if dark { (540.0, 981.0) } else { (550.0, 999.0) };
     let mut layer = div().absolute().inset_0().overflow_hidden();
     if let Some(source) = doodle_source(dark) {
-        for row in 0..2 {
-            for col in 0..4 {
-                layer = layer.child(
-                    img(source.clone())
-                        .absolute()
-                        .left(px(col as f32 * tile_w))
-                        .top(px(row as f32 * tile_h))
-                        .w(px(tile_w))
-                        .h(px(tile_h)),
-                );
-            }
+        for (x, y) in doodle_origins(DOODLE_COVER_W, DOODLE_COVER_H, tile_w, tile_h) {
+            layer = layer.child(
+                img(source.clone()).absolute().left(px(x)).top(px(y)).w(px(tile_w)).h(px(tile_h)),
+            );
         }
     }
     layer
@@ -2563,5 +2600,39 @@ mod tests {
             row.message.view_once = true;
         }
         assert_eq!(shown_voice_ids(&rows, |_| false).len(), 5);
+    }
+
+    #[test]
+    fn voice_prefetch_caps_at_the_cache_bound() {
+        let (_model, mut rows) = demo_rows();
+        // Twelve voice rows: only the most recent
+        // cache-bound count prefetches.
+        while rows.len() < 12 {
+            let extra = rows.last().unwrap().clone();
+            rows.push(extra);
+        }
+        for (index, row) in rows.iter_mut().enumerate() {
+            if let ConversationRow::Message(row) = row {
+                row.message.kind = MessageKind::Voice;
+                row.message.view_once = false;
+                row.message.id = MessageId(index as u64 + 100);
+            }
+        }
+        let ids = shown_voice_ids(&rows, |_| false);
+        assert_eq!(ids.len(), VOICE_PREFETCH_LIMIT);
+        assert_eq!(ids.last(), Some(&MessageId(111)), "the newest note prefetches");
+    }
+
+    #[test]
+    fn doodle_origins_cover_a_4k_pane() {
+        let origins = doodle_origins(3840.0, 2160.0, 540.0, 981.0);
+        // 8 columns by 3 rows; the last tile passes
+        // the bottom-right corner.
+        assert_eq!(origins.len(), 24);
+        let (x, y) = *origins.last().unwrap();
+        assert!(x + 540.0 >= 3840.0);
+        assert!(y + 981.0 >= 2160.0);
+        assert!(doodle_origins(0.0, 2160.0, 540.0, 981.0).is_empty());
+        assert_eq!(doodle_origins(100.0, 100.0, 540.0, 981.0), vec![(0.0, 0.0)]);
     }
 }

@@ -4493,9 +4493,10 @@ Main and staging are never touched. PR #624 stays draft.
   WhatsApp-family switches that painted without settling
   now fold into the port settings and persist in the slot
   document under the egui keys. Link previews ride
-  `SetLinkPreviews` on edit and resend on every session
-  start, the egui rule, and a remote sync report adopts
-  into the page; the default message timer rides
+  `SetLinkPreviews` on edit and hand over once per
+  session after app-state sync reports in, the egui
+  linked-and-synced rule, and a remote sync report
+  adopts into the page; the default message timer rides
   `SetDefaultDisappearingTimer` and adopts
   `DefaultDisappearingTimerChanged` the same way. Chat
   doodle paints the vendored WhatsApp tiles behind the
@@ -4568,3 +4569,50 @@ Main and staging are never touched. PR #624 stays draft.
   the preview choice back on the wire, and locale,
   cache caps and composer settings apply only once a
   sync lands.
+  Second critic round (independent, verdict not yet):
+  the rollback reseeds the whole paint state from the
+  backend's standing settings instead of three wire
+  rows, so doodle, font, auto-download, autoplay,
+  language, cache, notifications, theme and wallpaper
+  revert with the rest; the wire dispatch leads with
+  the app-state patches (timer, then link previews)
+  before the privacy writes and the profile save, and
+  a partway failure settles exactly the fields that
+  left, so paint never reverts a value the account
+  already took and a persist failure after assignment
+  keeps the assigned values standing. The link-preview
+  handover waits for app-state sync evidence (first
+  privacy state or account adoption) with the egui
+  marker standing only once the dispatch leaves, and
+  retries on later polls. Voice auto-download
+  prefetches through the adapter's per-message mark
+  (idle once, failed waits for the tap, landed never
+  again), capped at the byte-cache bound of most
+  recent notes, and a failed prefetch never toasts.
+  The personal dictionary editor paints under the
+  spell switch with the egui parse, persistence and
+  live checker update, seeded beside the live name
+  directory (saved contacts and certified names).
+  Doodle tiles derive columns and rows from cover
+  bounds (8K whole) and the tile files live in
+  `crates/ui-kit/assets` for both shells. Settings
+  rows and segments carry switch, radio and button
+  roles with toggled state, labels and descriptions,
+  tab stops, Enter and Space activation, and arrow
+  movement across segments.
+  Gate on the lane box (busy-heron-62096, branch clone
+  at `4a77a0d`, patch gzip sha256 verified identical
+  local and box, formatted tree pulled back
+  hash-identical): fmt clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, clippy clean for spell, ui-kit
+  and app, 607 gpui-app tests passed in both
+  configurations (598 before, 9 new), spell and
+  ui-kit 112 passed, app 1687 passed with 5 ignored,
+  capture 88 PNG with `missing_tiles=0` and
+  `skipped_bg=0` on every shot. Still UNVERIFIED:
+  the handover and partial settle against a real
+  linked account, the dictionary editor under a real
+  IME, row and segment keyboard focus in a real GPU
+  window with a screen reader, and the doodle grid
+  on a real 4K pane.

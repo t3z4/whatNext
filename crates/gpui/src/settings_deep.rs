@@ -11,10 +11,11 @@
 //! backup, chat history), Notifications, Storage and data,
 //! Keyboard shortcuts, and Help and feedback. The whatNext
 //! family sits under its own root section label and touches no
-//! WhatsApp account state: Advanced (language, renderer, render
-//! scale, frame rate cap, animations, media quality, cache size,
-//! debug logging), Custom theme (accent, gradient, the corner
-//! radius slider), and App lock setup. Wording, row order and
+//! WhatsApp account state: Advanced (language, the renderer
+//! statement, debug logging, cache size, and the honest
+//! unavailable note for render scale, frame rate cap,
+//! animations and media quality), Custom theme (accent,
+//! gradient, the corner radius slider), and App lock setup. Wording, row order and
 //! option sets port the egui pages (`crates/app/src/settings/`)
 //! and their English locale strings; where the native client
 //! has a page the egui shell folded elsewhere (Account, Storage,
@@ -50,9 +51,11 @@
 //! scheme's own native accent untouched.
 
 use gpui::{
-    div, img, prelude::*, px, AnyElement, Context, Div, FontWeight, ObjectFit, Stateful,
-    StyledImage,
+    div, img, prelude::*, px, AnyElement, Context, Div, FontWeight, KeyDownEvent, ObjectFit, Role,
+    Stateful, StyledImage,
 };
+
+use crate::a11y;
 
 use crate::app_lock::{self, LockAction};
 use crate::i18n::{self, Locale};
@@ -1863,6 +1866,7 @@ impl SettingsDeepState {
             // confirmations, external pages, file and list
             // pickers, and anything that leaves this panel.
             SettingsAction::ClearSearch
+            | SettingsAction::EditSpellPersonal
             | SettingsAction::EditProfile
             | SettingsAction::EditAbout
             | SettingsAction::EditProfileField(_)
@@ -1932,6 +1936,9 @@ pub enum SettingsAction {
     ClearSearch,
     /// A switch row flipped.
     Toggle(SettingToggle),
+    /// Chats: the personal dictionary field was tapped;
+    /// the caller owns the text and its persistence.
+    EditSpellPersonal,
     /// Account: profile row (name and photo editor).
     EditProfile,
     /// Account: About row.
@@ -2317,6 +2324,12 @@ pub struct SettingsDeepProps<'a> {
     /// plain while revealed). The caller owns the entry;
     /// empty outside the password prompt.
     pub pin_masked: &'a str,
+    /// The personal dictionary editor's text, caller
+    /// owned; paints under the spell check switch
+    /// while it stands on.
+    pub spell_personal_text: &'a str,
+    /// The dictionary field holds keyboard focus.
+    pub spell_personal_focused: bool,
 }
 
 impl<'a> SettingsDeepProps<'a> {
@@ -2350,6 +2363,8 @@ impl<'a> SettingsDeepProps<'a> {
             search_query: "",
             update_available: false,
             pin_masked: "",
+            spell_personal_text: "",
+            spell_personal_focused: false,
         }
     }
 }
@@ -4686,6 +4701,7 @@ fn chats_body<T: 'static>(
             cx,
             on_action,
         ),
+        spell_personal_editor(props, cx, on_action),
         section_label(
             theme,
             label("chats_page.backup_history", "Backup and history", props.locale),
@@ -4714,6 +4730,93 @@ fn chats_body<T: 'static>(
             on_action,
         ),
     ])
+}
+
+/// The personal dictionary editor under the spell
+/// check switch, the egui field group: sub-label,
+/// wrapping caption, then the field at full width
+/// with the short hint while empty. Paints nothing
+/// while spell check stands off. The caller owns
+/// the text; a tap asks it for keyboard focus.
+fn spell_personal_editor<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> AnyElement {
+    if !props.state.spell_check {
+        return div().into_any_element();
+    }
+    let theme = props.theme;
+    let colors = theme.colors;
+    let text = props.spell_personal_text;
+    let hint = label("chats_page.spell_personal_hint", "Separate words by commas", props.locale);
+    let shown = if text.is_empty() { hint.to_string() } else { text.to_string() };
+    let field = a11y::text_input(
+        label("chats_page.spell_personal", "Personal dictionary", props.locale).to_string(),
+        text.to_string(),
+        hint.to_string(),
+    )
+    .with_description(
+        label(
+            "chats_page.spell_personal_caption",
+            "Words you use that the dictionary does not know, separated by commas",
+            props.locale,
+        )
+        .to_string(),
+    )
+    .apply(
+        div()
+            .id("settings-chats-spell-personal")
+            .w_full()
+            .min_h(px(40.0))
+            .px(px(theme.spacing.s3))
+            .py(px(theme.spacing.s2))
+            .rounded(px(theme.radius.small))
+            .bg(colors.bg_search.gpui())
+            .when(props.spell_personal_focused, |field| {
+                field.border_1().border_color(colors.accent.gpui())
+            })
+            .text_size(px(theme.type_scale.body))
+            .text_color(
+                if text.is_empty() { colors.text_faint } else { colors.text_primary }.gpui(),
+            )
+            .cursor_pointer()
+            .child(shown),
+    )
+    .tab_index(0)
+    .on_click(cx.listener(move |this, _event, _window, cx| {
+        on_action(this, SettingsAction::EditSpellPersonal, cx);
+    }))
+    .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+        if row_key_activates(event.keystroke.key.as_str()) {
+            cx.stop_propagation();
+            on_action(this, SettingsAction::EditSpellPersonal, cx);
+        }
+    }));
+    div()
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s2))
+        .flex()
+        .flex_col()
+        .gap(px(theme.spacing.s1))
+        .child(
+            div()
+                .text_color(colors.text_secondary.gpui())
+                .text_size(px(theme.type_scale.body2))
+                .child(label("chats_page.spell_personal", "Personal dictionary", props.locale)),
+        )
+        .child(
+            div()
+                .text_color(colors.text_secondary.gpui())
+                .text_size(px(theme.type_scale.caption))
+                .child(label(
+                    "chats_page.spell_personal_caption",
+                    "Words you use that the dictionary does not know, separated by commas",
+                    props.locale,
+                )),
+        )
+        .child(field)
+        .into_any_element()
 }
 
 /// Two-bubble preview on a ground, shared by the theme,
@@ -6319,6 +6422,64 @@ fn password_setup_field<T: 'static>(
         )
 }
 
+/// Parse the personal dictionary editor's text the
+/// egui way: comma or whitespace separated, sorted
+/// and deduplicated.
+#[must_use]
+pub fn parse_spell_personal(text: &str) -> Vec<String> {
+    let mut words: Vec<String> = text
+        .split(|c: char| c == ',' || c.is_whitespace())
+        .map(|word| word.trim().to_owned())
+        .filter(|word| !word.is_empty())
+        .collect();
+    words.sort();
+    words.dedup();
+    words
+}
+
+/// The accessibility node one settings row paints:
+/// a switch row is a switch with its toggled state,
+/// a radio row a radio with its checked state, any
+/// other row a button; the subtitle rides as the
+/// description, never spelled into the label.
+fn row_a11y(title: &str, subtitle: &str, trailing: &Trailing) -> a11y::A11y {
+    let node = match trailing {
+        Trailing::Switch(on) => a11y::switch(title.to_owned(), *on),
+        Trailing::Radio(selected) => {
+            let mut node = a11y::A11y::new(Role::RadioButton, title.to_owned());
+            node.toggled = Some(a11y::TriState::from_bool(*selected));
+            node
+        }
+        Trailing::Chevron | Trailing::None => a11y::button(title.to_owned()),
+    };
+    if subtitle.is_empty() || subtitle == title {
+        node
+    } else {
+        node.with_description(subtitle.to_owned())
+    }
+}
+
+/// Whether a key activates a settings row or segment:
+/// Enter and Space, the native control keys. Tab
+/// stays the shell's focus walk.
+fn row_key_activates(key: &str) -> bool {
+    matches!(key, "enter" | "space")
+}
+
+/// The segment an arrow key moves to from `index` in
+/// a group of `count`, wrapping at both ends; `None`
+/// for any other key.
+fn segment_arrow_target(key: &str, index: usize, count: usize) -> Option<usize> {
+    if count == 0 {
+        return None;
+    }
+    match key {
+        "right" | "down" => Some((index + 1) % count),
+        "left" | "up" => Some((index + count - 1) % count),
+        _ => None,
+    }
+}
+
 // ----------------------------------------------------------------
 // Row grammar
 // ----------------------------------------------------------------
@@ -6390,6 +6551,7 @@ fn row<T: 'static>(
     on_action: SettingsHandler<T>,
 ) -> AnyElement {
     let theme = props.theme;
+    let node = row_a11y(&title, &subtitle, &trailing);
     let ink = if danger { theme.colors.danger } else { theme.colors.text_primary };
     let mut el = div()
         .min_h(px(ROW_MIN_H))
@@ -6433,20 +6595,22 @@ fn row<T: 'static>(
         Trailing::Radio(selected) => el.child(radio(theme, selected)),
         Trailing::None => el,
     };
-    match id {
-        RowId::Named(name) => el
-            .id(name)
-            .on_click(cx.listener(move |this, _event, _window, cx| {
+    let el = match id {
+        RowId::Named(name) => el.id(name),
+        RowId::Indexed(name, index) => el.id((name, index)),
+    };
+    node.apply(el)
+        .tab_index(0)
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, action, cx);
+        }))
+        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+            if row_key_activates(event.keystroke.key.as_str()) {
+                cx.stop_propagation();
                 on_action(this, action, cx);
-            }))
-            .into_any_element(),
-        RowId::Indexed(name, index) => el
-            .id((name, index))
-            .on_click(cx.listener(move |this, _event, _window, cx| {
-                on_action(this, action, cx);
-            }))
-            .into_any_element(),
-    }
+            }
+        }))
+        .into_any_element()
 }
 
 /// Chevron row onto a sub-page or caller surface, current
@@ -6610,33 +6774,52 @@ fn segmented<T: 'static>(
     let theme = props.theme;
     let current =
         options.iter().find(|(_, selected, _)| *selected).map(|(label, _, _)| *label).unwrap_or("");
+    let group_label = label;
+    let actions: Vec<SettingsAction> = options.iter().map(|(_, _, action)| *action).collect();
+    let count = options.len();
     let segments: Vec<AnyElement> = options
         .iter()
         .enumerate()
         .map(|(index, (label, selected, action))| {
             let selected = *selected;
             let action = *action;
-            div()
-                .id((id_prefix, index))
-                .flex_1()
-                .h(px(32.0))
-                .rounded(px(theme.radius.micro))
-                .when(selected, |segment| segment.bg(theme.colors.chip_active.gpui()))
-                .flex()
-                .items_center()
-                .justify_center()
-                .px(px(theme.spacing.s1))
-                .overflow_hidden()
-                .text_color(
-                    if selected { theme.colors.accent } else { theme.colors.text_secondary }.gpui(),
-                )
-                .text_size(px(theme.type_scale.caption))
-                .cursor_pointer()
-                .child(div().overflow_hidden().truncate().child(*label))
-                .on_click(cx.listener(move |this, _event, _window, cx| {
+            let actions = actions.clone();
+            let node = a11y::radio(format!("{group_label}: {label}"), selected, index + 1, count);
+            node.apply(
+                div()
+                    .id((id_prefix, index))
+                    .flex_1()
+                    .h(px(32.0))
+                    .rounded(px(theme.radius.micro))
+                    .when(selected, |segment| segment.bg(theme.colors.chip_active.gpui()))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .px(px(theme.spacing.s1))
+                    .overflow_hidden()
+                    .text_color(
+                        if selected { theme.colors.accent } else { theme.colors.text_secondary }
+                            .gpui(),
+                    )
+                    .text_size(px(theme.type_scale.caption))
+                    .cursor_pointer()
+                    .child(div().overflow_hidden().truncate().child(*label)),
+            )
+            .tab_index(0)
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                on_action(this, action, cx);
+            }))
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+                let key = event.keystroke.key.as_str();
+                if row_key_activates(key) {
+                    cx.stop_propagation();
                     on_action(this, action, cx);
-                }))
-                .into_any_element()
+                } else if let Some(target) = segment_arrow_target(key, index, count) {
+                    cx.stop_propagation();
+                    on_action(this, actions[target], cx);
+                }
+            }))
+            .into_any_element()
         })
         .collect();
     div()
@@ -7016,6 +7199,37 @@ mod tests {
         assert!(!state.apply(SettingsAction::DeleteAccount));
         assert!(!state.apply(SettingsAction::UnblockContact(0)));
         assert!(!state.apply(SettingsAction::OpenHelpCenter));
+    }
+
+    #[test]
+    fn spell_personal_parses_like_egui() {
+        assert_eq!(
+            parse_spell_personal("whatNext, folk  whatNext\nBalikpapan,"),
+            vec!["Balikpapan", "folk", "whatNext"]
+        );
+        assert!(parse_spell_personal(" , ").is_empty());
+    }
+
+    #[test]
+    fn row_and_segment_a11y_seams() {
+        let switch = row_a11y("Spell check", "Check spelling as you type", &Trailing::Switch(true));
+        assert_eq!(switch.role, Some(Role::Switch));
+        assert_eq!(switch.toggled, Some(a11y::TriState::On));
+        assert_eq!(switch.label.as_deref(), Some("Spell check"));
+        assert_eq!(switch.description.as_deref(), Some("Check spelling as you type"));
+        assert!(switch.validate().is_empty());
+        let radio = row_a11y("Dark", "", &Trailing::Radio(false));
+        assert_eq!(radio.role, Some(Role::RadioButton));
+        assert_eq!(radio.toggled, Some(a11y::TriState::Off));
+        let nav = row_a11y("Theme", "Dark", &Trailing::Chevron);
+        assert_eq!(nav.role, Some(Role::Button));
+        assert!(row_key_activates("enter"));
+        assert!(row_key_activates("space"));
+        assert!(!row_key_activates("tab"));
+        assert_eq!(segment_arrow_target("right", 2, 3), Some(0));
+        assert_eq!(segment_arrow_target("left", 0, 3), Some(2));
+        assert_eq!(segment_arrow_target("down", 0, 3), Some(1));
+        assert_eq!(segment_arrow_target("enter", 0, 3), None);
     }
 
     #[test]
