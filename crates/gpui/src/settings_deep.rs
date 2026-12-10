@@ -1916,12 +1916,6 @@ fn profile_block<T: 'static>(
     on_action: SettingsHandler<T>,
 ) -> Stateful<Div> {
     let theme = props.theme;
-    let initial = props
-        .profile_name
-        .chars()
-        .next()
-        .map(|ch| ch.to_uppercase().to_string())
-        .unwrap_or_else(|| "Y".to_string());
     let name =
         if props.profile_name.is_empty() { "Profile" } else { props.profile_name }.to_string();
     let subtitle = if props.about.is_empty() {
@@ -1938,7 +1932,13 @@ fn profile_block<T: 'static>(
         .py(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-        .child(avatar_disc(theme, &initial, 56.0))
+        .child(crate::avatar::element(
+            theme,
+            props.profile_name,
+            crate::avatar::AvatarKind::Own,
+            None,
+            56.0,
+        ))
         .child(text_block(theme, name, subtitle))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, SettingsAction::EditProfile, cx);
@@ -2003,12 +2003,6 @@ fn account_body<T: 'static>(
     let state = props.state;
     let name =
         if props.profile_name.is_empty() { "Profile" } else { props.profile_name }.to_string();
-    let initial = props
-        .profile_name
-        .chars()
-        .next()
-        .map(|ch| ch.to_uppercase().to_string())
-        .unwrap_or_else(|| "Y".to_string());
     let phone = props.phone.unwrap_or("Phone number unavailable").to_string();
     let about =
         if props.about.is_empty() { "Add About".to_string() } else { props.about.to_string() };
@@ -2020,7 +2014,13 @@ fn account_body<T: 'static>(
             .gap(px(theme.spacing.s2))
             .px(px(theme.spacing.s4))
             .py(px(theme.spacing.s4))
-            .child(avatar_disc(theme, &initial, 96.0))
+            .child(crate::avatar::element(
+                theme,
+                props.profile_name,
+                crate::avatar::AvatarKind::Own,
+                None,
+                96.0,
+            ))
             .child(
                 div()
                     .pt(px(theme.spacing.s2))
@@ -4111,8 +4111,6 @@ fn person_row<T: 'static>(
     on_action: SettingsHandler<T>,
 ) -> AnyElement {
     let theme = props.theme;
-    let initial =
-        person.name.chars().next().map(|ch| ch.to_uppercase().to_string()).unwrap_or_default();
     div()
         .id(id)
         .min_h(px(ROW_MIN_H))
@@ -4123,7 +4121,13 @@ fn person_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-        .child(avatar_disc(theme, &initial, 40.0))
+        .child(crate::avatar::element(
+            theme,
+            person.name,
+            crate::avatar::AvatarKind::Person,
+            None,
+            40.0,
+        ))
         .child(text_block(theme, person.name.to_string(), person.subtitle.to_string()))
         .child(
             div()
