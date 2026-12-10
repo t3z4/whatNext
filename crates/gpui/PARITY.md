@@ -3754,15 +3754,12 @@ Main and staging are never touched. PR #624 stays draft.
   the pinned 0.2.2 by the gate compile:
   `Window::toggle_fullscreen` enters or leaves the
   native fullscreen (its own space on macOS, the
-  window manager's fullscreen on Linux and Windows),
-  `Window::is_fullscreen` reads the platform truth,
-  and `Window::window_bounds` records where the
-  window stood before entering, the size and position
-  the platform restores on the way out (gpui-ce
-  offers no window move or set-bounds call, so the
-  native toggle is the restore mechanism and the
-  shell keeps its record only while fullscreen
-  stands). The macOS-only simple fullscreen variant
+  window manager's fullscreen on Linux and Windows)
+  and `Window::is_fullscreen` reads the platform
+  truth; the platform restores the pre-fullscreen
+  size and position itself on the way out, so the
+  shell keeps no bounds record of its own. The
+  macOS-only simple fullscreen variant
   is not used, so no platform gets a borderless
   substitute or a faked state. The status video
   transport carries the egui bar's fullscreen toggle
@@ -3770,29 +3767,50 @@ Main and staging are never touched. PR #624 stays draft.
   `Fullscreen` and `FullscreenExit` glyphs and the
   `viewer.fullscreen` and `viewer.exit_fullscreen`
   labels in English and Indonesian, fed by the
-  window's real state through the bounds observer,
-  whoever asked for the mode. The media viewer's
+  window's real state: the toggle takes the
+  platform read-back right after asking, never the
+  requested mode, and the bounds observer plus
+  every render pass re-read the truth, whoever
+  asked for the mode, so a window manager that
+  refuses or defers a toggle leaves the glyph on
+  the mode the window is actually in. The media viewer's
   header toggle, which before only flipped a bool,
   now drives the same window call and paints its
   glyph and label from the synced state in the
   shell's locale. Leaving a viewer leaves fullscreen
-  with it, the egui stage's rule: the status and
-  media close buttons, Escape in either viewer
-  (Escape closes the viewer and fullscreen goes
-  with it, as in egui; no F or F11 binding is
-  invented), a status run ending, and navigating
-  away from Status all exit through the platform
-  truth, so fullscreen entered from the window
-  manager leaves too. Gate on the lane box
-  (folk-upstash-fullscreen24, genuine-crawdad-71940,
-  created for this lane, cloned from the pushed
-  branch, dev packages installed with sudo): fmt
-  clean after one style wrap, clippy
+  with it, the egui stage's rule, on every close
+  path: the status and media close buttons, Escape
+  in either viewer (Escape closes the viewer and
+  fullscreen goes with it, as in egui; no F or F11
+  binding is invented), a status run ending on its
+  own in the viewer timer, deleting the last own
+  status, and navigating away from Status or from
+  Media (the gallery viewer closes with the
+  navigation instead of stranding a fullscreen
+  window over the chat list). The delete settle
+  lands on the backend drain, which holds no
+  `Context` to exit through, so that close latches
+  the exit and the next render pass or poll tick
+  applies it; the confirm path applies it at once.
+  Every exit reads the platform truth first, so
+  fullscreen entered from the window manager
+  leaves too, and a windowed close is a no-op.
+  Seam tests drive the real status and gallery
+  state through each of those closes into the
+  latch the exit reads, exactly one exit per close.
+  Gate on the lane box (folk-upstash-fullscreen24,
+  genuine-crawdad-71940, created for this lane,
+  cloned from the pushed branch, dev packages
+  installed with sudo), rerun after the independent
+  critic found the run-ending, delete-settle, and
+  media-navigation closes missing their exits: fmt
+  clean after the style wraps, clippy
   `--all-targets -D warnings` clean for gpui-app
-  with and without `headless-shots`, gpui-app 555
-  tests passed in both configurations (554 before,
-  1 new; 1 ignored capture with the feature, 2
-  ignored doc tests). Still UNVERIFIED: fullscreen
+  with and without `headless-shots`, gpui-app 558
+  tests passed in both configurations (555 before
+  the critic fix, 3 new; 1 ignored capture with
+  the feature, 2 ignored doc tests). Still
+  UNVERIFIED: fullscreen
   on a real GPU window on every platform (the
   toggle, the restore of size and position, the
   macOS space move and the Wayland and X11 window
