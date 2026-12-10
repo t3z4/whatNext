@@ -152,7 +152,7 @@ use backend::{
 
 use crate::backend::{
     assemble_snapshot, BackendError, BackendEvent as PortEvent, BackendPort, BackendResult,
-    SearchHit,
+    EventDraftFields, SearchHit,
 };
 use crate::model::{
     format_clock, is_meta_ai_jid, Call, CallDirection, CallId, CallKind, Channel, ChannelId, Chat,
@@ -219,6 +219,19 @@ fn minutes_in_zone(unix_seconds: i64, zone: Option<tz::TimeZoneRef<'static>>) ->
 /// [`minutes_in_zone`] for the device's local zone.
 fn minutes(unix_seconds: i64) -> i64 {
     minutes_in_zone(unix_seconds, local_zone())
+}
+
+/// The inverse crossing for a form's wall-clock minutes:
+/// the unix instant that wall time names in the device
+/// zone, the egui `unix_from_local_wall`. The offset is
+/// read at the guessed instant and once more at the
+/// corrected one, so a DST edge settles on the offset
+/// actually standing there.
+fn unix_from_wall_minutes(wall_minutes: i64) -> i64 {
+    let zone = local_zone();
+    let guess = wall_minutes * 60;
+    let corrected = guess - utc_offset_in_zone(guess, zone);
+    guess - utc_offset_in_zone(corrected, zone)
 }
 
 /// The avatar tint seed for one wire identity. The wire
@@ -2147,6 +2160,56 @@ impl BackendPort for LiveBackend {
         Ok(())
     }
 
+    fn send_poll(
+        &mut self,
+        chat_id: ChatId,
+        question: &str,
+        options: &[String],
+        multiple: bool,
+    ) -> BackendResult<()> {
+        self.poll();
+        let jid = self.chat_jid(chat_id)?;
+        let options: Vec<String> = options
+            .iter()
+            .map(|option| option.trim().to_owned())
+            .filter(|option| !option.is_empty())
+            .collect();
+        if question.trim().is_empty() || options.len() < 2 {
+            return Err(BackendError::Invalid(
+                "A poll needs a question and at least two options.",
+            ));
+        }
+        self.send(WireCommand::CreatePoll {
+            chat_jid: jid,
+            question: question.trim().to_owned(),
+            options,
+            multiple,
+            correct: None,
+        })
+    }
+
+    fn create_event(&mut self, chat_id: ChatId, fields: &EventDraftFields) -> BackendResult<()> {
+        self.poll();
+        let jid = self.chat_jid(chat_id)?;
+        if fields.name.trim().is_empty() {
+            return Err(BackendError::Invalid("An event needs a name."));
+        }
+        if fields.end_wall_minutes.is_some_and(|end| end <= fields.start_wall_minutes) {
+            return Err(BackendError::Invalid("The end time must be after the start time."));
+        }
+        self.send(WireCommand::CreateEvent {
+            chat_jid: jid,
+            name: fields.name.trim().to_owned(),
+            description: fields.description.trim().to_owned(),
+            start_time: unix_from_wall_minutes(fields.start_wall_minutes),
+            end_time: fields.end_wall_minutes.map_or(0, unix_from_wall_minutes),
+            location: fields.location.trim().to_owned(),
+            join_link: fields.link.trim().to_owned(),
+            scheduled_call: false,
+            extra_guests: fields.extra_guests,
+        })
+    }
+
     fn set_message_starred(&mut self, id: MessageId, starred: bool) -> BackendResult<()> {
         self.poll();
         let (key, sender_jid, from_me) = self.message_target(id)?;
@@ -3450,6 +3513,63 @@ mod tests {
             link_preview: None,
         });
         assert_eq!(status_of(&live, "echo"), MessageStatus::Sent);
+    }
+
+    #[test]
+    fn poll_and_event_dispatch_exactly() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        live.send_poll(
+            chat_id,
+            "  Lunch?  ",
+            &[" Sushi ".to_owned(), String::new(), "Ramen".to_owned()],
+            true,
+        )
+        .unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::CreatePoll { chat_jid, question, options, multiple, correct }) => {
+                assert_eq!(chat_jid, DM);
+                assert_eq!(question, "Lunch?");
+                assert_eq!(options, vec!["Sushi".to_owned(), "Ramen".to_owned()]);
+                assert!(multiple);
+                assert_eq!(correct, None);
+            }
+            other => panic!("expected create poll, got {other:?}"),
+        }
+        // Under two filled options refuses before the wire.
+        assert!(live.send_poll(chat_id, "Q", &["only".to_owned()], false).is_err());
+        assert!(cmd_rx.try_recv().is_err());
+
+        let fields = EventDraftFields {
+            name: "  Demo day ".to_owned(),
+            description: "bring notes".to_owned(),
+            start_wall_minutes: 29_000_000,
+            end_wall_minutes: Some(29_000_060),
+            location: "Lab".to_owned(),
+            link: String::new(),
+            extra_guests: true,
+        };
+        live.create_event(chat_id, &fields).unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::CreateEvent {
+                chat_jid,
+                name,
+                start_time,
+                end_time,
+                scheduled_call,
+                extra_guests,
+                ..
+            }) => {
+                assert_eq!(chat_jid, DM);
+                assert_eq!(name, "Demo day");
+                // Wall minutes cross to the instant they
+                // name locally, an hour apart either way.
+                assert_eq!(minutes(start_time), 29_000_000);
+                assert_eq!(end_time - start_time, 3600);
+                assert!(!scheduled_call);
+                assert!(extra_guests);
+            }
+            other => panic!("expected create event, got {other:?}"),
+        }
     }
 
     #[test]

@@ -561,6 +561,9 @@ enum TextTarget {
     SearchPage,
     /// The in-chat search bar's query.
     InChatSearch,
+    /// An attach draft's field (poll, event, location
+    /// name), named by the media module's vocabulary.
+    Media(media::FieldId),
 }
 
 /// Which attach sub-picker stands over the conversation.
@@ -3887,12 +3890,79 @@ impl Shell {
                 self.poll_draft.allow_multiple = !self.poll_draft.allow_multiple;
                 cx.notify();
             }
-            MediaAction::SendPoll => self.unavailable("Send poll", cx),
+            MediaAction::SendPoll => {
+                if let Some(error) = self.poll_draft.validation_error() {
+                    self.toast(ToastKind::Info, error, None, cx);
+                } else if let Some(chat_id) = self.open_chat {
+                    let question = self.poll_draft.question.clone();
+                    let options = self.poll_draft.options.clone();
+                    let multiple = self.poll_draft.allow_multiple;
+                    match self.backend.send_poll(chat_id, &question, &options, multiple) {
+                        Ok(()) => {
+                            self.poll_draft = media::PollDraft::default();
+                            self.media_overlay = None;
+                            self.text_target = TextTarget::None;
+                            self.drain_backend_events();
+                            self.refresh_rows(RowsRefresh::Append);
+                            conversation::scroll_to_bottom(&self.list_state);
+                            cx.notify();
+                        }
+                        Err(error) => {
+                            self.toast(ToastKind::Info, error.to_string(), None, cx);
+                        }
+                    }
+                } else {
+                    self.toast(ToastKind::Info, "Select a chat first", None, cx);
+                }
+            }
             MediaAction::EventToggleExtraGuests => {
                 self.event_draft.allow_extra_guests = !self.event_draft.allow_extra_guests;
                 cx.notify();
             }
-            MediaAction::CreateEvent => self.unavailable("Create event", cx),
+            MediaAction::CreateEvent => {
+                if let Some(error) = self.event_draft.validation_error() {
+                    self.toast(ToastKind::Info, error, None, cx);
+                } else if let Some(chat_id) = self.open_chat {
+                    let draft = &self.event_draft;
+                    let start =
+                        media::event_minutes(&draft.start_date, &draft.start_time).unwrap_or(0);
+                    let end = if draft.end_time.trim().is_empty() {
+                        None
+                    } else {
+                        let end_date = if draft.end_date.trim().is_empty() {
+                            &draft.start_date
+                        } else {
+                            &draft.end_date
+                        };
+                        media::event_minutes(end_date, &draft.end_time)
+                    };
+                    let fields = crate::backend::EventDraftFields {
+                        name: draft.name.clone(),
+                        description: draft.description.clone(),
+                        start_wall_minutes: start,
+                        end_wall_minutes: end,
+                        location: draft.location.clone(),
+                        link: draft.link.clone(),
+                        extra_guests: draft.allow_extra_guests,
+                    };
+                    match self.backend.create_event(chat_id, &fields) {
+                        Ok(()) => {
+                            self.event_draft = media::EventDraft::default();
+                            self.media_overlay = None;
+                            self.text_target = TextTarget::None;
+                            self.drain_backend_events();
+                            self.refresh_rows(RowsRefresh::Append);
+                            conversation::scroll_to_bottom(&self.list_state);
+                            cx.notify();
+                        }
+                        Err(error) => {
+                            self.toast(ToastKind::Info, error.to_string(), None, cx);
+                        }
+                    }
+                } else {
+                    self.toast(ToastKind::Info, "Select a chat first", None, cx);
+                }
+            }
             MediaAction::FocusField(field) => {
                 self.media_focused = Some(field);
                 self.text_target = match field {
@@ -3900,9 +3970,10 @@ impl Shell {
                     media::FieldId::PickerSearch => TextTarget::PickerSearch,
                     media::FieldId::LocationSearch => TextTarget::LocationSearch,
                     media::FieldId::ContactSearch => TextTarget::ContactSearch,
-                    // Draft fields paint caller text; entry
-                    // has no editor entity yet.
-                    _ => TextTarget::None,
+                    // The attach drafts' fields edit the
+                    // shell's draft strings directly.
+                    media::FieldId::Caption => TextTarget::None,
+                    draft_field => TextTarget::Media(draft_field),
                 };
                 self.pending_focus = PendingFocus::Shell;
                 cx.notify();
@@ -4927,6 +4998,25 @@ impl Shell {
                 self.search_state.in_chat.set_query(text);
                 self.refresh_in_chat_matches();
             }
+            TextTarget::Media(field) => match field {
+                media::FieldId::LocationName => edit(&mut self.location_state.name),
+                media::FieldId::PollQuestion => edit(&mut self.poll_draft.question),
+                media::FieldId::PollOption(index) => {
+                    if let Some(option) = self.poll_draft.options.get_mut(index) {
+                        edit(option);
+                    }
+                }
+                media::FieldId::EventName => edit(&mut self.event_draft.name),
+                media::FieldId::EventDescription => edit(&mut self.event_draft.description),
+                media::FieldId::EventStartDate => edit(&mut self.event_draft.start_date),
+                media::FieldId::EventStartTime => edit(&mut self.event_draft.start_time),
+                media::FieldId::EventEndDate => edit(&mut self.event_draft.end_date),
+                media::FieldId::EventEndTime => edit(&mut self.event_draft.end_time),
+                media::FieldId::EventLocation => edit(&mut self.event_draft.location),
+                media::FieldId::EventLink => edit(&mut self.event_draft.link),
+                // Search fields keep their own targets.
+                _ => {}
+            },
         }
     }
 

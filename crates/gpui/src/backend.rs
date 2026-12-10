@@ -82,6 +82,8 @@ pub enum BackendError {
     UnknownCommunity(CommunityId),
     /// A send whose body is empty after trimming.
     EmptyMessage,
+    /// A draft the native form refuses, in its wording.
+    Invalid(&'static str),
     /// Pinning beyond [`MAX_PINNED_CHATS`], the native limit.
     PinLimitReached,
     /// The operation exists in the contract but this backend cannot
@@ -101,6 +103,7 @@ impl fmt::Display for BackendError {
             Self::UnknownChannel(id) => write!(f, "unknown channel {}", id.0),
             Self::UnknownCommunity(id) => write!(f, "unknown community {}", id.0),
             Self::EmptyMessage => write!(f, "message body is empty"),
+            Self::Invalid(what) => write!(f, "{what}"),
             Self::PinLimitReached => {
                 write!(f, "at most {MAX_PINNED_CHATS} chats can be pinned")
             }
@@ -192,6 +195,23 @@ pub struct SearchHit {
     pub message: Message,
 }
 
+/// The event form's standing fields, as the attach draft
+/// collects them. Start and end are wall-clock minutes on
+/// the model's local grid (the draft's date and time text
+/// parsed); the live adapter converts them to unix
+/// seconds in the device zone, the egui conversion, and
+/// the demo backend files the name as the message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EventDraftFields {
+    pub name: String,
+    pub description: String,
+    pub start_wall_minutes: i64,
+    pub end_wall_minutes: Option<i64>,
+    pub location: String,
+    pub link: String,
+    pub extra_guests: bool,
+}
+
 // ---------------------------------------------------------------------------
 // Port
 // ---------------------------------------------------------------------------
@@ -267,6 +287,33 @@ pub trait BackendPort {
     fn send_message(&mut self, chat_id: ChatId, body: &str) -> BackendResult<MessageId>;
 
     fn delete_message(&mut self, id: MessageId) -> BackendResult<()>;
+
+    /// Sends a poll to a chat. The live adapter sends the
+    /// wire `CreatePoll` exactly as the egui builder does
+    /// (trimmed question, blank options dropped, no
+    /// correct answer outside a quiz) and the poll lands
+    /// from its upsert; the demo backend files the
+    /// question as the message, the model carrying no
+    /// poll kind yet. A draft under two filled options
+    /// refuses with the form's wording. The default
+    /// refuses.
+    fn send_poll(
+        &mut self,
+        _chat_id: ChatId,
+        _question: &str,
+        _options: &[String],
+        _multiple: bool,
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("send poll"))
+    }
+
+    /// Creates an event in a chat, the poll's counterpart:
+    /// wire `CreateEvent` live (no scheduled call, the
+    /// draft carries no such switch), the name filed as
+    /// the message in demo. The default refuses.
+    fn create_event(&mut self, _chat_id: ChatId, _fields: &EventDraftFields) -> BackendResult<()> {
+        Err(BackendError::Unsupported("create event"))
+    }
 
     /// The standing composer draft of one chat, empty
     /// when none stands. Drafts are port state, parked
@@ -751,6 +798,47 @@ impl BackendPort for DemoBackend {
             .ok_or(BackendError::UnknownMessage(id))?;
         self.model.delete_message(id);
         self.events.push(BackendEvent::MessageDeleted { chat_id, message_id: id });
+        self.push_chat_upsert(chat_id);
+        Ok(())
+    }
+
+    fn send_poll(
+        &mut self,
+        chat_id: ChatId,
+        question: &str,
+        options: &[String],
+        _multiple: bool,
+    ) -> BackendResult<()> {
+        self.require_chat(chat_id)?;
+        let filled: Vec<&str> =
+            options.iter().map(|option| option.trim()).filter(|option| !option.is_empty()).collect();
+        if question.trim().is_empty() || filled.len() < 2 {
+            return Err(BackendError::Invalid(
+                "A poll needs a question and at least two options.",
+            ));
+        }
+        let id = self
+            .model
+            .send_message_to(chat_id, question.trim())
+            .ok_or(BackendError::EmptyMessage)?;
+        self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
+        self.push_chat_upsert(chat_id);
+        Ok(())
+    }
+
+    fn create_event(&mut self, chat_id: ChatId, fields: &EventDraftFields) -> BackendResult<()> {
+        self.require_chat(chat_id)?;
+        if fields.name.trim().is_empty() {
+            return Err(BackendError::Invalid("An event needs a name."));
+        }
+        if fields.end_wall_minutes.is_some_and(|end| end <= fields.start_wall_minutes) {
+            return Err(BackendError::Invalid("The end time must be after the start time."));
+        }
+        let id = self
+            .model
+            .send_message_to(chat_id, fields.name.trim())
+            .ok_or(BackendError::EmptyMessage)?;
+        self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
         Ok(())
     }
@@ -1243,6 +1331,36 @@ mod tests {
             backend.delete_chat(ChatId(99)),
             Err(BackendError::UnknownChat(ChatId(99)))
         );
+    }
+
+    #[test]
+    fn poll_and_event_file_and_validate() {
+        let mut backend = DemoBackend::demo();
+        backend.drain_events();
+        backend
+            .send_poll(ChatId(1), "Lunch?", &["Sushi".to_owned(), "Ramen".to_owned()], false)
+            .unwrap();
+        assert_eq!(backend.messages(ChatId(1)).unwrap().last().unwrap().body, "Lunch?");
+        assert_eq!(
+            backend.send_poll(ChatId(1), "Q", &["only".to_owned()], false),
+            Err(BackendError::Invalid("A poll needs a question and at least two options."))
+        );
+        let fields = EventDraftFields {
+            name: "Demo day".to_owned(),
+            description: String::new(),
+            start_wall_minutes: 100,
+            end_wall_minutes: Some(50),
+            location: String::new(),
+            link: String::new(),
+            extra_guests: false,
+        };
+        assert_eq!(
+            backend.create_event(ChatId(1), &fields),
+            Err(BackendError::Invalid("The end time must be after the start time."))
+        );
+        let fields = EventDraftFields { end_wall_minutes: Some(160), ..fields };
+        backend.create_event(ChatId(1), &fields).unwrap();
+        assert_eq!(backend.messages(ChatId(1)).unwrap().last().unwrap().body, "Demo day");
     }
 
     #[test]
