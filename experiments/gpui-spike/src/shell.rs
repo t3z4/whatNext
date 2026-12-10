@@ -29,8 +29,30 @@
 //!   or the drawer is open, like the native phone shell.
 //!
 //! The panel switches between the chat list and one secondary
-//! [`Surface`]; the rail and the bottom bar are the same
+//! destination: a [`Surface`], the deep settings pages, the
+//! business tools, or the media gallery. The connect screen
+//! takes the whole window, and the account switcher, bug
+//! center, attach picker and its sub-pickers stand as
+//! overlays. The rail and the bottom bar are the same
 //! destination list painted two ways, so they cannot drift.
+//! Navigation labels resolve through `i18n` in the shell's
+//! [`Locale`]; the deep modules keep their own source-locale
+//! wording until their string tables land, except `connect`,
+//! whose [`ConnectStrings`] fields the shell overrides from
+//! the catalog where a key exists. Icon controls stamp their
+//! accessibility node through `a11y` constructors, and Tab
+//! walks the `a11y` focus registry the shell rebuilds each
+//! frame from the destinations and overlays standing open.
+//!
+//! Data comes from [`DemoBackend`] behind the `BackendPort`
+//! contract: reads snapshot through `backend.model()` for
+//! the surfaces sliced against [`DemoModel`], mutations the
+//! port covers go through the port, and its events drain
+//! once per frame into connection, scheme and row refresh.
+//! Model-only UI state the port does not model yet (filter,
+//! search, drafts, star, reaction, selection) mutates
+//! through one documented swap helper, never a second model
+//! copy, so the backend stays the single source.
 //! Menus, the confirm dialog and the toast render through
 //! `primitives` and anchor with GPUI's `deferred`/`anchored`
 //! pair, clamped into the window by `primitives::clamp_origin`.
@@ -49,9 +71,16 @@
 //! (440 / 408 pt), so in a narrower single-pane window or a
 //! share-capped push drawer this shell clips them with
 //! `overflow_hidden` rather than reflowing their internals;
-//! actions with no backing model transition yet (calls, group
-//! creation, attachment pickers, block/clear/delete-chat) say
-//! so in a toast instead of pretending to work. UNVERIFIED
+//! actions with no backing transition yet (calls, group
+//! creation, file and camera pickers, business saves, sends
+//! of location/contact/poll/event payloads, external help
+//! pages, block/clear/delete-chat) say so in a toast instead
+//! of pretending to work. The demo backend carries no
+//! business data, so the business pages paint their native
+//! empty and unavailable states, never invented products,
+//! orders or balances; the connect screen stands in demo
+//! mode with no QR payload, because no live session exists
+//! to issue one. UNVERIFIED
 //! against gpui-ce 0.2 specifically (read in the latest
 //! docs.rs/gpui-ce and in the sibling modules, not compiled;
 //! no build runs on this VM, the Upstash gate decides):
@@ -73,23 +102,35 @@ use gpui::{
     WindowOptions,
 };
 
+use crate::a11y::{self, FocusEntry, FocusGroup, FocusRegistry};
+use crate::backend::{BackendEvent, BackendPort, DemoBackend};
+use crate::business::{self, BusinessAction, BusinessState};
 use crate::chat_list::{self, ChatListAction, ChatListState};
+use crate::connect::{self, ConnectAction, ConnectStrings, ConnectionState};
 use crate::composer_view::{self, ComposerEvent, ComposerView, MentionCandidate};
 use crate::conversation::{
     self, Conversation, ConversationAction, ConversationRow,
 };
+use crate::i18n::{self, Locale};
 use crate::info_dock::{
     self, Disappearing, GalleryItem, InfoAction, InfoDockProps, InfoSubpage, MediaCounts,
     MediaTab, Member, StarredEntry,
 };
-use crate::model::{ChatFilter, ChatId, DemoModel, MessageId, MessageKind, Sender};
+use crate::media::{self, AttachKind, GalleryState, MediaAction, PickerState, PickerTab};
+use crate::model::{
+    ChatFilter, ChatId, ChatKind, DemoModel, MessageId, MessageKind, Privacy, Sender,
+};
 use crate::platform::{
-    self, DrawerPlacement, LayoutMode, Platform, ShortcutAction, ShortcutDecision, ShortcutGate,
-    WindowPlacement, WindowSize, CONTEXT_CALL, CONTEXT_WORKSPACE,
+    self, DrawerPlacement, IssueFilter, LayoutMode, PairMode, Platform, ShortcutAction,
+    ShortcutDecision, ShortcutGate, WindowPlacement, WindowSize, CONTEXT_CALL,
+    CONTEXT_WORKSPACE,
 };
 use crate::primitives::{
     self, ContextMenuState, DialogAction, DialogState, MenuItem, MenuState, NavKey, ToastKind,
     ToastState,
+};
+use crate::settings_deep::{
+    self, LanguageChoice, SettingsAction, SettingsDeepState, ThemeChoice,
 };
 use crate::surfaces::Surface;
 use crate::theme::{Scheme, Theme};
@@ -119,6 +160,12 @@ pub fn window_options() -> WindowOptions {
 enum Destination {
     Chats,
     Surface(Surface),
+    /// Business tools and their drilled pages, in the panel.
+    Business,
+    /// The connect screen, whole window. A demo session can
+    /// leave it; a live pairing gate would hold it through
+    /// the shortcut gate's connect flag.
+    Connect,
 }
 
 /// One rail / bottom-bar entry. The two bars paint this same
@@ -127,52 +174,85 @@ enum Destination {
 #[derive(Debug, Clone, Copy)]
 struct NavItem {
     destination: Destination,
-    label: &'static str,
+    /// Catalog key for the visible and accessible label.
+    label_key: &'static str,
+    /// Source-locale label for destinations the core catalog
+    /// subset has not copied a key for yet; the key wins
+    /// whenever the catalog carries it.
+    fallback: &'static str,
     glyph: &'static str,
     id: &'static str,
     /// Show in the phone bottom bar (the native five).
     bottom_bar: bool,
 }
 
+impl NavItem {
+    fn label(self, locale: Locale) -> &'static str {
+        i18n::try_t(self.label_key, locale).unwrap_or(self.fallback)
+    }
+}
+
 const NAV_ITEMS: &[NavItem] = &[
     NavItem {
         destination: Destination::Chats,
-        label: "Chats",
+        label_key: "nav.chats",
+        fallback: "Chats",
         glyph: "\u{25eb}",
         id: "nav-chats",
         bottom_bar: true,
     },
     NavItem {
         destination: Destination::Surface(Surface::Status),
-        label: "Status",
+        label_key: "status.title",
+        fallback: "Status",
         glyph: "\u{25c9}",
         id: "nav-status",
         bottom_bar: true,
     },
     NavItem {
         destination: Destination::Surface(Surface::Channels),
-        label: "Channels",
+        label_key: "nav.channels",
+        fallback: "Channels",
         glyph: "\u{25ce}",
         id: "nav-channels",
         bottom_bar: false,
     },
     NavItem {
         destination: Destination::Surface(Surface::Communities),
-        label: "Communities",
+        label_key: "nav.communities",
+        fallback: "Communities",
         glyph: "\u{25cd}",
         id: "nav-communities",
         bottom_bar: true,
     },
     NavItem {
         destination: Destination::Surface(Surface::Calls),
-        label: "Calls",
+        label_key: "nav.calls",
+        fallback: "Calls",
         glyph: "\u{260e}",
         id: "nav-calls",
         bottom_bar: true,
     },
     NavItem {
+        destination: Destination::Surface(Surface::Media),
+        label_key: "profile.media",
+        fallback: "Media",
+        glyph: "\u{25a3}",
+        id: "nav-media",
+        bottom_bar: false,
+    },
+    NavItem {
+        destination: Destination::Business,
+        label_key: "business.tools",
+        fallback: "Business tools",
+        glyph: "\u{25a6}",
+        id: "nav-business",
+        bottom_bar: false,
+    },
+    NavItem {
         destination: Destination::Surface(Surface::Search),
-        label: "Search",
+        label_key: "profile.search",
+        fallback: "Search",
         glyph: "\u{2315}",
         id: "nav-search",
         bottom_bar: false,
@@ -199,6 +279,36 @@ enum PendingFocus {
     Composer,
 }
 
+/// Which painted text field the shell's keyboard edits. The
+/// deep modules paint values and ask for focus; the shell
+/// owns the typing, one target at a time, exactly as it
+/// already did for the chat-list search pill.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum TextTarget {
+    #[default]
+    None,
+    ChatSearch,
+    SettingsSearch,
+    GallerySearch,
+    PickerSearch,
+    BusinessCatalogSearch,
+    BusinessOrdersSearch,
+    BugSearch,
+    LocationSearch,
+    ContactSearch,
+}
+
+/// Which attach sub-picker stands over the conversation.
+/// The attach menu itself is `attach_state.open`; picking a
+/// row that opens a picker swaps the menu for that picker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MediaOverlay {
+    Location,
+    Contacts,
+    Poll,
+    Event,
+}
+
 // ---------------------------------------------------------------------------
 // Overlays
 // ---------------------------------------------------------------------------
@@ -210,7 +320,6 @@ enum MenuKind {
     ListKebab,
     ConversationMore,
     Message(MessageId),
-    Attach,
 }
 
 /// A destructive or consequential action waiting on the
@@ -265,8 +374,9 @@ enum RowsRefresh {
 /// `cx.new`; it creates and subscribes to the composer entity
 /// itself, so the caller only keeps the window's root handle.
 pub struct Shell {
-    model: DemoModel,
+    backend: DemoBackend,
     scheme: Scheme,
+    locale: Locale,
     platform: Platform,
     destination: Destination,
     mobile_page: MobilePage,
@@ -286,7 +396,34 @@ pub struct Shell {
     /// query it matches with, this keeps the trailing space
     /// the trim would eat mid-word.
     search_text: String,
-    search_focused: bool,
+    text_target: TextTarget,
+    settings_state: SettingsDeepState,
+    settings_search: String,
+    business_state: BusinessState,
+    business_catalog: business::CatalogData,
+    business_profile: business::ProfileLoad,
+    business_payments: business::PaymentsAvailability,
+    gallery_state: GalleryState,
+    picker_state: PickerState,
+    attach_state: media::AttachState,
+    media_overlay: Option<MediaOverlay>,
+    media_focused: Option<media::FieldId>,
+    location_state: media::LocationState,
+    contact_state: media::ContactState,
+    poll_draft: media::PollDraft,
+    event_draft: media::EventDraft,
+    connection: ConnectionState,
+    banner_dismissed: bool,
+    phone_form: connect::PhoneForm,
+    ceremony: connect::PasskeyCeremony,
+    account_open: bool,
+    bug_open: bool,
+    bug_filter: IssueFilter,
+    bug_query: String,
+    bug_expanded: Option<usize>,
+    focus_registry: FocusRegistry,
+    focus_stop: Option<String>,
+    focus_return: Option<String>,
     drawer_subpage: InfoSubpage,
     disappearing: HashMap<ChatId, Disappearing>,
     locked_chats: HashSet<ChatId>,
@@ -301,15 +438,20 @@ pub struct Shell {
     toast_undo: Option<Undo>,
     toast_timer: Option<Task<()>>,
     emoji_open: bool,
+    /// Emoji picked in the media picker, inserted on the
+    /// next frame: the handler has no `Window`, the
+    /// composer insertion needs one.
+    pending_emoji: Option<String>,
     started: Instant,
     _subscriptions: Vec<Subscription>,
 }
 
 impl Shell {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let model = DemoModel::demo();
-        let scheme = scheme_of(model.settings.theme);
-        let open_chat = model.visible_chats().first().map(|chat| chat.id);
+        let backend = DemoBackend::demo();
+        let scheme = scheme_of(backend.model().settings.theme);
+        let open_chat = backend.model().visible_chats().first().map(|chat| chat.id);
+        let settings_state = settings_seed(backend.model());
 
         let composer = cx.new(ComposerView::new);
         let subscriptions = vec![
@@ -327,8 +469,9 @@ impl Shell {
         ];
 
         let mut shell = Self {
-            model,
+            backend,
             scheme,
+            locale: Locale::default(),
             platform: Platform::new(WindowSize::default()),
             destination: Destination::Chats,
             mobile_page: MobilePage::Panel,
@@ -340,7 +483,43 @@ impl Shell {
             focus_handle: cx.focus_handle(),
             pending_focus: PendingFocus::Shell,
             search_text: String::new(),
-            search_focused: false,
+            text_target: TextTarget::None,
+            settings_state,
+            settings_search: String::new(),
+            business_state: BusinessState::default(),
+            // Landed and empty: the demo backend has no
+            // catalog to fetch, so the page paints its empty
+            // state instead of loading forever.
+            business_catalog: business::CatalogData {
+                collections: Some(Vec::new()),
+                landed: true,
+                ..business::CatalogData::default()
+            },
+            business_profile: business::ProfileLoad::NotBusiness,
+            business_payments: business::PaymentsAvailability::Unavailable(
+                "Payments are not available in this build".to_owned(),
+            ),
+            gallery_state: GalleryState::global(),
+            picker_state: PickerState::default(),
+            attach_state: media::AttachState::default(),
+            media_overlay: None,
+            media_focused: None,
+            location_state: media::LocationState::default(),
+            contact_state: media::ContactState::default(),
+            poll_draft: media::PollDraft::default(),
+            event_draft: media::EventDraft::default(),
+            connection: ConnectionState::Online,
+            banner_dismissed: false,
+            phone_form: connect::PhoneForm::default(),
+            ceremony: connect::PasskeyCeremony::default(),
+            account_open: false,
+            bug_open: false,
+            bug_filter: IssueFilter::default(),
+            bug_query: String::new(),
+            bug_expanded: None,
+            focus_registry: FocusRegistry::new(),
+            focus_stop: Some("nav-chats".to_owned()),
+            focus_return: None,
             drawer_subpage: InfoSubpage::Root,
             disappearing: HashMap::new(),
             locked_chats: HashSet::new(),
@@ -355,12 +534,17 @@ impl Shell {
             toast_undo: None,
             toast_timer: None,
             emoji_open: false,
+            pending_emoji: None,
             started: Instant::now(),
             _subscriptions: subscriptions,
         };
+        // The demo session stands linked; the connect screen
+        // is reachable for inspection but holds no gate.
+        shell.platform.connect.linked();
         if let Some(id) = open_chat {
-            shell.model.select_chat(id);
+            shell.with_model_mut(|model| model.select_chat(id));
         }
+        shell.drain_backend_events();
         shell.refresh_rows(RowsRefresh::Reset);
         shell.sync_composer(cx);
         shell
@@ -377,6 +561,68 @@ impl Shell {
         Theme::for_scheme(self.scheme)
     }
 
+    /// The model every surface reads, owned by the backend.
+    fn model(&self) -> &DemoModel {
+        self.backend.model()
+    }
+
+    /// Mutate model-only UI state the port does not model
+    /// yet (filter, search, drafts, star, reaction,
+    /// selection). The model leaves the backend and returns
+    /// in the same call; queued events drain first and the
+    /// fresh backend's synthetic `Connected` is dropped, so
+    /// no event is invented or lost. Everything the port
+    /// covers goes through the port instead.
+    fn with_model_mut<R>(&mut self, edit: impl FnOnce(&mut DemoModel) -> R) -> R {
+        self.drain_backend_events();
+        let mut model = std::mem::take(&mut self.backend).into_model();
+        let out = edit(&mut model);
+        self.backend = DemoBackend::from_model(model);
+        let _ = self.backend.drain_events();
+        out
+    }
+
+    /// Route queued backend events into shell state. Called
+    /// once per frame and before the model swap above.
+    fn drain_backend_events(&mut self) {
+        let mut refresh = false;
+        for event in self.backend.drain_events() {
+            match event {
+                BackendEvent::Connected => {
+                    self.connection = ConnectionState::Online;
+                    self.banner_dismissed = false;
+                }
+                BackendEvent::Disconnected => {
+                    self.connection = ConnectionState::Offline;
+                    self.banner_dismissed = false;
+                }
+                BackendEvent::SettingsChanged(settings) => {
+                    self.scheme = scheme_of(settings.theme);
+                }
+                BackendEvent::MessageReceived(message) => {
+                    refresh |= Some(message.chat_id) == self.open_chat;
+                }
+                BackendEvent::MessageSent { chat_id, .. }
+                | BackendEvent::MessageDeleted { chat_id, .. } => {
+                    refresh |= Some(chat_id) == self.open_chat;
+                }
+                BackendEvent::ChatUpserted(_)
+                | BackendEvent::StatusSeen(_)
+                | BackendEvent::ChannelUpdated(_)
+                | BackendEvent::CommunityUpdated(_) => {}
+            }
+        }
+        if refresh {
+            self.refresh_rows(RowsRefresh::Reset);
+        }
+    }
+
+    /// A catalog label in the shell locale, falling back to
+    /// the source wording for keys the core subset lacks.
+    fn label(&self, key: &str, fallback: &'static str) -> &'static str {
+        i18n::try_t(key, self.locale).unwrap_or(fallback)
+    }
+
     fn now_ms(&self) -> u64 {
         self.started.elapsed().as_millis() as u64
     }
@@ -385,10 +631,10 @@ impl Shell {
 
     fn refresh_rows(&mut self, refresh: RowsRefresh) {
         let old_len = self.rows.len();
-        let rows = match self.open_chat.and_then(|id| self.model.chat(id)) {
+        let rows = match self.open_chat.and_then(|id| self.model().chat(id)) {
             Some(chat) => {
-                let messages = self.model.messages_for(chat.id);
-                conversation::build_rows(chat, &messages, self.model.now_minutes(), None)
+                let messages = self.model().messages_for(chat.id);
+                conversation::build_rows(chat, &messages, self.model().now_minutes(), None)
             }
             None => Vec::new(),
         };
@@ -415,7 +661,7 @@ impl Shell {
         let scheme = self.scheme;
         let draft = self
             .open_chat
-            .map(|id| self.model.draft(id).to_owned())
+            .map(|id| self.model().draft(id).to_owned())
             .unwrap_or_default();
         let mentions = self.mention_candidates();
         self.composer.update(cx, |composer, cx| {
@@ -426,14 +672,14 @@ impl Shell {
     }
 
     fn mention_candidates(&self) -> Vec<MentionCandidate> {
-        let Some(chat) = self.open_chat.and_then(|id| self.model.chat(id)) else {
+        let Some(chat) = self.open_chat.and_then(|id| self.model().chat(id)) else {
             return Vec::new();
         };
         if !chat.is_group() {
             return Vec::new();
         }
         let mut names: Vec<String> = Vec::new();
-        for message in self.model.messages_for(chat.id) {
+        for message in self.model().messages_for(chat.id) {
             if let Sender::Other(name) = &message.sender {
                 if !names.contains(name) {
                     names.push(name.clone());
@@ -449,7 +695,7 @@ impl Shell {
     fn save_draft(&mut self, cx: &mut Context<Self>) {
         if let Some(id) = self.open_chat {
             let text = self.composer.read(cx).text().to_owned();
-            self.model.set_draft(id, &text);
+            self.with_model_mut(|model| model.set_draft(id, &text));
         }
     }
 
@@ -458,21 +704,28 @@ impl Shell {
     fn go(&mut self, destination: Destination, cx: &mut Context<Self>) {
         self.destination = destination;
         self.mobile_page = MobilePage::Panel;
-        self.search_focused = false;
+        self.text_target = TextTarget::None;
         self.close_menu();
+        self.account_open = false;
+        self.attach_state.close();
+        self.media_overlay = None;
+        // Focus lands on the destination's own nav stop, so
+        // Tab continues from where the user just navigated.
+        self.focus_stop = nav_id(destination).map(str::to_owned);
+        self.pending_focus = PendingFocus::Shell;
         cx.notify();
     }
 
     fn activate_chat(&mut self, id: ChatId, cx: &mut Context<Self>) {
         self.save_draft(cx);
-        if !self.model.select_chat(id) {
+        if !self.with_model_mut(|model| model.select_chat(id)) {
             return;
         }
         self.open_chat = Some(id);
         self.destination = Destination::Chats;
         self.mobile_page = MobilePage::Conversation;
         self.drawer_subpage = InfoSubpage::Root;
-        self.search_focused = false;
+        self.text_target = TextTarget::None;
         self.refresh_rows(RowsRefresh::Reset);
         self.sync_composer(cx);
         self.pending_focus = PendingFocus::Composer;
@@ -491,8 +744,17 @@ impl Shell {
     }
 
     fn toggle_scheme(&mut self, cx: &mut Context<Self>) {
-        self.model.toggle_theme();
-        self.scheme = scheme_of(self.model.settings.theme);
+        let mut settings = self.backend.settings();
+        settings.theme = match settings.theme {
+            crate::model::Theme::Dark => crate::model::Theme::Light,
+            crate::model::Theme::Light => crate::model::Theme::Dark,
+        };
+        let _ = self.backend.update_settings(settings);
+        self.drain_backend_events();
+        self.settings_state.theme_choice = match self.scheme {
+            Scheme::Dark => ThemeChoice::Dark,
+            Scheme::Light => ThemeChoice::Light,
+        };
         let scheme = self.scheme;
         self.composer.update(cx, |composer, cx| composer.set_scheme(scheme, cx));
         cx.notify();
@@ -547,10 +809,10 @@ impl Shell {
         if let Some(undo) = self.toast_undo.take() {
             match undo {
                 Undo::Archived(id, was_archived) => {
-                    self.model.set_archived(id, was_archived);
+                    let _ = self.backend.set_archived(id, was_archived);
                 }
                 Undo::Muted(id, was_muted) => {
-                    self.model.set_muted(id, was_muted);
+                    let _ = self.backend.set_muted(id, was_muted);
                 }
             }
         }
@@ -562,33 +824,40 @@ impl Shell {
     fn menu_items(&self, kind: MenuKind) -> Vec<MenuItem> {
         match kind {
             MenuKind::ListKebab => vec![
-                MenuItem::new("New group"),
-                MenuItem::new("Starred messages"),
+                MenuItem::new(self.label("chats.new_group", "New group")),
+                MenuItem::new(self.label("profile.starred_messages", "Starred messages")),
+                MenuItem::new(self.label("business.tools", "Business tools")),
+                MenuItem::new(self.label("profile.media", "Media, links and docs")),
                 MenuItem::separator(),
                 MenuItem::new(if self.scheme.is_dark() { "Theme: Dark" } else { "Theme: Light" }),
-                MenuItem::new("Keyboard shortcuts"),
-                MenuItem::new("Settings"),
-                MenuItem::new("About"),
+                MenuItem::new(self.label("settings.panel_shortcuts", "Keyboard shortcuts")),
+                MenuItem::new(self.label("nav.settings", "Settings")),
+                MenuItem::new(self.label("connect.linked_devices", "Linked devices")),
+                MenuItem::new(self.label("settings.about", "About")),
             ],
             MenuKind::ConversationMore => {
                 let group = self
                     .open_chat
-                    .and_then(|id| self.model.chat(id))
+                    .and_then(|id| self.model().chat(id))
                     .is_some_and(|chat| chat.is_group());
                 let muted = self
                     .open_chat
-                    .and_then(|id| self.model.chat(id))
+                    .and_then(|id| self.model().chat(id))
                     .is_some_and(|chat| chat.muted);
                 vec![
-                    MenuItem::new(if group { "Group info" } else { "Contact info" }),
-                    MenuItem::new("Search"),
+                    MenuItem::new(if group {
+                        self.label("profile.group_info", "Group info")
+                    } else {
+                        self.label("profile.contact_info", "Contact info")
+                    }),
+                    MenuItem::new(self.label("profile.search", "Search")),
                     MenuItem::new(if muted {
                         "Unmute notifications"
                     } else {
                         "Mute notifications"
                     }),
                     MenuItem::separator(),
-                    MenuItem::new("Clear chat"),
+                    MenuItem::new(self.label("profile.clear_chat", "Clear chat")),
                     MenuItem::danger(if group { "Exit group" } else { "Block" }),
                 ]
             }
@@ -597,25 +866,17 @@ impl Shell {
                 vec![
                     MenuItem::new("React \u{2764}"),
                     MenuItem::new(if starred { "Unstar" } else { "Star" }),
-                    MenuItem::new("Copy"),
+                    MenuItem::new(self.label("common.copy", "Copy")),
                     MenuItem::separator(),
-                    MenuItem::danger("Delete"),
+                    MenuItem::danger(self.label("common.delete", "Delete")),
                 ]
             }
-            MenuKind::Attach => vec![
-                MenuItem::new("Document"),
-                MenuItem::new("Photos and videos"),
-                MenuItem::new("Camera"),
-                MenuItem::new("Contact"),
-                MenuItem::new("Poll"),
-                MenuItem::new("Location"),
-            ],
         }
     }
 
     fn message_starred(&self, id: MessageId) -> bool {
         self.open_chat.is_some_and(|chat_id| {
-            self.model
+            self.model()
                 .messages_for(chat_id)
                 .iter()
                 .any(|message| message.id == id && message.starred)
@@ -633,18 +894,10 @@ impl Shell {
             }
             MenuKind::ConversationMore => (viewport.0 - 272.0, 56.0),
             MenuKind::Message(_) => (viewport.0 / 2.0 - 120.0, viewport.1 / 3.0),
-            MenuKind::Attach => {
-                let x = if self.platform.mode == LayoutMode::TwoPane {
-                    platform::RAIL_WIDTH
-                        + platform::list_panel_width(viewport.0)
-                        + 16.0
-                } else {
-                    16.0
-                };
-                (x, viewport.1 - height - 88.0)
-            }
         };
         self.menu_origin = primitives::clamp_origin(x, y, 240.0, height, viewport, 8.0);
+        self.focus_return = self.focus_stop.clone();
+        self.focus_stop = Some("shell-menu".to_owned());
         self.menu = Some(kind);
         self.menu_state.open_pointer();
         self.context_menu_state.open_at(self.menu_origin.0, self.menu_origin.1);
@@ -653,6 +906,9 @@ impl Shell {
     }
 
     fn close_menu(&mut self) {
+        if self.menu.is_some() {
+            self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+        }
         self.menu = None;
         self.menu_state.close();
         self.context_menu_state.close();
@@ -676,10 +932,16 @@ impl Shell {
                     self.toast(ToastKind::Info, "Select a chat first", None, cx);
                 }
             }
-            (MenuKind::ListKebab, 3) => self.toggle_scheme(cx),
-            (MenuKind::ListKebab, 4) => self.open_dialog(DialogKind::Shortcuts, cx),
-            (MenuKind::ListKebab, 5) => self.go(Destination::Surface(Surface::Settings), cx),
-            (MenuKind::ListKebab, 6) => self.go(Destination::Surface(Surface::About), cx),
+            (MenuKind::ListKebab, 2) => self.go(Destination::Business, cx),
+            (MenuKind::ListKebab, 3) => {
+                self.gallery_state = GalleryState::global();
+                self.go(Destination::Surface(Surface::Media), cx);
+            }
+            (MenuKind::ListKebab, 5) => self.toggle_scheme(cx),
+            (MenuKind::ListKebab, 6) => self.open_dialog(DialogKind::Shortcuts, cx),
+            (MenuKind::ListKebab, 7) => self.go(Destination::Surface(Surface::Settings), cx),
+            (MenuKind::ListKebab, 8) => self.go(Destination::Connect, cx),
+            (MenuKind::ListKebab, 9) => self.go(Destination::Surface(Surface::About), cx),
             (MenuKind::ConversationMore, 0) => self.toggle_drawer(cx),
             (MenuKind::ConversationMore, 1) => {
                 self.go(Destination::Surface(Surface::Search), cx)
@@ -689,7 +951,7 @@ impl Shell {
             (MenuKind::ConversationMore, 5) => {
                 let group = self
                     .open_chat
-                    .and_then(|id| self.model.chat(id))
+                    .and_then(|id| self.model().chat(id))
                     .is_some_and(|chat| chat.is_group());
                 if group {
                     self.confirm_open_chat(ConfirmAction::ExitGroup, cx);
@@ -698,12 +960,12 @@ impl Shell {
                 }
             }
             (MenuKind::Message(id), 0) => {
-                self.model.toggle_reaction(id, '\u{2764}');
+                self.with_model_mut(|model| model.toggle_reaction(id, '\u{2764}'));
                 self.refresh_rows(RowsRefresh::Remeasure);
                 cx.notify();
             }
             (MenuKind::Message(id), 1) => {
-                self.model.toggle_starred(id);
+                self.with_model_mut(|model| model.toggle_starred(id));
                 self.refresh_rows(RowsRefresh::Remeasure);
                 cx.notify();
             }
@@ -721,15 +983,13 @@ impl Shell {
                 ConfirmAction::DeleteMessage(id),
                 cx,
             ),
-            (MenuKind::Attach, 5) => self.go(Destination::Surface(Surface::Location), cx),
-            (MenuKind::Attach, _) => self.unavailable("Attachments", cx),
             _ => {}
         }
     }
 
     fn message_body(&self, id: MessageId) -> Option<String> {
         let chat_id = self.open_chat?;
-        self.model
+        self.model()
             .messages_for(chat_id)
             .iter()
             .find(|message| message.id == id)
@@ -747,6 +1007,8 @@ impl Shell {
 
     fn open_dialog(&mut self, kind: DialogKind, cx: &mut Context<Self>) {
         self.close_menu();
+        self.focus_return = self.focus_stop.clone();
+        self.focus_stop = Some("shell-dialog".to_owned());
         self.dialog = Some(kind);
         self.dialog_state.open();
         self.pending_focus = PendingFocus::Shell;
@@ -781,7 +1043,7 @@ impl Shell {
         make: fn(ChatId) -> ConfirmAction,
         cx: &mut Context<Self>,
     ) {
-        let Some(chat) = self.open_chat.and_then(|id| self.model.chat(id)) else {
+        let Some(chat) = self.open_chat.and_then(|id| self.model().chat(id)) else {
             self.toast(ToastKind::Info, "Select a chat first", None, cx);
             return;
         };
@@ -842,7 +1104,7 @@ impl Shell {
                 let row = self.rows.iter().position(|row| {
                     matches!(row, ConversationRow::Message(message) if message.message.id == id)
                 });
-                if self.model.delete_message(id) {
+                if self.backend.delete_message(id).is_ok() {
                     match row {
                         Some(row) => self.refresh_rows(RowsRefresh::Remove(row)),
                         None => self.refresh_rows(RowsRefresh::Reset),
@@ -873,30 +1135,30 @@ impl Shell {
         match action {
             ChatListAction::OpenChat(id) => self.activate_chat(id, cx),
             ChatListAction::SelectFilter(filter) => {
-                self.model.set_filter(filter);
+                self.with_model_mut(|model| model.set_filter(filter));
                 cx.notify();
             }
             ChatListAction::OpenArchived => {
-                self.model.set_filter(ChatFilter::Archived);
+                self.with_model_mut(|model| model.set_filter(ChatFilter::Archived));
                 cx.notify();
             }
             ChatListAction::NewChat => {
                 self.destination = Destination::Chats;
                 self.mobile_page = MobilePage::Panel;
-                self.search_focused = true;
+                self.text_target = TextTarget::ChatSearch;
                 self.pending_focus = PendingFocus::Shell;
                 cx.notify();
             }
             ChatListAction::OpenMenu => self.open_menu(MenuKind::ListKebab, cx),
             ChatListAction::FocusSearch => {
-                self.search_text = self.model.search_query().to_owned();
-                self.search_focused = true;
+                self.search_text = self.model().search_query().to_owned();
+                self.text_target = TextTarget::ChatSearch;
                 self.pending_focus = PendingFocus::Shell;
                 cx.notify();
             }
             ChatListAction::ClearSearch => {
                 self.search_text.clear();
-                self.model.clear_search();
+                self.with_model_mut(|model| model.clear_search());
                 cx.notify();
             }
         }
@@ -968,11 +1230,32 @@ impl Shell {
                     cx.notify();
                 }
             }
-            InfoAction::OpenGalleryItem(_) => self.unavailable("Media viewer", cx),
+            InfoAction::OpenGalleryItem(index) => {
+                // The dock lists this chat's media newest
+                // first; the gallery opens scoped to the
+                // chat, on that item in the viewer.
+                if let Some(chat) = self.open_chat.and_then(|id| self.model().chat(id)) {
+                    let (id, name) = (chat.id, chat.name.clone());
+                    self.gallery_state = GalleryState::for_chat(id, name);
+                    let items = self.media_items();
+                    let item = items
+                        .iter()
+                        .filter(|item| item.chat == Some(id) && item.kind.viewable())
+                        .nth(index)
+                        .cloned();
+                    if let Some(item) = &item {
+                        self.gallery_state.open_viewer(item);
+                    }
+                    self.platform.drawer_open = false;
+                    self.go(Destination::Surface(Surface::Media), cx);
+                }
+            }
             InfoAction::OpenMember(_) => {}
             InfoAction::ToggleFavorite => {
                 if let Some(id) = self.open_chat {
-                    self.model.toggle_favorite(id);
+                    let favorite =
+                        self.model().chat(id).is_some_and(|chat| chat.favorite);
+                    let _ = self.backend.set_favorite(id, !favorite);
                     cx.notify();
                 }
             }
@@ -981,6 +1264,766 @@ impl Shell {
             InfoAction::Report => self.confirm_open_chat(ConfirmAction::ReportChat, cx),
             InfoAction::DeleteChat => self.confirm_open_chat(ConfirmAction::DeleteChat, cx),
             InfoAction::ExitGroup => self.confirm_open_chat(ConfirmAction::ExitGroup, cx),
+        }
+    }
+
+    // -- deep settings ------------------------------------------------------
+
+    /// Fold the settings pages' standing values back into
+    /// the backend settings the model carries, and apply
+    /// the two that change the shell itself: scheme and
+    /// locale. Values with no model counterpart (wallpaper,
+    /// renderer, audiences past last seen) stay in
+    /// `settings_state` until a live adapter persists them.
+    fn sync_settings(&mut self, cx: &mut Context<Self>) {
+        let state = self.settings_state;
+        let mut settings = self.backend.settings();
+        settings.read_receipts = state.read_receipts;
+        settings.enter_to_send = state.enter_to_send;
+        settings.keep_chats_archived = state.keep_chats_archived;
+        settings.notifications_enabled = state.show_notifications;
+        settings.message_preview_in_notifications = state.notification_preview;
+        settings.last_seen_privacy = state.last_seen.to_model();
+        match state.theme_choice {
+            ThemeChoice::Dark => settings.theme = crate::model::Theme::Dark,
+            ThemeChoice::Light => settings.theme = crate::model::Theme::Light,
+            // System has no probe in this shell yet; the
+            // standing scheme stays rather than guessing.
+            ThemeChoice::System => {}
+        }
+        let _ = self.backend.update_settings(settings);
+        self.drain_backend_events();
+        self.locale = match state.language {
+            LanguageChoice::Indonesian => Locale::Id,
+            LanguageChoice::English | LanguageChoice::System => Locale::En,
+        };
+        let scheme = self.scheme;
+        self.composer.update(cx, |composer, cx| composer.set_scheme(scheme, cx));
+    }
+
+    fn on_settings_action(&mut self, action: SettingsAction, cx: &mut Context<Self>) {
+        // Caller-owned effects first, where the shell has a
+        // real surface or transition for them.
+        match action {
+            SettingsAction::Back if self.settings_state.page.parent().is_none() => {
+                self.go(Destination::Chats, cx);
+                return;
+            }
+            SettingsAction::ClearSearch => {
+                self.settings_search.clear();
+                cx.notify();
+                return;
+            }
+            SettingsAction::UnblockContact(index) => {
+                if let Some(id) = self.blocked_ids().get(index).copied() {
+                    self.blocked_chats.remove(&id);
+                }
+                cx.notify();
+                return;
+            }
+            SettingsAction::OpenLockedChat(index) => {
+                if let Some(id) = self.locked_ids().get(index).copied() {
+                    self.activate_chat(id, cx);
+                }
+                return;
+            }
+            SettingsAction::ReportBug => {
+                self.open_bug_center(cx);
+                return;
+            }
+            SettingsAction::LockNow => {
+                self.go(Destination::Surface(Surface::Lock), cx);
+                return;
+            }
+            SettingsAction::SetAudience { audience, .. } if audience.needs_list() => {
+                // The choice settles in state; the contact
+                // list picker it needs has no backend yet.
+                self.settings_state.apply(action);
+                self.sync_settings(cx);
+                self.unavailable("Contact list picker", cx);
+                return;
+            }
+            _ => {}
+        }
+        if self.settings_state.apply(action) {
+            self.sync_settings(cx);
+            cx.notify();
+            return;
+        }
+        // Everything `apply` leaves to the caller and the
+        // shell cannot run yet says so, by name.
+        let what = match action {
+            SettingsAction::EditProfile => "Profile editing",
+            SettingsAction::EditAbout => "About editing",
+            SettingsAction::ChangeNumber => "Change number",
+            SettingsAction::TwoStepVerification => "Two-step verification",
+            SettingsAction::RequestAccountInfo => "Account info report",
+            SettingsAction::DeleteAccount => "Delete account",
+            SettingsAction::BlockContact => "Block contact picker",
+            SettingsAction::PickWallpaperPhoto => "Wallpaper photo picker",
+            SettingsAction::BackUpNow => "Chat backup",
+            SettingsAction::ExportChat => "Export chat",
+            SettingsAction::ArchiveAllChats => "Archive all chats",
+            SettingsAction::ClearAllChats => "Clear all chats",
+            SettingsAction::DeleteAllChats => "Delete all chats",
+            SettingsAction::SendTestNotification => "Test notification",
+            SettingsAction::ManageStorage => "Manage storage",
+            SettingsAction::OpenHelpCenter => "Help Center",
+            SettingsAction::ContactUs => "Contact us",
+            SettingsAction::OpenPrivacyPolicy => "Privacy Policy",
+            SettingsAction::OpenTerms => "Terms",
+            SettingsAction::OpenReleases => "Releases",
+            SettingsAction::CheckForUpdates => "Update check",
+            SettingsAction::EditGradientStop { .. } => "Gradient stop editing",
+            SettingsAction::ChangeAppLockCode => "Change app lock code",
+            _ => "Settings action",
+        };
+        self.unavailable(what, cx);
+    }
+
+    /// Blocked chat ids in the order the settings page
+    /// lists them, so an index action resolves to the row
+    /// the user tapped.
+    fn blocked_ids(&self) -> Vec<ChatId> {
+        let mut ids: Vec<ChatId> = self.blocked_chats.iter().copied().collect();
+        ids.sort_by_key(|id| id.0);
+        ids
+    }
+
+    fn locked_ids(&self) -> Vec<ChatId> {
+        let mut ids: Vec<ChatId> = self.locked_chats.iter().copied().collect();
+        ids.sort_by_key(|id| id.0);
+        ids
+    }
+
+    // -- business -----------------------------------------------------------
+
+    fn on_business_action(&mut self, action: BusinessAction, cx: &mut Context<Self>) {
+        match &action {
+            BusinessAction::Back if self.business_state.page.parent().is_none() => {
+                self.go(Destination::Chats, cx);
+                return;
+            }
+            BusinessAction::FocusField(field) => {
+                self.text_target = match field {
+                    business::FieldId::CatalogSearch => TextTarget::BusinessCatalogSearch,
+                    business::FieldId::OrdersSearch => TextTarget::BusinessOrdersSearch,
+                    // Form fields paint the draft; text entry
+                    // for them has no editor entity yet.
+                    _ => TextTarget::None,
+                };
+                self.business_state.apply(action);
+                self.pending_focus = PendingFocus::Shell;
+                cx.notify();
+                return;
+            }
+            BusinessAction::AddToCart(product_id) => {
+                // The cart needs the product itself from the
+                // catalog data; an empty catalog has none.
+                let product = self
+                    .business_catalog
+                    .products
+                    .iter()
+                    .find(|product| &product.id == product_id)
+                    .cloned();
+                match product {
+                    Some(product) => {
+                        self.business_state.cart.add(product);
+                        self.business_state.page = business::BusinessPage::Cart;
+                        cx.notify();
+                    }
+                    None => self.unavailable("Add to cart", cx),
+                }
+                return;
+            }
+            BusinessAction::EditQuickReply(id) => {
+                self.business_state.quick_reply_draft = match id {
+                    Some(id) => {
+                        let _ = id;
+                        business::QuickReplyDraft::default()
+                    }
+                    None => business::QuickReplyDraft::default(),
+                };
+                self.business_state.page = business::BusinessPage::QuickReplyEditor;
+                cx.notify();
+                return;
+            }
+            BusinessAction::EditLabel(_) => {
+                self.business_state.label_draft = business::LabelDraft::default();
+                self.business_state.page = business::BusinessPage::LabelEditor;
+                cx.notify();
+                return;
+            }
+            BusinessAction::EditCatalogItem(_) => {
+                self.business_state.product_draft = business::ProductDraft::default();
+                self.business_state.page = business::BusinessPage::CatalogItemEditor;
+                cx.notify();
+                return;
+            }
+            BusinessAction::FilterByLabel(_) => {
+                self.go(Destination::Chats, cx);
+                return;
+            }
+            _ => {}
+        }
+        if self.business_state.apply(action.clone()) {
+            cx.notify();
+            return;
+        }
+        let what = match action {
+            BusinessAction::RetryCatalog
+            | BusinessAction::LoadMoreCatalog
+            | BusinessAction::RetryCollections
+            | BusinessAction::RetryOrder
+            | BusinessAction::RetryProfile => "Business retry",
+            BusinessAction::MessageBusiness(_) => "Message business",
+            BusinessAction::PlaceOrder => "Place order",
+            BusinessAction::SetOrderAccepted(_) => "Order status update",
+            BusinessAction::OpenLink(_) => "Open link",
+            BusinessAction::ShareProfile => "Share profile",
+            BusinessAction::AddContact => "Add contact",
+            BusinessAction::EditProfileField(_) => "Profile field editing",
+            BusinessAction::SaveProfile => "Save profile",
+            BusinessAction::SaveHours => "Save hours",
+            BusinessAction::SaveAutoMessage(_) => "Save automatic message",
+            BusinessAction::SaveQuickReply => "Save quick reply",
+            BusinessAction::DeleteQuickReply => "Delete quick reply",
+            BusinessAction::SaveLabel => "Save label",
+            BusinessAction::DeleteLabel => "Delete label",
+            BusinessAction::SaveCatalogItem => "Save catalog item",
+            BusinessAction::DeleteCatalogItem => "Delete catalog item",
+            BusinessAction::AddPaymentMethod => "Add payment method",
+            BusinessAction::OpenPaymentMethod(_) => "Payment method",
+            BusinessAction::OpenPaymentRecord(_) => "Payment record",
+            BusinessAction::SetRecipients { .. } => "Recipient list picker",
+            _ => "Business action",
+        };
+        self.unavailable(what, cx);
+    }
+
+    // -- media --------------------------------------------------------------
+
+    /// Gallery items resolved from the backend messages:
+    /// photos, documents and links, newest first. The demo
+    /// messages carry no pixels, so tiles paint their
+    /// placeholder; nothing is invented to fill them.
+    fn media_items(&self) -> Vec<media::MediaItem> {
+        let mut items = Vec::new();
+        for chat in self.model().chats() {
+            let Ok(messages) = self.backend.messages(chat.id) else {
+                continue;
+            };
+            for message in messages {
+                let kind = match message.kind {
+                    MessageKind::Image => media::MediaKind::Photo,
+                    MessageKind::Document => media::MediaKind::Document {
+                        name: message.body.clone(),
+                        size_bytes: 0,
+                        page_count: None,
+                    },
+                    MessageKind::Text => {
+                        let Some(url) = message
+                            .body
+                            .split_whitespace()
+                            .find(|word| word.starts_with("http"))
+                        else {
+                            continue;
+                        };
+                        media::MediaKind::Link {
+                            url: url.to_owned(),
+                            title: String::new(),
+                        }
+                    }
+                    MessageKind::Voice | MessageKind::Location => continue,
+                };
+                let mut item = media::MediaItem::photo(
+                    message.id.0,
+                    match &message.sender {
+                        Sender::Me => "You".to_owned(),
+                        Sender::Other(name) => name.clone(),
+                    },
+                    crate::model::format_day_label(
+                        message.sent_at,
+                        self.model().now_minutes(),
+                    ),
+                );
+                item.chat = Some(chat.id);
+                item.chat_name = chat.name.clone();
+                item.caption = match message.kind {
+                    MessageKind::Image => message.body.clone(),
+                    _ => String::new(),
+                };
+                item.kind = kind;
+                item.starred = message.starred;
+                item.mine = matches!(message.sender, Sender::Me);
+                items.push((message.sent_at, item));
+            }
+        }
+        items.sort_by_key(|(sent_at, _)| std::cmp::Reverse(*sent_at));
+        items.into_iter().map(|(_, item)| item).collect()
+    }
+
+    fn on_media_action(&mut self, action: MediaAction, cx: &mut Context<Self>) {
+        match action {
+            MediaAction::CloseGallery => self.go(Destination::Chats, cx),
+            MediaAction::SelectTab(tab) => {
+                self.gallery_state.set_tab(tab);
+                cx.notify();
+            }
+            MediaAction::OpenItem(id) => {
+                let items = self.media_items();
+                let opened = items
+                    .iter()
+                    .find(|item| item.id == id)
+                    .is_some_and(|item| self.gallery_state.open_viewer(item));
+                if !opened {
+                    self.unavailable("Open media item", cx);
+                } else {
+                    self.focus_return = self.focus_stop.clone();
+                    self.focus_stop = Some("media-viewer".to_owned());
+                    cx.notify();
+                }
+            }
+            MediaAction::ToggleSelect(id) => {
+                self.gallery_state.toggle_select(id);
+                cx.notify();
+            }
+            MediaAction::EnterSelection => {
+                self.gallery_state.set_selecting(true);
+                cx.notify();
+            }
+            MediaAction::SelectAllVisible => {
+                let items = self.media_items();
+                self.gallery_state.select_all_visible(&items);
+                cx.notify();
+            }
+            MediaAction::ClearSelection => {
+                self.gallery_state.clear_selection();
+                cx.notify();
+            }
+            MediaAction::ForwardSelection => self.unavailable("Forward media", cx),
+            MediaAction::DeleteSelection => self.unavailable("Delete media", cx),
+            MediaAction::OpenItemMenu(id) => {
+                self.gallery_state.menu_for = Some(id);
+                cx.notify();
+            }
+            MediaAction::CloseItemMenu => {
+                self.gallery_state.menu_for = None;
+                cx.notify();
+            }
+            MediaAction::Item { id, action } => self.on_media_item(id, action, cx),
+            MediaAction::ViewerClose => {
+                self.gallery_state.close_viewer();
+                self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+                cx.notify();
+            }
+            MediaAction::ViewerPrevious | MediaAction::ViewerNext => {
+                let items = self.media_items();
+                let viewable = self.gallery_state.viewable_ids(&items);
+                if let Some(viewer) = &mut self.gallery_state.viewer {
+                    if action == MediaAction::ViewerPrevious {
+                        viewer.previous(&viewable);
+                    } else {
+                        viewer.next(&viewable);
+                    }
+                }
+                cx.notify();
+            }
+            MediaAction::ViewerTogglePlay => {
+                if let Some(viewer) = &mut self.gallery_state.viewer {
+                    viewer.playing = !viewer.playing;
+                }
+                cx.notify();
+            }
+            MediaAction::ViewerSeekBy(delta) => {
+                let items = self.media_items();
+                let duration = self
+                    .gallery_state
+                    .viewer
+                    .as_ref()
+                    .and_then(|viewer| items.iter().find(|item| item.id == viewer.current))
+                    .and_then(|item| item.kind.duration_secs())
+                    .unwrap_or(0);
+                if let Some(viewer) = &mut self.gallery_state.viewer {
+                    viewer.seek_by(delta, duration);
+                }
+                cx.notify();
+            }
+            MediaAction::ViewerZoomIn => {
+                if let Some(viewer) = &mut self.gallery_state.viewer {
+                    viewer.zoom_in();
+                }
+                cx.notify();
+            }
+            MediaAction::ViewerZoomOut => {
+                if let Some(viewer) = &mut self.gallery_state.viewer {
+                    viewer.zoom_out();
+                }
+                cx.notify();
+            }
+            MediaAction::ViewerZoomReset => {
+                if let Some(viewer) = &mut self.gallery_state.viewer {
+                    viewer.zoom = 1.0;
+                }
+                cx.notify();
+            }
+            MediaAction::ViewerToggleChrome => {
+                if let Some(viewer) = &mut self.gallery_state.viewer {
+                    viewer.chrome = !viewer.chrome;
+                }
+                cx.notify();
+            }
+            MediaAction::ViewerToggleFullscreen => {
+                if let Some(viewer) = &mut self.gallery_state.viewer {
+                    viewer.fullscreen = !viewer.fullscreen;
+                }
+                cx.notify();
+            }
+            MediaAction::ViewerJump(id) => {
+                if let Some(viewer) = &mut self.gallery_state.viewer {
+                    viewer.current = id;
+                    viewer.playing = false;
+                    viewer.position_secs = 0.0;
+                    viewer.zoom = 1.0;
+                }
+                cx.notify();
+            }
+            MediaAction::Attach(kind) => self.on_attach_kind(kind, cx),
+            MediaAction::CloseAttach => {
+                self.attach_state.close();
+                cx.notify();
+            }
+            MediaAction::RemoveStaged(_) | MediaAction::ToggleStagedViewOnce => {
+                self.unavailable("Staged attachments", cx)
+            }
+            MediaAction::SendStaged => self.unavailable("Send attachments", cx),
+            MediaAction::SelectPickerTab(tab) => {
+                self.picker_state.tab = tab;
+                cx.notify();
+            }
+            MediaAction::SelectEmojiCategory(category) => {
+                self.picker_state.category = category;
+                cx.notify();
+            }
+            MediaAction::SetSkinTone(tone) => {
+                self.picker_state.skin_tone = tone;
+                cx.notify();
+            }
+            MediaAction::SelectStickerPack(pack) => {
+                self.picker_state.pack = pack;
+                cx.notify();
+            }
+            MediaAction::PickEmoji(glyph) => {
+                self.pending_emoji = Some(glyph);
+                cx.notify();
+            }
+            MediaAction::PickSticker(_) => self.unavailable("Send sticker", cx),
+            MediaAction::ToggleStickerFavorite(_) => {
+                self.unavailable("Sticker favorites", cx)
+            }
+            MediaAction::PickGif(_) => self.unavailable("Send GIF", cx),
+            MediaAction::LocationSearch => self.unavailable("Place search", cx),
+            MediaAction::PickPlace(_) => self.unavailable("Pick place", cx),
+            MediaAction::LocationZoomBy(steps) => {
+                self.location_state.zoom_by(steps);
+                cx.notify();
+            }
+            MediaAction::SendLocation => self.unavailable("Send location", cx),
+            MediaAction::CloseLocation
+            | MediaAction::CloseContacts
+            | MediaAction::ClosePoll
+            | MediaAction::CloseEvent => {
+                self.media_overlay = None;
+                self.text_target = TextTarget::None;
+                cx.notify();
+            }
+            MediaAction::ToggleContact(id) => {
+                self.contact_state.toggle(id);
+                cx.notify();
+            }
+            MediaAction::SendContacts => self.unavailable("Send contacts", cx),
+            MediaAction::PollAddOption => {
+                self.poll_draft.add_option();
+                cx.notify();
+            }
+            MediaAction::PollRemoveOption(index) => {
+                self.poll_draft.remove_option(index);
+                cx.notify();
+            }
+            MediaAction::PollToggleMultiple => {
+                self.poll_draft.allow_multiple = !self.poll_draft.allow_multiple;
+                cx.notify();
+            }
+            MediaAction::SendPoll => self.unavailable("Send poll", cx),
+            MediaAction::EventToggleExtraGuests => {
+                self.event_draft.allow_extra_guests = !self.event_draft.allow_extra_guests;
+                cx.notify();
+            }
+            MediaAction::CreateEvent => self.unavailable("Create event", cx),
+            MediaAction::FocusField(field) => {
+                self.media_focused = Some(field);
+                self.text_target = match field {
+                    media::FieldId::GallerySearch => TextTarget::GallerySearch,
+                    media::FieldId::PickerSearch => TextTarget::PickerSearch,
+                    media::FieldId::LocationSearch => TextTarget::LocationSearch,
+                    media::FieldId::ContactSearch => TextTarget::ContactSearch,
+                    // Draft fields paint caller text; entry
+                    // has no editor entity yet.
+                    _ => TextTarget::None,
+                };
+                self.pending_focus = PendingFocus::Shell;
+                cx.notify();
+            }
+            MediaAction::ClearSearch(target) => {
+                match target {
+                    media::SearchTarget::Gallery => self.gallery_state.query.clear(),
+                    media::SearchTarget::Picker => self.picker_state.query.clear(),
+                    media::SearchTarget::Location => self.location_state.query.clear(),
+                    media::SearchTarget::Contact => self.contact_state.query.clear(),
+                }
+                cx.notify();
+            }
+        }
+    }
+
+    fn on_media_item(
+        &mut self,
+        id: media::MediaId,
+        action: media::ItemAction,
+        cx: &mut Context<Self>,
+    ) {
+        self.gallery_state.menu_for = None;
+        match action {
+            media::ItemAction::Open => self.on_media_action(MediaAction::OpenItem(id), cx),
+            media::ItemAction::ToggleStar => {
+                self.with_model_mut(|model| model.toggle_starred(MessageId(id.0)));
+                cx.notify();
+            }
+            media::ItemAction::CopyLink => {
+                let link = self.media_items().into_iter().find_map(|item| {
+                    if item.id != id {
+                        return None;
+                    }
+                    match item.kind {
+                        media::MediaKind::Link { url, .. } => Some(url),
+                        _ => None,
+                    }
+                });
+                if let Some(url) = link {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(url));
+                    self.toast(ToastKind::Info, "Link copied", None, cx);
+                }
+            }
+            media::ItemAction::ShowInChat => {
+                let chat = self
+                    .media_items()
+                    .iter()
+                    .find(|item| item.id == id)
+                    .and_then(|item| item.chat);
+                match chat {
+                    Some(chat) => self.activate_chat(chat, cx),
+                    None => cx.notify(),
+                }
+            }
+            media::ItemAction::Forward => self.unavailable("Forward media", cx),
+            media::ItemAction::Download => self.unavailable("Download media", cx),
+            media::ItemAction::Delete => self.unavailable("Delete media", cx),
+        }
+    }
+
+    fn on_attach_kind(&mut self, kind: AttachKind, cx: &mut Context<Self>) {
+        self.attach_state.close();
+        match kind {
+            AttachKind::Location => self.media_overlay = Some(MediaOverlay::Location),
+            AttachKind::Contact => self.media_overlay = Some(MediaOverlay::Contacts),
+            AttachKind::Poll => self.media_overlay = Some(MediaOverlay::Poll),
+            AttachKind::Event => self.media_overlay = Some(MediaOverlay::Event),
+            // Platform file and camera dialogs have no
+            // backing in this shell yet.
+            AttachKind::PhotoVideo => {
+                self.unavailable("Photo and video picker", cx);
+                return;
+            }
+            AttachKind::Document => {
+                self.unavailable("Document picker", cx);
+                return;
+            }
+            AttachKind::Audio => {
+                self.unavailable("Audio picker", cx);
+                return;
+            }
+            AttachKind::Camera => {
+                self.unavailable("Camera", cx);
+                return;
+            }
+        }
+        self.focus_return = self.focus_stop.clone();
+        self.focus_stop = Some("media-picker".to_owned());
+        self.pending_focus = PendingFocus::Shell;
+        cx.notify();
+    }
+
+    // -- connect ------------------------------------------------------------
+
+    /// Connect strings with the catalog's wording where the
+    /// core subset carries the key.
+    fn connect_strings(&self) -> ConnectStrings {
+        let mut strings = ConnectStrings::default();
+        strings.back = self.label("common.back", strings.back);
+        strings.close = self.label("common.close", strings.close);
+        strings.add_account = self.label("account.add_account", strings.add_account);
+        strings.log_out = self.label("account.log_out", strings.log_out);
+        strings.quit = self.label("account.quit", strings.quit);
+        strings
+    }
+
+    fn open_bug_center(&mut self, cx: &mut Context<Self>) {
+        self.platform.bugs.mark_opened();
+        self.bug_open = true;
+        self.focus_return = self.focus_stop.clone();
+        self.focus_stop = Some("bug-center".to_owned());
+        self.pending_focus = PendingFocus::Shell;
+        cx.notify();
+    }
+
+    fn on_connect_action(&mut self, action: ConnectAction, cx: &mut Context<Self>) {
+        match action {
+            ConnectAction::Back | ConnectAction::TryDemo => {
+                self.account_open = false;
+                self.go(Destination::Chats, cx);
+            }
+            ConnectAction::SetPairMode(mode) => {
+                self.platform.connect.pair_mode = mode;
+                self.phone_form.picker_open = false;
+                cx.notify();
+            }
+            ConnectAction::ToggleCountryPicker => {
+                self.phone_form.picker_open = !self.phone_form.picker_open;
+                cx.notify();
+            }
+            ConnectAction::FocusCountrySearch
+            | ConnectAction::FocusPhoneNumber
+            | ConnectAction::FocusPasskeyPin => {
+                // The editors belong to a text field this
+                // shell does not own yet; focus intent is
+                // recorded on the shell root.
+                self.pending_focus = PendingFocus::Shell;
+                cx.notify();
+            }
+            ConnectAction::PickCountry(iso) => {
+                if let Some(country) =
+                    self.phone_form.countries.iter().find(|c| c.iso == iso).cloned()
+                {
+                    self.phone_form.country_name = country.name;
+                    self.phone_form.flag = country.flag;
+                    self.phone_form.dial_code = country.dial;
+                    self.phone_form.selected_iso = country.iso;
+                }
+                self.phone_form.picker_open = false;
+                cx.notify();
+            }
+            ConnectAction::MyProfile => {
+                self.account_open = false;
+                self.go(Destination::Surface(Surface::Settings), cx);
+            }
+            ConnectAction::ManageProfiles | ConnectAction::AddAccount => {
+                self.account_open = false;
+                self.go(Destination::Connect, cx);
+            }
+            ConnectAction::LockNow => {
+                self.account_open = false;
+                self.go(Destination::Surface(Surface::Lock), cx);
+            }
+            ConnectAction::BannerRetry => {
+                self.banner_dismissed = false;
+                cx.notify();
+            }
+            ConnectAction::BannerDismiss => {
+                self.banner_dismissed = true;
+                cx.notify();
+            }
+            ConnectAction::UpdateLater => {
+                cx.notify();
+            }
+            ConnectAction::ClosePanel => {
+                self.bug_open = false;
+                self.focus_stop =
+                    self.focus_return.take().or_else(|| self.focus_stop.clone());
+                cx.notify();
+            }
+            ConnectAction::FocusBugSearch => {
+                self.text_target = TextTarget::BugSearch;
+                self.pending_focus = PendingFocus::Shell;
+                cx.notify();
+            }
+            ConnectAction::ClearBugSearch => {
+                self.bug_query.clear();
+                cx.notify();
+            }
+            ConnectAction::SetBugFilter(filter) => {
+                self.bug_filter = filter;
+                cx.notify();
+            }
+            ConnectAction::ToggleBugDetails(index) => {
+                self.bug_expanded =
+                    if self.bug_expanded == Some(index) { None } else { Some(index) };
+                cx.notify();
+            }
+            ConnectAction::SetBugState(index, state) => {
+                let version = (state == platform::IssueState::Fixed)
+                    .then(|| env!("CARGO_PKG_VERSION").to_owned());
+                self.platform.bugs.set_state(index, state, version);
+                cx.notify();
+            }
+            ConnectAction::DismissBug(index) => {
+                self.platform.bugs.dismiss(index);
+                self.bug_expanded = None;
+                cx.notify();
+            }
+            ConnectAction::ClearBugs => {
+                self.platform.bugs.clear();
+                self.bug_expanded = None;
+                cx.notify();
+            }
+            ConnectAction::CopyBugDetails(index) => {
+                let text = index
+                    .and_then(|index| self.platform.bugs.entries().get(index))
+                    .map(|entry| entry.message.clone());
+                match text {
+                    Some(text) => {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                        self.toast(ToastKind::Info, "Error details copied", None, cx);
+                    }
+                    None => self.unavailable("Copy error details", cx),
+                }
+            }
+            _ => {
+                let what = match action {
+                    ConnectAction::NeedHelp => "Help Center",
+                    ConnectAction::RequestPairCode => "Pairing code request",
+                    ConnectAction::RetryStart => "Connect retry",
+                    ConnectAction::StartFresh => "Start fresh",
+                    ConnectAction::GetStarted => "Get started",
+                    ConnectAction::TermsPrivacy => "Terms and Privacy Policy",
+                    ConnectAction::StartPasskeyCeremony(_) => "Passkey ceremony",
+                    ConnectAction::AnswerPasskeyPin => "Passkey PIN",
+                    ConnectAction::CancelPasskeyPin => "Passkey PIN cancel",
+                    ConnectAction::ConfirmPasskey => "Passkey confirmation",
+                    ConnectAction::SwitchAccount(_) => "Switch account",
+                    ConnectAction::ExitDemo => "Exit demo",
+                    ConnectAction::LogOut => "Log out",
+                    ConnectAction::Quit => "Quit",
+                    ConnectAction::UpdatePrimary => "Update",
+                    ConnectAction::UpdateReleasePage => "Release page",
+                    ConnectAction::CrashRestart => "Restart",
+                    ConnectAction::ReportBug(_) => "Report bug",
+                    ConnectAction::ReportAllBugs => "Report all bugs",
+                    ConnectAction::CopyBugBundle => "Copy bug bundle",
+                    ConnectAction::ExportBugBundle => "Export bug bundle",
+                    _ => "Connect action",
+                };
+                self.unavailable(what, cx);
+            }
         }
     }
 
@@ -1007,8 +2050,8 @@ impl Shell {
             self.toast(ToastKind::Info, "Select a chat first", None, cx);
             return;
         };
-        let was_muted = self.model.chat(id).is_some_and(|chat| chat.muted);
-        self.model.toggle_muted(id);
+        let was_muted = self.model().chat(id).is_some_and(|chat| chat.muted);
+        let _ = self.backend.set_muted(id, !was_muted);
         self.toast(
             ToastKind::Info,
             if was_muted { "Notifications unmuted" } else { "Notifications muted" },
@@ -1019,7 +2062,11 @@ impl Shell {
 
     fn attach_requested(&mut self, cx: &mut Context<Self>) {
         if self.open_chat.is_some() {
-            self.open_menu(MenuKind::Attach, cx);
+            self.attach_state.open_first(&[]);
+            self.focus_return = self.focus_stop.clone();
+            self.focus_stop = Some("media-attach".to_owned());
+            self.pending_focus = PendingFocus::Shell;
+            cx.notify();
         } else {
             self.toast(ToastKind::Info, "Select a chat first", None, cx);
         }
@@ -1034,7 +2081,7 @@ impl Shell {
         match event {
             ComposerEvent::Send(text) => {
                 if let Some(id) = self.open_chat {
-                    if self.model.send_message_to(id, &text).is_some() {
+                    if self.backend.send_message(id, &text).is_ok() {
                         self.refresh_rows(RowsRefresh::Append);
                         conversation::scroll_to_bottom(&self.list_state);
                     }
@@ -1056,10 +2103,10 @@ impl Shell {
                 );
             }
             ComposerEvent::Changed => {
-                self.search_focused = false;
+                self.text_target = TextTarget::None;
                 if let Some(id) = self.open_chat {
                     let text = composer.read(cx).text().to_owned();
-                    self.model.set_draft(id, &text);
+                    self.with_model_mut(|model| model.set_draft(id, &text));
                 }
                 cx.notify();
             }
@@ -1073,7 +2120,8 @@ impl Shell {
             modal_open: matches!(self.dialog, Some(DialogKind::Confirm { .. })),
             locked: self.destination == Destination::Surface(Surface::Lock),
             shortcuts_dialog_open: matches!(self.dialog, Some(DialogKind::Shortcuts)),
-            connect_gate: false,
+            connect_gate: self.destination == Destination::Connect
+                && self.platform.connect.gate_holds(),
         }
     }
 
@@ -1102,7 +2150,8 @@ impl Shell {
             ShortcutAction::ToggleArchive => self.toggle_archive_open(cx),
             ShortcutAction::TogglePin => {
                 if let Some(id) = self.open_chat {
-                    if !self.model.toggle_pinned(id) {
+                    let pinned = self.model().chat(id).is_some_and(|chat| chat.pinned);
+                    if self.backend.set_pinned(id, !pinned).is_err() {
                         self.toast(
                             ToastKind::Info,
                             format!("You can pin up to {} chats", crate::model::MAX_PINNED_CHATS),
@@ -1117,7 +2166,7 @@ impl Shell {
             ShortcutAction::ToggleMute => self.toggle_mute_open(cx),
             ShortcutAction::MarkUnread => {
                 if let Some(id) = self.open_chat {
-                    self.model.mark_unread(id);
+                    let _ = self.backend.mark_unread(id);
                     cx.notify();
                 }
             }
@@ -1141,10 +2190,15 @@ impl Shell {
             ShortcutAction::ChatInfo => self.toggle_drawer(cx),
             ShortcutAction::AttachOptions => self.attach_requested(cx),
             ShortcutAction::EmojiPanel => {
+                self.picker_state.tab = PickerTab::Emoji;
                 self.emoji_open = !self.emoji_open;
                 cx.notify();
             }
-            ShortcutAction::StickerPanel => self.unavailable("Stickers", cx),
+            ShortcutAction::StickerPanel => {
+                self.picker_state.tab = PickerTab::Stickers;
+                self.emoji_open = true;
+                cx.notify();
+            }
             ShortcutAction::VoiceSpeedUp | ShortcutAction::VoiceSpeedDown => {
                 self.unavailable("Voice playback speed", cx)
             }
@@ -1163,16 +2217,49 @@ impl Shell {
         if self.dialog.is_some() {
             self.dialog = None;
             self.dialog_state.close();
+            self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
         } else if self.menu.is_some() {
             self.close_menu();
+        } else if self.bug_open {
+            self.bug_open = false;
+            self.text_target = TextTarget::None;
+            self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+        } else if self.account_open {
+            self.account_open = false;
+        } else if self.media_overlay.is_some() {
+            self.media_overlay = None;
+            self.text_target = TextTarget::None;
+            self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+        } else if self.attach_state.open {
+            self.attach_state.close();
+            self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
         } else if self.emoji_open {
             self.emoji_open = false;
-        } else if self.search_focused {
-            self.search_focused = false;
+            self.text_target = TextTarget::None;
+        } else if self.destination == Destination::Surface(Surface::Media)
+            && self.gallery_state.escape()
+        {
+            // Menu, viewer, then selection unwind inside
+            // the gallery before the destination itself.
+        } else if self.text_target == TextTarget::ChatSearch {
+            self.text_target = TextTarget::None;
             self.search_text.clear();
-            self.model.clear_search();
+            self.with_model_mut(|model| model.clear_search());
         } else if self.platform.drawer_open {
             self.platform.drawer_open = false;
+        } else if self.destination == Destination::Business
+            && self.business_state.page.parent().is_some()
+        {
+            self.business_state.apply(BusinessAction::Back);
+        } else if self.destination == Destination::Surface(Surface::Settings)
+            && self.settings_state.page.parent().is_some()
+        {
+            self.settings_state.apply(SettingsAction::Back);
+        } else if self.destination != Destination::Chats
+            && self.destination != Destination::Surface(Surface::Lock)
+        {
+            self.go(Destination::Chats, cx);
+            return;
         } else if self.platform.mode.is_single_pane()
             && self.mobile_page == MobilePage::Conversation
         {
@@ -1189,7 +2276,7 @@ impl Shell {
 
     fn step_chat(&mut self, delta: i32, cx: &mut Context<Self>) {
         let visible: Vec<ChatId> =
-            self.model.visible_chats().iter().map(|chat| chat.id).collect();
+            self.model().visible_chats().iter().map(|chat| chat.id).collect();
         if let Some(id) = stepped_chat(&visible, self.open_chat, delta) {
             self.activate_chat(id, cx);
         }
@@ -1200,8 +2287,8 @@ impl Shell {
             self.toast(ToastKind::Info, "Select a chat first", None, cx);
             return;
         };
-        let was_archived = self.model.chat(id).is_some_and(|chat| chat.archived);
-        self.model.toggle_archived(id);
+        let was_archived = self.model().chat(id).is_some_and(|chat| chat.archived);
+        let _ = self.backend.set_archived(id, !was_archived);
         if !was_archived {
             // Archiving the open chat closes the pane, the
             // native move; the model already dropped its
@@ -1306,28 +2393,122 @@ impl Shell {
             return;
         }
 
-        if self.search_focused {
+        if self.attach_state.open {
+            if let Some(nav) = nav {
+                if let Some(kind) = self.attach_state.handle_key(nav, &[]) {
+                    self.on_attach_kind(kind, cx);
+                } else if nav == NavKey::Escape {
+                    self.escape(cx);
+                } else {
+                    cx.notify();
+                }
+                cx.stop_propagation();
+            }
+            return;
+        }
+
+        if self.gallery_state.viewer.is_some() {
+            if let Some(nav) = nav {
+                let items = self.media_items();
+                let viewable = self.gallery_state.viewable_ids(&items);
+                let consumed = self
+                    .gallery_state
+                    .viewer
+                    .as_mut()
+                    .is_some_and(|viewer| viewer.handle_key(nav, &viewable));
+                if consumed {
+                    cx.notify();
+                    cx.stop_propagation();
+                    return;
+                }
+                if nav == NavKey::Escape {
+                    self.escape(cx);
+                    cx.stop_propagation();
+                    return;
+                }
+            }
+        }
+
+        if self.text_target != TextTarget::None {
             match key {
                 "backspace" => {
-                    self.search_text.pop();
-                    let query = self.search_text.clone();
-                    self.model.set_search_query(&query);
+                    self.edit_text_target(|text| {
+                        text.pop();
+                    });
                     cx.notify();
                     cx.stop_propagation();
                 }
                 "escape" => self.escape(cx),
+                "tab" => self.walk_focus(event.keystroke.modifiers.shift, cx),
                 _ => {
                     if let Some(text) = event.keystroke.key_char.as_deref() {
                         if !text.chars().any(char::is_control) {
-                            self.search_text.push_str(text);
-                            let query = self.search_text.clone();
-                            self.model.set_search_query(&query);
+                            let text = text.to_owned();
+                            self.edit_text_target(|target| target.push_str(&text));
                             cx.notify();
                             cx.stop_propagation();
                         }
                     }
                 }
             }
+            return;
+        }
+
+        // Tab walks the accessibility focus registry; the
+        // stop it lands on is the shell's focus record, and
+        // the composer stop hands real focus to the composer
+        // entity, every other stop to the shell root.
+        if key == "tab" {
+            self.walk_focus(event.keystroke.modifiers.shift, cx);
+            cx.stop_propagation();
+        } else if key == "escape" {
+            self.escape(cx);
+            cx.stop_propagation();
+        }
+    }
+
+    fn walk_focus(&mut self, backwards: bool, cx: &mut Context<Self>) {
+        let current = self.focus_stop.as_deref();
+        let next = if backwards {
+            self.focus_registry.previous(current)
+        } else {
+            self.focus_registry.next(current)
+        };
+        if let Some(entry) = next {
+            let id = entry.id.clone();
+            self.pending_focus = if id == "composer" {
+                PendingFocus::Composer
+            } else {
+                PendingFocus::Shell
+            };
+            self.focus_stop = Some(id);
+            cx.notify();
+        }
+    }
+
+    /// Apply one typing edit to the field the shell is
+    /// editing, then mirror the chat search into the model
+    /// the list filters by.
+    fn edit_text_target(&mut self, edit: impl FnOnce(&mut String)) {
+        match self.text_target {
+            TextTarget::None => {}
+            TextTarget::ChatSearch => {
+                edit(&mut self.search_text);
+                let query = self.search_text.clone();
+                self.with_model_mut(|model| model.set_search_query(&query));
+            }
+            TextTarget::SettingsSearch => edit(&mut self.settings_search),
+            TextTarget::GallerySearch => edit(&mut self.gallery_state.query),
+            TextTarget::PickerSearch => edit(&mut self.picker_state.query),
+            TextTarget::BusinessCatalogSearch => {
+                edit(&mut self.business_state.catalog_query)
+            }
+            TextTarget::BusinessOrdersSearch => {
+                edit(&mut self.business_state.orders_query)
+            }
+            TextTarget::BugSearch => edit(&mut self.bug_query),
+            TextTarget::LocationSearch => edit(&mut self.location_state.query),
+            TextTarget::ContactSearch => edit(&mut self.contact_state.query),
         }
     }
 
@@ -1335,15 +2516,15 @@ impl Shell {
 
     fn badge(&self, destination: Destination) -> u32 {
         match destination {
-            Destination::Chats => self.model.unread_badge_count(),
+            Destination::Chats => self.backend.unread_badge_count(),
             Destination::Surface(Surface::Status) => {
-                self.model.unseen_status_count() as u32
+                self.model().unseen_status_count() as u32
             }
             Destination::Surface(Surface::Channels) => {
-                self.model.channel_unread_count()
+                self.backend.channel_unread_count()
             }
-            Destination::Surface(Surface::Calls) => self.model.missed_call_count() as u32,
-            Destination::Surface(_) => 0,
+            Destination::Surface(Surface::Calls) => self.backend.missed_call_count() as u32,
+            Destination::Surface(_) | Destination::Business | Destination::Connect => 0,
         }
     }
 
@@ -1354,7 +2535,7 @@ impl Shell {
             .map(|item| self.nav_button(theme, *item, cx))
             .collect();
         let initial = self
-            .model
+            .model()
             .settings
             .profile_name
             .chars()
@@ -1378,6 +2559,8 @@ impl Shell {
                 "nav-theme",
                 if self.scheme.is_dark() { "Light theme" } else { "Dark theme" },
                 "\u{25d0}",
+                self.scheme.is_dark(),
+                cx,
                 cx,
                 |shell, cx| shell.toggle_scheme(cx),
             ))
@@ -1385,7 +2568,8 @@ impl Shell {
                 theme,
                 NavItem {
                     destination: Destination::Surface(Surface::Settings),
-                    label: "Settings",
+                    label_key: "nav.settings",
+                    fallback: "Settings",
                     glyph: "\u{2699}",
                     id: "nav-settings",
                     bottom_bar: true,
@@ -1393,10 +2577,12 @@ impl Shell {
                 cx,
             ))
             .child(
-                div()
-                    .id("nav-profile")
-                    .role(gpui::Role::Button)
-                    .aria_label("Profile")
+                a11y::disclosure_button(
+                    self.label("settings.panel_profile", "Profile"),
+                    self.account_open,
+                )
+                .with_accessibility_id("nav-profile")
+                .apply(div().id("nav-profile"))
                     .size(px(40.0))
                     .rounded_full()
                     .flex()
@@ -1408,7 +2594,12 @@ impl Shell {
                     .cursor_pointer()
                     .child(initial)
                     .on_click(cx.listener(|shell, _event, _window, cx| {
-                        shell.go(Destination::Surface(Surface::Settings), cx);
+                        shell.account_open = !shell.account_open;
+                        if shell.account_open {
+                            shell.focus_return = shell.focus_stop.clone();
+                            shell.focus_stop = Some("account-switcher".to_owned());
+                        }
+                        cx.notify();
                     })),
             )
     }
@@ -1422,10 +2613,18 @@ impl Shell {
         let colors = theme.colors;
         let active = self.destination == item.destination;
         let badge = self.badge(item.destination);
-        div()
-            .id(item.id)
-            .role(gpui::Role::Button)
-            .aria_label(item.label)
+        let focused = self.focus_stop.as_deref() == Some(item.id);
+        let mut node = a11y::toggle_button(item.label(self.locale), active)
+            .with_accessibility_id(item.id);
+        if badge > 0 {
+            node = node.with_description(i18n::plural(
+                "nav.badge_unread_one",
+                "nav.badge_unread",
+                u64::from(badge),
+                self.locale,
+            ));
+        }
+        node.apply(div().id(item.id))
             .relative()
             .size(px(48.0))
             .flex_none()
@@ -1434,6 +2633,9 @@ impl Shell {
             .items_center()
             .justify_center()
             .when(active, |button| button.bg(colors.chip_active.gpui()))
+            .when(focused, |button| {
+                button.border_2().border_color(colors.accent.gpui())
+            })
             .text_color(
                 if active { colors.accent } else { colors.text_secondary }.gpui(),
             )
@@ -1455,14 +2657,14 @@ impl Shell {
         id: &'static str,
         label: &'static str,
         glyph: &'static str,
+        pressed: bool,
         cx: &mut Context<Self>,
         action: fn(&mut Self, &mut Context<Self>),
     ) -> gpui::Stateful<Div> {
         let colors = theme.colors;
-        div()
-            .id(id)
-            .role(gpui::Role::Button)
-            .aria_label(label)
+        a11y::toggle_button(label, pressed)
+            .with_accessibility_id(id)
+            .apply(div().id(id))
             .size(px(48.0))
             .flex_none()
             .rounded(px(theme.radius.panel))
@@ -1483,23 +2685,28 @@ impl Shell {
         let colors = theme.colors;
         let settings = NavItem {
             destination: Destination::Surface(Surface::Settings),
-            label: "Settings",
+            label_key: "nav.settings",
+            fallback: "Settings",
             glyph: "\u{2699}",
             id: "bottom-settings",
             bottom_bar: true,
         };
-        let items: Vec<_> = NAV_ITEMS
+        let entries: Vec<NavItem> = NAV_ITEMS
             .iter()
             .filter(|item| item.bottom_bar)
             .copied()
             .chain([settings])
-            .map(|item| {
+            .collect();
+        let size = entries.len();
+        let items: Vec<_> = entries
+            .into_iter()
+            .enumerate()
+            .map(|(index, item)| {
                 let active = self.destination == item.destination;
                 let badge = self.badge(item.destination);
-                div()
-                    .id(item.id)
-                    .role(gpui::Role::Button)
-                    .aria_label(item.label)
+                a11y::tab(item.label(self.locale), active, index + 1, size)
+                    .with_accessibility_id(item.id)
+                    .apply(div().id(item.id))
                     .flex_1()
                     .h_full()
                     .flex()
@@ -1548,7 +2755,7 @@ impl Shell {
                                 }
                                 .gpui(),
                             )
-                            .child(item.label),
+                            .child(item.label(self.locale)),
                     )
                     .on_click(cx.listener(move |shell, _event, _window, cx| {
                         shell.go(item.destination, cx);
@@ -1570,26 +2777,105 @@ impl Shell {
     /// single-pane. The modules paint their fixed 440 pt; the
     /// wrapper clips or pads, never reflows them.
     fn panel(&mut self, theme: Theme, width: Option<f32>, cx: &mut Context<Self>) -> Div {
-        let content = match self.destination {
+        let content: gpui::AnyElement = match self.destination {
             Destination::Chats => chat_list::render(
                 theme,
-                &self.model,
+                self.model(),
                 &self.chat_list_state,
                 cx,
                 Self::on_chat_list_action,
-            ),
-            Destination::Surface(surface) => {
-                crate::surfaces::render(surface, self.scheme.is_dark())
+            )
+            .into_any_element(),
+            Destination::Business => {
+                let props = business::BusinessProps {
+                    theme,
+                    state: &self.business_state,
+                    own: true,
+                    business_name: &self.model().settings.profile_name,
+                    profile: &self.business_profile,
+                    catalog: &self.business_catalog,
+                    orders: &[],
+                    order_load: None,
+                    quick_replies: &[],
+                    labels: &[],
+                    payments: &self.business_payments,
+                    payment_methods: &[],
+                    payment_history: &[],
+                    now: None,
+                    width: business::WIDTH,
+                };
+                business::render(&props, cx, Self::on_business_action).into_any_element()
             }
+            Destination::Surface(Surface::Settings) => {
+                let blocked: Vec<settings_deep::PersonRow<'_>> = self
+                    .blocked_ids()
+                    .iter()
+                    .filter_map(|id| self.model().chat(*id))
+                    .map(|chat| settings_deep::PersonRow {
+                        name: &chat.name,
+                        subtitle: &chat.subtitle,
+                    })
+                    .collect();
+                let locked: Vec<settings_deep::PersonRow<'_>> = self
+                    .locked_ids()
+                    .iter()
+                    .filter_map(|id| self.model().chat(*id))
+                    .map(|chat| settings_deep::PersonRow {
+                        name: &chat.name,
+                        subtitle: &chat.subtitle,
+                    })
+                    .collect();
+                let settings = &self.model().settings;
+                let mut props =
+                    settings_deep::SettingsDeepProps::new(theme, &self.settings_state);
+                props.profile_name = &settings.profile_name;
+                props.about = &settings.about;
+                props.blocked = &blocked;
+                props.locked_chats = &locked;
+                props.version = Some(env!("CARGO_PKG_VERSION"));
+                props.search_query = &self.settings_search;
+                settings_deep::render(&props, cx, Self::on_settings_action)
+                    .into_any_element()
+            }
+            Destination::Surface(Surface::Media) => {
+                let items = self.media_items();
+                let mut props =
+                    media::GalleryProps::new(theme, &self.gallery_state, &items);
+                props.width = width.unwrap_or(440.0);
+                media::render_gallery(&props, cx, Self::on_media_action)
+            }
+            Destination::Surface(surface) => {
+                crate::surfaces::render(surface, self.scheme.is_dark()).into_any_element()
+            }
+            // The connect screen replaces the whole window in
+            // `render`; the panel never paints it.
+            Destination::Connect => div().into_any_element(),
         };
-        let wrapper = div()
+        let strings = self.connect_strings();
+        let banner = if self.banner_dismissed {
+            None
+        } else {
+            connect::connection_banner(
+                theme,
+                &self.connection,
+                &strings,
+                cx,
+                Self::on_connect_action,
+            )
+        };
+        let mut wrapper = div()
             .h_full()
             .overflow_hidden()
+            .flex()
+            .flex_col()
             .bg(theme.colors.bg_panel.gpui())
             .when(self.destination == Destination::Surface(Surface::Calls), |panel| {
                 panel.key_context(CONTEXT_CALL)
-            })
-            .child(content);
+            });
+        if let Some(banner) = banner {
+            wrapper = wrapper.child(banner);
+        }
+        let wrapper = wrapper.child(div().flex_1().overflow_hidden().child(content));
         match width {
             Some(width) => wrapper.w(px(width)).flex_none(),
             None => wrapper.flex_1(),
@@ -1597,7 +2883,7 @@ impl Shell {
     }
 
     fn conversation_column(&mut self, theme: Theme, cx: &mut Context<Self>) -> Div {
-        let chat = self.open_chat.and_then(|id| self.model.chat(id));
+        let chat = self.open_chat.and_then(|id| self.model().chat(id));
         let mut pane = Conversation::new(
             theme,
             chat,
@@ -1630,8 +2916,8 @@ impl Shell {
     /// real loaded data; unloaded rows stay empty states
     /// inside the dock, never invented here.
     fn drawer(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<Div> {
-        let chat = self.open_chat.and_then(|id| self.model.chat(id))?;
-        let messages = self.model.messages_for(chat.id);
+        let chat = self.open_chat.and_then(|id| self.model().chat(id))?;
+        let messages = self.model().messages_for(chat.id);
         let counts = MediaCounts {
             media: messages.iter().filter(|m| m.kind == MessageKind::Image).count(),
             links: messages.iter().filter(|m| m.body.contains("http")).count(),
@@ -2208,6 +3494,30 @@ impl Render for Shell {
 // ---------------------------------------------------------------------------
 // Pure helpers
 // ---------------------------------------------------------------------------
+
+/// Seed the deep settings state from the backend settings,
+/// so the pages open on the standing values instead of the
+/// module defaults where the model already has an answer.
+fn settings_seed(model: &DemoModel) -> SettingsDeepState {
+    let settings = &model.settings;
+    SettingsDeepState {
+        theme_choice: match settings.theme {
+            crate::model::Theme::Dark => ThemeChoice::Dark,
+            crate::model::Theme::Light => ThemeChoice::Light,
+        },
+        read_receipts: settings.read_receipts,
+        enter_to_send: settings.enter_to_send,
+        keep_chats_archived: settings.keep_chats_archived,
+        show_notifications: settings.notifications_enabled,
+        notification_preview: settings.message_preview_in_notifications,
+        last_seen: match settings.last_seen_privacy {
+            Privacy::Everyone => settings_deep::Audience::Everyone,
+            Privacy::MyContacts => settings_deep::Audience::MyContacts,
+            Privacy::Nobody => settings_deep::Audience::Nobody,
+        },
+        ..SettingsDeepState::default()
+    }
+}
 
 fn scheme_of(theme: crate::model::Theme) -> Scheme {
     match theme {
