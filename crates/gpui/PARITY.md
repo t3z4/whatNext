@@ -466,3 +466,15 @@ Main and staging are never touched. PR #624 stays draft.
   carried into batch 9: new-chat section header ids overflow
   `usize` in debug builds, so the capture still runs with
   overflow checks off until that fold is fixed.
+
+- Batch 9 media and shell critic lane (branch
+  `fix/gpui-critic-media`): the batch 8 critic gaps on the
+  conversation photo, the media viewer, the info drawer
+  media grid and the mobile shell header, one commit each.
+  - Conversation photo: the tile stands at the settled
+    300 by 200 fallback proportion instead of the oversized
+    320 by 220 card, labelled honestly with the vector
+    image mark while no pixels reach the pane, caption
+    under the tile at tile width, and the meta cluster
+    overlays the tile corner on a dark pill when the photo
+    carries no caption, the native placement.
