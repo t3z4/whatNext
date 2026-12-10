@@ -364,12 +364,13 @@ fn lists_emoji_pick(t: Tokens, anchor: &egui::Response) -> Option<String> {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = egui::Vec2::splat(2.0);
                     for (emoji, _) in group.emoji {
-                        let cell = ui.add(
-                            egui::Button::new(
-                                egui::RichText::new(*emoji).size(tokens::chatlist::EMOJI_SIZE),
-                            )
-                            .frame(false)
-                            .min_size(egui::Vec2::splat(33.0)),
+                        let cell = crate::widgets::emoji_cell(
+                            ui,
+                            t,
+                            emoji,
+                            tokens::chatlist::EMOJI_SIZE,
+                            33.0,
+                            ("list_emoji", group.label_key, *emoji),
                         );
                         if cell.clicked() {
                             picked = Some((*emoji).to_owned());

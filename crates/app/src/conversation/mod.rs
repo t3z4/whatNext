@@ -11,7 +11,7 @@ mod composer_safety;
 mod dock_overlay;
 mod message_select;
 mod quote_jump;
-mod search_panel;
+pub(crate) mod search_panel;
 pub(crate) mod selection;
 mod stream;
 
