@@ -30,11 +30,13 @@
 //! carry `a11y` roles and labels. Known approximations, stated
 //! plainly: the bubble tail is a squared sender corner plus a
 //! small fused notch, not the native painted triangle; a photo
-//! bubble paints its model bytes cover-cropped into the tile
-//! when the caller attached them ([`attach_photo_bytes`]) and
-//! stands as a labelled tile until then, never a fake photo;
-//! document and location bodies are labelled tiles, never
-//! invented file metadata; the bubble width cap is the
+//! bubble paints the bytes the message itself carries
+//! ([`Message::media_bytes`]: the wire thumbnail, upgraded
+//! to full pixels when the fetch lands) cover-cropped into
+//! the tile, and stands as a labelled tile until then,
+//! never a fake photo; a location bubble paints its map
+//! snapshot the same way; document bodies are labelled
+//! rows, never invented file metadata; the bubble width cap is the
 //! 620 pt ceiling only, the stream-share clamp needs a relative
 //! length the current GPUI surface does not expose here. All of it
 //! is UNVERIFIED against a native screenshot pair until the shell
@@ -162,11 +164,16 @@ pub struct MessageRow {
     pub show_avatar: bool,
     /// Resolved reply quote, when the message replies to one.
     pub quote: Option<Quote>,
-    /// Encoded photo bytes for an image message, when the
-    /// caller resolved them ([`attach_photo_bytes`]). Shared
-    /// behind the model's `Arc`, so the row snapshot clone
-    /// is a refcount, never a copy of the picture. `None`
-    /// paints the labelled placeholder tile.
+    /// Encoded media bytes for an image or location
+    /// message, taken from the message itself
+    /// ([`Message::paintable_media_bytes`]) when the row
+    /// snapshot is built; [`attach_photo_bytes`] may
+    /// still override them with caller-resolved full
+    /// pixels. Shared behind the model's `Arc`, so the
+    /// row snapshot clone is a refcount, never a copy of
+    /// the picture. `None` paints the labelled
+    /// placeholder tile, and view-once rows always stand
+    /// there.
     pub photo: Option<PhotoBytes>,
 }
 
@@ -249,7 +256,17 @@ pub fn build_rows_localized(
             avatar_column,
             show_avatar: avatar_column && last_in_run,
             quote,
-            photo: None,
+            // The tile bytes come from the model, not a
+            // caller lookup: the thumbnail the wire
+            // carried, or the full pixels once the fetch
+            // upgraded them. Only the tile kinds take
+            // them; view-once never does.
+            photo: match message.kind {
+                MessageKind::Image | MessageKind::Location => {
+                    message.paintable_media_bytes().cloned()
+                }
+                _ => None,
+            },
         })));
         previous = Some(message);
     }
@@ -266,25 +283,50 @@ pub fn build_rows_localized(
     rows
 }
 
-/// Attach resolved photo bytes to the image rows of a
-/// snapshot, keyed by message id: the caller maps its media
-/// store (the wire `photo_thumbnail`, fetched full pixels)
-/// onto the rows [`build_rows`] made, and the bubble tile
-/// paints them. Only image rows take bytes; a lookup miss
-/// leaves the row's placeholder standing, and bytes no
-/// known format claims paint the placeholder too (the
-/// sniffer decides at paint, never a broken image).
+/// Override the image rows' bytes with caller-resolved
+/// full pixels, keyed by message id, for a caller whose
+/// media store stands outside the port model. The rows
+/// already carry the model's own thumbnail bytes from
+/// [`build_rows`], so a lookup miss keeps those standing
+/// instead of clearing back to the placeholder; only a
+/// resolved answer replaces them. View-once rows never
+/// take bytes here either, and bytes no known format
+/// claims paint the placeholder (the sniffer decides at
+/// paint, never a broken image).
 pub fn attach_photo_bytes(
     rows: &mut [ConversationRow],
     lookup: impl Fn(MessageId) -> Option<PhotoBytes>,
 ) {
     for row in rows {
         if let ConversationRow::Message(row) = row {
-            if row.message.kind == MessageKind::Image {
-                row.photo = lookup(row.message.id);
+            if row.message.kind == MessageKind::Image && !row.message.view_once {
+                if let Some(bytes) = lookup(row.message.id) {
+                    row.photo = Some(bytes);
+                }
             }
         }
     }
+}
+
+/// The photo message ids a shown-row fetch should ask
+/// about, in stream order: every image row that is not
+/// view-once. The adapter's fetch marks deduplicate
+/// in-flight, landed, and failed fetches, so the caller
+/// asks for every shown row on every rebuild, the same
+/// contract as the contact-details fetch; view-once rows
+/// are excluded here and refused again in the adapter.
+#[must_use]
+pub fn shown_photo_ids(rows: &[ConversationRow]) -> Vec<MessageId> {
+    rows.iter()
+        .filter_map(|row| match row {
+            ConversationRow::Message(row)
+                if row.message.kind == MessageKind::Image && !row.message.view_once =>
+            {
+                Some(row.message.id)
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 /// The model's day label with its two named days localized;
@@ -854,7 +896,7 @@ fn message_body(theme: Theme, row: &MessageRow, locale: Locale) -> Div {
         MessageKind::Image => media_body(theme, row, locale),
         MessageKind::Voice => voice_body(theme, message),
         MessageKind::Document => document_body(theme, message, locale),
-        MessageKind::Location => location_body(theme, message, locale),
+        MessageKind::Location => location_body(theme, row, locale),
     }
 }
 
@@ -1058,12 +1100,39 @@ fn document_body(theme: Theme, message: &Message, locale: Locale) -> Div {
         )
 }
 
-fn location_body(theme: Theme, message: &Message, locale: Locale) -> Div {
+/// Location body: the map snapshot tile over the place
+/// label. The snapshot bytes the message carries paint
+/// cover-cropped into the tile at its fixed measure;
+/// until they resolve, or when no known format claims
+/// them, the tile stands on the pin mark, never an
+/// invented map.
+fn location_body(theme: Theme, row: &MessageRow, locale: Locale) -> Div {
     let colors = theme.colors;
+    let message = &row.message;
     let label = if message.body.is_empty() {
         i18n::t("attach.location", locale).to_owned()
     } else {
         message.body.clone()
+    };
+    let content: AnyElement = match row.photo.as_deref().and_then(crate::avatar::photo_source) {
+        Some(source) => {
+            let loading = theme;
+            let fallback = theme;
+            img(source)
+                .w(px(MEDIA_W))
+                .h(px(LOCATION_H))
+                .object_fit(ObjectFit::Cover)
+                .with_loading(move || {
+                    div()
+                        .w(px(MEDIA_W))
+                        .h(px(LOCATION_H))
+                        .bg(loading.colors.bg_tile.gpui())
+                        .into_any_element()
+                })
+                .with_fallback(move || location_placeholder(fallback).into_any_element())
+                .into_any_element()
+        }
+        None => location_placeholder(theme).into_any_element(),
     };
     div()
         .flex()
@@ -1074,11 +1143,9 @@ fn location_body(theme: Theme, message: &Message, locale: Locale) -> Div {
                 .w(px(MEDIA_W))
                 .h(px(LOCATION_H))
                 .rounded(px(theme.radius.micro))
+                .overflow_hidden()
                 .bg(colors.bg_tile.gpui())
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(icons::element_resting(Icon::LocationOn, icons::SIZE_LARGE, colors.danger)),
+                .child(content),
         )
         .child(
             div()
@@ -1086,6 +1153,20 @@ fn location_body(theme: Theme, message: &Message, locale: Locale) -> Div {
                 .line_height(px(theme.type_scale.leading_body2))
                 .child(label),
         )
+}
+
+/// The pin tile a location stands on until its map
+/// snapshot resolves, at the tile measure.
+fn location_placeholder(theme: Theme) -> Div {
+    let colors = theme.colors;
+    div()
+        .w(px(MEDIA_W))
+        .h(px(LOCATION_H))
+        .bg(colors.bg_tile.gpui())
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(icons::element_resting(Icon::LocationOn, icons::SIZE_LARGE, colors.danger))
 }
 
 /// Time, starred mark and delivery ticks, bottom-right in the
@@ -1455,33 +1536,111 @@ mod tests {
     }
 
     #[test]
-    fn photo_bytes_attach_to_image_rows_only() {
-        let (_model, mut rows) = demo_rows();
-        // Before attach every tile stands on its placeholder.
-        assert!(rows.iter().all(|row| match row {
-            ConversationRow::Message(row) => row.photo.is_none(),
-            _ => true,
-        }));
-        let bytes: PhotoBytes = std::sync::Arc::from(crate::model::DEMO_PHOTO_PNG);
-        attach_photo_bytes(&mut rows, |_| Some(bytes.clone()));
+    fn rows_carry_the_model_bytes_without_a_lookup() {
+        let (_model, rows) = demo_rows();
         for row in &rows {
             if let ConversationRow::Message(row) = row {
                 if row.message.kind == MessageKind::Image {
-                    // The tile paints these bytes: the shared
-                    // sniffer claims them as a source.
-                    let attached = row.photo.as_deref().expect("image row carries bytes");
-                    assert!(crate::avatar::photo_source(attached).is_some());
+                    // The demo photo's labelled bytes ride
+                    // the row straight from the model, and
+                    // the shared sniffer claims them.
+                    let bytes = row.photo.as_deref().expect("image row carries model bytes");
+                    assert_eq!(bytes, crate::model::DEMO_PHOTO_PNG);
+                    assert!(crate::avatar::photo_source(bytes).is_some());
                 } else {
-                    assert!(row.photo.is_none(), "only image rows take photo bytes");
+                    assert!(row.photo.is_none(), "only tile kinds take bytes");
                 }
             }
         }
-        // A lookup miss clears back to the placeholder.
+        // The shown-row fetch asks about exactly the
+        // image rows, in stream order.
+        let photo_id = rows
+            .iter()
+            .find_map(|row| match row {
+                ConversationRow::Message(row) if row.message.kind == MessageKind::Image => {
+                    Some(row.message.id)
+                }
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(shown_photo_ids(&rows), vec![photo_id]);
+    }
+
+    #[test]
+    fn attach_overrides_image_rows_and_a_miss_keeps_the_thumbnail() {
+        let (_model, mut rows) = demo_rows();
+        let full: PhotoBytes = std::sync::Arc::from(&[0xff, 0xd8, 0xff, 1][..]);
+        attach_photo_bytes(&mut rows, |_| Some(full.clone()));
+        for row in &rows {
+            if let ConversationRow::Message(row) = row {
+                if row.message.kind == MessageKind::Image {
+                    assert_eq!(row.photo.as_deref(), Some(&full[..]));
+                } else {
+                    assert!(row.photo.is_none(), "only image rows take the override");
+                }
+            }
+        }
+        // A lookup miss keeps the standing bytes instead
+        // of clearing back to the placeholder.
         attach_photo_bytes(&mut rows, |_| None);
+        for row in &rows {
+            if let ConversationRow::Message(row) = row {
+                if row.message.kind == MessageKind::Image {
+                    assert_eq!(row.photo.as_deref(), Some(&full[..]));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn view_once_rows_never_carry_or_fetch_bytes() {
+        let model = DemoModel::demo();
+        let chat = model.chat(ChatId(1)).unwrap().clone();
+        let mut messages: Vec<Message> =
+            model.messages_for(ChatId(1)).into_iter().cloned().collect();
+        for message in &mut messages {
+            if message.kind == MessageKind::Image {
+                message.view_once = true;
+            }
+        }
+        let refs: Vec<&Message> = messages.iter().collect();
+        let mut rows = build_rows(&chat, &refs, model.now_minutes(), None);
+        // Bytes sit on the message by mistake; the row
+        // still stands on its placeholder and no fetch is
+        // asked for it.
         assert!(rows.iter().all(|row| match row {
             ConversationRow::Message(row) => row.photo.is_none(),
             _ => true,
         }));
+        assert!(shown_photo_ids(&rows).is_empty());
+        let bytes: PhotoBytes = std::sync::Arc::from(crate::model::DEMO_PHOTO_PNG);
+        attach_photo_bytes(&mut rows, |_| Some(bytes.clone()));
+        assert!(rows.iter().all(|row| match row {
+            ConversationRow::Message(row) => row.photo.is_none(),
+            _ => true,
+        }));
+    }
+
+    #[test]
+    fn location_rows_carry_the_map_snapshot_bytes() {
+        let model = DemoModel::demo();
+        let chat = model.chat(ChatId(1)).unwrap().clone();
+        let mut location = model.messages_for(ChatId(1))[0].clone();
+        location.kind = MessageKind::Location;
+        location.body = "Studio".to_owned();
+        location.media_bytes =
+            Some(std::sync::Arc::from(crate::model::DEMO_PHOTO_PNG));
+        let rows = build_rows(&chat, &[&location], model.now_minutes(), None);
+        let row = rows
+            .iter()
+            .find_map(|row| match row {
+                ConversationRow::Message(row) => Some(row),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(row.photo.as_deref(), Some(crate::model::DEMO_PHOTO_PNG));
+        // A location is not a photo fetch candidate.
+        assert!(shown_photo_ids(&rows).is_empty());
     }
 
     #[test]

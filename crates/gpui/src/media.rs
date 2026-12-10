@@ -56,7 +56,7 @@ use gpui::{
 };
 
 use crate::icons::{self, Icon};
-use crate::model::ChatId;
+use crate::model::{ChatId, Message};
 use crate::primitives::{surface, NavKey, CONTEXT_PAD_Y, CONTEXT_ROW_H};
 use crate::theme::{Theme, ON_SCRIM};
 
@@ -358,6 +358,28 @@ impl MediaItem {
     pub fn with_photo_bytes(mut self, bytes: Option<&[u8]>) -> Self {
         self.set_photo_bytes(bytes);
         self
+    }
+
+    /// Take this item's pixels and view-once flag from
+    /// the port message it was mapped from: the same
+    /// `media_bytes` the conversation tile and the
+    /// drawer gallery paint, thumbnail first and full
+    /// pixels once the fetch upgraded them. Only the
+    /// image kinds resolve pixels here; a document's
+    /// preview bytes stay on the message, because its
+    /// gallery row paints no tile and must not read as
+    /// a failed photo load. View-once items store no
+    /// source, whatever the message carries.
+    pub fn apply_message_media(&mut self, message: &Message) {
+        self.view_once = message.view_once;
+        if matches!(self.kind, MediaKind::Photo | MediaKind::Sticker | MediaKind::Gif { .. }) {
+            self.set_photo_bytes(
+                message.paintable_media_bytes().map(|bytes| &bytes[..]),
+            );
+        } else if self.view_once {
+            self.thumb = None;
+            self.full = None;
+        }
     }
 
     /// Whether this item answers a gallery search query. The
@@ -5552,6 +5574,47 @@ mod tests {
         assert!(once.thumb.is_none() && once.full.is_none());
         assert!(once.tile_source().is_none());
         assert!(once.viewer_source().is_none());
+    }
+
+    #[test]
+    fn message_media_bytes_resolve_the_gallery_item() {
+        let model = crate::model::DemoModel::demo();
+        let photo = model
+            .messages_for(ChatId(1))
+            .into_iter()
+            .find(|message| message.kind == crate::model::MessageKind::Image)
+            .expect("demo dataset carries a photo")
+            .clone();
+        // The gallery item paints the same model bytes
+        // the conversation tile paints.
+        let mut resolved = item(photo.id.0, MediaKind::Photo);
+        resolved.apply_message_media(&photo);
+        assert!(!resolved.view_once);
+        assert_eq!(resolved.load, LoadState::Ready);
+        assert!(resolved.tile_source().is_some());
+        assert!(resolved.viewer_source().is_some());
+        // View-once travels with the message and stores
+        // no source, whatever bytes sit on it.
+        let mut once_message = photo.clone();
+        once_message.view_once = true;
+        let mut once = item(photo.id.0, MediaKind::Photo);
+        once.apply_message_media(&once_message);
+        assert!(once.view_once);
+        assert!(once.thumb.is_none() && once.full.is_none());
+        assert!(once.tile_source().is_none());
+        // A document item keeps its row state: preview
+        // bytes on the message never read as a photo load.
+        let mut document = item(
+            photo.id.0,
+            MediaKind::Document {
+                name: "report.pdf".to_string(),
+                size_bytes: 2048,
+                page_count: None,
+            },
+        );
+        document.apply_message_media(&photo);
+        assert_eq!(document.load, LoadState::Ready);
+        assert!(document.thumb.is_none() && document.full.is_none());
     }
 
     #[test]
