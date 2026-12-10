@@ -59,6 +59,15 @@
 //!   through port events; a resolved person already in
 //!   the roster under either address form opens as that
 //!   chat, never a second row.
+//! * Business data rides its typed Fetched/Failed answers:
+//!   profiles and catalogs fetch once with failure latches,
+//!   catalog pages append deduped by product id with hidden
+//!   products kept for the own catalog and dropped for a
+//!   browsed one, product images fetch once per URL, order
+//!   summaries file from order messages (the token stays in
+//!   the adapter), quick replies sync like labels, and a
+//!   landed own-profile save re-reads the profile, the egui
+//!   settlement rules whole.
 //! * Star and reaction writes send the wire `StarMessage`
 //!   and `React` commands exactly as the egui app builds
 //!   them (group author named, own and direct targets
@@ -163,9 +172,12 @@ use backend::{
 };
 
 use crate::backend::{
-    assemble_snapshot, valid_user_jid, validate_label_name, BackendError,
-    BackendEvent as PortEvent, BackendPort, BackendResult, CommunityActionKind, ContactCard,
-    ContactLookup, EventDraftFields, InvitePreview, OutgoingMedia, OutgoingMediaKind, SearchHit,
+    assemble_snapshot, valid_user_jid, validate_label_name, validate_quick_reply, BackendError,
+    BackendEvent as PortEvent, BackendPort, BackendResult, BusinessCatalog, BusinessCategories,
+    BusinessCategory, BusinessDayHours, BusinessOrder, BusinessOrderItem, BusinessOrderLoad,
+    BusinessOrderSummary, BusinessProduct, BusinessProfile, BusinessProfileState,
+    BusinessProfileUpdate, CommunityActionKind, ContactCard, ContactLookup, EventDraftFields,
+    InvitePreview, OutgoingMedia, OutgoingMediaKind, QuickReply, SearchHit,
 };
 use crate::model::{
     format_clock, is_meta_ai_jid, Call, CallDirection, CallId, CallKind, Channel, ChannelId,
@@ -488,6 +500,100 @@ struct LabelEntry {
     color: i32,
 }
 
+/// One catalog in the cache: the port state plus the
+/// load-more cursor the port state only flags.
+#[derive(Default)]
+struct CatalogEntry {
+    catalog: BusinessCatalog,
+    after: Option<String>,
+}
+
+/// One product image fetch standing: in flight, landed
+/// bytes, or failed (the tile keeps its neutral form and
+/// the failure is never re-asked per paint).
+enum ProductImage {
+    Loading,
+    Ready(PhotoBytes),
+    Failed,
+}
+
+/// One order filed from its order message; the token is
+/// the details fetch's capability and never leaves the
+/// adapter.
+struct OrderEntry {
+    chat_id: ChatId,
+    item_count: u32,
+    total_amount_1000: i64,
+    currency: String,
+    status: String,
+    placed_minutes: i64,
+    token: String,
+}
+
+fn port_business_profile(profile: backend::LiveBusinessProfile) -> BusinessProfile {
+    BusinessProfile {
+        description: profile.description,
+        email: profile.email,
+        websites: profile.websites,
+        categories: profile
+            .categories
+            .into_iter()
+            .map(|category| BusinessCategory { id: category.id, name: category.name })
+            .collect(),
+        address: profile.address,
+        hours_timezone: profile.hours_timezone,
+        hours: profile
+            .hours
+            .into_iter()
+            .map(|day| BusinessDayHours {
+                day: day.day,
+                mode: day.mode,
+                open_minutes: day.open_minutes,
+                close_minutes: day.close_minutes,
+            })
+            .collect(),
+    }
+}
+
+fn port_business_product(product: backend::LiveProduct) -> BusinessProduct {
+    BusinessProduct {
+        id: product.id,
+        name: product.name,
+        description: product.description,
+        price_amount_1000: product.price_amount_1000,
+        sale_amount_1000: product.sale_amount_1000,
+        price_currency: product.price_currency,
+        availability: product.availability,
+        hidden: product.hidden,
+        image_url: product.image_url,
+        image: None,
+    }
+}
+
+fn wire_business_update(update: BusinessProfileUpdate) -> backend::LiveBusinessProfileUpdate {
+    backend::LiveBusinessProfileUpdate {
+        description: update.description,
+        email: update.email,
+        address: update.address,
+        websites: update.websites,
+        categories: update.categories,
+        hours: update.hours.map(|hours| backend::LiveBusinessHoursUpdate {
+            timezone: hours.timezone,
+            note: hours.note,
+            days: hours
+                .days
+                .into_iter()
+                .map(|day| backend::LiveBusinessDayHours {
+                    day: day.day,
+                    mode: day.mode,
+                    open_minutes: day.open_minutes,
+                    close_minutes: day.close_minutes,
+                })
+                .collect(),
+        }),
+    }
+}
+
 /// [`crate::backend::BackendPort`] over a real backend session.
 ///
 /// Construct it from the channels [`backend::spawn_backend`]
@@ -574,6 +680,37 @@ pub struct LiveBackend {
     /// Minted label id counter, the egui
     /// `next_business_id` sequence.
     label_id_counter: u64,
+    /// The own business profile fetch standing, with its
+    /// in-flight flag beside it (Loading alone cannot say
+    /// asked from unasked).
+    own_business_profile: BusinessProfileState,
+    own_business_fetching: bool,
+    /// Chat partners' business profiles by JID, and the
+    /// fetches in flight.
+    business_profiles: BTreeMap<String, BusinessProfileState>,
+    business_profile_fetching: HashSet<String>,
+    business_categories: BusinessCategories,
+    /// Catalogs by business JID (the own JID for the own
+    /// catalog).
+    catalogs: BTreeMap<String, CatalogEntry>,
+    /// An own-catalog ask that arrived before the own JID
+    /// was known; dispatched when the profile lands.
+    own_catalog_pending: bool,
+    product_images: BTreeMap<String, ProductImage>,
+    /// Synced quick replies in arrival order, with the
+    /// pre-save snapshots awaiting settlement.
+    quick_replies: Vec<QuickReply>,
+    pending_quick_saves: BTreeMap<String, Option<QuickReply>>,
+    quick_reply_counter: u64,
+    /// Orders by (chat JID, order id), filed from order
+    /// messages, and their details load states.
+    orders: BTreeMap<(String, String), OrderEntry>,
+    order_loads: BTreeMap<(String, String), BusinessOrderLoad>,
+    /// Certified names by JID (`None` is the answered
+    /// no-name), and the identities already asked.
+    verified_names: BTreeMap<String, Option<String>>,
+    verified_asked: HashSet<String>,
+    own_verified_pending: bool,
     statuses: BTreeMap<String, StatusEntry>,
     /// Own status updates by wire id, apart from the
     /// feed map above: a `from_me` wire status files
@@ -652,6 +789,22 @@ impl LiveBackend {
             pending_label_saves: BTreeMap::new(),
             pending_chat_labels: BTreeMap::new(),
             label_id_counter: 0,
+            own_business_profile: BusinessProfileState::Loading,
+            own_business_fetching: false,
+            business_profiles: BTreeMap::new(),
+            business_profile_fetching: HashSet::new(),
+            business_categories: BusinessCategories::default(),
+            catalogs: BTreeMap::new(),
+            own_catalog_pending: false,
+            product_images: BTreeMap::new(),
+            quick_replies: Vec::new(),
+            pending_quick_saves: BTreeMap::new(),
+            quick_reply_counter: 0,
+            orders: BTreeMap::new(),
+            order_loads: BTreeMap::new(),
+            verified_names: BTreeMap::new(),
+            verified_asked: HashSet::new(),
+            own_verified_pending: false,
             statuses: BTreeMap::new(),
             own_statuses: BTreeMap::new(),
             muted_status_authors: HashSet::new(),
@@ -1675,6 +1828,18 @@ impl LiveBackend {
                 self.settings.own_photo = profile.photo.map(Arc::from);
                 let snapshot = self.settings.clone();
                 self.pending.push(PortEvent::SettingsChanged(snapshot));
+                // Own-catalog and own verified-name asks
+                // that arrived before the own JID was known
+                // dispatch now that it stands.
+                if self.own_catalog_pending {
+                    self.own_catalog_pending = false;
+                    let _ = self.request_business_catalog(None, false);
+                    let _ = self.request_business_collections(None);
+                }
+                if self.own_verified_pending {
+                    self.own_verified_pending = false;
+                    let _ = self.request_verified_name(None);
+                }
             }
             WireEvent::OwnProfileSaveFailed { message } => {
                 self.last_error = Some(message);
@@ -1774,8 +1939,215 @@ impl LiveBackend {
                 self.last_error = Some(message.clone());
                 self.pending.push(PortEvent::ActionFailed(message));
             }
+            WireEvent::BusinessProfileFetched { chat_jid, profile } => {
+                self.business_profile_fetching.remove(&chat_jid);
+                self.business_profiles.insert(
+                    chat_jid,
+                    match profile {
+                        Some(profile) => {
+                            BusinessProfileState::Loaded(port_business_profile(profile))
+                        }
+                        None => BusinessProfileState::NotBusiness,
+                    },
+                );
+                self.pending.push(PortEvent::BusinessChanged);
+            }
+            WireEvent::BusinessProfileFetchFailed { chat_jid, message } => {
+                self.business_profile_fetching.remove(&chat_jid);
+                self.business_profiles.insert(chat_jid, BusinessProfileState::Failed(message));
+                self.pending.push(PortEvent::BusinessChanged);
+            }
+            WireEvent::OwnBusinessProfileFetched { profile } => {
+                self.own_business_fetching = false;
+                self.own_business_profile = match profile {
+                    Some(profile) => BusinessProfileState::Loaded(port_business_profile(profile)),
+                    None => BusinessProfileState::NotBusiness,
+                };
+                self.pending.push(PortEvent::BusinessChanged);
+            }
+            WireEvent::OwnBusinessProfileFetchFailed { message } => {
+                self.own_business_fetching = false;
+                self.own_business_profile = BusinessProfileState::Failed(message);
+                self.pending.push(PortEvent::BusinessChanged);
+            }
+            WireEvent::OwnBusinessProfileSaved => {
+                // Re-read what the server kept, the egui
+                // rule; the editor closes on settlement.
+                self.own_business_profile = BusinessProfileState::Loading;
+                let _ = self.request_own_business_profile(true);
+                self.pending.push(PortEvent::BusinessSaveSettled { success: true, message: None });
+                self.pending.push(PortEvent::BusinessChanged);
+            }
+            WireEvent::OwnBusinessProfileSaveFailed { message } => {
+                self.pending.push(PortEvent::BusinessSaveSettled {
+                    success: false,
+                    message: Some(message),
+                });
+            }
+            WireEvent::BusinessCategoriesFetched { categories } => {
+                self.business_categories = BusinessCategories {
+                    categories: categories
+                        .into_iter()
+                        .map(|category| BusinessCategory { id: category.id, name: category.name })
+                        .collect(),
+                    loading: false,
+                    failed: None,
+                    landed: true,
+                };
+                self.pending.push(PortEvent::BusinessChanged);
+            }
+            WireEvent::BusinessCategoriesFetchFailed { message } => {
+                // A directory fetched earlier stays; the
+                // failure says the refresh failed.
+                self.business_categories.loading = false;
+                self.business_categories.failed = Some(message);
+                self.pending.push(PortEvent::BusinessChanged);
+            }
+            WireEvent::CatalogFetched { chat_jid, products, after_cursor } => {
+                let own = chat_jid == self.own_jid;
+                let mut image_urls = Vec::new();
+                let entry = self.catalogs.entry(chat_jid).or_default();
+                entry.catalog.loading = false;
+                entry.catalog.failed = None;
+                entry.catalog.landed = true;
+                entry.catalog.has_next_page = after_cursor.is_some();
+                entry.after = after_cursor;
+                for product in products {
+                    // Hidden products are merchant-side
+                    // data: kept in the own catalog, dropped
+                    // at the door of a browsed one. A page
+                    // that answers twice lands once.
+                    if (own || !product.hidden)
+                        && !entry.catalog.products.iter().any(|p| p.id == product.id)
+                    {
+                        if let Some(url) = &product.image_url {
+                            image_urls.push(url.clone());
+                        }
+                        entry.catalog.products.push(port_business_product(product));
+                    }
+                }
+                self.ensure_product_images(image_urls);
+                self.pending.push(PortEvent::BusinessChanged);
+            }
+            WireEvent::CatalogFetchFailed { chat_jid, message } => {
+                let entry = self.catalogs.entry(chat_jid).or_default();
+                entry.catalog.loading = false;
+                entry.catalog.failed = Some(message);
+                self.pending.push(PortEvent::BusinessChanged);
+            }
+            WireEvent::CollectionsFetched { chat_jid, collections } => {
+                let own = chat_jid == self.own_jid;
+                let mut image_urls = Vec::new();
+                let entry = self.catalogs.entry(chat_jid).or_default();
+                entry.catalog.collections_loading = false;
+                entry.catalog.collections_failed = None;
+                entry.catalog.collections = Some(
+                    collections
+                        .into_iter()
+                        .map(|collection| crate::backend::BusinessCollection {
+                            id: collection.id,
+                            name: collection.name,
+                            products: collection
+                                .products
+                                .into_iter()
+                                .filter(|product| own || !product.hidden)
+                                .map(|product| {
+                                    if let Some(url) = &product.image_url {
+                                        image_urls.push(url.clone());
+                                    }
+                                    port_business_product(product)
+                                })
+                                .collect(),
+                        })
+                        .collect(),
+                );
+                self.ensure_product_images(image_urls);
+                self.pending.push(PortEvent::BusinessChanged);
+            }
+            WireEvent::CollectionsFetchFailed { chat_jid, message } => {
+                let entry = self.catalogs.entry(chat_jid).or_default();
+                entry.catalog.collections_loading = false;
+                entry.catalog.collections_failed = Some(message);
+                self.pending.push(PortEvent::BusinessChanged);
+            }
+            WireEvent::ProductImageBytes { url, bytes } => {
+                self.product_images.insert(url, ProductImage::Ready(Arc::from(bytes)));
+                self.pending.push(PortEvent::BusinessChanged);
+            }
+            WireEvent::ProductImageFetchFailed { url } => {
+                self.product_images.insert(url, ProductImage::Failed);
+            }
+            WireEvent::OrderDetailsFetched { chat_jid, order_id, order } => {
+                self.order_loads.insert(
+                    (chat_jid, order_id),
+                    BusinessOrderLoad::Loaded(BusinessOrder {
+                        items: order
+                            .items
+                            .into_iter()
+                            .map(|item| BusinessOrderItem {
+                                name: item.name,
+                                price_amount_1000: item.price_amount_1000,
+                                price_currency: item.price_currency,
+                                quantity: item.quantity,
+                                variant: item.variant,
+                            })
+                            .collect(),
+                        subtotal_amount_1000: order.subtotal_amount_1000,
+                        total_amount_1000: order.total_amount_1000,
+                        currency: order.currency,
+                    }),
+                );
+                self.pending.push(PortEvent::BusinessChanged);
+            }
+            WireEvent::OrderDetailsFetchFailed { chat_jid, order_id, message } => {
+                self.order_loads.insert((chat_jid, order_id), BusinessOrderLoad::Failed(message));
+                self.pending.push(PortEvent::BusinessChanged);
+            }
+            WireEvent::QuickReplyEdited { id, shortcut, message, keywords, count, deleted } => {
+                self.pending_quick_saves.remove(&id);
+                if deleted {
+                    self.quick_replies.retain(|reply| reply.id != id);
+                } else {
+                    let reply = QuickReply { id: id.clone(), shortcut, message, keywords, count };
+                    match self.quick_replies.iter_mut().find(|standing| standing.id == id) {
+                        Some(slot) => *slot = reply,
+                        None => self.quick_replies.push(reply),
+                    }
+                }
+                self.pending.push(PortEvent::BusinessChanged);
+            }
+            WireEvent::QuickReplyFailed { id, message } => {
+                if let Some(previous) = self.pending_quick_saves.remove(&id) {
+                    match previous {
+                        Some(reply) => {
+                            match self.quick_replies.iter_mut().find(|standing| standing.id == id) {
+                                Some(slot) => *slot = reply,
+                                None => self.quick_replies.push(reply),
+                            }
+                        }
+                        None => self.quick_replies.retain(|reply| reply.id != id),
+                    }
+                }
+                self.pending.push(PortEvent::BusinessChanged);
+                self.pending.push(PortEvent::ActionFailed(message));
+            }
+            WireEvent::QuickReplyDeleted { id } => {
+                self.quick_replies.retain(|reply| reply.id != id);
+                self.pending.push(PortEvent::BusinessChanged);
+                self.pending.push(PortEvent::BusinessSaveSettled { success: true, message: None });
+            }
+            WireEvent::QuickReplyDeleteFailed { message, .. } => {
+                self.pending.push(PortEvent::BusinessSaveSettled {
+                    success: false,
+                    message: Some(message),
+                });
+            }
+            WireEvent::VerifiedNameResult { jid, name } => {
+                self.verified_names.insert(jid, name);
+                self.pending.push(PortEvent::BusinessChanged);
+            }
             // Everything else (pairing, other media fetches, group and
-            // business administration, live call phases, history
+            // administration, live call phases, history
             // paging) belongs to surfaces the port does not model
             // yet. Those events are not dropped by the app: a
             // host draining the channel itself sees them before
@@ -1872,6 +2244,30 @@ impl LiveBackend {
 
     /// Files one chat association standing, pruning the
     /// empty set so the map only holds real tags.
+    /// Asks for product image bytes once per URL, the
+    /// egui catalog tile's ensure rule; a failed fetch
+    /// keeps the neutral tile and is not re-asked.
+    fn ensure_product_images(&mut self, urls: Vec<String>) {
+        for url in urls {
+            if url.is_empty() || self.product_images.contains_key(&url) {
+                continue;
+            }
+            if self.send(WireCommand::FetchProductImage { url: url.clone() }).is_ok() {
+                self.product_images.insert(url, ProductImage::Loading);
+            }
+        }
+    }
+
+    /// The JID one business read or fetch names: the
+    /// chat's, or the own account's for the own catalog.
+    /// `None` while the own JID is not known yet.
+    fn business_jid(&self, chat_id: Option<ChatId>) -> BackendResult<Option<String>> {
+        match chat_id {
+            Some(chat_id) => self.chat_jid(chat_id).map(Some),
+            None => Ok((!self.own_jid.is_empty()).then(|| self.own_jid.clone())),
+        }
+    }
+
     fn set_association(&mut self, chat_jid: &str, label_id: &str, labeled: bool) {
         if labeled {
             self.chat_labels.entry(chat_jid.to_owned()).or_default().insert(label_id.to_owned());
@@ -2054,6 +2450,31 @@ impl LiveBackend {
         let id = self.ids().message(&live.chat_jid, &live.id);
         let reply_to =
             live.quoted_id.as_deref().map(|quoted| self.ids().message(&live.chat_jid, quoted));
+        if let LiveMessageKind::Order {
+            order_id,
+            token,
+            item_count,
+            total_amount_1000,
+            currency,
+            status,
+        } = &live.kind
+        {
+            // The orders list files from the order
+            // message itself; the token stays here as the
+            // details fetch's capability.
+            self.orders.insert(
+                (live.chat_jid.clone(), order_id.clone()),
+                OrderEntry {
+                    chat_id,
+                    item_count: *item_count,
+                    total_amount_1000: *total_amount_1000,
+                    currency: currency.clone(),
+                    status: status.clone(),
+                    placed_minutes: minutes(live.timestamp),
+                    token: token.clone(),
+                },
+            );
+        }
         let (kind, body) = message_kind_and_body(&live);
         let sender = if live.from_me {
             Sender::Me
@@ -4287,6 +4708,342 @@ impl BackendPort for LiveBackend {
         self.lookup_contact(&ContactLookup::Phone(digits))
     }
 
+    fn own_business_profile(&self) -> BusinessProfileState {
+        self.own_business_profile.clone()
+    }
+
+    fn request_own_business_profile(&mut self, force: bool) -> BackendResult<()> {
+        self.poll();
+        if self.own_business_fetching
+            || (!force
+                && matches!(
+                    self.own_business_profile,
+                    BusinessProfileState::Loaded(_)
+                        | BusinessProfileState::NotBusiness
+                        | BusinessProfileState::Failed(_)
+                ))
+        {
+            return Ok(());
+        }
+        match self.send(WireCommand::FetchOwnBusinessProfile) {
+            Ok(()) => {
+                self.own_business_fetching = true;
+                self.own_business_profile = BusinessProfileState::Loading;
+                Ok(())
+            }
+            Err(error) => {
+                self.own_business_profile =
+                    BusinessProfileState::Failed("Could not load the business profile.".to_owned());
+                Err(error)
+            }
+        }
+    }
+
+    fn business_profile(&self, chat_id: ChatId) -> BusinessProfileState {
+        let Ok(jid) = self.chat_jid(chat_id) else {
+            return BusinessProfileState::Failed("That chat is no longer available.".to_owned());
+        };
+        self.business_profiles.get(&jid).cloned().unwrap_or(BusinessProfileState::Loading)
+    }
+
+    fn request_business_profile(&mut self, chat_id: ChatId, force: bool) -> BackendResult<()> {
+        self.poll();
+        let jid = self.chat_jid(chat_id)?;
+        if self.business_profile_fetching.contains(&jid)
+            || (!force && self.business_profiles.contains_key(&jid))
+        {
+            return Ok(());
+        }
+        match self.send(WireCommand::FetchBusinessProfile { chat_jid: jid.clone() }) {
+            Ok(()) => {
+                self.business_profile_fetching.insert(jid);
+                Ok(())
+            }
+            Err(error) => {
+                self.business_profiles.insert(
+                    jid,
+                    BusinessProfileState::Failed("Could not load the business profile.".to_owned()),
+                );
+                Err(error)
+            }
+        }
+    }
+
+    fn save_own_business_profile(&mut self, update: BusinessProfileUpdate) -> BackendResult<()> {
+        self.poll();
+        self.send(WireCommand::UpdateOwnBusinessProfile { update: wire_business_update(update) })
+    }
+
+    fn business_categories(&self) -> BusinessCategories {
+        self.business_categories.clone()
+    }
+
+    fn request_business_categories(&mut self) -> BackendResult<()> {
+        self.poll();
+        if self.business_categories.landed || self.business_categories.loading {
+            return Ok(());
+        }
+        match self.send(WireCommand::FetchBusinessCategories { query: None }) {
+            Ok(()) => {
+                self.business_categories.loading = true;
+                self.business_categories.failed = None;
+                Ok(())
+            }
+            Err(error) => {
+                self.business_categories.failed =
+                    Some("Could not load the business categories.".to_owned());
+                Err(error)
+            }
+        }
+    }
+
+    fn business_catalog(&self, chat_id: Option<ChatId>) -> BusinessCatalog {
+        let Ok(Some(jid)) = self.business_jid(chat_id) else {
+            // The own JID is not known yet: loading, never
+            // a landed empty catalog.
+            return BusinessCatalog {
+                loading: true,
+                collections_loading: true,
+                ..Default::default()
+            };
+        };
+        let Some(entry) = self.catalogs.get(&jid) else {
+            return BusinessCatalog::default();
+        };
+        let mut catalog = entry.catalog.clone();
+        // Attach landed image bytes on read; the cache
+        // keeps the URL-keyed fetch state apart.
+        let attach = |product: &mut BusinessProduct| {
+            if let Some(url) = &product.image_url {
+                if let Some(ProductImage::Ready(bytes)) = self.product_images.get(url) {
+                    product.image = Some(bytes.clone());
+                }
+            }
+        };
+        catalog.products.iter_mut().for_each(&attach);
+        if let Some(collections) = &mut catalog.collections {
+            for collection in collections {
+                collection.products.iter_mut().for_each(&attach);
+            }
+        }
+        catalog
+    }
+
+    fn request_business_catalog(
+        &mut self,
+        chat_id: Option<ChatId>,
+        next: bool,
+    ) -> BackendResult<()> {
+        self.poll();
+        let Some(jid) = self.business_jid(chat_id)? else {
+            self.own_catalog_pending = true;
+            return Ok(());
+        };
+        let entry = self.catalogs.entry(jid.clone()).or_default();
+        if entry.catalog.loading || (next && entry.after.is_none()) {
+            return Ok(());
+        }
+        if !next && entry.catalog.landed && entry.catalog.failed.is_none() {
+            return Ok(());
+        }
+        let after = if next { entry.after.clone() } else { None };
+        match self.send(WireCommand::FetchCatalog { chat_jid: jid.clone(), after }) {
+            Ok(()) => {
+                let entry = self.catalogs.entry(jid).or_default();
+                entry.catalog.loading = true;
+                if !next {
+                    entry.catalog.failed = None;
+                }
+                Ok(())
+            }
+            Err(error) => {
+                let entry = self.catalogs.entry(jid).or_default();
+                entry.catalog.failed = Some("Could not load the catalog.".to_owned());
+                Err(error)
+            }
+        }
+    }
+
+    fn request_business_collections(&mut self, chat_id: Option<ChatId>) -> BackendResult<()> {
+        self.poll();
+        let Some(jid) = self.business_jid(chat_id)? else {
+            self.own_catalog_pending = true;
+            return Ok(());
+        };
+        let entry = self.catalogs.entry(jid.clone()).or_default();
+        if entry.catalog.collections_loading
+            || (entry.catalog.collections.is_some() && entry.catalog.collections_failed.is_none())
+        {
+            return Ok(());
+        }
+        match self.send(WireCommand::FetchCollections { chat_jid: jid.clone() }) {
+            Ok(()) => {
+                let entry = self.catalogs.entry(jid).or_default();
+                entry.catalog.collections_loading = true;
+                entry.catalog.collections_failed = None;
+                Ok(())
+            }
+            Err(error) => {
+                let entry = self.catalogs.entry(jid).or_default();
+                entry.catalog.collections_failed =
+                    Some("Could not load the collections.".to_owned());
+                Err(error)
+            }
+        }
+    }
+
+    fn quick_replies(&self) -> Vec<QuickReply> {
+        self.quick_replies.clone()
+    }
+
+    fn save_quick_reply(
+        &mut self,
+        id: Option<&str>,
+        shortcut: &str,
+        message: &str,
+        keywords: &[String],
+    ) -> BackendResult<String> {
+        self.poll();
+        let (shortcut, message) = validate_quick_reply(shortcut, message)?;
+        let (id, previous, count) =
+            match id {
+                Some(id) => {
+                    let previous =
+                        self.quick_replies.iter().find(|reply| reply.id == id).cloned().ok_or(
+                            BackendError::Invalid("That quick reply is no longer available."),
+                        )?;
+                    let count = previous.count;
+                    (id.to_owned(), Some(previous), count)
+                }
+                None => {
+                    self.quick_reply_counter += 1;
+                    let stamp = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |d| d.as_millis());
+                    (format!("quick-{stamp}-{}", self.quick_reply_counter), None, 0)
+                }
+            };
+        // Dispatch first: the optimistic apply below is
+        // local state the failure event would roll back.
+        self.send(WireCommand::SaveQuickReply {
+            id: id.clone(),
+            shortcut: shortcut.clone(),
+            message: message.clone(),
+            keywords: keywords.to_vec(),
+            count,
+        })?;
+        let reply =
+            QuickReply { id: id.clone(), shortcut, message, keywords: keywords.to_vec(), count };
+        match self.quick_replies.iter_mut().find(|standing| standing.id == id) {
+            Some(slot) => *slot = reply,
+            None => self.quick_replies.push(reply),
+        }
+        self.pending_quick_saves.entry(id.clone()).or_insert(previous);
+        self.pending.push(PortEvent::BusinessChanged);
+        Ok(id)
+    }
+
+    fn delete_quick_reply(&mut self, id: &str) -> BackendResult<()> {
+        self.poll();
+        if !self.quick_replies.iter().any(|reply| reply.id == id) {
+            return Err(BackendError::Invalid("That quick reply is no longer available."));
+        }
+        // Dispatch only: `QuickReplyDeleted` applies it.
+        self.send(WireCommand::DeleteQuickReply { id: id.to_owned() })
+    }
+
+    fn business_orders(&self) -> Vec<BusinessOrderSummary> {
+        let mut orders: Vec<BusinessOrderSummary> = self
+            .orders
+            .iter()
+            .map(|((chat_jid, order_id), entry)| BusinessOrderSummary {
+                chat_id: entry.chat_id,
+                order_id: order_id.clone(),
+                peer_name: self
+                    .chats
+                    .get(chat_jid)
+                    .map_or_else(|| chat_jid.clone(), |chat| chat.chat.name.clone()),
+                item_count: entry.item_count,
+                total_amount_1000: entry.total_amount_1000,
+                currency: entry.currency.clone(),
+                status: entry.status.clone(),
+                placed_minutes: entry.placed_minutes,
+            })
+            .collect();
+        orders.sort_by_key(|order| std::cmp::Reverse(order.placed_minutes));
+        orders
+    }
+
+    fn business_order_load(&self, chat_id: ChatId, order_id: &str) -> Option<BusinessOrderLoad> {
+        let jid = self.chat_jid(chat_id).ok()?;
+        self.order_loads.get(&(jid, order_id.to_owned())).cloned()
+    }
+
+    fn request_business_order(&mut self, chat_id: ChatId, order_id: &str) -> BackendResult<()> {
+        self.poll();
+        let jid = self.chat_jid(chat_id)?;
+        let key = (jid.clone(), order_id.to_owned());
+        let Some(entry) = self.orders.get(&key) else {
+            return Err(BackendError::Invalid("That order is no longer available."));
+        };
+        if matches!(self.order_loads.get(&key), Some(BusinessOrderLoad::Loading)) {
+            return Ok(());
+        }
+        if entry.token.is_empty() {
+            // No token, nothing to authorize with: the
+            // dialog settles on the summary alone and says
+            // why, the egui rule.
+            self.order_loads.insert(
+                key,
+                BusinessOrderLoad::Failed(
+                    "Order details are not available for this order.".to_owned(),
+                ),
+            );
+            self.pending.push(PortEvent::BusinessChanged);
+            return Ok(());
+        }
+        let token = entry.token.clone();
+        match self.send(WireCommand::FetchOrderDetails {
+            chat_jid: jid,
+            order_id: order_id.to_owned(),
+            token,
+        }) {
+            Ok(()) => {
+                self.order_loads.insert(key, BusinessOrderLoad::Loading);
+                self.pending.push(PortEvent::BusinessChanged);
+                Ok(())
+            }
+            Err(error) => {
+                self.order_loads
+                    .insert(key, BusinessOrderLoad::Failed("Could not load the order.".to_owned()));
+                Err(error)
+            }
+        }
+    }
+
+    fn verified_name(&self, chat_id: Option<ChatId>) -> Option<String> {
+        let jid = self.business_jid(chat_id).ok()??;
+        self.verified_names.get(&jid).cloned().flatten()
+    }
+
+    fn request_verified_name(&mut self, chat_id: Option<ChatId>) -> BackendResult<()> {
+        self.poll();
+        let Some(jid) = self.business_jid(chat_id)? else {
+            self.own_verified_pending = true;
+            return Ok(());
+        };
+        if !self.verified_asked.insert(jid.clone()) {
+            return Ok(());
+        }
+        match self.send(WireCommand::FetchVerifiedName { jid: jid.clone() }) {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                self.verified_asked.remove(&jid);
+                Err(error)
+            }
+        }
+    }
+
     fn settings(&self) -> Settings {
         self.settings.clone()
     }
@@ -4969,6 +5726,264 @@ mod tests {
         live.apply_wire_event(WireEvent::LabelDeleted { label_id: "l1".to_owned() });
         assert!(live.labels().iter().all(|label| label.id != "l1"));
         assert_eq!(live.delete_label("l1"), Err(BackendError::UnknownLabel("l1".to_owned())));
+    }
+
+    #[test]
+    fn business_wire_dispatches_and_settles() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        // Own profile fetch dispatches once; the failure
+        // latches until a forced retry.
+        live.request_own_business_profile(false).unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchOwnBusinessProfile)));
+        live.request_own_business_profile(false).unwrap();
+        assert!(cmd_rx.try_recv().is_err());
+        live.apply_wire_event(WireEvent::OwnBusinessProfileFetchFailed {
+            message: "profile failed".to_owned(),
+        });
+        assert_eq!(
+            live.own_business_profile(),
+            BusinessProfileState::Failed("profile failed".to_owned())
+        );
+        live.request_own_business_profile(false).unwrap();
+        assert!(cmd_rx.try_recv().is_err());
+        live.request_own_business_profile(true).unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchOwnBusinessProfile)));
+        let profile = backend::LiveBusinessProfile {
+            description: "Roastery".to_owned(),
+            email: None,
+            websites: vec!["https://shop.example".to_owned()],
+            categories: vec![backend::LiveBusinessCategory {
+                id: "cat-cafe".to_owned(),
+                name: "Cafe".to_owned(),
+            }],
+            address: None,
+            hours_timezone: Some("Asia/Makassar".to_owned()),
+            hours: vec![backend::LiveBusinessDayHours {
+                day: "monday".to_owned(),
+                mode: "specific_hours".to_owned(),
+                open_minutes: Some(480),
+                close_minutes: Some(1020),
+            }],
+        };
+        live.apply_wire_event(WireEvent::OwnBusinessProfileFetched {
+            profile: Some(profile.clone()),
+        });
+        let BusinessProfileState::Loaded(loaded) = live.own_business_profile() else {
+            panic!("own profile loads");
+        };
+        assert_eq!(loaded.categories[0].id, "cat-cafe");
+        assert_eq!(loaded.hours[0].open_minutes, Some(480));
+        // A save dispatches the exact delta; settlement
+        // re-reads the profile.
+        live.save_own_business_profile(BusinessProfileUpdate {
+            description: Some(Some("New description".to_owned())),
+            hours: Some(crate::backend::BusinessHoursUpdate {
+                timezone: Some("Asia/Makassar".to_owned()),
+                note: None,
+                days: vec![BusinessDayHours {
+                    day: "monday".to_owned(),
+                    mode: "closed".to_owned(),
+                    open_minutes: None,
+                    close_minutes: None,
+                }],
+            }),
+            ..BusinessProfileUpdate::default()
+        })
+        .unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::UpdateOwnBusinessProfile { ref update })
+                if update.description == Some(Some("New description".to_owned()))
+                    && update.hours.as_ref().is_some_and(|hours| hours.days[0].mode == "closed")
+        ));
+        live.drain_events();
+        live.apply_wire_event(WireEvent::OwnBusinessProfileSaved);
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchOwnBusinessProfile)));
+        assert!(live
+            .drain_events()
+            .contains(&PortEvent::BusinessSaveSettled { success: true, message: None }));
+        live.apply_wire_event(WireEvent::OwnBusinessProfileFetched { profile: Some(profile) });
+        // Categories fetch once and survive a failed
+        // refresh.
+        live.request_business_categories().unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::FetchBusinessCategories { query: None })
+        ));
+        live.apply_wire_event(WireEvent::BusinessCategoriesFetched {
+            categories: vec![backend::LiveBusinessCategory {
+                id: "cat-cafe".to_owned(),
+                name: "Cafe".to_owned(),
+            }],
+        });
+        assert_eq!(live.business_categories().categories.len(), 1);
+        // Chat profile and verified name fetch once.
+        live.request_business_profile(chat_id, false).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::FetchBusinessProfile { ref chat_jid }) if chat_jid == DM
+        ));
+        live.apply_wire_event(WireEvent::BusinessProfileFetched {
+            chat_jid: DM.to_owned(),
+            profile: None,
+        });
+        assert_eq!(live.business_profile(chat_id), BusinessProfileState::NotBusiness);
+        live.request_verified_name(Some(chat_id)).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::FetchVerifiedName { ref jid }) if jid == DM
+        ));
+        live.request_verified_name(Some(chat_id)).unwrap();
+        assert!(cmd_rx.try_recv().is_err());
+        live.apply_wire_event(WireEvent::VerifiedNameResult {
+            jid: DM.to_owned(),
+            name: Some("Sarah Studio".to_owned()),
+        });
+        assert_eq!(live.verified_name(Some(chat_id)).as_deref(), Some("Sarah Studio"));
+        // Catalog pages append deduped, hidden dropped for
+        // a browsed catalog, images fetch once per URL.
+        live.request_business_catalog(Some(chat_id), false).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::FetchCatalog { ref chat_jid, after: None }) if chat_jid == DM
+        ));
+        live.request_business_collections(Some(chat_id)).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::FetchCollections { ref chat_jid }) if chat_jid == DM
+        ));
+        let product = |id: &str, hidden: bool| backend::LiveProduct {
+            id: id.to_owned(),
+            name: Some(id.to_owned()),
+            description: None,
+            price_amount_1000: Some(1000),
+            sale_amount_1000: None,
+            price_currency: Some("IDR".to_owned()),
+            availability: Some("IN_STOCK".to_owned()),
+            hidden,
+            image_url: Some(format!("https://cdn.example/{id}.jpg")),
+        };
+        live.apply_wire_event(WireEvent::CatalogFetched {
+            chat_jid: DM.to_owned(),
+            products: vec![product("p1", false), product("p2", true)],
+            after_cursor: Some("page-2".to_owned()),
+        });
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::FetchProductImage { ref url })
+                if url == "https://cdn.example/p1.jpg"
+        ));
+        let catalog = live.business_catalog(Some(chat_id));
+        assert_eq!(catalog.products.len(), 1);
+        assert!(catalog.has_next_page);
+        live.apply_wire_event(WireEvent::ProductImageBytes {
+            url: "https://cdn.example/p1.jpg".to_owned(),
+            bytes: vec![0xff, 0xd8, 0xff],
+        });
+        assert!(live.business_catalog(Some(chat_id)).products[0].image.is_some());
+        live.request_business_catalog(Some(chat_id), true).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::FetchCatalog { after: Some(ref after), .. }) if after == "page-2"
+        ));
+        live.apply_wire_event(WireEvent::CatalogFetched {
+            chat_jid: DM.to_owned(),
+            products: vec![product("p1", false), product("p3", false)],
+            after_cursor: None,
+        });
+        assert_eq!(live.business_catalog(Some(chat_id)).products.len(), 2);
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::FetchProductImage { ref url })
+                if url == "https://cdn.example/p3.jpg"
+        ));
+        live.apply_wire_event(WireEvent::CollectionsFetched {
+            chat_jid: DM.to_owned(),
+            collections: vec![backend::LiveCollection {
+                id: Some("c1".to_owned()),
+                name: Some("Kits".to_owned()),
+                products: vec![product("p1", false)],
+            }],
+        });
+        assert_eq!(
+            live.business_catalog(Some(chat_id)).collections.as_ref().map(Vec::len),
+            Some(1)
+        );
+        // Quick replies sync, save optimistic with
+        // rollback, delete on ack.
+        live.apply_wire_event(WireEvent::QuickReplyEdited {
+            id: "q1".to_owned(),
+            shortcut: "thanks".to_owned(),
+            message: "Thank you".to_owned(),
+            keywords: vec![],
+            count: 7,
+            deleted: false,
+        });
+        live.save_quick_reply(Some("q1"), "thanks", "Thanks a lot", &[]).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SaveQuickReply { ref id, count: 7, .. }) if id == "q1"
+        ));
+        assert_eq!(live.quick_replies()[0].message, "Thanks a lot");
+        live.apply_wire_event(WireEvent::QuickReplyFailed {
+            id: "q1".to_owned(),
+            message: "quick failed".to_owned(),
+        });
+        assert_eq!(live.quick_replies()[0].message, "Thank you");
+        live.delete_quick_reply("q1").unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::DeleteQuickReply { ref id }) if id == "q1"
+        ));
+        assert_eq!(live.quick_replies().len(), 1);
+        live.drain_events();
+        live.apply_wire_event(WireEvent::QuickReplyDeleted { id: "q1".to_owned() });
+        assert!(live.quick_replies().is_empty());
+        assert!(live
+            .drain_events()
+            .contains(&PortEvent::BusinessSaveSettled { success: true, message: None }));
+        // An order message files the summary; details
+        // dispatch with the filed token.
+        let mut order_message = LiveMessage::text(
+            "m-order",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "Order",
+            1_700_000_500,
+            false,
+        );
+        order_message.kind = LiveMessageKind::Order {
+            order_id: "order-1".to_owned(),
+            token: "order-token".to_owned(),
+            item_count: 2,
+            total_amount_1000: 2000,
+            currency: "IDR".to_owned(),
+            status: "INQUIRY".to_owned(),
+        };
+        live.apply_wire_event(WireEvent::MessageUpsert(order_message));
+        let orders = live.business_orders();
+        assert_eq!(orders.len(), 1);
+        assert_eq!(orders[0].peer_name, "Sarah Miller");
+        live.request_business_order(chat_id, "order-1").unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::FetchOrderDetails { ref order_id, ref token, .. })
+                if order_id == "order-1" && token == "order-token"
+        ));
+        live.apply_wire_event(WireEvent::OrderDetailsFetched {
+            chat_jid: DM.to_owned(),
+            order_id: "order-1".to_owned(),
+            order: backend::LiveOrder {
+                items: vec![],
+                subtotal_amount_1000: Some(2000),
+                total_amount_1000: Some(2000),
+                currency: Some("IDR".to_owned()),
+            },
+        });
+        assert!(matches!(
+            live.business_order_load(chat_id, "order-1"),
+            Some(BusinessOrderLoad::Loaded(_))
+        ));
     }
 
     #[test]

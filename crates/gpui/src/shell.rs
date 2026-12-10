@@ -94,23 +94,26 @@
 //! `overflow_hidden` rather than reflowing their internals;
 //! actions with no backing transition yet (placing a call,
 //! posting a status, group and community creation, channel
-//! saves, file and camera pickers, business saves, sends
-//! of location and contact payloads, forwarding media
-//! without a destination picker, channel poll voting
-//! without post data in the port, external help pages)
-//! say so in a toast, or settle through the owning
-//! module's failure note where it has one, instead of
-//! pretending to work. Clear, delete and leave a chat,
-//! the status heart, channel follow and unfollow, list
-//! retries, the self chat, poll and event sends, and
-//! media deletion run through the port for real.
+//! saves, file and camera pickers, sends of location and
+//! contact payloads, forwarding media without a destination
+//! picker, channel poll voting without post data in the
+//! port, external help pages) say so in a toast, or settle
+//! through the owning module's failure note where it has
+//! one, instead of pretending to work. Clear, delete and
+//! leave a chat, the status heart, channel follow and
+//! unfollow, list retries, the self chat, poll and event
+//! sends, media deletion, and the business tools (own
+//! profile and hours saves, catalog and collections,
+//! orders, quick replies, labels) run through the port for
+//! real; what the contract has no command for (placing or
+//! updating an order, catalog item writes, away and
+//! greeting messages, payments) names that reason.
 //! The deep panels read the backend snapshot's real rows
 //! (statuses, channels, communities, calls, chats and
 //! messages) mapped into each module's props; what the
 //! backend does not carry (a channel directory, community
-//! groups and members, labels, broadcast lists, countries)
-//! stays an honest empty list, never
-//! invented rows. Snapshot minutes map onto unix seconds
+//! groups and members, broadcast lists, countries) stays
+//! an honest empty list, never invented rows. Snapshot minutes map onto unix seconds
 //! one-to-one (`minutes * 60`, zone offset zero) so the
 //! status and calls modules age their rows on the snapshot
 //! clock; the port carries no timezone offset yet, so live
@@ -119,10 +122,11 @@
 //! channel favorites, follower mutes, blocks and post
 //! reactions, cleared call peers) live beside
 //! their module state and fold into the props mapping,
-//! exactly like the locked and blocked chat sets. The demo
-//! backend carries no business data, so the business pages
-//! paint their native empty and unavailable states, never
-//! invented products, orders or balances; the connect
+//! exactly like the locked and blocked chat sets. The
+//! business pages read the port's business data (the demo
+//! backend's labelled fixtures in demo, the wire answers
+//! live) and payments paint their unavailable notice,
+//! never an invented balance; the connect
 //! screen carries no QR payload in demo mode, and none in
 //! live mode until the pairing surface owns
 //! the QR and passkey events the port does not carry yet;
@@ -152,8 +156,9 @@ use gpui::{
 
 use crate::a11y::{self, FocusEntry, FocusGroup, FocusRegistry};
 use crate::backend::{
-    BackendEvent, BackendPort, CommunityActionKind, ContactLookup, DemoBackend, OutgoingMedia,
-    OutgoingMediaKind,
+    BackendEvent, BackendPort, BusinessDayHours, BusinessHoursUpdate, BusinessOrderLoad,
+    BusinessProfileState, BusinessProfileUpdate, CommunityActionKind, ContactLookup, DemoBackend,
+    OutgoingMedia, OutgoingMediaKind,
 };
 use crate::business::{self, BusinessAction, BusinessState};
 use crate::calls::{self, CallsAction, CallsState};
@@ -668,8 +673,9 @@ enum TextTarget {
     SettingsSearch,
     GallerySearch,
     PickerSearch,
-    BusinessCatalogSearch,
-    BusinessOrdersSearch,
+    /// A business page's painted field, named by its own
+    /// `FieldId` vocabulary.
+    Business(business::FieldId),
     BugSearch,
     LocationSearch,
     ContactSearch,
@@ -738,6 +744,28 @@ enum ConfirmAction {
     ReportChat(ChatId),
     DeleteChat(ChatId),
     ExitGroup(ChatId),
+    /// The business editor delete the shell staged in
+    /// `business_delete` (quick reply or label).
+    DeleteBusiness,
+}
+
+/// Which business save stands in flight, so its
+/// settlement navigates the right editor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BusinessSaveKind {
+    Profile,
+    Hours,
+    QuickReply,
+    DeleteQuickReply,
+    Label,
+    DeleteLabel,
+}
+
+/// A business delete waiting on the confirm dialog.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum BusinessDelete {
+    QuickReply(String),
+    Label(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -865,9 +893,12 @@ pub struct Shell {
     /// has no history delete yet.
     calls_cleared_peers: HashSet<String>,
     business_state: BusinessState,
-    business_catalog: business::CatalogData,
-    business_profile: business::ProfileLoad,
     business_payments: business::PaymentsAvailability,
+    /// The business save in flight, settled by
+    /// `BusinessSaveSettled` (profile, hours, quick reply
+    /// delete) or `LabelsChanged` (label writes).
+    pending_business_save: Option<BusinessSaveKind>,
+    business_delete: Option<BusinessDelete>,
     gallery_state: GalleryState,
     picker_state: PickerState,
     attach_state: media::AttachState,
@@ -1046,18 +1077,11 @@ impl Shell {
             calls_state: CallsState::new(),
             calls_cleared_peers: HashSet::new(),
             business_state: BusinessState::default(),
-            // Landed and empty: no catalog fetch stands
-            // behind the port yet, so the page paints its empty
-            // state instead of loading forever.
-            business_catalog: business::CatalogData {
-                collections: Some(Vec::new()),
-                landed: true,
-                ..business::CatalogData::default()
-            },
-            business_profile: business::ProfileLoad::NotBusiness,
             business_payments: business::PaymentsAvailability::Unavailable(
                 "Payments are not available in this build".to_owned(),
             ),
+            pending_business_save: None,
+            business_delete: None,
             gallery_state: GalleryState::global(),
             picker_state: PickerState::default(),
             attach_state: media::AttachState::default(),
@@ -1299,7 +1323,19 @@ impl Shell {
                     }
                 }
                 BackendEvent::ActionFailed(message) => {
+                    // A failed optimistic business write
+                    // (quick reply, label) releases the
+                    // editor guard and speaks in place.
+                    if self.pending_business_save.is_some() {
+                        self.pending_business_save = None;
+                        self.business_state.saving = false;
+                        self.business_state.save_failed = Some(message.clone());
+                    }
                     self.pending_notices.push(message);
+                }
+                BackendEvent::BusinessChanged => {}
+                BackendEvent::BusinessSaveSettled { success, message } => {
+                    self.settle_business_save(success, message);
                 }
                 BackendEvent::CommunityActionSettled { community_id, action, success, message } => {
                     self.settle_community_action(community_id, action, success, message);
@@ -1347,8 +1383,15 @@ impl Shell {
                 | BackendEvent::StatusSeen(_)
                 | BackendEvent::StatusReactionChanged { .. }
                 | BackendEvent::ChannelUpdated(_)
-                | BackendEvent::LabelsChanged
                 | BackendEvent::CommunityUpdated(_) => {}
+                BackendEvent::LabelsChanged => {
+                    if matches!(
+                        self.pending_business_save,
+                        Some(BusinessSaveKind::Label | BusinessSaveKind::DeleteLabel)
+                    ) {
+                        self.settle_business_save(true, None);
+                    }
+                }
             }
         }
         if mark_open_read {
@@ -1599,6 +1642,17 @@ impl Shell {
         }
         if destination == Destination::Chats {
             self.request_list_contact_details();
+        }
+        if destination == Destination::Business {
+            // The tools pages paint the own profile, its
+            // catalog and the category directory; ask once,
+            // the port latches failures until a retry.
+            let _ = self.backend.request_own_business_profile(false);
+            let _ = self.backend.request_business_categories();
+            let _ = self.backend.request_business_catalog(None, false);
+            let _ = self.backend.request_business_collections(None);
+            let _ = self.backend.request_verified_name(None);
+            self.drain_backend_events();
         }
         self.destination = destination;
         self.mobile_page = MobilePage::Panel;
@@ -2050,6 +2104,9 @@ impl Shell {
                 "Exit",
             ),
             ConfirmAction::DeleteMessage(_) => unreachable!("message confirm has its own path"),
+            ConfirmAction::DeleteBusiness => {
+                unreachable!("business confirm has its own path")
+            }
         };
         self.open_confirm(&title, &body, label, true, action, cx);
     }
@@ -2125,6 +2182,7 @@ impl Shell {
                     self.toast(ToastKind::Info, error.to_string(), None, cx);
                 }
             },
+            ConfirmAction::DeleteBusiness => self.run_business_delete(cx),
             ConfirmAction::ExitGroup(id) => match self.backend.leave_group(id) {
                 Ok(()) => {
                     self.drain_backend_events();
@@ -2434,6 +2492,399 @@ impl Shell {
 
     // -- business -----------------------------------------------------------
 
+    /// The own profile as the business module paints it,
+    /// name folded in from the account (the certified
+    /// name when one answered, else the profile name).
+    fn business_profile_load(&self) -> business::ProfileLoad {
+        match self.backend.own_business_profile() {
+            BusinessProfileState::Loading => business::ProfileLoad::Loading,
+            BusinessProfileState::Failed(message) => business::ProfileLoad::Failed(message),
+            BusinessProfileState::NotBusiness => business::ProfileLoad::NotBusiness,
+            BusinessProfileState::Loaded(profile) => {
+                business::ProfileLoad::Loaded(business::BusinessProfile {
+                    name: self.business_name(),
+                    description: profile.description,
+                    email: profile.email,
+                    websites: profile.websites,
+                    categories: profile.categories.into_iter().map(|c| c.name).collect(),
+                    address: profile.address,
+                    hours_timezone: profile.hours_timezone,
+                    hours: profile
+                        .hours
+                        .into_iter()
+                        .filter_map(|day| {
+                            Some(business::DayHours {
+                                day: business::Weekday::from_wire(&day.day.to_lowercase())?,
+                                mode: business::HoursMode::from_wire(
+                                    &day.mode,
+                                    day.open_minutes,
+                                    day.close_minutes,
+                                ),
+                            })
+                        })
+                        .collect(),
+                })
+            }
+        }
+    }
+
+    fn business_name(&self) -> String {
+        self.backend
+            .verified_name(None)
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or_else(|| self.model().settings.profile_name.clone())
+    }
+
+    /// The own catalog as the module paints it, product
+    /// image bytes as image sources.
+    fn business_catalog_data(&self) -> business::CatalogData {
+        let catalog = self.backend.business_catalog(None);
+        let product = |product: crate::backend::BusinessProduct| business::Product {
+            id: product.id,
+            name: product.name,
+            description: product.description,
+            price_amount_1000: product.price_amount_1000,
+            sale_amount_1000: product.sale_amount_1000,
+            price_currency: product.price_currency,
+            availability: product.availability,
+            hidden: product.hidden,
+            image: product.image.as_deref().and_then(crate::avatar::photo_source),
+        };
+        business::CatalogData {
+            products: catalog.products.into_iter().map(product).collect(),
+            collections: catalog.collections.map(|collections| {
+                collections
+                    .into_iter()
+                    .map(|collection| business::Collection {
+                        id: collection.id,
+                        name: collection.name,
+                        products: collection.products.into_iter().map(product).collect(),
+                    })
+                    .collect()
+            }),
+            loading: catalog.loading,
+            collections_loading: catalog.collections_loading,
+            failed: catalog.failed,
+            collections_failed: catalog.collections_failed,
+            has_next_page: catalog.has_next_page,
+            landed: catalog.landed,
+        }
+    }
+
+    fn business_order_props(&self) -> Vec<business::OrderSummary> {
+        self.backend
+            .business_orders()
+            .into_iter()
+            .map(|order| business::OrderSummary {
+                id: order.order_id,
+                peer_name: order.peer_name,
+                item_count: order.item_count,
+                total_amount_1000: order.total_amount_1000,
+                currency: order.currency,
+                status: business::OrderStatus::from_wire(&order.status),
+                placed_label: self.time_label(order.placed_minutes),
+            })
+            .collect()
+    }
+
+    fn business_order_load(&self) -> Option<business::OrderLoad> {
+        let order_id = self.business_state.open_order_id.as_deref()?;
+        let summary =
+            self.backend.business_orders().into_iter().find(|order| order.order_id == order_id)?;
+        match self.backend.business_order_load(summary.chat_id, order_id)? {
+            BusinessOrderLoad::Loading => Some(business::OrderLoad::Loading),
+            BusinessOrderLoad::Failed(message) => Some(business::OrderLoad::Failed(message)),
+            BusinessOrderLoad::Loaded(order) => {
+                Some(business::OrderLoad::Loaded(business::Order {
+                    items: order
+                        .items
+                        .into_iter()
+                        .map(|item| business::OrderItem {
+                            name: item.name,
+                            price_amount_1000: item.price_amount_1000,
+                            price_currency: item.price_currency,
+                            quantity: item.quantity,
+                            variant: item.variant,
+                        })
+                        .collect(),
+                    subtotal_amount_1000: order.subtotal_amount_1000,
+                    total_amount_1000: order.total_amount_1000,
+                    currency: order.currency,
+                }))
+            }
+        }
+    }
+
+    fn business_quick_reply_props(&self) -> Vec<business::QuickReply> {
+        self.backend
+            .quick_replies()
+            .into_iter()
+            .map(|reply| business::QuickReply {
+                id: reply.id,
+                shortcut: reply.shortcut,
+                message: reply.message,
+                keywords: reply.keywords,
+                count: reply.count,
+            })
+            .collect()
+    }
+
+    /// Seeds the profile and hours drafts from the loaded
+    /// own profile, the editor-open rule. A profile that
+    /// has not landed seeds nothing.
+    fn seed_business_drafts(&mut self) {
+        if let business::ProfileLoad::Loaded(profile) = self.business_profile_load() {
+            self.business_state.profile_draft = business::ProfileDraft::from_profile(&profile);
+            if self.business_state.profile_draft.websites.is_empty() {
+                self.business_state.profile_draft.websites.push(String::new());
+            }
+            self.business_state.hours_draft = business::HoursDraft::from_profile(&profile);
+        }
+    }
+
+    /// One typing edit into a business form field.
+    fn edit_business_field(&mut self, field: business::FieldId, edit: impl FnOnce(&mut String)) {
+        let state = &mut self.business_state;
+        match field {
+            business::FieldId::CatalogSearch => edit(&mut state.catalog_query),
+            business::FieldId::OrdersSearch => edit(&mut state.orders_query),
+            business::FieldId::CartNote => edit(&mut state.cart.note),
+            business::FieldId::AwayMessage => edit(&mut state.away.message),
+            business::FieldId::GreetingMessage => edit(&mut state.greeting.message),
+            business::FieldId::QuickReplyMessage => edit(&mut state.quick_reply_draft.message),
+            business::FieldId::QuickReplyShortcut => edit(&mut state.quick_reply_draft.shortcut),
+            business::FieldId::QuickReplyKeywords => edit(&mut state.quick_reply_draft.keywords),
+            business::FieldId::LabelName => edit(&mut state.label_draft.name),
+            business::FieldId::Profile(profile_field) => {
+                let draft = &mut state.profile_draft;
+                match profile_field {
+                    business::ProfileField::Name => edit(&mut draft.name),
+                    business::ProfileField::Description => edit(&mut draft.description),
+                    business::ProfileField::Email => edit(&mut draft.email),
+                    business::ProfileField::Address => edit(&mut draft.address),
+                    // Websites and categories paint their
+                    // own rows; hours drills to its page.
+                    business::ProfileField::Websites
+                    | business::ProfileField::Categories
+                    | business::ProfileField::Hours => {}
+                }
+            }
+            business::FieldId::Website(index) => {
+                if let Some(site) = state.profile_draft.websites.get_mut(index) {
+                    edit(site);
+                }
+            }
+            business::FieldId::HoursOpen(index) => {
+                if let Some(day) = state.hours_draft.days.get_mut(index) {
+                    edit(&mut day.open);
+                }
+            }
+            business::FieldId::HoursClose(index) => {
+                if let Some(day) = state.hours_draft.days.get_mut(index) {
+                    edit(&mut day.close);
+                }
+            }
+            business::FieldId::HoursNote => edit(&mut state.hours_draft.note),
+            business::FieldId::ProductName => edit(&mut state.product_draft.name),
+            business::FieldId::ProductPrice => edit(&mut state.product_draft.price),
+            business::FieldId::ProductDescription => edit(&mut state.product_draft.description),
+            business::FieldId::ProductLink => edit(&mut state.product_draft.link),
+            business::FieldId::ProductCode => edit(&mut state.product_draft.item_code),
+        }
+    }
+
+    /// A business save settled: release the guard, close
+    /// the editor on success, keep the draft and speak
+    /// the failure in place otherwise.
+    fn settle_business_save(&mut self, success: bool, message: Option<String>) {
+        let Some(kind) = self.pending_business_save.take() else {
+            return;
+        };
+        self.business_state.saving = false;
+        if success {
+            self.business_state.save_failed = None;
+            match kind {
+                BusinessSaveKind::Hours => {
+                    self.business_state.page = business::BusinessPage::Profile;
+                    self.seed_business_drafts();
+                }
+                BusinessSaveKind::Profile => self.seed_business_drafts(),
+                BusinessSaveKind::QuickReply | BusinessSaveKind::DeleteQuickReply => {
+                    self.business_state.page = business::BusinessPage::QuickReplies;
+                }
+                BusinessSaveKind::Label | BusinessSaveKind::DeleteLabel => {
+                    self.business_state.page = business::BusinessPage::Labels;
+                }
+            }
+        } else {
+            self.business_state.save_failed = message;
+        }
+    }
+
+    fn run_business_delete(&mut self, cx: &mut Context<Self>) {
+        let Some(delete) = self.business_delete.take() else {
+            return;
+        };
+        let (kind, result) = match &delete {
+            BusinessDelete::QuickReply(id) => {
+                (BusinessSaveKind::DeleteQuickReply, self.backend.delete_quick_reply(id))
+            }
+            BusinessDelete::Label(id) => {
+                (BusinessSaveKind::DeleteLabel, self.backend.delete_label(id))
+            }
+        };
+        match result {
+            Ok(()) => {
+                self.pending_business_save = Some(kind);
+                self.business_state.saving = true;
+                self.drain_backend_events();
+            }
+            Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+        }
+        cx.notify();
+    }
+
+    /// The profile delta the draft states against the
+    /// loaded profile: only changed fields, the egui
+    /// `build_update` rule (websites deduped and capped
+    /// with extras kept, categories by id, name apart).
+    fn business_profile_delta(&self) -> Option<BusinessProfileUpdate> {
+        let BusinessProfileState::Loaded(profile) = self.backend.own_business_profile() else {
+            return None;
+        };
+        let draft = &self.business_state.profile_draft;
+        let text_delta = |form: &str, current: Option<&str>| {
+            let form = form.trim();
+            let form = (!form.is_empty()).then(|| form.to_owned());
+            (form.as_deref() != current).then_some(form)
+        };
+        let mut websites: Vec<String> = Vec::new();
+        for site in draft.websites.iter().map(|site| site.trim()).filter(|s| !s.is_empty()) {
+            if !websites.iter().any(|w| w.eq_ignore_ascii_case(site)) {
+                websites.push(site.to_owned());
+            }
+            if websites.len() == business::MAX_WEBSITES {
+                break;
+            }
+        }
+        websites.extend(profile.websites.iter().skip(business::MAX_WEBSITES).cloned());
+        let directory = self.backend.business_categories().categories;
+        let category_id = |name: &str| {
+            profile
+                .categories
+                .iter()
+                .find(|c| c.name == name)
+                .or_else(|| directory.iter().find(|c| c.name == name))
+                .map(|c| c.id.clone())
+        };
+        let kept: Vec<String> =
+            draft.categories.iter().filter_map(|name| category_id(name)).take(3).collect();
+        let mut categories = kept;
+        for extra in profile.categories.iter().skip(3) {
+            if !categories.contains(&extra.id) {
+                categories.push(extra.id.clone());
+            }
+        }
+        let current_ids: Vec<String> = profile.categories.iter().map(|c| c.id.clone()).collect();
+        let update = BusinessProfileUpdate {
+            description: text_delta(&draft.description, Some(&profile.description)),
+            email: text_delta(&draft.email, profile.email.as_deref()),
+            address: text_delta(&draft.address, profile.address.as_deref()),
+            websites: (websites != profile.websites).then_some(websites),
+            categories: (categories != current_ids).then_some(categories),
+            hours: None,
+        };
+        Some(update)
+    }
+
+    /// The hours delta the draft states, or `None` when
+    /// nothing changed (an all-closed seeded week against
+    /// no stated hours counts as unchanged, the egui
+    /// rule). The timezone rides from the loaded profile;
+    /// the note is update-only.
+    fn business_hours_delta(&self) -> Option<BusinessProfileUpdate> {
+        let BusinessProfileState::Loaded(profile) = self.backend.own_business_profile() else {
+            return None;
+        };
+        let draft = &self.business_state.hours_draft;
+        let days: Vec<BusinessDayHours> = draft
+            .days
+            .iter()
+            .map(|day| {
+                let (mode, open_minutes, close_minutes) = match day.saved_mode() {
+                    business::HoursMode::Open24h => ("open_24h".to_owned(), None, None),
+                    business::HoursMode::Specific { open_minutes, close_minutes } => {
+                        ("specific_hours".to_owned(), open_minutes, close_minutes)
+                    }
+                    business::HoursMode::AppointmentOnly => {
+                        ("appointment_only".to_owned(), None, None)
+                    }
+                    business::HoursMode::Closed => ("closed".to_owned(), None, None),
+                    business::HoursMode::Unknown(mode) => (mode, None, None),
+                };
+                BusinessDayHours {
+                    day: day.day.name().to_lowercase(),
+                    mode,
+                    open_minutes,
+                    close_minutes,
+                }
+            })
+            .collect();
+        let note = draft.note.trim();
+        let days_changed = days != profile.hours
+            && !(profile.hours.is_empty() && days.iter().all(|d| d.mode == "closed"));
+        if !days_changed && note.is_empty() {
+            return Some(BusinessProfileUpdate::default());
+        }
+        Some(BusinessProfileUpdate {
+            hours: Some(BusinessHoursUpdate {
+                timezone: profile.hours_timezone.clone(),
+                note: (!note.is_empty()).then(|| note.to_owned()),
+                days,
+            }),
+            ..BusinessProfileUpdate::default()
+        })
+    }
+
+    /// Dispatches one business save kind and arms the
+    /// in-flight guard; an empty delta closes the editor
+    /// without sending, the egui rule.
+    fn dispatch_business_save(
+        &mut self,
+        kind: BusinessSaveKind,
+        update: Option<BusinessProfileUpdate>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(update) = update else {
+            self.business_state.save_failed =
+                Some("The business profile has not loaded yet.".to_owned());
+            cx.notify();
+            return;
+        };
+        if update.is_empty() {
+            self.settle_business_save_direct(kind);
+            cx.notify();
+            return;
+        }
+        match self.backend.save_own_business_profile(update) {
+            Ok(()) => {
+                self.pending_business_save = Some(kind);
+                self.business_state.saving = true;
+                self.business_state.save_failed = None;
+                self.drain_backend_events();
+            }
+            Err(error) => {
+                self.business_state.save_failed = Some(error.to_string());
+            }
+        }
+        cx.notify();
+    }
+
+    fn settle_business_save_direct(&mut self, kind: BusinessSaveKind) {
+        self.pending_business_save = Some(kind);
+        self.settle_business_save(true, None);
+    }
+
     fn on_business_action(&mut self, action: BusinessAction, cx: &mut Context<Self>) {
         match &action {
             BusinessAction::Back if self.business_state.page.parent().is_none() => {
@@ -2441,32 +2892,61 @@ impl Shell {
                 return;
             }
             BusinessAction::FocusField(field) => {
-                self.text_target = match field {
-                    business::FieldId::CatalogSearch => TextTarget::BusinessCatalogSearch,
-                    business::FieldId::OrdersSearch => TextTarget::BusinessOrdersSearch,
-                    // Form fields paint the draft; text entry
-                    // for them has no editor entity yet.
-                    _ => TextTarget::None,
-                };
+                self.text_target = TextTarget::Business(*field);
                 self.business_state.apply(action);
                 self.pending_focus = PendingFocus::Shell;
                 cx.notify();
                 return;
             }
+            BusinessAction::OpenPage(page) => {
+                // Entering a page asks for its data and
+                // seeds its editor, the native entry rule.
+                match page {
+                    business::BusinessPage::Profile | business::BusinessPage::Hours => {
+                        let _ = self.backend.request_own_business_profile(false);
+                        let _ = self.backend.request_business_categories();
+                        self.drain_backend_events();
+                        self.seed_business_drafts();
+                    }
+                    business::BusinessPage::Catalog => {
+                        let _ = self.backend.request_business_catalog(None, false);
+                        let _ = self.backend.request_business_collections(None);
+                        self.drain_backend_events();
+                    }
+                    _ => {}
+                }
+                self.business_state.apply(action);
+                cx.notify();
+                return;
+            }
             BusinessAction::AddToCart(product_id) => {
-                // The cart needs the product itself from the
-                // catalog data; an empty catalog has none.
-                let product = self
-                    .business_catalog
+                let catalog = self.business_catalog_data();
+                let product = catalog
                     .products
                     .iter()
+                    .chain(
+                        catalog
+                            .collections
+                            .as_deref()
+                            .unwrap_or_default()
+                            .iter()
+                            .flat_map(|collection| collection.products.iter()),
+                    )
                     .find(|product| &product.id == product_id)
                     .cloned();
                 match product {
-                    Some(product) => {
+                    Some(product) if product.purchasable() => {
                         self.business_state.cart.add(product);
                         self.business_state.page = business::BusinessPage::Cart;
                         cx.notify();
+                    }
+                    Some(_) => {
+                        self.toast(
+                            ToastKind::Info,
+                            "This item cannot be added to the cart",
+                            None,
+                            cx,
+                        );
                     }
                     None => self.unavailable("Add to cart", cx),
                 }
@@ -2474,30 +2954,98 @@ impl Shell {
             }
             BusinessAction::EditQuickReply(id) => {
                 self.business_state.quick_reply_draft = match id {
-                    Some(id) => {
-                        let _ = id;
-                        business::QuickReplyDraft::default()
-                    }
+                    Some(id) => self
+                        .backend
+                        .quick_replies()
+                        .into_iter()
+                        .find(|reply| &reply.id == id)
+                        .map(|reply| {
+                            business::QuickReplyDraft::from_reply(&business::QuickReply {
+                                id: reply.id,
+                                shortcut: reply.shortcut,
+                                message: reply.message,
+                                keywords: reply.keywords,
+                                count: reply.count,
+                            })
+                        })
+                        .unwrap_or_default(),
                     None => business::QuickReplyDraft::default(),
                 };
+                self.business_state.save_failed = None;
                 self.business_state.page = business::BusinessPage::QuickReplyEditor;
                 cx.notify();
                 return;
             }
-            BusinessAction::EditLabel(_) => {
-                self.business_state.label_draft = business::LabelDraft::default();
+            BusinessAction::EditLabel(id) => {
+                self.business_state.label_draft = match id {
+                    Some(id) => self
+                        .backend
+                        .labels()
+                        .into_iter()
+                        .find(|label| &label.id == id)
+                        .map(|label| business::LabelDraft {
+                            id: Some(label.id),
+                            name: label.name,
+                            color: label.color,
+                        })
+                        .unwrap_or_default(),
+                    None => business::LabelDraft::default(),
+                };
+                self.business_state.save_failed = None;
                 self.business_state.page = business::BusinessPage::LabelEditor;
                 cx.notify();
                 return;
             }
-            BusinessAction::EditCatalogItem(_) => {
-                self.business_state.product_draft = business::ProductDraft::default();
+            BusinessAction::EditCatalogItem(id) => {
+                self.business_state.product_draft = match id {
+                    Some(id) => self
+                        .business_catalog_data()
+                        .products
+                        .into_iter()
+                        .find(|product| &product.id == id)
+                        .map(|product| business::ProductDraft {
+                            price: product
+                                .effective_price_1000()
+                                .map(|price| {
+                                    business::format_money(
+                                        price,
+                                        product.price_currency.as_deref().unwrap_or_default(),
+                                    )
+                                })
+                                .unwrap_or_default(),
+                            id: Some(product.id),
+                            name: product.name.unwrap_or_default(),
+                            description: product.description.unwrap_or_default(),
+                            link: String::new(),
+                            item_code: String::new(),
+                            hidden: product.hidden,
+                        })
+                        .unwrap_or_default(),
+                    None => business::ProductDraft::default(),
+                };
                 self.business_state.page = business::BusinessPage::CatalogItemEditor;
                 cx.notify();
                 return;
             }
-            BusinessAction::FilterByLabel(_) => {
-                self.go(Destination::Chats, cx);
+            BusinessAction::FilterByLabel(id) => {
+                // The label's chats paint on the search
+                // family's label page, the standing label
+                // chat surface.
+                self.open_search_page(search::SearchPage::LabelChats(id.clone()), cx);
+                return;
+            }
+            BusinessAction::OpenOrder(order_id) => {
+                if let Some(summary) = self
+                    .backend
+                    .business_orders()
+                    .into_iter()
+                    .find(|order| &order.order_id == order_id)
+                {
+                    let _ = self.backend.request_business_order(summary.chat_id, order_id);
+                    self.drain_backend_events();
+                }
+                self.business_state.apply(action);
+                cx.notify();
                 return;
             }
             _ => {}
@@ -2506,35 +3054,254 @@ impl Shell {
             cx.notify();
             return;
         }
-        let what = match action {
-            BusinessAction::RetryCatalog
-            | BusinessAction::LoadMoreCatalog
-            | BusinessAction::RetryCollections
-            | BusinessAction::RetryOrder
-            | BusinessAction::RetryProfile => "Business retry",
-            BusinessAction::MessageBusiness(_) => "Message business",
-            BusinessAction::PlaceOrder => "Place order",
-            BusinessAction::SetOrderAccepted(_) => "Order status update",
-            BusinessAction::OpenLink(_) => "Open link",
-            BusinessAction::ShareProfile => "Share profile",
-            BusinessAction::AddContact => "Add contact",
-            BusinessAction::EditProfileField(_) => "Profile field editing",
-            BusinessAction::SaveProfile => "Save profile",
-            BusinessAction::SaveHours => "Save hours",
-            BusinessAction::SaveAutoMessage(_) => "Save automatic message",
-            BusinessAction::SaveQuickReply => "Save quick reply",
-            BusinessAction::DeleteQuickReply => "Delete quick reply",
-            BusinessAction::SaveLabel => "Save label",
-            BusinessAction::DeleteLabel => "Delete label",
-            BusinessAction::SaveCatalogItem => "Save catalog item",
-            BusinessAction::DeleteCatalogItem => "Delete catalog item",
-            BusinessAction::AddPaymentMethod => "Add payment method",
-            BusinessAction::OpenPaymentMethod(_) => "Payment method",
-            BusinessAction::OpenPaymentRecord(_) => "Payment record",
-            BusinessAction::SetRecipients { .. } => "Recipient list picker",
-            _ => "Business action",
-        };
-        self.unavailable(what, cx);
+        match action {
+            BusinessAction::RetryCatalog => {
+                let _ = self.backend.request_business_catalog(None, false);
+                self.drain_backend_events();
+                cx.notify();
+            }
+            BusinessAction::LoadMoreCatalog => {
+                let _ = self.backend.request_business_catalog(None, true);
+                self.drain_backend_events();
+                cx.notify();
+            }
+            BusinessAction::RetryCollections => {
+                let _ = self.backend.request_business_collections(None);
+                self.drain_backend_events();
+                cx.notify();
+            }
+            BusinessAction::RetryOrder => {
+                if let Some(order_id) = self.business_state.open_order_id.clone() {
+                    if let Some(summary) = self
+                        .backend
+                        .business_orders()
+                        .into_iter()
+                        .find(|order| order.order_id == order_id)
+                    {
+                        let _ = self.backend.request_business_order(summary.chat_id, &order_id);
+                        self.drain_backend_events();
+                    }
+                }
+                cx.notify();
+            }
+            BusinessAction::RetryProfile => {
+                let _ = self.backend.request_own_business_profile(true);
+                self.drain_backend_events();
+                cx.notify();
+            }
+            BusinessAction::MessageBusiness(product_id) => {
+                // The own catalog's message action opens
+                // the self chat with the product named in
+                // the composer draft; no product-message
+                // command stands in the contract to quote
+                // it on the wire.
+                let name = self
+                    .business_catalog_data()
+                    .products
+                    .into_iter()
+                    .find(|product| product.id == product_id)
+                    .and_then(|product| product.name);
+                match self.backend.open_self_chat() {
+                    Ok(chat_id) => {
+                        self.drain_backend_events();
+                        self.refresh_view();
+                        if let Some(name) = name {
+                            let _ = self.backend.set_draft(chat_id, &name);
+                        }
+                        self.activate_chat(chat_id, cx);
+                    }
+                    Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+                }
+            }
+            BusinessAction::OpenLink(target) => {
+                cx.open_url(&target);
+            }
+            BusinessAction::ShareProfile => {
+                // The desktop share: copy the profile's
+                // first website, the egui channel share
+                // rule. No link stands without one.
+                let link = match self.backend.own_business_profile() {
+                    BusinessProfileState::Loaded(profile) => profile
+                        .websites
+                        .iter()
+                        .find_map(|site| business::website_target(site.trim())),
+                    _ => None,
+                };
+                match link {
+                    Some(link) => {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(link));
+                        self.toast(ToastKind::Info, "Link copied", None, cx);
+                    }
+                    None => self.unavailable("Share profile", cx),
+                }
+            }
+            BusinessAction::EditProfileField(field) => {
+                self.seed_business_drafts();
+                if field == business::ProfileField::Hours {
+                    self.business_state.page = business::BusinessPage::Hours;
+                } else {
+                    self.text_target = TextTarget::Business(business::FieldId::Profile(field));
+                    self.pending_focus = PendingFocus::Shell;
+                }
+                cx.notify();
+            }
+            BusinessAction::SaveProfile => {
+                if let Some(error) = self.business_state.profile_draft.validation_error() {
+                    self.business_state.save_failed = Some(error.to_owned());
+                    cx.notify();
+                    return;
+                }
+                // The name is the account name and saves
+                // through the push-name path, never the
+                // business delta.
+                let name = self.business_state.profile_draft.name.trim().to_owned();
+                if name != self.model().settings.profile_name.trim() {
+                    let mut settings = self.backend.settings();
+                    settings.profile_name = name;
+                    if let Err(error) = self.backend.update_settings(settings) {
+                        self.business_state.save_failed = Some(error.to_string());
+                        cx.notify();
+                        return;
+                    }
+                    self.drain_backend_events();
+                }
+                let delta = self.business_profile_delta();
+                self.dispatch_business_save(BusinessSaveKind::Profile, delta, cx);
+            }
+            BusinessAction::SaveHours => {
+                if let Some(error) = self.business_state.hours_draft.validation_error() {
+                    self.business_state.save_failed = Some(error.to_owned());
+                    cx.notify();
+                    return;
+                }
+                let delta = self.business_hours_delta();
+                self.dispatch_business_save(BusinessSaveKind::Hours, delta, cx);
+            }
+            BusinessAction::SaveQuickReply => {
+                let draft = self.business_state.quick_reply_draft.clone();
+                if let Some(error) = draft.validation_error() {
+                    self.business_state.save_failed = Some(error.to_owned());
+                    cx.notify();
+                    return;
+                }
+                let keywords: Vec<String> = draft
+                    .keywords
+                    .split(',')
+                    .map(|keyword| keyword.trim().to_owned())
+                    .filter(|keyword| !keyword.is_empty())
+                    .collect();
+                match self.backend.save_quick_reply(
+                    draft.id.as_deref(),
+                    &draft.shortcut,
+                    &draft.message,
+                    &keywords,
+                ) {
+                    Ok(_) => {
+                        // Optimistic apply settles at once;
+                        // a wire failure rolls back and
+                        // speaks through ActionFailed.
+                        self.business_state.save_failed = None;
+                        self.business_state.page = business::BusinessPage::QuickReplies;
+                        self.drain_backend_events();
+                    }
+                    Err(error) => {
+                        self.business_state.save_failed = Some(error.to_string());
+                    }
+                }
+                cx.notify();
+            }
+            BusinessAction::DeleteQuickReply => {
+                if let Some(id) = self.business_state.quick_reply_draft.id.clone() {
+                    self.business_delete = Some(BusinessDelete::QuickReply(id));
+                    self.open_confirm(
+                        "Delete quick reply?",
+                        "This quick reply will be deleted.",
+                        "Delete",
+                        true,
+                        ConfirmAction::DeleteBusiness,
+                        cx,
+                    );
+                }
+            }
+            BusinessAction::SaveLabel => {
+                let draft = self.business_state.label_draft.clone();
+                let standing = self.label_props();
+                if let Some(error) = draft.validation_error(&standing) {
+                    self.business_state.save_failed = Some(error.to_owned());
+                    cx.notify();
+                    return;
+                }
+                match self.backend.save_label(draft.id.as_deref(), &draft.name, draft.color) {
+                    Ok(_) => {
+                        self.pending_business_save = Some(BusinessSaveKind::Label);
+                        self.business_state.saving = true;
+                        self.business_state.save_failed = None;
+                        self.drain_backend_events();
+                    }
+                    Err(error) => {
+                        self.business_state.save_failed = Some(error.to_string());
+                    }
+                }
+                cx.notify();
+            }
+            BusinessAction::DeleteLabel => {
+                if let Some(id) = self.business_state.label_draft.id.clone() {
+                    self.business_delete = Some(BusinessDelete::Label(id));
+                    self.open_confirm(
+                        "Delete label?",
+                        "This label will be deleted.",
+                        "Delete",
+                        true,
+                        ConfirmAction::DeleteBusiness,
+                        cx,
+                    );
+                }
+            }
+            // No linked-device command stands behind these
+            // in the backend contract; each names its
+            // reason instead of pretending to work.
+            BusinessAction::PlaceOrder => {
+                self.toast(
+                    ToastKind::Info,
+                    "Placing an order is not available on linked devices yet",
+                    None,
+                    cx,
+                );
+            }
+            BusinessAction::SetOrderAccepted(_) => {
+                self.toast(
+                    ToastKind::Info,
+                    "Updating an order is not available on linked devices yet",
+                    None,
+                    cx,
+                );
+            }
+            BusinessAction::AddContact => {
+                self.toast(ToastKind::Info, "This is your own business profile", None, cx);
+            }
+            BusinessAction::SaveCatalogItem | BusinessAction::DeleteCatalogItem => {
+                self.toast(
+                    ToastKind::Info,
+                    "Editing the catalog is not available on linked devices yet",
+                    None,
+                    cx,
+                );
+            }
+            BusinessAction::SaveAutoMessage(_) | BusinessAction::SetRecipients { .. } => {
+                self.toast(
+                    ToastKind::Info,
+                    "Automatic messages are not available on linked devices yet",
+                    None,
+                    cx,
+                );
+            }
+            BusinessAction::AddPaymentMethod
+            | BusinessAction::OpenPaymentMethod(_)
+            | BusinessAction::OpenPaymentRecord(_) => {
+                self.unavailable("Payments", cx);
+            }
+            _ => self.unavailable("Business action", cx),
+        }
     }
 
     // -- deep modules: shared mapping --------------------------------------
@@ -6314,8 +7081,7 @@ impl Shell {
             TextTarget::SettingsSearch => edit(&mut self.settings_search),
             TextTarget::GallerySearch => edit(&mut self.gallery_state.query),
             TextTarget::PickerSearch => edit(&mut self.picker_state.query),
-            TextTarget::BusinessCatalogSearch => edit(&mut self.business_state.catalog_query),
-            TextTarget::BusinessOrdersSearch => edit(&mut self.business_state.orders_query),
+            TextTarget::Business(field) => self.edit_business_field(field, edit),
             TextTarget::BugSearch => edit(&mut self.bug_query),
             TextTarget::LocationSearch => edit(&mut self.location_state.query),
             TextTarget::ContactSearch => edit(&mut self.contact_state.query),
@@ -6823,21 +7589,36 @@ impl Shell {
             )
             .into_any_element(),
             Destination::Business => {
+                let profile = self.business_profile_load();
+                let catalog = self.business_catalog_data();
+                let orders = self.business_order_props();
+                let order_load = self.business_order_load();
+                let quick_replies = self.business_quick_reply_props();
+                let labels = self.label_props();
+                let business_name = self.business_name();
+                let now_minutes = self.model().now_minutes();
+                let weekday = business::Weekday::WEEK[usize::try_from(
+                    (now_minutes.div_euclid(24 * 60) + 4).rem_euclid(7),
+                )
+                .unwrap_or(0)];
                 let props = business::BusinessProps {
                     theme,
                     state: &self.business_state,
                     own: true,
-                    business_name: &self.model().settings.profile_name,
-                    profile: &self.business_profile,
-                    catalog: &self.business_catalog,
-                    orders: &[],
-                    order_load: None,
-                    quick_replies: &[],
-                    labels: &[],
+                    business_name: &business_name,
+                    profile: &profile,
+                    catalog: &catalog,
+                    orders: &orders,
+                    order_load: order_load.as_ref(),
+                    quick_replies: &quick_replies,
+                    labels: &labels,
                     payments: &self.business_payments,
                     payment_methods: &[],
                     payment_history: &[],
-                    now: None,
+                    now: Some((
+                        weekday,
+                        u32::try_from(now_minutes.rem_euclid(24 * 60)).unwrap_or(0),
+                    )),
                     width: business::WIDTH,
                 };
                 business::render(&props, cx, Self::on_business_action).into_any_element()
