@@ -3122,3 +3122,64 @@ Main and staging are never touched. PR #624 stays draft.
   close-to-tray residence (gpui-ce 0.2.2 has no
   window hide API, closing quits), and GPU-window
   compositing.
+- Batch 22 account wire lane (branch
+  `feat/gpui-account22-wire`, base `2ddc8b4`): the
+  account remainder audited against the backend
+  contract first. No two-step verification, change
+  number, request account info, delete account,
+  backup or export chat command stands in
+  `BackendCommand`, and the egui shell carries no
+  such page either (export chat left with the other
+  composite actions), so those rows stay honestly
+  unavailable with the specific reason and the
+  primary-phone guidance WhatsApp itself gives for
+  them, never a fabricated success. The two-step row
+  no longer paints a standing Off nothing read back;
+  it carries the native extra-layer line. The app
+  lock code change the batch 19 list still named was
+  already wired in batch 20. What could wire
+  honestly end to end did: the gradient stops edit
+  inline in the profile field anatomy (live swatch,
+  hex validation refusing anything but six digits,
+  draft kept with its error), the whole custom theme
+  choice persists in the slot settings document
+  under the egui `custom_theme` key and seeds back
+  on launch, and the shell overlays its accent (the
+  gradient midpoint while the gradient stands, the
+  core rule), badge, active chip and radius ladder
+  on the native tokens while enabled, disabled
+  painting native exactly. The chat wallpaper is
+  real: the swatch choices and a picked photo (the
+  platform picture picker, aspect kept, long side
+  capped at 1920, JPEG) persist beside the session,
+  the photo bytes in `wallpaper.jpg` beside the slot
+  document and removed when the choice leaves it, a
+  missing photo file resting back on the native
+  ground; the conversation paints the choice as its
+  chat ground and the photo cover-fit behind the
+  message stream, and the wallpaper page preview
+  paints the same layering. Gate on the lane box
+  (folk-upstash-account22, calm-grubworm-94821,
+  created for this lane, cloned at `2ddc8b4`, patch
+  gzip sha256 verified identical local and box
+  before applying, formatted files synced back
+  hash-identical; the box needed pkg-config,
+  fontconfig, xcb, xkbcommon with its x11 part,
+  wayland, ssl, alsa, opus, cmake and dbus dev
+  packages): fmt clean, clippy `--all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 538 tests passed in both
+  configurations (1 ignored capture with the
+  feature, 2 ignored doc tests in both), two of
+  them new (gradient hex parsing, wallpaper key
+  round trip; the slot document round trip now also
+  covers the custom theme and wallpaper photo), and
+  the 69-shot headless capture run painted every
+  surface. Still UNVERIFIED: every account row
+  against a real linked account (no QR scan in this
+  lane, and no backend command exists to verify),
+  the gradient editor and wallpaper photo in a real
+  GPU window (the capture harness has no wallpaper
+  or custom theme scene, so no before and after
+  pair stands for them), a picked photo across a
+  real relaunch, and GPU-window compositing.
