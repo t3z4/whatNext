@@ -1731,8 +1731,14 @@ fn group_row<T: 'static>(
     } else {
         avatar(theme, &group.title, group.photo.as_ref(), AVATAR)
     };
-    let mut text =
-        div().flex_1().overflow_hidden().flex().flex_col().gap(px(theme.spacing.half)).child(
+    let mut text = div()
+        .flex_1()
+        .min_w(px(0.0))
+        .overflow_hidden()
+        .flex()
+        .flex_col()
+        .gap(px(theme.spacing.half))
+        .child(
             div()
                 .overflow_hidden()
                 .truncate()
@@ -1890,8 +1896,14 @@ fn member_row<T: 'static>(
     let is_self = props.is_self(&member.address);
     let name = if is_self { s("profile.you", locale).to_owned() } else { member.label.clone() };
     let node = a11y::list_item(name.clone(), false, position, total);
-    let mut text =
-        div().flex_1().overflow_hidden().flex().flex_col().gap(px(theme.spacing.half)).child(
+    let mut text = div()
+        .flex_1()
+        .min_w(px(0.0))
+        .overflow_hidden()
+        .flex()
+        .flex_col()
+        .gap(px(theme.spacing.half))
+        .child(
             div()
                 .flex()
                 .items_center()
@@ -2012,6 +2024,14 @@ fn new_community_row<T: 'static>(
     div().child(node.apply(row))
 }
 
+/// Width left for a community's indented children: the
+/// panel minus the connector indent and its inset, so a
+/// child row's trailing time and badge always land inside
+/// the panel edge.
+fn overview_child_width(panel: f32, inset: f32) -> f32 {
+    (panel - CHILD_INDENT - inset).max(0.0)
+}
+
 /// One community in the overview: the header row, then
 /// its announcement row and preview groups indented on
 /// the connector hairline, then See all while more
@@ -2041,6 +2061,7 @@ fn overview_community<T: 'static>(
         .child(
             div()
                 .flex_1()
+                .min_w(px(0.0))
                 .overflow_hidden()
                 .truncate()
                 .text_size(px(theme.type_scale.body))
@@ -2126,7 +2147,20 @@ fn overview_community<T: 'static>(
                 .justify_center()
                 .child(div().w(px(1.0)).bg(colors.border.gpui())),
         )
-        .child(div().flex_1().child(children));
+        // The children column takes exactly the panel
+        // width left of the connector indent. A plain
+        // flex_1 let the row text min-content widen the
+        // column past the panel, clipping the announcement
+        // time and unread badge at the right edge (batch 8
+        // critic); min_w(0) on the text column lets the
+        // preview truncate instead.
+        .child(
+            div()
+                .w(px(overview_child_width(WIDTH, theme.spacing.s4)))
+                .flex_none()
+                .min_w(px(0.0))
+                .child(children),
+        );
     div().flex().flex_col().child(node.apply(header)).child(connector)
 }
 
@@ -3588,6 +3622,16 @@ mod tests {
             invite_link: None,
             link_candidates: Vec::new(),
         }
+    }
+
+    #[test]
+    fn overview_children_fit_inside_the_panel() {
+        // 440 panel, 36 indent, 16 inset: children get 388
+        // and the indent plus children exactly fill the
+        // panel, so no trailing slot can clip.
+        assert_eq!(overview_child_width(WIDTH, 16.0), 388.0);
+        assert_eq!(CHILD_INDENT + 16.0 + overview_child_width(WIDTH, 16.0), WIDTH);
+        assert_eq!(overview_child_width(40.0, 16.0), 0.0);
     }
 
     #[test]
