@@ -123,13 +123,24 @@ The app polls `<data dir>/dev-protocol/request.json` (implies
 {"id": "4", "action": "surfaces"}
 {"id": "5", "action": "export_bundle"}
 {"id": "6", "action": "screenshot"}
+{"id": "7", "action": "search", "query": "hello"}
+{"id": "8", "action": "archive", "chat_id": 6, "archived": true}
+{"id": "9", "action": "send_text", "chat_id": 6, "text": "hello"}
+{"id": "10", "action": "assert_state", "field": "screen", "equals": "chats"}
 ```
 
 Responses are `{"id": ..., "ok": true, "result": {...}}` or
 `{"id": ..., "ok": false, "error": "..."}`. The request file
 is consumed after handling; ids are deduplicated. `screenshot`
 writes `dev-protocol/screenshot.png` on the next frame.
-`export_bundle` never includes message bodies. The channel is
+`export_bundle` never includes message bodies. `search`
+returns a match count only. The mutating actions (`archive`,
+`send_text`) run only in demo mode or on the fake backend and
+are refused on a real linked account; `send_text` additionally
+needs the fake-backend live session. `assert_state` compares
+one state-dump field and answers `ok` plus the actual value, so
+an agent can assert without parsing the whole dump. The
+channel is
 a local file in the owner-only data directory; it exists only
 while `--dev-protocol` is passed.
 
