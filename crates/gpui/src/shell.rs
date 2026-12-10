@@ -139,7 +139,6 @@ use gpui::{
 
 use crate::a11y::{self, FocusEntry, FocusGroup, FocusRegistry};
 use crate::backend::{BackendEvent, BackendPort, DemoBackend};
-use crate::live::LiveBackend;
 use crate::business::{self, BusinessAction, BusinessState};
 use crate::calls::{self, CallsAction, CallsState};
 use crate::channels::{self, ChannelsAction, ChannelsState};
@@ -153,6 +152,7 @@ use crate::info_dock::{
     self, Disappearing, GalleryItem, InfoAction, InfoDockProps, InfoSubpage, MediaCounts, MediaTab,
     Member, StarredEntry,
 };
+use crate::live::LiveBackend;
 use crate::media::{self, AttachKind, GalleryState, MediaAction, PickerState, PickerTab};
 use crate::model::{
     ChannelId, ChatFilter, ChatId, ChatKind, CommunityId, DemoModel, MessageId, MessageKind,
@@ -827,11 +827,10 @@ impl Shell {
     /// yet, so the toggle is a shell-local override stamped
     /// onto every snapshot until that vocabulary lands.
     fn toggle_starred_local(&mut self, id: MessageId) {
-        let current = self
-            .view
-            .chats()
-            .iter()
-            .any(|chat| self.view.messages_for(chat.id).iter().any(|m| m.id == id && m.starred));
+        let current =
+            self.view.chats().iter().any(|chat| {
+                self.view.messages_for(chat.id).iter().any(|m| m.id == id && m.starred)
+            });
         self.starred_overrides.insert(id, !current);
         self.view.toggle_starred(id);
     }
@@ -872,9 +871,7 @@ impl Shell {
                     if let Err(error) = self.backend.request_lists() {
                         eprintln!("whatNext-gpui: list fetch failed: {error}");
                     }
-                    if self.mode == ShellMode::Live
-                        && self.destination == Destination::Connect
-                    {
+                    if self.mode == ShellMode::Live && self.destination == Destination::Connect {
                         self.destination = Destination::Chats;
                     }
                 }

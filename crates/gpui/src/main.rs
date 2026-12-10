@@ -97,18 +97,20 @@ fn main() {
              (FakeBackend unless built with --features whatsapp)"
         );
     }
-    gpui_platform::application().with_quit_mode(QuitMode::LastWindowClosed).run(move |cx: &mut App| {
-        shell::register(cx);
-        cx.open_window(shell::window_options(), move |window, cx| {
-            cx.new(|cx| {
-                if live {
-                    shell::Shell::live(window, cx, spawn_live())
-                } else {
-                    shell::Shell::new(window, cx)
-                }
+    gpui_platform::application().with_quit_mode(QuitMode::LastWindowClosed).run(
+        move |cx: &mut App| {
+            shell::register(cx);
+            cx.open_window(shell::window_options(), move |window, cx| {
+                cx.new(|cx| {
+                    if live {
+                        shell::Shell::live(window, cx, spawn_live())
+                    } else {
+                        shell::Shell::new(window, cx)
+                    }
+                })
             })
-        })
-        .expect("open main window");
-        cx.activate(true);
-    });
+            .expect("open main window");
+            cx.activate(true);
+        },
+    );
 }
