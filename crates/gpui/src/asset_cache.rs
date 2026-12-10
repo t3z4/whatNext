@@ -35,11 +35,18 @@
 //! a paint finds finished data.
 //!
 //! Recency is stamped where a source is built
-//! ([`crate::avatar::photo_source`] and
-//! [`crate::avatar::media_source`]) and again where one
-//! is painted (every `img(..)` site calls [`touch`]), so
-//! a stored source the viewer keeps painting stays
-//! recent even though it was built once. Evictions run
+//! ([`crate::avatar::photo_source`],
+//! [`crate::avatar::media_source`], and
+//! [`resource_source`]) and again where a stored source
+//! is painted through a touch site (the media
+//! `sized_image` helper under the caller's class, the
+//! seeded avatar, the staged status composer, the
+//! conversation wallpaper, and the call frame), so a
+//! stored source the viewer keeps painting stays recent
+//! even though it was built once. The remaining
+//! `img(..)` sites do not touch at paint; they rebuild
+//! their source on every render, so the build stamp is
+//! already fresh each frame. Evictions run
 //! only from [`drain_evictions`] at the top of the shell
 //! render, before the new tree is built, and an entry
 //! touched in the frame that just finished is never
@@ -239,6 +246,13 @@ pub fn touch(source: &ImageSource, class: ImageClass) {
     REGISTRY.with(|registry| registry.borrow_mut().touch(key, class, held));
 }
 
+/// Live registry entries under `class`, for tests that
+/// paint through a helper and assert the class held.
+#[cfg(test)]
+pub(crate) fn registered_count(class: ImageClass) -> usize {
+    REGISTRY.with(|registry| registry.borrow().count(class))
+}
+
 /// A file-path image source registered under `class`:
 /// the sticker and GIF pickers and the staged-attachment
 /// previews, whose paths decode through the same asset
@@ -395,6 +409,24 @@ mod tests {
         // An avatar repaint does not loosen it back.
         touch_id(&mut registry, 7, ImageClass::Avatar);
         assert_eq!(registry.count(ImageClass::Media), 1);
+    }
+
+    #[test]
+    fn painted_stickers_settle_at_the_sticker_cap_not_media() {
+        // 300 stickers registered and repainted under
+        // Sticker (the picker scan, then the paint touch)
+        // settle at the 256 sticker cap and never count
+        // as media, whose 128 cap used to swallow them.
+        let mut registry = Registry::new();
+        for id in 0..300 {
+            touch_id(&mut registry, id, ImageClass::Sticker);
+            touch_id(&mut registry, id, ImageClass::Sticker);
+        }
+        assert!(registry.drain().is_empty());
+        let evicted = registry.drain();
+        assert_eq!(registry.count(ImageClass::Sticker), MAX_STICKER_IMAGES);
+        assert_eq!(registry.count(ImageClass::Media), 0);
+        assert_eq!(evicted.len(), 44);
     }
 
     #[test]

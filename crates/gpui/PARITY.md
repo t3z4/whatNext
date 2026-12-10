@@ -3818,7 +3818,14 @@ Main and staging are never touched. PR #624 stays draft.
   they are built (`photo_source` avatar,
   `media_source` media, `resource_source` for the
   sticker and GIF picker and staged previews) and
-  where stored sources paint, and evictions drain at
+  where stored sources paint under the class they
+  registered with (the media `sized_image` helper
+  takes the caller's class, so a painted sticker
+  keeps the 256 sticker cap instead of falling under
+  the 128 media cap, and contact and forward avatars
+  keep the avatar cap; the remaining `img(..)` sites
+  rebuild their source per render, so their build
+  stamp is already fresh), and evictions drain at
   the top of the shell render, before the new tree
   builds, skipping anything the frame that just
   finished painted, so a painted image is never
@@ -3836,8 +3843,10 @@ Main and staging are never touched. PR #624 stays draft.
   the second oldest, a frame painting past the cap
   keeps its images through one frame of grace, the
   same bytes under two classes keep the stricter
-  cap, and an evicted image repainting registers
-  again. Gate on the lane box (folk-upstash-atlas25,
+  cap, an evicted image repainting registers again,
+  200 stickers painted through `sized_image` stay
+  sticker class and count as no media, and 300
+  registered and repainted stickers settle at 256. Gate on the lane box (folk-upstash-atlas25,
   ample-mouse-81464, resumed from paused, patch gzip
   sha256
   `174a0ce7a42f6aeebfad3a370f1abd2b1db41a81f03cba6b524eede2d3fde5b4`
@@ -3847,7 +3856,16 @@ Main and staging are never touched. PR #624 stays draft.
   gpui-app with and without `headless-shots`, and 561
   tests passed in both configurations (555 before, 6
   new; 1 ignored capture with the feature, 2 ignored
-  doc tests), box paused after. Still UNVERIFIED:
+  doc tests), box paused after. The independent
+  critic then caught the paint touch flipping painted
+  stickers to the media class; the class-parameter
+  fix above re-gated on the same box (patch gzip
+  sha256
+  `b75459b5f1db05ceabc096c58c6af61cbce44a0af11671e201e065aca551bbbb`
+  verified identical local and box, fmt synced back):
+  fmt clean, clippy clean in both configurations, and
+  563 tests passed in both (561 before, 2 new),
+  box paused after. Still UNVERIFIED:
   the real GPU atlas on a
   desktop window across a long session scrolling
   past the caps (the bound is proven at the registry
