@@ -2320,13 +2320,20 @@ impl LiveBackend {
                 let chat_id = self.ids().chat(&chat_jid);
                 self.pending.push(PortEvent::ChatCleared(chat_id));
             }
-            WireEvent::ClearChatFailed { message, .. }
-            | WireEvent::DeleteChatFailed { message, .. } => {
-                // Nothing was staged locally for either
+            WireEvent::ClearChatFailed { chat_jid, message } => {
+                // Nothing was staged locally for the
                 // command, so nothing rolls back; the
-                // notice is the whole settlement.
+                // report carries its chat so the shell
+                // retires only the busy notice its own
+                // pending clear armed.
                 self.last_error = Some(message.clone());
-                self.pending.push(PortEvent::ActionFailed(message));
+                let chat_id = self.ids().chat(&chat_jid);
+                self.pending.push(PortEvent::ChatClearFailed { chat_id, message });
+            }
+            WireEvent::DeleteChatFailed { chat_jid, message } => {
+                self.last_error = Some(message.clone());
+                let chat_id = self.ids().chat(&chat_jid);
+                self.pending.push(PortEvent::ChatDeleteFailed { chat_id, message });
             }
             WireEvent::LeaveGroupFailed { chat_jid, message } => {
                 // A community exit rides LeaveGroup on the
@@ -11962,9 +11969,10 @@ mod tests {
             message: "could not clear".to_owned(),
         });
         assert_eq!(live.messages(chat_id).unwrap().len(), 1, "failure clears nothing");
-        assert!(live
-            .drain_events()
-            .contains(&PortEvent::ActionFailed("could not clear".to_owned())));
+        assert!(live.drain_events().contains(&PortEvent::ChatClearFailed {
+            chat_id,
+            message: "could not clear".to_owned(),
+        }));
         live.apply_wire_event(WireEvent::ChatCleared {
             chat_jid: DM.to_owned(),
             delete_starred: true,
@@ -11980,6 +11988,15 @@ mod tests {
             Ok(WireCommand::DeleteChat { ref chat_jid }) if chat_jid == DM
         ));
         assert!(live.chat(chat_id).is_ok());
+        live.apply_wire_event(WireEvent::DeleteChatFailed {
+            chat_jid: DM.to_owned(),
+            message: "could not delete".to_owned(),
+        });
+        assert!(live.chat(chat_id).is_ok(), "failure deletes nothing");
+        assert!(live.drain_events().contains(&PortEvent::ChatDeleteFailed {
+            chat_id,
+            message: "could not delete".to_owned(),
+        }));
         live.apply_wire_event(WireEvent::ChatDeleted { chat_jid: DM.to_owned() });
         assert!(live.chat(chat_id).is_err());
         assert!(live.drain_events().contains(&PortEvent::ChatDeleted(chat_id)));

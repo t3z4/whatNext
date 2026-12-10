@@ -343,11 +343,80 @@ pub fn checklist_origin(anchor: (f32, f32), size: (f32, f32), viewport: (f32, f3
 }
 
 /// How many rows one Page key steps: the list viewport's
-/// own height in rows, not the whole window's, so the
-/// header, search and chip rows never inflate the step.
+/// own height in rows, between its painted top and the
+/// foot it actually ends at (above the Portrait bottom
+/// bar, not the window foot), so the header, search,
+/// chip rows and bottom bar never inflate the step.
 #[must_use]
-pub fn page_rows(list_top: f32, window_height: f32, row_height: f32) -> usize {
-    (((window_height - list_top).max(0.0)) / row_height).floor().max(1.0) as usize
+pub fn page_rows(list_top: f32, list_bottom: f32, row_height: f32) -> usize {
+    (((list_bottom - list_top).max(0.0)) / row_height).floor().max(1.0) as usize
+}
+
+/// The checklist rows' checked state read live from the
+/// standing associations, in the open-time label order:
+/// a toggle or a rollback repaint flips the check on the
+/// row it names, the egui picker painting from
+/// `active_ids` every frame, while the row order a pick
+/// indexes into never moves under the open menu.
+#[must_use]
+pub fn checklist_checked(label_ids: &[String], labeled_ids: &HashSet<String>) -> Vec<bool> {
+    label_ids.iter().map(|id| labeled_ids.contains(id)).collect()
+}
+
+/// The clear and delete dispatches still waiting on
+/// their confirming or failure report, by chat: the busy
+/// notice belongs to these and no others, so a report
+/// for a chat this shell never dispatched (another
+/// device's delete, a community deactivation) leaves it
+/// standing, and a bulk delete keeps it up until the
+/// last of its own reports lands, the egui
+/// pending-clears and pending-deletes rule.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PendingBusy {
+    clears: HashSet<ChatId>,
+    deletes: HashSet<ChatId>,
+}
+
+impl PendingBusy {
+    /// Nothing in flight.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Arm one dispatched clear.
+    pub fn arm_clear(&mut self, id: ChatId) {
+        self.clears.insert(id);
+    }
+
+    /// Arm the dispatched deletes of one bulk or sweep.
+    pub fn arm_deletes(&mut self, ids: impl IntoIterator<Item = ChatId>) {
+        self.deletes.extend(ids);
+    }
+
+    /// Arm the dispatched clears of one sweep.
+    pub fn arm_clears(&mut self, ids: impl IntoIterator<Item = ChatId>) {
+        self.clears.extend(ids);
+    }
+
+    /// One clear report landed (confirming or failure):
+    /// whether the busy notice retires with it, which is
+    /// only when the report was this shell's own and
+    /// nothing else stands pending.
+    pub fn settle_clear(&mut self, id: ChatId) -> bool {
+        self.clears.remove(&id) && self.is_empty()
+    }
+
+    /// One delete report landed; same rule as the clear.
+    pub fn settle_delete(&mut self, id: ChatId) -> bool {
+        self.deletes.remove(&id) && self.is_empty()
+    }
+
+    /// Whether no clear or delete stands pending.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.clears.is_empty() && self.deletes.is_empty()
+    }
 }
 
 /// The standing Select chats mode: the picked chats and
@@ -672,6 +741,41 @@ mod tests {
     }
 
     #[test]
+    fn checklist_check_reads_the_live_associations_in_open_order() {
+        let ids = vec!["a".to_owned(), "b".to_owned(), "c".to_owned()];
+        let labeled: HashSet<String> = ["c".to_owned()].into_iter().collect();
+        assert_eq!(checklist_checked(&ids, &labeled), [false, false, true]);
+        // A toggle lands in the associations and the
+        // repaint flips exactly its row; a rollback
+        // removing it flips it back.
+        let labeled: HashSet<String> = ["a".to_owned(), "c".to_owned()].into_iter().collect();
+        assert_eq!(checklist_checked(&ids, &labeled), [true, false, true]);
+        assert_eq!(checklist_checked(&ids, &HashSet::new()), [false, false, false]);
+    }
+
+    #[test]
+    fn busy_notice_retires_only_with_its_own_last_report() {
+        let mut pending = PendingBusy::new();
+        // A report this shell never dispatched retires
+        // nothing.
+        assert!(!pending.settle_delete(ChatId(9)));
+        pending.arm_deletes([ChatId(1), ChatId(2)]);
+        pending.arm_clear(ChatId(3));
+        // An unrelated delete (another device, a
+        // community deactivation) leaves the notice.
+        assert!(!pending.settle_delete(ChatId(9)));
+        // The bulk's first report and the clear report
+        // keep it standing while work remains.
+        assert!(!pending.settle_delete(ChatId(1)));
+        assert!(!pending.settle_clear(ChatId(3)));
+        // The last own report retires it, and a repeat
+        // report after that retires nothing again.
+        assert!(pending.settle_delete(ChatId(2)));
+        assert!(pending.is_empty());
+        assert!(!pending.settle_delete(ChatId(2)));
+    }
+
+    #[test]
     fn checklist_clamps_inside_the_screen_and_caps_to_the_viewport() {
         assert_eq!(checklist_height(0, 900.0), 200.0);
         assert_eq!(checklist_height(3, 900.0), 143.0);
@@ -683,6 +787,10 @@ mod tests {
             (100.0, 100.0)
         );
         assert_eq!(page_rows(168.0, 900.0, 72.0), 10);
+        // Portrait: the viewport ends above the 65 pt
+        // bottom bar, so the page steps one row less
+        // than the window height would give.
+        assert_eq!(page_rows(168.0, 900.0 - 65.0, 72.0), 9);
         assert_eq!(page_rows(880.0, 900.0, 72.0), 1, "never below one row");
     }
 }

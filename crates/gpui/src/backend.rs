@@ -333,6 +333,15 @@ pub enum BackendEvent {
     /// backend (the wire `ChatDeleted`); a shell standing
     /// in it closes the pane.
     ChatDeleted(ChatId),
+    /// A dispatched clear never reached the server (the
+    /// wire `ClearChatFailed`); nothing was staged
+    /// locally, so the shell only retires the busy notice
+    /// its own pending clear armed and shows `message`.
+    ChatClearFailed { chat_id: ChatId, message: String },
+    /// A dispatched delete never reached the server (the
+    /// wire `DeleteChatFailed`); the delete counterpart
+    /// of [`BackendEvent::ChatClearFailed`].
+    ChatDeleteFailed { chat_id: ChatId, message: String },
     /// A dispatched action failed on the wire and any
     /// optimistic half was rolled back; the message is
     /// the wire's user words for the shell's notice.

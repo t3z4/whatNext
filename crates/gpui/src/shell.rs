@@ -199,7 +199,9 @@ use crate::primitives::{
     self, ContextMenuState, DialogAction, DialogState, MenuItem, MenuState, NavKey, ToastKind,
     ToastState,
 };
-use crate::rowmenu::{self, BulkAction, ChatSelection, KebabRow, MuteChoice, RowMenuRow};
+use crate::rowmenu::{
+    self, BulkAction, ChatSelection, KebabRow, MuteChoice, PendingBusy, RowMenuRow,
+};
 use crate::search::{self, SearchAction, SearchState};
 use crate::settings_deep::{
     self, AppLockError, AppLockStage, LanguageChoice, SettingToggle, SettingsAction,
@@ -492,6 +494,12 @@ fn parse_place_results(body: &str) -> Result<Vec<media::PlaceResult>, ()> {
 
 /// The WhatsApp Help Center the settings Help row
 /// opens, the egui help page's address.
+/// The Portrait bottom bar's painted height: the 64 pt
+/// tab row over its 1 pt top border. The chat list
+/// viewport ends above it, so the Page step measures
+/// to there, not the window foot.
+const BOTTOM_BAR_H: f32 = 65.0;
+
 const HELP_CENTER_URL: &str = "https://faq.whatsapp.com";
 /// The WhatsApp Privacy Policy the settings Help row
 /// opens, the egui help page's address.
@@ -2058,6 +2066,10 @@ pub struct Shell {
     /// user's last choice stands, default off, no open
     /// site re-arms it.
     clear_keep_starred: bool,
+    /// The clear and delete dispatches awaiting their
+    /// confirming or failure report: the busy notice
+    /// retires only when its own last report lands.
+    pending_busy: PendingBusy,
     /// The point that opened the row menu (right-click
     /// or hover chevron), captured for native anchoring.
     row_menu_point: Option<(ChatId, f32, f32)>,
@@ -2414,6 +2426,7 @@ impl Shell {
             checklist_scroll: ScrollHandle::new(),
             chat_selection: None,
             clear_keep_starred: false,
+            pending_busy: PendingBusy::new(),
             row_menu_point: None,
             menu_anchor_point: None,
             strip_highlight: None,
@@ -2974,6 +2987,7 @@ impl Shell {
         self.kebab_rows = Vec::new();
         self.checklist_scroll = ScrollHandle::new();
         self.chat_selection = None;
+        self.pending_busy = PendingBusy::new();
         self.menu_anchor_point = None;
         self.strip_highlight = None;
         self.dialog = None;
@@ -3070,6 +3084,12 @@ impl Shell {
                     if let Err(error) = self.backend.request_lists() {
                         eprintln!("whatNext-gpui: list fetch failed: {error}");
                     }
+                    // The kebab's business rows key off the
+                    // own profile; ask at link time (the
+                    // port latches) so the answer stands
+                    // before the first kebab open, the egui
+                    // header ask.
+                    let _ = self.backend.request_own_business_profile(false);
                     if self.mode == ShellMode::Live && self.destination == Destination::Connect {
                         self.destination = Destination::Chats;
                     }
@@ -3192,12 +3212,19 @@ impl Shell {
                     roster_moved = true;
                 }
                 BackendEvent::ChatCleared(chat_id) => {
-                    self.toasts.clear_busy();
+                    // Only this shell's own pending clear
+                    // retiring last clears the busy notice;
+                    // another device's clear leaves it.
+                    if self.pending_busy.settle_clear(chat_id) {
+                        self.toasts.clear_busy();
+                    }
                     refresh_rows |= Some(chat_id) == self.open_chat;
                     roster_moved = true;
                 }
                 BackendEvent::ChatDeleted(chat_id) => {
-                    self.toasts.clear_busy();
+                    if self.pending_busy.settle_delete(chat_id) {
+                        self.toasts.clear_busy();
+                    }
                     roster_moved = true;
                     if Some(chat_id) == self.open_chat {
                         self.open_chat = None;
@@ -3222,7 +3249,27 @@ impl Shell {
                     }
                     self.pending_notices.push(message);
                 }
-                BackendEvent::BusinessChanged => {}
+                BackendEvent::ChatClearFailed { chat_id, message } => {
+                    if self.pending_busy.settle_clear(chat_id) {
+                        self.toasts.clear_busy();
+                    }
+                    self.pending_notices.push(message);
+                }
+                BackendEvent::ChatDeleteFailed { chat_id, message } => {
+                    if self.pending_busy.settle_delete(chat_id) {
+                        self.toasts.clear_busy();
+                    }
+                    self.pending_notices.push(message);
+                }
+                BackendEvent::BusinessChanged => {
+                    // The own-business answer landing under
+                    // an open kebab gains its Labels and
+                    // Business tools rows live, the egui
+                    // per-frame recompute.
+                    if self.menu == Some(MenuKind::ListKebab) {
+                        self.refresh_kebab_rows();
+                    }
+                }
                 BackendEvent::BusinessSaveSettled { success, message } => {
                     self.settle_business_save(success, message);
                 }
@@ -3741,6 +3788,10 @@ impl Shell {
                     self.refresh_sticker_marks();
                 }
                 BackendEvent::LabelsChanged => {
+                    // A label rollback landing under the
+                    // open checklist repaints through
+                    // `menu_items`, which reads the checks
+                    // live; nothing to restamp here.
                     if matches!(
                         self.pending_business_save,
                         Some(BusinessSaveKind::Label | BusinessSaveKind::DeleteLabel)
@@ -4244,6 +4295,11 @@ impl Shell {
         }
         if destination == Destination::Chats {
             self.request_list_contact_details();
+            // Entering Chats asks for the own business
+            // profile the kebab gates on; the port
+            // latches, so this is the egui header ask
+            // without a per-frame call.
+            let _ = self.backend.request_own_business_profile(false);
         }
         if destination == Destination::Business {
             match self.business_browse_chat {
@@ -5112,9 +5168,31 @@ impl Shell {
         // The open menu paints and picks from its open-time
         // snapshot, so a row set that moved underneath
         // never repaints or re-means an index.
-        if let Some((open_kind, items, _, row_rows, _)) = &self.menu_snapshot {
+        if let Some((open_kind, items, _, row_rows, label_ids)) = &self.menu_snapshot {
             if *open_kind == kind {
                 let mut items = items.clone();
+                // The label checklist's checks follow the
+                // standing associations, not the open-time
+                // snapshot: a toggle (or its rollback
+                // landing under the open menu) repaints
+                // the row it flipped, the egui picker
+                // painting from live state every frame.
+                // The row order stays the snapshot's, so
+                // a pick index never re-means.
+                if let MenuKind::RowLabels(id) = kind {
+                    let labeled: HashSet<String> = self
+                        .backend
+                        .labels()
+                        .iter()
+                        .filter(|label| label.chat_ids.contains(&id))
+                        .map(|label| label.id.clone())
+                        .collect();
+                    for (item, checked) in
+                        items.iter_mut().zip(rowmenu::checklist_checked(label_ids, &labeled))
+                    {
+                        item.checked = Some(checked);
+                    }
+                }
                 // The mute row's expanded state follows
                 // the standing flyout, not the open-time
                 // snapshot.
@@ -5400,6 +5478,36 @@ impl Shell {
         }
     }
 
+    /// Recompute the kebab rows from the own-business
+    /// fact as it stands now, repainting the open menu's
+    /// snapshot when the kebab stands: the row set gains
+    /// or loses its business rows without reopening.
+    fn refresh_kebab_rows(&mut self) {
+        let is_business =
+            matches!(self.backend.own_business_profile(), BusinessProfileState::Loaded(_));
+        self.kebab_rows = rowmenu::kebab_rows(is_business);
+        if self.menu == Some(MenuKind::ListKebab) {
+            let items: Vec<MenuItem> = self
+                .kebab_rows
+                .iter()
+                .map(|row| {
+                    if *row == KebabRow::Separator {
+                        MenuItem::separator()
+                    } else {
+                        MenuItem::new(i18n::t(row.label_key(), self.locale)).with_icon(row.icon())
+                    }
+                })
+                .collect();
+            if let Some((_, snapshot_items, _, _, _)) = &mut self.menu_snapshot {
+                *snapshot_items = items;
+            }
+            if let Some(highlighted) = self.menu_state.highlighted {
+                self.menu_state.highlighted =
+                    Some(highlighted.min(self.kebab_rows.len().saturating_sub(1)));
+            }
+        }
+    }
+
     fn open_menu(&mut self, kind: MenuKind, cx: &mut Context<Self>) {
         let viewport = (self.platform.window.width, self.platform.window.height);
         let rows = match kind {
@@ -5420,14 +5528,14 @@ impl Shell {
         };
         if kind == MenuKind::ListKebab {
             // The business rows key off the account's own
-            // business profile; ask for it so the answer
-            // is on hand, the egui header rule. Until it
-            // lands the menu is the personal one.
+            // business profile, asked on Chats entry and
+            // at link time; ask again here for the shell
+            // that never passed either door. Until the
+            // answer lands the menu is the personal one,
+            // and `BusinessChanged` refreshes it live.
             let _ = self.backend.request_own_business_profile(false);
             self.drain_backend_events();
-            let is_business =
-                matches!(self.backend.own_business_profile(), BusinessProfileState::Loaded(_));
-            self.kebab_rows = rowmenu::kebab_rows(is_business);
+            self.refresh_kebab_rows();
         }
         let items = self.menu_items(kind);
         let strip = match kind {
@@ -6012,6 +6120,10 @@ impl Shell {
         match action {
             DialogAction::ToggleCheckbox => {
                 self.clear_keep_starred = !self.clear_keep_starred;
+                // Focus follows the click: the ring, the
+                // next Enter and the next Tab stand on
+                // the checkbox just touched.
+                self.dialog_state.focus_click(1);
                 cx.notify();
             }
             DialogAction::Cancel => {
@@ -6063,6 +6175,7 @@ impl Shell {
                 // empties when the backend confirms.
                 match self.backend.clear_chat(id, self.clear_keep_starred) {
                     Ok(()) => {
+                        self.pending_busy.arm_clear(id);
                         // Busy until the confirming or
                         // failure report, the egui notice;
                         // raised before the drain so an
@@ -6106,6 +6219,7 @@ impl Shell {
             }
             ConfirmAction::DeleteChat(id) => match self.backend.delete_chat(id) {
                 Ok(()) => {
+                    self.pending_busy.arm_deletes([id]);
                     self.toast(
                         ToastKind::Busy,
                         i18n::t("notice.deleting_chat", self.locale),
@@ -6321,6 +6435,7 @@ impl Shell {
         let ids = self.all_chats_scope(kind);
         let total = ids.len();
         let mut accepted = 0usize;
+        let mut accepted_ids: Vec<ChatId> = Vec::new();
         let mut first_error: Option<String> = None;
         for id in ids {
             let result = match kind {
@@ -6329,13 +6444,24 @@ impl Shell {
                 AllChats::Delete => self.backend.delete_chat(id),
             };
             match result {
-                Ok(()) => accepted += 1,
+                Ok(()) => {
+                    accepted += 1;
+                    accepted_ids.push(id);
+                }
                 Err(error) => {
                     if first_error.is_none() {
                         first_error = Some(error.to_string());
                     }
                 }
             }
+        }
+        // The sweep's clears and deletes are this
+        // shell's own pending work: their reports retire
+        // the busy notice by identity, never a stranger's.
+        match kind {
+            AllChats::Clear => self.pending_busy.arm_clears(accepted_ids),
+            AllChats::Delete => self.pending_busy.arm_deletes(accepted_ids),
+            AllChats::Archive => {}
         }
         self.drain_backend_events();
         self.refresh_rows(RowsRefresh::Reset);
@@ -6436,6 +6562,7 @@ impl Shell {
         }
         let plan = rowmenu::bulk_plan(action, &selection, self.model().chats());
         let mut first_error: Option<String> = None;
+        let mut accepted_ids: Vec<ChatId> = Vec::new();
         for id in plan.ids {
             let result = match action {
                 BulkAction::Archive => self.backend.set_archived(id, plan.archive_target),
@@ -6443,9 +6570,12 @@ impl Shell {
                 BulkAction::MarkRead => self.backend.mark_read(id),
                 BulkAction::Delete => self.backend.delete_chat(id),
             };
-            if let Err(error) = result {
-                if first_error.is_none() {
-                    first_error = Some(error.to_string());
+            match result {
+                Ok(()) => accepted_ids.push(id),
+                Err(error) => {
+                    if first_error.is_none() {
+                        first_error = Some(error.to_string());
+                    }
                 }
             }
             if action == BulkAction::Archive && plan.archive_target && self.open_chat == Some(id) {
@@ -6456,6 +6586,7 @@ impl Shell {
         }
         self.chat_selection = None;
         if action == BulkAction::Delete {
+            self.pending_busy.arm_deletes(accepted_ids);
             // The busy notice stands until the deleting
             // reports land, the egui per-chat rule; raised
             // before the drain so an immediate confirming
@@ -15842,9 +15973,20 @@ impl Shell {
                     .focused
                     .and_then(|id| visible.iter().position(|held| *held == id))
             };
+            // The list viewport ends above the Portrait
+            // bottom bar when it stands, not at the
+            // window foot.
+            let list_bottom = if self.platform.mode == LayoutMode::Portrait
+                && self.mobile_page == MobilePage::Panel
+                && !self.platform.drawer_open
+            {
+                self.platform.window.height - BOTTOM_BAR_H
+            } else {
+                self.platform.window.height
+            };
             let page = rowmenu::page_rows(
                 self.chat_list_state.rows_top().unwrap_or(0.0),
-                self.platform.window.height,
+                list_bottom,
                 chat_list::ROW_H,
             );
             let delta = match key {
@@ -16849,7 +16991,7 @@ impl Shell {
             .flex_col()
             .bg(colors.bg_nav_bar.gpui())
             .child(div().w_full().h(px(1.0)).bg(colors.border.gpui()))
-            .child(div().h(px(64.0)).flex().items_center().children(items))
+            .child(div().h(px(BOTTOM_BAR_H - 1.0)).flex().items_center().children(items))
     }
 
     /// The list panel: chat list or one secondary surface, at

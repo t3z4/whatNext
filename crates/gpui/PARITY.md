@@ -5053,7 +5053,24 @@ Main and staging are never touched. PR #624 stays draft.
   bounds on the row surface fill; the Block row
   carrying its painted target; and the open chat's
   selected fill standing through Select chats with the
-  picked wash over it.
+  picked wash over it. The third independent critic
+  pass closed its seven gaps: the label checklist
+  checks reading the live associations in open-time
+  row order, so a toggle and its rollback repaint the
+  row they flipped; the own business profile asked at
+  link time and on Chats entry with the open kebab
+  gaining its business rows when the answer lands;
+  the clearing and deleting busy notice owned by the
+  pending clear and delete chat ids (single, bulk and
+  all-chats sweep), retiring only on its own last
+  confirming or failure report, the failure reports
+  carrying their chat through the port; the clear
+  dialog checkbox click moving the keyboard trap to
+  it; the picked wash compositing over the selected
+  fill; the menu label truncation reserves at the
+  egui 36 pt submenu and 32 pt checklist budgets; and
+  the Page step measuring the list viewport above the
+  Portrait bottom bar.
   Gate once on the lane box (folk-upstash-localsettle27,
   proud-boxer-80526, reset to the lane head, patch gzip
   sha256 `32686faf` verified identical local and box,
@@ -5075,6 +5092,18 @@ Main and staging are never touched. PR #624 stays draft.
   `headless-shots`, 649 tests passed in both
   configurations (646 at the lane head, the kebab
   gating, checklist placement and mute protection
+  seams 3 new; 1 ignored capture with the feature,
+  2 ignored doc tests), the 106-shot capture green
+  with `missing_tiles=0` on every shot including the
+  row-menu and Select chats pairs in both schemes,
+  box paused after. The third critic fix gated once
+  on the same lane box (reset to 3fc732e, patch gzip
+  sha256 `e92cad11` verified identical local and box,
+  tree diff sha256 `150a1a7d`): fmt clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 652 tests passed in
+  both configurations (649 at the lane head, the
+  checklist check, pending busy and picked wash
   seams 3 new; 1 ignored capture with the feature,
   2 ignored doc tests), the 106-shot capture green
   with `missing_tiles=0` on every shot including the

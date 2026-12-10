@@ -468,6 +468,17 @@ impl DialogState {
         self.open = false;
     }
 
+    /// A pointer click on one trapped control moves the
+    /// trap to it, so the ring, the next Enter and the
+    /// next Tab all agree with the control just touched,
+    /// the egui focus-follows-click rule. An index the
+    /// trap does not hold changes nothing.
+    pub fn focus_click(&mut self, index: usize) {
+        if self.open && index < self.focus_count {
+            self.focus_index = index;
+        }
+    }
+
     /// One keyboard step inside the trap: Tab and Shift+Tab
     /// cycle and never leave, Escape cancels.
     pub fn handle_key(&mut self, key: NavKey) -> DialogOutcome {
@@ -1199,21 +1210,30 @@ fn menu_row<T: 'static>(
         ),
         None => row,
     };
+    // The trailing seats reserve exactly the egui label
+    // budget after the label, flex gap counted once:
+    // submenu gap 4 + seat margin 2 + seat 24 + row
+    // margin 6 = 36 (chevron centre right less 18), and
+    // checklist gap 4 + seat margin -4 + seat 32 = 32
+    // (check centre right less 16). The seat stays
+    // right-anchored; the margin only moves where the
+    // label truncates.
     let row =
         if item.submenu {
-            row.child(div().w(px(6.0)).flex_none()).child(
-                div().w(px(24.0)).flex_none().flex().justify_center().child(
-                    icons::element_resting(Icon::ChevronRight, icons::SIZE_ROW, colors.text_faint),
-                ),
-            )
+            row.child(div().w(px(24.0)).ml(px(2.0)).flex_none().flex().justify_center().child(
+                icons::element_resting(Icon::ChevronRight, icons::SIZE_ROW, colors.text_faint),
+            ))
         } else {
             row
         };
     let row = match item.checked {
         Some(checked) => {
-            row.child(div().w(px(32.0)).flex_none().flex().justify_center().when(checked, |seat| {
-                seat.child(icons::element_resting(Icon::Check, icons::SIZE_ROW, colors.accent))
-            }))
+            row.child(div().w(px(32.0)).ml(px(-4.0)).flex_none().flex().justify_center().when(
+                checked,
+                |seat| {
+                    seat.child(icons::element_resting(Icon::Check, icons::SIZE_ROW, colors.accent))
+                },
+            ))
         }
         None => row,
     };
@@ -1923,6 +1943,23 @@ mod tests {
         assert_eq!(dialog.focus_index, 0, "trap never leaves");
         dialog.handle_key(NavKey::BackTab);
         assert_eq!(dialog.focus_index, 1);
+        // A click on a trapped control moves the trap:
+        // Tab then steps from the clicked stop, and an
+        // index outside the trap is ignored.
+        let mut dialog = DialogState::new(3);
+        dialog.open();
+        dialog.focus_click(1);
+        assert_eq!(dialog.focus_index, 1);
+        dialog.handle_key(NavKey::Tab);
+        assert_eq!(dialog.focus_index, 2);
+        dialog.focus_click(3);
+        assert_eq!(dialog.focus_index, 2);
+        dialog.close();
+        dialog.focus_click(0);
+        assert_eq!(dialog.focus_index, 2, "a closed dialog takes no focus");
+        let mut dialog = DialogState::new(2);
+        dialog.open();
+        dialog.handle_key(NavKey::BackTab);
         assert_eq!(dialog.handle_key(NavKey::Escape), DialogOutcome::Cancelled);
         assert_eq!(DialogState::content_width(1440.0), 352.0);
         assert_eq!(DialogState::content_width(320.0), 240.0);

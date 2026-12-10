@@ -679,6 +679,18 @@ fn row_washes(theme: Theme) -> (Color, Color) {
     (colors.bg_panel.mix(colors.bg_search, 0.55), colors.bg_search)
 }
 
+/// The Select chats picked wash: accent at low alpha
+/// composited over the row's own surface, so a picked
+/// open chat keeps its selected fill under the wash and
+/// stays distinct from any other picked row, the egui
+/// overlay-after-the-row rule.
+fn picked_wash(theme: Theme, selected: bool) -> Color {
+    let colors = theme.colors;
+    let (_, selected_fill) = row_washes(theme);
+    let under = if selected { selected_fill } else { colors.bg_panel };
+    colors.accent.mix(under, 0.89)
+}
+
 fn row_list<T: 'static>(
     theme: Theme,
     rows: Rc<[RowData]>,
@@ -738,6 +750,7 @@ fn chat_row<T: 'static>(
     let hover = if row.selected { selected_fill.mix(colors.text_primary, 0.05) } else { hover };
     let id = row.id;
     let selecting = row.selecting;
+    let selected = row.selected;
     let description = row.draft.as_deref().unwrap_or(&row.preview);
     // While Select chats stands the row is a checkable
     // pick, not an opener: its node carries the picked
@@ -778,11 +791,7 @@ fn chat_row<T: 'static>(
             .border_1()
             .border_color(if row.focused { colors.accent } else { colors.bg_panel }.gpui())
             .when(row.selected, |row| row.bg(selected_fill.gpui()))
-            .when(row.picked, |row| {
-                // The picked wash: accent at low alpha over
-                // the panel, the egui selection overlay.
-                row.bg(colors.accent.mix(colors.bg_panel, 0.89).gpui())
-            })
+            .when(row.picked, |div| div.bg(picked_wash(theme, selected).gpui()))
             .hover(move |style| style.bg(hover.gpui()))
             .child(avatar(theme, row))
             .child(
@@ -1386,6 +1395,21 @@ mod tests {
             time_label(model.now_minutes() - 24 * 60, model.now_minutes(), Locale::En),
             "Yesterday"
         );
+    }
+
+    #[test]
+    fn picked_wash_overlays_the_selected_fill() {
+        for theme in [Theme::dark(), Theme::light()] {
+            let colors = theme.colors;
+            let (_, selected_fill) = row_washes(theme);
+            assert_eq!(picked_wash(theme, false), colors.accent.mix(colors.bg_panel, 0.89));
+            assert_eq!(picked_wash(theme, true), colors.accent.mix(selected_fill, 0.89));
+            assert_ne!(
+                picked_wash(theme, true),
+                picked_wash(theme, false),
+                "a picked open chat stays distinct from other picked rows"
+            );
+        }
     }
 
     #[test]
