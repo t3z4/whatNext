@@ -51,11 +51,7 @@ fn a_removed_sticker_returns_to_recents_when_used_again() {
     app.apply_recent_sticker_removed("hash-c".to_owned());
     let cutoff = app.session.synced_recent_sticker_removals["hash-c"];
     assert!(
-        recent_sticker_suppressed(
-            &app.session.synced_recent_sticker_removals,
-            "hash-c",
-            cutoff
-        ),
+        recent_sticker_suppressed(&app.session.synced_recent_sticker_removals, "hash-c", cutoff),
         "the occurrence the removal covered stays hidden"
     );
     assert!(
@@ -119,12 +115,7 @@ fn a_deleted_label_does_not_take_late_associations() {
     app.apply_label_edited("l1".into(), None, None, None, None, true);
     assert!(!app.panels.business.chat_labels["123@s.whatsapp.net"].contains("l1"));
     app.apply_chat_label_changed("l1".into(), "123@s.whatsapp.net".into(), true);
-    app.apply_message_label_changed(
-        "l1".into(),
-        "123@s.whatsapp.net".into(),
-        "m1".into(),
-        true,
-    );
+    app.apply_message_label_changed("l1".into(), "123@s.whatsapp.net".into(), "m1".into(), true);
     assert!(
         !app.panels.business.chat_labels["123@s.whatsapp.net"].contains("l1"),
         "the late chat association stays out"
@@ -154,12 +145,7 @@ fn a_deleted_label_ack_does_not_take_late_associations() {
     app.apply_chat_label_changed("l1".into(), "123@s.whatsapp.net".into(), true);
     app.apply_label_deleted("l1".into());
     app.apply_chat_label_changed("l1".into(), "123@s.whatsapp.net".into(), true);
-    app.apply_message_label_changed(
-        "l1".into(),
-        "123@s.whatsapp.net".into(),
-        "m1".into(),
-        true,
-    );
+    app.apply_message_label_changed("l1".into(), "123@s.whatsapp.net".into(), "m1".into(), true);
     assert!(
         !app.panels.business.chat_labels["123@s.whatsapp.net"].contains("l1"),
         "the late chat association stays out after the ack"
@@ -188,14 +174,8 @@ fn a_failed_action_does_not_resurrect_a_deleted_label() {
         .pending_chat_labels
         .insert(("l1".into(), "123@s.whatsapp.net".into()), true);
     app.apply_label_deleted("l1".into());
-    assert!(
-        app.panels.business.pending_label_saves.is_empty(),
-        "the save snapshot goes with it"
-    );
-    assert!(
-        app.panels.business.pending_chat_labels.is_empty(),
-        "the toggle snapshot goes with it"
-    );
+    assert!(app.panels.business.pending_label_saves.is_empty(), "the save snapshot goes with it");
+    assert!(app.panels.business.pending_chat_labels.is_empty(), "the toggle snapshot goes with it");
     app.apply_label_action_failed(
         backend::LabelAction::Save { label_id: "l1".into(), name: "One".into(), color: 3 },
         "nope".into(),
@@ -248,10 +228,7 @@ fn a_deletion_closes_the_editor_for_the_deleted_label() {
         app.panels.business.label_editor.is_none(),
         "the ack closes the deleted label's editor"
     );
-    assert!(
-        app.panels.business.label_editor_error.is_none(),
-        "and its inline error goes with it"
-    );
+    assert!(app.panels.business.label_editor_error.is_none(), "and its inline error goes with it");
     // The sync-report path behaves the same.
     app.panels.business.label_editor =
         Some(crate::state::LabelForm { id: Some("l2".into()), name: "Two".into(), color: 3 });
@@ -332,10 +309,7 @@ fn label_save_failure_restores_the_previous_label() {
     // An edit in flight: the optimistic value is in the
     // list, the previous one is the pending snapshot.
     app.panels.business.labels[0].name = "New name".into();
-    app.panels
-        .business
-        .pending_label_saves
-        .insert("l1".into(), Some(a_label("l1", "Old name")));
+    app.panels.business.pending_label_saves.insert("l1".into(), Some(a_label("l1", "Old name")));
     app.apply_label_action_failed(
         backend::LabelAction::Save { label_id: "l1".into(), name: "New name".into(), color: 3 },
         "nope".into(),
@@ -458,11 +432,8 @@ fn a_double_new_label_save_failure_leaves_no_phantom() {
         Some(crate::state::LabelForm { id: None, name: "Fresh".into(), color: 3 });
     app.submit_label_editor();
     let id = app.panels.business.labels[0].id.clone();
-    app.panels.business.label_editor = Some(crate::state::LabelForm {
-        id: Some(id.clone()),
-        name: "Fresher".into(),
-        color: 3,
-    });
+    app.panels.business.label_editor =
+        Some(crate::state::LabelForm { id: Some(id.clone()), name: "Fresher".into(), color: 3 });
     app.submit_label_editor();
     let fail = backend::LabelAction::Save { label_id: id, name: "x".into(), color: 3 };
     app.apply_label_action_failed(fail.clone(), "nope".into());
@@ -717,9 +688,8 @@ fn own_business_texts(app: &mut crate::state::App) -> Vec<String> {
     crate::theme::install_fonts(&ctx);
     let t = core::theme::Tokens::dark();
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(440.0, 900.0));
-    let mut out = ctx.run_pass(
-        egui::RawInput { screen_rect: Some(screen), ..Default::default() },
-        |ctx| {
+    let mut out =
+        ctx.run_pass(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ctx| {
             let mut root = egui::Ui::new(
                 ctx.clone(),
                 egui::Id::unique("own_business_test_root"),
@@ -732,8 +702,7 @@ fn own_business_texts(app: &mut crate::state::App) -> Vec<String> {
                 "Shop Owner",
                 Some("+62 858-2242-1144"),
             );
-        },
-    );
+        });
     out.textures_delta.clear();
     out.shapes
         .iter()
@@ -904,9 +873,7 @@ fn own_business_section_paints_the_native_field_order() {
     // the add-another line has no plus prefix, and the
     // phone readout follows the email.
     assert!(!texts.iter().any(|t| t.contains("Asia/Makassar") || t.contains("+ Add")));
-    assert!(
-        texts.iter().any(|t| t == "Add another website") && email < at("+62 858-2242-1144")
-    );
+    assert!(texts.iter().any(|t| t == "Add another website") && email < at("+62 858-2242-1144"));
 }
 
 /// A save failure lands in the editor and keeps it

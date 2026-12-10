@@ -825,4 +825,3 @@ pub(super) fn product_detail_body(
         });
     }
 }
-
