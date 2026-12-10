@@ -1696,7 +1696,7 @@ fn member_control<T: 'static>(
         ))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             cx.stop_propagation();
-            on_action(this, action, cx);
+            on_action(this, action.clone(), cx);
         }))
         .into_any_element()
 }
@@ -1790,7 +1790,7 @@ fn group_button<T: 'static>(
             .text_size(px(theme.type_scale.body2))
             .child(label)
             .on_click(cx.listener(move |this, _event, _window, cx| {
-                on_action(this, action, cx);
+                on_action(this, action.clone(), cx);
             })),
     )
 }
