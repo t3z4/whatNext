@@ -61,6 +61,12 @@ pub enum ChatKind {
     Group,
 }
 
+/// Encoded profile-photo bytes (JPEG as the server serves
+/// them) shared by reference: snapshots clone chats every
+/// frame, so the bytes ride behind an `Arc` and a clone is
+/// a refcount, never a copy of the picture.
+pub type PhotoBytes = Arc<[u8]>;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chat {
     pub id: ChatId,
@@ -80,7 +86,7 @@ pub struct Chat {
     /// Encoded profile photo bytes (JPEG as served), when
     /// the backend delivered a picture. Shared, so snapshot
     /// clones never copy the bytes.
-    pub photo: Option<Arc<[u8]>>,
+    pub photo: Option<PhotoBytes>,
     pub unread_count: u32,
     pub pinned: bool,
     pub archived: bool,
@@ -313,7 +319,7 @@ pub struct Settings {
     pub about: String,
     /// The own account's encoded profile photo bytes, when
     /// the backend read one back (`OwnProfile.photo`).
-    pub own_photo: Option<Arc<[u8]>>,
+    pub own_photo: Option<PhotoBytes>,
     pub theme: Theme,
     pub notifications_enabled: bool,
     pub message_preview_in_notifications: bool,
