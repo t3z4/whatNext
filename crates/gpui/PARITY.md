@@ -487,3 +487,10 @@ Main and staging are never touched. PR #624 stays draft.
     instead of a square at stage height, and the header,
     arrows and zoom controls paint WDS vector icons
     instead of glyphs.
+  - Info drawer media: grid tiles stand at a fixed square
+    measure, three across the 408 drawer between its
+    insets, so one photo is one thumbnail cell at the left
+    instead of a full-width caption card. The caption
+    leaves the tile face and rides only in the accessible
+    label; the cell paints the vector image mark on the
+    tile rung while no pixels reach the dock.

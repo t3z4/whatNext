@@ -38,6 +38,7 @@
 
 use gpui::{div, prelude::*, px, AnyElement, Context, Div};
 
+use crate::icons::{self, Icon};
 use crate::model::{Chat, ChatKind};
 use crate::theme::Theme;
 
@@ -49,6 +50,14 @@ pub const WIDTH: f32 = 408.0;
 pub const ROW_H: f32 = 42.0;
 /// Identity avatar diameter (egui profile header).
 pub const AVATAR: f32 = 96.0;
+
+/// One media grid tile's side: three square tiles across
+/// the drawer between its insets, gaps included. Fixed,
+/// never flexed, so a lone photo stands as one grid cell
+/// at the left instead of stretching into a caption card.
+fn gallery_tile_size(theme: Theme) -> f32 {
+    (WIDTH - 2.0 * theme.layout.drawer_inset_x - 2.0 * theme.spacing.s1) / 3.0
+}
 
 // ----------------------------------------------------------------
 // Vocabulary
@@ -962,26 +971,33 @@ fn media_body<T: 'static>(
                     .enumerate()
                     .map(|(offset, item)| {
                         let index = row_index * 3 + offset;
+                        // A grid thumbnail cell: square, fixed
+                        // measure, no caption text inside. No
+                        // pixels reach the dock yet, so the
+                        // cell is the honest tile rung with
+                        // the vector image mark; the caption
+                        // rides only in the accessible label.
                         div()
-                            .flex_1()
-                            .h(px(116.0))
+                            .size(px(gallery_tile_size(theme)))
+                            .flex_none()
                             .rounded(px(theme.radius.micro))
+                            .overflow_hidden()
                             .bg(theme.colors.bg_tile.gpui())
                             .flex()
-                            .flex_col()
                             .items_center()
                             .justify_center()
-                            .gap(px(theme.spacing.s1))
-                            .text_color(theme.colors.text_secondary.gpui())
                             .cursor_pointer()
-                            .child(div().text_size(px(theme.type_scale.heading)).child("\u{25a3}"))
-                            .when(!item.title.is_empty(), |tile| {
-                                tile.child(
-                                    div()
-                                        .text_size(px(theme.type_scale.caption))
-                                        .child(item.title.to_string()),
-                                )
+                            .role(gpui::Role::Button)
+                            .aria_label(if item.title.is_empty() {
+                                "Photo".to_string()
+                            } else {
+                                item.title.to_string()
                             })
+                            .child(icons::element_resting(
+                                Icon::Image,
+                                icons::SIZE_LARGE,
+                                theme.colors.text_faint,
+                            ))
                             .id(("info-gallery-tile", index))
                             .on_click(cx.listener(move |this, _event, _window, cx| {
                                 on_action(this, InfoAction::OpenGalleryItem(index), cx);
@@ -1510,6 +1526,17 @@ mod tests {
         assert_eq!(counts.of(MediaTab::Media), 3);
         assert_eq!(counts.of(MediaTab::Links), 2);
         assert_eq!(counts.of(MediaTab::Docs), 1);
+    }
+
+    #[test]
+    fn gallery_tiles_are_fixed_grid_cells() {
+        // 408 drawer, 16 insets, 4 gaps: three square cells
+        // fill the row exactly, and one cell alone keeps the
+        // same measure instead of stretching full width.
+        let tile = gallery_tile_size(Theme::dark());
+        assert!((tile - 122.666_67).abs() < 0.01);
+        assert!((3.0 * tile + 2.0 * 4.0 + 2.0 * 16.0 - WIDTH).abs() < 0.01);
+        assert_eq!(tile, gallery_tile_size(Theme::light()));
     }
 
     #[test]
