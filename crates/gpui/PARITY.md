@@ -56,11 +56,66 @@ Main and staging are never touched. PR #624 stays draft.
   deep surfaces, shell routes them with text fields. Gate: 345
   tests, clippy clean after one question-mark fix.
 - Screenshot attempt: release binary under Xvfb on the worker box
-  paints black (no GPU paint headless). Screenshot parity still
-  needs a real GPU window or the headless GPUI test renderer.
+  paints black (no GPU paint headless). Root cause, read in the
+  pinned registry sources (gpui-ce 0.2.2, gpui_ce_platform
+  0.1.0, gpui_ce_linux 0.1.0, gpui_ce_wgpu 0.1.0):
+  `gpui_platform::current_headless_renderer()` returns a Metal
+  renderer on macOS and `None` elsewhere, gpui_ce_wgpu has no
+  offscreen renderer or readback, and the Linux headless
+  platform window draws nothing. No stock Linux headless
+  renderer exists in the pinned stack.
 - Batch 7 (in progress): crate moved from experiments/gpui-spike to
   crates/gpui as workspace member `gpui-app` (not a default member,
   binary `whatNext-gpui`, workspace version and metadata). The crate
   restates the safety lints instead of inheriting the workspace
   table until its giant render functions ratchet under the clippy
   thresholds; that ratchet is tracked here as open work.
+
+- Batch 7 headless shots (branch feat/gpui-headless-shots):
+  `src/shots.rs` implements the public
+  `PlatformHeadlessRenderer` and `PlatformAtlas` seam on the
+  CPU and captures through `HeadlessAppContext` (feature
+  `headless-shots`, gpui `test-support`) with the real
+  `CosmicTextSystem` the Linux platform uses. The scene and
+  glyph tile bytes are the same ones the GPU renderer would
+  consume; shadow blur is an SDF falloff, gradient
+  backgrounds, backdrop filters and paint surfaces are
+  counted and skipped (all zero in the run below), dashed
+  borders paint solid and wavy underlines paint straight.
+  This proves layout, token colors, text and icon placement
+  on the worker box; GPU compositing still needs a real GPU
+  window. The test window scale factor is fixed at 2.0, so
+  PNG pixels are twice the logical size per axis. The shell
+  exposes only its default dark scheme publicly, so shell
+  shots are dark desktop and mobile and the light/dark pairs
+  compose the chat list, conversation, settings and status
+  module renders. Run:
+  `WHATNEXT_SHOTS_DIR=evidence/gpui cargo test -p gpui-app
+  --features headless-shots capture_core_surface_shots --
+  --ignored --nocapture`. PNGs are not committed; the
+  measurements below are the record. Measured on the
+  aarch64 worker box (no GPU device), 10 Dec 2026, gate
+  349 tests, clippy clean with and without the feature,
+  fmt clean. Two consecutive runs produced byte-identical
+  PNGs (sha256 prefixes below). Pixel statistics verified
+  independently with PIL: every shot has zero pure-black
+  pixels and zero translucent pixels.
+
+  | shot | logical | png px | bytes | quads | glyphs | colors | mean rgb | sha256 |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | shell-dark-desktop | 1440x900 | 2880x1800 | 415439 | 71 | 708 | 2635 | 28.6,30.8,30.2 | 655caa8489c052d3 |
+  | shell-dark-mobile | 405x720 | 810x1440 | 196525 | 33 | 385 | 1786 | 34.0,35.5,35.9 | 43428fd9e4179751 |
+  | chat-list-light-desktop | 440x900 | 880x1800 | 193633 | 28 | 347 | 1976 | 245.0,245.4,245.7 | 79ece159ef33677f |
+  | chat-list-dark-desktop | 440x900 | 880x1800 | 190637 | 28 | 347 | 1514 | 31.2,32.4,32.4 | 273f094559b29362 |
+  | conversation-light-desktop | 1000x900 | 2000x1800 | 201229 | 29 | 332 | 1935 | 244.1,241.7,236.4 | 127c61c6130408f1 |
+  | conversation-dark-desktop | 1000x900 | 2000x1800 | 195506 | 29 | 332 | 1465 | 26.2,28.2,27.7 | 24f6ec200fa2c9b4 |
+  | settings-light-desktop | 440x900 | 880x1800 | 214503 | 5 | 434 | 459 | 249.4,249.5,249.7 | 1f9805eaf2059b2b |
+  | settings-dark-desktop | 440x900 | 880x1800 | 214901 | 5 | 434 | 326 | 27.7,28.7,28.7 | 622fee7e65e70574 |
+  | status-light-desktop | 440x900 | 880x1800 | 85725 | 6 | 102 | 359 | 253.4,253.4,253.5 | 1277b86f4d7463b4 |
+  | status-dark-desktop | 440x900 | 880x1800 | 86417 | 6 | 102 | 363 | 23.6,24.6,24.6 | 366c7bcd1281f9fd |
+
+  Still open after this lane: shell light shot (needs a
+  public scheme setter or a scripted theme toggle in the
+  shell lane), per-surface shots for the remaining registry
+  surfaces through the same driver, and GPU-window proof
+  for compositing and frame time.

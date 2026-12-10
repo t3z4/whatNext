@@ -54,7 +54,14 @@
 //! The capture driver (feature `headless-shots`, Linux) opens
 //! the core surfaces in a `HeadlessAppContext` at fixed sizes
 //! in light and dark and writes PNG files plus a structured
-//! report. Run it through the ignored test:
+//! report. The test platform window has a fixed scale factor
+//! of 2.0, so PNG device pixels are twice the logical size
+//! on each axis (a 1440x900 shell shot is a 2880x1800 PNG).
+//! The shell only exposes its default dark scheme through
+//! its public API, so the shell shots are dark desktop and
+//! mobile, and the light and dark pairs come from composing
+//! the chat list, conversation, settings and status module
+//! renders directly. Run it through the ignored test:
 //!
 //! ```sh
 //! WHATNEXT_SHOTS_DIR=evidence/gpui cargo test -p gpui-app \

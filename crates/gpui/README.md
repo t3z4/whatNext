@@ -41,5 +41,25 @@ cargo fmt -p gpui-app -- --check
 
 Open proof items live in PARITY.md: screenshot pairs per surface,
 frame time on a real GPU window, and backend wiring to core/store.
-Headless Xvfb on the worker box paints black, so screenshot parity
-needs a GPU window or the headless GPUI test renderer.
+
+Headless parity screenshots run on a worker box with no GPU.
+The pinned GPUI stack ships no Linux headless renderer
+(`current_headless_renderer` is macOS-only, the Linux headless
+window draws nothing, and Xvfb paints black), so `src/shots.rs`
+implements the public `PlatformHeadlessRenderer` seam on the
+CPU and captures the core surfaces through `HeadlessAppContext`
+with the real Cosmic text system:
+
+```sh
+WHATNEXT_SHOTS_DIR=evidence/gpui cargo test -p gpui-app \
+  --features headless-shots capture_core_surface_shots \
+  -- --ignored --nocapture
+```
+
+That writes shell (dark, desktop and mobile) plus chat list,
+conversation, settings and status in light and dark as PNGs
+(device pixels are 2x the logical size; the test window scale
+factor is fixed at 2.0), with scene and pixel statistics per
+shot in `shots-report.txt`. Approximations and the measured
+run live in PARITY.md. GPU compositing proof still needs a
+real GPU window.
