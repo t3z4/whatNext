@@ -182,9 +182,11 @@ impl App {
                     // line can be.
                     let link_w = text_w(ui, &crate::i18n::t("about_page.release_page"), 15.0);
                     let control = |ui: &mut egui::Ui| {
-                        ui.hyperlink_to(
-                            crate::i18n::t("about_page.release_page"),
-                            crate::update::release_page_url(),
+                        super::link_action(
+                            ui,
+                            t,
+                            &crate::i18n::t("about_page.release_page"),
+                            &crate::update::release_page_url(),
                         );
                     };
                     if super::single_control_row_stacks(ui.available_width(), 120.0, link_w) {
@@ -315,7 +317,7 @@ impl App {
             let title_w = text_w(ui, &crate::i18n::t("about_page.repository"), 15.0);
             let link_w = text_w(ui, &link_text, 15.0);
             let control = |ui: &mut egui::Ui| {
-                ui.hyperlink_to(link_text.clone(), &repo_url);
+                super::link_action(ui, t, &link_text, &repo_url);
             };
             if super::single_control_row_stacks(ui.available_width(), title_w, link_w) {
                 super::row_stacked(ui, t, &crate::i18n::t("about_page.repository"), "", control);

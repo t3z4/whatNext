@@ -310,11 +310,11 @@ impl App {
         ui.add_space(SP_2);
         settings_card(ui, t, |ui| {
             row_with(ui, t, &crate::i18n::t("help_page.help_center"), "", |ui| {
-                ui.hyperlink_to("faq.whatsapp.com", HELP_CENTER_URL);
+                super::link_action(ui, t, "faq.whatsapp.com", HELP_CENTER_URL);
             });
             divider(ui, t);
             row_with(ui, t, &crate::i18n::t("help_page.privacy_policy"), "", |ui| {
-                ui.hyperlink_to("whatsapp.com/legal/privacy-policy", PRIVACY_POLICY_URL);
+                super::link_action(ui, t, "whatsapp.com/legal/privacy-policy", PRIVACY_POLICY_URL);
             });
         });
     }
@@ -336,7 +336,7 @@ impl App {
             if let Some(tex) = mark {
                 ui.image((tex, egui::Vec2::splat(crate::icons::SIZE_ROW)));
             }
-            ui.hyperlink_to(link_text.clone(), &repo_url);
+            super::link_action(ui, t, &link_text, &repo_url);
         };
         if super::single_control_row_stacks(ui.available_width(), title_w, control_w) {
             super::row_stacked(ui, t, "GitHub", "", control);
@@ -355,7 +355,7 @@ impl App {
         let title_w = text_w(ui, &title, 15.0);
         let link_w = text_w(ui, &link_text, 15.0);
         let control = |ui: &mut egui::Ui| {
-            ui.hyperlink_to(link_text.clone(), &releases_url);
+            super::link_action(ui, t, &link_text, &releases_url);
         };
         if super::single_control_row_stacks(ui.available_width(), title_w, link_w) {
             super::row_stacked(ui, t, &title, "", control);

@@ -8,6 +8,8 @@ versioning.
 
 ### Changed
 
+- Help and About links read as native accent actions
+  at the row title size, without the toolkit underline
 - Update checks run in the background with toast results;
   the dialog is reserved for the update offer and restart
 - Avatar glyphs are centered on their ink in the disc
