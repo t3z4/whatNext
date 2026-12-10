@@ -47,15 +47,17 @@ use std::rc::Rc;
 
 use gpui::{
     canvas, div, img, list, prelude::*, px, AnyElement, Bounds, Context, Div, FollowMode,
-    ImageSource, ListAlignment, ListState, MouseButton, ObjectFit, Pixels, Stateful, StyledImage,
+    FontWeight, ImageSource, ListAlignment, ListState, MouseButton, ObjectFit, Pixels, Stateful,
+    StyledImage,
 };
 
 use crate::a11y;
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::model::{
-    format_clock, format_day_label, voice_duration_label, Chat, ChatKind, Message, MessageId,
-    MessageKind, MessageStatus, PhotoBytes, Sender,
+    civil_from_wall_minutes, format_clock, format_day_label, voice_duration_label, Chat, ChatKind,
+    EventMessage, EventRsvp, Message, MessageId, MessageKind, MessageStatus, PhotoBytes,
+    PollMessage, Sender,
 };
 use crate::theme::Theme;
 use crate::voice::VoiceSpeed;
@@ -104,6 +106,13 @@ const MEDIA_W: f32 = 300.0;
 const MEDIA_H: f32 = 200.0;
 const LOCATION_H: f32 = 180.0;
 const VOICE_W: f32 = 280.0;
+/// Poll and event card widths: the egui measure floors
+/// (250 and 280) grown to the fixed card measure the
+/// other rich bodies stand on (voice 280, media 300);
+/// egui grows further with long labels to the bubble
+/// cap, this surface wraps inside the card instead.
+const POLL_W: f32 = 320.0;
+const EVENT_W: f32 = 340.0;
 
 /// What the pane asks its owner to do. One enum, one callback: the
 /// owner maps these onto menus, calls, the info drawer and scroll
@@ -142,6 +151,20 @@ pub enum ConversationAction {
     /// playhead; a note with no session begins at the
     /// sought position.
     VoiceSeek(MessageId, f32),
+    /// A poll option row tapped: cast, move or retract
+    /// my vote, the egui option click.
+    PollVote(MessageId, usize),
+    /// The poll's View votes row tapped: expand or
+    /// collapse the voter rows.
+    TogglePollVotes(MessageId),
+    /// An event RSVP action tapped.
+    EventRsvp(MessageId, EventRsvp),
+    /// The event guest stepper tapped, delta -1 or +1:
+    /// re-sends my Going answer with the new count.
+    EventGuests(MessageId, i32),
+    /// The event join link row tapped: open it in the
+    /// system handler, on this click only.
+    OpenJoinLink(MessageId),
     /// Scroll pill tapped: jump to the newest message.
     ScrollToBottom,
 }
@@ -212,6 +235,9 @@ pub struct MessageRow {
     /// The note's bytes are being fetched; the disc
     /// stands dim until playback actually starts.
     pub voice_fetching: bool,
+    /// The poll's View votes expansion stands open,
+    /// stamped by the shell from its open set.
+    pub poll_votes_open: bool,
 }
 
 /// One row of the conversation stream. Date chips and the
@@ -309,6 +335,7 @@ pub fn build_rows_localized(
             voice_playing: false,
             voice_progress: 0.0,
             voice_fetching: false,
+            poll_votes_open: false,
         })));
         previous = Some(message);
     }
@@ -1017,7 +1044,7 @@ fn bubble<T: 'static>(
             div()
                 .text_size(px(theme.type_scale.body))
                 .line_height(px(theme.type_scale.leading_body))
-                .text_color(colors.text_secondary.gpui())
+                .text_color(theme.colors.text_secondary.gpui())
                 .child(i18n::t(
                     if outgoing { "message.deleted_mine" } else { "message.deleted" },
                     locale,
@@ -1105,6 +1132,8 @@ fn message_body<T: 'static>(
         MessageKind::Voice => voice_body(theme, row, locale, weak, on_action),
         MessageKind::Document => document_body(theme, message, locale),
         MessageKind::Location => location_body(theme, row, locale),
+        MessageKind::Poll => poll_body(theme, row, locale, weak, on_action),
+        MessageKind::Event => event_body(theme, row, locale, weak, on_action),
     }
 }
 
@@ -1850,6 +1879,606 @@ fn location_placeholder(theme: Theme) -> Div {
         .child(icons::element_resting(Icon::LocationOn, icons::SIZE_LARGE, colors.danger))
 }
 
+/// The inner-card fill inside a bubble: the bubble's
+/// own fill stepped toward the chat ground, the quote
+/// card's rung, where egui steps the bubble token.
+fn inner_fill(theme: Theme, outgoing: bool) -> crate::theme::Color {
+    let colors = theme.colors;
+    let fill = if outgoing { colors.bubble_out } else { colors.bubble_in };
+    fill.mix(colors.bg_chat, 0.45)
+}
+
+/// Poll body, the egui card anatomy whole: semibold
+/// question, the select hint under it, one row per
+/// option (13 pt check box, label, vote count at the
+/// right, the 4 pt share bar under the label), then
+/// the View votes row with its hairline and chevron
+/// while any vote stands, expanding to one row per
+/// exposed voter (avatar, name, their picks at the
+/// right). My own voter row builds from `my_votes`,
+/// the egui split; a poll with no exposed ballots
+/// expands to nothing invented.
+fn poll_body<T: 'static>(
+    theme: Theme,
+    row: &MessageRow,
+    locale: Locale,
+    weak: &gpui::WeakEntity<T>,
+    on_action: ConversationHandler<T>,
+) -> Div {
+    let message = &row.message;
+    let outgoing = message.is_outgoing();
+    let Some(poll) = &message.poll else {
+        // A poll kind with no standing paints its
+        // question alone, never an invented option set.
+        return text_body(theme, &message.body);
+    };
+    let total = poll.total_votes().max(1);
+    let reveal = poll.quiz_revealed(outgoing);
+    let mut body = div()
+        .w(px(POLL_W))
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .text_size(px(theme.type_scale.body))
+                .line_height(px(theme.type_scale.leading_body))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(poll.question.clone()),
+        )
+        .child(
+            div()
+                .pt(px(2.0))
+                .pb(px(theme.spacing.s2))
+                .text_size(px(13.0))
+                .text_color(theme.colors.text_secondary.gpui())
+                .child(i18n::t(
+                    if poll.multiple { "poll.select_multiple" } else { "poll.select_one" },
+                    locale,
+                )),
+        );
+    for (index, (label, votes)) in poll.options.iter().enumerate() {
+        body = body.child(poll_option_row(
+            theme, row, poll, index, label, *votes, total, reveal, weak, on_action,
+        ));
+    }
+    if poll.total_votes() > 0 {
+        body = body.child(poll_votes_block(theme, row, poll, locale, weak, on_action));
+    }
+    body
+}
+
+/// One poll option row: the whole row is the vote
+/// target, and its click never opens the bubble menu
+/// over the vote, the voice disc rule.
+#[allow(clippy::too_many_arguments)]
+fn poll_option_row<T: 'static>(
+    theme: Theme,
+    row: &MessageRow,
+    poll: &PollMessage,
+    index: usize,
+    label: &str,
+    votes: u32,
+    total: u64,
+    reveal: bool,
+    weak: &gpui::WeakEntity<T>,
+    on_action: ConversationHandler<T>,
+) -> Stateful<Div> {
+    let colors = theme.colors;
+    let message = &row.message;
+    let mine = poll.my_votes.contains(&index);
+    // The mark in the box, the egui quiz rule: my pick
+    // checks, a revealed correct option checks, a
+    // revealed wrong pick crosses in danger.
+    let mark = if reveal && poll.correct != Some(index) && mine {
+        Some((Icon::X, colors.danger))
+    } else if mine || (reveal && poll.correct == Some(index)) {
+        Some((Icon::Check, colors.accent))
+    } else {
+        None
+    };
+    let share = votes as f32 / total as f32;
+    let id = message.id;
+    let weak_click = weak.clone();
+    let node = if poll.multiple {
+        a11y::checkbox(format!("{label}, {votes}"), a11y::TriState::from_bool(mine))
+    } else {
+        a11y::radio(format!("{label}, {votes}"), mine, index + 1, poll.options.len())
+    };
+    node.apply(
+        div()
+            .id(("poll-option", (id.0 as usize) * 16 + index))
+            .min_h(px(36.0))
+            .flex()
+            .cursor_pointer()
+            .child(
+                div().w(px(21.0)).flex_none().pt(px(2.0)).child(
+                    div()
+                        .size(px(13.0))
+                        .rounded(px(3.0))
+                        .border_1()
+                        .border_color(colors.text_secondary.gpui())
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .when_some(mark, |box_el, (icon, color)| {
+                            box_el.child(icons::element_resting(icon, 11.0, color))
+                        }),
+                ),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .flex()
+                            .items_start()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .text_size(px(theme.type_scale.body2))
+                                    .line_height(px(theme.type_scale.leading_body2))
+                                    .child(label.to_owned()),
+                            )
+                            .child(
+                                div()
+                                    .pl(px(theme.spacing.s2))
+                                    .text_size(px(theme.type_scale.caption))
+                                    .text_color(colors.text_secondary.gpui())
+                                    .child(votes.to_string()),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .mt(px(5.0))
+                            .h(px(4.0))
+                            .rounded_full()
+                            .bg(inner_fill(theme, message.is_outgoing()).gpui())
+                            .child(
+                                div()
+                                    .h(px(4.0))
+                                    .w(px((POLL_W - 21.0) * share))
+                                    .rounded_full()
+                                    .bg(colors.accent.gpui()),
+                            ),
+                    ),
+            ),
+    )
+    .on_click(move |_event, _window, app| {
+        let _ = weak_click.update(app, |this, cx| {
+            cx.stop_propagation();
+            on_action(this, ConversationAction::PollVote(id, index), cx);
+        });
+    })
+}
+
+/// The View votes row and, while open, the voter rows
+/// under it, the egui expansion whole.
+fn poll_votes_block<T: 'static>(
+    theme: Theme,
+    row: &MessageRow,
+    poll: &PollMessage,
+    locale: Locale,
+    weak: &gpui::WeakEntity<T>,
+    on_action: ConversationHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    let id = row.message.id;
+    let open = row.poll_votes_open;
+    let weak_click = weak.clone();
+    let mut block = div().flex().flex_col().child(div().h(px(1.0)).bg(colors.border.gpui())).child(
+        a11y::button(i18n::t("poll.view_votes", locale))
+            .apply(
+                div()
+                    .id(("poll-view-votes", id.0 as usize))
+                    .h(px(30.0))
+                    .flex()
+                    .items_center()
+                    .cursor_pointer()
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(px(theme.type_scale.body2))
+                            .text_color(colors.accent.gpui())
+                            .child(i18n::t("poll.view_votes", locale)),
+                    )
+                    .child(icons::element_resting(
+                        if open { Icon::ChevronUp } else { Icon::ChevronDown },
+                        icons::SIZE_ROW,
+                        colors.accent,
+                    )),
+            )
+            .on_click(move |_event, _window, app| {
+                let _ = weak_click.update(app, |this, cx| {
+                    cx.stop_propagation();
+                    on_action(this, ConversationAction::TogglePollVotes(id), cx);
+                });
+            }),
+    );
+    if open {
+        // Every exposed ballot, mine built from my_votes
+        // under the catalog self name, the egui voter
+        // list; no ballot, no row.
+        let mut voters: Vec<(String, Vec<usize>)> = poll.voters.clone();
+        if !poll.my_votes.is_empty() {
+            voters.push((i18n::t("profile.you", locale).to_owned(), poll.my_votes.clone()));
+        }
+        for (voter, picks) in voters {
+            let pick_labels: Vec<&str> = picks
+                .iter()
+                .filter_map(|pick| poll.options.get(*pick).map(|(label, _)| label.as_str()))
+                .collect();
+            block = block.child(
+                div()
+                    .h(px(26.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(theme.spacing.s1_5))
+                    .child(crate::avatar::element(
+                        theme,
+                        &voter,
+                        crate::avatar::AvatarKind::Person,
+                        None,
+                        18.0,
+                    ))
+                    .child(
+                        div()
+                            .flex_1()
+                            .overflow_hidden()
+                            .truncate()
+                            .text_size(px(theme.type_scale.caption))
+                            .child(voter),
+                    )
+                    .when(!pick_labels.is_empty(), |row_el| {
+                        row_el.child(
+                            div()
+                                .pl(px(theme.spacing.s2))
+                                .text_size(px(theme.type_scale.caption))
+                                .text_color(colors.text_secondary.gpui())
+                                .child(pick_labels.join(", ")),
+                        )
+                    }),
+            );
+        }
+    }
+    block
+}
+
+/// The event card's when line for wall-minute start
+/// and end: "29 November 2026 · 19:00", the end
+/// appended as " – 22:00" on the same day or with its
+/// own date across days, the egui `fmt_event_when` on
+/// the model grid. A start the payload never stated
+/// (unix 0) paints no when line rather than the
+/// epoch.
+fn event_when_line(event: &EventMessage, locale: Locale) -> Option<String> {
+    if event.start_time <= 0 {
+        return None;
+    }
+    let one = |wall: i64| {
+        let (y, m, d) = civil_from_wall_minutes(wall);
+        format!("{d} {} {y} \u{b7} {}", i18n::month_name(locale, m), format_clock(wall))
+    };
+    Some(if event.end_time <= 0 {
+        one(event.start_wall_minutes)
+    } else if event.end_wall_minutes.div_euclid(24 * 60)
+        == event.start_wall_minutes.div_euclid(24 * 60)
+    {
+        format!(
+            "{} \u{2013} {}",
+            one(event.start_wall_minutes),
+            format_clock(event.end_wall_minutes)
+        )
+    } else {
+        format!("{} \u{2013} {}", one(event.start_wall_minutes), one(event.end_wall_minutes))
+    })
+}
+
+/// The event tally line: the nonzero counts in Going,
+/// Maybe, Not going order, or the no-responses label,
+/// the egui `event_tally_line` whole.
+fn event_tally_line(event: &EventMessage, locale: Locale) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if event.going > 0 {
+        parts.push(i18n::tf("event.count_going", locale, &[("count", &event.going.to_string())]));
+    }
+    if event.maybe > 0 {
+        parts.push(i18n::tf("event.count_maybe", locale, &[("count", &event.maybe.to_string())]));
+    }
+    if event.not_going > 0 {
+        parts.push(i18n::tf(
+            "event.count_not_going",
+            locale,
+            &[("count", &event.not_going.to_string())],
+        ));
+    }
+    if parts.is_empty() {
+        i18n::t("event.no_responses", locale).to_owned()
+    } else {
+        parts.join(" \u{b7} ")
+    }
+}
+
+/// Event body, the egui card anatomy whole: the
+/// calendar date tile (month over day) beside the name
+/// over the when line, location and join-link rows
+/// with their glyphs, the description capped at three
+/// lines, the tally line (or the canceled sentence in
+/// danger), then the flat RSVP row divided by
+/// hairlines with my answer in accent semibold, and
+/// the guest stepper while it stands. A canceled
+/// event paints its state instead of the controls.
+fn event_body<T: 'static>(
+    theme: Theme,
+    row: &MessageRow,
+    locale: Locale,
+    weak: &gpui::WeakEntity<T>,
+    on_action: ConversationHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    let message = &row.message;
+    let outgoing = message.is_outgoing();
+    let Some(event) = &message.event else {
+        return text_body(theme, &message.body);
+    };
+    let id = message.id;
+    let tile = div()
+        .size(px(44.0))
+        .flex_none()
+        .rounded(px(theme.radius.micro))
+        .bg(inner_fill(theme, outgoing).gpui())
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .when(event.start_time > 0, |tile| {
+            let (_, month, day) = civil_from_wall_minutes(event.start_wall_minutes);
+            tile.child(
+                div()
+                    .text_size(px(10.0))
+                    .text_color(colors.text_secondary.gpui())
+                    .child(i18n::month_name(locale, month).chars().take(3).collect::<String>()),
+            )
+            .child(
+                div().text_size(px(17.0)).font_weight(FontWeight::SEMIBOLD).child(day.to_string()),
+            )
+        });
+    let mut body = div().w(px(EVENT_W)).flex().flex_col().child(
+        div().flex().gap(px(theme.spacing.s2)).child(tile).child(
+            div()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.body))
+                        .line_height(px(theme.type_scale.leading_body))
+                        .child(event.name.clone()),
+                )
+                .when_some(event_when_line(event, locale), |col, when| {
+                    col.child(
+                        div()
+                            .pt(px(2.0))
+                            .text_size(px(theme.type_scale.body2))
+                            .line_height(px(theme.type_scale.leading_body2))
+                            .text_color(colors.text_secondary.gpui())
+                            .child(when),
+                    )
+                }),
+        ),
+    );
+    if !event.location.is_empty() {
+        body = body.child(event_meta_row(
+            theme,
+            Icon::LocationOn,
+            colors.text_secondary,
+            &event.location,
+            colors.text_secondary,
+        ));
+    }
+    if !event.description.trim().is_empty() {
+        body = body.child(
+            div()
+                .pt(px(theme.spacing.s1_5))
+                .max_h(px(theme.type_scale.leading_body2 * 3.0))
+                .overflow_hidden()
+                .text_size(px(theme.type_scale.body2))
+                .line_height(px(theme.type_scale.leading_body2))
+                .child(event.description.clone()),
+        );
+    }
+    if !event.join_link.is_empty() {
+        let (icon, label) = if event.scheduled_call {
+            (Icon::Videocam, i18n::t("event.join_call", locale).to_owned())
+        } else {
+            (Icon::Link, event.join_link.clone())
+        };
+        let weak_click = weak.clone();
+        body = body.child(
+            a11y::button(label.clone())
+                .apply(
+                    div()
+                        .id(("event-join-link", id.0 as usize))
+                        .cursor_pointer()
+                        .child(event_meta_row(theme, icon, colors.accent, &label, colors.accent)),
+                )
+                .on_click(move |_event, _window, app| {
+                    let _ = weak_click.update(app, |this, cx| {
+                        cx.stop_propagation();
+                        on_action(this, ConversationAction::OpenJoinLink(id), cx);
+                    });
+                }),
+        );
+    }
+    body = body.child(
+        div()
+            .pt(px(theme.spacing.s2))
+            .text_size(px(theme.type_scale.body2))
+            .line_height(px(theme.type_scale.leading_body2))
+            .text_color(if event.canceled { colors.danger } else { colors.text_secondary }.gpui())
+            .child(if event.canceled {
+                i18n::t("event.canceled", locale).to_owned()
+            } else {
+                event_tally_line(event, locale)
+            }),
+    );
+    if !event.canceled {
+        body = body.child(event_rsvp_row(theme, event, locale, id, weak, on_action));
+        if event.shows_guests() {
+            body = body
+                .child(event_guest_stepper(theme, event, locale, id, outgoing, weak, on_action));
+        }
+    }
+    body
+}
+
+/// One event metadata row: glyph in a 20 pt gutter,
+/// the line beside it, the egui location and link rows.
+fn event_meta_row(
+    theme: Theme,
+    icon: Icon,
+    icon_color: crate::theme::Color,
+    label: &str,
+    label_color: crate::theme::Color,
+) -> Div {
+    div()
+        .pt(px(theme.spacing.s1_5))
+        .flex()
+        .items_start()
+        .child(div().w(px(20.0)).flex_none().flex().justify_center().child(icons::element_resting(
+            icon,
+            icons::SIZE_BADGE,
+            icon_color,
+        )))
+        .child(
+            div()
+                .flex_1()
+                .text_size(px(theme.type_scale.body2))
+                .line_height(px(theme.type_scale.leading_body2))
+                .text_color(label_color.gpui())
+                .child(label.to_owned()),
+        )
+}
+
+/// The native RSVP row: flat text actions divided by
+/// hairlines, my answer in accent semibold, the
+/// others in the plain text face. No fills.
+fn event_rsvp_row<T: 'static>(
+    theme: Theme,
+    event: &EventMessage,
+    locale: Locale,
+    id: MessageId,
+    weak: &gpui::WeakEntity<T>,
+    on_action: ConversationHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    let mut row = div()
+        .mt(px(theme.spacing.s2))
+        .flex()
+        .flex_col()
+        .child(div().h(px(1.0)).bg(colors.border.gpui()));
+    let mut actions = div().h(px(36.0)).flex();
+    for (index, (key, value)) in [
+        ("event.going", EventRsvp::Going),
+        ("event.maybe", EventRsvp::Maybe),
+        ("event.not_going", EventRsvp::NotGoing),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let selected = event.my_rsvp == Some(value);
+        let weak_click = weak.clone();
+        actions = actions.child(
+            a11y::radio(i18n::t(key, locale), selected, index + 1, 3)
+                .apply(
+                    div()
+                        .id(("event-rsvp", (id.0 as usize) * 4 + index))
+                        .flex_1()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .when(index > 0, |cell| {
+                            cell.border_l_1().border_color(colors.border.gpui())
+                        })
+                        .text_size(px(theme.type_scale.body2))
+                        .when(selected, |cell| {
+                            cell.font_weight(FontWeight::SEMIBOLD).text_color(colors.accent.gpui())
+                        })
+                        .child(i18n::t(key, locale)),
+                )
+                .on_click(move |_event, _window, app| {
+                    let _ = weak_click.update(app, |this, cx| {
+                        cx.stop_propagation();
+                        on_action(this, ConversationAction::EventRsvp(id, value), cx);
+                    });
+                }),
+        );
+    }
+    row = row.child(actions);
+    row
+}
+
+/// The guest stepper: minus disc at the left edge,
+/// plus disc at the right, label and count between
+/// them, the egui row whole.
+fn event_guest_stepper<T: 'static>(
+    theme: Theme,
+    event: &EventMessage,
+    locale: Locale,
+    id: MessageId,
+    outgoing: bool,
+    weak: &gpui::WeakEntity<T>,
+    on_action: ConversationHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    let disc = |icon: Icon, delta: i32, label: &'static str| {
+        let weak_click = weak.clone();
+        a11y::button(label)
+            .apply(
+                div()
+                    .id(("event-guests", (id.0 as usize) * 2 + usize::from(delta > 0)))
+                    .size(px(26.0))
+                    .flex_none()
+                    .rounded_full()
+                    .bg(inner_fill(theme, outgoing).gpui())
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .child(icons::element_resting(icon, icons::SIZE_ROW, colors.text_primary)),
+            )
+            .on_click(move |_event, _window, app| {
+                let _ = weak_click.update(app, |this, cx| {
+                    cx.stop_propagation();
+                    on_action(this, ConversationAction::EventGuests(id, delta), cx);
+                });
+            })
+    };
+    div()
+        .mt(px(theme.spacing.s1_5))
+        .h(px(26.0))
+        .flex()
+        .items_center()
+        .child(disc(Icon::Minus, -1, "Remove guest"))
+        .child(
+            div()
+                .flex_1()
+                .pl(px(theme.spacing.s2))
+                .text_size(px(theme.type_scale.body2))
+                .text_color(colors.text_secondary.gpui())
+                .child(i18n::t("event.guests", locale)),
+        )
+        .child(
+            div()
+                .pr(px(theme.spacing.s2))
+                .text_size(px(theme.type_scale.body))
+                .child(event.my_guests.to_string()),
+        )
+        .child(disc(Icon::Plus, 1, "Add guest"))
+}
+
 /// Time, starred mark and delivery ticks, bottom-right in the
 /// bubble like the native meta cluster.
 fn meta_line(theme: Theme, message: &Message, locale: Locale, overlay: bool) -> Div {
@@ -2201,10 +2830,12 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(names, vec![Some("Bimo Aditama"), Some("Citra Lestari")]);
-        // Both incoming group bubbles reserve the avatar
-        // column; each is its own run, so both paint the
-        // sender disc on their last (only) bubble.
+        // Bimo's text and poll share one run, my event
+        // carries no name, Citra closes.
+        assert_eq!(names, vec![Some("Bimo Aditama"), None, None, Some("Citra Lestari")]);
+        // Incoming group bubbles reserve the avatar
+        // column; the disc paints on each run's last
+        // bubble, the poll for Bimo's run.
         let seats: Vec<(bool, bool)> = rows
             .iter()
             .filter_map(|row| match row {
@@ -2212,7 +2843,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(seats, vec![(true, true), (true, true)]);
+        assert_eq!(seats, vec![(true, false), (true, true), (false, false), (true, true)]);
     }
 
     #[test]
@@ -2488,5 +3119,23 @@ mod tests {
         assert_eq!(tick_icon(MessageStatus::Read, theme).1, theme.colors.tick_read);
         assert_eq!(tick_icon(MessageStatus::Delivered, theme).1, theme.colors.text_faint);
         assert_eq!(tick_icon(MessageStatus::Failed, theme).0, None);
+    }
+
+    #[test]
+    fn event_when_and_tally_lines_match_the_egui_wording() {
+        let model = DemoModel::demo();
+        let mut event = model.message(crate::model::MessageId(15)).unwrap().event.clone().unwrap();
+        // Demo grid day 5 stands at 19:00 to 21:00; the
+        // civil date is whatever the grid says, the
+        // shape is the egui one.
+        let line = event_when_line(&event, Locale::En).unwrap();
+        assert!(line.ends_with("19:00 \u{2013} 21:00"), "{line}");
+        assert_eq!(event_tally_line(&event, Locale::En), "2 going \u{b7} 1 maybe");
+        assert_eq!(event_tally_line(&event, Locale::Id), "2 hadir \u{b7} 1 mungkin");
+        event.going = 0;
+        event.maybe = 0;
+        assert_eq!(event_tally_line(&event, Locale::En), "No responses yet");
+        event.start_time = 0;
+        assert_eq!(event_when_line(&event, Locale::En), None);
     }
 }

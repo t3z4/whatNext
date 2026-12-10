@@ -1995,7 +1995,15 @@ pub fn event_minutes(date: &str, time: &str) -> Option<i64> {
     let year: i64 = date_parts.next()?.parse().ok()?;
     let month: i64 = date_parts.next()?.parse().ok()?;
     let day: i64 = date_parts.next()?.parse().ok()?;
-    if date_parts.next().is_some() || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+    if date_parts.next().is_some() || !(1..=12).contains(&month) || day < 1 {
+        return None;
+    }
+    // A real calendar day only: 31 February is no date
+    // the form may send, the egui parser's rule.
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let month_len = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+        [(month - 1) as usize];
+    if day > month_len {
         return None;
     }
     let mut time_parts = time.trim().split(':');
@@ -2012,7 +2020,10 @@ pub fn event_minutes(date: &str, time: &str) -> Option<i64> {
     let mp = (month + 9) % 12;
     let doy = (153 * mp + 2) / 5 + day - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146_097 + doe;
+    // On the model's wall-minute grid: days since the
+    // unix epoch, so a form instant and a wire instant
+    // name the same wall reading.
+    let days = era * 146_097 + doe - 719_468;
     Some(days * 1440 + hour * 60 + minute)
 }
 
@@ -2437,7 +2448,9 @@ pub struct PollProps<'a> {
     pub width: f32,
 }
 
-/// Event creation frame.
+/// Event creation frame; the same form edits one of
+/// my own events, title and submit word aside, the
+/// egui one-form-two-hosts rule.
 #[derive(Debug, Clone, Copy)]
 pub struct EventProps<'a> {
     /// Tokens for the active scheme.
@@ -2448,6 +2461,9 @@ pub struct EventProps<'a> {
     pub focused: Option<FieldId>,
     /// Panel width.
     pub width: f32,
+    /// Editing a standing event: "Edit event" over
+    /// "Save changes" instead of the create pair.
+    pub editing: bool,
 }
 
 // ----------------------------------------------------------------
@@ -5942,7 +5958,13 @@ pub fn render_event<T: 'static>(
         .w(px(props.width))
         .flex()
         .flex_col()
-        .child(panel_header(theme, "Create event", MediaAction::CloseEvent, cx, on_action))
+        .child(panel_header(
+            theme,
+            if props.editing { "Edit event" } else { "Create event" },
+            MediaAction::CloseEvent,
+            cx,
+            on_action,
+        ))
         .child(
             div()
                 .id("media-event-scroll")
@@ -6079,7 +6101,7 @@ pub fn render_event<T: 'static>(
                 .child(div().flex().justify_end().child(pill_button(
                     theme,
                     "media-event-create",
-                    "Create event".to_string(),
+                    if props.editing { "Save changes" } else { "Create event" }.to_string(),
                     draft.can_create(),
                     MediaAction::CreateEvent,
                     cx,

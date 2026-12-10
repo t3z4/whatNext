@@ -4955,3 +4955,67 @@ Main and staging are never touched. PR #624 stays draft.
   everything the four lane entries above name, none
   of it re-proven by this gate, which proves the
   seams and the paint layout only.
+
+- Batch 28 poll and event lane (over batch 27
+  `422bbba`). Received polls and events no longer
+  flatten to text: the port message carries the whole
+  standing (poll question, options with tallies, my
+  ballot, quiz answer and the named voters; event
+  fields with wire and wall instants, tallies, my
+  answer and my guests), and the bubble paints the
+  egui card anatomy and wording (select hint, option
+  rows with checkbox, count and vote bar, View votes
+  expansion with voter rows; date tile, when line,
+  location, description, join link, tally or canceled
+  line, the Going, Maybe and Not going cells and the
+  guest stepper). Voting, answering, guest stepping,
+  editing and canceling dispatch first
+  (`VotePoll`, `RespondEvent`, `EditEvent`, channel
+  polls through `VoteChannelPoll` by server id) and
+  roll back whole on their typed failure events, a
+  newer queued write re-basing instead of painting
+  stale fields; peer votes, answers and edits land
+  through the same core reducers egui uses, creation
+  secrets register once per message so later
+  encrypted votes and answers decrypt, and a
+  re-upsert with zero tallies never erases a standing
+  ballot. My own uncanceled event carries the Edit
+  event and Cancel event menu rows; edit reuses the
+  create form seeded from the standing fields, an
+  untouched time keeps its exact wire instant, and
+  cancel rides the egui confirm. The join link opens
+  through the egui external-target allowlist. Poll
+  and event wording joins the EN and ID catalogs
+  verbatim from the egui catalogs. Named
+  approximations: the cards stand at fixed measures
+  (320 and 340 pt, past the egui 250 and 280 floors)
+  where egui grows to the longest label, so long
+  labels wrap instead; a failed answer restores my
+  guests too, where egui leaves the stepper standing;
+  voter names resolve from saved contacts and the
+  roster, else the number, with no archive ballot
+  table behind them, so tallies from before this
+  session stand only as the wire upsert reports them;
+  an edit carries the standing scheduled-call flag
+  because the form has no switch for it, the create
+  path included. The demo group carries labelled
+  poll and event fixtures, and the capture run adds
+  the poll and event cards in both schemes with the
+  voters expanded. Gate once on the worker box
+  (kind-vervet-54406, resumed warm, tree transferred
+  as a binary patch from the batch 27 base with the
+  gzip sha256 verified identical local and box
+  before applying, three fix iterations inside the
+  gate phase): fmt clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 650 gpui-app tests passed in
+  both configurations (637 at batch 27, 13 net new;
+  1 ignored capture with the feature, 2 ignored doc
+  tests in both), and the capture run writing 104
+  PNG, every report at `missing_tiles=0`, the poll
+  and event pair included. Still UNVERIFIED:
+  the live wire against a real account (no QR was
+  scanned in this lane), a real GPU window, quiz
+  answers from a real payload, secret re-registration
+  for a poll archived in an earlier session, and an
+  edit across the autumn fold hour.

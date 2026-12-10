@@ -3931,6 +3931,7 @@ dependencies = [
  "ksni",
  "notify-rust",
  "ogg",
+ "open",
  "opus",
  "opusic-sys",
  "serde_json",

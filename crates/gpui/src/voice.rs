@@ -1242,6 +1242,8 @@ mod tests {
             gif_playback: false,
             video_source: None,
             video_fetch: crate::model::StatusMediaFetch::Ready,
+            poll: None,
+            event: None,
         }
     }
 

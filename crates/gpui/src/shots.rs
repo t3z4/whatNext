@@ -54,8 +54,9 @@
 //! The capture driver (feature `headless-shots`, Linux) opens
 //! every surface in a `HeadlessAppContext` at fixed sizes
 //! in light and dark and writes PNG files plus a structured
-//! report: 102 shots, the shell in both schemes on desktop
-//! and mobile, the message menu and reply bar standing
+//! report: 104 shots, the shell in both schemes on desktop
+//! and mobile, the message menu, reply bar and the
+//! poll and event cards standing
 //! over the shell conversation in both schemes, 34
 //! module surfaces in both schemes, and the
 //! ten deep settings pages plus the info drawer root,
@@ -1217,6 +1218,8 @@ mod driver {
             MessageKind::Voice => search::HitKind::Voice,
             MessageKind::Document => search::HitKind::Document,
             MessageKind::Location => search::HitKind::Location,
+            MessageKind::Poll => search::HitKind::Poll,
+            MessageKind::Event => search::HitKind::Event,
             MessageKind::Text if message.body.contains("http") => search::HitKind::Link,
             MessageKind::Text => search::HitKind::Text,
         }
@@ -1757,7 +1760,10 @@ mod driver {
                             };
                             media::MediaKind::Link { url: url.to_owned(), title: String::new() }
                         }
-                        MessageKind::Voice | MessageKind::Location => continue,
+                        MessageKind::Voice
+                        | MessageKind::Location
+                        | MessageKind::Poll
+                        | MessageKind::Event => continue,
                     };
                     let mut item = media::MediaItem::photo(
                         message.id.0,
@@ -2495,7 +2501,8 @@ mod driver {
     /// instead of resting on catalog tests alone. Writes
     /// one PNG per shot into `out_dir` and returns the
     /// measured report for each: 4 shell shots, the message
-    /// menu and reply bar in both schemes, 34 surfaces
+    /// menu, reply bar and poll and event cards in both
+    /// schemes, 34 surfaces
     /// times 2 schemes, and 13 Indonesian repaints times
     /// 2 schemes.
     pub fn capture_core_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
@@ -2532,6 +2539,27 @@ mod driver {
                         let mut shell = shell::Shell::new(window, cx);
                         shell.set_scheme(scheme, cx);
                         shell.open_message_menu(crate::model::MessageId(3), cx);
+                        shell
+                    })
+                },
+            )?);
+            reports.push(capture_one(
+                out_dir,
+                &format!("shell-poll-event-{scheme_slug}-desktop"),
+                1440.0,
+                900.0,
+                move |window, cx| {
+                    cx.new(|cx| {
+                        let mut shell = shell::Shell::new(window, cx);
+                        shell.set_scheme(scheme, cx);
+                        // The labelled demo group carries
+                        // the poll and event fixtures, the
+                        // poll's voters expanded.
+                        shell.show_conversation(
+                            crate::model::ChatId(2),
+                            Some(crate::model::MessageId(14)),
+                            cx,
+                        );
                         shell
                     })
                 },
@@ -2593,7 +2621,7 @@ mod capture_tests {
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
         let reports = capture_core_shots(&out_dir).expect("core shots capture");
-        assert_eq!(reports.len(), 102);
+        assert_eq!(reports.len(), 104);
         let mut lines = Vec::new();
         for report in &reports {
             println!("{}", report.summary());

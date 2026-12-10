@@ -3222,6 +3222,34 @@ impl Platform {
     }
 }
 
+/// Opens one sender-stated target in the system
+/// handler, on the user's own click only: an event's
+/// join link takes this route, the egui
+/// `open_external_target` whole.
+pub fn open_external_target(target: &str) {
+    if external_target_allowed(target) {
+        let _ = open::that(target);
+    }
+}
+
+/// Whether a sender-controlled target may be handed to
+/// the system opener: an explicit http, https or tel
+/// scheme and no whitespace or control characters
+/// anywhere, so a value padded or split with controls
+/// cannot be reinterpreted by the OS handler as a
+/// different target than the one checked, the egui
+/// rule verbatim.
+#[must_use]
+pub fn external_target_allowed(target: &str) -> bool {
+    if target.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return false;
+    }
+    let Some((scheme, rest)) = target.split_once(':') else {
+        return false;
+    };
+    !rest.is_empty() && matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https" | "tel")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3974,5 +4002,16 @@ mod tests {
         assert_eq!(dropped.staged.len(), 1);
         assert_eq!(dropped.refused[0].refusal, AttachRefusal::NotAFile);
         std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[test]
+    fn external_target_allowlist_matches_the_egui_rule() {
+        assert!(external_target_allowed("https://meet.example.com/room"));
+        assert!(external_target_allowed("http://example.com"));
+        assert!(external_target_allowed("tel:+6281200000000"));
+        assert!(!external_target_allowed("javascript:alert(1)"));
+        assert!(!external_target_allowed("file:///etc/passwd"));
+        assert!(!external_target_allowed("https://example.com/a b"));
+        assert!(!external_target_allowed(""));
     }
 }

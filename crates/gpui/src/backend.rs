@@ -48,7 +48,7 @@
 //! | group requests / reported / label / history | wire `FetchJoinRequests` and `ReviewJoinRequest` answered by `JoinRequests`, `FetchReportedMessages` answered by `ReportedMessages` / `ReportedMessagesFailed`, `ReportMessageToAdmins` settled by its answer pair, `SetOwnMemberLabel` settled by `MemberLabelSet` / `MemberLabelFailed` with `MemberLabelChanged` following other devices, `AddGroupParticipantsWithHistory` and `RetryGroupHistoryShare` settled by `GroupHistoryReported` (the retryable failure standing on the record); the demo applies each locally over seeded requests and reports |
 //! | chat report | wire `ReportSpam` over the chat's latest incoming message, the egui dock rule |
 //! | community actions | wire `CreateCommunity`, subgroup create/join, link/unlink, member remove/promote/demote, invite fetch/reset, deactivate, exit as `LeaveGroup` on the parent; settled by their answer events, failures roll the optimistic half back |
-//! | poll / event send | wire `CreatePoll` / `CreateEvent` from the attach drafts |
+//! | poll / event send | wire `CreatePoll` / `CreateEvent` from the attach drafts; received polls and events carry their standing on the model, vote / RSVP / edit dispatch first with whole rollback on their failure events |
 //! | media / location / contact send | wire `SendMedia` / `SendLocation` / `SendContact`, minted id and `Sending` echo live |
 //! | forward / download | wire `ForwardMessage` (dispatch only, no optimistic copy) / `DownloadMedia` answered by `MediaSaved` |
 //! | voice note send / recording state / played / fetch | wire `SendMedia` voice kind, `SetRecording`, `MarkAsPlayed`, `FetchVoice` answered by `VoiceBytes` |
@@ -102,9 +102,9 @@ use std::fmt;
 
 use crate::model::{
     Call, Channel, ChannelId, ChannelPost, ChannelRole, Chat, ChatFilter, ChatId, ChatKind,
-    Community, CommunityId, DemoModel, Label, Message, MessageId, PhotoBytes, PinDuration,
-    Settings, StatusAudience, StatusAudienceMode, StatusId, StatusKind, StatusUpdate,
-    MAX_PINNED_CHATS,
+    Community, CommunityId, DemoModel, EventMessage, EventRsvp, Label, Message, MessageId,
+    PhotoBytes, PinDuration, Settings, StatusAudience, StatusAudienceMode, StatusId, StatusKind,
+    StatusUpdate, MAX_PINNED_CHATS,
 };
 use crate::storage::{ClearOutcome, StorageClear, StorageReport};
 
@@ -350,6 +350,13 @@ pub enum BackendEvent {
     /// [`BackendEvent::ActionFailed`] after the
     /// optimistic body rolls back.
     MessageEdited { chat_id: ChatId, message_id: MessageId },
+    /// A poll or event message's standing changed: a
+    /// vote or response landed (mine confirmed, another
+    /// person's, or another device's), an event edit
+    /// applied, or a refused write rolled back whole.
+    /// Readers repaint from the snapshot; a refusal
+    /// also answers [`BackendEvent::ActionFailed`].
+    MessageChanged { chat_id: ChatId, message_id: MessageId },
     /// A voice fetch for playback finished (the wire
     /// `VoiceBytes`); the decrypted bytes travel in
     /// memory only, never to disk.
@@ -1091,6 +1098,32 @@ pub struct OutgoingStatusMedia {
     pub seconds: u32,
 }
 
+/// The demo event standing for one form submission:
+/// the wall minutes are the demo grid's instants, so
+/// the unix pair is the same reading in seconds. The
+/// live adapter converts through the device zone
+/// instead and never calls this.
+fn demo_event_standing(fields: &EventDraftFields, canceled: bool) -> EventMessage {
+    EventMessage {
+        name: fields.name.trim().to_owned(),
+        description: fields.description.trim().to_owned(),
+        start_time: fields.start_wall_minutes * 60,
+        end_time: fields.end_wall_minutes.map_or(0, |end| end * 60),
+        start_wall_minutes: fields.start_wall_minutes,
+        end_wall_minutes: fields.end_wall_minutes.unwrap_or(0),
+        location: fields.location.trim().to_owned(),
+        join_link: fields.link.trim().to_owned(),
+        scheduled_call: false,
+        extra_guests: fields.extra_guests,
+        canceled,
+        my_rsvp: None,
+        my_guests: 0,
+        going: 0,
+        maybe: 0,
+        not_going: 0,
+    }
+}
+
 /// The event form's standing fields, as the attach draft
 /// collects them. Start and end are wall-clock minutes on
 /// the model's local grid (the draft's date and time text
@@ -1570,8 +1603,7 @@ pub trait BackendPort {
     /// (trimmed question, blank options dropped, no
     /// correct answer outside a quiz) and the poll lands
     /// from its upsert; the demo backend files the
-    /// question as the message, the model carrying no
-    /// poll kind yet. A draft under two filled options
+    /// poll standing on the message, votable at once. A draft under two filled options
     /// refuses with the form's wording. The default
     /// refuses.
     fn send_poll(
@@ -1586,10 +1618,59 @@ pub trait BackendPort {
 
     /// Creates an event in a chat, the poll's counterpart:
     /// wire `CreateEvent` live (no scheduled call, the
-    /// draft carries no such switch), the name filed as
-    /// the message in demo. The default refuses.
+    /// draft carries no such switch), the event standing filed
+    /// on the message in demo, answerable at once. The default refuses.
     fn create_event(&mut self, _chat_id: ChatId, _fields: &EventDraftFields) -> BackendResult<()> {
         Err(BackendError::Unsupported("create event"))
+    }
+
+    /// Casts or changes my vote on a poll message: the
+    /// core `apply_vote` rule decides the new selection
+    /// (single-choice moves or retracts, multiple
+    /// toggles). Live dispatches the wire `VotePoll`
+    /// first and applies optimistically; a
+    /// `PollVoteFailed` rolls my ballot back whole and
+    /// answers [`BackendEvent::ActionFailed`], the
+    /// `PollVote` echo settles it, and other voters'
+    /// ballots land through the same event. A channel
+    /// poll votes through
+    /// [`BackendPort::vote_channel_poll`] instead, the
+    /// egui rule. The default refuses.
+    fn vote_poll(&mut self, _id: MessageId, _option: usize) -> BackendResult<()> {
+        Err(BackendError::Unsupported("vote poll"))
+    }
+
+    /// Answers an event, or updates my extra-guest
+    /// count with a Going answer (the wire carries the
+    /// count with the response; there is no separate
+    /// guest update). Live dispatches `RespondEvent`
+    /// first; an `EventRespondFailed` restores my
+    /// previous answer and guest count whole. The
+    /// default refuses.
+    fn respond_event(
+        &mut self,
+        _id: MessageId,
+        _response: EventRsvp,
+        _guests: i32,
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("respond event"))
+    }
+
+    /// Edits one of my own events whole, or cancels it
+    /// with `canceled` set, the egui menu pair. Live
+    /// dispatches `EditEvent` first; an
+    /// `EventEditFailed` restores the previous fields
+    /// whole, and a peer's or another device's edit
+    /// lands through `EventEdited`. My answer, guest
+    /// count and the tallies survive every edit. The
+    /// default refuses.
+    fn edit_event(
+        &mut self,
+        _id: MessageId,
+        _fields: &EventDraftFields,
+        _canceled: bool,
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("edit event"))
     }
 
     /// Sends one media message. The live adapter sends
@@ -4059,9 +4140,10 @@ impl BackendPort for DemoBackend {
         if question.trim().is_empty() || filled.len() < 2 {
             return Err(BackendError::Invalid("A poll needs a question and at least two options."));
         }
+        let labels: Vec<String> = filled.iter().map(|label| (*label).to_owned()).collect();
         let id = self
             .model
-            .send_message_to(chat_id, question.trim())
+            .send_poll_to(chat_id, question, &labels, _multiple)
             .ok_or(BackendError::EmptyMessage)?;
         self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
@@ -4078,9 +4160,56 @@ impl BackendPort for DemoBackend {
         }
         let id = self
             .model
-            .send_message_to(chat_id, fields.name.trim())
+            .send_event_to(chat_id, demo_event_standing(fields, false))
             .ok_or(BackendError::EmptyMessage)?;
         self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
+        self.push_chat_upsert(chat_id);
+        Ok(())
+    }
+
+    fn vote_poll(&mut self, id: MessageId, option: usize) -> BackendResult<()> {
+        let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
+        let chat_id = message.chat_id;
+        if message.deleted || !self.model.vote_poll(id, option) {
+            return Err(BackendError::Invalid("That poll cannot be voted on."));
+        }
+        self.events.push(BackendEvent::MessageChanged { chat_id, message_id: id });
+        Ok(())
+    }
+
+    fn respond_event(
+        &mut self,
+        id: MessageId,
+        response: EventRsvp,
+        guests: i32,
+    ) -> BackendResult<()> {
+        let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
+        let chat_id = message.chat_id;
+        if message.deleted || !self.model.respond_event(id, response, guests) {
+            return Err(BackendError::Invalid("That event cannot be answered."));
+        }
+        self.events.push(BackendEvent::MessageChanged { chat_id, message_id: id });
+        Ok(())
+    }
+
+    fn edit_event(
+        &mut self,
+        id: MessageId,
+        fields: &EventDraftFields,
+        canceled: bool,
+    ) -> BackendResult<()> {
+        let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
+        let chat_id = message.chat_id;
+        if fields.name.trim().is_empty() {
+            return Err(BackendError::Invalid("An event needs a name."));
+        }
+        if fields.end_wall_minutes.is_some_and(|end| end <= fields.start_wall_minutes) {
+            return Err(BackendError::Invalid("The end time must be after the start time."));
+        }
+        if message.deleted || !self.model.edit_event(id, demo_event_standing(fields, canceled)) {
+            return Err(BackendError::Invalid("That event cannot be edited."));
+        }
+        self.events.push(BackendEvent::MessageChanged { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
         Ok(())
     }
@@ -7433,5 +7562,52 @@ mod tests {
         backend.set_local_sticker_favorite(3, true).unwrap();
         assert_eq!(backend.local_sticker_favorites(), vec![3]);
         assert!(backend.synced_sticker_favorites().is_empty());
+    }
+
+    #[test]
+    fn demo_poll_and_event_carry_standing() {
+        let mut backend = DemoBackend::demo();
+        backend.drain_events();
+        backend
+            .send_poll(ChatId(1), "Ship it?", &["Yes".to_owned(), "No".to_owned()], false)
+            .unwrap();
+        let poll_id =
+            backend.model().messages_for(ChatId(1)).last().map(|message| message.id).unwrap();
+        let message = backend.model().message(poll_id).unwrap();
+        assert_eq!(message.kind, crate::model::MessageKind::Poll);
+        assert_eq!(message.poll.as_ref().unwrap().options.len(), 2);
+        backend.vote_poll(poll_id, 0).unwrap();
+        assert!(backend.drain_events().iter().any(|event| matches!(
+            event,
+            BackendEvent::MessageChanged { message_id, .. } if *message_id == poll_id
+        )));
+        assert_eq!(
+            backend.model().message(poll_id).unwrap().poll.as_ref().unwrap().my_votes,
+            vec![0]
+        );
+        assert!(matches!(backend.vote_poll(poll_id, 9), Err(BackendError::Invalid(_))));
+
+        let fields = EventDraftFields {
+            name: "Review".to_owned(),
+            description: String::new(),
+            start_wall_minutes: 1_000_000,
+            end_wall_minutes: Some(1_000_120),
+            location: "Studio".to_owned(),
+            link: String::new(),
+            extra_guests: true,
+        };
+        backend.create_event(ChatId(1), &fields).unwrap();
+        let event_id =
+            backend.model().messages_for(ChatId(1)).last().map(|message| message.id).unwrap();
+        backend.respond_event(event_id, EventRsvp::Going, 2).unwrap();
+        let event = backend.model().message(event_id).unwrap().event.clone().unwrap();
+        assert_eq!((event.my_rsvp, event.my_guests, event.going), (Some(EventRsvp::Going), 2, 1));
+        backend.edit_event(event_id, &fields, true).unwrap();
+        let event = backend.model().message(event_id).unwrap().event.clone().unwrap();
+        assert!(event.canceled);
+        assert!(matches!(
+            backend.respond_event(event_id, EventRsvp::Maybe, 0),
+            Err(BackendError::Invalid(_))
+        ));
     }
 }

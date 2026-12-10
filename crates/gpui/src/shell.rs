@@ -288,6 +288,21 @@ fn attach_mime(path: &std::path::Path, kind: media::StagedKind) -> String {
 }
 
 /// A staged file's size label, one decimal past bytes.
+/// One standing event as draft fields, the cancel
+/// dispatch's whole payload: every field rides, the
+/// canceled flag aside, the egui rule.
+fn event_fields_of(event: &crate::model::EventMessage) -> crate::backend::EventDraftFields {
+    crate::backend::EventDraftFields {
+        name: event.name.clone(),
+        description: event.description.clone(),
+        start_wall_minutes: event.start_wall_minutes,
+        end_wall_minutes: (event.end_time > 0).then_some(event.end_wall_minutes),
+        location: event.location.clone(),
+        link: event.join_link.clone(),
+        extra_guests: event.extra_guests,
+    }
+}
+
 fn format_bytes(bytes: u64) -> String {
     const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
     let mut size = bytes as f64;
@@ -1528,6 +1543,9 @@ enum ConfirmAction {
     /// Report one received message as spam, the menu's
     /// Report row behind its confirm.
     ReportMessage(MessageId),
+    /// Cancel one of my own events, the menu's danger
+    /// row behind its confirm, bound to its chat.
+    CancelEvent(ChatId, MessageId),
     /// Settings chat history: archive every chat that
     /// is not archived yet.
     ArchiveAllChats,
@@ -1902,6 +1920,13 @@ pub struct Shell {
     contact_state: media::ContactState,
     poll_draft: media::PollDraft,
     event_draft: media::EventDraft,
+    /// The event the standing draft edits, bound to
+    /// its chat so a submit after a chat switch
+    /// dispatches nothing; `None` creates.
+    event_edit: Option<(ChatId, MessageId)>,
+    /// Polls whose View votes expansion stands open,
+    /// the egui open set.
+    poll_votes_open: HashSet<MessageId>,
     /// Files staged above the composer and their shared
     /// caption, in send order.
     staged: Vec<StagedEntry>,
@@ -2303,6 +2328,8 @@ impl Shell {
             contact_state: media::ContactState::default(),
             poll_draft: media::PollDraft::default(),
             event_draft: media::EventDraft::default(),
+            event_edit: None,
+            poll_votes_open: HashSet::new(),
             staged: Vec::new(),
             staged_caption: String::new(),
             next_staged_id: 1,
@@ -2532,6 +2559,22 @@ impl Shell {
     /// the composer.
     pub fn arm_reply(&mut self, id: MessageId, cx: &mut Context<Self>) {
         self.start_reply(id, cx);
+    }
+
+    /// Open one chat from outside the shell, with one
+    /// poll's View votes expansion standing when named:
+    /// the parity shot of the poll and event cards in
+    /// their conversation.
+    pub fn show_conversation(
+        &mut self,
+        chat_id: ChatId,
+        expand_poll: Option<MessageId>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(id) = expand_poll {
+            self.poll_votes_open.insert(id);
+        }
+        self.activate_chat(chat_id, cx);
     }
 
     /// Which backend stands behind this shell.
@@ -3580,6 +3623,10 @@ impl Shell {
                     refresh_rows |= Some(chat_id) == self.open_chat;
                     roster_moved = true;
                 }
+                BackendEvent::MessageChanged { chat_id, .. } => {
+                    refresh_rows |= Some(chat_id) == self.open_chat;
+                    roster_moved = true;
+                }
                 BackendEvent::VoiceBytes { message_id, bytes: _ }
                     if self.model().message(message_id).is_some_and(|m| m.view_once) =>
                 {
@@ -3992,6 +4039,7 @@ impl Shell {
                 let id = row.message.id;
                 row.voice_speed = self.voice_speeds.get(&id).copied().unwrap_or_default();
                 row.voice_fetching = self.voice_fetching.contains(&id);
+                row.poll_votes_open = self.poll_votes_open.contains(&id);
                 if let Some((playing_id, player)) = &self.voice_player {
                     if *playing_id == id {
                         row.voice_session = true;
@@ -5248,6 +5296,19 @@ impl Shell {
                     cx,
                 );
             }
+            MessageMenuRow::EditEvent => self.start_event_edit(id, cx),
+            MessageMenuRow::CancelEvent => {
+                if let Some(chat_id) = self.open_chat {
+                    self.open_confirm(
+                        i18n::t("event.cancel_title", self.locale),
+                        "",
+                        i18n::t("event.cancel_confirm", self.locale),
+                        true,
+                        ConfirmAction::CancelEvent(chat_id, id),
+                        cx,
+                    );
+                }
+            }
             MessageMenuRow::Download => match self.backend.download_media(id) {
                 Ok(()) => {
                     self.toast(ToastKind::Info, i18n::t("menu.downloading", self.locale), None, cx)
@@ -5266,6 +5327,41 @@ impl Shell {
                 }
             }
         }
+    }
+
+    /// Opens the event form over one of my own events,
+    /// seeded from its standing fields, the egui edit
+    /// host: an event with no end seeds the end date
+    /// from the start date and leaves the end time
+    /// empty.
+    fn start_event_edit(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        let Some(chat_id) = self.open_chat else { return };
+        let Some(event) = self.open_message(id).and_then(|message| message.event) else {
+            return;
+        };
+        if event.canceled {
+            return;
+        }
+        let (start_date, start_time) = crate::model::event_form_fields(event.start_wall_minutes);
+        let (end_date, end_time) = if event.end_time > 0 {
+            crate::model::event_form_fields(event.end_wall_minutes)
+        } else {
+            (start_date.clone(), String::new())
+        };
+        self.event_draft = media::EventDraft {
+            name: event.name.clone(),
+            description: event.description.clone(),
+            start_date,
+            start_time,
+            end_date,
+            end_time,
+            location: event.location.clone(),
+            link: event.join_link.clone(),
+            allow_extra_guests: event.extra_guests,
+        };
+        self.event_edit = Some((chat_id, id));
+        self.media_overlay = Some(MediaOverlay::Event);
+        cx.notify();
     }
 
     fn open_menu(&mut self, kind: MenuKind, cx: &mut Context<Self>) {
@@ -5495,6 +5591,9 @@ impl Shell {
             ConfirmAction::ReportMessage(_) => {
                 unreachable!("report message confirm has its own path")
             }
+            ConfirmAction::CancelEvent(..) => {
+                unreachable!("cancel event confirm has its own path")
+            }
             ConfirmAction::DeleteBusiness => {
                 unreachable!("business confirm has its own path")
             }
@@ -5633,6 +5732,27 @@ impl Shell {
                             );
                         }
                         Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+                    }
+                }
+            }
+            ConfirmAction::CancelEvent(chat_id, id) => {
+                // Bound to its chat: a confirm answered
+                // after a chat switch cancels nothing,
+                // the egui binding.
+                if self.open_chat == Some(chat_id) {
+                    if let Some(fields) = self
+                        .open_message(id)
+                        .and_then(|message| message.event)
+                        .map(|event| event_fields_of(&event))
+                    {
+                        match self.backend.edit_event(id, &fields, true) {
+                            Ok(()) => {
+                                self.drain_backend_events();
+                                self.refresh_rows(RowsRefresh::Remeasure);
+                                cx.notify();
+                            }
+                            Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+                        }
                     }
                 }
             }
@@ -5918,6 +6038,65 @@ impl Shell {
             ConversationAction::ScrollToBottom => {
                 conversation::scroll_to_bottom(&self.list_state);
                 cx.notify();
+            }
+            ConversationAction::PollVote(id, option) => match self.backend.vote_poll(id, option) {
+                Ok(()) => {
+                    self.drain_backend_events();
+                    self.refresh_rows(RowsRefresh::Remeasure);
+                    cx.notify();
+                }
+                Err(error) => {
+                    self.toast(ToastKind::Info, error.to_string(), None, cx);
+                }
+            },
+            ConversationAction::TogglePollVotes(id) => {
+                if !self.poll_votes_open.remove(&id) {
+                    self.poll_votes_open.insert(id);
+                }
+                self.refresh_rows(RowsRefresh::Remeasure);
+                cx.notify();
+            }
+            ConversationAction::EventRsvp(id, response) => {
+                let guests = self
+                    .open_message(id)
+                    .and_then(|message| message.event)
+                    .map_or(0, |event| event.my_guests);
+                match self.backend.respond_event(id, response, guests) {
+                    Ok(()) => {
+                        self.drain_backend_events();
+                        self.refresh_rows(RowsRefresh::Remeasure);
+                        cx.notify();
+                    }
+                    Err(error) => {
+                        self.toast(ToastKind::Info, error.to_string(), None, cx);
+                    }
+                }
+            }
+            ConversationAction::EventGuests(id, delta) => {
+                let guests = self
+                    .open_message(id)
+                    .and_then(|message| message.event)
+                    .map_or(0, |event| (event.my_guests + delta).max(0));
+                match self.backend.respond_event(id, crate::model::EventRsvp::Going, guests) {
+                    Ok(()) => {
+                        self.drain_backend_events();
+                        self.refresh_rows(RowsRefresh::Remeasure);
+                        cx.notify();
+                    }
+                    Err(error) => {
+                        self.toast(ToastKind::Info, error.to_string(), None, cx);
+                    }
+                }
+            }
+            ConversationAction::OpenJoinLink(id) => {
+                if let Some(link) = self
+                    .open_message(id)
+                    .and_then(|message| message.event)
+                    .map(|event| event.join_link)
+                    .filter(|link| !link.trim().is_empty())
+                {
+                    platform::open_external_target(&link);
+                }
             }
         }
     }
@@ -11919,7 +12098,10 @@ impl Shell {
                         };
                         media::MediaKind::Link { url: url.to_owned(), title: String::new() }
                     }
-                    MessageKind::Voice | MessageKind::Location => continue,
+                    MessageKind::Voice
+                    | MessageKind::Location
+                    | MessageKind::Poll
+                    | MessageKind::Event => continue,
                 };
                 let mut item = media::MediaItem::photo(
                     message.id.0,
@@ -12208,10 +12390,16 @@ impl Shell {
             MediaAction::CloseLocation
             | MediaAction::CloseContacts
             | MediaAction::ClosePoll
-            | MediaAction::CloseEvent
             | MediaAction::CloseForward => {
                 self.media_overlay = None;
                 self.text_target = TextTarget::None;
+                cx.notify();
+            }
+            MediaAction::CloseEvent => {
+                self.media_overlay = None;
+                self.text_target = TextTarget::None;
+                self.event_edit = None;
+                self.event_draft = media::EventDraft::default();
                 cx.notify();
             }
             MediaAction::ToggleContact(id) => {
@@ -12299,14 +12487,33 @@ impl Shell {
                         link: draft.link.clone(),
                         extra_guests: draft.allow_extra_guests,
                     };
-                    match self.backend.create_event(chat_id, &fields) {
+                    // The standing draft edits its bound
+                    // event or creates a new one; a
+                    // binding whose chat no longer stands
+                    // open dispatches nothing.
+                    let editing = self.event_edit;
+                    let outcome = match editing {
+                        Some((bound_chat, id)) if bound_chat == chat_id => {
+                            self.backend.edit_event(id, &fields, false)
+                        }
+                        Some(_) => Err(crate::backend::BackendError::Invalid(
+                            "That event is no longer available.",
+                        )),
+                        None => self.backend.create_event(chat_id, &fields),
+                    };
+                    match outcome {
                         Ok(()) => {
                             self.event_draft = media::EventDraft::default();
+                            self.event_edit = None;
                             self.media_overlay = None;
                             self.text_target = TextTarget::None;
                             self.drain_backend_events();
-                            self.refresh_rows(RowsRefresh::Append);
-                            conversation::scroll_to_bottom(&self.list_state);
+                            if editing.is_some() {
+                                self.refresh_rows(RowsRefresh::Remeasure);
+                            } else {
+                                self.refresh_rows(RowsRefresh::Append);
+                                conversation::scroll_to_bottom(&self.list_state);
+                            }
                             cx.notify();
                         }
                         Err(error) => {
@@ -12415,7 +12622,11 @@ impl Shell {
                 self.media_overlay = Some(MediaOverlay::Contacts);
             }
             AttachKind::Poll => self.media_overlay = Some(MediaOverlay::Poll),
-            AttachKind::Event => self.media_overlay = Some(MediaOverlay::Event),
+            AttachKind::Event => {
+                self.event_edit = None;
+                self.event_draft = media::EventDraft::default();
+                self.media_overlay = Some(MediaOverlay::Event);
+            }
             AttachKind::PhotoVideo => {
                 self.prompt_attach(platform::AttachPick::PhotoVideo, cx);
                 return;
@@ -17758,6 +17969,7 @@ impl Shell {
                     draft: &self.event_draft,
                     focused: self.media_focused,
                     width,
+                    editing: self.event_edit.is_some(),
                 };
                 media::render_event(&props, cx, Self::on_media_action).into_any_element()
             }
@@ -18456,6 +18668,8 @@ fn hit_kind(message: &crate::model::Message) -> search::HitKind {
         MessageKind::Voice => search::HitKind::Voice,
         MessageKind::Document => search::HitKind::Document,
         MessageKind::Location => search::HitKind::Location,
+        MessageKind::Poll => search::HitKind::Poll,
+        MessageKind::Event => search::HitKind::Event,
         MessageKind::Text if message.body.contains("http") => search::HitKind::Link,
         MessageKind::Text => search::HitKind::Text,
     }
