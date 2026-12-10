@@ -73,9 +73,12 @@
 //! fields instead of forking render code. Pre-formatted lines
 //! (account subtitles, bug meta) ride in the view values.
 //!
-//! Honesty notes: glyphs stand in for the WDS SVG icons and
-//! the brand mark until the asset pipeline lands (the
-//! surfaces and primitives precedent); avatars are initial
+//! Honesty notes: icons paint through the vector
+//! [`crate::icons`] facade; the brand disc carries the WDS
+//! chat mark because no WhatsApp logo asset ships in the
+//! facade, and the banner warning carries the info mark
+//! because the bundled Material subset has no warning glyph.
+//! Avatars are initial
 //! discs, not profile photos; the QR centre carries a plain
 //! disc where the egui shell paints the brand texture; font
 //! weights need the bundled families registered before the
@@ -88,6 +91,7 @@
 
 use gpui::{div, prelude::*, px, Context, Div, FontWeight, Stateful};
 
+use crate::icons::{self, Icon};
 use crate::platform::{
     pair_code_tiles, BugKind, ConnectPhase, ConnectState, IssueFilter, IssueState, PairMode,
     PasskeyStage, Severity, UpdatePhase, UpdateState,
@@ -164,23 +168,6 @@ pub fn account_menu_height(
     }
 }
 
-// Glyph stand-ins for the WDS icons, replaced by SVG assets
-// when the pipeline lands. Kept in one place so the swap is
-// one edit.
-const GLYPH_BRAND: &str = "\u{25c9}";
-const GLYPH_CHECK: &str = "\u{2713}";
-const GLYPH_CHEVRON: &str = "\u{203a}";
-const GLYPH_CHEVRON_DOWN: &str = "\u{2304}";
-const GLYPH_LOCK: &str = "\u{1f512}";
-const GLYPH_SEARCH: &str = "\u{2315}";
-const GLYPH_CLEAR: &str = "\u{2715}";
-const GLYPH_WARNING: &str = "\u{26a0}";
-const GLYPH_INFO: &str = "\u{24d8}";
-const GLYPH_ADD: &str = "\u{ff0b}";
-const GLYPH_PROFILE: &str = "\u{25cb}";
-const GLYPH_MANAGE: &str = "\u{2699}";
-const GLYPH_EXIT: &str = "\u{21aa}";
-const GLYPH_QUIT: &str = "\u{23fb}";
 
 // ----------------------------------------------------------------
 // Palette: the link page's own in light, the native dark
@@ -846,7 +833,7 @@ pub struct CountryOption {
     pub name: String,
     /// Dial code without the plus.
     pub dial: String,
-    /// Flag glyph, caller-supplied.
+    /// Flag emoji text, caller-supplied.
     pub flag: String,
 }
 
@@ -856,7 +843,7 @@ pub struct CountryOption {
 pub struct PhoneForm {
     /// Selected country name on the selector pill.
     pub country_name: String,
-    /// Selected country flag glyph.
+    /// Selected country flag emoji text.
     pub flag: String,
     /// Selected dial code without the plus; the field's fixed
     /// prefix slot.
@@ -1270,13 +1257,13 @@ fn secondary_pill<T: 'static>(
 
 /// One underlined link in the native page's voice: ink text at
 /// 15 pt, a 2 pt green underline spanning the words, and an
-/// optional trailing glyph (the diagonal arrow on help links,
+/// optional trailing icon (the diagonal arrow on help links,
 /// the chevron on mode switches).
 fn underlined_link<T: 'static>(
     pal: ConnectPalette,
     id: &'static str,
     label: String,
-    glyph: Option<&'static str>,
+    icon: Option<Icon>,
     action: ConnectAction,
     cx: &mut Context<T>,
     on_action: ConnectHandler<T>,
@@ -1294,8 +1281,8 @@ fn underlined_link<T: 'static>(
             )
             .child(div().h(px(2.0)).w_full().bg(pal.link_green.gpui())),
     );
-    if let Some(glyph) = glyph {
-        row = row.child(div().text_color(pal.ink.gpui()).text_size(px(15.0)).child(glyph));
+    if let Some(icon) = icon {
+        row = row.child(icons::element_resting(icon, icons::SIZE_ROW, pal.ink));
     }
     row
 }
@@ -1432,9 +1419,11 @@ fn qr_slot(pal: ConnectPalette, matrix: &QrMatrix, side: f32) -> Div {
                 .items_center()
                 .justify_center()
                 .bg(Color::opaque(0xffffff).gpui())
-                .text_color(pal.button_green.gpui())
-                .text_size(px(22.0))
-                .child(GLYPH_BRAND),
+                .child(icons::element_resting(
+                    Icon::ChatLines,
+                    icons::SIZE_MENU,
+                    pal.button_green,
+                )),
         )
 }
 
@@ -1527,9 +1516,11 @@ fn brand_bar<T: 'static>(
                         .items_center()
                         .justify_center()
                         .bg(pal.button_green.gpui())
-                        .text_color(Color::opaque(0xffffff).gpui())
-                        .text_size(px(16.0))
-                        .child(GLYPH_BRAND),
+                        .child(icons::element_resting(
+                            Icon::ChatLines,
+                            icons::SIZE_ROW,
+                            Color::opaque(0xffffff),
+                        )),
                 )
                 .child(
                     div()
@@ -1604,8 +1595,8 @@ fn qr_card<T: 'static>(
     let help = underlined_link(
         pal,
         "connect-help",
-        format!("{} \u{2197}", strings.need_help),
-        None,
+        strings.need_help.to_owned(),
+        Some(Icon::OpenInNew),
         ConnectAction::NeedHelp,
         cx,
         on_action,
@@ -1653,7 +1644,7 @@ fn qr_card<T: 'static>(
             pal,
             "connect-to-phone",
             strings.link_with_number.to_owned(),
-            Some(GLYPH_CHEVRON),
+            Some(Icon::ChevronRight),
             ConnectAction::SetPairMode(PairMode::Code),
             cx,
             on_action,
@@ -1679,9 +1670,11 @@ fn steps(pal: ConnectPalette, strings: &ConnectStrings, complete: bool) -> Div {
                 .items_center()
                 .justify_center()
                 .bg(pal.button_green.gpui())
-                .text_color(Color::opaque(0xffffff).gpui())
-                .text_size(px(14.0))
-                .child(GLYPH_CHECK)
+                .child(icons::element_resting(
+                    Icon::Check,
+                    icons::SIZE_BADGE,
+                    Color::opaque(0xffffff),
+                ))
         } else {
             div()
                 .size(px(28.0))
@@ -1867,8 +1860,8 @@ fn connect_footer<T: 'static>(
                 .child(underlined_link(
                     pal,
                     "connect-get-started",
-                    format!("{} \u{2197}", strings.get_started),
-                    None,
+                    strings.get_started.to_owned(),
+                    Some(Icon::OpenInNew),
                     ConnectAction::GetStarted,
                     cx,
                     on_action,
@@ -1880,10 +1873,7 @@ fn connect_footer<T: 'static>(
                 .items_center()
                 .gap(px(6.0))
                 .child(
-                    div()
-                        .text_color(pal.ink_secondary.gpui())
-                        .text_size(px(14.0))
-                        .child(GLYPH_LOCK),
+                    icons::element_resting(Icon::Lock, icons::SIZE_ROW, pal.ink_secondary),
                 )
                 .child(
                     div()
@@ -1965,7 +1955,7 @@ fn code_panel<T: 'static>(
         pal,
         "connect-to-qr",
         strings.link_with_qr.to_owned(),
-        Some(GLYPH_CHEVRON),
+        Some(Icon::ChevronRight),
         ConnectAction::SetPairMode(PairMode::Qr),
         cx,
         on_action,
@@ -2088,10 +2078,7 @@ fn country_selector<T: 'static>(
                 .child(form.country_name.clone()),
         )
         .child(
-            div()
-                .text_color(pal.ink_secondary.gpui())
-                .text_size(px(15.0))
-                .child(GLYPH_CHEVRON_DOWN),
+            icons::element_resting(Icon::ChevronDown, icons::SIZE_MENU, pal.ink_secondary),
         )
 }
 
@@ -2115,7 +2102,11 @@ fn country_picker<T: 'static>(
             .gap(px(theme.spacing.s2))
             .rounded_full()
             .bg(theme.colors.bg_search.gpui())
-            .child(div().text_color(pal.ink_faint.gpui()).text_size(px(14.0)).child(GLYPH_SEARCH))
+            .child(icons::element_resting(
+            Icon::Search,
+            icons::SIZE_MENU,
+            pal.ink_faint,
+        ))
             .child(
                 div()
                     .flex_1()
@@ -2170,10 +2161,11 @@ fn country_picker<T: 'static>(
                 )
                 .when(selected, |row| {
                     row.child(
-                        div()
-                            .text_color(pal.button_green.gpui())
-                            .text_size(px(14.0))
-                            .child(GLYPH_CHECK),
+                        icons::element_resting(
+                            Icon::Check,
+                            icons::SIZE_ROW,
+                            pal.button_green,
+                        ),
                     )
                 }),
         );
@@ -2526,9 +2518,11 @@ pub fn account_switcher<T: 'static>(
                 .items_center()
                 .justify_center()
                 .bg(colors.accent.gpui())
-                .text_color(colors.on_accent.gpui())
-                .text_size(px(11.0))
-                .child(GLYPH_CHECK),
+                .child(icons::element_resting(
+                    Icon::Check,
+                    icons::SIZE_BADGE,
+                    colors.on_accent,
+                )),
         );
     let mut rows = div().id("account-switcher-rows").flex_1().overflow_y_scroll().flex().flex_col();
     for (index, slot) in view.others.iter().enumerate() {
@@ -2538,7 +2532,7 @@ pub fn account_switcher<T: 'static>(
         .child(account_row(
             theme,
             "account-my-profile",
-            GLYPH_PROFILE,
+            Icon::AccountCircle,
             strings.my_profile,
             false,
             ConnectAction::MyProfile,
@@ -2548,7 +2542,7 @@ pub fn account_switcher<T: 'static>(
         .child(account_row(
             theme,
             "account-manage",
-            GLYPH_MANAGE,
+            Icon::Settings,
             strings.manage_profiles,
             false,
             ConnectAction::ManageProfiles,
@@ -2558,7 +2552,7 @@ pub fn account_switcher<T: 'static>(
         .child(account_row(
             theme,
             "account-add",
-            GLYPH_ADD,
+            Icon::Plus,
             strings.add_account,
             false,
             ConnectAction::AddAccount,
@@ -2569,7 +2563,7 @@ pub fn account_switcher<T: 'static>(
         rows = rows.child(account_row(
             theme,
             "account-lock-now",
-            GLYPH_LOCK,
+            Icon::Lock,
             strings.lock_now,
             false,
             ConnectAction::LockNow,
@@ -2581,7 +2575,7 @@ pub fn account_switcher<T: 'static>(
         rows = rows.child(account_row(
             theme,
             "account-exit-demo",
-            GLYPH_EXIT,
+            Icon::LogOut,
             strings.exit_demo,
             false,
             ConnectAction::ExitDemo,
@@ -2592,7 +2586,7 @@ pub fn account_switcher<T: 'static>(
         rows = rows.child(account_row(
             theme,
             "account-log-out",
-            GLYPH_EXIT,
+            Icon::LogOut,
             strings.log_out,
             true,
             ConnectAction::LogOut,
@@ -2603,7 +2597,7 @@ pub fn account_switcher<T: 'static>(
     rows = rows.child(account_row(
         theme,
         "account-quit",
-        GLYPH_QUIT,
+        Icon::X,
         strings.quit,
         false,
         ConnectAction::Quit,
@@ -2683,13 +2677,13 @@ fn account_switch_row<T: 'static>(
     row
 }
 
-/// One account-menu action row: 44 pt, glyph in the 26 pt
+/// One account-menu action row: 44 pt, icon in the 26 pt
 /// slot, label at 52, danger voice for log out.
 #[allow(clippy::too_many_arguments)]
 fn account_row<T: 'static>(
     theme: Theme,
     id: &'static str,
-    glyph: &'static str,
+    icon: Icon,
     label: &str,
     danger: bool,
     action: ConnectAction,
@@ -2710,9 +2704,7 @@ fn account_row<T: 'static>(
                 .flex_none()
                 .flex()
                 .justify_center()
-                .text_color(ink.gpui())
-                .text_size(px(16.0))
-                .child(glyph),
+                .child(icons::element_resting(icon, icons::SIZE_MENU, ink)),
         )
         .child(
             div()
@@ -2765,9 +2757,11 @@ pub fn loading_screen(
                 .items_center()
                 .justify_center()
                 .bg(colors.accent.gpui())
-                .text_color(colors.on_accent.gpui())
-                .text_size(px(36.0))
-                .child(GLYPH_BRAND),
+                .child(icons::element_resting(
+                    Icon::ChatLines,
+                    icons::SIZE_LARGE,
+                    colors.on_accent,
+                )),
         )
         .child(
             div()
@@ -2861,9 +2855,7 @@ pub fn connection_banner<T: 'static>(
                 .items_center()
                 .justify_center()
                 .bg(voice.mix(colors.bg_panel_alt, 0.82).gpui())
-                .text_color(voice.gpui())
-                .text_size(px(16.0))
-                .child(if state.is_terminal() { GLYPH_INFO } else { GLYPH_WARNING }),
+                .child(icons::element_resting(Icon::Info, icons::SIZE_MENU, voice)),
         )
         .child(text);
     if retry {
@@ -2888,10 +2880,12 @@ pub fn connection_banner<T: 'static>(
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_color(colors.text_secondary.gpui())
-                .text_size(px(13.0))
                 .hover(move |style| style.bg(colors.bg_search.gpui()))
-                .child(GLYPH_CLEAR),
+                .child(icons::element_resting(
+                    Icon::X,
+                    icons::SIZE_ROW,
+                    colors.text_secondary,
+                )),
         ),
     )
 }
@@ -3225,9 +3219,11 @@ pub fn crash_recovery<T: 'static>(
                         .items_center()
                         .justify_center()
                         .bg(colors.danger.mix(colors.popup, 0.82).gpui())
-                        .text_color(colors.danger.gpui())
-                        .text_size(px(16.0))
-                        .child(GLYPH_INFO),
+                        .child(icons::element_resting(
+                            Icon::Info,
+                            icons::SIZE_MENU,
+                            colors.danger,
+                        )),
                 )
                 .child(
                     div()
@@ -3363,9 +3359,11 @@ pub fn bug_center<T: 'static>(
                 .items_center()
                 .justify_center()
                 .bg(colors.danger.mix(colors.bg_panel, 0.85).gpui())
-                .text_color(colors.danger.gpui())
-                .text_size(px(18.0))
-                .child(GLYPH_INFO),
+                .child(icons::element_resting(
+                    Icon::Info,
+                    icons::SIZE_MENU,
+                    colors.danger,
+                )),
         )
         .child(
             div()
@@ -3396,10 +3394,12 @@ pub fn bug_center<T: 'static>(
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_color(colors.text_secondary.gpui())
-                .text_size(px(14.0))
                 .hover(move |style| style.bg(colors.bg_search.gpui()))
-                .child(GLYPH_CLEAR),
+                .child(icons::element_resting(
+                    Icon::X,
+                    icons::SIZE_ROW,
+                    colors.text_secondary,
+                )),
         );
     let mut panel = div()
         .w(px(view.width))
@@ -3539,7 +3539,11 @@ fn bug_search<T: 'static>(
         .gap(px(theme.spacing.s2))
         .rounded_full()
         .bg(colors.bg_search.gpui())
-        .child(div().text_color(colors.text_faint.gpui()).text_size(px(14.0)).child(GLYPH_SEARCH))
+        .child(icons::element_resting(
+            Icon::Search,
+            icons::SIZE_MENU,
+            colors.text_faint,
+        ))
         .child(
             div()
                 .flex_1()
@@ -3565,9 +3569,11 @@ fn bug_search<T: 'static>(
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_color(colors.text_secondary.gpui())
-                .text_size(px(11.0))
-                .child(GLYPH_CLEAR),
+                .child(icons::element_resting(
+                    Icon::X,
+                    icons::SIZE_BADGE,
+                    colors.text_secondary,
+                )),
         );
     }
     pill
@@ -3702,13 +3708,15 @@ fn bug_entry_row<T: 'static>(
                         .items_center()
                         .justify_center()
                         .cursor_pointer()
-                        .text_color(colors.text_secondary.gpui())
-                        .text_size(px(11.0))
                         .hover(move |style| style.bg(colors.bg_search.gpui()))
                         .on_click(cx.listener(move |this, _event, _window, cx| {
                             on_action(this, ConnectAction::DismissBug(index), cx);
                         }))
-                        .child(GLYPH_CLEAR),
+                        .child(icons::element_resting(
+                            Icon::X,
+                            icons::SIZE_BADGE,
+                            colors.text_secondary,
+                        )),
                 ),
         )
         .child(
