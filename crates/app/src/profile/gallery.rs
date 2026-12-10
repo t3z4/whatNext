@@ -76,32 +76,80 @@ pub(crate) fn gallery_menu_rows(view_once: bool, mine: bool, in_channel: bool) -
 /// panel applies them after the draw.
 fn item_context_menu(
     ui: &mut egui::Ui,
+    t: Tokens,
     msg: &Message,
     in_channel: bool,
     actions: &mut GalleryActions,
 ) {
+    // The native context menu anatomy, the same rows the
+    // chat list menu wears: a 41 pt row, a 20 pt icon
+    // centred 30 pt from the menu edge, the label at 52 pt,
+    // and the destructive tail in the danger ink. Raw egui
+    // buttons read as a foreign toolkit menu beside it.
+    ui.set_width(220.0);
+    ui.spacing_mut().item_spacing.y = 0.0;
     let rows = gallery_menu_rows(msg.is_view_once(), msg.sender.is_none(), in_channel);
-    if rows.forward && ui.button(crate::i18n::t("menu.forward")).clicked() {
+    if rows.forward
+        && crate::widgets::menu_item_context(
+            ui,
+            t,
+            Icon::Forward,
+            &crate::i18n::t("menu.forward"),
+            false,
+        )
+        .clicked()
+    {
         actions.forward = Some(msg.id);
         ui.close();
     }
     if rows.star
-        && ui
-            .button(crate::i18n::t(if msg.starred { "menu.unstar" } else { "menu.star" }))
-            .clicked()
+        && crate::widgets::menu_item_context(
+            ui,
+            t,
+            Icon::Star,
+            &crate::i18n::t(if msg.starred { "menu.unstar" } else { "menu.star" }),
+            false,
+        )
+        .clicked()
     {
         actions.star = Some(msg.id);
         ui.close();
     }
-    if rows.download && ui.button(crate::i18n::t("viewer.download")).clicked() {
+    if rows.download
+        && crate::widgets::menu_item_context(
+            ui,
+            t,
+            Icon::Download,
+            &crate::i18n::t("viewer.download"),
+            false,
+        )
+        .clicked()
+    {
         actions.download = Some(msg.id);
         ui.close();
     }
-    if ui.button(crate::i18n::t("profile.gallery_show_in_chat")).clicked() {
+    if crate::widgets::menu_item_context(
+        ui,
+        t,
+        Icon::Chat,
+        &crate::i18n::t("profile.gallery_show_in_chat"),
+        false,
+    )
+    .clicked()
+    {
         actions.locate = Some(msg.id);
         ui.close();
     }
-    if rows.delete && ui.button(crate::i18n::t("common.delete")).clicked() {
+    if rows.delete
+        && crate::widgets::menu_item_context(
+            ui,
+            t,
+            Icon::Delete,
+            &crate::i18n::t("common.delete"),
+            true,
+        )
+        .clicked()
+    {
         actions.delete = Some(msg.id);
         ui.close();
     }
@@ -363,7 +411,7 @@ pub(crate) fn media_section(
                 .show(ui.ctx(), |ui| {
                     crate::theme::glass_panel_frame(t, t.radius.panel).show(ui, |ui| {
                         ui.set_width(220.0);
-                        item_context_menu(ui, msg, in_channel, actions);
+                        item_context_menu(ui, t, msg, in_channel, actions);
                     });
                 });
         }
@@ -413,7 +461,7 @@ pub(crate) fn media_cell(
     painter.rect_filled(rect, CornerRadius::same(t.radius.micro), crate::theme::panel_step_fill(t));
     let view_once = msg.is_view_once();
     let info_resp = resp.clone();
-    resp.clone().context_menu(|ui| item_context_menu(ui, msg, in_channel, actions));
+    resp.clone().context_menu(|ui| item_context_menu(ui, t, msg, in_channel, actions));
     match &msg.kind {
         MessageKind::Image { .. } if !view_once => {
             let tex = crate::state::App::photo_thumb_texture(media, live, ctx, msg.id)
@@ -815,7 +863,7 @@ fn docs_rows(
             egui::FontId::proportional(tokens::TEXT_CAPTION),
             rgb(t.text_secondary),
         );
-        resp.clone().context_menu(|ui| item_context_menu(ui, msg, in_channel, actions));
+        resp.clone().context_menu(|ui| item_context_menu(ui, t, msg, in_channel, actions));
         let row_label = format!("{}, {}", raw_name, meta);
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
         if resp.has_focus() {
