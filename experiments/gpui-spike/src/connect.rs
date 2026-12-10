@@ -1591,6 +1591,7 @@ fn brand_bar<T: 'static>(
 /// The card's content, by presentation. The passkey gate owns
 /// the whole card in either pair mode; the QR flow splits or
 /// stacks by card width; phone mode centres its form column.
+#[allow(clippy::too_many_arguments)]
 fn connect_card<T: 'static>(
     theme: Theme,
     pal: ConnectPalette,
@@ -1619,6 +1620,7 @@ fn connect_card<T: 'static>(
 /// The QR layout: heading and steps left, code right, help
 /// under the steps, mode switch at the bottom right. A narrow
 /// card stacks the same parts in one column.
+#[allow(clippy::too_many_arguments)]
 fn qr_card<T: 'static>(
     theme: Theme,
     pal: ConnectPalette,

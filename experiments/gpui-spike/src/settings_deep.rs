@@ -4413,8 +4413,10 @@ mod tests {
 
     #[test]
     fn accent_pick_clears_the_gradient() {
-        let mut state = SettingsDeepState::default();
-        state.gradient_enabled = true;
+        let mut state = SettingsDeepState {
+            gradient_enabled: true,
+            ..Default::default()
+        };
         assert!(state.apply(SettingsAction::SetAccent(AccentChoice::Blue)));
         assert_eq!(state.accent, AccentChoice::Blue);
         assert!(!state.gradient_enabled);

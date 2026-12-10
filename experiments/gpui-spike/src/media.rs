@@ -2180,6 +2180,7 @@ fn text_button<T: 'static>(
 
 /// A search pill: glyph, query or placeholder, clear control
 /// while a query stands. Editing is the caller's text field.
+#[allow(clippy::too_many_arguments)]
 fn search_field<T: 'static>(
     theme: Theme,
     id: &'static str,
