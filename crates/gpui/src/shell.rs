@@ -2185,7 +2185,7 @@ impl Shell {
                             blocked,
                             self.window_active,
                         ) {
-                            let locked = self.locked_chats.contains(&chat_id);
+                            let locked = chat.is_some_and(|chat| chat.locked);
                             let (summary, body) = if locked || !settings.preview {
                                 (
                                     "whatNext".to_owned(),
@@ -3249,7 +3249,7 @@ impl Shell {
                 blocked: self.blocked_chats.contains(&message.chat_id),
                 sender,
                 body,
-                locked: self.locked_chats.contains(&message.chat_id),
+                locked: chat.locked,
                 archived: chat.archived,
                 mentions_me: *mentions_me,
             });
