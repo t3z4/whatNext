@@ -934,10 +934,7 @@ fn member_row<T: 'static>(
 /// The model photo bytes for gallery tile `index`, when
 /// the caller resolved them: index-aligned with the items,
 /// and a short or missing slice reads as unresolved.
-fn gallery_photo_bytes<'a>(
-    photos: &[Option<&'a [u8]>],
-    index: usize,
-) -> Option<&'a [u8]> {
+fn gallery_photo_bytes<'a>(photos: &[Option<&'a [u8]>], index: usize) -> Option<&'a [u8]> {
     photos.get(index).copied().flatten()
 }
 
@@ -958,10 +955,7 @@ fn gallery_tile_content(theme: Theme, photo: Option<&[u8]>) -> AnyElement {
                 .h(px(size))
                 .object_fit(ObjectFit::Cover)
                 .with_loading(move || {
-                    div()
-                        .size(px(size))
-                        .bg(loading.colors.bg_tile.gpui())
-                        .into_any_element()
+                    div().size(px(size)).bg(loading.colors.bg_tile.gpui()).into_any_element()
                 })
                 .with_fallback(move || gallery_tile_placeholder(fallback).into_any_element())
                 .into_any_element()
@@ -979,11 +973,7 @@ fn gallery_tile_placeholder(theme: Theme) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .child(icons::element_resting(
-            Icon::Image,
-            icons::SIZE_LARGE,
-            theme.colors.text_faint,
-        ))
+        .child(icons::element_resting(Icon::Image, icons::SIZE_LARGE, theme.colors.text_faint))
 }
 
 /// Gallery: tab chips over a media grid or a links/docs

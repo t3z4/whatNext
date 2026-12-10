@@ -43,8 +43,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    div, img, list, prelude::*, px, AnyElement, Context, Div, FollowMode, ListAlignment,
-    ListState, ObjectFit, Stateful, StyledImage,
+    div, img, list, prelude::*, px, AnyElement, Context, Div, FollowMode, ListAlignment, ListState,
+    ObjectFit, Stateful, StyledImage,
 };
 
 use crate::a11y;
@@ -903,9 +903,7 @@ fn media_body(theme: Theme, row: &MessageRow, locale: Locale) -> Div {
                         .bg(loading.colors.bg_tile.gpui())
                         .into_any_element()
                 })
-                .with_fallback(move || {
-                    photo_placeholder(fallback).into_any_element()
-                })
+                .with_fallback(move || photo_placeholder(fallback).into_any_element())
                 .into_any_element()
         }
         None => photo_placeholder(theme).into_any_element(),

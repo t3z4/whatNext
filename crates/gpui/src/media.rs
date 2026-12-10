@@ -5516,8 +5516,7 @@ mod tests {
         // Encoded model bytes stand as both sources, so the
         // grid tile, the viewer stage and the strip all
         // paint the same pixels.
-        let item = item(1, MediaKind::Photo)
-            .with_photo_bytes(Some(crate::model::DEMO_PHOTO_PNG));
+        let item = item(1, MediaKind::Photo).with_photo_bytes(Some(crate::model::DEMO_PHOTO_PNG));
         assert_eq!(item.load, LoadState::Ready);
         assert!(item.tile_source().is_some());
         assert!(item.viewer_source().is_some());
