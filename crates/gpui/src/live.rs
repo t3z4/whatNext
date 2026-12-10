@@ -101,3 +101,954 @@ pub fn store_search(store: Arc<store::Store>) -> ArchiveSearch {
             .unwrap_or_default()
     })
 }
+
+// ---------------------------------------------------------------------------
+// Cache entries: the port snapshot plus the wire facts the snapshot
+// cannot carry but later commands and derivations still need.
+// ---------------------------------------------------------------------------
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::mpsc::{Receiver, Sender};
+
+use backend::{
+    BackendChannels, BackendCommand as WireCommand, BackendEvent as WireEvent, CallRecord,
+    CommunityOverview, DeliveryState, LiveChannel, LiveChat, LiveChatKind,
+    LiveMessage, LiveMessageKind, LiveStatus, MediaKind, ReceiptKind,
+};
+
+use crate::backend::{BackendError, BackendEvent as PortEvent, BackendResult};
+use crate::model::{
+    format_clock, Call, CallDirection, CallId, CallKind, Channel, ChannelId, Chat, ChatId,
+    ChatKind, Community, CommunityId, Message, MessageId, MessageKind, MessageStatus, Privacy,
+    Sender, Settings, StatusId, StatusUpdate,
+};
+
+/// The broadcast address statuses arrive under. It is never a
+/// chat row, the same filter the egui app applies to its roster.
+const STATUS_BROADCAST_JID: &str = "status@broadcast";
+
+/// How many archive hits one port search asks the store for. The
+/// port has no paging yet, so this bounds one result list the way
+/// the egui global search bounds its own.
+const SEARCH_LIMIT: usize = 200;
+
+fn minutes(unix_seconds: i64) -> i64 {
+    unix_seconds.div_euclid(60)
+}
+
+struct ChatEntry {
+    chat: Chat,
+    /// Last-message preview text from the roster row. The port
+    /// `Chat` has no preview field (the shell derives it from the
+    /// last cached message), so the roster preview is kept here
+    /// for search matching until history fills the cache.
+    preview: String,
+    wire_kind: LiveChatKind,
+    parent_jid: Option<String>,
+    is_parent: bool,
+    ephemeral_secs: u32,
+    /// Presence line from the last presence event, empty until
+    /// one arrives. The roster row carries no presence.
+    presence: String,
+    typing: bool,
+}
+
+impl ChatEntry {
+    fn refresh_subtitle(&mut self) {
+        self.chat.subtitle = if self.typing {
+            "typing...".to_owned()
+        } else {
+            self.presence.clone()
+        };
+    }
+}
+
+struct MessageMeta {
+    sender_jid: Option<String>,
+    from_me: bool,
+    timestamp: i64,
+}
+
+struct StatusEntry {
+    status: StatusUpdate,
+    author_jid: String,
+}
+
+struct ChannelEntry {
+    channel: Channel,
+    description: String,
+}
+
+/// Wire identity to port id interning, one map pair per kind.
+/// Ids start at 1 and grow in arrival order, never reused within
+/// the session, so a snapshot id a surface kept can never come to
+/// name a different chat, message, status, channel, community,
+/// or call later in the same session.
+#[derive(Default)]
+struct Ids {
+    chats: HashMap<String, ChatId>,
+    chat_wire: HashMap<ChatId, String>,
+    next_chat: u32,
+    messages: HashMap<(String, String), MessageId>,
+    message_wire: HashMap<MessageId, (String, String)>,
+    next_message: u64,
+    statuses: HashMap<String, StatusId>,
+    status_wire: HashMap<StatusId, String>,
+    next_status: u32,
+    channels: HashMap<String, ChannelId>,
+    channel_wire: HashMap<ChannelId, String>,
+    next_channel: u32,
+    communities: HashMap<String, CommunityId>,
+    community_wire: HashMap<CommunityId, String>,
+    next_community: u32,
+    calls: HashMap<String, CallId>,
+    next_call: u32,
+}
+
+impl Ids {
+    fn chat(&mut self, jid: &str) -> ChatId {
+        if let Some(id) = self.chats.get(jid) {
+            return *id;
+        }
+        self.next_chat += 1;
+        let id = ChatId(self.next_chat);
+        self.chats.insert(jid.to_owned(), id);
+        self.chat_wire.insert(id, jid.to_owned());
+        id
+    }
+
+    fn message(&mut self, chat_jid: &str, message_id: &str) -> MessageId {
+        let key = (chat_jid.to_owned(), message_id.to_owned());
+        if let Some(id) = self.messages.get(&key) {
+            return *id;
+        }
+        self.next_message += 1;
+        let id = MessageId(self.next_message);
+        self.messages.insert(key.clone(), id);
+        self.message_wire.insert(id, key);
+        id
+    }
+
+    fn status(&mut self, wire_id: &str) -> StatusId {
+        if let Some(id) = self.statuses.get(wire_id) {
+            return *id;
+        }
+        self.next_status += 1;
+        let id = StatusId(self.next_status);
+        self.statuses.insert(wire_id.to_owned(), id);
+        self.status_wire.insert(id, wire_id.to_owned());
+        id
+    }
+
+    fn channel(&mut self, jid: &str) -> ChannelId {
+        if let Some(id) = self.channels.get(jid) {
+            return *id;
+        }
+        self.next_channel += 1;
+        let id = ChannelId(self.next_channel);
+        self.channels.insert(jid.to_owned(), id);
+        self.channel_wire.insert(id, jid.to_owned());
+        id
+    }
+
+    fn community(&mut self, jid: &str) -> CommunityId {
+        if let Some(id) = self.communities.get(jid) {
+            return *id;
+        }
+        self.next_community += 1;
+        let id = CommunityId(self.next_community);
+        self.communities.insert(jid.to_owned(), id);
+        self.community_wire.insert(id, jid.to_owned());
+        id
+    }
+
+    fn call(&mut self, call_id: &str) -> CallId {
+        if let Some(id) = self.calls.get(call_id) {
+            return *id;
+        }
+        self.next_call += 1;
+        let id = CallId(self.next_call);
+        self.calls.insert(call_id.to_owned(), id);
+        id
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The adapter
+// ---------------------------------------------------------------------------
+
+/// [`crate::backend::BackendPort`] over a real backend session.
+///
+/// Construct it from the channels [`backend::spawn_backend`]
+/// returns, then drive it the way the port contract says: poll
+/// or drain once per frame, render from the snapshots, mutate
+/// through the port methods. [`LiveBackend::connect`] and
+/// [`LiveBackend::request_lists`] cover the two startup commands
+/// the port itself has no vocabulary for (pairing and the
+/// channel/community list fetches); everything else goes through
+/// the port.
+pub struct LiveBackend {
+    commands: Sender<WireCommand>,
+    events_rx: Receiver<WireEvent>,
+    pending: Vec<PortEvent>,
+    connected: bool,
+    account: Option<String>,
+    own_jid: String,
+    own_lid: String,
+    last_error: Option<String>,
+    ids: Ids,
+    chats: BTreeMap<String, ChatEntry>,
+    messages: BTreeMap<(String, String), Message>,
+    message_meta: BTreeMap<(String, String), MessageMeta>,
+    statuses: BTreeMap<String, StatusEntry>,
+    muted_status_authors: HashSet<String>,
+    channels: BTreeMap<String, ChannelEntry>,
+    communities: BTreeMap<String, Community>,
+    calls: BTreeMap<String, Call>,
+    call_peers: BTreeMap<String, String>,
+    settings: Settings,
+    privacy: BTreeMap<String, String>,
+    search: Option<ArchiveSearch>,
+}
+
+impl LiveBackend {
+    /// Wraps the channels of a spawned backend. The backend may
+    /// be the real session or [`backend::FakeBackend`]; the
+    /// adapter cannot tell and does not need to.
+    #[must_use]
+    pub fn new(channels: BackendChannels) -> Self {
+        Self {
+            commands: channels.commands,
+            events_rx: channels.events,
+            pending: Vec::new(),
+            connected: false,
+            account: None,
+            own_jid: String::new(),
+            own_lid: String::new(),
+            last_error: None,
+            ids: Ids::default(),
+            chats: BTreeMap::new(),
+            messages: BTreeMap::new(),
+            message_meta: BTreeMap::new(),
+            statuses: BTreeMap::new(),
+            muted_status_authors: HashSet::new(),
+            channels: BTreeMap::new(),
+            communities: BTreeMap::new(),
+            calls: BTreeMap::new(),
+            call_peers: BTreeMap::new(),
+            settings: Settings::default(),
+            privacy: BTreeMap::new(),
+            search: None,
+        }
+    }
+
+    /// Attaches archive search (see [`store_search`]). Without
+    /// it, port search covers only this session's cached
+    /// messages.
+    #[must_use]
+    pub fn with_search(mut self, search: ArchiveSearch) -> Self {
+        self.search = Some(search);
+        self
+    }
+
+    /// Whether the wire session reported itself connected and
+    /// has not since logged out or dropped.
+    #[must_use]
+    pub fn is_connected(&self) -> bool {
+        self.connected
+    }
+
+    /// The connected account label the backend reported, when it
+    /// has connected at least once.
+    #[must_use]
+    pub fn account(&self) -> Option<&str> {
+        self.account.as_deref()
+    }
+
+    /// The most recent wire error or failure summary, for the
+    /// shell's error surface. The port event vocabulary has no
+    /// error variant yet, so failures land here instead of being
+    /// dropped silently.
+    #[must_use]
+    pub fn last_error(&self) -> Option<&str> {
+        self.last_error.as_deref()
+    }
+
+    /// Starts QR pairing (or session restore) on the wire. The
+    /// connect surface owns the QR and passkey events themselves;
+    /// this adapter only tracks the connected outcome.
+    pub fn connect(&mut self) -> BackendResult<()> {
+        self.send(WireCommand::ConnectQr)
+    }
+
+    /// Asks the wire for the channel and community lists. The
+    /// answers arrive as events and fill the cache; call after
+    /// connecting, the way the egui app fetches on link.
+    pub fn request_lists(&mut self) -> BackendResult<()> {
+        self.send(WireCommand::FetchChannels)?;
+        self.send(WireCommand::FetchParticipatingCommunities)
+    }
+
+    fn send(&self, command: WireCommand) -> BackendResult<()> {
+        self.commands
+            .send(command)
+            .map_err(|_| BackendError::Unavailable("backend worker is gone".to_owned()))
+    }
+
+    /// Drains every queued wire event into the cache and queues
+    /// the port events they translate to. Returns how many wire
+    /// events were applied. The shell calls this (or
+    /// `drain_events`, which polls first) once per frame.
+    pub fn poll(&mut self) -> usize {
+        let mut applied = 0;
+        while let Ok(event) = self.events_rx.try_recv() {
+            self.apply_wire_event(event);
+            applied += 1;
+        }
+        applied
+    }
+
+    /// Applies one wire event to the cache. Public so a host
+    /// that drains the channel itself (for the connect surface's
+    /// QR and passkey events, say) can still feed every event
+    /// through the one translation.
+    pub fn apply_wire_event(&mut self, event: WireEvent) {
+        match event {
+            WireEvent::Connected { account } => {
+                self.connected = true;
+                self.account = Some(account);
+                self.pending.push(PortEvent::Connected);
+            }
+            WireEvent::LoggedOut => {
+                self.connected = false;
+                self.pending.push(PortEvent::Disconnected);
+            }
+            WireEvent::ConnectionLost { reason } => {
+                self.connected = false;
+                self.last_error = Some(reason);
+                self.pending.push(PortEvent::Disconnected);
+            }
+            WireEvent::Crashed { summary, restarted } => {
+                self.connected = false;
+                self.last_error = Some(summary);
+                if !restarted {
+                    self.pending.push(PortEvent::Disconnected);
+                }
+            }
+            WireEvent::Error { message } => {
+                self.last_error = Some(message);
+            }
+            WireEvent::ChatUpsert(chat) => self.upsert_chat(chat),
+            WireEvent::ChatRenamed { chat_jid, title, .. } => {
+                if let Some(entry) = self.chats.get_mut(&chat_jid) {
+                    entry.chat.name = title;
+                    let snapshot = entry.chat.clone();
+                    self.pending.push(PortEvent::ChatUpserted(snapshot));
+                }
+            }
+            WireEvent::ChatCommunity { chat_jid, parent_jid, is_parent } => {
+                if let Some(entry) = self.chats.get_mut(&chat_jid) {
+                    entry.parent_jid = parent_jid;
+                    entry.is_parent = is_parent;
+                }
+            }
+            WireEvent::ChatDeleted { chat_jid } => {
+                self.chats.remove(&chat_jid);
+                self.messages.retain(|(chat, _), _| chat != &chat_jid);
+                self.message_meta.retain(|(chat, _), _| chat != &chat_jid);
+            }
+            WireEvent::ChatCleared { chat_jid, .. } => {
+                self.messages.retain(|(chat, _), _| chat != &chat_jid);
+                self.message_meta.retain(|(chat, _), _| chat != &chat_jid);
+                if let Some(entry) = self.chats.get_mut(&chat_jid) {
+                    entry.preview.clear();
+                    let snapshot = entry.chat.clone();
+                    self.pending.push(PortEvent::ChatUpserted(snapshot));
+                }
+            }
+            WireEvent::MessageUpsert(message) => self.upsert_message(message),
+            WireEvent::MessageSent { chat_jid, message_id, .. } => {
+                let id = self.ids.message(&chat_jid, &message_id);
+                if let Some(message) = self.messages.get_mut(&(chat_jid.clone(), message_id)) {
+                    if message.status == MessageStatus::Failed {
+                        message.status = MessageStatus::Sent;
+                    }
+                }
+                let chat_id = self.ids.chat(&chat_jid);
+                self.pending.push(PortEvent::MessageSent { chat_id, message_id: id });
+            }
+            WireEvent::MessageSendFailed { chat_jid, message_id, failure } => {
+                if let Some(message) = self.messages.get_mut(&(chat_jid, message_id)) {
+                    message.status = MessageStatus::Failed;
+                }
+                self.last_error = Some(format!(
+                    "send failed ({:?} at {:?})",
+                    failure.kind, failure.stage
+                ));
+            }
+            WireEvent::Receipt { chat_jid, message_ids, kind, .. } => {
+                self.apply_receipt(&chat_jid, &message_ids, kind);
+            }
+            WireEvent::ReactionUpdate { chat_jid, message_id, emoji, .. } => {
+                if let Some(message) = self.messages.get_mut(&(chat_jid, message_id)) {
+                    message.reaction = emoji.chars().next();
+                }
+            }
+            WireEvent::StarChanged { chat_jid, message_id, starred } => {
+                if let Some(message) = self.messages.get_mut(&(chat_jid, message_id)) {
+                    message.starred = starred;
+                }
+            }
+            WireEvent::MessageEdited { chat_jid, message_id, new_body } => {
+                if let Some(message) = self.messages.get_mut(&(chat_jid, message_id)) {
+                    message.body = new_body;
+                }
+            }
+            WireEvent::MessageRevoked { chat_jid, message_id } => {
+                // The port model has no revoked flag; an empty
+                // body is the honest residue, and the surface
+                // renders its deleted label from that.
+                if let Some(message) = self.messages.get_mut(&(chat_jid, message_id)) {
+                    message.body.clear();
+                }
+            }
+            WireEvent::MessageDeletedForMe { chat_jid, message_id } => {
+                let id = self.ids.message(&chat_jid, &message_id);
+                self.messages.remove(&(chat_jid.clone(), message_id.clone()));
+                self.message_meta.remove(&(chat_jid.clone(), message_id));
+                let chat_id = self.ids.chat(&chat_jid);
+                self.pending.push(PortEvent::MessageDeleted { chat_id, message_id: id });
+            }
+            WireEvent::MuteChanged { chat_jid, muted, .. } => {
+                self.update_chat(&chat_jid, |chat| chat.muted = muted);
+            }
+            WireEvent::PinChanged { chat_jid, pinned } => {
+                self.update_chat(&chat_jid, |chat| chat.pinned = pinned);
+            }
+            WireEvent::ArchiveChanged { chat_jid, archived } => {
+                self.update_chat(&chat_jid, |chat| chat.archived = archived);
+            }
+            WireEvent::ChatReadChanged { chat_jid, unread_count, .. } => {
+                self.update_chat(&chat_jid, |chat| chat.unread_count = unread_count);
+            }
+            WireEvent::FavoritesSync { chat_jids } => {
+                let favorites: HashSet<&str> = chat_jids.iter().map(String::as_str).collect();
+                for (jid, entry) in &mut self.chats {
+                    entry.chat.favorite = favorites.contains(jid.as_str());
+                }
+            }
+            WireEvent::TypingReceived { chat_jid, typing } => {
+                if let Some(entry) = self.chats.get_mut(&chat_jid) {
+                    entry.typing = typing;
+                    entry.refresh_subtitle();
+                }
+            }
+            WireEvent::PresenceReceived { chat_jid, online, last_seen } => {
+                if let Some(entry) = self.chats.get_mut(&chat_jid) {
+                    entry.presence = if online {
+                        "online".to_owned()
+                    } else if let Some(at) = last_seen {
+                        format!("last seen at {}", format_clock(minutes(at)))
+                    } else {
+                        String::new()
+                    };
+                    entry.refresh_subtitle();
+                }
+            }
+            WireEvent::StatusReceived { status } => self.upsert_status(*status),
+            WireEvent::StatusDeleted { message_id } => {
+                self.statuses.remove(&message_id);
+            }
+            WireEvent::StatusMuteChanged { author_jid, muted } => {
+                if muted {
+                    self.muted_status_authors.insert(author_jid.clone());
+                } else {
+                    self.muted_status_authors.remove(&author_jid);
+                }
+                for entry in self.statuses.values_mut() {
+                    if entry.author_jid == author_jid {
+                        entry.status.author_muted = muted;
+                    }
+                }
+            }
+            WireEvent::ChannelsListed { channels } => {
+                for channel in channels {
+                    self.upsert_channel(channel);
+                }
+            }
+            WireEvent::ChannelFollowed { channel }
+            | WireEvent::ChannelInfoUpdated { channel } => {
+                self.upsert_channel(channel);
+            }
+            WireEvent::ChannelInfoFetched { info } => self.upsert_channel(info.channel),
+            WireEvent::ChannelUnfollowed { jid } => {
+                self.channels.remove(&jid);
+            }
+            WireEvent::ChannelMuteSet { jid, muted } => {
+                if let Some(entry) = self.channels.get_mut(&jid) {
+                    entry.channel.muted = muted;
+                    let snapshot = self.channel_snapshot(&jid);
+                    if let Some(snapshot) = snapshot {
+                        self.pending.push(PortEvent::ChannelUpdated(snapshot));
+                    }
+                }
+            }
+            WireEvent::ParticipatingCommunities { communities } => {
+                for community in communities {
+                    self.upsert_community(community);
+                }
+            }
+            WireEvent::CommunityCreated { jid, name } => {
+                self.upsert_community(CommunityOverview {
+                    jid,
+                    name: Some(name),
+                    description: None,
+                    participant_count: None,
+                });
+            }
+            WireEvent::CommunityDeactivated { community_jid } => {
+                self.communities.remove(&community_jid);
+            }
+            WireEvent::CommunitySubgroupCreated { group, .. }
+            | WireEvent::CommunitySubgroupJoined { group, .. } => {
+                self.upsert_chat(group);
+            }
+            WireEvent::CallHistoryRecord { record } => self.upsert_call(record),
+            WireEvent::CallMissed { call_id, chat_jid, at } => {
+                // The missed signal carries no media kind; the
+                // backend contract records these as voice calls,
+                // and a later history record for the same call
+                // replaces this entry whole.
+                self.upsert_call(CallRecord {
+                    id: 0,
+                    call_id,
+                    chat_jid,
+                    video: false,
+                    outgoing: false,
+                    missed: true,
+                    duration_secs: 0,
+                    started_at: at,
+                });
+            }
+            WireEvent::OwnProfile(profile) => {
+                self.own_jid = profile.jid;
+                self.own_lid = profile.lid;
+                if !profile.name.is_empty() {
+                    self.settings.profile_name = profile.name;
+                }
+                self.settings.about = profile.about;
+                let snapshot = self.settings.clone();
+                self.pending.push(PortEvent::SettingsChanged(snapshot));
+            }
+            WireEvent::PrivacyState(state) => {
+                self.apply_privacy(state);
+            }
+            // Everything else (pairing, media fetches, group and
+            // business administration, live call phases, history
+            // paging) belongs to surfaces the port does not model
+            // yet. Those events are not dropped by the app: a
+            // host draining the channel itself sees them before
+            // feeding the rest through here.
+            _ => {}
+        }
+    }
+
+    fn update_chat(&mut self, chat_jid: &str, change: impl FnOnce(&mut Chat)) {
+        if let Some(entry) = self.chats.get_mut(chat_jid) {
+            change(&mut entry.chat);
+            let snapshot = entry.chat.clone();
+            self.pending.push(PortEvent::ChatUpserted(snapshot));
+        }
+    }
+
+    fn upsert_chat(&mut self, live: LiveChat) {
+        // Broadcast lists and the status address are not chat
+        // rows, matching the egui roster filter.
+        if live.jid == STATUS_BROADCAST_JID || live.kind == LiveChatKind::Broadcast {
+            return;
+        }
+        let id = self.ids.chat(&live.jid);
+        let previous = self.chats.get(&live.jid);
+        let favorite = previous.is_some_and(|entry| entry.chat.favorite);
+        let presence = previous.map_or_else(String::new, |entry| entry.presence.clone());
+        let typing = previous.is_some_and(|entry| entry.typing);
+        let mut entry = ChatEntry {
+            chat: Chat {
+                id,
+                name: if live.title.is_empty() { live.jid.clone() } else { live.title },
+                // The port model has only direct and group; a
+                // channel roster row reads as direct here and
+                // its channel facts live in the channels cache.
+                kind: if live.kind == LiveChatKind::Group {
+                    ChatKind::Group
+                } else {
+                    ChatKind::Direct
+                },
+                subtitle: String::new(),
+                unread_count: live.unread,
+                pinned: live.pinned,
+                archived: live.archived,
+                muted: live.muted,
+                favorite,
+                last_activity: minutes(live.timestamp),
+            },
+            preview: live.preview,
+            wire_kind: live.kind,
+            parent_jid: live.parent_jid,
+            is_parent: live.is_parent,
+            ephemeral_secs: live.ephemeral_secs,
+            presence,
+            typing,
+        };
+        entry.refresh_subtitle();
+        let snapshot = entry.chat.clone();
+        self.chats.insert(live.jid, entry);
+        self.pending.push(PortEvent::ChatUpserted(snapshot));
+    }
+
+    fn upsert_message(&mut self, live: LiveMessage) {
+        if live.chat_jid == STATUS_BROADCAST_JID {
+            return;
+        }
+        let chat_id = self.ids.chat(&live.chat_jid);
+        if !self.chats.contains_key(&live.chat_jid) {
+            // A message can land before its roster row (history
+            // paging, a brand new chat). Keep it addressable
+            // under its JID until the upsert names it; the title
+            // is the wire identity, never an invented name.
+            let entry = ChatEntry {
+                chat: Chat {
+                    id: chat_id,
+                    name: live.chat_jid.clone(),
+                    kind: ChatKind::Direct,
+                    subtitle: String::new(),
+                    unread_count: 0,
+                    pinned: false,
+                    archived: false,
+                    muted: false,
+                    favorite: false,
+                    last_activity: minutes(live.timestamp),
+                },
+                preview: String::new(),
+                wire_kind: LiveChatKind::Dm,
+                parent_jid: None,
+                is_parent: false,
+                ephemeral_secs: 0,
+                presence: String::new(),
+                typing: false,
+            };
+            self.chats.insert(live.chat_jid.clone(), entry);
+        }
+        let id = self.ids.message(&live.chat_jid, &live.id);
+        let reply_to = live
+            .quoted_id
+            .as_deref()
+            .map(|quoted| self.ids.message(&live.chat_jid, quoted));
+        let (kind, body) = message_kind_and_body(&live);
+        let sender = if live.from_me {
+            Sender::Me
+        } else {
+            Sender::Other(
+                live.sender
+                    .clone()
+                    .or_else(|| live.sender_jid.clone())
+                    .unwrap_or_else(|| live.chat_jid.clone()),
+            )
+        };
+        let message = Message {
+            id,
+            chat_id,
+            sender,
+            kind,
+            body,
+            sent_at: minutes(live.timestamp),
+            status: delivery_status(live.delivery, live.from_me),
+            starred: live.starred,
+            reply_to,
+            reaction: live.my_reaction.as_deref().and_then(|emoji| emoji.chars().next()),
+        };
+        let key = (live.chat_jid.clone(), live.id.clone());
+        let is_new = !self.messages.contains_key(&key);
+        self.message_meta.insert(
+            key.clone(),
+            MessageMeta {
+                sender_jid: live.sender_jid.clone(),
+                from_me: live.from_me,
+                timestamp: live.timestamp,
+            },
+        );
+        self.messages.insert(key, message.clone());
+        if is_new && !live.from_me {
+            self.pending.push(PortEvent::MessageReceived(message));
+        }
+        if let Some(entry) = self.chats.get_mut(&live.chat_jid) {
+            let activity = minutes(live.timestamp);
+            if activity > entry.chat.last_activity {
+                entry.chat.last_activity = activity;
+            }
+        }
+    }
+
+    fn apply_receipt(&mut self, chat_jid: &str, message_ids: &[String], kind: ReceiptKind) {
+        let status = match kind {
+            ReceiptKind::Sent => MessageStatus::Sent,
+            ReceiptKind::Delivered | ReceiptKind::Played | ReceiptKind::PlayedSelf => {
+                MessageStatus::Delivered
+            }
+            ReceiptKind::Read | ReceiptKind::ReadSelf => MessageStatus::Read,
+        };
+        for message_id in message_ids {
+            if let Some(message) = self.messages.get_mut(&(chat_jid.to_owned(), message_id.clone()))
+            {
+                // Receipts only ever move a message forward.
+                if status_rank(status) > status_rank(message.status) {
+                    message.status = status;
+                }
+            }
+        }
+        if matches!(kind, ReceiptKind::ReadSelf | ReceiptKind::PlayedSelf) {
+            // Read on another of the account's own devices: the
+            // chat's unread state follows.
+            self.update_chat(chat_jid, |chat| chat.unread_count = 0);
+        }
+    }
+
+    fn upsert_status(&mut self, live: LiveStatus) {
+        // Own statuses belong to the My status surface, which
+        // the port does not model; the snapshot list is other
+        // people's updates, like the demo data.
+        if live.from_me {
+            return;
+        }
+        let id = self.ids.status(&live.id);
+        let seen = self.statuses.get(&live.id).is_some_and(|entry| entry.status.seen);
+        let (kind, body) = status_kind_and_body(&live);
+        let _ = kind;
+        let entry = StatusEntry {
+            status: StatusUpdate {
+                id,
+                author: live.author_name.unwrap_or_else(|| live.author_jid.clone()),
+                caption: body,
+                posted_at: minutes(live.timestamp),
+                seen,
+                author_muted: self.muted_status_authors.contains(&live.author_jid),
+            },
+            author_jid: live.author_jid,
+        };
+        self.statuses.insert(live.id, entry);
+    }
+
+    fn upsert_channel(&mut self, live: LiveChannel) {
+        let id = self.ids.channel(&live.jid);
+        let previous = self.channels.get(&live.jid);
+        let entry = ChannelEntry {
+            channel: Channel {
+                id,
+                name: live.name,
+                followers: live.followers,
+                verified: live.verified,
+                // Unread, last post, and activity are roster
+                // facts, merged in channel_snapshot; the values
+                // here are only the fallback before the roster
+                // row lands.
+                unread_count: previous.map_or(0, |entry| entry.channel.unread_count),
+                muted: live.muted,
+                last_post: previous
+                    .map_or_else(String::new, |entry| entry.channel.last_post.clone()),
+                last_activity: previous.map_or(0, |entry| entry.channel.last_activity),
+            },
+            description: live.description,
+        };
+        self.channels.insert(live.jid.clone(), entry);
+        if let Some(snapshot) = self.channel_snapshot(&live.jid) {
+            self.pending.push(PortEvent::ChannelUpdated(snapshot));
+        }
+    }
+
+    /// A channel snapshot with the roster row's unread count,
+    /// preview, and activity merged in, since `LiveChannel`
+    /// itself carries none of those.
+    fn channel_snapshot(&self, jid: &str) -> Option<Channel> {
+        let entry = self.channels.get(jid)?;
+        let mut channel = entry.channel.clone();
+        if let Some(roster) = self.chats.get(jid) {
+            channel.unread_count = roster.chat.unread_count;
+            channel.last_post = roster.preview.clone();
+            channel.last_activity = roster.chat.last_activity;
+        }
+        Some(channel)
+    }
+
+    fn upsert_community(&mut self, live: CommunityOverview) {
+        let id = self.ids.community(&live.jid);
+        let previous = self.communities.get(&live.jid);
+        let community = Community {
+            id,
+            name: live
+                .name
+                .filter(|name| !name.is_empty())
+                .or_else(|| previous.map(|community| community.name.clone()))
+                .unwrap_or_else(|| live.jid.clone()),
+            member_count: live
+                .participant_count
+                .or_else(|| previous.map(|community| community.member_count))
+                .unwrap_or(0),
+            // Derived from subgroup chats at read time.
+            unread_count: 0,
+            announcement: live
+                .description
+                .or_else(|| previous.map(|community| community.announcement.clone()))
+                .unwrap_or_default(),
+            last_activity: 0,
+        };
+        self.communities.insert(live.jid.clone(), community);
+        if let Some(snapshot) = self.community_snapshot(&live.jid) {
+            self.pending.push(PortEvent::CommunityUpdated(snapshot));
+        }
+    }
+
+    /// A community snapshot with unread and activity derived
+    /// from its subgroup chats (the overview carries neither).
+    /// The announcement group itself is excluded: its unread is
+    /// the community's own row, not a subgroup's.
+    fn community_snapshot(&self, jid: &str) -> Option<Community> {
+        let mut community = self.communities.get(jid)?.clone();
+        let mut unread = 0_u32;
+        let mut activity = community.last_activity;
+        for (chat_jid, entry) in &self.chats {
+            if entry.parent_jid.as_deref() == Some(jid) && chat_jid != jid {
+                unread = unread.saturating_add(entry.chat.unread_count);
+                activity = activity.max(entry.chat.last_activity);
+            }
+        }
+        community.unread_count = unread;
+        community.last_activity = activity;
+        Some(community)
+    }
+
+    fn upsert_call(&mut self, record: CallRecord) {
+        let id = self.ids.call(&record.call_id);
+        let direction = if record.missed {
+            CallDirection::Missed
+        } else if record.outgoing {
+            CallDirection::Outgoing
+        } else {
+            CallDirection::Incoming
+        };
+        self.call_peers.insert(record.call_id.clone(), record.chat_jid.clone());
+        self.calls.insert(
+            record.call_id,
+            Call {
+                id,
+                peer: record.chat_jid,
+                kind: if record.video { CallKind::Video } else { CallKind::Audio },
+                direction,
+                started_at: minutes(record.started_at),
+                duration_seconds: if record.missed || record.duration_secs == 0 {
+                    None
+                } else {
+                    Some(record.duration_secs)
+                },
+            },
+        );
+    }
+
+    fn apply_privacy(&mut self, state: BTreeMap<String, String>) {
+        for (category, value) in state {
+            self.privacy.insert(category, value);
+        }
+        if let Some(last) = self.privacy.get("last") {
+            self.settings.last_seen_privacy = match last.as_str() {
+                "contacts" => Privacy::MyContacts,
+                "none" => Privacy::Nobody,
+                // "all" and the exception-list values the port
+                // cannot express read as everyone, the same
+                // coarse mapping the settings surface applies.
+                _ => Privacy::Everyone,
+            };
+        }
+        if let Some(receipts) = self.privacy.get("readreceipts") {
+            self.settings.read_receipts = receipts != "none";
+        }
+        let snapshot = self.settings.clone();
+        self.pending.push(PortEvent::SettingsChanged(snapshot));
+    }
+}
+
+fn status_rank(status: MessageStatus) -> u8 {
+    match status {
+        MessageStatus::Failed => 0,
+        MessageStatus::Sent => 1,
+        MessageStatus::Delivered => 2,
+        MessageStatus::Read => 3,
+    }
+}
+
+/// Wire delivery to port status. The model has no sending rung
+/// (core `Delivery` does), so a pending echo reads as sent until
+/// its failure or receipt lands; `None` means the wire stated no
+/// delivery, which for an outgoing message is the sent state and
+/// for an incoming one the delivered state, matching the demo
+/// model's incoming convention.
+fn delivery_status(delivery: Option<DeliveryState>, from_me: bool) -> MessageStatus {
+    match delivery {
+        Some(DeliveryState::Failed) => MessageStatus::Failed,
+        Some(DeliveryState::Sending | DeliveryState::Sent) => MessageStatus::Sent,
+        Some(DeliveryState::Delivered) => MessageStatus::Delivered,
+        Some(DeliveryState::Read) => MessageStatus::Read,
+        None if from_me => MessageStatus::Sent,
+        None => MessageStatus::Delivered,
+    }
+}
+
+/// The port kind and display body for a wire message. Rich kinds
+/// the model cannot carry (poll, event, buttons, list, contact,
+/// carousel, order) read as text with the label the wire itself
+/// states: the poll question, the event name, the payload label.
+/// Media captions become the body, the way the archive search
+/// treats them as the visible text.
+fn message_kind_and_body(live: &LiveMessage) -> (MessageKind, String) {
+    match &live.kind {
+        LiveMessageKind::Text => (MessageKind::Text, live.body.clone()),
+        LiveMessageKind::Media { media, caption, .. } => {
+            let kind = match media {
+                MediaKind::Photo | MediaKind::Video | MediaKind::Sticker => MessageKind::Image,
+                MediaKind::Voice | MediaKind::Audio => MessageKind::Voice,
+                MediaKind::Document => MessageKind::Document,
+            };
+            let body = if caption.is_empty() {
+                live.document_name.clone().unwrap_or_else(|| live.body.clone())
+            } else {
+                caption.clone()
+            };
+            (kind, body)
+        }
+        LiveMessageKind::Location { name, .. } => (MessageKind::Location, name.clone()),
+        LiveMessageKind::Poll { question, .. } => (MessageKind::Text, question.clone()),
+        LiveMessageKind::Event { name, .. } => (MessageKind::Text, name.clone()),
+        LiveMessageKind::Contact { name, .. } => (MessageKind::Text, name.clone()),
+        LiveMessageKind::Other(label) | LiveMessageKind::Unsupported(label) => {
+            (MessageKind::Text, label.clone())
+        }
+        LiveMessageKind::Buttons { .. }
+        | LiveMessageKind::ListMsg { .. }
+        | LiveMessageKind::Carousel { .. }
+        | LiveMessageKind::Order { .. }
+        | LiveMessageKind::Unavailable
+        | LiveMessageKind::Notice(_) => (MessageKind::Text, live.body.clone()),
+    }
+}
+
+fn status_kind_and_body(live: &LiveStatus) -> (MessageKind, String) {
+    match &live.kind {
+        LiveMessageKind::Media { media, caption, .. } => {
+            let kind = match media {
+                MediaKind::Photo | MediaKind::Video | MediaKind::Sticker => MessageKind::Image,
+                MediaKind::Voice | MediaKind::Audio => MessageKind::Voice,
+                MediaKind::Document => MessageKind::Document,
+            };
+            (kind, caption.clone())
+        }
+        _ => (MessageKind::Text, live.body.clone()),
+    }
+}
