@@ -11,51 +11,46 @@
 //! window feeds measured values in, so every transition is
 //! deterministic under test.
 //!
-//! What the official GPUI-CE documentation (docs.rs/gpui-ce,
-//! the crate this spike depends on as `gpui-ce` 0.2) actually
-//! offers for the capture half, read 10 Dec 2026:
+//! What the pinned GPUI-CE stack actually offers for the
+//! capture half, read in the registry sources of gpui-ce
+//! 0.2.2, gpui_ce_platform 0.1.0, gpui_ce_linux 0.1.0 and
+//! gpui_ce_wgpu 0.1.0 on the gate box, 10 Dec 2026:
 //!
 //! * `TestApp` is a headless app for tests on a deterministic
-//!   scheduler. `TestApp::new()` uses scheduler seed 0 and the
-//!   test text system, so text is not shaped by real fonts.
-//!   `open_window` opens a window sized to the test display and
-//!   returns a `TestAppWindow`; `open_window_with_options`
-//!   chooses other bounds. Simulated input drives the view and
-//!   state assertions read the entity back.
-//! * `TestAppContext` with `#[gpui::test]` is the async form of
-//!   the same deterministic scheduler.
+//!   scheduler with simulated input and state assertions. It
+//!   documents no screenshot path.
 //! * `HeadlessAppContext` is the headless app for tests that
-//!   need real text layout: the caller supplies the text system
-//!   (the docs name `ParleyTextSystem` from `gpui_ce_parley` for
-//!   real fonts, and `TestTextSystem` when metrics do not
-//!   matter), windows are hidden and unfocused, and
-//!   `debug_bounds` plus the `*_bounds` methods report where
-//!   things were painted in the last painted frame.
-//! * Pixels come from `HeadlessAppContext::capture_screenshot`,
-//!   and only when a renderer is configured: the context is
-//!   built with a renderer factory, and returning `None` from
-//!   that factory draws without a renderer and disables
-//!   screenshots. `TestApp` documents no screenshot path.
+//!   need real text layout: the caller supplies the text
+//!   system (the doc example names
+//!   `gpui_wgpu::CosmicTextSystem`, the text system the
+//!   Linux platform itself constructs), windows are hidden
+//!   and unfocused, and `capture_screenshot` returns pixels
+//!   only when the context was built with a renderer factory
+//!   that returns a `PlatformHeadlessRenderer`.
+//! * The factory the doc example wires,
+//!   `gpui_platform::current_headless_renderer()`, returns a
+//!   Metal renderer on macOS and `None` on every other
+//!   platform in gpui_ce_platform 0.1.0. gpui_ce_wgpu 0.1.0
+//!   has no offscreen renderer or readback, and the Linux
+//!   headless platform window draws nothing. On a Linux
+//!   worker box with no GPU there is no stock renderer to
+//!   configure, which is why the release binary under Xvfb
+//!   painted black.
 //! * All of it sits behind the non-default `test-support`
-//!   crate feature. This spike's `Cargo.toml` enables no
-//!   features on `gpui`, so none of these types are available
-//!   to the spike today.
+//!   crate feature, enabled here only by the crate's
+//!   `headless-shots` feature.
 //!
-//! UNVERIFIED, deliberately not guessed here: the exact
-//! signatures of `HeadlessAppContext::open_window` and
-//! `capture_screenshot` in the pinned 0.2 release (the docs
-//! read were the latest published), the renderer factory type
-//! and which `gpui_platform` entry point supplies a headless
-//! renderer on Linux, whether that renderer produces pixels
-//! without a GPU on the gate box, and how a screenshot is
-//! encoded to a file. Until a batch enables `test-support`,
-//! wires a renderer factory, and compiles that call on the
-//! gate, every capture this module plans is reported
-//! [`CaptureStatus::Unverified`] unless the caller asserts a
-//! renderer is configured, and surfaces that need a real
-//! window or the operating system stay unverified regardless.
-//! Wiring the caller still owes: declare `mod harness;` and
-//! drive [`HarnessState`] from the shell or a test binary.
+//! The working path on the worker box is therefore the
+//! public seam itself: `crate::shots` implements
+//! `PlatformHeadlessRenderer` and `PlatformAtlas` on the
+//! CPU, rasterizing the same scene and tile bytes the GPU
+//! renderer would consume, and its capture driver renders
+//! the core surfaces light and dark at fixed sizes into PNG
+//! files with scene and pixel statistics. Approximations
+//! (shadow blur falloff, skipped gradients and backdrop
+//! filters, counted in the report) are named in that
+//! module. Surfaces that need a real window or the
+//! operating system stay unverified regardless.
 
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -921,7 +916,8 @@ pub fn plan_capture(scenario: Scenario, renderer_configured: bool) -> CapturePla
         None if renderer_configured => CaptureStatus::ReadyHeadless,
         None => CaptureStatus::Unverified(
             "UNVERIFIED: no headless renderer configured; capture_screenshot needs a \
-             renderer factory, and the test-support feature is not enabled in Cargo.toml",
+             renderer factory under the test-support feature (the crate headless-shots \
+             feature wires the CPU renderer in crate::shots)",
         ),
     };
     CapturePlan { scenario, path: scenario.screenshot_path(), viewport: scenario.viewport, status }

@@ -34,3 +34,18 @@ missing_errors_doc = "allow"
 [dependencies]
 gpui = { package = "gpui-ce", version = "0.2" }
 gpui_platform = { package = "gpui_ce_platform", version = "0.1" }
+# The headless parity renderer returns the image type the
+# PlatformHeadlessRenderer trait names; already in the tree
+# through gpui-ce, pinned to the same major line.
+image = "0.25"
+
+[features]
+# Headless parity screenshots: gpui test-support exposes
+# HeadlessAppContext, and the wgpu crate supplies the real
+# CosmicTextSystem the Linux platform paints text with. The
+# CPU renderer in src/shots.rs needs neither, so the default
+# build stays free of test-support.
+headless-shots = ["gpui/test-support", "dep:gpui_wgpu"]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui_wgpu = { package = "gpui_ce_wgpu", version = "0.1", optional = true }
