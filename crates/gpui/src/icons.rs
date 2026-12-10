@@ -278,6 +278,128 @@ pub enum Icon {
     LockPerson,
 }
 
+/// Every icon in declaration order: the inventory the
+/// vector mapping tests iterate, so a new variant without
+/// path data fails there instead of painting tofu.
+pub const ALL_ICONS: &[Icon] = &[
+    Icon::Chat,
+    Icon::ChatLines,
+    Icon::ChatPlus,
+    Icon::Megaphone,
+    Icon::Channel,
+    Icon::Communities,
+    Icon::Blocks,
+    Icon::Settings,
+    Icon::Attach,
+    Icon::Search,
+    Icon::Plus,
+    Icon::Minus,
+    Icon::Videocam,
+    Icon::Link,
+    Icon::Smile,
+    Icon::Mic,
+    Icon::MicOff,
+    Icon::Phone,
+    Icon::Video,
+    Icon::X,
+    Icon::Bell,
+    Icon::Shield,
+    Icon::Key,
+    Icon::AccountCircle,
+    Icon::Help,
+    Icon::Info,
+    Icon::Check,
+    Icon::Block,
+    Icon::CheckCircle,
+    Icon::ChevronLeft,
+    Icon::ChevronRight,
+    Icon::Sparkles,
+    Icon::Group,
+    Icon::Play,
+    Icon::Pause,
+    Icon::ChevronDown,
+    Icon::ChevronUp,
+    Icon::CalendarMonth,
+    Icon::CalendarSearch,
+    Icon::Reply,
+    Icon::OpenInNew,
+    Icon::ListBulleted,
+    Icon::Copy,
+    Icon::Edit,
+    Icon::Delete,
+    Icon::Forward,
+    Icon::Star,
+    Icon::Pin,
+    Icon::Bookmark,
+    Icon::Download,
+    Icon::Poll,
+    Icon::React,
+    Icon::Person,
+    Icon::Archive,
+    Icon::MoreVert,
+    Icon::Image,
+    Icon::PhotoCamera,
+    Icon::Document,
+    Icon::LocationOn,
+    Icon::Stop,
+    Icon::LooksOne,
+    Icon::BellOff,
+    Icon::Status,
+    Icon::AddCall,
+    Icon::CallMade,
+    Icon::CallReceived,
+    Icon::CallMissed,
+    Icon::CallEnd,
+    Icon::VolumeUp,
+    Icon::VolumeOff,
+    Icon::Fullscreen,
+    Icon::FullscreenExit,
+    Icon::LogOut,
+    Icon::Schedule,
+    Icon::Send,
+    Icon::ArrowUp,
+    Icon::Lock,
+    Icon::Keyboard,
+    Icon::Done,
+    Icon::DoneAll,
+    Icon::Label,
+    Icon::Storefront,
+    Icon::Bolt,
+    Icon::Receipt,
+    Icon::VideocamOff,
+    Icon::BackHand,
+    Icon::ScreenShare,
+    Icon::GroupAdd,
+    Icon::Eye,
+    Icon::EyeOff,
+    Icon::GridView,
+    Icon::FilterList,
+    Icon::Dialpad,
+    Icon::VideoCall,
+    Icon::Mail,
+    Icon::PersonAdd,
+    Icon::PersonRemove,
+    Icon::Heart,
+    Icon::Share,
+    Icon::Cancel,
+    Icon::RemoveCircleOutline,
+    Icon::Timer,
+    Icon::ArrowBack,
+    Icon::ArrowForward,
+    Icon::Backspace,
+    Icon::AtSign,
+    Icon::AddPhoto,
+    Icon::MetaAi,
+    Icon::Verified,
+    Icon::Update,
+    Icon::Sticker,
+    Icon::Headphones,
+    Icon::SwapHoriz,
+    Icon::BugReport,
+    Icon::SwitchAccount,
+    Icon::LockPerson,
+];
+
 /// Which asset family paints an [`Icon`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IconSource {
@@ -571,6 +693,34 @@ impl Icon {
             _ => return None,
         };
         Some(bytes)
+    }
+
+
+    /// The vector paths that paint this icon in the given
+    /// state, on the shared [`VIEW_BOX`] grid. Every icon is
+    /// mapped: the WDS ten read their `<path>` elements from
+    /// the embedded verbatim SVG file (fill rule and the one
+    /// stroked outline preserved per path), and every other
+    /// icon reads its Material Symbols outline from the
+    /// generated table in `icons_data.rs`, extracted from the
+    /// bundled FILL 0 / FILL 1 subset fonts. There is no glyph
+    /// fallback: [`element`] paints exactly these paths.
+    #[must_use]
+    pub fn paths(self, selected: bool) -> Vec<IconPath> {
+        if let Some(bytes) = self.svg_bytes(selected) {
+            let text = std::str::from_utf8(bytes).unwrap_or_default();
+            return svg_file_paths(text);
+        }
+        for (icon, resting, filled) in crate::icons_data::MATERIAL_PATHS {
+            if *icon == self {
+                return vec![IconPath {
+                    data: if selected { filled } else { resting },
+                    even_odd: false,
+                    stroke: false,
+                }];
+            }
+        }
+        Vec::new()
     }
 
     /// The Material Symbols codepoint in the bundled subset
@@ -913,6 +1063,299 @@ pub const CALLS_ICONS: &[Icon] = &[
 ];
 
 // ----------------------------------------------------------------
+// Vector paths
+// ----------------------------------------------------------------
+
+/// The shared icon grid every path below is authored on:
+/// WDS files declare `viewBox="0 0 24 24"` and the Material
+/// outlines are extracted onto the same 24 by 24 grid, so one
+/// scale (`size / VIEW_BOX`) paints both families.
+pub const VIEW_BOX: f32 = 24.0;
+
+/// One filled outline of an icon, in [`VIEW_BOX`] grid units.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IconPath {
+    /// SVG path data (absolute and relative commands; the
+    /// parser in this module covers the full command set the
+    /// WDS files and the generated Material table use).
+    pub data: &'static str,
+    /// The source file declares `fill-rule="evenodd"` for
+    /// this path. Material font outlines are nonzero winding
+    /// and always carry `false` here.
+    pub even_odd: bool,
+    /// The source file also strokes this path in the same
+    /// color (one WDS outline does). Painted as a stroke of
+    /// one grid unit over the fill, matching the SVG.
+    pub stroke: bool,
+}
+
+/// Splits a verbatim WDS SVG file into its `<path>` outlines,
+/// keeping each path's own fill rule and stroke flag. The
+/// files are the single source: nothing is copied out of
+/// them, the `d` attribute is borrowed in place.
+fn svg_file_paths(text: &'static str) -> Vec<IconPath> {
+    let mut paths = Vec::new();
+    let mut rest = text;
+    while let Some(start) = rest.find("<path ") {
+        rest = &rest[start..];
+        let Some(end) = rest.find('>') else { break };
+        let tag = &rest[..end];
+        if let Some(d_start) = tag.find("d=\"") {
+            let after = &tag[d_start + 3..];
+            if let Some(d_end) = after.find('"') {
+                paths.push(IconPath {
+                    data: &after[..d_end],
+                    even_odd: tag.contains("fill-rule=\"evenodd\""),
+                    stroke: tag.contains("stroke="),
+                });
+            }
+        }
+        rest = &rest[end + 1..];
+    }
+    paths
+}
+
+/// One absolute segment of parsed path data, grid units.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Seg {
+    Move(f32, f32),
+    Line(f32, f32),
+    Quad(f32, f32, f32, f32),
+    Cubic(f32, f32, f32, f32, f32, f32),
+    Arc {
+        rx: f32,
+        ry: f32,
+        rotation: f32,
+        large_arc: bool,
+        sweep: bool,
+        x: f32,
+        y: f32,
+    },
+    Close,
+}
+
+/// A cursor over SVG path data: numbers (including the
+/// packed forms `-.5`, `.5.5` and `1-2` the WDS files use),
+/// command letters and single-digit arc flags.
+struct PathCursor<'a> {
+    bytes: &'a [u8],
+    pos: usize,
+}
+
+impl PathCursor<'_> {
+    fn skip_separators(&mut self) {
+        while self.pos < self.bytes.len()
+            && matches!(self.bytes[self.pos], b' ' | b'\t' | b'\n' | b'\r' | b',')
+        {
+            self.pos += 1;
+        }
+    }
+
+    fn peek_command(&mut self) -> Option<u8> {
+        self.skip_separators();
+        self.bytes.get(self.pos).copied().filter(u8::is_ascii_alphabetic)
+    }
+
+    fn number(&mut self) -> Option<f32> {
+        self.skip_separators();
+        let start = self.pos;
+        if matches!(self.bytes.get(self.pos), Some(b'+' | b'-')) {
+            self.pos += 1;
+        }
+        let mut digits = false;
+        while self.bytes.get(self.pos).is_some_and(u8::is_ascii_digit) {
+            digits = true;
+            self.pos += 1;
+        }
+        if self.bytes.get(self.pos) == Some(&b'.') {
+            self.pos += 1;
+            while self.bytes.get(self.pos).is_some_and(u8::is_ascii_digit) {
+                digits = true;
+                self.pos += 1;
+            }
+        }
+        if !digits {
+            self.pos = start;
+            return None;
+        }
+        if matches!(self.bytes.get(self.pos), Some(b'e' | b'E')) {
+            let mut probe = self.pos + 1;
+            if matches!(self.bytes.get(probe), Some(b'+' | b'-')) {
+                probe += 1;
+            }
+            if self.bytes.get(probe).is_some_and(u8::is_ascii_digit) {
+                self.pos = probe;
+                while self.bytes.get(self.pos).is_some_and(u8::is_ascii_digit) {
+                    self.pos += 1;
+                }
+            }
+        }
+        std::str::from_utf8(&self.bytes[start..self.pos]).ok()?.parse().ok()
+    }
+
+    fn flag(&mut self) -> Option<bool> {
+        self.skip_separators();
+        match self.bytes.get(self.pos) {
+            Some(b'0') => {
+                self.pos += 1;
+                Some(false)
+            }
+            Some(b'1') => {
+                self.pos += 1;
+                Some(true)
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Parses SVG path data into absolute segments. Returns
+/// `None` on any malformed command, so a bad asset paints
+/// nothing and the mapping tests fail, instead of painting a
+/// partial glyph. Covers every command the WDS files and the
+/// generated Material table use, with implicit repeats and
+/// the smooth-curve reflections.
+fn parse_path(data: &str) -> Option<Vec<Seg>> {
+    let mut cursor = PathCursor { bytes: data.as_bytes(), pos: 0 };
+    let mut segs = Vec::new();
+    let (mut cx, mut cy) = (0.0_f32, 0.0_f32);
+    let (mut start_x, mut start_y) = (0.0_f32, 0.0_f32);
+    let mut prev_quad_ctrl: Option<(f32, f32)> = None;
+    let mut prev_cubic_ctrl: Option<(f32, f32)> = None;
+    let mut command = 0_u8;
+    loop {
+        if let Some(next) = cursor.peek_command() {
+            command = next;
+            cursor.pos += 1;
+            if matches!(command, b'Z' | b'z') {
+                segs.push(Seg::Close);
+                cx = start_x;
+                cy = start_y;
+                prev_quad_ctrl = None;
+                prev_cubic_ctrl = None;
+                command = 0;
+                continue;
+            }
+        } else if command == 0 {
+            break;
+        }
+        // Implicit repeat: after a moveto pair the following
+        // pairs are linetos of the same relativity.
+        let relative = command.is_ascii_lowercase();
+        let (ox, oy) = if relative { (cx, cy) } else { (0.0, 0.0) };
+        match command.to_ascii_uppercase() {
+            b'M' => {
+                let x = cursor.number()? + ox;
+                let y = cursor.number()? + oy;
+                segs.push(Seg::Move(x, y));
+                cx = x;
+                cy = y;
+                start_x = x;
+                start_y = y;
+                command = if relative { b'l' } else { b'L' };
+                prev_quad_ctrl = None;
+                prev_cubic_ctrl = None;
+            }
+            b'L' => {
+                let x = cursor.number()? + ox;
+                let y = cursor.number()? + oy;
+                segs.push(Seg::Line(x, y));
+                cx = x;
+                cy = y;
+                prev_quad_ctrl = None;
+                prev_cubic_ctrl = None;
+            }
+            b'H' => {
+                let x = cursor.number()? + ox;
+                segs.push(Seg::Line(x, cy));
+                cx = x;
+                prev_quad_ctrl = None;
+                prev_cubic_ctrl = None;
+            }
+            b'V' => {
+                let y = cursor.number()? + oy;
+                segs.push(Seg::Line(cx, y));
+                cy = y;
+                prev_quad_ctrl = None;
+                prev_cubic_ctrl = None;
+            }
+            b'Q' => {
+                let qx = cursor.number()? + ox;
+                let qy = cursor.number()? + oy;
+                let x = cursor.number()? + ox;
+                let y = cursor.number()? + oy;
+                segs.push(Seg::Quad(qx, qy, x, y));
+                prev_quad_ctrl = Some((qx, qy));
+                prev_cubic_ctrl = None;
+                cx = x;
+                cy = y;
+            }
+            b'T' => {
+                let (qx, qy) = prev_quad_ctrl
+                    .map_or((cx, cy), |(px, py)| (2.0 * cx - px, 2.0 * cy - py));
+                let x = cursor.number()? + ox;
+                let y = cursor.number()? + oy;
+                segs.push(Seg::Quad(qx, qy, x, y));
+                prev_quad_ctrl = Some((qx, qy));
+                prev_cubic_ctrl = None;
+                cx = x;
+                cy = y;
+            }
+            b'C' => {
+                let ax = cursor.number()? + ox;
+                let ay = cursor.number()? + oy;
+                let bx = cursor.number()? + ox;
+                let by = cursor.number()? + oy;
+                let x = cursor.number()? + ox;
+                let y = cursor.number()? + oy;
+                segs.push(Seg::Cubic(ax, ay, bx, by, x, y));
+                prev_cubic_ctrl = Some((bx, by));
+                prev_quad_ctrl = None;
+                cx = x;
+                cy = y;
+            }
+            b'S' => {
+                let (ax, ay) = prev_cubic_ctrl
+                    .map_or((cx, cy), |(px, py)| (2.0 * cx - px, 2.0 * cy - py));
+                let bx = cursor.number()? + ox;
+                let by = cursor.number()? + oy;
+                let x = cursor.number()? + ox;
+                let y = cursor.number()? + oy;
+                segs.push(Seg::Cubic(ax, ay, bx, by, x, y));
+                prev_cubic_ctrl = Some((bx, by));
+                prev_quad_ctrl = None;
+                cx = x;
+                cy = y;
+            }
+            b'A' => {
+                let rx = cursor.number()?;
+                let ry = cursor.number()?;
+                let rotation = cursor.number()?;
+                let large_arc = cursor.flag()?;
+                let sweep = cursor.flag()?;
+                let x = cursor.number()? + ox;
+                let y = cursor.number()? + oy;
+                segs.push(Seg::Arc { rx, ry, rotation, large_arc, sweep, x, y });
+                prev_quad_ctrl = None;
+                prev_cubic_ctrl = None;
+                cx = x;
+                cy = y;
+            }
+            _ => return None,
+        }
+        cursor.skip_separators();
+        if cursor.pos >= cursor.bytes.len() {
+            break;
+        }
+    }
+    if segs.is_empty() {
+        None
+    } else {
+        Some(segs)
+    }
+}
+
+// ----------------------------------------------------------------
 // Fonts
 // ----------------------------------------------------------------
 
@@ -1067,6 +1510,107 @@ mod tests {
                 "{icon:?} glyph is private use"
             );
         }
+    }
+
+
+    #[test]
+    fn every_icon_maps_to_vector_paths_on_the_shared_grid() {
+        // 116 variants: the ten WDS glyphs plus 106 Material
+        // outlines. No variant may fall back to a font glyph.
+        assert_eq!(ALL_ICONS.len(), 116);
+        assert_eq!(crate::icons_data::MATERIAL_PATHS.len(), 106);
+        let mut material_filled_differs = 0;
+        for icon in ALL_ICONS {
+            for selected in [false, true] {
+                let paths = icon.paths(selected);
+                assert!(!paths.is_empty(), "{icon:?} selected={selected} has paths");
+                for path in &paths {
+                    assert!(!path.data.is_empty(), "{icon:?} path data");
+                    let segs = parse_path(path.data)
+                        .unwrap_or_else(|| panic!("{icon:?} path parses: {}", path.data));
+                    assert!(matches!(segs.first(), Some(Seg::Move(..))), "{icon:?} starts");
+                    // Fill tessellation closes contours
+                    // implicitly; the Meta AI outline relies
+                    // on that and carries no explicit close.
+                    assert!(segs.len() > 2, "{icon:?} draws segments");
+                    let check = |coord: f32| {
+                        assert!(
+                            (-0.51..=VIEW_BOX + 0.51).contains(&coord),
+                            "{icon:?} coord {coord} inside the grid"
+                        );
+                    };
+                    for seg in &segs {
+                        match *seg {
+                            Seg::Move(x, y) | Seg::Line(x, y) => {
+                                check(x);
+                                check(y);
+                            }
+                            Seg::Quad(a, b, x, y) => {
+                                check(a);
+                                check(b);
+                                check(x);
+                                check(y);
+                            }
+                            Seg::Cubic(a, b, c, d, x, y) => {
+                                check(a);
+                                check(b);
+                                check(c);
+                                check(d);
+                                check(x);
+                                check(y);
+                            }
+                            Seg::Arc { x, y, .. } => {
+                                check(x);
+                                check(y);
+                            }
+                            Seg::Close => {}
+                        }
+                    }
+                }
+            }
+            if !icon.is_wds() && icon.paths(false) != icon.paths(true) {
+                material_filled_differs += 1;
+            }
+        }
+        // FILL 1 redraws most outlines; the rest are identical
+        // by upstream design (a check mark has no outline
+        // form). Pin the count so a stale generated table
+        // fails here instead of silently flattening states.
+        assert_eq!(material_filled_differs, 73);
+    }
+
+    #[test]
+    fn wds_paths_keep_their_file_fill_rules_and_stroke() {
+        // Channels resting ships three paths, two even-odd;
+        // calendar search is the one stroked WDS outline.
+        let channels = Icon::Channel.paths(false);
+        assert_eq!(channels.len(), 3);
+        assert_eq!(channels.iter().filter(|path| path.even_odd).count(), 2);
+        let calendar = Icon::CalendarSearch.paths(false);
+        assert_eq!(calendar.len(), 1);
+        assert!(calendar[0].stroke);
+        assert!(!calendar[0].even_odd);
+        for icon in WDS_TEN {
+            for path in icon.paths(false) {
+                if icon != Icon::CalendarSearch {
+                    assert!(!path.stroke, "{icon:?} fill only");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn path_parser_handles_packed_and_smooth_commands() {
+        // Packed numbers, implicit lineto, smooth reflections
+        // and packed arc flags, all forms the WDS files use.
+        let segs = parse_path("M1 2 3 4h5v-6q1 1 2 2t2 2c1 0 2 0 3 1s2 1 3 2a1 1 0 011 1Z")
+            .expect("packed path parses");
+        assert_eq!(segs[0], Seg::Move(1.0, 2.0));
+        assert_eq!(segs[1], Seg::Line(3.0, 4.0));
+        assert!(matches!(segs.last(), Some(Seg::Close)));
+        assert!(parse_path("").is_none());
+        assert!(parse_path("M1").is_none());
+        assert!(parse_path("X1 2").is_none());
     }
 
     #[test]
