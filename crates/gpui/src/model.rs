@@ -729,6 +729,13 @@ impl DemoModel {
         self.selected_chat
     }
 
+    /// Stamps the selection without the read transition, for
+    /// a shell rebuilding its snapshot from a backend that
+    /// already owns the read state.
+    pub fn set_selected_chat(&mut self, id: Option<ChatId>) {
+        self.selected_chat = id.filter(|id| self.chat(*id).is_some());
+    }
+
     /// Opens a chat and marks it read, like tapping a row natively.
     /// Returns `false` for an unknown id and leaves state untouched.
     pub fn select_chat(&mut self, id: ChatId) -> bool {

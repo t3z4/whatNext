@@ -1,7 +1,8 @@
 //! The shell entity: navigation, layout, overlays, shortcuts.
 //!
 //! One entity owns every long-lived thing the frame reads: the
-//! [`DemoModel`], the active [`Scheme`], the [`Platform`] layout
+//! backend port and its render snapshot, the active [`Scheme`],
+//! the [`Platform`] layout
 //! state, the composer entity, the conversation row snapshot and
 //! its `ListState`, and the floating-surface state (menu, dialog,
 //! toast, emoji picker) from `primitives`. Render builds a fresh
@@ -55,15 +56,18 @@
 //! walks the `a11y` focus registry the shell rebuilds each
 //! frame from the destinations and overlays standing open.
 //!
-//! Data comes from [`DemoBackend`] behind the `BackendPort`
-//! contract: reads snapshot through `backend.model()` for
-//! the surfaces sliced against [`DemoModel`], mutations the
-//! port covers go through the port, and its events drain
-//! once per frame into connection, scheme and row refresh.
-//! Model-only UI state the port does not model yet (filter,
-//! search, drafts, star, reaction, selection) mutates
-//! through one documented swap helper, never a second model
-//! copy, so the backend stays the single source.
+//! Data comes from a boxed `BackendPort`: the demo backend
+//! for tests, shots and the default launch, the live adapter
+//! when the host asks for a real session. The shell renders
+//! from one owned snapshot (`BackendPort::snapshot`) rebuilt
+//! whenever drained events say the backend moved, mutations
+//! go through the port, and events drain once per frame
+//! into connection, scheme and row refresh; a live shell
+//! also polls on a timer so incoming rows land while the
+//! window idles. UI state the port has no vocabulary for
+//! yet (chat filter, search text, drafts, star and reaction
+//! toggles) lives in the shell and is stamped onto each
+//! snapshot, never written back as if the backend owned it.
 //! Menus, the confirm dialog and the toast render through
 //! `primitives` and anchor with GPUI's `deferred`/`anchored`
 //! pair, clamped into the window by `primitives::clamp_origin`.
@@ -89,16 +93,17 @@
 //! external help pages, clear/delete-chat) say so in a
 //! toast, or settle through the owning module's failure
 //! note where it has one, instead of pretending to work.
-//! The deep panels read the demo backend's real rows
+//! The deep panels read the backend snapshot's real rows
 //! (statuses, channels, communities, calls, chats and
 //! messages) mapped into each module's props; what the
 //! backend does not carry (a channel directory, community
 //! groups and members, labels, broadcast lists, countries,
 //! my own statuses) stays an honest empty list, never
-//! invented rows. Demo minutes map onto unix seconds
+//! invented rows. Snapshot minutes map onto unix seconds
 //! one-to-one (`minutes * 60`, zone offset zero) so the
-//! status and calls modules age their rows on the demo
-//! clock. Shell-local overrides the port cannot write yet
+//! status and calls modules age their rows on the snapshot
+//! clock; the port carries no timezone offset yet, so live
+//! clock labels read UTC until that vocabulary lands. Shell-local overrides the port cannot write yet
 //! (muted status authors, the status audience record,
 //! channel favorites, follower mutes, blocks, unfollows
 //! and post reactions, cleared call peers) live beside
@@ -107,8 +112,11 @@
 //! backend carries no business data, so the business pages
 //! paint their native empty and unavailable states, never
 //! invented products, orders or balances; the connect
-//! screen stands in demo mode with no QR payload, because
-//! no live session exists to issue one. UNVERIFIED
+//! screen carries no QR payload in demo mode, and none in
+//! live mode until the pairing surface owns
+//! the QR and passkey events the port does not carry yet;
+//! a live shell therefore starts on the connect screen and
+//! leaves it when the backend reports linked. UNVERIFIED
 //! against gpui-ce 0.2 specifically (read in the latest
 //! docs.rs/gpui-ce and in the sibling modules, not compiled;
 //! no build runs on this VM, the Upstash gate decides):
@@ -131,6 +139,7 @@ use gpui::{
 
 use crate::a11y::{self, FocusEntry, FocusGroup, FocusRegistry};
 use crate::backend::{BackendEvent, BackendPort, DemoBackend};
+use crate::live::LiveBackend;
 use crate::business::{self, BusinessAction, BusinessState};
 use crate::calls::{self, CallsAction, CallsState};
 use crate::channels::{self, ChannelsAction, ChannelsState};
@@ -146,8 +155,8 @@ use crate::info_dock::{
 };
 use crate::media::{self, AttachKind, GalleryState, MediaAction, PickerState, PickerTab};
 use crate::model::{
-    ChannelId, ChatId, ChatKind, CommunityId, DemoModel, MessageId, MessageKind, Privacy, Sender,
-    StatusId,
+    ChannelId, ChatFilter, ChatId, ChatKind, CommunityId, DemoModel, MessageId, MessageKind,
+    Privacy, Sender, StatusId,
 };
 use crate::new_chat::{self, NewChatAction, NewChatState};
 use crate::platform::{
@@ -405,6 +414,17 @@ enum RowsRefresh {
     Remove(usize),
 }
 
+/// Which backend stands behind the shell. The distinction is
+/// honesty, not rendering: demo data must never pass as a
+/// linked account, and a live shell must not borrow demo
+/// affordances (the connect screen's demo exit, a pre-opened
+/// chat marked read on launch).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShellMode {
+    Demo,
+    Live,
+}
+
 // ---------------------------------------------------------------------------
 // Entity
 // ---------------------------------------------------------------------------
@@ -413,7 +433,26 @@ enum RowsRefresh {
 /// `cx.new`; it creates and subscribes to the composer entity
 /// itself, so the caller only keeps the window's root handle.
 pub struct Shell {
-    backend: DemoBackend,
+    backend: Box<dyn BackendPort>,
+    mode: ShellMode,
+    /// The render snapshot, rebuilt from the port whenever
+    /// drained events say the backend moved, with shell-local
+    /// state stamped in (see `refresh_view`).
+    view: DemoModel,
+    /// Chat list filter chip; shell-local until the port
+    /// grows filter vocabulary.
+    filter: ChatFilter,
+    /// Trimmed chat search query the list filters by.
+    search_query: String,
+    /// Per-chat composer drafts; shell-local, the port has
+    /// no draft vocabulary.
+    drafts: HashMap<ChatId, String>,
+    /// Star toggles the port cannot write yet, by message.
+    starred_overrides: HashMap<MessageId, bool>,
+    /// Reaction toggles the port cannot write yet, by message.
+    reaction_overrides: HashMap<MessageId, Option<char>>,
+    /// Live event poll cadence while the window idles.
+    poll_timer: Option<Task<()>>,
     scheme: Scheme,
     locale: Locale,
     platform: Platform,
@@ -513,11 +552,44 @@ pub struct Shell {
 }
 
 impl Shell {
+    /// The demo shell: deterministic data for tests, headless
+    /// shots and the default launch until the pairing surface
+    /// is ready to be the front door.
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let backend = DemoBackend::demo();
-        let scheme = scheme_of(backend.model().settings.theme);
-        let open_chat = backend.model().visible_chats().first().map(|chat| chat.id);
-        let settings_state = settings_seed(backend.model());
+        Self::with_backend(window, cx, Box::new(DemoBackend::demo()), ShellMode::Demo)
+    }
+
+    /// The live shell over a real backend session (or the
+    /// fake, which speaks the same contract). Starts on the
+    /// connect screen with no chat open; the linked event
+    /// moves it to the chat list.
+    pub fn live(window: &mut Window, cx: &mut Context<Self>, backend: LiveBackend) -> Self {
+        Self::with_backend(window, cx, Box::new(backend), ShellMode::Live)
+    }
+
+    /// A shell over any port implementation. The backend is
+    /// asked to connect here; a refusal lands in the
+    /// connection state and the log, never silently.
+    pub fn with_backend(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        mut backend: Box<dyn BackendPort>,
+        mode: ShellMode,
+    ) -> Self {
+        let connect_error = backend.connect().err();
+        if let Some(error) = &connect_error {
+            eprintln!("whatNext-gpui: backend connect failed: {error}");
+        }
+        let view = backend.snapshot();
+        let scheme = scheme_of(view.settings.theme);
+        // Demo opens its first chat so shots and first paint
+        // show a conversation; live opens nothing, because
+        // opening would mark a real chat read on launch.
+        let open_chat = match mode {
+            ShellMode::Demo => view.visible_chats().first().map(|chat| chat.id),
+            ShellMode::Live => None,
+        };
+        let settings_state = settings_seed(&view);
 
         let composer = cx.new(ComposerView::new);
         let subscriptions = vec![
@@ -536,10 +608,21 @@ impl Shell {
 
         let mut shell = Self {
             backend,
+            mode,
+            view,
+            filter: ChatFilter::All,
+            search_query: String::new(),
+            drafts: HashMap::new(),
+            starred_overrides: HashMap::new(),
+            reaction_overrides: HashMap::new(),
+            poll_timer: None,
             scheme,
             locale: Locale::default(),
             platform: Platform::new(WindowSize::default()),
-            destination: Destination::Chats,
+            destination: match mode {
+                ShellMode::Demo => Destination::Chats,
+                ShellMode::Live => Destination::Connect,
+            },
             mobile_page: MobilePage::Panel,
             open_chat,
             chat_list_state: ChatListState::new(),
@@ -568,8 +651,8 @@ impl Shell {
             calls_state: CallsState::new(),
             calls_cleared_peers: HashSet::new(),
             business_state: BusinessState::default(),
-            // Landed and empty: the demo backend has no
-            // catalog to fetch, so the page paints its empty
+            // Landed and empty: no catalog fetch stands
+            // behind the port yet, so the page paints its empty
             // state instead of loading forever.
             business_catalog: business::CatalogData {
                 collections: Some(Vec::new()),
@@ -589,7 +672,11 @@ impl Shell {
             contact_state: media::ContactState::default(),
             poll_draft: media::PollDraft::default(),
             event_draft: media::EventDraft::default(),
-            connection: ConnectionState::Online,
+            connection: match (mode, &connect_error) {
+                (ShellMode::Demo, _) => ConnectionState::Online,
+                (ShellMode::Live, Some(error)) => ConnectionState::Lost(error.to_string()),
+                (ShellMode::Live, None) => ConnectionState::Offline,
+            },
             banner_dismissed: false,
             phone_form: connect::PhoneForm::default(),
             ceremony: connect::PasskeyCeremony::default(),
@@ -619,16 +706,47 @@ impl Shell {
             started: Instant::now(),
             _subscriptions: subscriptions,
         };
-        // The demo session stands linked; the connect screen
-        // is reachable for inspection but holds no gate.
-        shell.platform.connect.linked();
-        if let Some(id) = open_chat {
-            shell.with_model_mut(|model| model.select_chat(id));
+        if mode == ShellMode::Demo {
+            // The demo session stands linked; the connect
+            // screen is reachable for inspection but holds
+            // no gate. Opening its first chat marks it read
+            // through the port, the same transition a tap
+            // makes.
+            shell.platform.connect.linked();
+            if let Some(id) = open_chat {
+                let _ = shell.backend.mark_read(id);
+            }
         }
         shell.drain_backend_events();
+        shell.refresh_view();
         shell.refresh_rows(RowsRefresh::Reset);
         shell.sync_composer(cx);
+        if mode == ShellMode::Live {
+            shell.start_poll_timer(cx);
+        }
         shell
+    }
+
+    /// Poll the live backend while the window idles, so
+    /// incoming rows land without waiting for input. The
+    /// backend wake callback cannot reach this entity before
+    /// the window exists, so a short timer is the honest
+    /// cadence; it notifies only when events actually moved.
+    fn start_poll_timer(&mut self, cx: &mut Context<Self>) {
+        self.poll_timer = Some(cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(Duration::from_millis(200)).await;
+            let keep = this
+                .update(cx, |shell, cx| {
+                    if shell.drain_backend_events() {
+                        cx.notify();
+                    }
+                    true
+                })
+                .unwrap_or(false);
+            if !keep {
+                break;
+            }
+        }));
     }
 
     /// The active color scheme, for callers that paint chrome
@@ -638,40 +756,127 @@ impl Shell {
         self.scheme
     }
 
+    /// Set the color scheme from outside the shell: the
+    /// host's appearance choice, and the light shell shot.
+    /// The composer follows; settings state is left alone,
+    /// because this is a paint choice, not a settings edit.
+    pub fn set_scheme(&mut self, scheme: Scheme, cx: &mut Context<Self>) {
+        self.scheme = scheme;
+        self.composer.update(cx, |composer, cx| composer.set_scheme(scheme, cx));
+        cx.notify();
+    }
+
+    /// Which backend stands behind this shell.
+    #[must_use]
+    pub fn mode(&self) -> ShellMode {
+        self.mode
+    }
+
     fn theme(&self) -> Theme {
         Theme::for_scheme(self.scheme)
     }
 
-    /// The model every surface reads, owned by the backend.
+    /// The snapshot every surface reads.
     fn model(&self) -> &DemoModel {
-        self.backend.model()
+        &self.view
     }
 
-    /// Mutate model-only UI state the port does not model
-    /// yet (filter, search, drafts, star, reaction,
-    /// selection). The model leaves the backend and returns
-    /// in the same call; queued events drain first and the
-    /// fresh backend's synthetic `Connected` is dropped, so
-    /// no event is invented or lost. Everything the port
-    /// covers goes through the port instead.
-    fn with_model_mut<R>(&mut self, edit: impl FnOnce(&mut DemoModel) -> R) -> R {
-        self.drain_backend_events();
-        let mut model = std::mem::take(&mut self.backend).into_model();
-        let out = edit(&mut model);
-        self.backend = DemoBackend::from_model(model);
-        let _ = self.backend.drain_events();
-        out
+    /// Rebuild the render snapshot from the port and stamp
+    /// the shell-local state onto it: filter, search query,
+    /// drafts, the open chat as selection, and the star and
+    /// reaction toggles the port cannot write yet. Backend
+    /// rows are never edited here; the stamps are the same
+    /// local overrides the shell already keeps for locks and
+    /// blocks.
+    fn refresh_view(&mut self) {
+        let mut view = self.backend.snapshot();
+        view.set_filter(self.filter);
+        view.set_search_query(&self.search_query);
+        for (chat_id, draft) in &self.drafts {
+            view.set_draft(*chat_id, draft);
+        }
+        // Selection only: the read transition runs through
+        // the port when a chat opens or a message lands in
+        // the open chat, never as a snapshot side effect.
+        view.set_selected_chat(self.open_chat);
+        for (id, starred) in &self.starred_overrides {
+            let current = view
+                .chats()
+                .iter()
+                .any(|chat| view.messages_for(chat.id).iter().any(|m| m.id == *id && m.starred));
+            if current != *starred {
+                view.toggle_starred(*id);
+            }
+        }
+        for (id, reaction) in &self.reaction_overrides {
+            let current = view
+                .chats()
+                .iter()
+                .flat_map(|chat| view.messages_for(chat.id))
+                .find(|message| message.id == *id)
+                .and_then(|message| message.reaction);
+            if current != *reaction {
+                let toggle = (*reaction).or(current).unwrap_or('\u{2764}');
+                view.toggle_reaction(*id, toggle);
+            }
+        }
+        self.view = view;
     }
 
-    /// Route queued backend events into shell state. Called
-    /// once per frame and before the model swap above.
-    fn drain_backend_events(&mut self) {
-        let mut refresh = false;
-        for event in self.backend.drain_events() {
+    /// Toggle a message's star. The port has no star write
+    /// yet, so the toggle is a shell-local override stamped
+    /// onto every snapshot until that vocabulary lands.
+    fn toggle_starred_local(&mut self, id: MessageId) {
+        let current = self
+            .view
+            .chats()
+            .iter()
+            .any(|chat| self.view.messages_for(chat.id).iter().any(|m| m.id == id && m.starred));
+        self.starred_overrides.insert(id, !current);
+        self.view.toggle_starred(id);
+    }
+
+    /// Toggle a heart reaction, shell-local for the same
+    /// reason as the star above.
+    fn toggle_reaction_local(&mut self, id: MessageId) {
+        let current = self
+            .view
+            .chats()
+            .iter()
+            .flat_map(|chat| self.view.messages_for(chat.id))
+            .find(|message| message.id == id)
+            .and_then(|message| message.reaction);
+        let next = if current == Some('\u{2764}') { None } else { Some('\u{2764}') };
+        self.reaction_overrides.insert(id, next);
+        self.view.toggle_reaction(id, '\u{2764}');
+    }
+
+    /// Route queued backend events into shell state and
+    /// rebuild the snapshot when anything moved. Called once
+    /// per frame, on the live poll cadence, and after shell
+    /// mutations so the next read is never stale. Returns
+    /// whether events arrived.
+    fn drain_backend_events(&mut self) -> bool {
+        let events = self.backend.drain_events();
+        if events.is_empty() {
+            return false;
+        }
+        let mut refresh_rows = false;
+        let mut mark_open_read = false;
+        for event in events {
             match event {
                 BackendEvent::Connected => {
                     self.connection = ConnectionState::Online;
                     self.banner_dismissed = false;
+                    self.platform.connect.linked();
+                    if let Err(error) = self.backend.request_lists() {
+                        eprintln!("whatNext-gpui: list fetch failed: {error}");
+                    }
+                    if self.mode == ShellMode::Live
+                        && self.destination == Destination::Connect
+                    {
+                        self.destination = Destination::Chats;
+                    }
                 }
                 BackendEvent::Disconnected => {
                     self.connection = ConnectionState::Offline;
@@ -681,11 +886,14 @@ impl Shell {
                     self.scheme = scheme_of(settings.theme);
                 }
                 BackendEvent::MessageReceived(message) => {
-                    refresh |= Some(message.chat_id) == self.open_chat;
+                    if Some(message.chat_id) == self.open_chat {
+                        refresh_rows = true;
+                        mark_open_read = true;
+                    }
                 }
                 BackendEvent::MessageSent { chat_id, .. }
                 | BackendEvent::MessageDeleted { chat_id, .. } => {
-                    refresh |= Some(chat_id) == self.open_chat;
+                    refresh_rows |= Some(chat_id) == self.open_chat;
                 }
                 BackendEvent::ChatUpserted(_)
                 | BackendEvent::StatusSeen(_)
@@ -693,9 +901,16 @@ impl Shell {
                 | BackendEvent::CommunityUpdated(_) => {}
             }
         }
-        if refresh {
+        if mark_open_read {
+            if let Some(id) = self.open_chat {
+                let _ = self.backend.mark_read(id);
+            }
+        }
+        self.refresh_view();
+        if refresh_rows {
             self.refresh_rows(RowsRefresh::Reset);
         }
+        true
     }
 
     /// A catalog label in the shell locale, falling back to
@@ -767,10 +982,23 @@ impl Shell {
         names.into_iter().map(|name| MentionCandidate::new(name, "")).collect()
     }
 
+    /// Record a composer draft shell-locally and stamp it
+    /// into the standing snapshot, so the chat list draft
+    /// line moves without a full snapshot rebuild per
+    /// keystroke.
+    fn set_draft_local(&mut self, id: ChatId, text: &str) {
+        if text.is_empty() {
+            self.drafts.remove(&id);
+        } else {
+            self.drafts.insert(id, text.to_owned());
+        }
+        self.view.set_draft(id, text);
+    }
+
     fn save_draft(&mut self, cx: &mut Context<Self>) {
         if let Some(id) = self.open_chat {
             let text = self.composer.read(cx).text().to_owned();
-            self.with_model_mut(|model| model.set_draft(id, &text));
+            self.set_draft_local(id, &text);
         }
     }
 
@@ -869,10 +1097,16 @@ impl Shell {
 
     fn activate_chat(&mut self, id: ChatId, cx: &mut Context<Self>) {
         self.save_draft(cx);
-        if !self.with_model_mut(|model| model.select_chat(id)) {
+        if self.view.chat(id).is_none() {
             return;
         }
         self.open_chat = Some(id);
+        // Opening marks read through the port, the native
+        // tap transition; the drain rebuilds the snapshot
+        // with the selection stamped in.
+        let _ = self.backend.mark_read(id);
+        self.drain_backend_events();
+        self.refresh_view();
         self.destination = Destination::Chats;
         self.mobile_page = MobilePage::Conversation;
         self.drawer_subpage = InfoSubpage::Root;
@@ -951,6 +1185,7 @@ impl Shell {
                     let _ = self.backend.set_muted(id, was_muted);
                 }
             }
+            self.drain_backend_events();
         }
         cx.notify();
     }
@@ -1086,12 +1321,12 @@ impl Shell {
                 }
             }
             (MenuKind::Message(id), 0) => {
-                self.with_model_mut(|model| model.toggle_reaction(id, '\u{2764}'));
+                self.toggle_reaction_local(id);
                 self.refresh_rows(RowsRefresh::Remeasure);
                 cx.notify();
             }
             (MenuKind::Message(id), 1) => {
-                self.with_model_mut(|model| model.toggle_starred(id));
+                self.toggle_starred_local(id);
                 self.refresh_rows(RowsRefresh::Remeasure);
                 cx.notify();
             }
@@ -1222,6 +1457,7 @@ impl Shell {
                     matches!(row, ConversationRow::Message(message) if message.message.id == id)
                 });
                 if self.backend.delete_message(id).is_ok() {
+                    self.drain_backend_events();
                     match row {
                         Some(row) => self.refresh_rows(RowsRefresh::Remove(row)),
                         None => self.refresh_rows(RowsRefresh::Reset),
@@ -1252,21 +1488,23 @@ impl Shell {
         match action {
             ChatListAction::OpenChat(id) => self.activate_chat(id, cx),
             ChatListAction::SelectFilter(filter) => {
-                self.with_model_mut(|model| model.set_filter(filter));
+                self.filter = filter;
+                self.view.set_filter(filter);
                 cx.notify();
             }
             ChatListAction::OpenArchived => self.open_search_page(search::SearchPage::Archived, cx),
             ChatListAction::NewChat => self.open_new_chat(new_chat::NewChatPage::Picker, cx),
             ChatListAction::OpenMenu => self.open_menu(MenuKind::ListKebab, cx),
             ChatListAction::FocusSearch => {
-                self.search_text = self.model().search_query().to_owned();
+                self.search_text = self.search_query.clone();
                 self.text_target = TextTarget::ChatSearch;
                 self.pending_focus = PendingFocus::Shell;
                 cx.notify();
             }
             ChatListAction::ClearSearch => {
                 self.search_text.clear();
-                self.with_model_mut(|model| model.clear_search());
+                self.search_query.clear();
+                self.view.clear_search();
                 cx.notify();
             }
         }
@@ -1358,6 +1596,7 @@ impl Shell {
                 if let Some(id) = self.open_chat {
                     let favorite = self.model().chat(id).is_some_and(|chat| chat.favorite);
                     let _ = self.backend.set_favorite(id, !favorite);
+                    self.drain_backend_events();
                     cx.notify();
                 }
             }
@@ -1616,8 +1855,8 @@ impl Shell {
     // yet settles through the module's failure note or an
     // honest toast, never silence.
 
-    fn demo_now_unix(&self) -> i64 {
-        demo_unix(self.model().now_minutes())
+    fn snapshot_now_unix(&self) -> i64 {
+        snapshot_unix(self.model().now_minutes())
     }
 
     /// The direct chat carrying this display name, when the
@@ -1713,7 +1952,7 @@ impl Shell {
                 .any(|message| message.id == message_id && message.starred)
         });
         if starred {
-            self.with_model_mut(|model| model.toggle_starred(message_id));
+            self.toggle_starred_local(message_id);
             self.refresh_rows(RowsRefresh::Remeasure);
         }
     }
@@ -1743,7 +1982,7 @@ impl Shell {
                         background_argb: None,
                         font: 0,
                     },
-                    posted_at: demo_unix(update.posted_at),
+                    posted_at: snapshot_unix(update.posted_at),
                     viewed: update.seen,
                     viewers: Vec::new(),
                     reactions: Vec::new(),
@@ -1781,7 +2020,7 @@ impl Shell {
             theme,
             locale: self.locale,
             state: &self.status_state,
-            // The demo backend carries no statuses of mine.
+            // The port carries no statuses of mine yet.
             mine: &[],
             feed,
             contacts,
@@ -1791,7 +2030,7 @@ impl Shell {
             load,
             emoji,
             emoji_tabs: &[],
-            now_unix: self.demo_now_unix(),
+            now_unix: self.snapshot_now_unix(),
             tz_offset_minutes: 0,
             width: self.platform.window.width,
             height: self.platform.window.height,
@@ -1869,7 +2108,7 @@ impl Shell {
         let (author_id, index, shown_id) =
             (viewer.author_id.clone(), viewer.index, viewer.shown_id.clone());
         let (feed, _, _) = self.status_data();
-        let run = status::status_run(&feed, author_id.as_deref(), self.demo_now_unix());
+        let run = status::status_run(&feed, author_id.as_deref(), self.snapshot_now_unix());
         let Some(item) = run.get(index.min(run.len().saturating_sub(1))) else {
             return;
         };
@@ -1879,6 +2118,7 @@ impl Shell {
         let id = item.id.clone();
         if let Ok(raw) = id.parse::<u32>() {
             let _ = self.backend.mark_status_seen(StatusId(raw));
+            self.drain_backend_events();
         }
         self.status_state.note_shown(&id);
     }
@@ -1905,7 +2145,7 @@ impl Shell {
                     let author_id =
                         shell.status_state.viewer.as_ref().and_then(|v| v.author_id.clone());
                     let run =
-                        status::status_run(&feed, author_id.as_deref(), shell.demo_now_unix());
+                        status::status_run(&feed, author_id.as_deref(), shell.snapshot_now_unix());
                     let seconds = shell
                         .status_state
                         .viewer
@@ -2174,6 +2414,7 @@ impl Shell {
         if let Some(id) = opened {
             if let Ok(raw) = id.parse::<u32>() {
                 let _ = self.backend.mark_channel_read(ChannelId(raw));
+                self.drain_backend_events();
             }
         }
         if self.channels_state.page == channels::ChannelsPage::AdminSettings {
@@ -2201,6 +2442,7 @@ impl Shell {
             ChannelsAction::SetMuted { id, muted, .. } => {
                 if let Ok(raw) = id.parse::<u32>() {
                     let _ = self.backend.set_channel_muted(ChannelId(raw), muted);
+                    self.drain_backend_events();
                 }
                 cx.notify();
             }
@@ -2399,6 +2641,7 @@ impl Shell {
         if let CommunitiesAction::OpenHome(id) = &action {
             if let Ok(raw) = id.parse::<u32>() {
                 let _ = self.backend.mark_community_read(CommunityId(raw));
+                self.drain_backend_events();
             }
         }
         let settled = self.communities_state.apply(action.clone());
@@ -2769,6 +3012,7 @@ impl Shell {
             }
             SearchAction::Unarchive(id) => {
                 let _ = self.backend.set_archived(id, false);
+                self.drain_backend_events();
                 cx.notify();
             }
             SearchAction::Confirm => match confirm {
@@ -2783,6 +3027,7 @@ impl Shell {
                         let _ = self.backend.set_archived(id, false);
                     }
                     self.search_state.end_archived_selection();
+                    self.drain_backend_events();
                     cx.notify();
                 }
                 _ => cx.notify(),
@@ -2847,7 +3092,7 @@ impl Shell {
                         | crate::model::CallDirection::Missed => calls::Direction::Incoming,
                     },
                     missed: call.direction == crate::model::CallDirection::Missed,
-                    started_at: demo_unix(call.started_at),
+                    started_at: snapshot_unix(call.started_at),
                     duration_secs: call.duration_seconds.unwrap_or(0),
                 })
             })
@@ -2873,7 +3118,7 @@ impl Shell {
             portrait: self.platform.mode == LayoutMode::Portrait,
             live_mode: false,
             camera_available: false,
-            now_unix: self.demo_now_unix(),
+            now_unix: self.snapshot_now_unix(),
             tz_offset_minutes: 0,
             e2ee_footer: true,
             width,
@@ -2997,8 +3242,8 @@ impl Shell {
     // -- media --------------------------------------------------------------
 
     /// Gallery items resolved from the backend messages:
-    /// photos, documents and links, newest first. The demo
-    /// messages carry no pixels, so tiles paint their
+    /// photos, documents and links, newest first. Port
+    /// messages carry no pixels yet, so tiles paint their
     /// placeholder; nothing is invented to fill them.
     fn media_items(&self) -> Vec<media::MediaItem> {
         let mut items = Vec::new();
@@ -3283,7 +3528,7 @@ impl Shell {
         match action {
             media::ItemAction::Open => self.on_media_action(MediaAction::OpenItem(id), cx),
             media::ItemAction::ToggleStar => {
-                self.with_model_mut(|model| model.toggle_starred(MessageId(id.0)));
+                self.toggle_starred_local(MessageId(id.0));
                 cx.notify();
             }
             media::ItemAction::CopyLink => {
@@ -3373,6 +3618,13 @@ impl Shell {
     fn on_connect_action(&mut self, action: ConnectAction, cx: &mut Context<Self>) {
         match action {
             ConnectAction::Back | ConnectAction::TryDemo => {
+                // A live shell has no demo to fall back to
+                // and no chats to return to before linking;
+                // the gate holds until the backend links.
+                if self.mode == ShellMode::Live && self.platform.connect.gate_holds() {
+                    cx.notify();
+                    return;
+                }
                 self.account_open = false;
                 self.go(Destination::Chats, cx);
             }
@@ -3535,6 +3787,7 @@ impl Shell {
         };
         let was_muted = self.model().chat(id).is_some_and(|chat| chat.muted);
         let _ = self.backend.set_muted(id, !was_muted);
+        self.drain_backend_events();
         self.toast(
             ToastKind::Info,
             if was_muted { "Notifications unmuted" } else { "Notifications muted" },
@@ -3565,6 +3818,7 @@ impl Shell {
             ComposerEvent::Send(text) => {
                 if let Some(id) = self.open_chat {
                     if self.backend.send_message(id, &text).is_ok() {
+                        self.drain_backend_events();
                         self.refresh_rows(RowsRefresh::Append);
                         conversation::scroll_to_bottom(&self.list_state);
                     }
@@ -3589,7 +3843,7 @@ impl Shell {
                 self.text_target = TextTarget::None;
                 if let Some(id) = self.open_chat {
                     let text = composer.read(cx).text().to_owned();
-                    self.with_model_mut(|model| model.set_draft(id, &text));
+                    self.set_draft_local(id, &text);
                 }
                 cx.notify();
             }
@@ -3642,6 +3896,7 @@ impl Shell {
                             cx,
                         );
                     } else {
+                        self.drain_backend_events();
                         cx.notify();
                     }
                 }
@@ -3650,6 +3905,7 @@ impl Shell {
             ShortcutAction::MarkUnread => {
                 if let Some(id) = self.open_chat {
                     let _ = self.backend.mark_unread(id);
+                    self.drain_backend_events();
                     cx.notify();
                 }
             }
@@ -3807,7 +4063,8 @@ impl Shell {
         } else if self.text_target == TextTarget::ChatSearch {
             self.text_target = TextTarget::None;
             self.search_text.clear();
-            self.with_model_mut(|model| model.clear_search());
+            self.search_query.clear();
+            self.view.clear_search();
         } else if self.platform.drawer_open {
             self.platform.drawer_open = false;
         } else if self.destination == Destination::Business
@@ -3854,11 +4111,13 @@ impl Shell {
         let _ = self.backend.set_archived(id, !was_archived);
         if !was_archived {
             // Archiving the open chat closes the pane, the
-            // native move; the model already dropped its
-            // selection for the same reason.
+            // native move.
             self.open_chat = None;
             self.platform.drawer_open = false;
             self.mobile_page = MobilePage::Panel;
+        }
+        self.drain_backend_events();
+        if !was_archived {
             self.refresh_rows(RowsRefresh::Reset);
         }
         self.toast(
@@ -3994,7 +4253,7 @@ impl Shell {
             let (feed, _, _) = self.status_data();
             let author_id = self.status_state.viewer.as_ref().and_then(|v| v.author_id.clone());
             let run_len =
-                status::status_run(&feed, author_id.as_deref(), self.demo_now_unix()).len();
+                status::status_run(&feed, author_id.as_deref(), self.snapshot_now_unix()).len();
             self.on_status_action(
                 StatusAction::ViewerStep { step: if key == "left" { -1 } else { 1 }, run_len },
                 cx,
@@ -4127,7 +4386,7 @@ impl Shell {
                     let run = status::status_run(
                         &feed,
                         viewer.author_id.as_deref(),
-                        self.demo_now_unix(),
+                        self.snapshot_now_unix(),
                     );
                     run.get(viewer.index.min(run.len().saturating_sub(1)))
                         .map(|item| (item.id.clone(), item.author_id.clone(), viewer.reply.clone()))
@@ -4151,8 +4410,9 @@ impl Shell {
             TextTarget::None => {}
             TextTarget::ChatSearch => {
                 edit(&mut self.search_text);
-                let query = self.search_text.clone();
-                self.with_model_mut(|model| model.set_search_query(&query));
+                self.search_query = self.search_text.trim().to_owned();
+                let query = self.search_query.clone();
+                self.view.set_search_query(&query);
             }
             TextTarget::SettingsSearch => edit(&mut self.settings_search),
             TextTarget::GallerySearch => edit(&mut self.gallery_state.query),
@@ -5085,7 +5345,10 @@ impl Shell {
         let strings = self.connect_strings();
         let settings = &self.model().settings;
         let current = connect::AccountSlotView {
-            id: "demo".to_owned(),
+            id: match self.mode {
+                ShellMode::Demo => "demo".to_owned(),
+                ShellMode::Live => "live".to_owned(),
+            },
             label: settings.profile_name.clone(),
             subtitle: connect::phase_label(&self.platform.connect.phase, &strings),
             initial: settings.profile_name.chars().next().unwrap_or('Y').to_string(),
@@ -5095,7 +5358,7 @@ impl Shell {
             current: &current,
             others: &[],
             can_log_out: false,
-            demo_active: true,
+            demo_active: self.mode == ShellMode::Demo,
             app_lock_enabled: self.settings_state.app_lock_enabled,
             window_width: self.platform.window.width,
             window_height: self.platform.window.height,
@@ -5214,9 +5477,12 @@ impl Shell {
         })
     }
 
-    /// The connect screen as the whole window. Demo mode:
-    /// no QR payload exists to paint, and Back returns to
-    /// the chats because the demo session stands linked.
+    /// The connect screen as the whole window. No QR
+    /// payload paints yet in either mode: demo has none to
+    /// issue, and live pairing events are not port
+    /// vocabulary yet, so the screen says so through its
+    /// starting phase instead of inventing a code. Back
+    /// returns to the chats only once linked.
     fn connect_body(&mut self, theme: Theme, cx: &mut Context<Self>) -> Div {
         let strings = self.connect_strings();
         let view = connect::ConnectView {
@@ -5225,8 +5491,8 @@ impl Shell {
             phone: &self.phone_form,
             ceremony: &self.ceremony,
             start_error: None,
-            demo: true,
-            can_go_back: true,
+            demo: self.mode == ShellMode::Demo,
+            can_go_back: !self.platform.connect.gate_holds(),
             window_width: self.platform.window.width,
         };
         connect::connect_screen(theme, &view, &strings, cx, Self::on_connect_action)
@@ -5491,10 +5757,10 @@ fn settings_seed(model: &DemoModel) -> SettingsDeepState {
     }
 }
 
-/// Demo minutes onto unix seconds, one-to-one, so the
-/// status and calls modules age rows on the demo clock at
-/// zone offset zero.
-fn demo_unix(minutes: i64) -> i64 {
+/// Snapshot minutes onto unix seconds, one-to-one, so the
+/// status and calls modules age rows on the snapshot clock
+/// at zone offset zero.
+fn snapshot_unix(minutes: i64) -> i64 {
     minutes * 60
 }
 
@@ -5912,8 +6178,8 @@ mod tests {
     }
 
     #[test]
-    fn demo_clock_and_echoed_ids_map_one_to_one() {
-        assert_eq!(demo_unix(90), 5_400);
+    fn snapshot_clock_and_echoed_ids_map_one_to_one() {
+        assert_eq!(snapshot_unix(90), 5_400);
         assert_eq!(parse_chat_id("7"), Some(ChatId(7)));
         assert_eq!(parse_chat_id("community-1-announcement"), None);
         assert_eq!(parse_chat_id(""), None);
