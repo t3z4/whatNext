@@ -140,6 +140,7 @@
 //! from the render pass for the pending-focus flag.
 
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -150,7 +151,10 @@ use gpui::{
 };
 
 use crate::a11y::{self, FocusEntry, FocusGroup, FocusRegistry};
-use crate::backend::{BackendEvent, BackendPort, CommunityActionKind, ContactLookup, DemoBackend};
+use crate::backend::{
+    BackendEvent, BackendPort, CommunityActionKind, ContactLookup, DemoBackend, OutgoingMedia,
+    OutgoingMediaKind,
+};
 use crate::business::{self, BusinessAction, BusinessState};
 use crate::calls::{self, CallsAction, CallsState};
 use crate::channels::{self, ChannelsAction, ChannelsState};
@@ -227,6 +231,123 @@ fn photo_source(photo: Option<&PhotoBytes>) -> Option<(PhotoBytes, ImageSource)>
 /// shell, and this helper does not claim it.
 fn chat_photo_source(chat: &crate::model::Chat) -> Option<ImageSource> {
     chat.photo.as_deref().and_then(crate::avatar::photo_source)
+}
+
+/// The app data directory the egui app and the backend
+/// share, so sticker packs read from the same place
+/// both shells write.
+fn backend_data_dir() -> PathBuf {
+    ::backend::data_dir()
+}
+
+/// A staged file's mime from its extension, the egui
+/// staging classification: photos and audio name their
+/// format, a GIF is `image/gif`, everything else rides
+/// as a generic document stream.
+fn attach_mime(path: &std::path::Path, kind: media::StagedKind) -> String {
+    let ext = path.extension().map(|ext| ext.to_string_lossy().to_lowercase()).unwrap_or_default();
+    match kind {
+        media::StagedKind::Photo => {
+            format!("image/{}", if ext == "jpg" { "jpeg" } else { ext.as_str() })
+        }
+        media::StagedKind::Gif => "image/gif".to_owned(),
+        media::StagedKind::Video => format!("video/{ext}"),
+        media::StagedKind::Audio => format!("audio/{ext}"),
+        media::StagedKind::Document => "application/octet-stream".to_owned(),
+    }
+}
+
+/// A staged file's size label, one decimal past bytes.
+fn format_bytes(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
+    let mut size = bytes as f64;
+    let mut unit = 0;
+    while size >= 1024.0 && unit < UNITS.len() - 1 {
+        size /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{bytes} B")
+    } else {
+        format!("{size:.1} {}", UNITS[unit])
+    }
+}
+
+/// Convert a sticker pack file to the 512x512 WebP the
+/// wire carries, the egui sticker send's conversion:
+/// fitted inside the square, centred on transparency.
+fn sticker_webp(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let img = image::load_from_memory(bytes).map_err(|e| format!("not a readable image: {e}"))?;
+    let fitted = img.resize(512, 512, image::imageops::FilterType::Lanczos3);
+    let mut canvas = image::RgbaImage::new(512, 512);
+    let x = (512u32.saturating_sub(fitted.width())) / 2;
+    let y = (512u32.saturating_sub(fitted.height())) / 2;
+    image::imageops::overlay(&mut canvas, &fitted.to_rgba8(), i64::from(x), i64::from(y));
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(canvas)
+        .write_to(&mut out, image::ImageFormat::WebP)
+        .map_err(|e| format!("WebP encode failed: {e}"))?;
+    Ok(out.into_inner())
+}
+
+/// One Nominatim place search, blocking; the caller
+/// runs it off the UI thread. The egui picker's query
+/// and bounds: five results, no redirects followed, a
+/// capped answer, entries whose coordinates do not
+/// parse or stand out of range skipped.
+fn search_places_blocking(query: &str) -> Result<Vec<media::PlaceResult>, ()> {
+    const MAX_SEARCH_BYTES: u64 = 1024 * 1024;
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(15)))
+        .max_redirects(0)
+        .user_agent("whatNext (https://github.com/t3z4/whatNext)")
+        .build()
+        .into();
+    let mut response = agent
+        .get("https://nominatim.openstreetmap.org/search")
+        .query("format", "jsonv2")
+        .query("limit", "5")
+        .query("q", query)
+        .call()
+        .map_err(|_| ())?;
+    let body = response
+        .body_mut()
+        .with_config()
+        .limit(MAX_SEARCH_BYTES)
+        .read_to_string()
+        .map_err(|_| ())?;
+    parse_place_results(&body)
+}
+
+/// Parse Nominatim's JSON array into place results.
+fn parse_place_results(body: &str) -> Result<Vec<media::PlaceResult>, ()> {
+    let value: serde_json::Value = serde_json::from_str(body).map_err(|_| ())?;
+    let entries = value.as_array().ok_or(())?;
+    let mut places = Vec::new();
+    for entry in entries {
+        let (Some(name), Some(latitude), Some(longitude)) = (
+            entry.get("display_name").and_then(|v| v.as_str()),
+            entry.get("lat").and_then(|v| v.as_str()).and_then(|v| v.parse::<f64>().ok()),
+            entry.get("lon").and_then(|v| v.as_str()).and_then(|v| v.parse::<f64>().ok()),
+        ) else {
+            continue;
+        };
+        if !latitude.is_finite()
+            || !longitude.is_finite()
+            || !(-90.0..=90.0).contains(&latitude)
+            || !(-180.0..=180.0).contains(&longitude)
+        {
+            continue;
+        }
+        places.push(media::PlaceResult {
+            name: name.to_owned(),
+            address: String::new(),
+            latitude,
+            longitude,
+            distance_label: String::new(),
+        });
+    }
+    Ok(places)
 }
 
 /// Fold the backend's standing pairing QR payload
@@ -580,6 +701,17 @@ enum MediaOverlay {
     Contacts,
     Poll,
     Event,
+    Forward,
+}
+
+/// One file staged above the composer: the tray item
+/// the media module paints, plus the path and mime the
+/// send reads. Bytes stay on disk until Send, the egui
+/// staged flow's rule.
+struct StagedEntry {
+    item: media::StagedItem,
+    path: PathBuf,
+    mime: String,
 }
 
 // ---------------------------------------------------------------------------
@@ -742,9 +874,32 @@ pub struct Shell {
     media_overlay: Option<MediaOverlay>,
     media_focused: Option<media::FieldId>,
     location_state: media::LocationState,
+    /// Place results for the standing location query,
+    /// resolved off the UI thread; `place_search_seq`
+    /// names the newest search so a stale answer never
+    /// replaces a fresher one.
+    place_results: Vec<media::PlaceResult>,
+    place_search_seq: u64,
     contact_state: media::ContactState,
     poll_draft: media::PollDraft,
     event_draft: media::EventDraft,
+    /// Files staged above the composer and their shared
+    /// caption, in send order.
+    staged: Vec<StagedEntry>,
+    staged_caption: String,
+    next_staged_id: u64,
+    /// Sticker packs read from this device when the
+    /// picker opens, with the file behind each sticker
+    /// id. Favorites and recents are this session's
+    /// picks: the wire carries no favorite write, so
+    /// they never pretend to sync.
+    sticker_packs: Vec<media::StickerPack>,
+    sticker_files: HashMap<u64, PathBuf>,
+    sticker_favorites: HashSet<u64>,
+    sticker_recents: Vec<u64>,
+    /// The forward picker's standing state; the overlay
+    /// paints it while `media_overlay` names Forward.
+    forward_state: media::ForwardState,
     connection: ConnectionState,
     banner_dismissed: bool,
     phone_form: connect::PhoneForm,
@@ -909,9 +1064,19 @@ impl Shell {
             media_overlay: None,
             media_focused: None,
             location_state: media::LocationState::default(),
+            place_results: Vec::new(),
+            place_search_seq: 0,
             contact_state: media::ContactState::default(),
             poll_draft: media::PollDraft::default(),
             event_draft: media::EventDraft::default(),
+            staged: Vec::new(),
+            staged_caption: String::new(),
+            next_staged_id: 1,
+            sticker_packs: Vec::new(),
+            sticker_files: HashMap::new(),
+            sticker_favorites: HashSet::new(),
+            sticker_recents: Vec::new(),
+            forward_state: media::ForwardState::default(),
             connection: match (mode, &connect_error) {
                 (ShellMode::Demo, _) => ConnectionState::Online,
                 (ShellMode::Live, Some(error)) => ConnectionState::Lost(error.to_string()),
@@ -1149,6 +1314,7 @@ impl Shell {
                         photo: None,
                         community: preview.community,
                     });
+                }
                 BackendEvent::ContactResolved(chat_id) => {
                     self.new_chat_state.settle_lookup_resolved();
                     self.pending_open_chat = Some(chat_id);
@@ -1165,6 +1331,9 @@ impl Shell {
                 }
                 BackendEvent::ContactLookupFailed(message) => {
                     self.new_chat_state.settle_lookup_failed(message);
+                }
+                BackendEvent::MediaSaved { path, .. } => {
+                    self.pending_notices.push(format!("Saved to {path}"));
                 }
                 BackendEvent::MessageStarChanged { chat_id, .. }
                 | BackendEvent::MessageReactionChanged { chat_id, .. } => {
@@ -4448,11 +4617,11 @@ impl Shell {
                 self.gallery_state.clear_selection();
                 cx.notify();
             }
-            // Forwarding needs a destination picker the
-            // shell does not paint yet; deleting runs
-            // through the port's message delete, one wire
-            // command per selected item.
-            MediaAction::ForwardSelection => self.unavailable("Forward media", cx),
+            MediaAction::ForwardSelection => {
+                let selected: Vec<media::MediaId> =
+                    self.gallery_state.selection.iter().copied().collect();
+                self.open_forward_picker(selected, cx);
+            }
             MediaAction::DeleteSelection => {
                 let selected: Vec<MessageId> =
                     self.gallery_state.selection.iter().map(|id| MessageId(id.0)).collect();
@@ -4574,11 +4743,24 @@ impl Shell {
                 self.attach_state.close();
                 cx.notify();
             }
-            MediaAction::RemoveStaged(_) | MediaAction::ToggleStagedViewOnce => {
-                self.unavailable("Staged attachments", cx)
+            MediaAction::RemoveStaged(id) => {
+                self.staged.retain(|entry| entry.item.id != id);
+                if self.staged.is_empty() {
+                    self.staged_caption.clear();
+                }
+                cx.notify();
             }
-            MediaAction::SendStaged => self.unavailable("Send attachments", cx),
+            MediaAction::ToggleStagedViewOnce => {
+                if self.staged.len() == 1 {
+                    self.staged[0].item.view_once = !self.staged[0].item.view_once;
+                }
+                cx.notify();
+            }
+            MediaAction::SendStaged => self.send_staged(cx),
             MediaAction::SelectPickerTab(tab) => {
+                if tab == PickerTab::Stickers && self.picker_state.tab != PickerTab::Stickers {
+                    self.refresh_sticker_packs();
+                }
                 self.picker_state.tab = tab;
                 cx.notify();
             }
@@ -4605,21 +4787,37 @@ impl Shell {
                 }
                 cx.notify();
             }
-            MediaAction::PickSticker(_) => self.unavailable("Send sticker", cx),
-            MediaAction::ToggleStickerFavorite(_) => self.unavailable("Sticker favorites", cx),
+            MediaAction::PickSticker(id) => self.send_sticker(id, cx),
+            MediaAction::ToggleStickerFavorite(id) => {
+                if !self.sticker_favorites.remove(&id) {
+                    self.sticker_favorites.insert(id);
+                }
+                self.refresh_sticker_marks();
+                cx.notify();
+            }
+            // The GIF tab lists only GIFs already on this
+            // device and no local source feeds it yet, so
+            // no tile stands to pick; a pick that somehow
+            // arrives still refuses honestly.
             MediaAction::PickGif(_) => self.unavailable("Send GIF", cx),
-            MediaAction::LocationSearch => self.unavailable("Place search", cx),
-            MediaAction::PickPlace(_) => self.unavailable("Pick place", cx),
+            MediaAction::LocationSearch => self.search_places(cx),
+            MediaAction::PickPlace(index) => {
+                if let Some(place) = self.place_results.get(index).cloned() {
+                    self.location_state.pick_place(index, &place);
+                }
+                cx.notify();
+            }
             MediaAction::LocationZoomBy(steps) => {
                 self.location_state.zoom_by(steps);
                 cx.notify();
             }
-            MediaAction::SendLocation => self.unavailable("Send location", cx),
+            MediaAction::SendLocation => self.send_location(cx),
             MediaAction::CloseLocation if self.leave_deep_door(cx) => {}
             MediaAction::CloseLocation
             | MediaAction::CloseContacts
             | MediaAction::ClosePoll
-            | MediaAction::CloseEvent => {
+            | MediaAction::CloseEvent
+            | MediaAction::CloseForward => {
                 self.media_overlay = None;
                 self.text_target = TextTarget::None;
                 cx.notify();
@@ -4628,7 +4826,20 @@ impl Shell {
                 self.contact_state.toggle(id);
                 cx.notify();
             }
-            MediaAction::SendContacts => self.unavailable("Send contacts", cx),
+            MediaAction::SendContacts => self.send_contacts(cx),
+            MediaAction::ToggleForwardTarget(chat_id) => {
+                if !self.forward_state.toggle(chat_id) {
+                    self.toast(
+                        ToastKind::Info,
+                        "You can forward to up to 5 chats at a time.",
+                        None,
+                        cx,
+                    );
+                } else {
+                    cx.notify();
+                }
+            }
+            MediaAction::SendForward => self.send_forward(cx),
             MediaAction::PollAddOption => {
                 self.poll_draft.add_option();
                 cx.notify();
@@ -4723,7 +4934,6 @@ impl Shell {
                     media::FieldId::ContactSearch => TextTarget::ContactSearch,
                     // The attach drafts' fields edit the
                     // shell's draft strings directly.
-                    media::FieldId::Caption => TextTarget::None,
                     draft_field => TextTarget::Media(draft_field),
                 };
                 self.pending_focus = PendingFocus::Shell;
@@ -4735,6 +4945,7 @@ impl Shell {
                     media::SearchTarget::Picker => self.picker_state.query.clear(),
                     media::SearchTarget::Location => self.location_state.query.clear(),
                     media::SearchTarget::Contact => self.contact_state.query.clear(),
+                    media::SearchTarget::Forward => self.forward_state.query.clear(),
                 }
                 cx.notify();
             }
@@ -4777,8 +4988,15 @@ impl Shell {
                     None => cx.notify(),
                 }
             }
-            media::ItemAction::Forward => self.unavailable("Forward media", cx),
-            media::ItemAction::Download => self.unavailable("Download media", cx),
+            media::ItemAction::Forward => self.open_forward_picker(vec![id], cx),
+            media::ItemAction::Download => match self.backend.download_media(MessageId(id.0)) {
+                Ok(()) => {
+                    self.toast(ToastKind::Info, "Downloading\u{2026}", None, cx);
+                }
+                Err(error) => {
+                    self.toast(ToastKind::Info, error.to_string(), None, cx);
+                }
+            },
             media::ItemAction::Delete => {
                 if self.backend.delete_message(MessageId(id.0)).is_ok() {
                     self.drain_backend_events();
@@ -4795,23 +5013,26 @@ impl Shell {
         self.attach_state.close();
         match kind {
             AttachKind::Location => self.media_overlay = Some(MediaOverlay::Location),
-            AttachKind::Contact => self.media_overlay = Some(MediaOverlay::Contacts),
+            AttachKind::Contact => {
+                self.contact_state = media::ContactState { multi: true, ..Default::default() };
+                self.media_overlay = Some(MediaOverlay::Contacts);
+            }
             AttachKind::Poll => self.media_overlay = Some(MediaOverlay::Poll),
             AttachKind::Event => self.media_overlay = Some(MediaOverlay::Event),
-            // Platform file and camera dialogs have no
-            // backing in this shell yet.
             AttachKind::PhotoVideo => {
-                self.unavailable("Photo and video picker", cx);
+                self.prompt_attach(platform::AttachPick::PhotoVideo, cx);
                 return;
             }
             AttachKind::Document => {
-                self.unavailable("Document picker", cx);
+                self.prompt_attach(platform::AttachPick::Document, cx);
                 return;
             }
             AttachKind::Audio => {
-                self.unavailable("Audio picker", cx);
+                self.prompt_attach(platform::AttachPick::Audio, cx);
                 return;
             }
+            // No camera capture stands behind the shell
+            // yet; the row refuses honestly.
             AttachKind::Camera => {
                 self.unavailable("Camera", cx);
                 return;
@@ -4821,6 +5042,444 @@ impl Shell {
         self.focus_stop = Some("media-picker".to_owned());
         self.pending_focus = PendingFocus::Shell;
         cx.notify();
+    }
+
+    /// Open the platform file picker for one attach row
+    /// and stage what it returns; refusals are named in
+    /// a toast, never silently dropped.
+    fn prompt_attach(&mut self, pick: platform::AttachPick, cx: &mut Context<Self>) {
+        let prompt = platform::prompt_attach_files(cx, pick);
+        cx.spawn(async move |this, cx| match prompt.await {
+            Ok(Some(selection)) => {
+                this.update(cx, |shell, cx| shell.stage_selection(selection, cx)).ok();
+            }
+            Ok(None) => {}
+            Err(error) => {
+                this.update(cx, |shell, cx| {
+                    shell.toast(ToastKind::Info, error, None, cx);
+                })
+                .ok();
+            }
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Stage picked, dropped or pasted files above the
+    /// composer, in the order they were chosen.
+    fn stage_selection(&mut self, selection: platform::AttachSelection, cx: &mut Context<Self>) {
+        for file in selection.staged {
+            let name = file
+                .path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| file.path.display().to_string());
+            let kind = match file.kind {
+                platform::AttachFileKind::Photo => media::StagedKind::Photo,
+                platform::AttachFileKind::Video => media::StagedKind::Video,
+                platform::AttachFileKind::Gif => media::StagedKind::Gif,
+                platform::AttachFileKind::Audio => media::StagedKind::Audio,
+                platform::AttachFileKind::Document => media::StagedKind::Document,
+            };
+            let thumb = match kind {
+                media::StagedKind::Photo | media::StagedKind::Gif => {
+                    Some(ImageSource::from(file.path.clone()))
+                }
+                _ => None,
+            };
+            let id = self.next_staged_id;
+            self.next_staged_id += 1;
+            self.staged.push(StagedEntry {
+                item: media::StagedItem {
+                    id,
+                    name,
+                    kind,
+                    thumb,
+                    size_label: file.size_bytes.map_or_else(String::new, format_bytes),
+                    view_once: false,
+                },
+                mime: attach_mime(&file.path, kind),
+                path: file.path,
+            });
+        }
+        if let Some(refused) = selection.refused.first() {
+            let name = refused
+                .path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| refused.path.display().to_string());
+            let reason = match refused.refusal {
+                platform::AttachRefusal::WrongKind(_) => "that file type does not belong here",
+                platform::AttachRefusal::NotAFile => "that is not a file",
+                platform::AttachRefusal::Empty => "that file is empty",
+                platform::AttachRefusal::TooLarge => "that file is too large to send",
+            };
+            self.toast(ToastKind::Info, format!("Could not attach {name}: {reason}"), None, cx);
+        } else {
+            cx.notify();
+        }
+    }
+
+    /// Send every staged file through the port, the
+    /// caption riding the first photo, video or
+    /// document, the egui staged send's shape. A file
+    /// that cannot be read or sent stays staged with
+    /// its refusal named; sent files leave the tray.
+    fn send_staged(&mut self, cx: &mut Context<Self>) {
+        let Some(chat_id) = self.open_chat else {
+            self.toast(ToastKind::Info, "Select a chat first", None, cx);
+            return;
+        };
+        if self.staged.is_empty() {
+            cx.notify();
+            return;
+        }
+        let caption = self.staged_caption.trim().to_owned();
+        let mut caption_pending = !caption.is_empty();
+        let mut remaining = Vec::new();
+        let mut failure: Option<String> = None;
+        for entry in std::mem::take(&mut self.staged) {
+            let kind = match entry.item.kind {
+                media::StagedKind::Photo => OutgoingMediaKind::Photo,
+                media::StagedKind::Video => OutgoingMediaKind::Video,
+                media::StagedKind::Gif => OutgoingMediaKind::Gif,
+                media::StagedKind::Document => OutgoingMediaKind::Document,
+                media::StagedKind::Audio => OutgoingMediaKind::Audio,
+            };
+            let takes_caption = matches!(
+                kind,
+                OutgoingMediaKind::Photo | OutgoingMediaKind::Video | OutgoingMediaKind::Document
+            );
+            let data = match std::fs::read(&entry.path) {
+                Ok(data) => data,
+                Err(error) => {
+                    failure = Some(format!("Could not read {}: {error}", entry.item.name));
+                    remaining.push(entry);
+                    continue;
+                }
+            };
+            let media = OutgoingMedia {
+                kind,
+                data,
+                mime: entry.mime.clone(),
+                caption: if caption_pending && takes_caption {
+                    caption.clone()
+                } else {
+                    String::new()
+                },
+                file_name: Some(entry.item.name.clone()),
+                seconds: 0,
+                view_once: entry.item.view_once,
+            };
+            match self.backend.send_media(chat_id, &media) {
+                Ok(_) => {
+                    if takes_caption {
+                        caption_pending = false;
+                    }
+                }
+                Err(error) => {
+                    failure = Some(error.to_string());
+                    remaining.push(entry);
+                }
+            }
+        }
+        self.staged = remaining;
+        if self.staged.is_empty() {
+            self.staged_caption.clear();
+        }
+        self.drain_backend_events();
+        self.refresh_rows(RowsRefresh::Append);
+        conversation::scroll_to_bottom(&self.list_state);
+        match failure {
+            Some(message) => self.toast(ToastKind::Info, message, None, cx),
+            None => cx.notify(),
+        }
+    }
+
+    /// Re-read the sticker packs on this device, the
+    /// egui picker's opening rule: the same directory
+    /// layout (`plugin-state/stickers`, one folder per
+    /// pack, `name.txt` plus PNG files), read when the
+    /// picker opens or its stickers tab is picked,
+    /// never per frame. No pack is seeded or invented
+    /// here; an empty directory paints the empty state.
+    fn refresh_sticker_packs(&mut self) {
+        let root = backend_data_dir().join("plugin-state").join("stickers");
+        let mut packs = Vec::new();
+        let mut files = HashMap::new();
+        let mut next_id = 1u64;
+        if let Ok(entries) = std::fs::read_dir(&root) {
+            let mut dirs: Vec<PathBuf> =
+                entries.flatten().map(|entry| entry.path()).filter(|path| path.is_dir()).collect();
+            dirs.sort();
+            for dir in dirs {
+                let declared = std::fs::read_to_string(dir.join("name.txt")).unwrap_or_default();
+                let declared = declared.trim();
+                let name = if declared.is_empty() {
+                    dir.file_name()
+                        .map_or_else(String::new, |name| name.to_string_lossy().into_owned())
+                } else {
+                    declared.to_owned()
+                };
+                let mut stickers: Vec<PathBuf> = std::fs::read_dir(&dir)
+                    .map(|read| {
+                        read.flatten()
+                            .map(|entry| entry.path())
+                            .filter(|path| {
+                                path.is_file()
+                                    && path
+                                        .extension()
+                                        .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                stickers.sort();
+                let mut items = Vec::new();
+                for path in stickers {
+                    let id = next_id;
+                    next_id += 1;
+                    let label = path.file_stem().map_or_else(
+                        || "Sticker".to_owned(),
+                        |stem| stem.to_string_lossy().into_owned(),
+                    );
+                    files.insert(id, path.clone());
+                    items.push(media::StickerItem {
+                        id,
+                        label,
+                        thumb: Some(ImageSource::from(path)),
+                        favorite: self.sticker_favorites.contains(&id),
+                        recent: self.sticker_recents.contains(&id),
+                    });
+                }
+                packs.push(media::StickerPack {
+                    id: u64::try_from(packs.len() + 1).unwrap_or(u64::MAX),
+                    name,
+                    stickers: items,
+                });
+            }
+        }
+        packs.sort_by(|a, b| a.name.cmp(&b.name));
+        self.sticker_packs = packs;
+        self.sticker_files = files;
+    }
+
+    fn refresh_sticker_marks(&mut self) {
+        for pack in &mut self.sticker_packs {
+            for sticker in &mut pack.stickers {
+                sticker.favorite = self.sticker_favorites.contains(&sticker.id);
+                sticker.recent = self.sticker_recents.contains(&sticker.id);
+            }
+        }
+    }
+
+    /// Send one picked sticker: the pack file converts
+    /// to the 512x512 WebP the wire carries, the egui
+    /// sticker send's conversion, then rides the port's
+    /// media send as a sticker.
+    fn send_sticker(&mut self, id: u64, cx: &mut Context<Self>) {
+        let Some(chat_id) = self.open_chat else {
+            self.toast(ToastKind::Info, "Select a chat first", None, cx);
+            return;
+        };
+        let Some(path) = self.sticker_files.get(&id).cloned() else {
+            self.unavailable("Send sticker", cx);
+            return;
+        };
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                self.toast(
+                    ToastKind::Info,
+                    format!("Could not read the sticker file: {error}"),
+                    None,
+                    cx,
+                );
+                return;
+            }
+        };
+        let webp = match sticker_webp(&bytes) {
+            Ok(webp) => webp,
+            Err(error) => {
+                self.toast(ToastKind::Info, format!("Sticker: {error}"), None, cx);
+                return;
+            }
+        };
+        let media = OutgoingMedia {
+            kind: OutgoingMediaKind::Sticker,
+            data: webp,
+            mime: "image/webp".to_owned(),
+            caption: String::new(),
+            file_name: None,
+            seconds: 0,
+            view_once: false,
+        };
+        match self.backend.send_media(chat_id, &media) {
+            Ok(_) => {
+                self.sticker_recents.retain(|recent| *recent != id);
+                self.sticker_recents.insert(0, id);
+                self.refresh_sticker_marks();
+                self.emoji_open = false;
+                self.drain_backend_events();
+                self.refresh_rows(RowsRefresh::Append);
+                conversation::scroll_to_bottom(&self.list_state);
+                cx.notify();
+            }
+            Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+        }
+    }
+
+    /// Run the place search off the UI thread, the egui
+    /// picker's Nominatim query; only the newest
+    /// search's answer lands.
+    fn search_places(&mut self, cx: &mut Context<Self>) {
+        let query = self.location_state.query.trim().to_owned();
+        if query.is_empty() {
+            cx.notify();
+            return;
+        }
+        self.place_search_seq += 1;
+        let seq = self.place_search_seq;
+        self.location_state.searching = true;
+        self.location_state.error = None;
+        cx.spawn(async move |this, cx| {
+            let outcome =
+                cx.background_executor().spawn(async move { search_places_blocking(&query) }).await;
+            this.update(cx, |shell, cx| {
+                if shell.place_search_seq != seq {
+                    return;
+                }
+                shell.location_state.searching = false;
+                match outcome {
+                    Ok(places) => {
+                        shell.place_results = places;
+                        shell.location_state.selected = None;
+                    }
+                    Err(()) => {
+                        shell.place_results.clear();
+                        shell.location_state.error =
+                            Some("Place search failed. Check your connection.".to_owned());
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn send_location(&mut self, cx: &mut Context<Self>) {
+        if let Some(error) = self.location_state.validation_error() {
+            self.toast(ToastKind::Info, error, None, cx);
+            return;
+        }
+        let Some(chat_id) = self.open_chat else {
+            self.toast(ToastKind::Info, "Select a chat first", None, cx);
+            return;
+        };
+        let (Some(latitude), Some(longitude)) =
+            (self.location_state.latitude, self.location_state.longitude)
+        else {
+            return;
+        };
+        let name = self.location_state.name.clone();
+        match self.backend.send_location(chat_id, &name, latitude, longitude) {
+            Ok(_) => {
+                self.media_overlay = None;
+                self.text_target = TextTarget::None;
+                self.location_state = media::LocationState::default();
+                self.place_results.clear();
+                self.drain_backend_events();
+                self.refresh_rows(RowsRefresh::Append);
+                conversation::scroll_to_bottom(&self.list_state);
+                cx.notify();
+            }
+            Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+        }
+    }
+
+    /// Send every picked contact as its own card, the
+    /// native multi-pick settlement; a card the port
+    /// refuses stays picked with its refusal named.
+    fn send_contacts(&mut self, cx: &mut Context<Self>) {
+        let Some(chat_id) = self.open_chat else {
+            self.toast(ToastKind::Info, "Select a chat first", None, cx);
+            return;
+        };
+        let contacts = self.backend.contacts();
+        let picked: Vec<u64> = self.contact_state.selected.iter().copied().collect();
+        let mut failure: Option<String> = None;
+        let mut sent = 0usize;
+        for id in picked {
+            let Some(contact) = contacts.iter().find(|contact| u64::from(contact.chat_id.0) == id)
+            else {
+                continue;
+            };
+            match self.backend.send_contact(chat_id, &contact.name, &contact.phone) {
+                Ok(_) => {
+                    sent += 1;
+                    self.contact_state.selected.remove(&id);
+                }
+                Err(error) => failure = Some(error.to_string()),
+            }
+        }
+        if sent > 0 && self.contact_state.selected.is_empty() {
+            self.media_overlay = None;
+            self.text_target = TextTarget::None;
+        }
+        self.drain_backend_events();
+        self.refresh_rows(RowsRefresh::Append);
+        conversation::scroll_to_bottom(&self.list_state);
+        match failure {
+            Some(message) => self.toast(ToastKind::Info, message, None, cx),
+            None => cx.notify(),
+        }
+    }
+
+    /// Open the forward picker over these messages from
+    /// a fresh draft, the egui opening rule.
+    fn open_forward_picker(&mut self, messages: Vec<media::MediaId>, cx: &mut Context<Self>) {
+        if messages.is_empty() {
+            cx.notify();
+            return;
+        }
+        self.forward_state = media::ForwardState::new(messages);
+        self.media_overlay = Some(MediaOverlay::Forward);
+        self.focus_return = self.focus_stop.clone();
+        self.focus_stop = Some("media-forward".to_owned());
+        self.pending_focus = PendingFocus::Shell;
+        cx.notify();
+    }
+
+    /// Forward every picked message to every picked
+    /// chat through the port, one wire command per
+    /// pair, then close and clear the gallery selection.
+    fn send_forward(&mut self, cx: &mut Context<Self>) {
+        if !self.forward_state.can_send() {
+            cx.notify();
+            return;
+        }
+        let messages = self.forward_state.messages.clone();
+        let targets = self.forward_state.picked.clone();
+        let mut failure: Option<String> = None;
+        for message in &messages {
+            for target in &targets {
+                if let Err(error) = self.backend.forward_message(MessageId(message.0), *target) {
+                    failure = Some(error.to_string());
+                }
+            }
+        }
+        self.media_overlay = None;
+        self.text_target = TextTarget::None;
+        self.forward_state = media::ForwardState::default();
+        self.gallery_state.clear_selection();
+        self.drain_backend_events();
+        self.refresh_rows(RowsRefresh::Append);
+        match failure {
+            Some(message) => self.toast(ToastKind::Info, message, None, cx),
+            None => cx.notify(),
+        }
     }
 
     // -- connect ------------------------------------------------------------
@@ -5062,16 +5721,15 @@ impl Shell {
             ComposerEvent::AttachRequested => self.attach_requested(cx),
             ComposerEvent::MicPressed => self.unavailable("Voice messages", cx),
             ComposerEvent::EmojiToggled(open) => {
+                if open && !self.emoji_open {
+                    self.refresh_sticker_packs();
+                }
                 self.emoji_open = open;
                 cx.notify();
             }
             ComposerEvent::PasteAttachments(paths) => {
-                self.toast(
-                    ToastKind::Info,
-                    format!("{} file(s) ready to attach", paths.len()),
-                    None,
-                    cx,
-                );
+                let selection = platform::classify_attach_paths(platform::AttachPick::Drop, &paths);
+                self.stage_selection(selection, cx);
             }
             ComposerEvent::Changed => {
                 self.text_target = TextTarget::None;
@@ -5163,6 +5821,7 @@ impl Shell {
                 cx.notify();
             }
             ShortcutAction::StickerPanel => {
+                self.refresh_sticker_packs();
                 self.picker_state.tab = PickerTab::Stickers;
                 self.emoji_open = true;
                 cx.notify();
@@ -5760,6 +6419,8 @@ impl Shell {
                 self.refresh_in_chat_matches();
             }
             TextTarget::Media(field) => match field {
+                media::FieldId::Caption => edit(&mut self.staged_caption),
+                media::FieldId::ForwardSearch => edit(&mut self.forward_state.query),
                 media::FieldId::LocationName => edit(&mut self.location_state.name),
                 media::FieldId::PollQuestion => edit(&mut self.poll_draft.question),
                 media::FieldId::PollOption(index) => {
@@ -6207,7 +6868,7 @@ impl Shell {
                     let props = media::LocationProps {
                         theme,
                         state: &self.location_state,
-                        places: &[],
+                        places: &self.place_results,
                         map: None,
                         width: width.unwrap_or(440.0),
                     };
@@ -6273,6 +6934,30 @@ impl Shell {
         }
         let column = column.child(pane.render(cx, Self::on_conversation_action));
         if chat.is_some() {
+            let mut column =
+                column.on_drop(cx.listener(|shell, paths: &gpui::ExternalPaths, _window, cx| {
+                    let selection = platform::dropped_files(paths);
+                    shell.stage_selection(selection, cx);
+                }));
+            if !self.staged.is_empty() {
+                let items: Vec<media::StagedItem> =
+                    self.staged.iter().map(|entry| entry.item.clone()).collect();
+                let props = media::StagedProps {
+                    theme,
+                    items: &items,
+                    caption: &self.staged_caption,
+                    sending: false,
+                    caption_focused: self.media_focused == Some(media::FieldId::Caption),
+                };
+                column = column.child(
+                    div()
+                        .flex_none()
+                        .px(px(theme.spacing.s4))
+                        .py(px(theme.spacing.s2))
+                        .bg(theme.colors.bg_panel.gpui())
+                        .child(media::render_staged(&props, cx, Self::on_media_action)),
+                );
+            }
             column.child(
                 div()
                     .flex_none()
@@ -6651,7 +7336,11 @@ impl Shell {
             return None;
         }
         let emojis = emoji_entries();
-        let props = media::PickerProps::new(theme, &self.picker_state, &emojis, &[], &[]);
+        // The GIF tab lists only GIFs already on this
+        // device and no local source feeds it yet, so
+        // it paints its empty state.
+        let props =
+            media::PickerProps::new(theme, &self.picker_state, &emojis, &self.sticker_packs, &[]);
         Some(
             deferred(
                 div()
@@ -6683,10 +7372,12 @@ impl Shell {
         )
     }
 
-    /// Location, contact, poll and event pickers over the
-    /// conversation, in the dialog layer. Contacts resolve
-    /// from the backend's direct chats; places stay empty
-    /// until a place search backend exists.
+    /// Location, contact, poll, event and forward
+    /// pickers over the conversation, in the dialog
+    /// layer. Contacts resolve from the port's contact
+    /// cards (direct chats with a phone number, the
+    /// number under the name); places are the standing
+    /// search results.
     fn media_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let overlay = self.media_overlay?;
         let width = 440.0_f32.min((self.platform.window.width - 32.0).max(280.0));
@@ -6695,7 +7386,7 @@ impl Shell {
                 let props = media::LocationProps {
                     theme,
                     state: &self.location_state,
-                    places: &[],
+                    places: &self.place_results,
                     map: None,
                     width,
                 };
@@ -6703,15 +7394,14 @@ impl Shell {
             }
             MediaOverlay::Contacts => {
                 let contacts: Vec<media::ContactEntry> = self
-                    .model()
-                    .chats()
+                    .backend
+                    .contacts()
                     .iter()
-                    .filter(|chat| chat.kind == ChatKind::Direct)
-                    .map(|chat| media::ContactEntry {
-                        id: u64::from(chat.id.0),
-                        name: chat.name.clone(),
-                        subtitle: chat.subtitle.clone(),
-                        avatar: None,
+                    .map(|contact| media::ContactEntry {
+                        id: u64::from(contact.chat_id.0),
+                        name: contact.name.clone(),
+                        subtitle: contact.phone.clone(),
+                        avatar: self.model().chat(contact.chat_id).and_then(chat_photo_source),
                     })
                     .collect();
                 let props = media::ContactProps {
@@ -6739,6 +7429,28 @@ impl Shell {
                     width,
                 };
                 media::render_event(&props, cx, Self::on_media_action).into_any_element()
+            }
+            MediaOverlay::Forward => {
+                // Every chat but the open one, the egui
+                // forward picker's targets.
+                let targets: Vec<media::ForwardTarget> = self
+                    .model()
+                    .chats()
+                    .iter()
+                    .filter(|chat| Some(chat.id) != self.open_chat)
+                    .map(|chat| media::ForwardTarget {
+                        chat_id: chat.id,
+                        name: chat.name.clone(),
+                        avatar: chat_photo_source(chat),
+                    })
+                    .collect();
+                let props = media::ForwardProps {
+                    theme,
+                    state: &self.forward_state,
+                    targets: &targets,
+                    width,
+                };
+                media::render_forward(&props, cx, Self::on_media_action)
             }
         };
         Some(
@@ -7538,6 +8250,21 @@ fn shortcut_label(action: ShortcutAction) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn place_results_parse_and_skip_bad_coordinates() {
+        let body = r#"[
+            {"display_name":"Campus, Balikpapan","lat":"-1.2379","lon":"116.8529"},
+            {"display_name":"Broken","lat":"north","lon":"116.8"},
+            {"display_name":"Off world","lat":"91.0","lon":"0.0"}
+        ]"#;
+        let places = parse_place_results(body).unwrap();
+        assert_eq!(places.len(), 1);
+        assert_eq!(places[0].name, "Campus, Balikpapan");
+        assert!((places[0].latitude - -1.2379).abs() < f64::EPSILON);
+        assert!(parse_place_results("not json").is_err());
+        assert!(parse_place_results("{}").is_err());
+    }
 
     #[test]
     fn qr_payload_sync_feeds_rotates_and_retires_the_connect_gate() {

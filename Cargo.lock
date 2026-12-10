@@ -3927,9 +3927,11 @@ dependencies = [
  "gpui_ce_platform",
  "gpui_ce_wgpu",
  "image",
+ "serde_json",
  "store",
  "tz-rs",
  "tzdb",
+ "ureq",
 ]
 
 [[package]]
