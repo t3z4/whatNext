@@ -2389,3 +2389,56 @@ Main and staging are never touched. PR #624 stays draft.
   linked account (no QR scan in this batch), the
   microphone, speaker and camera devices, and
   GPU-window compositing.
+
+- Batch 19 group lane (branch `feat/gpui-group19-wire`,
+  base `48375ff`): group creation and group management
+  wired through the port. The new-group flow dispatches
+  `CreateGroup` over the picked roster chats, settles on
+  the answering group upsert (a wire `Error` settles it
+  failed with the draft intact), opens the created group
+  and sets the picked picture on it; the demo files the
+  group at once. The info dock paints members from the
+  port record (wire `FetchGroupMembers` with its
+  approval, mode and permission state answers; admin
+  badges, member labels and the self row are backend
+  facts, never the subtitle split the dock used before),
+  and the management rows drill inside the dock: group
+  settings (change and remove photo, name and
+  description saved through `SetGroupInfo` and applied
+  only on `GroupInfoSaved`, add participant from roster
+  contacts, approve new members, who can send and who
+  can edit radios, and the admin-only permission
+  choices), invite link (fetch on open, copy, reset
+  dropping the standing link at dispatch), and the
+  add-participant picker; member rows carry make/remove
+  admin and remove controls for own admins, removal
+  behind the egui confirm, and a member with a roster
+  chat opens it. Participant writes settle on the
+  refreshed member list, per-participant refusals speak
+  by name, and every permission standing stays unknown
+  until its state answer lands. The demo backend applies
+  each write locally over seeded member records. Still
+  honestly unavailable: add with shared history and its
+  retry, the own member label editor, reported messages
+  and membership requests review, the invite QR (the
+  link text, copy and reset stand), member search and
+  the see-all tail past the 200-row cap, and a group
+  description the wire never reported (the dock prints
+  the native empty line until this client saves one).
+  Gate on the lane box (folk-upstash-147,
+  assuring-bull-45029, resumed, reset to the remote
+  `gpui` base `48375ff`, patch gzip base64 transferred
+  with sha256 verified identical local and box before
+  applying, fontconfig, xcb, xkbcommon, wayland, ssl,
+  alsa, opus and cmake dev packages installed;
+  formatted files synced back hash-identical): fmt
+  clean (`cargo fmt --all -- --check`), clippy
+  `--all-targets -D warnings` clean with and without
+  `headless-shots`, 511 tests passed in both
+  configurations (1 ignored capture with the feature),
+  two of them new live group create and management
+  wire tests. Still UNVERIFIED: every new live wire
+  path against a real linked account (no QR scan in
+  this lane), the settings and invite pages and member
+  controls in a real GPU window, and GPU-window
+  compositing.
