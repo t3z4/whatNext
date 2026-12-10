@@ -27,7 +27,9 @@
 //! |---|---|
 //! | [`Chat`] | `LiveChat` / core `Chat` (JID becomes [`ChatId`], title, unread, pinned, muted, archived, favorite carry over) |
 //! | [`Message`] | `LiveMessage` / core `Message` (`MessageStatus` is core `Delivery` whole, `Sending` rung included) |
-//! | [`StatusUpdate`] | `LiveStatus` |
+//! | [`StatusUpdate`] | `LiveStatus` (own updates apart from the feed, `own_statuses`) |
+//! | draft | parked per-chat composer text, the egui `chat_drafts` map; no wire command |
+//! | star / reaction write | wire `StarMessage` / `React`, optimistic with failure rollback |
 //! | [`Channel`] | `LiveChannel` |
 //! | [`Community`] | core `Community` / `CommunityOverview` |
 //! | [`Call`] | `CallRecord` / core `CallEntry` (missed is a flag there, a direction here) |
@@ -49,10 +51,13 @@
 //! frame by the shell. The shell renders from
 //! [`BackendPort::snapshot`], one owned [`DemoModel`] assembled
 //! from the port reads, so demo and live data paint through the
-//! exact same surface code; shell-local state the port has no
-//! vocabulary for (filter, search, drafts, star and reaction
-//! toggles) is stamped onto the snapshot by the shell and never
-//! pretends to be backend data.
+//! exact same surface code. Drafts, star and reaction writes,
+//! own statuses, channel and broadcast chat kinds, and the
+//! sending delivery rung are port vocabulary, so no shell-local
+//! override stands in for them; only shell-local state the port
+//! still has no vocabulary for (filter, search, selection) is
+//! stamped onto the snapshot by the shell and never pretends
+//! to be backend data.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -141,11 +146,7 @@ pub enum BackendEvent {
     /// write or confirmed back from the wire
     /// (`ReactionUpdate`, or a `ReactionFailed` rollback).
     /// `None` is the cleared reaction.
-    MessageReactionChanged {
-        chat_id: ChatId,
-        message_id: MessageId,
-        reaction: Option<char>,
-    },
+    MessageReactionChanged { chat_id: ChatId, message_id: MessageId, reaction: Option<char> },
     /// A status update was marked seen.
     StatusSeen(StatusId),
     /// An own status update landed or changed, apart
@@ -672,11 +673,7 @@ impl BackendPort for DemoBackend {
         Ok(())
     }
 
-    fn set_message_reaction(
-        &mut self,
-        id: MessageId,
-        reaction: Option<char>,
-    ) -> BackendResult<()> {
+    fn set_message_reaction(&mut self, id: MessageId, reaction: Option<char>) -> BackendResult<()> {
         let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
         if message.reaction == reaction {
             return Ok(());
@@ -706,8 +703,7 @@ impl BackendPort for DemoBackend {
             return Ok(());
         }
         self.model.set_draft(chat_id, draft);
-        self.events
-            .push(BackendEvent::DraftChanged { chat_id, draft: draft.to_owned() });
+        self.events.push(BackendEvent::DraftChanged { chat_id, draft: draft.to_owned() });
         Ok(())
     }
 

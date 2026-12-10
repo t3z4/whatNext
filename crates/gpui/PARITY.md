@@ -1415,3 +1415,38 @@ Main and staging are never touched. PR #624 stays draft.
   the update offer and ready states, a second stored
   account in the switcher, measured storage usage, and
   the video transport.
+- Vocabulary port lane (batch 15, `feat/gpui-port-vocabulary`,
+  10 Dec 2026): the port vocabulary the shell-local overrides
+  stood in for now stands in the port itself, so the shell
+  lane can retire them. Star and reaction writes
+  (`set_message_starred`, `set_message_reaction`) send the
+  wire `StarMessage` and `React` commands exactly as the
+  egui app builds them (group author named, own and direct
+  targets unnamed, empty emoji clears), apply optimistically,
+  and roll back on `StarFailed` / `ReactionFailed`; the demo
+  backend mutates the model and emits the same events.
+  Per-chat drafts park in the port (`draft`, `drafts`,
+  `set_draft`), ride the snapshot, preview natively in the
+  chat row, and clear on send. Own statuses file apart from
+  the feed (`own_statuses`, `OwnStatusChanged` /
+  `OwnStatusDeleted`) and never count toward the unseen
+  badge. `ChatKind` carries `Channel` and `Broadcast` whole
+  from the wire `LiveChatKind` (a broadcast list is a roster
+  row again; the status address never is), and
+  `MessageStatus` carries the `Sending` rung from core
+  `Delivery`, so a pending echo paints the native clock
+  until the wire confirms it. Gate on the lane box
+  (folk-upstash-vocab15, complete-hen-95221, created fresh
+  after the inventory boxes proved disk-full): fmt clean,
+  clippy clean under `-D warnings`, 450 tests passed
+  (10 new). One compile seam is deliberately left to the
+  shell lane: the new `BackendEvent` variants need an arm
+  in the shell's exhaustive event match, and this lane does
+  not touch `shell.rs`; the gate ran with that one arm
+  shimmed in the box tree only, never committed here.
+  Channel and broadcast info-dock anatomy likewise stands
+  on the nearest existing sections until its surface slice.
+  Still UNVERIFIED: every live wire path here against a
+  real linked account (no QR scan in this lane), the shell
+  retiring its star, reaction and draft overrides onto the
+  new vocabulary, and GPU-window compositing.
