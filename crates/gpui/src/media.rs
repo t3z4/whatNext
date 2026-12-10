@@ -52,7 +52,7 @@ use std::collections::BTreeSet;
 
 use gpui::{
     div, image_cache, img, prelude::*, px, retain_all, AnyElement, Context, Div, FontWeight,
-    ImageSource, MouseButton, ObjectFit, Role, Stateful, StyledImage,
+    ImageSource, KeyDownEvent, MouseButton, ObjectFit, Role, Stateful, StyledImage,
 };
 
 use crate::icons::{self, Icon};
@@ -935,6 +935,79 @@ impl GalleryState {
         }
         false
     }
+}
+
+/// What a key press on a focused gallery tile or row asks
+/// for. The render helpers map each variant onto the same
+/// [`MediaAction`] the pointer paths already emit, so the
+/// keyboard menu is the right-click menu, not a second one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GalleryTileKey {
+    /// Open (or move) the item menu onto the focused item.
+    OpenItemMenu,
+    /// Close the open item menu.
+    CloseItemMenu,
+    /// Close the viewer overlay.
+    CloseViewer,
+    /// Leave selection mode, clearing the selection.
+    ClearSelection,
+}
+
+/// Whether a keystroke is the platform item-menu key: the
+/// Menu (context menu) key, or Shift+F10 where the keyboard
+/// has no Menu key. Control, Alt and platform chords never
+/// count, so an application shortcut cannot open the menu by
+/// accident; Shift alone is the F10 chord itself and is
+/// harmless beside the Menu key.
+#[must_use]
+pub fn is_item_menu_key(key: &str, shift: bool, control: bool, alt: bool, platform: bool) -> bool {
+    if control || alt || platform {
+        return false;
+    }
+    match key {
+        // GPUI names the Menu key after the platform event;
+        // accept both spellings its backends report.
+        "menu" | "contextmenu" => true,
+        "f10" => shift,
+        _ => false,
+    }
+}
+
+/// Keyboard for one focused gallery tile or row. The menu
+/// key opens the item menu on the focused item unless the
+/// viewer covers the gallery. Escape unwinds the same
+/// layers in the same order as [`GalleryState::escape`]:
+/// menu, then viewer, then selection. A focused tile needs
+/// its own Escape because the shell root handler only runs
+/// while the shell itself holds focus.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn gallery_tile_key(
+    key: &str,
+    shift: bool,
+    control: bool,
+    alt: bool,
+    platform: bool,
+    menu_open: bool,
+    viewer_open: bool,
+    selecting: bool,
+) -> Option<GalleryTileKey> {
+    if key == "escape" && !control && !alt && !platform {
+        if menu_open {
+            return Some(GalleryTileKey::CloseItemMenu);
+        }
+        if viewer_open {
+            return Some(GalleryTileKey::CloseViewer);
+        }
+        if selecting {
+            return Some(GalleryTileKey::ClearSelection);
+        }
+        return None;
+    }
+    if !viewer_open && is_item_menu_key(key, shift, control, alt, platform) {
+        return Some(GalleryTileKey::OpenItemMenu);
+    }
+    None
 }
 
 // ----------------------------------------------------------------
@@ -2963,6 +3036,48 @@ fn gallery_grid<T: 'static>(
         .children(rows)
 }
 
+/// Make one gallery tile or row a keyboard stop and wire
+/// its keys through [`gallery_tile_key`]: Menu or Shift+F10
+/// opens the same item menu a right click or the row menu
+/// control opens, Escape unwinds one layer. The caller
+/// stamps the role and label; this only adds the tab stop,
+/// the announced shortcut and the key handler.
+fn with_tile_keyboard<T: 'static>(
+    element: Stateful<Div>,
+    id: MediaId,
+    state: &GalleryState,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> Stateful<Div> {
+    let menu_open = state.menu_for.is_some();
+    let viewer_open = state.viewer.is_some();
+    let selecting = state.selecting;
+    element.tab_index(0).aria_keyshortcuts("Shift+F10").on_key_down(cx.listener(
+        move |this, event: &KeyDownEvent, _window, cx| {
+            let modifiers = event.keystroke.modifiers;
+            let action = gallery_tile_key(
+                event.keystroke.key.as_str(),
+                modifiers.shift,
+                modifiers.control,
+                modifiers.alt,
+                modifiers.platform,
+                menu_open,
+                viewer_open,
+                selecting,
+            );
+            let action = match action {
+                Some(GalleryTileKey::OpenItemMenu) => MediaAction::OpenItemMenu(id),
+                Some(GalleryTileKey::CloseItemMenu) => MediaAction::CloseItemMenu,
+                Some(GalleryTileKey::CloseViewer) => MediaAction::ViewerClose,
+                Some(GalleryTileKey::ClearSelection) => MediaAction::ClearSelection,
+                None => return,
+            };
+            cx.stop_propagation();
+            on_action(this, action, cx);
+        },
+    ))
+}
+
 /// One grid cell: cover thumbnail, video play disc and
 /// duration, view-once lock with no content, and the
 /// selection ring. The tile carries no kebab disc over its
@@ -3004,8 +3119,16 @@ fn media_cell<T: 'static>(
             }
         }
     };
+    let label = if item.sender.is_empty() {
+        item.kind.label().to_string()
+    } else {
+        format!("{} from {}", item.kind.label(), item.sender)
+    };
     let mut tile = div()
         .id(("media-cell", index))
+        .role(Role::Button)
+        .aria_label(label)
+        .aria_selected(selected)
         .size(px(cell))
         .flex_none()
         .relative()
@@ -3092,19 +3215,21 @@ fn media_cell<T: 'static>(
     }
     let id = item.id;
     let selecting = state.selecting;
-    tile.on_mouse_down(
-        MouseButton::Right,
-        cx.listener(move |this, _event, _window, cx| {
-            on_action(this, MediaAction::OpenItemMenu(id), cx);
-        }),
-    )
-    .on_click(cx.listener(move |this, _event, _window, cx| {
-        if selecting {
-            on_action(this, MediaAction::ToggleSelect(id), cx);
-        } else {
-            on_action(this, MediaAction::OpenItem(id), cx);
-        }
-    }))
+    let tile = tile
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, _event, _window, cx| {
+                on_action(this, MediaAction::OpenItemMenu(id), cx);
+            }),
+        )
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            if selecting {
+                on_action(this, MediaAction::ToggleSelect(id), cx);
+            } else {
+                on_action(this, MediaAction::OpenItem(id), cx);
+            }
+        }));
+    with_tile_keyboard(tile, id, state, cx, on_action)
 }
 
 /// Document and link rows: icon disc, title over subtitle,
@@ -3143,8 +3268,12 @@ fn gallery_rows<T: 'static>(
             let id = item.id;
             let selecting = props.state.selecting;
             let selected = props.state.selection.contains(&item.id);
-            div()
+            let row_label = title.clone();
+            let row = div()
                 .id(("media-row", index))
+                .role(Role::Button)
+                .aria_label(row_label)
+                .aria_selected(selected)
                 .px(px(theme.spacing.s4))
                 .py(px(theme.spacing.s3))
                 .flex()
@@ -3225,8 +3354,8 @@ fn gallery_rows<T: 'static>(
                     } else {
                         on_action(this, MediaAction::OpenItem(id), cx);
                     }
-                }))
-                .into_any_element()
+                }));
+            with_tile_keyboard(row, id, props.state, cx, on_action).into_any_element()
         })
         .collect();
     div().py(px(theme.spacing.s2)).flex().flex_col().children(rows)
@@ -5323,6 +5452,60 @@ mod tests {
         assert!(gallery.selecting, "selection survives the menu");
         assert!(gallery.escape(), "selection closes next");
         assert!(!gallery.escape(), "nothing left to close");
+    }
+
+    #[test]
+    fn item_menu_key_is_menu_or_shift_f10_only() {
+        assert!(is_item_menu_key("menu", false, false, false, false));
+        assert!(is_item_menu_key("contextmenu", false, false, false, false));
+        assert!(is_item_menu_key("f10", true, false, false, false), "Shift+F10");
+        assert!(!is_item_menu_key("f10", false, false, false, false), "plain F10");
+        assert!(!is_item_menu_key("f10", true, true, false, false), "Control chord");
+        assert!(!is_item_menu_key("menu", false, false, true, false), "Alt chord");
+        assert!(!is_item_menu_key("menu", false, false, false, true), "platform chord");
+        assert!(!is_item_menu_key("enter", false, false, false, false));
+        assert!(!is_item_menu_key("m", false, false, false, false));
+    }
+
+    #[test]
+    fn tile_key_opens_menu_and_escape_unwinds_like_the_state() {
+        // Menu key on a focused tile, nothing else open.
+        assert_eq!(
+            gallery_tile_key("menu", false, false, false, false, false, false, false),
+            Some(GalleryTileKey::OpenItemMenu)
+        );
+        // A menu already open elsewhere retargets to the
+        // focused tile instead of closing.
+        assert_eq!(
+            gallery_tile_key("f10", true, false, false, false, true, false, true),
+            Some(GalleryTileKey::OpenItemMenu)
+        );
+        // The viewer covers the gallery: no menu under it.
+        assert_eq!(gallery_tile_key("menu", false, false, false, false, false, true, false), None);
+        // Escape layers match GalleryState::escape order.
+        assert_eq!(
+            gallery_tile_key("escape", false, false, false, false, true, true, true),
+            Some(GalleryTileKey::CloseItemMenu)
+        );
+        assert_eq!(
+            gallery_tile_key("escape", false, false, false, false, false, true, true),
+            Some(GalleryTileKey::CloseViewer)
+        );
+        assert_eq!(
+            gallery_tile_key("escape", false, false, false, false, false, false, true),
+            Some(GalleryTileKey::ClearSelection)
+        );
+        assert_eq!(
+            gallery_tile_key("escape", false, false, false, false, false, false, false),
+            None,
+            "nothing to unwind, the shell keeps the key"
+        );
+        assert_eq!(
+            gallery_tile_key("escape", false, true, false, false, true, false, false),
+            None,
+            "modified Escape is not the unwind key"
+        );
+        assert_eq!(gallery_tile_key("down", false, false, false, false, false, false, false), None);
     }
 
     #[test]
