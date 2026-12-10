@@ -152,8 +152,8 @@ use gpui::{
 
 use crate::a11y::{self, FocusEntry, FocusGroup, FocusRegistry};
 use crate::backend::{
-    BackendEvent, BackendPort, CommunityActionKind, ContactLookup, DemoBackend, OutgoingMedia,
-    OutgoingMediaKind,
+    BackendEvent, BackendPort, CallControlKind, CallPhase as BackendCallPhase, CommunityActionKind,
+    ContactLookup, DemoBackend, OutgoingMedia, OutgoingMediaKind,
 };
 use crate::business::{self, BusinessAction, BusinessState};
 use crate::calls::{self, CallsAction, CallsState};
@@ -231,6 +231,17 @@ fn photo_source(photo: Option<&PhotoBytes>) -> Option<(PhotoBytes, ImageSource)>
 /// shell, and this helper does not claim it.
 fn chat_photo_source(chat: &crate::model::Chat) -> Option<ImageSource> {
     chat.photo.as_deref().and_then(crate::avatar::photo_source)
+}
+
+/// The local camera preview frame as an image source:
+/// decoded RGBA pixels encoded once for the image
+/// facade. A malformed frame (zero size, short buffer)
+/// paints nothing, never a stretched guess.
+fn preview_source(rgba: &[u8], width: u32, height: u32) -> Option<ImageSource> {
+    let image = image::RgbaImage::from_raw(width, height, rgba.to_vec())?;
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(image).write_to(&mut png, image::ImageFormat::Png).ok()?;
+    crate::avatar::photo_source(&png.into_inner())
 }
 
 /// The app data directory the egui app and the backend
@@ -782,6 +793,18 @@ pub enum ShellMode {
     Live,
 }
 
+/// One dispatched outgoing call awaiting adoption: the
+/// chat it belongs to (`None` for a link join), its
+/// kind, and the approval choice a created link armed
+/// for its join, applied once the call goes Active.
+struct PendingOutgoingCall {
+    chat_id: Option<ChatId>,
+    video: bool,
+    group: bool,
+    link: bool,
+    approval: Option<bool>,
+}
+
 // ---------------------------------------------------------------------------
 // Entity
 // ---------------------------------------------------------------------------
@@ -864,6 +887,17 @@ pub struct Shell {
     /// Peers whose call history was cleared here; the port
     /// has no history delete yet.
     calls_cleared_peers: HashSet<String>,
+    /// An outgoing call start or link join dispatched
+    /// and awaiting its first phase report, which
+    /// adopts the stage. The flags arm only when the
+    /// dispatch actually left, the egui rule, so a dead
+    /// channel never paints a later call with this
+    /// start's kind.
+    pending_outgoing_call: Option<PendingOutgoingCall>,
+    /// A dial lookup that resolved, queued by the event
+    /// drain; the render pass opens the chat and starts
+    /// the voice call, the egui dial resolution.
+    pending_dial_call: Option<ChatId>,
     business_state: BusinessState,
     business_catalog: business::CatalogData,
     business_profile: business::ProfileLoad,
@@ -1045,6 +1079,8 @@ impl Shell {
             search_state: SearchState::new(),
             calls_state: CallsState::new(),
             calls_cleared_peers: HashSet::new(),
+            pending_outgoing_call: None,
+            pending_dial_call: None,
             business_state: BusinessState::default(),
             // Landed and empty: no catalog fetch stands
             // behind the port yet, so the page paints its empty
@@ -1299,6 +1335,11 @@ impl Shell {
                     }
                 }
                 BackendEvent::ActionFailed(message) => {
+                    // A refused call start answers this
+                    // way; its adoption flags retire with
+                    // the notice so no later call adopts
+                    // under this start's kind.
+                    self.pending_outgoing_call = None;
                     self.pending_notices.push(message);
                 }
                 BackendEvent::CommunityActionSettled { community_id, action, success, message } => {
@@ -1316,12 +1357,27 @@ impl Shell {
                     });
                 }
                 BackendEvent::ContactResolved(chat_id) => {
-                    self.new_chat_state.settle_lookup_resolved();
-                    self.pending_open_chat = Some(chat_id);
+                    // The dial sheet's lookup and the
+                    // new-chat lookup share the wire
+                    // answer; the sheet's in-flight input
+                    // is the claim, and a resolution it
+                    // owns starts the voice call instead
+                    // of only opening the chat.
+                    if self.calls_state.dial.checking.is_some() {
+                        self.calls_state.note_dial_resolved();
+                        self.pending_dial_call = Some(chat_id);
+                    } else {
+                        self.new_chat_state.settle_lookup_resolved();
+                        self.pending_open_chat = Some(chat_id);
+                    }
                     roster_moved = true;
                 }
                 BackendEvent::ContactNotFound(ContactLookup::Phone(digits)) => {
-                    self.new_chat_state.settle_phone_not_found(&digits);
+                    if self.calls_state.dial.checking.as_deref() == Some(digits.as_str()) {
+                        self.calls_state.note_dial_not_found(&digits);
+                    } else {
+                        self.new_chat_state.settle_phone_not_found(&digits);
+                    }
                 }
                 BackendEvent::ContactNotFound(ContactLookup::Username(handle)) => {
                     self.new_chat_state.settle_username_not_found(&handle);
@@ -1330,7 +1386,234 @@ impl Shell {
                     self.new_chat_state.settle_username_key_required(&handle);
                 }
                 BackendEvent::ContactLookupFailed(message) => {
-                    self.new_chat_state.settle_lookup_failed(message);
+                    if self.calls_state.dial.checking.is_some() {
+                        self.calls_state.note_dial_failed(message);
+                    } else {
+                        self.new_chat_state.settle_lookup_failed(message);
+                    }
+                }
+                BackendEvent::IncomingCall { call_id, chat_id, video, group } => {
+                    let title = self
+                        .model()
+                        .chat(chat_id)
+                        .map(|chat| chat.name.clone())
+                        .filter(|name| !name.trim().is_empty() && !name.contains('@'))
+                        .unwrap_or_else(|| calls::s("call.unknown_caller", self.locale).to_owned());
+                    self.calls_state.note_incoming(calls::PendingIncoming {
+                        call_id,
+                        peer_id: chat_id.0.to_string(),
+                        title,
+                        kind: calls::CallKind::from_video(video),
+                        group,
+                        started_at: self.snapshot_now_unix(),
+                    });
+                }
+                BackendEvent::CallPhaseChanged { call_id, chat_id, phase, seconds, reason } => {
+                    self.on_call_phase(call_id, chat_id, phase, seconds, reason);
+                }
+                BackendEvent::CallEndedElsewhere { call_id, answered, .. } => {
+                    // Only the ringing call on stage ends
+                    // this way; a call past ringing records
+                    // through its own end event.
+                    let ringing = self.calls_state.active.as_ref().is_some_and(|call| {
+                        call.call_id == call_id
+                            && call.phase == calls::CallPhase::Incoming
+                            && !call.shape.outgoing
+                    });
+                    if ringing {
+                        if let Some(call) = self.calls_state.active.as_mut() {
+                            call.reason = Some(
+                                calls::s(
+                                    if answered {
+                                        "call.answered_elsewhere"
+                                    } else {
+                                        "call.declined_elsewhere"
+                                    },
+                                    self.locale,
+                                )
+                                .to_owned(),
+                            );
+                        }
+                        if let Some(ended) = self.calls_state.note_ended_elsewhere() {
+                            if let Some(reason) = ended.reason {
+                                self.pending_notices.push(reason);
+                            }
+                        }
+                    } else if self
+                        .calls_state
+                        .pending_incoming
+                        .as_ref()
+                        .is_some_and(|pending| pending.call_id == call_id)
+                    {
+                        self.calls_state.pending_incoming = None;
+                    }
+                }
+                BackendEvent::CallMissed { chat_id } => {
+                    // It never rang here; name it, the
+                    // egui missed-call notice.
+                    let title = chat_id
+                        .and_then(|id| self.model().chat(id))
+                        .map(|chat| chat.name.as_str())
+                        .filter(|name| !name.trim().is_empty() && !name.contains('@'));
+                    self.pending_notices.push(match title {
+                        Some(title) => format!("Missed call from {title}"),
+                        None => "Missed call".to_owned(),
+                    });
+                }
+                BackendEvent::CallHistoryChanged => {}
+                BackendEvent::CallParticipants(participants) => {
+                    // Rows resolve before the stage borrow:
+                    // names and photos read the model.
+                    let locale = self.locale;
+                    let roster: Vec<calls::Participant> = participants
+                        .iter()
+                        .map(|participant| {
+                            let mut row = calls::Participant::new(
+                                participant.address.clone(),
+                                participant
+                                    .name
+                                    .clone()
+                                    .unwrap_or_else(|| calls::s("call.unknown", locale).to_owned()),
+                            );
+                            row.is_self = participant.is_self;
+                            row.hand_raised = participant.hand_raised;
+                            row.sharing = participant.sharing;
+                            row.state = participant.state.clone();
+                            row.avatar = participant
+                                .chat_id
+                                .and_then(|id| self.model().chat(id))
+                                .and_then(chat_photo_source);
+                            row
+                        })
+                        .collect();
+                    if let Some(call) = self.calls_state.active.as_mut() {
+                        // A roster carrying the self
+                        // participant with the hand state
+                        // the oldest send set confirms that
+                        // send, in send order; a snapshot
+                        // that disagrees settles nothing.
+                        let hand_confirmed = call
+                            .oldest_control_target(calls::ControlKind::Hand)
+                            .is_some_and(|target| {
+                                participants
+                                    .iter()
+                                    .find(|participant| participant.is_self)
+                                    .is_some_and(|me| me.hand_raised == target)
+                            });
+                        if hand_confirmed {
+                            call.settle_control(calls::ControlKind::Hand);
+                        }
+                        call.apply_roster(roster);
+                    }
+                }
+                BackendEvent::CallReaction { address, emoji } => {
+                    if let Some(call) = self.calls_state.active.as_mut() {
+                        if self.backend.own_addresses().iter().any(|own| own == &address) {
+                            // My own reaction echoed back
+                            // confirms the oldest send.
+                            call.my_reaction = emoji;
+                            call.settle_control(calls::ControlKind::Reaction);
+                        } else if let Some(participant) =
+                            call.participants.iter_mut().find(|p| p.id == address)
+                        {
+                            participant.reaction = emoji;
+                        }
+                    }
+                }
+                BackendEvent::CallWaitingRoom { is_admin, approval_required, users } => {
+                    let locale = self.locale;
+                    let users: Vec<calls::WaitingUser> = users
+                        .into_iter()
+                        .map(|user| calls::WaitingUser {
+                            id: user.address,
+                            name: user
+                                .name
+                                .or(user.phone)
+                                .unwrap_or_else(|| calls::s("call.unknown", locale).to_owned()),
+                        })
+                        .collect();
+                    if let Some(call) = self.calls_state.active.as_mut() {
+                        call.apply_waiting(calls::WaitingRoom {
+                            is_admin,
+                            approval_required,
+                            users,
+                        });
+                    }
+                }
+                BackendEvent::CallAudioState { muted, speaker } => {
+                    if let Some(call) = self.calls_state.active.as_mut() {
+                        // Each carried field is
+                        // authoritative and settles the
+                        // oldest unsettled send of its kind.
+                        if let Some(muted) = muted {
+                            call.muted = muted;
+                            call.settle_control(calls::ControlKind::Mute);
+                        }
+                        if let Some(speaker) = speaker {
+                            call.speaker = speaker;
+                            call.settle_control(calls::ControlKind::Speaker);
+                        }
+                    }
+                }
+                BackendEvent::CallVideoState { local_on, remote_on, local_note } => {
+                    if let Some(call) = self.calls_state.active.as_mut() {
+                        if call.oldest_control_target(calls::ControlKind::Camera) == Some(local_on)
+                        {
+                            call.settle_control(calls::ControlKind::Camera);
+                        }
+                        call.camera_on = local_on;
+                        call.remote_video_on = remote_on;
+                        call.video_note = local_note;
+                        if local_on || remote_on {
+                            call.kind = calls::CallKind::Video;
+                        }
+                    }
+                }
+                BackendEvent::CallPreviewFrame { rgba, width, height } => {
+                    if let Some(call) = self.calls_state.active.as_mut() {
+                        call.preview = preview_source(&rgba, width, height);
+                    }
+                }
+                BackendEvent::CallLinkCreated { url, video } => {
+                    // The approval choice its dialog
+                    // carried rides with the created link
+                    // to the join, never armed at creation.
+                    let approval = self.calls_state.link_create_approval;
+                    self.calls_state.note_link_created(calls::CreatedLink {
+                        url,
+                        kind: calls::CallKind::from_video(video),
+                        approval,
+                    });
+                }
+                BackendEvent::CallLinkPreview(preview) => {
+                    self.calls_state.note_link_preview(calls::LinkPreview {
+                        url: preview.url,
+                        creator: calls::link_creator_name(
+                            preview.creator_name.as_deref(),
+                            self.locale,
+                        ),
+                        kind: calls::CallKind::from_video(preview.video),
+                        waiting_room: preview.waiting_room,
+                    });
+                    self.redispatch_queued_link_preview();
+                }
+                BackendEvent::CallLinkFailed(message) => {
+                    self.on_call_link_failed(message);
+                }
+                BackendEvent::CallControlFailed { control, message } => {
+                    if let Some(call) = self.calls_state.active.as_mut() {
+                        call.fail_control(match control {
+                            CallControlKind::Mute => calls::ControlKind::Mute,
+                            CallControlKind::Speaker => calls::ControlKind::Speaker,
+                            CallControlKind::Camera => calls::ControlKind::Camera,
+                            CallControlKind::Hand => calls::ControlKind::Hand,
+                            CallControlKind::Reaction => calls::ControlKind::Reaction,
+                            CallControlKind::Approval => calls::ControlKind::Approval,
+                            CallControlKind::WaitingAdmit => calls::ControlKind::WaitingAdmit,
+                            CallControlKind::Invite => calls::ControlKind::Invite,
+                        });
+                    }
+                    self.pending_notices.push(message);
                 }
                 BackendEvent::MediaSaved { path, .. } => {
                     self.pending_notices.push(format!("Saved to {path}"));
@@ -2167,11 +2450,27 @@ impl Shell {
         }
     }
 
+    /// The conversation and info header call buttons:
+    /// the open chat's call through the shared start
+    /// path (a group chat's call belongs to the group).
+    /// With no chat open the native wording answers.
+    fn start_open_chat_call(&mut self, video: bool, cx: &mut Context<Self>) {
+        match self.open_chat {
+            Some(chat_id) => self.start_call_to(chat_id, video, cx),
+            None => self.toast(
+                ToastKind::Info,
+                calls::s("call.open_chat_first", self.locale).to_owned(),
+                None,
+                cx,
+            ),
+        }
+    }
+
     fn on_conversation_action(&mut self, action: ConversationAction, cx: &mut Context<Self>) {
         match action {
             ConversationAction::OpenInfo => self.toggle_drawer(cx),
-            ConversationAction::VideoCall => self.unavailable("Video calls", cx),
-            ConversationAction::VoiceCall => self.unavailable("Voice calls", cx),
+            ConversationAction::VideoCall => self.start_open_chat_call(true, cx),
+            ConversationAction::VoiceCall => self.start_open_chat_call(false, cx),
             ConversationAction::Search => self.open_in_chat_search(cx),
             ConversationAction::More => self.open_menu(MenuKind::ConversationMore, cx),
             ConversationAction::Message(id) => self.open_menu(MenuKind::Message(id), cx),
@@ -2196,8 +2495,8 @@ impl Shell {
                 self.drawer_subpage = page;
                 cx.notify();
             }
-            InfoAction::AudioCall => self.unavailable("Voice calls", cx),
-            InfoAction::VideoCall => self.unavailable("Video calls", cx),
+            InfoAction::AudioCall => self.start_open_chat_call(false, cx),
+            InfoAction::VideoCall => self.start_open_chat_call(true, cx),
             InfoAction::SearchInChat => {
                 self.platform.drawer_open = false;
                 self.open_in_chat_search(cx);
@@ -4341,7 +4640,11 @@ impl Shell {
                 favorite: chat.favorite,
                 locked: self.locked_chats.contains(&chat.id),
                 group: chat.is_group(),
-                channel: false,
+                // Channels and broadcast lists have no
+                // call; the picker and favorites rules
+                // exclude them by this flag, the egui
+                // picker target rule.
+                channel: matches!(chat.kind, ChatKind::Channel | ChatKind::Broadcast),
                 avatar: chat_photo_source(chat),
             })
             .collect();
@@ -4350,19 +4653,16 @@ impl Shell {
             .calls()
             .iter()
             .filter_map(|call| {
-                let peer_id = self
-                    .direct_chat_id(&call.peer)
-                    .map(|id| id.0.to_string())
+                let peer_chat = self.model().chats().iter().find(|chat| chat.name == call.peer);
+                let peer_id = peer_chat
+                    .map(|chat| chat.id.0.to_string())
                     .unwrap_or_else(|| call.peer.clone());
                 if self.calls_cleared_peers.contains(&peer_id) {
                     return None;
                 }
                 Some(calls::HistoryEntry {
                     id: call.id.0.to_string(),
-                    group: self
-                        .direct_chat_id(&call.peer)
-                        .and_then(|id| self.model().chat(id))
-                        .is_some_and(|chat| chat.is_group()),
+                    group: peer_chat.is_some_and(|chat| chat.is_group()),
                     peer_id,
                     peer_name: Some(call.peer.clone()),
                     address: None,
@@ -4400,8 +4700,14 @@ impl Shell {
             history,
             history_load: load,
             portrait: self.platform.mode == LayoutMode::Portrait,
-            live_mode: false,
-            camera_available: false,
+            live_mode: self.mode == ShellMode::Live,
+            // Windows has no camera capture (the camera
+            // crate is a no-op there), so the video disc
+            // is not offered; other platforms keep it,
+            // the egui stage rule. A camera that cannot
+            // open still answers through the video
+            // state's note.
+            camera_available: cfg!(not(target_os = "windows")),
             now_unix: self.snapshot_now_unix(),
             tz_offset_minutes: 0,
             e2ee_footer: true,
@@ -4434,15 +4740,338 @@ impl Shell {
         })
     }
 
-    /// Offline rule from the calls module: a call tap opens
-    /// the chat instead, never a fake call.
-    fn open_call_peer(&mut self, peer_id: &str, cx: &mut Context<Self>) {
+    /// The live-mode gate every call start, link action
+    /// and dial lookup shares, the egui rule: calls work
+    /// in live mode, never as a fake call in the offline
+    /// demo. Returns true when the action may proceed.
+    fn calls_live_gate(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.mode == ShellMode::Live {
+            return true;
+        }
+        self.toast(
+            ToastKind::Info,
+            calls::s("call.live_mode_only", self.locale).to_owned(),
+            None,
+            cx,
+        );
+        false
+    }
+
+    /// The one start path every call entry point shares:
+    /// the conversation and info headers, favorites,
+    /// history call-back, the picker and the dial
+    /// resolution. A group chat's call belongs to the
+    /// group; the Meta AI bot takes no calls; a second
+    /// start while a call stands is refused in the
+    /// native wording. Dispatch only: the stage opens
+    /// when the backend confirms Ringing.
+    fn start_call_to(&mut self, chat_id: ChatId, video: bool, cx: &mut Context<Self>) {
+        if !self.calls_live_gate(cx) {
+            return;
+        }
+        let Some(chat) = self.model().chat(chat_id) else {
+            self.toast(
+                ToastKind::Info,
+                calls::s("call.open_chat_first", self.locale).to_owned(),
+                None,
+                cx,
+            );
+            return;
+        };
+        if chat.meta_ai || matches!(chat.kind, ChatKind::Channel | ChatKind::Broadcast) {
+            return;
+        }
+        if self.calls_state.call_in_progress() || self.pending_outgoing_call.is_some() {
+            self.toast(
+                ToastKind::Info,
+                calls::s("call.already_in_progress", self.locale).to_owned(),
+                None,
+                cx,
+            );
+            return;
+        }
+        let group = chat.is_group();
+        let dispatched = if group {
+            self.backend.start_group_call(chat_id, video)
+        } else {
+            self.backend.start_call(chat_id, video)
+        };
+        match dispatched {
+            Ok(()) => {
+                // The adoption flags arm only when the
+                // start actually left.
+                self.pending_outgoing_call = Some(PendingOutgoingCall {
+                    chat_id: Some(chat_id),
+                    video,
+                    group,
+                    link: false,
+                    approval: None,
+                });
+                self.drain_backend_events();
+            }
+            Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+        }
+        cx.notify();
+    }
+
+    /// A call tap on a calls-surface row: the chat opens
+    /// first and the call starts through the shared
+    /// path, the egui call-back rule. In the demo,
+    /// opening the chat is the whole action.
+    fn call_peer(&mut self, peer_id: &str, video: bool, cx: &mut Context<Self>) {
         match parse_chat_id(peer_id) {
             Some(chat_id) if self.model().chat(chat_id).is_some() => {
                 self.activate_chat(chat_id, cx);
-                self.toast(ToastKind::Info, "Calls are not available in this build yet", None, cx);
+                if self.mode == ShellMode::Live {
+                    self.start_call_to(chat_id, video, cx);
+                }
             }
-            _ => self.unavailable("Calls", cx),
+            _ => self.toast(
+                ToastKind::Info,
+                calls::s("call.open_chat_first", self.locale).to_owned(),
+                None,
+                cx,
+            ),
+        }
+    }
+
+    /// Joins the previewed call link in its previewed
+    /// kind. The approval choice a created link armed
+    /// for this URL rides to the join and applies once
+    /// the call goes Active, never at creation.
+    fn join_call_link(&mut self, cx: &mut Context<Self>) {
+        if !self.calls_live_gate(cx) {
+            return;
+        }
+        let Some(preview) = self.calls_state.standing_preview().cloned() else {
+            return;
+        };
+        if self.calls_state.call_in_progress() || self.pending_outgoing_call.is_some() {
+            self.toast(
+                ToastKind::Info,
+                calls::s("call.already_in_progress", self.locale).to_owned(),
+                None,
+                cx,
+            );
+            return;
+        }
+        let approval = self.calls_state.join_approval_for(&preview.url);
+        match self.backend.join_call_link(&preview.url, preview.kind.is_video()) {
+            Ok(()) => {
+                self.pending_outgoing_call = Some(PendingOutgoingCall {
+                    chat_id: None,
+                    video: preview.kind.is_video(),
+                    group: true,
+                    link: true,
+                    approval,
+                });
+                self.calls_state.sheet = calls::Sheet::None;
+                self.drain_backend_events();
+            }
+            Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+        }
+        cx.notify();
+    }
+
+    /// One phase report: adopt an outgoing call from its
+    /// first Ringing (a link join from its first
+    /// Connecting), move the standing call, and speak
+    /// the ended reason when the backend gave one. The
+    /// history record is the adapter's, filed from the
+    /// tracked facts; no summary card stands behind.
+    fn on_call_phase(
+        &mut self,
+        call_id: String,
+        chat_id: Option<ChatId>,
+        phase: BackendCallPhase,
+        seconds: u32,
+        reason: Option<String>,
+    ) {
+        if self.calls_state.active.is_none() {
+            let adopt = match (&self.pending_outgoing_call, phase) {
+                (Some(pending), BackendCallPhase::Ringing) if !pending.link => {
+                    pending.chat_id == chat_id || chat_id.is_none()
+                }
+                (Some(pending), BackendCallPhase::Connecting) if pending.link => true,
+                _ => false,
+            };
+            if adopt {
+                let pending = self.pending_outgoing_call.take().expect("checked above");
+                let title = if pending.link {
+                    calls::s("call.link_title", self.locale).to_owned()
+                } else {
+                    pending
+                        .chat_id
+                        .and_then(|id| self.model().chat(id))
+                        .map(|chat| chat.name.clone())
+                        .filter(|name| !name.trim().is_empty() && !name.contains('@'))
+                        .unwrap_or_else(|| calls::s("call.unknown", self.locale).to_owned())
+                };
+                let peer_id = pending.chat_id.map(|id| id.0.to_string()).unwrap_or_default();
+                self.calls_state.note_outgoing(calls::ActiveCall::fresh(
+                    call_id,
+                    peer_id,
+                    title,
+                    calls::CallKind::from_video(pending.video),
+                    calls::CallShape { outgoing: true, group: pending.group, link: pending.link },
+                    self.snapshot_now_unix(),
+                ));
+                // The approval choice armed for this
+                // link applies once the call is live;
+                // park it back until Active.
+                if pending.approval.is_some() {
+                    self.pending_outgoing_call = Some(PendingOutgoingCall {
+                        chat_id: None,
+                        video: pending.video,
+                        group: true,
+                        link: true,
+                        approval: pending.approval,
+                    });
+                }
+                return;
+            }
+            if phase == BackendCallPhase::Ended {
+                // A join or start that ended before
+                // adoption (a denied waiting room, a
+                // refused start): speak the reason and
+                // retire the adoption flags.
+                if self.pending_outgoing_call.take().is_some() {
+                    if let Some(reason) = reason {
+                        self.pending_notices.push(reason);
+                    }
+                }
+            }
+            return;
+        }
+        let Some(call) = self.calls_state.active.as_mut() else {
+            return;
+        };
+        if !call.call_id.is_empty() && call.call_id != call_id {
+            // A different call's report (the waiting
+            // offer's end, a previous call's late end)
+            // says nothing about this call's latch.
+            if phase == BackendCallPhase::Ended
+                && self
+                    .calls_state
+                    .pending_incoming
+                    .as_ref()
+                    .is_some_and(|pending| pending.call_id == call_id)
+            {
+                self.calls_state.pending_incoming = None;
+            }
+            return;
+        }
+        call.call_id = call_id;
+        call.seconds = seconds;
+        if phase == BackendCallPhase::Ended {
+            call.reason = reason;
+        }
+        let mapped = match phase {
+            // Our own accept is not a phase change: a
+            // Ringing report while the offer stands
+            // leaves the incoming stage alone.
+            BackendCallPhase::Ringing => {
+                if call.phase == calls::CallPhase::Incoming {
+                    call.action_pending = false;
+                    return;
+                }
+                calls::CallPhase::Ringing
+            }
+            BackendCallPhase::Connecting => calls::CallPhase::Connecting,
+            BackendCallPhase::Active => calls::CallPhase::Active,
+            BackendCallPhase::Ended => calls::CallPhase::Ended,
+        };
+        if let Some(ended) = self.calls_state.note_phase(mapped) {
+            self.pending_outgoing_call = None;
+            if let Some(reason) = ended.reason {
+                self.pending_notices.push(reason);
+            }
+            return;
+        }
+        if mapped == calls::CallPhase::Active {
+            self.apply_pending_link_approval();
+        }
+    }
+
+    /// Applies the approval choice the create dialog
+    /// remembered for the link this device just joined,
+    /// once the call is live and the backend's approval
+    /// handle exists, the egui rule.
+    fn apply_pending_link_approval(&mut self) {
+        let Some(pending) = self.pending_outgoing_call.take() else {
+            return;
+        };
+        if let Some(enabled) = pending.approval {
+            if self.calls_state.active.as_ref().is_some_and(|call| call.shape.link)
+                && self.backend.set_call_approval(enabled).is_ok()
+            {
+                if let Some(call) = self.calls_state.active.as_mut() {
+                    call.note_approval_send(enabled);
+                }
+            }
+        }
+    }
+
+    /// A link create or preview failed. A failure that
+    /// belongs to the join dialog stands inline under
+    /// its field while the field still holds the attempt
+    /// that failed; a stale failure paints nothing and
+    /// the newer link, blocked by the busy guard, is
+    /// dispatched now. With the join dialog closed the
+    /// failure is the create dialog's and stands inline
+    /// there too, the module's failure note.
+    fn on_call_link_failed(&mut self, message: String) {
+        let join_open = self.calls_state.sheet == calls::Sheet::LinkJoin;
+        if join_open {
+            let current = self.calls_state.link_input.trim().to_owned();
+            if !self.calls_state.link_attempt.is_empty() && current == self.calls_state.link_attempt
+            {
+                self.calls_state.link_preview = None;
+                self.calls_state.note_link_failed(message);
+                return;
+            }
+            self.calls_state.link_busy = false;
+            self.redispatch_queued_link_preview();
+            return;
+        }
+        self.calls_state.note_link_failed(message);
+    }
+
+    /// Dispatches the join field's current link when it
+    /// is not the attempt already settled: pasting a
+    /// second link while a resolution is in flight is
+    /// blocked by the busy guard, so its resolution
+    /// goes out when busy clears, the egui rule.
+    fn redispatch_queued_link_preview(&mut self) {
+        if self.calls_state.sheet != calls::Sheet::LinkJoin || self.calls_state.link_busy {
+            return;
+        }
+        let current = self.calls_state.link_input.trim().to_owned();
+        if current.is_empty() || current == self.calls_state.link_attempt {
+            return;
+        }
+        if self.calls_state.link_preview.as_ref().is_some_and(|preview| preview.url == current) {
+            return;
+        }
+        if self.calls_state.apply(CallsAction::PreviewLink) {
+            return;
+        }
+        self.dispatch_link_preview();
+    }
+
+    /// Sends the standing preview attempt through the
+    /// port. A dispatch that never left answers inline
+    /// in the dialog, never a busy flag that only an
+    /// answer event could clear.
+    fn dispatch_link_preview(&mut self) {
+        let link = self.calls_state.link_attempt.clone();
+        if self.mode != ShellMode::Live {
+            self.calls_state
+                .note_link_failed(calls::s("call.live_mode_only", self.locale).to_owned());
+            return;
+        }
+        if let Err(error) = self.backend.preview_call_link(&link) {
+            self.calls_state.note_link_failed(error.to_string());
         }
     }
 
@@ -4453,6 +5082,14 @@ impl Shell {
             self.pending_focus = PendingFocus::Shell;
             cx.notify();
             return;
+        }
+        // Closing the dial sheet abandons its lookup
+        // claim, so a late answer changes nothing, the
+        // egui dial close rule.
+        if action == CallsAction::CloseSheet && self.calls_state.sheet == calls::Sheet::Dialpad {
+            self.calls_state.dial.checking = None;
+            self.calls_state.dial.not_found = None;
+            self.calls_state.dial.error = None;
         }
         let settled = self.calls_state.apply(action.clone());
         if settled {
@@ -4465,62 +5102,235 @@ impl Shell {
                 Some(chat_id) if self.model().chat(chat_id).is_some() => {
                     self.activate_chat(chat_id, cx)
                 }
-                _ => self.unavailable("Open chat", cx),
+                _ => self.toast(
+                    ToastKind::Info,
+                    calls::s("call.open_chat_first", self.locale).to_owned(),
+                    None,
+                    cx,
+                ),
             },
-            CallsAction::StartCall { peer_id, .. } => self.open_call_peer(&peer_id, cx),
+            CallsAction::StartCall { peer_id, kind } => {
+                self.call_peer(&peer_id, kind.is_video(), cx)
+            }
             CallsAction::PickerEnter => match self.calls_state.picker_selected.clone() {
-                Some(peer_id) => self.open_call_peer(&peer_id, cx),
+                Some(peer_id) => self.call_peer(&peer_id, false, cx),
                 None => cx.notify(),
             },
             CallsAction::DialSubmit => {
-                self.calls_state.note_dial_failed(
-                    "Calling a number is not available in this build yet".to_owned(),
-                );
+                // The same LookupContact check the
+                // new-chat dialpad runs; the sheet tracks
+                // the in-flight input so a late outcome
+                // for a replaced input is ignored.
+                if self.mode != ShellMode::Live {
+                    self.calls_state
+                        .note_dial_failed(calls::s("call.live_mode_only", self.locale).to_owned());
+                    cx.notify();
+                    return;
+                }
+                let phone = self.calls_state.dial.number.trim().to_owned();
+                if let Err(error) = self.backend.lookup_contact(&ContactLookup::Phone(phone)) {
+                    self.calls_state.note_dial_failed(error.to_string());
+                }
                 cx.notify();
             }
             CallsAction::CreateLink => {
-                self.calls_state
-                    .note_link_failed("Call links are not available in this build yet".to_owned());
+                if self.mode != ShellMode::Live {
+                    self.calls_state
+                        .note_link_failed(calls::s("call.live_mode_only", self.locale).to_owned());
+                    cx.notify();
+                    return;
+                }
+                let video = self.calls_state.link_create_kind.is_video();
+                if let Err(error) = self.backend.create_call_link(video) {
+                    self.calls_state.note_link_failed(error.to_string());
+                }
                 cx.notify();
             }
             CallsAction::PreviewLink => {
-                self.calls_state
-                    .note_link_failed("Call links are not available in this build yet".to_owned());
+                self.dispatch_link_preview();
                 cx.notify();
             }
             CallsAction::CopyLink(url) => {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(url));
                 self.toast(ToastKind::Info, "Call link copied", None, cx);
             }
+            CallsAction::ShareLink(url) => {
+                // Share hands the resolved link to the
+                // send picker, the egui join dialog rule;
+                // closing without sending returns there.
+                self.calls_state.apply(CallsAction::OpenLinkSend { url, from_join: true });
+                cx.notify();
+            }
             CallsAction::SendLinkTo(peer_id) => {
                 let url = self.calls_state.link_send_url.clone();
                 match parse_chat_id(&peer_id) {
-                    Some(chat_id) if self.backend.send_message(chat_id, &url).is_ok() => {
-                        self.activate_chat(chat_id, cx)
+                    Some(chat_id) if !url.is_empty() => {
+                        match self.backend.send_message(chat_id, &url) {
+                            Ok(_) => {
+                                self.drain_backend_events();
+                                self.activate_chat(chat_id, cx);
+                            }
+                            Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+                        }
                     }
-                    _ => self.unavailable("Send call link", cx),
+                    _ => self.toast(
+                        ToastKind::Info,
+                        calls::s("call.open_chat_first", self.locale).to_owned(),
+                        None,
+                        cx,
+                    ),
                 }
             }
             CallsAction::ClearPeerHistory(peer_id) => {
+                // No backend command deletes call
+                // history; the clear stands locally for
+                // this session, as before, and never
+                // pretends to sync.
                 self.calls_cleared_peers.insert(peer_id);
                 cx.notify();
             }
-            CallsAction::RetryHistory => self.unavailable("Call history refresh", cx),
-            CallsAction::ShareLink(_) => self.unavailable("Share call link", cx),
-            CallsAction::JoinLink => self.unavailable("Join call link", cx),
-            // No live call ever stands in this shell, so the
-            // in-call caller halves have nothing to settle.
-            CallsAction::AcceptCall
-            | CallsAction::DeclineCall
-            | CallsAction::EndCall
-            | CallsAction::ToggleControl(_)
-            | CallsAction::SendReaction(_)
-            | CallsAction::InviteParticipant(_)
-            | CallsAction::AdmitWaiting(_)
-            | CallsAction::DenyWaiting(_)
-            | CallsAction::ToggleApproval(_) => self.unavailable("Calls", cx),
-            _ => self.unavailable("Call action", cx),
+            CallsAction::RetryHistory => match self.backend.request_call_history() {
+                Ok(()) => {
+                    self.drain_backend_events();
+                    cx.notify();
+                }
+                Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+            },
+            CallsAction::JoinLink => self.join_call_link(cx),
+            CallsAction::AcceptCall => {
+                self.dispatch_call_action(|backend| backend.accept_call(), cx)
+            }
+            CallsAction::DeclineCall => {
+                self.dispatch_call_action(|backend| backend.reject_call(), cx)
+            }
+            CallsAction::EndCall => self.dispatch_call_action(|backend| backend.end_call(), cx),
+            CallsAction::ToggleControl(kind) => {
+                // The flip already settled the display
+                // and queued its backup; a dispatch that
+                // never left rolls exactly that flip
+                // back, because no answer event can come.
+                let value = self.calls_state.active.as_ref().map(|call| match kind {
+                    calls::ControlKind::Mute => call.muted,
+                    calls::ControlKind::Speaker => call.speaker,
+                    calls::ControlKind::Camera => call.camera_on,
+                    calls::ControlKind::Hand => call.hand_raised,
+                    _ => false,
+                });
+                let Some(value) = value else {
+                    cx.notify();
+                    return;
+                };
+                let dispatched = match kind {
+                    calls::ControlKind::Mute => self.backend.set_call_muted(value),
+                    calls::ControlKind::Speaker => self.backend.set_call_speaker(value),
+                    calls::ControlKind::Camera => self.backend.set_call_video(value),
+                    calls::ControlKind::Hand => self.backend.set_call_hand_raised(value),
+                    _ => Ok(()),
+                };
+                if let Err(error) = dispatched {
+                    if let Some(call) = self.calls_state.active.as_mut() {
+                        call.fail_control(kind);
+                    }
+                    self.toast(ToastKind::Info, error.to_string(), None, cx);
+                }
+                cx.notify();
+            }
+            CallsAction::SendReaction(_) => {
+                let emoji =
+                    self.calls_state.active.as_ref().and_then(|call| call.my_reaction.clone());
+                if let Err(error) = self.backend.send_call_reaction(emoji.as_deref()) {
+                    if let Some(call) = self.calls_state.active.as_mut() {
+                        call.fail_control(calls::ControlKind::Reaction);
+                    }
+                    self.toast(ToastKind::Info, error.to_string(), None, cx);
+                }
+                cx.notify();
+            }
+            CallsAction::InviteParticipant(peer_id) => {
+                let dispatched = parse_chat_id(&peer_id)
+                    .ok_or_else(|| "That contact is no longer available.".to_owned())
+                    .and_then(|chat_id| {
+                        self.backend
+                            .invite_call_participant(chat_id)
+                            .map_err(|error| error.to_string())
+                    });
+                match dispatched {
+                    Ok(address) => {
+                        // Settlement matches the roster
+                        // snapshot's identity for the
+                        // invitee, not the picker row.
+                        if let Some(call) = self.calls_state.active.as_mut() {
+                            call.retarget_invite(&address);
+                        }
+                    }
+                    Err(message) => {
+                        if let Some(call) = self.calls_state.active.as_mut() {
+                            call.fail_control(calls::ControlKind::Invite);
+                        }
+                        self.toast(ToastKind::Info, message, None, cx);
+                    }
+                }
+                cx.notify();
+            }
+            CallsAction::AdmitWaiting(address) => self.dispatch_waiting(&address, true, cx),
+            CallsAction::DenyWaiting(address) => self.dispatch_waiting(&address, false, cx),
+            CallsAction::ToggleApproval(enabled) => {
+                if let Err(error) = self.backend.set_call_approval(enabled) {
+                    if let Some(call) = self.calls_state.active.as_mut() {
+                        call.fail_control(calls::ControlKind::Approval);
+                        if let Some(waiting) = call.waiting.as_mut() {
+                            waiting.approval_required = !enabled;
+                        }
+                    }
+                    self.toast(ToastKind::Info, error.to_string(), None, cx);
+                }
+                cx.notify();
+            }
+            _ => cx.notify(),
         }
+    }
+
+    /// Accept, decline and end share one dispatch rule:
+    /// the state already latched `action_pending` (and
+    /// the declined flag), and a dispatch that never
+    /// left releases the latch, because it clears only
+    /// in phase events a dead channel cannot produce.
+    fn dispatch_call_action(
+        &mut self,
+        send: impl FnOnce(&mut dyn BackendPort) -> crate::backend::BackendResult<()>,
+        cx: &mut Context<Self>,
+    ) {
+        match send(&mut *self.backend) {
+            Ok(()) => {
+                self.drain_backend_events();
+            }
+            Err(error) => {
+                if let Some(call) = self.calls_state.active.as_mut() {
+                    call.action_pending = false;
+                    call.declined = false;
+                }
+                self.toast(ToastKind::Info, error.to_string(), None, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Admit and deny share the waiting latch: a
+    /// dispatch that never left releases exactly that
+    /// user's latch, the egui waiting queue rule.
+    fn dispatch_waiting(&mut self, address: &str, admit: bool, cx: &mut Context<Self>) {
+        let dispatched = if admit {
+            self.backend.admit_waiting_user(address)
+        } else {
+            self.backend.deny_waiting_user(address)
+        };
+        if let Err(error) = dispatched {
+            if let Some(call) = self.calls_state.active.as_mut() {
+                call.fail_control(calls::ControlKind::WaitingAdmit);
+            }
+            self.toast(ToastKind::Info, error.to_string(), None, cx);
+        }
+        cx.notify();
     }
 
     // -- media --------------------------------------------------------------
@@ -7699,6 +8509,13 @@ impl Render for Shell {
         }
         if let Some(chat_id) = self.pending_open_chat.take() {
             self.activate_chat(chat_id, cx);
+        }
+        if let Some(chat_id) = self.pending_dial_call.take() {
+            // The dial sheet resolved: the chat opens and
+            // the voice call starts through the shared
+            // start path, the egui dial resolution.
+            self.activate_chat(chat_id, cx);
+            self.start_call_to(chat_id, false, cx);
         }
         if let Some(glyph) = self.pending_emoji.take() {
             self.composer.update(cx, |composer, cx| {

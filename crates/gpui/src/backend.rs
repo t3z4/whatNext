@@ -45,6 +45,7 @@
 //! | [`Channel`] | `LiveChannel` |
 //! | [`Community`] | core `Community` / `CommunityOverview` |
 //! | [`Call`] | `CallRecord` / core `CallEntry` (missed is a flag there, a direction here) |
+//! | live call | wire `StartCall` / `StartGroupCall` / `JoinCallLink` and the in-call controls, adopted on `CallChanged`, settled by their typed answer events; the demo backend refuses, the egui live-mode rule |
 //! | [`Settings`] | own profile (name, About, photo bytes) plus privacy commands |
 //! | `Chat.about` / `Chat.photo` | `FetchContactAbout` / `FetchAvatar` answers (`ContactAbout`, `AvatarBytes`) |
 //! | `Message.media_bytes` | wire media thumbnails, upgraded by the `FetchPhoto` answer (`PhotoBytes`); view-once carries none |
@@ -239,6 +240,257 @@ pub enum BackendEvent {
     /// A lookup itself failed, in user words; never
     /// reported as not found.
     ContactLookupFailed(String),
+    /// An incoming call is ringing. Accept or reject it
+    /// through the port; only one call exists at a time,
+    /// so a second offer waits behind the first, the
+    /// backend's ringing-slot rule.
+    IncomingCall {
+        /// Backend call id.
+        call_id: String,
+        /// The caller's chat (the group chat for a group
+        /// invitation), interned even when the roster has
+        /// no row for it yet.
+        chat_id: ChatId,
+        /// Whether the offer asks for video.
+        video: bool,
+        /// A group call invitation.
+        group: bool,
+    },
+    /// The current call changed phase. While `Active`
+    /// the backend re-emits this roughly once a second
+    /// with the running duration. An outgoing call is
+    /// adopted from its first `Ringing` report (a link
+    /// join from its first `Connecting`), the egui rule:
+    /// dispatch alone paints no stage.
+    CallPhaseChanged {
+        /// Backend call id.
+        call_id: String,
+        /// The chat the call belongs to; `None` for a
+        /// call-link call, which has no chat behind it.
+        chat_id: Option<ChatId>,
+        /// New phase.
+        phase: CallPhase,
+        /// Talk duration in seconds (0 until Active).
+        seconds: u32,
+        /// For `Ended`: how it ended, in user words.
+        reason: Option<String>,
+    },
+    /// A call that rang this account ended on another of
+    /// the account's devices. The history entry is filed
+    /// by the adapter either way (incoming, not missed);
+    /// the shell ends a ringing stage it is showing.
+    CallEndedElsewhere {
+        /// Backend call id.
+        call_id: String,
+        /// The caller's chat.
+        chat_id: ChatId,
+        /// True when another device answered; false when
+        /// another device declined.
+        answered: bool,
+    },
+    /// A call rang and ended unanswered without ever
+    /// ringing here (the offer could not be shown, or it
+    /// replayed from the offline queue). The history
+    /// entry is already filed; this names it for the
+    /// shell's notice, the egui rule.
+    CallMissed {
+        /// The caller's chat, when the roster knows it.
+        chat_id: Option<ChatId>,
+    },
+    /// The call history moved: a record landed, an ended
+    /// call filed its entry, or a missed call was
+    /// recorded. History readers repaint from
+    /// [`BackendPort::calls`].
+    CallHistoryChanged,
+    /// The current group or link call's roster, re-sent
+    /// whole on every change; replace, never merge.
+    CallParticipants(Vec<CallParticipant>),
+    /// A participant's in-call reaction changed;
+    /// transient display state the roster snapshots do
+    /// not carry.
+    CallReaction {
+        /// The reacting participant's address.
+        address: String,
+        /// Their current reaction, or `None` when it
+        /// cleared.
+        emoji: Option<String>,
+    },
+    /// The current call's waiting room, re-sent whole on
+    /// every change. Only a hosted call link produces
+    /// these.
+    CallWaitingRoom {
+        /// This device hosts and may admit or deny.
+        is_admin: bool,
+        /// Joining currently requires approval.
+        approval_required: bool,
+        /// The people waiting, in arrival order.
+        users: Vec<CallWaitingUser>,
+    },
+    /// An in-call audio toggle was confirmed by the call
+    /// engine: each carried field is authoritative and
+    /// settles the oldest unsettled send of its kind.
+    CallAudioState {
+        /// Confirmed mute state, when this answers the
+        /// mute toggle.
+        muted: Option<bool>,
+        /// Confirmed speaker state, when this answers
+        /// the speaker toggle.
+        speaker: Option<bool>,
+    },
+    /// The call's video state, confirmed by the engine:
+    /// answers a camera toggle and reports the other
+    /// side as it changes.
+    CallVideoState {
+        /// My camera is sending.
+        local_on: bool,
+        /// The other side's video is on.
+        remote_on: bool,
+        /// Why local video cannot run, in user words,
+        /// when it cannot (no camera, the camera would
+        /// not open).
+        local_note: Option<String>,
+    },
+    /// The local camera's latest preview frame, decoded
+    /// RGBA pixels for the stage's local tile. Only the
+    /// newest matters; the adapter drops stale frames
+    /// the way the wire does. Remote video rides the
+    /// wire as encoded access units and has no port
+    /// vocabulary yet: no decoder stands in this crate,
+    /// so a remote participant keeps the avatar tile
+    /// and never a fake face.
+    CallPreviewFrame {
+        /// RGBA pixels, row-major, `width` by `height`.
+        rgba: Vec<u8>,
+        /// Frame width in pixels.
+        width: u32,
+        /// Frame height in pixels.
+        height: u32,
+    },
+    /// A call link was created, answering
+    /// [`BackendPort::create_call_link`].
+    CallLinkCreated {
+        /// The link URL, ready to share.
+        url: String,
+        /// True for a video link.
+        video: bool,
+    },
+    /// A call link's facts, answering
+    /// [`BackendPort::preview_call_link`].
+    CallLinkPreview(CallLinkPreview),
+    /// Creating or reading a call link failed, in user
+    /// words. Typed so the link dialog shows it where
+    /// the user is looking, never only as a toast.
+    CallLinkFailed(String),
+    /// One in-call control send failed: the event names
+    /// the control, and only that kind's oldest
+    /// unsettled send rolls back, the egui discipline.
+    /// An unrelated generic error never trips a revert.
+    CallControlFailed {
+        /// The control whose send failed.
+        control: CallControlKind,
+        /// Why it failed, in user words.
+        message: String,
+    },
+}
+
+/// Lifecycle of the one live call, in the terms the
+/// stage renders: the wire `CallPhase` whole. Incoming
+/// ringing is its own event, not a phase here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CallPhase {
+    /// Outgoing, ringing at the peer.
+    Ringing,
+    /// Accepted, media path being set up (a link join
+    /// waits for the host here).
+    Connecting,
+    /// Media flowing; the duration counter runs.
+    Active,
+    /// Over; the reason on the event says how.
+    Ended,
+}
+
+/// One in-call control send a failure can name, so the
+/// shell rolls back exactly that kind's oldest queued
+/// backup and no other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CallControlKind {
+    /// Microphone mute.
+    Mute,
+    /// Speaker route.
+    Speaker,
+    /// Camera on or off.
+    Camera,
+    /// Hand raised or lowered.
+    Hand,
+    /// My reaction.
+    Reaction,
+    /// Waiting-room approval toggle.
+    Approval,
+    /// Admit or deny one waiting user.
+    WaitingAdmit,
+    /// Invite one participant.
+    Invite,
+}
+
+/// One participant on a group or link call's roster, as
+/// the call engine's snapshot reports them. The address
+/// is the stable identity (never painted as a name);
+/// `name` is already resolved where the roster or the
+/// member list knows it, and stays `None` rather than
+/// inventing one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallParticipant {
+    /// The participant's wire address.
+    pub address: String,
+    /// The roster chat behind the address, when the
+    /// roster knows one (its photo paints the tile).
+    pub chat_id: Option<ChatId>,
+    /// Display name, when resolved.
+    pub name: Option<String>,
+    /// This device.
+    pub is_self: bool,
+    /// Their hand is raised.
+    pub hand_raised: bool,
+    /// They are sharing their screen.
+    pub sharing: bool,
+    /// The roster's state word ("connected" paints
+    /// nothing; anything else paints verbatim).
+    pub state: String,
+}
+
+/// One person waiting in a call's waiting room for the
+/// host to let them in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallWaitingUser {
+    /// The waiting person's wire address; admit and
+    /// deny name it.
+    pub address: String,
+    /// The roster chat behind the address, when known.
+    pub chat_id: Option<ChatId>,
+    /// Display name, when resolved.
+    pub name: Option<String>,
+    /// Their phone number, when the snapshot carries
+    /// one alongside the address.
+    pub phone: Option<String>,
+}
+
+/// A call link's facts as its preview reported them,
+/// before joining. The creator's name resolves the egui
+/// way (the roster title, else the number for a phone
+/// address, else nothing) and a raw address is never
+/// the name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallLinkPreview {
+    /// The link's canonical URL.
+    pub url: String,
+    /// Creator display name, when resolved.
+    pub creator_name: Option<String>,
+    /// True for a video link. A video link must be
+    /// joined with video endpoints, an audio link
+    /// without them, so the join carries this kind.
+    pub video: bool,
+    /// Joining waits for the host to admit this device.
+    pub waiting_room: bool,
 }
 
 /// Which community action a settlement answers. The
@@ -829,6 +1081,163 @@ pub trait BackendPort {
 
     fn calls(&self) -> Vec<Call>;
     fn missed_call_count(&self) -> usize;
+
+    /// Asks for the call history again, the failed
+    /// view's retry gesture. The wire carries no history
+    /// fetch command: records arrive as
+    /// `CallHistoryRecord` reports and the archive load
+    /// at session start, so the live adapter re-asks for
+    /// the standing lists (the reconnect refresh) and
+    /// the demo data stands already. The default is a
+    /// no-op.
+    fn request_call_history(&mut self) -> BackendResult<()> {
+        Ok(())
+    }
+
+    /// Starts an outgoing 1:1 call to a chat (wire
+    /// `StartCall`). Dispatch only: the stage opens when
+    /// the backend confirms with a `Ringing` phase, the
+    /// egui adoption rule, and a start the backend
+    /// refuses answers [`BackendEvent::ActionFailed`].
+    /// Calls are live only; the demo backend refuses,
+    /// the egui live-mode rule, and never paints a fake
+    /// call. The default refuses.
+    fn start_call(&mut self, _chat_id: ChatId, _video: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("calls"))
+    }
+
+    /// Starts an outgoing group call bound to a group
+    /// chat (wire `StartGroupCall`): the group's current
+    /// members are rung, the roster answers on
+    /// [`BackendEvent::CallParticipants`]. Same
+    /// settlement as [`BackendPort::start_call`].
+    fn start_group_call(&mut self, _chat_id: ChatId, _video: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("calls"))
+    }
+
+    /// Accepts the ringing incoming call (wire
+    /// `AcceptCall`). The phase events confirm it; the
+    /// shell latches its discs until one lands.
+    fn accept_call(&mut self) -> BackendResult<()> {
+        Err(BackendError::Unsupported("calls"))
+    }
+
+    /// Rejects the ringing incoming call (wire
+    /// `RejectCall`): declining is an answer, so its
+    /// history entry is incoming, never missed.
+    fn reject_call(&mut self) -> BackendResult<()> {
+        Err(BackendError::Unsupported("calls"))
+    }
+
+    /// Ends the current call, ringing or active (wire
+    /// `EndCall`).
+    fn end_call(&mut self) -> BackendResult<()> {
+        Err(BackendError::Unsupported("calls"))
+    }
+
+    /// Mutes or unmutes the microphone (wire
+    /// `SetCallMuted`). The shell flips optimistically;
+    /// [`BackendEvent::CallAudioState`] confirms and a
+    /// [`BackendEvent::CallControlFailed`] naming
+    /// [`CallControlKind::Mute`] rolls the flip back.
+    fn set_call_muted(&mut self, _muted: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("calls"))
+    }
+
+    /// Routes call audio to the speaker or back (wire
+    /// `SetCallSpeaker`), settled like the mute toggle.
+    fn set_call_speaker(&mut self, _speaker: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("calls"))
+    }
+
+    /// Turns the local camera on or off (wire
+    /// `SetCallVideo`); on a voice call this upgrades it
+    /// to video. [`BackendEvent::CallVideoState`]
+    /// confirms, a failure rolls the flip back. Where
+    /// no camera can open, the confirmed state carries
+    /// the reason instead of pretending.
+    fn set_call_video(&mut self, _on: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("calls"))
+    }
+
+    /// Raises or lowers my hand (wire
+    /// `SetCallHandRaised`). A roster snapshot carrying
+    /// the self participant with the sent hand state
+    /// settles the send; a failure rolls it back.
+    fn set_call_hand_raised(&mut self, _raised: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("calls"))
+    }
+
+    /// Sends my in-call reaction, or clears it with
+    /// `None` (wire `SendCallReaction`, empty emoji
+    /// clears). No event confirms a reaction; a failure
+    /// answers the oldest unsettled send in order.
+    fn send_call_reaction(&mut self, _emoji: Option<&str>) -> BackendResult<()> {
+        Err(BackendError::Unsupported("calls"))
+    }
+
+    /// Invites one roster chat into the current group
+    /// call and rings them (wire
+    /// `InviteCallParticipant`). Answers the invitee's
+    /// wire address, the identity the roster snapshot
+    /// settles the invite by. A failure rolls nothing
+    /// back; it only releases the invite latch.
+    fn invite_call_participant(&mut self, _chat_id: ChatId) -> BackendResult<String> {
+        Err(BackendError::Unsupported("calls"))
+    }
+
+    /// Lets one waiting person into the current call,
+    /// host side (wire `AdmitWaitingUser`), named by
+    /// the address the waiting-room snapshot carried.
+    /// The next snapshot accounts for the send.
+    fn admit_waiting_user(&mut self, _address: &str) -> BackendResult<()> {
+        Err(BackendError::Unsupported("calls"))
+    }
+
+    /// Refuses one waiting person entry, host side
+    /// (wire `DenyWaitingUser`), settled like the admit.
+    fn deny_waiting_user(&mut self, _address: &str) -> BackendResult<()> {
+        Err(BackendError::Unsupported("calls"))
+    }
+
+    /// Turns the current call's waiting-room approval
+    /// on or off, host side (wire `SetCallApproval`).
+    /// The waiting-room snapshot carries the standing
+    /// value and settles the send when it reports the
+    /// sent one; a failure restores nothing.
+    fn set_call_approval(&mut self, _enabled: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("calls"))
+    }
+
+    /// Creates a call link others can join (wire
+    /// `CreateCallLink`), answered by
+    /// [`BackendEvent::CallLinkCreated`] or
+    /// [`BackendEvent::CallLinkFailed`]. The approval
+    /// choice its dialog carried cannot arm at creation
+    /// (the backend exposes approval only through the
+    /// live call), so it rides to the join, the egui
+    /// rule.
+    fn create_call_link(&mut self, _video: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("calls"))
+    }
+
+    /// Reads a call link's facts before joining (wire
+    /// `PreviewCallLink`), answered by
+    /// [`BackendEvent::CallLinkPreview`] or
+    /// [`BackendEvent::CallLinkFailed`].
+    fn preview_call_link(&mut self, _link: &str) -> BackendResult<()> {
+        Err(BackendError::Unsupported("calls"))
+    }
+
+    /// Joins a call through a call link (wire
+    /// `JoinCallLink`) in the kind its preview reported.
+    /// The call then behaves like a group call, adopted
+    /// from its first `Connecting` phase; a waiting room
+    /// holds it there until the host admits this device,
+    /// and a denial ends it with the reason spoken.
+    fn join_call_link(&mut self, _link: &str, _video: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("calls"))
+    }
 
     // -- labels and contact lookup -------------------------------------------
 
@@ -1830,6 +2239,83 @@ impl BackendPort for DemoBackend {
         self.model.missed_call_count()
     }
 
+    // Calls are live only, the egui live-mode rule: the
+    // offline demo has no peer, no media path and no
+    // link server, so every call action refuses instead
+    // of staging a fake call. The shell speaks the
+    // live-mode wording; the history above is the demo
+    // log and stands as data.
+    fn start_call(&mut self, chat_id: ChatId, _video: bool) -> BackendResult<()> {
+        self.require_chat(chat_id)?;
+        Err(BackendError::Unsupported("calls"))
+    }
+
+    fn start_group_call(&mut self, chat_id: ChatId, _video: bool) -> BackendResult<()> {
+        self.require_chat(chat_id)?;
+        Err(BackendError::Unsupported("calls"))
+    }
+
+    fn accept_call(&mut self) -> BackendResult<()> {
+        Err(BackendError::Unsupported("calls"))
+    }
+
+    fn reject_call(&mut self) -> BackendResult<()> {
+        Err(BackendError::Unsupported("calls"))
+    }
+
+    fn end_call(&mut self) -> BackendResult<()> {
+        Err(BackendError::Unsupported("calls"))
+    }
+
+    fn set_call_muted(&mut self, _muted: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("calls"))
+    }
+
+    fn set_call_speaker(&mut self, _speaker: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("calls"))
+    }
+
+    fn set_call_video(&mut self, _on: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("calls"))
+    }
+
+    fn set_call_hand_raised(&mut self, _raised: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("calls"))
+    }
+
+    fn send_call_reaction(&mut self, _emoji: Option<&str>) -> BackendResult<()> {
+        Err(BackendError::Unsupported("calls"))
+    }
+
+    fn invite_call_participant(&mut self, chat_id: ChatId) -> BackendResult<String> {
+        self.require_chat(chat_id)?;
+        Err(BackendError::Unsupported("calls"))
+    }
+
+    fn admit_waiting_user(&mut self, _address: &str) -> BackendResult<()> {
+        Err(BackendError::Unsupported("calls"))
+    }
+
+    fn deny_waiting_user(&mut self, _address: &str) -> BackendResult<()> {
+        Err(BackendError::Unsupported("calls"))
+    }
+
+    fn set_call_approval(&mut self, _enabled: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("calls"))
+    }
+
+    fn create_call_link(&mut self, _video: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("calls"))
+    }
+
+    fn preview_call_link(&mut self, _link: &str) -> BackendResult<()> {
+        Err(BackendError::Unsupported("calls"))
+    }
+
+    fn join_call_link(&mut self, _link: &str, _video: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("calls"))
+    }
+
     fn labels(&self) -> Vec<Label> {
         self.model.labels().into_iter().cloned().collect()
     }
@@ -2467,6 +2953,38 @@ mod tests {
         assert_eq!(calls.len(), 3);
         assert!(calls.windows(2).all(|pair| pair[0].started_at >= pair[1].started_at));
         assert_eq!(backend.missed_call_count(), 1);
+
+        // Calls are live only: every call action refuses
+        // in demo and queues nothing, never a fake call.
+        // The history retry is the one no-op, because the
+        // demo log stands already.
+        let refused = Err(BackendError::Unsupported("calls"));
+        assert_eq!(backend.start_call(ChatId(1), false), refused);
+        assert_eq!(backend.start_group_call(ChatId(1), true), refused);
+        assert_eq!(
+            backend.start_call(ChatId(99), false),
+            Err(BackendError::UnknownChat(ChatId(99)))
+        );
+        assert_eq!(backend.accept_call(), refused);
+        assert_eq!(backend.reject_call(), refused);
+        assert_eq!(backend.end_call(), refused);
+        assert_eq!(backend.set_call_muted(true), refused);
+        assert_eq!(backend.set_call_speaker(true), refused);
+        assert_eq!(backend.set_call_video(true), refused);
+        assert_eq!(backend.set_call_hand_raised(true), refused);
+        assert_eq!(backend.send_call_reaction(Some("\u{1f44d}")), refused);
+        assert_eq!(
+            backend.invite_call_participant(ChatId(1)),
+            Err(BackendError::Unsupported("calls"))
+        );
+        assert_eq!(backend.admit_waiting_user("10000000001@s.whatsapp.net"), refused);
+        assert_eq!(backend.deny_waiting_user("10000000001@s.whatsapp.net"), refused);
+        assert_eq!(backend.set_call_approval(true), refused);
+        assert_eq!(backend.create_call_link(true), refused);
+        assert_eq!(backend.preview_call_link("https://call.whatsapp.com/video/x"), refused);
+        assert_eq!(backend.join_call_link("https://call.whatsapp.com/video/x", true), refused);
+        assert_eq!(backend.request_call_history(), Ok(()));
+        assert_eq!(backend.calls().len(), 3, "a refused call files no history");
 
         let events = backend.drain_events();
         assert!(events.contains(&BackendEvent::StatusSeen(StatusId(1))));

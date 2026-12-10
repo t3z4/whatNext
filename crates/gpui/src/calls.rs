@@ -1597,6 +1597,34 @@ impl ActiveCall {
         self.note_control_send(ControlKind::Invite);
     }
 
+    /// Re-keys the standing invite send to the identity
+    /// the roster snapshot will carry. The picker names
+    /// a roster row; the backend answers the invitee's
+    /// wire address, and settlement matches that.
+    pub fn retarget_invite(&mut self, user_id: &str) {
+        if self.invite_pending.is_some() {
+            self.invite_pending = Some(user_id.to_owned());
+        }
+    }
+
+    /// The value the oldest unsettled boolean send of
+    /// one kind set, when one stands: a confirmation
+    /// carrying exactly this value settles that send,
+    /// in send order, and a snapshot that disagrees (or
+    /// is stale) settles nothing. The egui hand and
+    /// video settlement rule.
+    #[must_use]
+    pub fn oldest_control_target(&self, kind: ControlKind) -> Option<bool> {
+        let queue = match kind {
+            ControlKind::Mute => &self.mute_queue,
+            ControlKind::Speaker => &self.speaker_queue,
+            ControlKind::Camera => &self.camera_queue,
+            ControlKind::Hand => &self.hand_queue,
+            _ => return None,
+        };
+        queue.first().map(|backup| !backup)
+    }
+
     /// Applies a roster snapshot: participants replace,
     /// reactions survive by participant id (snapshots do
     /// not carry them), a settled invite and waiting sends
