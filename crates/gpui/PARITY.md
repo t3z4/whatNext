@@ -554,3 +554,52 @@ Main and staging are never touched. PR #624 stays draft.
     is the white `ON_SCRIM` token in both schemes, in the
     viewer, the grid and staged marks, and the
     conversation photo meta overlay.
+- Batch 10 chat list and info count lane (branch
+  `fix/gpui-chatlist-batch10`): the batch 9 media lane
+  finding on mobile chat rows, the info root media count,
+  and the batch 8 critic items on the conversation stream
+  margin and the new chat About line.
+  - Chat rows stand at full panel width with a shrinkable
+    text column (`min_w(0)` on the column, the name and
+    the preview, the same rule the communities overview
+    rows use), so on the 405 pt mobile panel and the
+    440 pt desktop panel the preview truncates with an
+    ellipsis inside the inset and the trailing time, pin
+    and unread badge stay whole at the right edge instead
+    of being pushed past it. Header title, search pill,
+    archived entry and empty-state lines shrink or wrap
+    the same way.
+  - Info dock media counts come from one rule,
+    `MediaCounts::from_messages`, shared by the shell
+    drawer and the shot driver: photos are image
+    messages, docs are document messages, links are text
+    messages carrying a URL, matching the gallery items
+    behind the tabs. The shot driver now stands the root
+    and the media sub-page on the same chat counted from
+    the same messages, so the root entry row prints 1
+    over the one-item gallery instead of 0.
+  - Conversation: the shot driver feeds the 1000 pt pane
+    width, so the stream margin follows the settled
+    5.5 percent clamp (55 pt in the capture, measured at
+    the incoming bubble edge) instead of the 63 pt
+    unknown-width fallback the batch 8 critic flagged.
+    The encryption notice text wraps inside its card
+    instead of running past the stream edge.
+  - New chat About line: the row already paints it
+    whenever the caller supplies one, but the demo and
+    live roster models carry no per-contact About (their
+    chat subtitle is presence, not About), so rows stand
+    name-only and presence is never relabelled as About.
+    Recorded in the module doc; a real About source is
+    still UNVERIFIED and owed by the backend lane.
+  - Gate on the worker box (folk-upstash-chatlist10):
+    fmt clean, 382 tests passed, clippy clean with and
+    without `headless-shots` (only the pre-existing
+    manifest lints warnings in other crates), 382 tests
+    with `headless-shots` (1 ignored capture), and the
+    capture re-ran all 48 shots painted with zero
+    missing tiles. Right-edge pixel scan: trailing ink
+    ends 17.5 to 23.5 pt inside the mobile and desktop
+    panel edges. Still UNVERIFIED: GPU-window
+    compositing and frame time, and a per-contact About
+    source.
