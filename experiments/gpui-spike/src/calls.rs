@@ -261,7 +261,6 @@ pub const EN: &[(&str, &str)] = &[
     ("empty.calls_link", "New call link"),
     ("empty.calls_start", "Start a call"),
     ("notice.retry", "Retry"),
-    ("profile.message", "Message"),
 ];
 
 /// Indonesian copies from `crates/app/locales/id/`, the
@@ -329,7 +328,6 @@ pub const ID: &[(&str, &str)] = &[
     ("empty.calls_link", "Tautan panggilan baru"),
     ("empty.calls_start", "Mulai panggilan"),
     ("notice.retry", "Coba lagi"),
-    ("profile.message", "Pesan"),
 ];
 
 // ----------------------------------------------------------------
@@ -425,7 +423,7 @@ impl HistoryEntry {
     /// The name line: the peer's name, or the no-caller-ID
     /// wording. A blank name is no name.
     #[must_use]
-    pub fn display_name<'a>(&'a self, locale: Locale) -> &'a str {
+    pub fn display_name(&self, locale: Locale) -> &str {
         match self.peer_name.as_deref() {
             Some(name) if !name.trim().is_empty() => name,
             _ => s("call.unknown_caller", locale),

@@ -2662,6 +2662,7 @@ impl Shell {
             }))
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn rail_action(
         &mut self,
         theme: Theme,
