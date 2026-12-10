@@ -142,15 +142,13 @@ impl Surface {
     }
 
     /// Rail surfaces; the rest are reached from inside another
-    /// surface. The native rail carries the destinations plus
-    /// settings pinned at the foot: search and archived live
-    /// inside the chat list, never as rail stops of their own.
+    /// surface. The native rail carries Calls, Updates,
+    /// Channels and Communities as its surface stops, with no
+    /// Settings gear: search and archived live inside the
+    /// chat list, never as rail stops of their own.
     #[must_use]
     pub const fn is_primary(self) -> bool {
-        matches!(
-            self,
-            Self::Status | Self::Channels | Self::Communities | Self::Calls | Self::Settings
-        )
+        matches!(self, Self::Calls | Self::Status | Self::Channels | Self::Communities)
     }
 }
 
@@ -184,8 +182,17 @@ pub fn render(surface: Surface, dark: bool) -> Div {
         .child(body)
 }
 
-/// The 64pt rail. Clicks mutate the parent entity through `on_select` and
-/// notify, so selection state stays in exactly one place.
+/// The 64pt rail's surface seats, in the native order
+/// (Calls, Updates, Channels, Communities). The shell rail
+/// is the authority and also paints the Chats and Meta AI
+/// stops, the lower update and bug-center entries and the
+/// profile avatar, none of which is a [`Surface`]; this
+/// slicing carries only the surface seats, in the same
+/// anatomy: a 40 pt seat, the selected disc behind the
+/// icon, the secondary ink at rest and the primary ink
+/// while selected. Clicks mutate the parent entity through
+/// `on_select` and notify, so selection state stays in
+/// exactly one place.
 pub fn navigation<T: 'static>(
     active: Surface,
     dark: bool,
@@ -193,26 +200,36 @@ pub fn navigation<T: 'static>(
     on_select: impl Fn(&mut T, Surface) + Clone + 'static,
 ) -> Div {
     let theme = Theme::for_scheme(if dark { Scheme::Dark } else { Scheme::Light });
-    // One seat per destination, the shell rail's anatomy: a
-    // 48 pt rounded square, the chip tone while active, the
-    // search rung on hover, settings pinned at the foot
-    // below the spacer.
+    // The selected disc: the rail rung stepped toward the
+    // ink, the shell rail's fill.
+    let disc = if dark {
+        theme.colors.bg_app.mix(Color::opaque(0xff_ffff), 0.10)
+    } else {
+        theme.colors.bg_app.mix(Color::opaque(0xc2_bdb8), 0.15)
+    };
     let seat = |surface: Surface, cx: &mut Context<T>| {
         let on_select = on_select.clone();
+        let selected = surface == active;
         div()
-            .size(px(theme.layout.rail_button))
+            .size(px(40.0))
             .flex_none()
-            .rounded(px(theme.radius.panel))
+            .rounded_full()
             .flex()
             .items_center()
             .justify_center()
-            .when(surface == active, |item| item.bg(theme.colors.chip_active.gpui()))
-            .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+            .when(selected, |item| item.bg(disc.gpui()))
+            .hover(|style| {
+                style.bg(if selected {
+                    disc.mix(Color::opaque(0xff_ffff), 0.12).gpui()
+                } else {
+                    theme.colors.bg_panel_alt.gpui()
+                })
+            })
             .child(icons::element(
                 surface.icon(),
                 icons::SIZE_TAB,
-                if surface == active { theme.colors.accent } else { theme.colors.text_secondary },
-                surface == active,
+                if selected { theme.colors.text_primary } else { theme.colors.text_secondary },
+                selected,
             ))
             .id(surface.id())
             .cursor_pointer()
@@ -221,9 +238,8 @@ pub fn navigation<T: 'static>(
                 cx.notify();
             }))
     };
-    let items: Vec<_> = Surface::ALL
+    let items: Vec<_> = [Surface::Calls, Surface::Status, Surface::Channels, Surface::Communities]
         .into_iter()
-        .filter(|surface| surface.is_primary() && *surface != Surface::Settings)
         .map(|surface| seat(surface, cx))
         .collect();
     div()
@@ -233,12 +249,10 @@ pub fn navigation<T: 'static>(
         .flex()
         .flex_col()
         .items_center()
-        .py(px(theme.spacing.s3))
+        .py(px(theme.spacing.s2))
         .gap(px(theme.spacing.s1))
         .bg(theme.colors.bg_app.gpui())
         .children(items)
-        .child(div().flex_1())
-        .child(seat(Surface::Settings, cx))
 }
 
 // ---------------------------------------------------------------------------
@@ -944,22 +958,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rail_stops_are_the_native_destinations_plus_settings() {
+    fn rail_stops_are_the_native_surface_destinations() {
         let primary: Vec<Surface> =
             Surface::ALL.into_iter().filter(|surface| surface.is_primary()).collect();
         assert_eq!(
             primary,
-            [
-                Surface::Status,
-                Surface::Channels,
-                Surface::Communities,
-                Surface::Calls,
-                Surface::Settings,
-            ]
+            [Surface::Status, Surface::Channels, Surface::Communities, Surface::Calls]
         );
-        // Search and archived are chat-list doors, not rail
-        // stops; the drilled surfaces stay off the rail too.
+        // Settings has no rail gear, search and archived are
+        // chat-list doors, and the drilled surfaces stay off
+        // the rail too.
         for surface in [
+            Surface::Settings,
             Surface::Search,
             Surface::Archived,
             Surface::Theme,
