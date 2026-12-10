@@ -3096,9 +3096,7 @@ impl Shell {
             conversation_open,
             false,
         );
-        let looking_at = on_screen
-            .then(|| self.open_chat.map(|id| u64::from(id.0)))
-            .flatten();
+        let looking_at = on_screen.then(|| self.open_chat.map(|id| u64::from(id.0))).flatten();
         let settings = self.notify_settings();
         let strings = self.notification_strings();
         for popup in self.platform.notifications.drain(settings, looking_at, strings) {

@@ -3492,11 +3492,7 @@ impl LiveBackend {
                 (!self.own_jid.is_empty() && jid == &self.own_jid)
                     || (!self.own_lid.is_empty() && jid == &self.own_lid)
             });
-            self.pending.push(PortEvent::MessageReceived {
-                message,
-                live: live_now,
-                mentions_me,
-            });
+            self.pending.push(PortEvent::MessageReceived { message, live: live_now, mentions_me });
         }
         if let Some(entry) = self.chats.get_mut(&live.chat_jid) {
             let activity = minutes(live.timestamp);
@@ -9065,10 +9061,7 @@ mod tests {
         assert_eq!(events[0], PortEvent::Connected);
         // The fixture message is stamped long before this
         // connection came up: history, never a popup.
-        assert!(events.iter().any(|e| matches!(
-            e,
-            PortEvent::MessageReceived { live: false, .. }
-        )));
+        assert!(events.iter().any(|e| matches!(e, PortEvent::MessageReceived { live: false, .. })));
         assert!(live.drain_events().is_empty());
     }
 

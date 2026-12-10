@@ -5404,7 +5404,7 @@ mod tests {
         let events = backend.drain_events();
         match &events[0] {
             BackendEvent::MessageReceived { message, live, mentions_me } => {
-                assert!(live && !mentions_me, "a simulated arrival is live");
+                assert!(*live && !*mentions_me, "a simulated arrival is live");
                 assert_eq!(message.id, id);
                 assert_eq!(message.body, "Ping.");
             }

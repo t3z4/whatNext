@@ -3147,11 +3147,7 @@ mod tests {
         let master_off = NotifySettings { enabled: false, ..settings };
         assert!(!should_notify(master_off, &req(1), false));
         assert!(!should_notify_call(master_off, false, false, false));
-        assert!(!should_notify_status(
-            NotifySettings { status: true, ..master_off },
-            false,
-            false
-        ));
+        assert!(!should_notify_status(NotifySettings { status: true, ..master_off }, false, false));
         assert!(!should_notify(settings, &req(1), true));
         let mut muted = req(1);
         muted.muted = true;
