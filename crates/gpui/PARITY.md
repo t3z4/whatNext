@@ -3450,3 +3450,46 @@ Main and staging are never touched. PR #624 stays draft.
   decoder stack waits on extraction for both
   shells), the account rows whose backend commands
   do not stand yet, and GPU-window compositing.
+- Batch 23 i18n settings lane (branch
+  `feat/gpui-i18n23-settings`, base `5174e18`): the
+  deep settings pages resolve every user-facing
+  literal through `settings_deep::label(key,
+  fallback, locale)`, the catalog first and the
+  source-locale paint as the honest fallback, with
+  the locale arriving on `SettingsDeepProps.locale`
+  (default English; the shell fills its standing
+  locale at both call sites, the headless shots
+  fill the default). Page, audience, picker,
+  shortcut and root-row vocabularies carry their
+  catalog key beside the source label, the About
+  dialog durations and presets and the profile and
+  gradient refusals carry key and fallback pairs,
+  and counted and placeholder lines fill the
+  catalog template. The core tables grow from 295
+  to 590 keys each, sorted, no duplicate, no EN/ID
+  drift and matching placeholder sets; 461 keys
+  stand verbatim from the egui locale files and
+  the rest cover native settings pages the egui
+  shell folded elsewhere, English from the deep
+  paint and Indonesian authored in the catalogs'
+  style, as the `i18n.rs` header records. Local
+  call and status table copies of keys the core
+  subset now carries stand deleted, so those
+  surfaces read the core wording (the status
+  show and hide rows gain their Indonesian). What
+  stays unlocalized by design: element ids,
+  shortcut chords, the whatNext brand, frame-rate
+  numerals and the hex placeholder. Gate on the
+  lane box (folk-upstash-i18n23,
+  renewing-krill-36544, fresh clone of the remote
+  `gpui` base `5174e18`, patch gzip sha256
+  verified identical local and box, dev packages
+  including dbus installed on the box): fmt clean,
+  clippy `--all-targets -D warnings` clean with
+  and without `headless-shots`, 548 tests passed
+  in both configurations (1 ignored capture with
+  the feature, 2 ignored doc tests in both).
+  Still UNVERIFIED: the Indonesian deep settings
+  paint on a real desktop window (no live GUI
+  capture in this lane), and every batch 22 live
+  wire path still standing open above.

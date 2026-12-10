@@ -2064,6 +2064,7 @@ mod driver {
                 | ShotKind::SettingsTheme
                 | ShotKind::SettingsAppLock => {
                     let mut props = SettingsDeepProps::new(theme, &self.settings_state);
+                    props.locale = Locale::default();
                     props.profile_name = &self.model.settings.profile_name;
                     props.about = &self.model.settings.about;
                     props.version = Some(env!("CARGO_PKG_VERSION"));

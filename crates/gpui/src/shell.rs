@@ -5053,7 +5053,10 @@ impl Shell {
             return;
         };
         let Some(hex) = editor.parsed() else {
-            editor.error = Some("That is not a hex color. Use six digits, for example #7C3AED.");
+            editor.error = Some((
+                "custom_theme.hex_invalid",
+                "That is not a hex color. Use six digits, for example #7C3AED.",
+            ));
             cx.notify();
             return;
         };
@@ -5391,8 +5394,9 @@ impl Shell {
         if self.profile_editor.saving {
             return;
         }
-        if let Some(error) = self.profile_editor.validation_error(field) {
-            self.profile_editor.failed = Some(error.to_owned());
+        if let Some((key, fallback)) = self.profile_editor.validation_error(field) {
+            self.profile_editor.failed =
+                Some(settings_deep::label(key, fallback, self.locale).to_owned());
             cx.notify();
             return;
         }
@@ -5499,14 +5503,17 @@ impl Shell {
             .privacy_records()
             .into_iter()
             .find(|record| record.category == PrivacyCategory::About)?;
-        Some(match record.value.as_str() {
-            "all" => "Everyone",
-            "contacts" => "My contacts",
-            "none" => "Nobody",
-            "contact_blacklist" => "My contacts except\u{2026}",
-            "known" => "Known contacts",
+        let (key, fallback) = match record.value.as_str() {
+            "all" => ("profile.everyone", "Everyone"),
+            "contacts" => ("privacy.status_contacts", "My contacts"),
+            "none" => ("privacy.nobody", "Nobody"),
+            "contact_blacklist" => {
+                ("privacy.contacts_except_ellipsis", "My contacts except\u{2026}")
+            }
+            "known" => ("privacy.known_contacts", "Known contacts"),
             _ => return None,
-        })
+        };
+        Some(settings_deep::label(key, fallback, self.locale))
     }
 
     /// The About dialog in the overlay layer while it
@@ -5520,6 +5527,7 @@ impl Shell {
         let entries = emoji_entries();
         let catalog: Vec<&str> = entries.iter().map(|entry| entry.glyph.as_str()).collect();
         let mut props = settings_deep::SettingsDeepProps::new(theme, &self.settings_state);
+        props.locale = self.locale;
         props.profile_editor = Some(&self.profile_editor);
         props.about_visibility = self.about_visibility_label();
         let about_duration = settings_deep::about_duration_line(
@@ -5528,6 +5536,7 @@ impl Shell {
                 .as_ref()
                 .map_or(self.profile_editor.about_expiry_secs, |dialog| dialog.expiry_secs),
             self.model().now_minutes(),
+            self.locale,
         );
         props.about_duration = &about_duration;
         props.about_emoji_catalog = &catalog;
@@ -6062,11 +6071,12 @@ impl Shell {
                 return;
             }
             SettingsAction::PickAboutPreset(index) => {
-                if let Some((glyph, label)) = settings_deep::ABOUT_PRESETS.get(index) {
+                if let Some((glyph, key, fallback)) = settings_deep::ABOUT_PRESETS.get(index) {
                     if let Some(dialog) = &mut self.profile_editor.about_dialog {
                         dialog.emoji = (*glyph).to_owned();
                     }
-                    self.profile_editor.about = (*label).to_owned();
+                    self.profile_editor.about =
+                        settings_deep::label(key, fallback, self.locale).to_owned();
                 }
                 cx.notify();
                 return;
@@ -13754,6 +13764,7 @@ impl Shell {
             .collect();
         let settings = &self.model().settings;
         let mut props = settings_deep::SettingsDeepProps::new(theme, &self.settings_state);
+        props.locale = self.locale;
         props.profile_name = &settings.profile_name;
         props.about = &settings.about;
         props.about_emoji = &settings.about_emoji;
@@ -13771,6 +13782,7 @@ impl Shell {
                 .as_ref()
                 .map_or(settings.about_expiry_secs, |dialog| dialog.expiry_secs),
             self.model().now_minutes(),
+            self.locale,
         );
         props.about_duration = &about_duration;
         let phone = self.backend.self_contact().map(|(_, phone)| phone);
