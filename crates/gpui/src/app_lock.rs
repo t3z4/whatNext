@@ -568,6 +568,7 @@ pub fn render_password_field<T: 'static>(
                     on_action(this, LockAction::ToggleReveal, cx);
                 })),
         )
+        .into_any_element()
 }
 
 /// The full-window unlock screen for the standing gate.
