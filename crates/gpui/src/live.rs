@@ -52,7 +52,6 @@
 
 use std::sync::Arc;
 
-
 /// One archive search hit, field for field the store crate's
 /// `SearchHit`: the matched message plus the chat it lives in.
 /// The adapter interns `chat_jid` and `message_id` into port ids
@@ -112,9 +111,8 @@ use std::sync::mpsc::{Receiver, Sender as CommandSender};
 use std::sync::{Mutex, MutexGuard};
 
 use backend::{
-    mint_message_id, BackendChannels, BackendCommand as WireCommand,
-    BackendEvent as WireEvent, CallRecord, ChatAction,
-    CommunityOverview, DeliveryState, LiveChannel, LiveChat, LiveChatKind,
+    mint_message_id, BackendChannels, BackendCommand as WireCommand, BackendEvent as WireEvent,
+    CallRecord, ChatAction, CommunityOverview, DeliveryState, LiveChannel, LiveChat, LiveChatKind,
     LiveMessage, LiveMessageKind, LiveStatus, MediaKind, ReceiptKind,
 };
 
@@ -159,11 +157,8 @@ struct ChatEntry {
 
 impl ChatEntry {
     fn refresh_subtitle(&mut self) {
-        self.chat.subtitle = if self.typing {
-            "typing...".to_owned()
-        } else {
-            self.presence.clone()
-        };
+        self.chat.subtitle =
+            if self.typing { "typing...".to_owned() } else { self.presence.clone() };
     }
 }
 
@@ -491,10 +486,8 @@ impl LiveBackend {
                 if let Some(message) = self.messages.get_mut(&(chat_jid, message_id)) {
                     message.status = MessageStatus::Failed;
                 }
-                self.last_error = Some(format!(
-                    "send failed ({:?} at {:?})",
-                    failure.kind, failure.stage
-                ));
+                self.last_error =
+                    Some(format!("send failed ({:?} at {:?})", failure.kind, failure.stage));
             }
             WireEvent::Receipt { chat_jid, message_ids, kind, .. } => {
                 self.apply_receipt(&chat_jid, &message_ids, kind);
@@ -586,8 +579,7 @@ impl LiveBackend {
                     self.upsert_channel(channel);
                 }
             }
-            WireEvent::ChannelFollowed { channel }
-            | WireEvent::ChannelInfoUpdated { channel } => {
+            WireEvent::ChannelFollowed { channel } | WireEvent::ChannelInfoUpdated { channel } => {
                 self.upsert_channel(channel);
             }
             WireEvent::ChannelInfoFetched { info } => self.upsert_channel(info.channel),
@@ -750,10 +742,8 @@ impl LiveBackend {
             self.chats.insert(live.chat_jid.clone(), entry);
         }
         let id = self.ids().message(&live.chat_jid, &live.id);
-        let reply_to = live
-            .quoted_id
-            .as_deref()
-            .map(|quoted| self.ids().message(&live.chat_jid, quoted));
+        let reply_to =
+            live.quoted_id.as_deref().map(|quoted| self.ids().message(&live.chat_jid, quoted));
         let (kind, body) = message_kind_and_body(&live);
         let sender = if live.from_me {
             Sender::Me
@@ -1274,12 +1264,8 @@ impl BackendPort for LiveBackend {
 
     fn messages(&self, chat_id: ChatId) -> BackendResult<Vec<Message>> {
         self.chat(chat_id)?;
-        let mut messages: Vec<Message> = self
-            .messages
-            .values()
-            .filter(|message| message.chat_id == chat_id)
-            .cloned()
-            .collect();
+        let mut messages: Vec<Message> =
+            self.messages.values().filter(|message| message.chat_id == chat_id).cloned().collect();
         messages.sort_by_key(|message| (message.sent_at, message.id));
         Ok(messages)
     }
@@ -1321,10 +1307,8 @@ impl BackendPort for LiveBackend {
             reaction: None,
         };
         let key = (jid.clone(), wire_id);
-        self.message_meta.insert(
-            key.clone(),
-            MessageMeta { sender_jid: None, from_me: true, timestamp: now },
-        );
+        self.message_meta
+            .insert(key.clone(), MessageMeta { sender_jid: None, from_me: true, timestamp: now });
         self.messages.insert(key, message);
         if let Some(entry) = self.chats.get_mut(&jid) {
             entry.chat.last_activity = minutes(now);
@@ -1482,11 +1466,8 @@ impl BackendPort for LiveBackend {
     }
 
     fn channels(&self) -> Vec<Channel> {
-        let mut channels: Vec<Channel> = self
-            .channels
-            .keys()
-            .filter_map(|jid| self.channel_snapshot(jid))
-            .collect();
+        let mut channels: Vec<Channel> =
+            self.channels.keys().filter_map(|jid| self.channel_snapshot(jid)).collect();
         channels.sort_by(|a, b| {
             b.last_activity
                 .cmp(&a.last_activity)
@@ -1551,11 +1532,8 @@ impl BackendPort for LiveBackend {
     }
 
     fn communities(&self) -> Vec<Community> {
-        let mut communities: Vec<Community> = self
-            .communities
-            .keys()
-            .filter_map(|jid| self.community_snapshot(jid))
-            .collect();
+        let mut communities: Vec<Community> =
+            self.communities.keys().filter_map(|jid| self.community_snapshot(jid)).collect();
         communities.sort_by(|a, b| {
             b.last_activity
                 .cmp(&a.last_activity)
@@ -1690,10 +1668,7 @@ mod tests {
     fn manual() -> (LiveBackend, MpscReceiver<WireCommand>) {
         let (cmd_tx, cmd_rx) = channel();
         let (_evt_tx, evt_rx) = channel();
-        (
-            LiveBackend::new(BackendChannels { commands: cmd_tx, events: evt_rx }),
-            cmd_rx,
-        )
+        (LiveBackend::new(BackendChannels { commands: cmd_tx, events: evt_rx }), cmd_rx)
     }
 
     fn live_chat(jid: &str, title: &str, kind: LiveChatKind, timestamp: i64) -> LiveChat {
@@ -1886,15 +1861,9 @@ mod tests {
             last_seen: None,
         });
         assert_eq!(live.chat(chat_id).unwrap().subtitle, "online");
-        live.apply_wire_event(WireEvent::TypingReceived {
-            chat_jid: DM.to_owned(),
-            typing: true,
-        });
+        live.apply_wire_event(WireEvent::TypingReceived { chat_jid: DM.to_owned(), typing: true });
         assert_eq!(live.chat(chat_id).unwrap().subtitle, "typing...");
-        live.apply_wire_event(WireEvent::TypingReceived {
-            chat_jid: DM.to_owned(),
-            typing: false,
-        });
+        live.apply_wire_event(WireEvent::TypingReceived { chat_jid: DM.to_owned(), typing: false });
         assert_eq!(live.chat(chat_id).unwrap().subtitle, "online");
 
         live.apply_wire_event(WireEvent::FavoritesSync { chat_jids: vec![DM.to_owned()] });
@@ -1972,8 +1941,7 @@ mod tests {
                 1_700_000_000 + index,
             )));
         }
-        let ids: Vec<ChatId> =
-            live.chats(ChatFilter::All, "").iter().map(|chat| chat.id).collect();
+        let ids: Vec<ChatId> = live.chats(ChatFilter::All, "").iter().map(|chat| chat.id).collect();
         for id in &ids[..3] {
             live.set_pinned(*id, true).unwrap();
         }
@@ -2123,10 +2091,7 @@ mod tests {
         // Channel unread is not double-counted in the chat badge.
         assert_eq!(live.unread_badge_count(), 0);
         live.set_channel_muted(channels[0].id, true).unwrap();
-        assert!(matches!(
-            cmd_rx.try_recv(),
-            Ok(WireCommand::SetChannelMuted { muted: true, .. })
-        ));
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SetChannelMuted { muted: true, .. })));
         assert_eq!(live.channel_unread_count(), 0);
         live.mark_channel_read(channels[0].id).unwrap();
         assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::MarkChatRead { .. })));
@@ -2292,9 +2257,7 @@ mod tests {
     #[test]
     fn search_reads_a_real_in_memory_store() {
         let store = Arc::new(store::Store::open_in_memory().unwrap());
-        store
-            .upsert_chat(&live_chat(DM, "Sarah Miller", LiveChatKind::Dm, 1_700_000_300))
-            .unwrap();
+        store.upsert_chat(&live_chat(DM, "Sarah Miller", LiveChatKind::Dm, 1_700_000_300)).unwrap();
         store
             .upsert_message(
                 &LiveMessage::text(
