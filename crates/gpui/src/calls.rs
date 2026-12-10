@@ -114,6 +114,8 @@
 //! entries newest first. That page is UNVERIFIED against
 //! a native frame.
 
+use std::time::{Duration, Instant};
+
 use gpui::{
     div, img, prelude::*, px, AnyElement, Context, Div, FontWeight, ImageSource, ObjectFit,
     Stateful, StyledImage,
@@ -991,9 +993,15 @@ pub struct Participant {
     pub name: String,
     /// This device.
     pub is_self: bool,
-    /// Their microphone is off.
+    /// Their microphone is off. The roster snapshot
+    /// carries no mute standing, so the live path never
+    /// sets this; the mark paints only where a caller
+    /// truly knows (recorded unavailable in PARITY.md).
     pub muted: bool,
-    /// Their camera is sending.
+    /// Their camera is sending, proven by a decoded
+    /// frame from them; the roster snapshot carries no
+    /// camera standing either, so frames are the only
+    /// live proof and clearing them clears this.
     pub video_on: bool,
     /// Their hand is raised.
     pub hand_raised: bool,
@@ -1010,6 +1018,10 @@ pub struct Participant {
     /// Latest video frame once the caller decoded one;
     /// `None` keeps the avatar tile, never a fake face.
     pub frame: Option<ImageSource>,
+    /// When the standing frame decoded. A frame older than
+    /// the caller's stale bound is a camera that stopped,
+    /// not a face: expiry clears it back to the avatar.
+    pub frame_at: Option<Instant>,
     /// Profile photo for the avatar tile, when fetched.
     pub avatar: Option<ImageSource>,
 }
@@ -1041,6 +1053,7 @@ impl Participant {
             state: "connected".to_owned(),
             reaction: None,
             frame: None,
+            frame_at: None,
             avatar: None,
         }
     }
@@ -1191,8 +1204,17 @@ pub struct ActiveCall {
     pub waiting: Option<WaitingRoom>,
     /// Local preview frame while my camera sends.
     pub preview: Option<ImageSource>,
-    /// Stage frame for a 1:1 call while remote video flows.
+    /// Stage frame while remote video flows: the 1:1
+    /// peer's picture, or a group sender the roster does
+    /// not name yet.
     pub stage_frame: Option<ImageSource>,
+    /// When the standing stage frame decoded, the tile
+    /// frames' stale bound applied to the stage slot.
+    pub stage_frame_at: Option<Instant>,
+    /// Participant id whose frames hold the stage, the
+    /// egui stage-sender stamp; `None` on a 1:1 call,
+    /// where the sender is the peer by definition.
+    pub stage_sender: Option<String>,
     /// Participant id whose tile holds the stage in a group
     /// call; a screen share overrides it.
     pub stage_participant: Option<String>,
@@ -1267,6 +1289,8 @@ impl ActiveCall {
             waiting: None,
             preview: None,
             stage_frame: None,
+            stage_frame_at: None,
+            stage_sender: None,
             stage_participant: None,
             mute_queue: Vec::new(),
             speaker_queue: Vec::new(),
@@ -1388,6 +1412,22 @@ impl ActiveCall {
             return Some(format!("{} {}", sharing.name, s("call.is_sharing_screen", locale)));
         }
         if self.shape.group {
+            // The caption names whose picture stands on the
+            // stage: the decoded frame's sender first, the
+            // egui rule, never the holder whose tile may
+            // paint a different face. The holder names the
+            // caption only while no sender stands.
+            if self.stage_frame.is_some() {
+                if let Some(sender) = &self.stage_sender {
+                    return Some(
+                        self.participants
+                            .iter()
+                            .find(|p| &p.id == sender)
+                            .map(|p| p.name.clone())
+                            .unwrap_or_else(|| s("call.unknown", locale).to_owned()),
+                    );
+                }
+            }
             return self.stage_holder().map(|p| p.name.clone());
         }
         None
@@ -1624,18 +1664,45 @@ impl ActiveCall {
     }
 
     /// Applies a roster snapshot: participants replace,
-    /// reactions survive by participant id (snapshots do
-    /// not carry them), a settled invite and waiting sends
-    /// the snapshot accounts for drop, and the stage pin
-    /// clears when its participant left.
-    pub fn apply_roster(&mut self, mut participants: Vec<Participant>) {
+    /// reactions and decoded frames survive by participant
+    /// id (snapshots carry neither; a held frame is also
+    /// the honest proof that participant's camera sends,
+    /// so `video_on` survives with it), a settled invite
+    /// and waiting sends the snapshot accounts for drop,
+    /// and the stage pin clears when its participant
+    /// left. Frames of participants the snapshot no
+    /// longer lists come back for the caller to retire
+    /// from the atlas, never just dropped.
+    pub fn apply_roster(&mut self, mut participants: Vec<Participant>) -> Vec<ImageSource> {
         for participant in &mut participants {
-            if participant.reaction.is_none() {
-                participant.reaction = self
-                    .participants
-                    .iter()
-                    .find(|old| old.id == participant.id)
-                    .and_then(|old| old.reaction.clone());
+            if let Some(old) = self.participants.iter().find(|old| old.id == participant.id) {
+                if participant.reaction.is_none() {
+                    participant.reaction = old.reaction.clone();
+                }
+                if participant.frame.is_none() && old.frame.is_some() {
+                    participant.frame = old.frame.clone();
+                    participant.frame_at = old.frame_at;
+                    participant.video_on = true;
+                }
+            }
+        }
+        let mut orphaned: Vec<ImageSource> = self
+            .participants
+            .iter()
+            .filter(|old| !participants.iter().any(|p| p.id == old.id))
+            .filter_map(|old| old.frame.clone())
+            .collect();
+        // A stage frame whose sender the snapshot no longer
+        // lists orphans with the tiles: the sender left, so
+        // their picture must not stand on the stage, and it
+        // retires through the same queue exactly once.
+        if let Some(sender) = &self.stage_sender {
+            if !participants.iter().any(|p| &p.id == sender) {
+                if let Some(old) = self.stage_frame.take() {
+                    orphaned.push(old);
+                }
+                self.stage_frame_at = None;
+                self.stage_sender = None;
             }
         }
         if let Some(invitee) = &self.invite_pending {
@@ -1650,6 +1717,136 @@ impl ActiveCall {
             }
         }
         self.participants = participants;
+        orphaned
+    }
+
+    /// Lands one decoded remote frame on the stage: a
+    /// sender the roster names paints their tile (and
+    /// their camera standing turns honest `video_on`,
+    /// proven by the frame itself), any other sender
+    /// paints the stage frame. One slot owns the frame,
+    /// never two, so retirement can never double-evict
+    /// it. Replaced frames come back for the caller to
+    /// retire from the atlas.
+    pub fn apply_remote_frame(
+        &mut self,
+        sender: Option<&str>,
+        source: ImageSource,
+    ) -> Vec<ImageSource> {
+        self.remote_video_on = true;
+        if self.kind == CallKind::Voice {
+            self.kind = CallKind::Video;
+        }
+        let mut replaced = Vec::new();
+        match sender.and_then(|id| self.participants.iter_mut().find(|p| p.id == id)) {
+            Some(participant) => {
+                participant.video_on = true;
+                participant.frame_at = Some(Instant::now());
+                if let Some(old) = participant.frame.replace(source) {
+                    replaced.push(old);
+                }
+                // The stage frame was this sender's picture
+                // before the roster named them; the tile
+                // owns it now.
+                if self.stage_sender.as_deref() == sender {
+                    if let Some(old) = self.stage_frame.take() {
+                        replaced.push(old);
+                    }
+                    self.stage_frame_at = None;
+                    self.stage_sender = None;
+                }
+            }
+            None => {
+                self.stage_sender = sender.map(str::to_owned);
+                self.stage_frame_at = Some(Instant::now());
+                if let Some(old) = self.stage_frame.replace(source) {
+                    replaced.push(old);
+                }
+            }
+        }
+        replaced
+    }
+
+    /// Remote video stopped (the peer's camera went off,
+    /// or the call ended): every remote frame leaves the
+    /// stage and the tiles, camera standings fall back to
+    /// what the roster can prove (nothing), and the
+    /// frames come back for atlas retirement. The local
+    /// preview is not remote video and stays.
+    pub fn clear_remote_frames(&mut self) -> Vec<ImageSource> {
+        self.remote_video_on = false;
+        self.stage_sender = None;
+        self.stage_frame_at = None;
+        let mut cleared = Vec::new();
+        if let Some(old) = self.stage_frame.take() {
+            cleared.push(old);
+        }
+        for participant in &mut self.participants {
+            participant.video_on = false;
+            participant.frame_at = None;
+            if let Some(old) = participant.frame.take() {
+                cleared.push(old);
+            }
+        }
+        cleared
+    }
+
+    /// Clears every remote frame older than `stale` at
+    /// `now`: a sender whose units stopped (their camera
+    /// went off inside a group call, where the aggregate
+    /// remote-on word never falls) must not freeze on the
+    /// tile or the stage with a `video_on` standing the
+    /// frame no longer proves. The avatar returns, the
+    /// standing falls, and the frames come back for atlas
+    /// retirement with the senders whose decoder sessions
+    /// the caller should drop, so a resumed stream resyncs
+    /// at its next keyframe instead of decoding against a
+    /// chain with a hole in it.
+    pub fn expire_stale_frames(
+        &mut self,
+        now: Instant,
+        stale: Duration,
+    ) -> (Vec<ImageSource>, Vec<Option<String>>) {
+        let mut cleared = Vec::new();
+        let mut senders = Vec::new();
+        if self.stage_frame.is_some()
+            && self.stage_frame_at.is_some_and(|at| now.duration_since(at) >= stale)
+        {
+            if let Some(old) = self.stage_frame.take() {
+                cleared.push(old);
+            }
+            self.stage_frame_at = None;
+            senders.push(self.stage_sender.take());
+        }
+        for participant in &mut self.participants {
+            if participant.frame.is_some()
+                && participant.frame_at.is_some_and(|at| now.duration_since(at) >= stale)
+            {
+                if let Some(old) = participant.frame.take() {
+                    cleared.push(old);
+                }
+                participant.frame_at = None;
+                participant.video_on = false;
+                senders.push(Some(participant.id.clone()));
+            }
+        }
+        if !cleared.is_empty() {
+            self.remote_video_on =
+                self.stage_frame.is_some() || self.participants.iter().any(|p| p.frame.is_some());
+        }
+        (cleared, senders)
+    }
+
+    /// Every frame the call holds, remote and preview,
+    /// for teardown retirement when the call ends. Each
+    /// frame stands in exactly one slot, so the caller
+    /// evicts each atlas tile exactly once.
+    pub fn take_frames(&mut self) -> Vec<ImageSource> {
+        let mut frames = self.clear_remote_frames();
+        if let Some(preview) = self.preview.take() {
+            frames.push(preview);
+        }
+        frames
     }
 
     /// Applies a waiting-room snapshot: users replace, the
@@ -5239,6 +5436,14 @@ fn stage_video<T: 'static>(
         .flex()
         .flex_col();
     if call.shape.group && call.participants.len() > 1 {
+        // A decoded frame from a sender the roster does not
+        // name yet stands on the stage slot, and the grid
+        // alone would never paint it: the stage frame
+        // paints above the grid while it stands, so remote
+        // video is never decoded into invisibility.
+        if call.stage_frame.is_some() {
+            area = area.child(stage_frame(props, call));
+        }
         area = area.child(video_grid(props, call, cx, on_action));
     } else {
         area = area.child(stage_frame(props, call));
@@ -5268,7 +5473,16 @@ fn stage_frame(props: &CallsProps<'_>, call: &ActiveCall) -> Div {
     let theme = props.theme;
     let colors = theme.colors;
     let contact = props.contact(&call.peer_id);
-    let main: AnyElement = match &call.stage_frame {
+    // The stage slot first; a group shrunk to one named
+    // participant holds their frame on the tile, and that
+    // tile frame is the stage picture here, never an
+    // avatar over decoded video.
+    let standing = call.stage_frame.as_ref().or_else(|| {
+        call.stage_holder()
+            .and_then(|holder| holder.frame.as_ref())
+            .or_else(|| call.participants.iter().find_map(|p| p.frame.as_ref()))
+    });
+    let main: AnyElement = match standing {
         Some(source) => frame_image(theme, source.clone(), theme.radius.sheet),
         None => div()
             .size_full()
@@ -6461,6 +6675,137 @@ mod tests {
             users: Vec::new(),
         });
         assert!(call.pending_controls().is_empty());
+    }
+
+    #[test]
+    fn remote_frames_land_on_stage_or_tile_and_retire_whole() {
+        fn frame() -> ImageSource {
+            ImageSource::Render(
+                crate::video_stage::frame_source(1, 1, &[0, 0, 0, 255]).expect("a 1x1 frame"),
+            )
+        }
+        let mut call = ActiveCall::fresh(
+            "1",
+            "g",
+            "Group",
+            CallKind::Voice,
+            CallShape { outgoing: true, group: true, link: false },
+            100,
+        );
+        call.phase = CallPhase::Active;
+        // A sender the roster does not name yet paints the
+        // stage, and the frame itself proves video stands.
+        assert!(call.apply_remote_frame(Some("a"), frame()).is_empty());
+        assert!(call.stage_frame.is_some());
+        assert_eq!(call.stage_sender.as_deref(), Some("a"));
+        assert!(call.remote_video_on && call.kind.is_video() && call.stage_on());
+        // The roster naming the sender moves ownership to
+        // their tile on the next frame; the stage copy
+        // retires exactly once and the tile proves the
+        // camera standing.
+        let orphaned = call.apply_roster(vec![Participant::new("a", "Alya")]);
+        assert!(orphaned.is_empty(), "a listed participant orphans nothing");
+        let replaced = call.apply_remote_frame(Some("a"), frame());
+        assert_eq!(replaced.len(), 1, "the stage copy retires");
+        assert!(call.stage_frame.is_none() && call.stage_sender.is_none());
+        assert!(call.participants[0].frame.is_some() && call.participants[0].video_on);
+        // A roster snapshot preserves the tile frame and
+        // its proven standing; dropping the participant
+        // hands the frame back for retirement.
+        let orphaned = call.apply_roster(vec![Participant::new("a", "Alya")]);
+        assert!(orphaned.is_empty());
+        assert!(call.participants[0].frame.is_some() && call.participants[0].video_on);
+        let orphaned = call.apply_roster(Vec::new());
+        assert_eq!(orphaned.len(), 1, "a departed participant's frame retires");
+        // Remote video off clears frames and standings;
+        // teardown takes the preview too, each exactly
+        // once.
+        assert!(call.apply_remote_frame(None, frame()).is_empty());
+        call.preview = Some(frame());
+        let cleared = call.clear_remote_frames();
+        assert_eq!(cleared.len(), 1);
+        assert!(!call.remote_video_on && call.stage_frame.is_none());
+        assert!(call.preview.is_some(), "the preview is not remote video");
+        let taken = call.take_frames();
+        assert_eq!(taken.len(), 1, "teardown takes the preview");
+        assert!(call.take_frames().is_empty(), "nothing retires twice");
+    }
+
+    #[test]
+    fn stage_caption_names_the_sender_and_departure_orphans_the_stage() {
+        fn frame() -> ImageSource {
+            ImageSource::Render(
+                crate::video_stage::frame_source(1, 1, &[0, 0, 0, 255]).expect("a 1x1 frame"),
+            )
+        }
+        let mut call = ActiveCall::fresh(
+            "1",
+            "g",
+            "Group",
+            CallKind::Video,
+            CallShape { outgoing: true, group: true, link: false },
+            100,
+        );
+        call.phase = CallPhase::Active;
+        let mut alya = Participant::new("a", "Alya");
+        alya.video_on = true;
+        call.participants = vec![alya, Participant::new("b", "Bima")];
+        // Bima's frame stands on the stage while Alya holds
+        // the holder rule: the caption names Bima, whose
+        // picture paints, never Alya.
+        call.stage_frame = Some(frame());
+        call.stage_frame_at = Some(Instant::now());
+        call.stage_sender = Some("b".to_owned());
+        assert_eq!(call.stage_caption(Locale::En).as_deref(), Some("Bima"));
+        // Bima leaves the roster: the stage frame orphans
+        // for retirement exactly once and the sender clears.
+        let orphaned = call.apply_roster(vec![Participant::new("a", "Alya")]);
+        assert_eq!(orphaned.len(), 1, "the departed sender's stage frame retires");
+        assert!(call.stage_frame.is_none() && call.stage_sender.is_none());
+        assert!(call.apply_roster(vec![Participant::new("a", "Alya")]).is_empty());
+    }
+
+    #[test]
+    fn stale_frames_expire_back_to_the_avatar() {
+        fn frame() -> ImageSource {
+            ImageSource::Render(
+                crate::video_stage::frame_source(1, 1, &[0, 0, 0, 255]).expect("a 1x1 frame"),
+            )
+        }
+        let mut call = ActiveCall::fresh(
+            "1",
+            "g",
+            "Group",
+            CallKind::Video,
+            CallShape { outgoing: true, group: true, link: false },
+            100,
+        );
+        call.phase = CallPhase::Active;
+        call.participants = vec![Participant::new("a", "Alya"), Participant::new("b", "Bima")];
+        assert!(call.apply_remote_frame(Some("a"), frame()).is_empty());
+        assert!(call.apply_remote_frame(Some("b"), frame()).is_empty());
+        assert!(call.remote_video_on);
+        // Alya's camera stops inside the group: her frame
+        // ages past the bound while Bima's stays fresh, so
+        // only her tile falls back and only her session is
+        // named for dropping.
+        let now = Instant::now();
+        call.participants[0].frame_at = Some(now - Duration::from_secs(3));
+        call.participants[1].frame_at = Some(now);
+        let (cleared, senders) = call.expire_stale_frames(now, Duration::from_secs(2));
+        assert_eq!(cleared.len(), 1);
+        assert_eq!(senders, [Some("a".to_owned())]);
+        assert!(call.participants[0].frame.is_none() && !call.participants[0].video_on);
+        assert!(call.participants[1].frame.is_some() && call.participants[1].video_on);
+        assert!(call.remote_video_on, "Bima still sends");
+        // The stage slot expires the same way, and with no
+        // frame left the remote-on standing falls too.
+        call.participants[1].frame_at = Some(now - Duration::from_secs(3));
+        let (cleared, _) = call.expire_stale_frames(now, Duration::from_secs(2));
+        assert_eq!(cleared.len(), 1);
+        assert!(!call.remote_video_on);
+        let (cleared, senders) = call.expire_stale_frames(now, Duration::from_secs(2));
+        assert!(cleared.is_empty() && senders.is_empty(), "expiry is idempotent");
     }
 
     #[test]

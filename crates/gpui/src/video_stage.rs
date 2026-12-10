@@ -364,8 +364,11 @@ pub fn gif_loop_restart(ended: bool, autoplay: bool) -> bool {
 /// One decoded RGBA frame as GPUI pixels: channels swap
 /// to the BGRA order [`RenderImage`] carries. A frame
 /// whose byte count does not match its measure presents
-/// nothing rather than a torn picture.
-fn frame_source(width: u32, height: u32, rgba: &[u8]) -> Option<Arc<RenderImage>> {
+/// nothing rather than a torn picture. The call stage
+/// presents its decoded remote frames through the same
+/// conversion, so both stages mint and retire atlas
+/// tiles the same way.
+pub fn frame_source(width: u32, height: u32, rgba: &[u8]) -> Option<Arc<RenderImage>> {
     let mut bgra = rgba.to_vec();
     if bgra.len() != width as usize * height as usize * 4 {
         return None;

@@ -590,6 +590,112 @@ fn retire_stage_frame<T>(
     }
 }
 
+/// Retires call frames a slot stopped holding into the
+/// queue the next render drains with the window in hand,
+/// the video stages' rule. Only rendered frames hold an
+/// atlas tile to evict; an encoded source (the local
+/// preview) rides the asset cache's own bound. A frame
+/// already queued is never queued twice, so no tile is
+/// double-evicted however many slots named it.
+/// The most retired call frames held for the next
+/// render's atlas eviction. A window that stops rendering
+/// (occluded, minimized) must not accumulate one `Arc`
+/// per presented frame without bound, and the dedup scan
+/// stays short; past the cap the shell stops applying new
+/// frames until a render drains the queue, so the bound
+/// holds without dropping an eviction on the floor.
+const MAX_RETIRED_CALL_FRAMES: usize = 32;
+
+fn retire_call_frames(frames: Vec<ImageSource>, retired: &mut Vec<Arc<RenderImage>>) {
+    for source in frames {
+        if let ImageSource::Render(frame) = source {
+            if retired.len() < MAX_RETIRED_CALL_FRAMES
+                && !retired.iter().any(|queued| Arc::ptr_eq(queued, &frame))
+            {
+                retired.push(frame);
+            }
+        }
+    }
+}
+
+/// One raw decoder session per remote sender: a group
+/// call interleaves access units from every camera, and
+/// each stream references only its own last unit, so a
+/// session belongs to one sender and senders never reset
+/// each other. The session count is capped by the caller
+/// at the roster size plus the unnamed stage sender, and
+/// pruned on roster departure, camera off, call end and
+/// account reset.
+#[derive(Default)]
+struct CallDecoderPool {
+    sessions: HashMap<Option<String>, video::RawAuDecoder>,
+}
+
+impl CallDecoderPool {
+    /// Decodes one drain's access units in arrival order,
+    /// chain whole per sender, and returns only the newest
+    /// decoded frame per sender: the units between two
+    /// drains still decode (each references the last) but
+    /// only the frame that will paint is converted and
+    /// minted, never one atlas tile per unit that never
+    /// presents. A sender past the session cap decodes
+    /// nothing until a session frees.
+    fn decode_batch(
+        &mut self,
+        units: Vec<(Option<String>, Vec<u8>, bool)>,
+        session_cap: usize,
+    ) -> Vec<(Option<String>, video::RawFrame)> {
+        let mut latest: Vec<(Option<String>, video::RawFrame)> = Vec::new();
+        for (sender, data, keyframe) in units {
+            if !self.sessions.contains_key(&sender) {
+                if self.sessions.len() >= session_cap {
+                    continue;
+                }
+                let Ok(decoder) = video::RawAuDecoder::new() else {
+                    continue;
+                };
+                self.sessions.insert(sender.clone(), decoder);
+            }
+            let Some(decoder) = self.sessions.get_mut(&sender) else {
+                continue;
+            };
+            if let Some(frame) = decoder.decode_au(&data, keyframe) {
+                match latest.iter_mut().find(|(held, _)| held == &sender) {
+                    Some(slot) => slot.1 = frame,
+                    None => latest.push((sender, frame)),
+                }
+            }
+        }
+        latest
+    }
+
+    fn retain(&mut self, keep: impl Fn(&Option<String>) -> bool) {
+        self.sessions.retain(|sender, _| keep(sender));
+    }
+
+    fn remove(&mut self, sender: &Option<String>) {
+        self.sessions.remove(sender);
+    }
+
+    fn clear(&mut self) {
+        self.sessions.clear();
+    }
+}
+
+/// The backend poll cadence: while remote call video
+/// flows the drain stands at video rate, so access units
+/// present as they land instead of bunching behind a
+/// 200 ms timer at an effective five frames a second, the
+/// egui stage's per-event wake; otherwise the idle
+/// cadence stands.
+fn poll_delay_ms(call_video_live: bool) -> u64 {
+    if call_video_live {
+        33
+    } else {
+        200
+    }
+}
+
 /// Whether the conversation video pump must stand: a
 /// stage already born pumps, and a shown video whose
 /// fetch is still in flight keeps a waiting pump so the
@@ -1738,6 +1844,22 @@ pub struct Shell {
     new_chat_state: NewChatState,
     search_state: SearchState,
     calls_state: CallsState,
+    /// The remote call video decoder sessions, one per
+    /// sender while their access units flow: a group
+    /// call's cameras interleave and never reset each
+    /// other. Roster departure, the remote camera going
+    /// off, a stale frame expiring, the call ending or an
+    /// account reset drops the session, and the next
+    /// keyframe starts a fresh one.
+    call_decoders: CallDecoderPool,
+    /// Call frames replaced or torn down, evicted from
+    /// the atlas on the next render, window in hand, the
+    /// video stages' rule, capped at
+    /// [`MAX_RETIRED_CALL_FRAMES`]: every render drains
+    /// it, and a window that stops rendering stops
+    /// applying new frames at the cap instead of holding
+    /// one frame per presented picture.
+    call_video_retired: Vec<Arc<RenderImage>>,
     /// Peers whose call history was cleared here; the port
     /// has no history delete yet.
     calls_cleared_peers: HashSet<String>,
@@ -2157,6 +2279,8 @@ impl Shell {
             new_chat_state: NewChatState::new(),
             search_state: SearchState::new(),
             calls_state: CallsState::new(),
+            call_decoders: CallDecoderPool::default(),
+            call_video_retired: Vec::new(),
             calls_cleared_peers: HashSet::new(),
             pending_outgoing_call: None,
             pending_dial_call: None,
@@ -2325,7 +2449,20 @@ impl Shell {
     /// cadence; it notifies only when events actually moved.
     fn start_poll_timer(&mut self, cx: &mut Context<Self>) {
         self.poll_timer = Some(cx.spawn(async move |this, cx| loop {
-            cx.background_executor().timer(Duration::from_millis(200)).await;
+            let delay = this
+                .update(cx, |shell, _| {
+                    poll_delay_ms(shell.calls_state.active.as_ref().is_some_and(|call| {
+                        call.remote_video_on
+                            && matches!(
+                                call.phase,
+                                calls::CallPhase::Ringing
+                                    | calls::CallPhase::Connecting
+                                    | calls::CallPhase::Active
+                            )
+                    }))
+                })
+                .unwrap_or(200);
+            cx.background_executor().timer(Duration::from_millis(delay)).await;
             let keep = this
                 .update(cx, |shell, cx| {
                     // The app gate halts the backend poll,
@@ -2678,6 +2815,13 @@ impl Shell {
         self.communities_state = CommunitiesState::default();
         self.new_chat_state = NewChatState::new();
         self.search_state = SearchState::new();
+        if let Some(mut active) = self.calls_state.active.take() {
+            self.retire_ended_call(&mut active);
+        }
+        // Sessions clear with the account whether or not a
+        // call stood: nothing of the old account's video
+        // outlives the reset.
+        self.call_decoders.clear();
         self.calls_state = CallsState::new();
         self.calls_cleared_peers.clear();
         self.pending_outgoing_call = None;
@@ -2792,8 +2936,16 @@ impl Shell {
     /// mutations so the next read is never stale. Returns
     /// whether events arrived.
     fn drain_backend_events(&mut self) -> bool {
+        // A remote frame whose units stopped expires on
+        // this cadence even when no event arrives: the
+        // camera-off inside a group call sends no aggregate
+        // word, so the stale bound is the only signal.
+        let expired = self.expire_call_frames();
         let events = self.backend.drain_events();
         if events.is_empty() {
+            if expired {
+                return true;
+            }
             // The old run may have ended since the drain
             // that carried its LoggedOut: the relink
             // respawn stands on this cadence too.
@@ -2813,6 +2965,13 @@ impl Shell {
         // planner once the snapshot refreshes below, so the
         // chat title, mute and archive flags it reads are
         // the standing ones. History never queues.
+        // Remote access units batch until the next event
+        // that is not one: the batch decodes chain-whole
+        // and only each sender's newest frame mints, and
+        // flushing before any other event keeps a camera
+        // off or call end behind the units from being
+        // overtaken by the frame it clears.
+        let mut call_units: Vec<(Option<String>, Vec<u8>, bool)> = Vec::new();
         let mut incoming: Vec<(crate::model::Message, bool)> = Vec::new();
         // Genuinely new live status posts queue the same
         // way; history, redeliveries, media landings and
@@ -2820,6 +2979,9 @@ impl Shell {
         // adapter separates them before the port.
         let mut new_statuses: Vec<StatusUpdate> = Vec::new();
         for event in events {
+            if !matches!(event, BackendEvent::CallRemoteAu { .. }) && !call_units.is_empty() {
+                self.flush_call_units(std::mem::take(&mut call_units));
+            }
             match event {
                 BackendEvent::Connected => {
                     self.connection = ConnectionState::Online;
@@ -3140,7 +3302,8 @@ impl Shell {
                                 .to_owned(),
                             );
                         }
-                        if let Some(ended) = self.calls_state.note_ended_elsewhere() {
+                        if let Some(mut ended) = self.calls_state.note_ended_elsewhere() {
+                            self.retire_ended_call(&mut ended);
                             if let Some(reason) = ended.reason {
                                 self.pending_notices.push(reason);
                             }
@@ -3209,7 +3372,22 @@ impl Shell {
                         if hand_confirmed {
                             call.settle_control(calls::ControlKind::Hand);
                         }
-                        call.apply_roster(roster);
+                        let orphaned = call.apply_roster(roster);
+                        retire_call_frames(orphaned, &mut self.call_video_retired);
+                        // Sessions prune with the roster: a
+                        // departed sender's decoder drops, the
+                        // unnamed stage sender and the 1:1
+                        // peer stand.
+                        if let Some(call) = self.calls_state.active.as_ref() {
+                            let listed: Vec<Option<String>> = call
+                                .participants
+                                .iter()
+                                .map(|p| Some(p.id.clone()))
+                                .chain(call.stage_sender.clone().map(Some))
+                                .collect();
+                            self.call_decoders
+                                .retain(|sender| sender.is_none() || listed.contains(sender));
+                        }
                     }
                 }
                 BackendEvent::CallReaction { address, emoji } => {
@@ -3262,23 +3440,51 @@ impl Shell {
                     }
                 }
                 BackendEvent::CallVideoState { local_on, remote_on, local_note } => {
+                    let mut cleared = Vec::new();
                     if let Some(call) = self.calls_state.active.as_mut() {
                         if call.oldest_control_target(calls::ControlKind::Camera) == Some(local_on)
                         {
                             call.settle_control(calls::ControlKind::Camera);
                         }
                         call.camera_on = local_on;
-                        call.remote_video_on = remote_on;
                         call.video_note = local_note;
                         if local_on || remote_on {
                             call.kind = calls::CallKind::Video;
                         }
+                        if remote_on {
+                            call.remote_video_on = true;
+                        } else {
+                            // The peer's camera went off: the
+                            // last frame must not stand as a
+                            // frozen face. The avatar tile
+                            // returns and the decoder session
+                            // ends with the stream.
+                            cleared = call.clear_remote_frames();
+                        }
+                        if !local_on {
+                            if let Some(preview) = call.preview.take() {
+                                cleared.push(preview);
+                            }
+                        }
                     }
+                    if !remote_on {
+                        self.call_decoders.clear();
+                    }
+                    retire_call_frames(cleared, &mut self.call_video_retired);
                 }
                 BackendEvent::CallPreviewFrame { rgba, width, height } => {
                     if let Some(call) = self.calls_state.active.as_mut() {
                         call.preview = preview_source(&rgba, width, height);
                     }
+                }
+                BackendEvent::CallRemoteAu { sender, data, keyframe, orientation: _ } => {
+                    // Orientation is not applied when
+                    // painting: desktop peers send
+                    // orientation 0, and rotating a decoded
+                    // frame needs a texture pass this stage
+                    // does not have yet, the egui stage's
+                    // standing limit (recorded in PARITY.md).
+                    call_units.push((sender, data, keyframe));
                 }
                 BackendEvent::CallLinkCreated { url, video } => {
                     // The approval choice its dialog
@@ -3461,6 +3667,9 @@ impl Shell {
                     }
                 }
             }
+        }
+        if !call_units.is_empty() {
+            self.flush_call_units(call_units);
         }
         if self.maybe_respawn() {
             // The ended account's mirrors are gone and
@@ -11141,6 +11350,82 @@ impl Shell {
         cx.notify();
     }
 
+    /// One drain's remote access units: decode them
+    /// chain-whole through each sender's own session and
+    /// land only each sender's newest frame on the stage
+    /// or their tile, retiring the frame it replaces. A
+    /// unit that decodes to nothing (before the first
+    /// keyframe, damaged, buffered) leaves the last good
+    /// frame standing; the session itself waits for the
+    /// next keyframe. While the retired queue stands at
+    /// its cap (a window that stopped rendering) units
+    /// still decode so chains stay whole, but no new
+    /// frame mints or applies until a render drains the
+    /// queue.
+    fn flush_call_units(&mut self, units: Vec<(Option<String>, Vec<u8>, bool)>) {
+        let Some(call) = self.calls_state.active.as_ref() else {
+            return;
+        };
+        if !matches!(
+            call.phase,
+            calls::CallPhase::Ringing | calls::CallPhase::Connecting | calls::CallPhase::Active
+        ) {
+            return;
+        }
+        // The roster plus the unnamed stage sender bounds
+        // the sessions, with a floor of two so a group
+        // stream that beats its first roster snapshot still
+        // decodes beside the stage sender.
+        let session_cap = call.participants.len().saturating_add(1).max(2);
+        let frames = self.call_decoders.decode_batch(units, session_cap);
+        if self.call_video_retired.len() >= MAX_RETIRED_CALL_FRAMES {
+            return;
+        }
+        for (sender, frame) in frames {
+            let Some(rendered) = video_stage::frame_source(frame.width, frame.height, &frame.rgba)
+            else {
+                continue;
+            };
+            if let Some(call) = self.calls_state.active.as_mut() {
+                let replaced =
+                    call.apply_remote_frame(sender.as_deref(), ImageSource::Render(rendered));
+                retire_call_frames(replaced, &mut self.call_video_retired);
+            }
+        }
+    }
+
+    /// Expires remote frames whose units stopped: two
+    /// seconds without a decoded frame is a camera that
+    /// went off (inside a group call no aggregate word
+    /// says so), and the frozen face falls back to the
+    /// avatar with its standing. The expired sender's
+    /// session drops too, so a resumed stream resyncs at
+    /// its next keyframe. Returns whether anything moved.
+    fn expire_call_frames(&mut self) -> bool {
+        let Some(call) = self.calls_state.active.as_mut() else {
+            return false;
+        };
+        let (cleared, senders) = call.expire_stale_frames(Instant::now(), Duration::from_secs(2));
+        if cleared.is_empty() {
+            return false;
+        }
+        retire_call_frames(cleared, &mut self.call_video_retired);
+        for sender in &senders {
+            self.call_decoders.remove(sender);
+        }
+        true
+    }
+
+    /// A call left the stage: its frames retire for atlas
+    /// eviction and the decoder sessions end with it, so
+    /// nothing of the call's video outlives the call. A
+    /// waiting incoming call the stage presented in its
+    /// place starts frameless, as it should.
+    fn retire_ended_call(&mut self, ended: &mut calls::ActiveCall) {
+        retire_call_frames(ended.take_frames(), &mut self.call_video_retired);
+        self.call_decoders.clear();
+    }
+
     /// One phase report: adopt an outgoing call from its
     /// first Ringing (a link join from its first
     /// Connecting), move the standing call, and speak
@@ -11249,8 +11534,9 @@ impl Shell {
             BackendCallPhase::Active => calls::CallPhase::Active,
             BackendCallPhase::Ended => calls::CallPhase::Ended,
         };
-        if let Some(ended) = self.calls_state.note_phase(mapped) {
+        if let Some(mut ended) = self.calls_state.note_phase(mapped) {
             self.pending_outgoing_call = None;
+            self.retire_ended_call(&mut ended);
             if let Some(reason) = ended.reason {
                 self.pending_notices.push(reason);
             }
@@ -17780,6 +18066,9 @@ impl Render for Shell {
         for frame in std::mem::take(&mut self.gif_tile_retired) {
             cx.drop_image(frame, Some(window));
         }
+        for frame in std::mem::take(&mut self.call_video_retired) {
+            cx.drop_image(frame, Some(window));
+        }
         // The app-wide asset-cache bound drains here too,
         // window in hand and before the new tree builds:
         // entries past the egui caps that no frame painted
@@ -18718,6 +19007,71 @@ mod tests {
     }
 
     #[test]
+    fn call_decoder_pool_interleaves_senders_and_keeps_only_the_newest_frame() {
+        // The video crate's synthetic fixture stream: a
+        // 64x48 keyframe and two inter units. Two senders
+        // interleave the same stream; each session decodes
+        // its own chain whole and only the newest frame
+        // per sender comes back, so one drain mints at most
+        // one frame (and retires at most one) per sender.
+        const FIXTURE: &[u8] = include_bytes!("../../video/src/testdata/call-au-fixture.h264");
+        let mut units = Vec::new();
+        let mut at = 0;
+        while at + 5 <= FIXTURE.len() {
+            let len = u32::from_le_bytes([
+                FIXTURE[at],
+                FIXTURE[at + 1],
+                FIXTURE[at + 2],
+                FIXTURE[at + 3],
+            ]) as usize;
+            let keyframe = FIXTURE[at + 4] != 0;
+            let start = at + 5;
+            let Some(unit) = FIXTURE.get(start..start + len) else { break };
+            units.push((unit.to_vec(), keyframe));
+            at = start + len;
+        }
+        assert_eq!(units.len(), 4);
+        let mut pool = CallDecoderPool::default();
+        let mut batch = Vec::new();
+        for (data, keyframe) in &units[..3] {
+            batch.push((Some("a".to_owned()), data.clone(), *keyframe));
+            batch.push((Some("b".to_owned()), data.clone(), *keyframe));
+        }
+        let frames = pool.decode_batch(batch, 3);
+        assert_eq!(frames.len(), 2, "both senders decode, one frame each");
+        assert!(frames.iter().all(|(_, frame)| (frame.width, frame.height) == (64, 48)));
+        // A sender past the session cap decodes nothing
+        // until a session frees; pruning frees it.
+        let (data, keyframe) = &units[0];
+        let refused = pool.decode_batch(vec![(Some("c".to_owned()), data.clone(), *keyframe)], 2);
+        assert!(refused.is_empty(), "the cap refuses a third session");
+        pool.retain(|sender| sender.as_deref() == Some("a"));
+        let admitted = pool.decode_batch(vec![(Some("c".to_owned()), data.clone(), *keyframe)], 2);
+        assert_eq!(admitted.len(), 1, "a pruned pool admits the next sender");
+        // The poll cadence stands at video rate only while
+        // remote video flows.
+        assert_eq!(poll_delay_ms(true), 33);
+        assert_eq!(poll_delay_ms(false), 200);
+    }
+
+    #[test]
+    fn retired_call_frames_dedupe_and_stop_at_the_cap() {
+        let frame = || {
+            ImageSource::Render(
+                video_stage::frame_source(1, 1, &[0, 0, 0, 255]).expect("a 1x1 frame"),
+            )
+        };
+        let mut retired = Vec::new();
+        let held = frame();
+        retire_call_frames(vec![held.clone(), held], &mut retired);
+        assert_eq!(retired.len(), 1, "one frame never queues twice");
+        for _ in 0..MAX_RETIRED_CALL_FRAMES + 8 {
+            retire_call_frames(vec![frame()], &mut retired);
+        }
+        assert_eq!(retired.len(), MAX_RETIRED_CALL_FRAMES, "the queue stops at its cap");
+    }
+
+    #[test]
     fn gif_tile_pump_ticks_only_for_a_visible_unsettled_tile() {
         let loading = Some(ModelStatusFetch::Loading);
         // Playing, first frame landing, ended under
@@ -18810,6 +19164,33 @@ mod tests {
         let drained = std::mem::take(&mut gif_tile_retired);
         assert_eq!(drained.len(), 1);
         assert!(gif_tile_retired.is_empty());
+    }
+
+    #[test]
+    fn call_frames_retire_once_and_encoded_sources_hold_no_tile() {
+        // The call stage retires through the same queue
+        // as the video stages: a replaced or torn-down
+        // frame waits for the render drain, the same
+        // frame named twice queues once (never a
+        // double-evicted tile), and the encoded preview
+        // source holds no atlas tile to evict.
+        let frame = Arc::new(RenderImage::new(vec![image::Frame::new(
+            image::RgbaImage::from_raw(1, 1, vec![0, 0, 0, 255]).expect("a 1x1 frame"),
+        )]));
+        let mut retired = Vec::new();
+        retire_call_frames(
+            vec![
+                ImageSource::Render(frame.clone()),
+                ImageSource::Render(frame.clone()),
+                preview_source(&[0, 0, 0, 255], 1, 1).expect("a preview source"),
+            ],
+            &mut retired,
+        );
+        assert_eq!(retired.len(), 1);
+        assert!(Arc::ptr_eq(&retired[0], &frame));
+        let drained = std::mem::take(&mut retired);
+        assert_eq!(drained.len(), 1);
+        assert!(retired.is_empty());
     }
 
     #[test]

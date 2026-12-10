@@ -513,11 +513,7 @@ pub enum BackendEvent {
     /// The local camera's latest preview frame, decoded
     /// RGBA pixels for the stage's local tile. Only the
     /// newest matters; the adapter drops stale frames
-    /// the way the wire does. Remote video rides the
-    /// wire as encoded access units and has no port
-    /// vocabulary yet: no decoder stands in this crate,
-    /// so a remote participant keeps the avatar tile
-    /// and never a fake face.
+    /// the way the wire does.
     CallPreviewFrame {
         /// RGBA pixels, row-major, `width` by `height`.
         rgba: Vec<u8>,
@@ -525,6 +521,31 @@ pub enum BackendEvent {
         width: u32,
         /// Frame height in pixels.
         height: u32,
+    },
+    /// One remote video access unit, Annex-B H.264 as the
+    /// wire carries it, for the stage's raw decoder
+    /// sessions, one per sender. Units ride chain-whole:
+    /// the adapter bounds the queue in units and bytes and
+    /// drops a sender's whole chain under pressure,
+    /// resyncing at its next keyframe, never one unit out
+    /// of a chain the decoder still holds. A participant
+    /// with no decoded frame yet keeps the avatar tile,
+    /// never a fake face.
+    CallRemoteAu {
+        /// The sending participant's address in a group or
+        /// link call; `None` on a 1:1 call, where the
+        /// sender is the peer by definition.
+        sender: Option<String>,
+        /// The access unit, Annex-B start codes included.
+        data: Vec<u8>,
+        /// The unit carries a keyframe a decoder can start
+        /// or resync from.
+        keyframe: bool,
+        /// Frame rotation bits (0..3) from the stream's
+        /// own metadata. Carried whole; the stage does
+        /// not rotate yet (the egui stage's standing
+        /// limit, recorded in PARITY.md).
+        orientation: u8,
     },
     /// A call link was created, answering
     /// [`BackendPort::create_call_link`].

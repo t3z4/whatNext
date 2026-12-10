@@ -86,10 +86,9 @@
 //!   files none, and a start the backend refuses on the
 //!   generic error answers `ActionFailed` instead of
 //!   leaving a pending adoption behind. Remote video
-//!   access units are the one dropped payload: no
-//!   H.264 decoder stands in this crate yet, so the
-//!   stage keeps the avatar tile; the local preview
-//!   frames ride through whole.
+//!   access units and the local preview frames ride
+//!   through whole to the stage; a keyframe supersedes
+//!   the units still queued behind it.
 //! * Voice notes carry their length, waveform and played
 //!   record on the port message; the archived `VoiceRef`
 //!   stays beside it for `FetchVoice`, view-once notes keep
@@ -1257,6 +1256,12 @@ pub struct LiveBackend {
     commands: CommandSender<WireCommand>,
     events_rx: Receiver<WireEvent>,
     pending: Vec<PortEvent>,
+    /// Senders whose queued access-unit chain overflowed
+    /// the queue bounds and was dropped whole: their inter
+    /// units drop until the next keyframe resyncs the
+    /// chain, so the decoder never receives a chain with a
+    /// silent hole in it.
+    call_au_resync: HashSet<Option<String>>,
     connected: bool,
     /// Unix second the current connection came up, for the
     /// notification history gate: a message stamped before
@@ -1577,6 +1582,7 @@ impl LiveBackend {
             commands: channels.commands,
             events_rx: channels.events,
             pending: Vec::new(),
+            call_au_resync: HashSet::new(),
             connected: false,
             connected_at: None,
             account: None,
@@ -2034,6 +2040,96 @@ impl LiveBackend {
         }
     }
 
+    /// Queues one remote access unit for the stage's raw
+    /// decoder sessions, one chain per sender. A keyframe
+    /// supersedes the units still queued from its own
+    /// sender only (that decoder resyncs from it, so its
+    /// stale chain is worthless; another sender's chain
+    /// references its own last unit and stands). Inter
+    /// units keep their chain, because each references the
+    /// last. The queue is bounded in units and in bytes,
+    /// and one unit is bounded on its own (the call
+    /// profile is 1280x720; a unit past the bound is not a
+    /// call picture): a shell that stopped draining must
+    /// not grow it without bound on a peer's word.
+    /// Overflow never drops the newest unit out of a chain
+    /// the decoder still holds, which would hand it a
+    /// silent hole: the overflowing sender's whole queued
+    /// chain drops and the sender is marked resync, so its
+    /// inter units drop until its next keyframe starts a
+    /// whole chain again.
+    fn queue_call_au(
+        &mut self,
+        sender: Option<String>,
+        data: Vec<u8>,
+        keyframe: bool,
+        orientation: u8,
+    ) {
+        const MAX_QUEUED_AUS: usize = 90;
+        const MAX_AU_BYTES: usize = 2 * 1024 * 1024;
+        const MAX_QUEUED_AU_BYTES: usize = 8 * 1024 * 1024;
+        fn queued_au(event: &PortEvent) -> Option<(&Option<String>, usize)> {
+            match event {
+                PortEvent::CallRemoteAu { sender, data, .. } => Some((sender, data.len())),
+                _ => None,
+            }
+        }
+        if data.len() > MAX_AU_BYTES {
+            // Refused before the queue: the chain it belonged
+            // to has a hole now, so the queued part drops
+            // whole and the sender resyncs at a keyframe.
+            self.pending
+                .retain(|event| queued_au(event).is_none_or(|(queued, _)| queued != &sender));
+            self.call_au_resync.insert(sender);
+            return;
+        }
+        if keyframe {
+            self.pending
+                .retain(|event| queued_au(event).is_none_or(|(queued, _)| queued != &sender));
+            self.call_au_resync.remove(&sender);
+        } else if self.call_au_resync.contains(&sender) {
+            return;
+        }
+        let queued_units = self.pending.iter().filter(|event| queued_au(event).is_some()).count();
+        let queued_bytes: usize =
+            self.pending.iter().filter_map(|event| queued_au(event).map(|(_, len)| len)).sum();
+        if queued_units >= MAX_QUEUED_AUS || queued_bytes + data.len() > MAX_QUEUED_AU_BYTES {
+            // Overflow: this sender's chain drops whole and
+            // resyncs at its next keyframe. A keyframe that
+            // still cannot fit evicts the oldest other
+            // chains whole, marked the same way, rather than
+            // dropping itself into a hole.
+            if !keyframe {
+                self.pending
+                    .retain(|event| queued_au(event).is_none_or(|(queued, _)| queued != &sender));
+                self.call_au_resync.insert(sender);
+                return;
+            }
+            while self.pending.iter().filter(|event| queued_au(event).is_some()).count()
+                >= MAX_QUEUED_AUS
+                || self
+                    .pending
+                    .iter()
+                    .filter_map(|event| queued_au(event).map(|(_, len)| len))
+                    .sum::<usize>()
+                    + data.len()
+                    > MAX_QUEUED_AU_BYTES
+            {
+                let Some(oldest) = self
+                    .pending
+                    .iter()
+                    .find_map(|event| queued_au(event).map(|(queued, _)| queued.clone()))
+                else {
+                    break;
+                };
+                self.pending
+                    .retain(|event| queued_au(event).is_none_or(|(queued, _)| queued != &oldest));
+                self.call_au_resync.insert(oldest);
+            }
+        }
+        self.pending.push(PortEvent::CallRemoteAu { sender, data, keyframe, orientation });
+    }
+
     /// Applies one wire event to the cache. Public so a host
     /// that drains the channel itself (for the connect surface's
     /// QR and passkey events, say) can still feed every event
@@ -2049,6 +2145,7 @@ impl LiveBackend {
                 self.pending.push(PortEvent::Connected);
             }
             WireEvent::LoggedOut => {
+                self.call_au_resync.clear();
                 self.connected = false;
                 self.own_presence_sent = None;
                 self.presence_watch = None;
@@ -3960,6 +4057,9 @@ impl LiveBackend {
                 });
             }
             WireEvent::CallChanged { call_id, chat_jid, phase, seconds, reason } => {
+                if phase == WireCallPhase::Ended {
+                    self.call_au_resync.clear();
+                }
                 self.apply_call_changed(&call_id, &chat_jid, phase, seconds);
                 let chat_id = (!chat_jid.is_empty()).then(|| self.ids().chat(&chat_jid));
                 self.pending.push(PortEvent::CallPhaseChanged {
@@ -4053,6 +4153,9 @@ impl LiveBackend {
                 });
             }
             WireEvent::CallVideoState { local_on, remote_on, local_note } => {
+                if !remote_on {
+                    self.call_au_resync.clear();
+                }
                 self.pending.push(PortEvent::CallVideoState { local_on, remote_on, local_note });
             }
             WireEvent::CallVideoFrame { rgba, width, height } => {
@@ -4063,12 +4166,8 @@ impl LiveBackend {
                 self.pending.retain(|event| !matches!(event, PortEvent::CallPreviewFrame { .. }));
                 self.pending.push(PortEvent::CallPreviewFrame { rgba, width, height });
             }
-            WireEvent::CallVideoAu { .. } => {
-                // Encoded remote video: no H.264 decoder
-                // stands in this crate yet, so the frame
-                // is dropped and the participant keeps
-                // the avatar tile, never a fake face.
-                // Recorded in PARITY.md.
+            WireEvent::CallVideoAu { sender, data, keyframe, orientation } => {
+                self.queue_call_au(sender, data, keyframe, orientation);
             }
             WireEvent::CallLinkCreated { url, video } => {
                 self.pending.push(PortEvent::CallLinkCreated { url, video });
@@ -16792,5 +16891,103 @@ mod tests {
         assert!(doc.contains("local_sticker_favorites"), "local favorites survive: {doc}");
         assert!(doc.contains('9'), "the favorite itself survives: {doc}");
         let _ = std::fs::remove_dir_all(&dir);
+
+    fn remote_access_units_ride_through_and_a_keyframe_supersedes_the_queue() {
+        let (mut live, _cmd_rx) = manual();
+        let au = |keyframe: bool, byte: u8| WireEvent::CallVideoAu {
+            sender: Some(DM.to_owned()),
+            data: vec![0, 0, 0, 1, byte],
+            keyframe,
+            orientation: 0,
+        };
+        // Inter units keep their chain: each references
+        // the last, so none may drop while queued.
+        live.apply_wire_event(au(true, 5));
+        live.apply_wire_event(au(false, 1));
+        live.apply_wire_event(au(false, 1));
+        let events = live.drain_events();
+        assert_eq!(events.len(), 3);
+        assert!(matches!(
+            &events[0],
+            PortEvent::CallRemoteAu { sender: Some(sender), keyframe: true, .. } if sender == DM
+        ));
+        // A keyframe supersedes every unit still queued:
+        // the decoder resyncs from it and the stale chain
+        // is worthless.
+        live.apply_wire_event(au(false, 1));
+        live.apply_wire_event(au(false, 1));
+        live.apply_wire_event(au(true, 5));
+        live.apply_wire_event(au(false, 1));
+        let events = live.drain_events();
+        assert_eq!(events.len(), 2, "only the keyframe and its chain stand");
+        assert!(matches!(&events[0], PortEvent::CallRemoteAu { keyframe: true, .. }));
+        assert!(matches!(&events[1], PortEvent::CallRemoteAu { keyframe: false, .. }));
+    }
+
+    #[test]
+    fn a_keyframe_supersedes_only_its_own_senders_chain() {
+        let (mut live, _cmd_rx) = manual();
+        let au = |sender: &str, keyframe: bool| WireEvent::CallVideoAu {
+            sender: Some(sender.to_owned()),
+            data: vec![0, 0, 0, 1, if keyframe { 5 } else { 1 }],
+            keyframe,
+            orientation: 0,
+        };
+        // Two group senders interleave; Bima's keyframe must
+        // not cut Alya's queued chain.
+        live.apply_wire_event(au("a", true));
+        live.apply_wire_event(au("a", false));
+        live.apply_wire_event(au("b", true));
+        live.apply_wire_event(au("b", false));
+        live.apply_wire_event(au("b", true));
+        let events = live.drain_events();
+        let senders: Vec<(&str, bool)> = events
+            .iter()
+            .map(|event| match event {
+                PortEvent::CallRemoteAu { sender: Some(sender), keyframe, .. } => {
+                    (sender.as_str(), *keyframe)
+                }
+                other => panic!("unexpected event {other:?}"),
+            })
+            .collect();
+        assert_eq!(senders, [("a", true), ("a", false), ("b", true)]);
+    }
+
+    #[test]
+    fn queue_overflow_drops_the_chain_and_resyncs_at_a_keyframe() {
+        let (mut live, _cmd_rx) = manual();
+        let au = |keyframe: bool, bytes: usize| WireEvent::CallVideoAu {
+            sender: Some(DM.to_owned()),
+            data: vec![1; bytes],
+            keyframe,
+            orientation: 0,
+        };
+        // Fill past the unit cap: the chain drops whole
+        // rather than losing its newest unit into a hole,
+        // and inter units keep dropping until a keyframe.
+        live.apply_wire_event(au(true, 5));
+        for _ in 0..120 {
+            live.apply_wire_event(au(false, 5));
+        }
+        assert!(live.drain_events().is_empty(), "the overflowed chain dropped whole");
+        live.apply_wire_event(au(false, 5));
+        assert!(live.drain_events().is_empty(), "inter units wait for resync");
+        live.apply_wire_event(au(true, 5));
+        live.apply_wire_event(au(false, 5));
+        assert_eq!(live.drain_events().len(), 2, "the keyframe starts a whole chain");
+        // Byte bounds: one unit past the per-unit cap is
+        // refused and breaks its chain the same way, and
+        // units that would pass the total byte cap drop
+        // the chain instead of queueing past it.
+        live.apply_wire_event(au(true, 5));
+        live.apply_wire_event(au(false, 2 * 1024 * 1024 + 1));
+        assert!(live.drain_events().is_empty(), "an oversize unit drops its chain");
+        live.apply_wire_event(au(true, 1024 * 1024));
+        for _ in 0..10 {
+            live.apply_wire_event(au(false, 1024 * 1024));
+        }
+        assert!(live.drain_events().is_empty(), "the byte cap drops the chain whole");
+        live.apply_wire_event(au(true, 5));
+        assert_eq!(live.drain_events().len(), 1, "resync after the byte cap");
     }
 }
