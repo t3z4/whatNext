@@ -4112,3 +4112,41 @@ Main and staging are never touched. PR #624 stays draft.
   wrote 68 shots exit 0 on the pre-format tree,
   whose only later change was formatting and one
   test array literal.
+
+- Batch 26 GIF viewer loop lane (branch
+  `feat/gpui-gifviewer26`, base `9521af6`): the opened
+  viewer loops its GIF, the egui `paint_video_stage`
+  rule carried over whole. A GIF under animated
+  autoplay plays on sight when its stage is born,
+  wraps at the end on the pump (`pump_loop`), and
+  wears no transport, only the GIF badge at the
+  frame's lower-left once a frame presents; no tap,
+  Activate key or transport gesture toggles it, a
+  failure speaks its note alone, and the first frame
+  decoding wears nothing. With autoplay off the GIF
+  stands paused on its first frame under the full
+  transport and holds its last frame at the end, and
+  a plain video is unchanged. A setting flipped under
+  an open viewer swaps badge and transport on the
+  next paint, the egui per-frame read. Stepping away
+  or closing stops the player whole and its held
+  frames queue for atlas eviction through
+  `App::drop_image` on the close gesture or the next
+  pump tick. A view-once GIF stays sealed whole: it
+  never stages, fetches or loops in the viewer, and
+  the status stage never takes GIF standing, as in
+  egui. Animated autoplay now persists: the port
+  settings carry it, the settings page seeds and
+  syncs it, and the live adapter loads, writes and
+  change-detects the egui `animated_autoplay` key in
+  the slot settings document, default on when absent,
+  where before the toggle lived only in settings
+  state and reset every launch. Seam tests cover the
+  viewer loop rule with view-once exclusion, the
+  chrome branch order, and the settings document
+  round trip. Still UNVERIFIED: a live GIF looping
+  in the opened viewer in a real window against a
+  linked account, the badge paint and frame cadence
+  on a real GPU, atlas eviction timing on nav and
+  close in a real window, and the autoplay toggle
+  surviving a real relaunch of the linked app.

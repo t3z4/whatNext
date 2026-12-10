@@ -627,6 +627,19 @@ fn gif_tile_fetch_wanted(
         && matches!(fetch, ModelStatusFetch::Idle | ModelStatusFetch::Ready)
 }
 
+/// Whether the opened viewer loops its GIF badge-only:
+/// a real GIF, never view-once (sealed whole in this
+/// shell, so its bytes never reach a player here), under
+/// animated autoplay. The egui viewer rule: such a GIF
+/// plays on sight, wraps at the end, and wears no
+/// transport, so no tap, key or transport gesture
+/// toggles it. With autoplay off it stands paused on
+/// its first frame under the full transport instead,
+/// and a plain video never loops.
+fn gif_viewer_loop(gif_playback: bool, view_once: bool, autoplay: bool) -> bool {
+    gif_playback && !view_once && autoplay
+}
+
 /// What one key asks of the open media viewer. Arrows
 /// step and then resync the player, Activate toggles
 /// the real player (or fetches the shown video), and
@@ -1603,6 +1616,13 @@ pub struct Shell {
     /// stepping the viewer pauses by removal, the egui
     /// viewer's close rule.
     conv_video: Option<VideoStage>,
+    /// Frames a dropped conversation stage held,
+    /// waiting for a context to evict them from the
+    /// sprite atlas: stepping or closing the viewer
+    /// stops the player at once, and the next timer
+    /// tick or close gesture drops the frames, so no
+    /// presented frame outlives its stage in the atlas.
+    conv_video_retired: Vec<std::sync::Arc<gpui::RenderImage>>,
     /// The conversation video frame cadence.
     conv_video_timer: Option<Task<()>>,
     /// The looping GIF tile's player, while a visible
@@ -2011,6 +2031,7 @@ impl Shell {
             status_timer: None,
             status_video: None,
             conv_video: None,
+            conv_video_retired: Vec::new(),
             conv_video_timer: None,
             gif_tile: None,
             gif_tile_id: None,
@@ -2454,7 +2475,7 @@ impl Shell {
         ) {
             self.fullscreen_exit.latch();
         }
-        self.conv_video = None;
+        self.retire_conv_video();
         self.conv_video_timer = None;
         self.gif_tile = None;
         self.gif_tile_id = None;
@@ -5711,6 +5732,7 @@ impl Shell {
         let mut settings = self.backend.settings();
         settings.read_receipts = state.read_receipts;
         settings.enter_to_send = state.enter_to_send;
+        settings.animated_autoplay = state.animated_autoplay;
         settings.keep_chats_archived = state.keep_chats_archived;
         settings.notifications_enabled = state.show_notifications;
         settings.notify_messages = state.notify_messages;
@@ -8004,6 +8026,10 @@ impl Shell {
                             audio_note: stage
                                 .audio_note()
                                 .map(|error| video_stage::video_error_text(error, self.locale)),
+                            // A status video is never a
+                            // looping GIF: egui passes no
+                            // GIF standing to this stage.
+                            gif_loop: false,
                         }
                     }),
             },
@@ -11158,8 +11184,10 @@ impl Shell {
                 self.gallery_state.close_viewer();
                 // Closing drops the player: playback
                 // pauses by removal and the worker stops,
-                // and fullscreen leaves with the viewer.
-                self.conv_video = None;
+                // its frames leave the atlas, and
+                // fullscreen leaves with the viewer.
+                self.retire_conv_video();
+                self.evict_conv_video_frames(cx);
                 self.conv_video_timer = None;
                 self.exit_window_fullscreen(cx);
                 self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
@@ -11184,6 +11212,15 @@ impl Shell {
                 cx.notify();
             }
             MediaAction::ViewerTogglePlay => {
+                // A GIF looping under autoplay wears no
+                // transport and no toggle: the tap and
+                // the Activate key leave it looping, the
+                // egui badge-only rule. With no player
+                // standing yet the gesture still fetches.
+                if self.conv_video.is_some() && self.viewer_gif_loop() {
+                    cx.notify();
+                    return;
+                }
                 // With a player standing the disc toggles
                 // it; without one it is the fetch or retry
                 // gesture for the shown video. A photo
@@ -11206,6 +11243,13 @@ impl Shell {
                 cx.notify();
             }
             MediaAction::ViewerTransport(action) => {
+                // No transport stands over a looping GIF,
+                // so no transport gesture reaches it; the
+                // header keeps the fullscreen toggle.
+                if self.viewer_gif_loop() {
+                    cx.notify();
+                    return;
+                }
                 // Fullscreen is the window's, not the
                 // player's: the same toggle the viewer
                 // header and the status transport take.
@@ -12054,27 +12098,83 @@ impl Shell {
         self.ensure_conv_video_timer(cx);
     }
 
+    /// Whether the viewer's shown item loops badge-only
+    /// right now: the pure [`gif_viewer_loop`] rule over
+    /// the shown message and the standing setting, read
+    /// fresh so a setting flipped under an open viewer
+    /// swaps badge and transport like the egui paint.
+    fn viewer_gif_loop(&self) -> bool {
+        let Some(viewer) = &self.gallery_state.viewer else {
+            return false;
+        };
+        self.model().message(MessageId(viewer.current.0)).is_some_and(|message| {
+            message.kind == MessageKind::Video
+                && gif_viewer_loop(
+                    message.gif_playback,
+                    message.view_once,
+                    self.settings_state.animated_autoplay,
+                )
+        })
+    }
+
+    /// Drops the conversation stage whole: the decode
+    /// worker stops with it, and every frame it holds
+    /// queues for atlas eviction on the next context.
+    fn retire_conv_video(&mut self) {
+        if let Some(mut stage) = self.conv_video.take() {
+            self.conv_video_retired.extend(stage.take_frames());
+        }
+    }
+
+    /// Evicts every queued retired frame from the sprite
+    /// atlas. Called wherever a context stands: the
+    /// close gestures and each pump tick.
+    fn evict_conv_video_frames(&mut self, cx: &mut Context<Self>) {
+        for frame in std::mem::take(&mut self.conv_video_retired) {
+            cx.drop_image(frame, None);
+        }
+    }
+
     fn sync_conv_video_player(&mut self) {
         let Some(viewer) = &self.gallery_state.viewer else {
-            self.conv_video = None;
+            self.retire_conv_video();
             return;
         };
         let id = MessageId(viewer.current.0);
         if self.conv_video.as_ref().is_some_and(|stage| stage.key() == id.0.to_string()) {
             return;
         }
+        // Stepping away stops the old player whole before
+        // the new item stages, frames queued for eviction.
+        self.retire_conv_video();
+        let autoplay = self.settings_state.animated_autoplay;
         let source = self.model().message(id).and_then(|message| {
             if message.kind != MessageKind::Video || message.view_once {
                 return None;
             }
-            message.video_source.clone().map(|source| (source, message.video_secs))
+            message.video_source.clone().map(|source| {
+                (
+                    source,
+                    message.video_secs,
+                    gif_viewer_loop(message.gif_playback, message.view_once, autoplay),
+                )
+            })
         });
-        self.conv_video = source.map(|(source, seconds)| {
+        self.conv_video = source.map(|(source, seconds, loop_gif)| {
             let source = match source {
                 StatusVideoSource::File(path) => video::VideoSource::File(path),
                 StatusVideoSource::Bytes(bytes) => video::VideoSource::Bytes(bytes.to_vec()),
             };
-            VideoStage::start(id.0.to_string(), source, seconds)
+            let mut stage = VideoStage::start(id.0.to_string(), source, seconds);
+            // A GIF under autoplay plays on sight and
+            // loops in the viewer, the egui
+            // `start_video_player` rule; every other
+            // video, and a GIF with autoplay off, stands
+            // paused on its first frame for the transport.
+            if loop_gif {
+                stage.play();
+            }
+            stage
         });
     }
 
@@ -12098,6 +12198,7 @@ impl Shell {
             audio_note: stage
                 .audio_note()
                 .map(|error| video_stage::video_error_text(error, self.locale)),
+            gif_loop: self.viewer_gif_loop(),
         })
     }
 
@@ -12124,6 +12225,7 @@ impl Shell {
     /// item settles on its poster with no stage.
     fn ensure_conv_video_timer(&mut self, cx: &mut Context<Self>) {
         self.sync_conv_video_player();
+        self.evict_conv_video_frames(cx);
         if !conv_video_timer_wanted(self.conv_video.is_some(), self.viewer_video_fetch()) {
             self.conv_video_timer = None;
             return;
@@ -12136,7 +12238,8 @@ impl Shell {
             let keep = this
                 .update(cx, |shell, cx| {
                     if shell.gallery_state.viewer.is_none() {
-                        shell.conv_video = None;
+                        shell.retire_conv_video();
+                        shell.evict_conv_video_frames(cx);
                         shell.conv_video_timer = None;
                         return false;
                     }
@@ -12151,8 +12254,18 @@ impl Shell {
                         shell.conv_video_timer = None;
                         return false;
                     }
+                    // Frames a stepped-away stage held
+                    // leave the atlas on this tick.
+                    shell.evict_conv_video_frames(cx);
+                    let loop_gif = shell.viewer_gif_loop();
+                    let autoplay = shell.settings_state.animated_autoplay;
                     if let Some(stage) = &mut shell.conv_video {
-                        let changed = stage.pump();
+                        // The viewer GIF wraps at the end
+                        // under autoplay, the egui pump;
+                        // anything else pumps plain and
+                        // holds its last frame.
+                        let changed =
+                            if loop_gif { stage.pump_loop(autoplay) } else { stage.pump() };
                         // Evict replaced frames from the
                         // sprite atlas on the tick that
                         // presented their successor.
@@ -13768,7 +13881,8 @@ impl Shell {
             // A viewer that just closed drops its player
             // and pump with it.
             if self.gallery_state.viewer.is_none() {
-                self.conv_video = None;
+                self.retire_conv_video();
+                self.evict_conv_video_frames(cx);
                 self.conv_video_timer = None;
             }
         } else if self.text_target == TextTarget::ChatSearch {
@@ -16639,6 +16753,7 @@ fn settings_seed(model: &DemoModel) -> SettingsDeepState {
         },
         read_receipts: settings.read_receipts,
         enter_to_send: settings.enter_to_send,
+        animated_autoplay: settings.animated_autoplay,
         keep_chats_archived: settings.keep_chats_archived,
         show_notifications: settings.notifications_enabled,
         notify_messages: settings.notify_messages,
@@ -17275,6 +17390,21 @@ mod tests {
         assert!(!gif_tile_fetch_wanted(true, false, false, Idle, true));
         assert!(!gif_tile_fetch_wanted(true, false, false, Loading, false));
         assert!(!gif_tile_fetch_wanted(true, false, false, Failed, false));
+    }
+
+    #[test]
+    fn gif_viewer_loops_only_under_autoplay_and_never_view_once() {
+        // The egui viewer rule whole: a GIF under
+        // autoplay plays on sight, wraps, badge only.
+        assert!(gif_viewer_loop(true, false, true));
+        // Autoplay off: paused first frame, transport.
+        assert!(!gif_viewer_loop(true, false, false));
+        // Sealed whole: a view-once GIF never loops here.
+        assert!(!gif_viewer_loop(true, true, true));
+        assert!(!gif_viewer_loop(true, true, false));
+        // A plain video never loops, either setting.
+        assert!(!gif_viewer_loop(false, false, true));
+        assert!(!gif_viewer_loop(false, false, false));
     }
 
     #[test]

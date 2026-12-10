@@ -907,6 +907,12 @@ pub struct Settings {
     pub notification_sound: bool,
     pub message_preview_in_notifications: bool,
     pub enter_to_send: bool,
+    /// Play animated images (GIFs) on sight and loop
+    /// them, in the tile and the viewer (egui
+    /// `animated_autoplay`, default on). Local
+    /// preference: no wire command carries it, the live
+    /// adapter persists it beside the session.
+    pub animated_autoplay: bool,
     pub keep_chats_archived: bool,
     pub read_receipts: bool,
     pub last_seen_privacy: Privacy,
@@ -1010,6 +1016,7 @@ impl Default for Settings {
             // stay archived under the native rule.
             message_preview_in_notifications: false,
             enter_to_send: true,
+            animated_autoplay: true,
             keep_chats_archived: true,
             read_receipts: true,
             last_seen_privacy: Privacy::Everyone,

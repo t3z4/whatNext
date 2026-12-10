@@ -503,6 +503,13 @@ pub struct VideoPlayback {
     /// The sound-track note, in the viewer's words, when
     /// a track exists but is not playing.
     pub audio_note: Option<String>,
+    /// A GIF looping under animated autoplay in the
+    /// conversation viewer: it wears no transport, only
+    /// the GIF badge, the egui viewer rule. Always
+    /// false on the status stage, where egui passes no
+    /// GIF standing, and with autoplay off, where the
+    /// GIF takes the transport like any video.
+    pub gif_loop: bool,
 }
 
 /// What one status carries. Text paints on its own

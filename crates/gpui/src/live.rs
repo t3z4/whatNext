@@ -225,6 +225,7 @@ const STATUS_BROADCAST_JID: &str = "status@broadcast";
 fn local_settings_changed(a: &Settings, b: &Settings) -> bool {
     a.theme != b.theme
         || a.enter_to_send != b.enter_to_send
+        || a.animated_autoplay != b.animated_autoplay
         || a.keep_chats_archived != b.keep_chats_archived
         || a.notifications_enabled != b.notifications_enabled
         || a.notify_messages != b.notify_messages
@@ -258,6 +259,7 @@ fn apply_local_settings(settings: &mut Settings, doc: &serde_json::Value) {
         _ => {}
     }
     settings.enter_to_send = doc["enter_sends"].as_bool().unwrap_or(true);
+    settings.animated_autoplay = doc["animated_autoplay"].as_bool().unwrap_or(true);
     settings.keep_chats_archived = doc["keep_archived"].as_bool().unwrap_or(true);
     settings.notifications_enabled = doc["notifications_enabled"].as_bool().unwrap_or(true);
     settings.notify_messages = doc["notify_messages"].as_bool().unwrap_or(true);
@@ -312,6 +314,7 @@ fn write_local_settings(doc: &mut serde_json::Value, settings: &Settings) {
         crate::model::Theme::Dark => "Dark",
     });
     doc["enter_sends"] = serde_json::json!(settings.enter_to_send);
+    doc["animated_autoplay"] = serde_json::json!(settings.animated_autoplay);
     doc["keep_archived"] = serde_json::json!(settings.keep_chats_archived);
     doc["notifications_enabled"] = serde_json::json!(settings.notifications_enabled);
     doc["notify_messages"] = serde_json::json!(settings.notify_messages);
@@ -13276,7 +13279,7 @@ mod tests {
         let path = dir.join("settings.json");
         std::fs::write(
             &path,
-            r#"{"theme":"Light","enter_sends":false,"keep_archived":false,"notify_preview":true,"notify_status":true,"update_last_check":12345,"update_auto_check":false,"auto_download_photos":"never","future_key":7}"#,
+            r#"{"theme":"Light","enter_sends":false,"animated_autoplay":false,"keep_archived":false,"notify_preview":true,"notify_status":true,"update_last_check":12345,"update_auto_check":false,"auto_download_photos":"never","future_key":7}"#,
         )
         .unwrap();
         let (live, cmd_rx) = manual();
@@ -13284,6 +13287,8 @@ mod tests {
         let settings = live.settings();
         assert_eq!(settings.theme, crate::model::Theme::Light);
         assert!(!settings.enter_to_send);
+        assert!(!settings.animated_autoplay, "a stored autoplay choice wins");
+        assert!(Settings::default().animated_autoplay, "an absent key defaults on");
         assert!(!settings.keep_chats_archived);
         assert!(settings.message_preview_in_notifications);
         assert!(settings.notify_status);
@@ -13300,6 +13305,7 @@ mod tests {
         let mut changed = settings;
         changed.theme = crate::model::Theme::Dark;
         changed.enter_to_send = true;
+        changed.animated_autoplay = true;
         changed.notify_groups = false;
         changed.update_last_check = 67890;
         changed.update_auto_check = true;
@@ -13324,6 +13330,7 @@ mod tests {
             serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(doc["theme"], "Dark");
         assert_eq!(doc["enter_sends"], true);
+        assert_eq!(doc["animated_autoplay"], true);
         assert_eq!(doc["notify_groups"], false);
         assert_eq!(doc["keep_archived"], false);
         assert_eq!(doc["update_last_check"], 67890);
@@ -13360,6 +13367,7 @@ mod tests {
         let fresh = fresh.with_settings_file(path);
         assert_eq!(fresh.settings().theme, crate::model::Theme::Dark);
         assert!(!fresh.settings().notify_groups);
+        assert!(fresh.settings().animated_autoplay);
         assert_eq!(fresh.settings().update_last_check, 67890);
         assert!(fresh.settings().update_auto_check);
         assert_eq!(fresh.settings().auto_download_photos, MediaAutoDownload::WifiAndMobile);
