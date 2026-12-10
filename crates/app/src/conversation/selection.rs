@@ -92,6 +92,14 @@ pub(crate) fn paint_highlight(
                     });
                 }
             }
+            // The row break is not a glyph: epaint omits
+            // the newline from the row and flags it here,
+            // so the character index steps over it by hand
+            // or every span after a line break lands one
+            // character left per break.
+            if row.ends_with_newline {
+                char_index += 1;
+            }
             if let Some((x0, x1)) = span {
                 painter.rect_filled(
                     egui::Rect::from_min_max(

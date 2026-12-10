@@ -8,6 +8,11 @@ versioning.
 
 ### Changed
 
+- In-chat search shows its match count as plain text
+  beside the step arrows, and the field width follows
+  the count shown instead of a fixed reserve
+- In-chat search marks the matched term inside visible
+  bubbles and captions while the search strip is open
 - Help and About links read as native accent actions
   at the row title size, without the toolkit underline
 - The channel, list and about emoji popups answer the
@@ -49,6 +54,11 @@ versioning.
   bubble (4:1 floor) remain below AA for small text
 
 ### Fixed
+
+- In-chat search: Enter steps to older matches from the
+  newest match typing lands on, and the current match
+  keeps its message when the conversation changes under
+  the same query
 
 - Indonesian copy addresses the user as Anda throughout, with
   Pengaturan for Settings and a distinct log-out label
