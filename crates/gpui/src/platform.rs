@@ -47,12 +47,12 @@
 //! GPUI-CE has no system tray API in its documented surface,
 //! so the tray is modelled here as state plus a menu model,
 //! and the desktop backend (`desktop.rs`, ksni
-//! StatusNotifierItem on Linux, an honest no-host stub
-//! elsewhere until the egui Windows and macOS tray-icon
-//! backends port) renders it and reports picks back as
+//! StatusNotifierItem on Linux, the egui tray-icon
+//! backends on Windows and macOS, an honest no-host stub
+//! elsewhere) renders it and reports picks back as
 //! [`TrayAction`] values. The same split holds for autostart
-//! registration (real on Linux and macOS, an honest
-//! unsupported error elsewhere), deep-link scheme
+//! registration (real on Linux, macOS and Windows, an
+//! honest unsupported error elsewhere), deep-link scheme
 //! registration, the update download, and the passkey
 //! ceremony: this module decides, a backend performs. The
 //! window half is GPUI's own surface, read in the
