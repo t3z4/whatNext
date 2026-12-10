@@ -4098,8 +4098,7 @@ impl LiveBackend {
             let snapshot = entry.status.clone();
             self.statuses.insert(live.id, entry);
             if is_new {
-                self.pending
-                    .push(PortEvent::StatusReceived { status: snapshot, live: live_now });
+                self.pending.push(PortEvent::StatusReceived { status: snapshot, live: live_now });
             }
         }
     }
@@ -8422,10 +8421,7 @@ impl BackendPort for LiveBackend {
             self.send(WireCommand::UpdateOwnProfile {
                 name: pending.name.clone(),
                 about: pending.about.clone(),
-                about_emoji: pending
-                    .about_emoji
-                    .clone()
-                    .filter(|emoji| !emoji.is_empty()),
+                about_emoji: pending.about_emoji.clone().filter(|emoji| !emoji.is_empty()),
                 about_expiry_secs: pending.about_expiry_secs,
                 photo: pending.photo.clone(),
             })?;
@@ -12739,11 +12735,7 @@ mod tests {
         live.update_settings(changed).unwrap();
         assert!(matches!(
             cmd_rx.try_recv(),
-            Ok(WireCommand::UpdateOwnProfile {
-                about_emoji: None,
-                about_expiry_secs: None,
-                ..
-            })
+            Ok(WireCommand::UpdateOwnProfile { about_emoji: None, about_expiry_secs: None, .. })
         ));
         live.apply_wire_event(WireEvent::OwnProfileSaveFailed {
             message: "Profile change failed: connection lost.".to_owned(),

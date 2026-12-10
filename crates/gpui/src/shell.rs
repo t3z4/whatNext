@@ -2097,7 +2097,8 @@ impl Shell {
                         && !self.profile_editor.saving
                     {
                         self.profile_editor.seed(&settings.profile_name, &settings.about);
-                self.profile_editor.seed_about(&settings.about_emoji, settings.about_expiry_secs);
+                        self.profile_editor
+                            .seed_about(&settings.about_emoji, settings.about_expiry_secs);
                     }
                 }
                 BackendEvent::OwnProfileSaveSettled { success, message } => {
@@ -3374,12 +3375,9 @@ impl Shell {
                 continue;
             }
             let locked = self.app_locked()
-                || author_chat
-                    .and_then(|id| self.model().chat(id))
-                    .is_some_and(|chat| chat.locked);
-            let generic_body = self
-                .label("notifications.status_body", "New status update")
-                .to_owned();
+                || author_chat.and_then(|id| self.model().chat(id)).is_some_and(|chat| chat.locked);
+            let generic_body =
+                self.label("notifications.status_body", "New status update").to_owned();
             let (title, body) = if locked {
                 ("whatNext".to_owned(), generic_body)
             } else {
@@ -5410,8 +5408,7 @@ impl Shell {
             }
             SettingsAction::PickAboutEmoji(index) => {
                 let glyph = emoji_entries().get(index).map(|entry| entry.glyph.clone());
-                if let (Some(dialog), Some(glyph)) =
-                    (&mut self.profile_editor.about_dialog, glyph)
+                if let (Some(dialog), Some(glyph)) = (&mut self.profile_editor.about_dialog, glyph)
                 {
                     dialog.emoji = glyph;
                     dialog.emoji_open = false;
@@ -11629,9 +11626,9 @@ impl Shell {
     }
 
     fn escape(&mut self, cx: &mut Context<Self>) {
-        if self.profile_editor.about_dialog.is_some() && !self.profile_editor.saving {
-            self.cancel_profile_edit(cx);
-        } else if self.profile_editor.editing.is_some() && !self.profile_editor.saving {
+        if (self.profile_editor.about_dialog.is_some() || self.profile_editor.editing.is_some())
+            && !self.profile_editor.saving
+        {
             self.cancel_profile_edit(cx);
         } else if self.dialog.is_some() {
             self.dialog = None;

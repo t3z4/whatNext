@@ -865,11 +865,10 @@ pub fn about_duration_line(expiry_secs: Option<u64>, now_minutes: i64) -> String
         None => "Until I change it".to_owned(),
         Some(secs) => {
             let until = now_minutes + i64::try_from(secs / 60).unwrap_or(i64::MAX);
-            const WEEKDAYS: [&str; 7] = [
-                "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
-            ];
-            let weekday =
-                WEEKDAYS[usize::try_from((until.div_euclid(24 * 60) + 4).rem_euclid(7)).unwrap_or(0)];
+            const WEEKDAYS: [&str; 7] =
+                ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+            let weekday = WEEKDAYS
+                [usize::try_from((until.div_euclid(24 * 60) + 4).rem_euclid(7)).unwrap_or(0)];
             format!("Until {weekday} at {}", format_clock(until))
         }
     }
@@ -2984,7 +2983,6 @@ fn profile_icon_button<T: 'static>(
     button.into_any_element()
 }
 
-
 /// The About dialog over the profile page, sliced to the
 /// egui modal whole: scrim, X plus title, the emoji button
 /// beside the rounded thought field with its 0/50 counter,
@@ -3219,9 +3217,7 @@ pub fn render_about_dialog<T: 'static>(
                                     .child("Duration"),
                             )
                             .child(
-                                div()
-                                    .text_size(px(theme.type_scale.body))
-                                    .child(duration_label),
+                                div().text_size(px(theme.type_scale.body)).child(duration_label),
                             ),
                     )
                     .child(icons::element_resting(
@@ -5796,14 +5792,8 @@ mod tests {
         // hour from a Thursday noon reads its until form.
         assert_eq!(about_duration_line(None, 0), "Until I change it");
         let thursday_noon = 12 * 60;
-        assert_eq!(
-            about_duration_line(Some(3_600), thursday_noon),
-            "Until Thursday at 13:00"
-        );
-        assert_eq!(
-            about_duration_line(Some(86_400), thursday_noon),
-            "Until Friday at 12:00"
-        );
+        assert_eq!(about_duration_line(Some(3_600), thursday_noon), "Until Thursday at 13:00");
+        assert_eq!(about_duration_line(Some(86_400), thursday_noon), "Until Friday at 12:00");
     }
 
     #[test]
