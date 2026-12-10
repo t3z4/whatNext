@@ -1139,9 +1139,10 @@ impl LiveBackend {
     }
 
     fn upsert_chat(&mut self, live: LiveChat) {
-        // Broadcast lists and the status address are not chat
-        // rows, matching the egui roster filter.
-        if live.jid == STATUS_BROADCAST_JID || live.kind == LiveChatKind::Broadcast {
+        // The status address is never a chat row. A
+        // broadcast list is one, under its own kind, the
+        // native roster shape.
+        if live.jid == STATUS_BROADCAST_JID {
             return;
         }
         let id = self.ids().chat(&live.jid);
@@ -1162,13 +1163,15 @@ impl LiveBackend {
             chat: Chat {
                 id,
                 name: if live.title.is_empty() { live.jid.clone() } else { live.title },
-                // The port model has only direct and group; a
-                // channel roster row reads as direct here and
-                // its channel facts live in the channels cache.
-                kind: if live.kind == LiveChatKind::Group {
-                    ChatKind::Group
-                } else {
-                    ChatKind::Direct
+                // The wire kind whole: channel and
+                // broadcast rows keep their own kind, and
+                // a channel's facts also live in the
+                // channels cache.
+                kind: match live.kind {
+                    LiveChatKind::Dm => ChatKind::Direct,
+                    LiveChatKind::Group => ChatKind::Group,
+                    LiveChatKind::Channel => ChatKind::Channel,
+                    LiveChatKind::Broadcast => ChatKind::Broadcast,
                 },
                 subtitle: String::new(),
                 about,
@@ -1217,7 +1220,18 @@ impl LiveBackend {
                 chat: Chat {
                     id: chat_id,
                     name: live.chat_jid.clone(),
-                    kind: ChatKind::Direct,
+                    // No roster row yet: the kind reads off
+                    // the address server alone, the one
+                    // fact the JID itself states.
+                    kind: if live.chat_jid.ends_with("@g.us") {
+                        ChatKind::Group
+                    } else if live.chat_jid.ends_with("@newsletter") {
+                        ChatKind::Channel
+                    } else if live.chat_jid.ends_with("@broadcast") {
+                        ChatKind::Broadcast
+                    } else {
+                        ChatKind::Direct
+                    },
                     subtitle: String::new(),
                     about: None,
                     avatar_seed: avatar_seed(&live.chat_jid),
@@ -3085,6 +3099,40 @@ mod tests {
         ));
         assert!(live.messages(chat_id).unwrap().iter().all(|m| m.id != id));
         assert_eq!(live.delete_message(id), Err(BackendError::UnknownMessage(id)));
+    }
+
+    #[test]
+    fn channel_and_broadcast_kinds_map_whole() {
+        let (mut live, _cmd_rx) = manual();
+        let mut channel = live_chat(CHANNEL, "whatNext Updates", LiveChatKind::Channel, 1_700_000_300);
+        channel.unread = 3;
+        live.apply_wire_event(WireEvent::ChatUpsert(channel));
+        let mut broadcast = live_chat(
+            "1234567890@broadcast",
+            "Family list",
+            LiveChatKind::Broadcast,
+            1_700_000_400,
+        );
+        broadcast.unread = 1;
+        live.apply_wire_event(WireEvent::ChatUpsert(broadcast));
+        // The status address is never a chat row.
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            STATUS_BROADCAST_JID,
+            "Status",
+            LiveChatKind::Broadcast,
+            1_700_000_500,
+        )));
+
+        let chats = live.chats(ChatFilter::All, "");
+        assert_eq!(chats.len(), 2);
+        let kinds: Vec<ChatKind> = chats.iter().map(|chat| chat.kind).collect();
+        assert!(kinds.contains(&ChatKind::Channel));
+        assert!(kinds.contains(&ChatKind::Broadcast));
+        // Neither joins the Groups chip.
+        assert!(live.chats(ChatFilter::Groups, "").is_empty());
+        // The rail badge excludes the channel (its own
+        // badge counts it) and keeps the broadcast list.
+        assert_eq!(live.unread_badge_count(), 1);
     }
 
     #[test]

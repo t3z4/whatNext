@@ -58,10 +58,23 @@ id_type!(CallId, u32);
 // Chats and messages
 // ---------------------------------------------------------------------------
 
+/// Which kind of conversation a chat is, the wire
+/// `LiveChatKind` vocabulary whole: a channel roster row
+/// and a broadcast list are their own kinds, never
+/// relabelled direct or group. (Core's `ChatKind` folds
+/// broadcast into its direct shape; the port model keeps
+/// the wire distinction so surfaces can slice the native
+/// broadcast row instead of guessing from the address.)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChatKind {
     Direct,
     Group,
+    /// A channel / newsletter (`@newsletter`).
+    Channel,
+    /// A broadcast list (`<id>@broadcast`, never the
+    /// status address): one-to-many, sent by this
+    /// account, its preview naming the author.
+    Broadcast,
 }
 
 /// Encoded profile-photo bytes (JPEG as the server serves
@@ -132,6 +145,16 @@ impl Chat {
     #[must_use]
     pub fn is_group(&self) -> bool {
         self.kind == ChatKind::Group
+    }
+
+    #[must_use]
+    pub fn is_channel(&self) -> bool {
+        self.kind == ChatKind::Channel
+    }
+
+    #[must_use]
+    pub fn is_broadcast(&self) -> bool {
+        self.kind == ChatKind::Broadcast
     }
 }
 
@@ -1364,6 +1387,21 @@ mod tests {
         // Sinta by activity. Dimas is archived and hidden.
         assert_eq!(visible_ids(&model), vec![1, 2, 8, 3, 4, 5, 7]);
         assert_eq!(model.archived_count(), 1);
+    }
+
+    #[test]
+    fn channel_and_broadcast_are_their_own_kinds() {
+        let channel = Chat::new(20, "Updates", ChatKind::Channel, "", 0);
+        let broadcast = Chat::new(21, "Family list", ChatKind::Broadcast, "", 0);
+        assert!(channel.is_channel() && !channel.is_group() && !channel.is_broadcast());
+        assert!(broadcast.is_broadcast() && !broadcast.is_group() && !broadcast.is_channel());
+        // The Groups chip is groups only, the native set:
+        // neither a channel nor a broadcast list joins it,
+        // and both still ride the All list.
+        assert!(!ChatFilter::Groups.matches(&channel));
+        assert!(!ChatFilter::Groups.matches(&broadcast));
+        assert!(ChatFilter::All.matches(&channel));
+        assert!(ChatFilter::All.matches(&broadcast));
     }
 
     #[test]

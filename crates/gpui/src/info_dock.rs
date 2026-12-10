@@ -97,6 +97,8 @@ impl InfoSubpage {
             Self::Root => match kind {
                 ChatKind::Direct => "Contact info",
                 ChatKind::Group => "Group info",
+                ChatKind::Channel => "Channel info",
+                ChatKind::Broadcast => "Broadcast list info",
             },
             Self::Media(_) => "Media, links and docs",
             Self::Starred => "Starred messages",
@@ -363,7 +365,7 @@ pub enum InfoAction {
 #[must_use]
 pub const fn trailing_danger(kind: ChatKind) -> InfoAction {
     match kind {
-        ChatKind::Direct => InfoAction::DeleteChat,
+        ChatKind::Direct | ChatKind::Channel | ChatKind::Broadcast => InfoAction::DeleteChat,
         ChatKind::Group => InfoAction::ExitGroup,
     }
 }
@@ -546,8 +548,15 @@ fn root_body<T: 'static>(
 ) -> Div {
     let mut sections: Vec<AnyElement> = vec![identity(props, cx, on_action).into_any_element()];
     match props.chat.kind {
-        ChatKind::Direct => contact_sections(props, cx, on_action, &mut sections),
-        ChatKind::Group => group_sections(props, cx, on_action, &mut sections),
+        // Channel and broadcast docks are not sliced yet;
+        // they stand on the nearest existing anatomy
+        // until their surface lane lands.
+        ChatKind::Direct | ChatKind::Channel => {
+            contact_sections(props, cx, on_action, &mut sections)
+        }
+        ChatKind::Group | ChatKind::Broadcast => {
+            group_sections(props, cx, on_action, &mut sections)
+        }
     }
     div().flex().flex_col().children(sections)
 }
