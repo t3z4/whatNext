@@ -1085,14 +1085,6 @@ fn media_body(theme: Theme, row: &MessageRow, locale: Locale) -> Div {
     if meta_overlays_media(message) {
         tile = tile.child(meta_overlay(theme, message, locale));
     }
-    let tile = a11y::button(i18n::t("message.video", locale).to_owned())
-        .apply(tile)
-        .on_click(move |_event, _window, app| {
-            let _ = weak_open.update(app, |this, cx| {
-                cx.stop_propagation();
-                on_action(this, ConversationAction::OpenVideo(id), cx);
-            });
-        });
     let body = div().flex().flex_col().gap(px(theme.spacing.s1)).child(tile);
     if message.body.is_empty() {
         body
@@ -1212,34 +1204,34 @@ fn video_body<T: 'static>(
     let id = message.id;
     let weak_open = weak.clone();
     let mut tile = div()
-            .id(("video-tile", id.0 as usize))
-            .relative()
-            .w(px(MEDIA_W))
-            .h(px(MEDIA_H))
-            .rounded(px(theme.radius.micro))
-            .overflow_hidden()
-            .bg(colors.bg_tile.gpui())
-            .cursor_pointer()
-            .child(content)
-            // The centre disc: a dark translucent circle
-            // with the white play glyph, the egui tile.
-            .child(
-                div()
-                    .absolute()
-                    .left(px((MEDIA_W - 48.0) / 2.0))
-                    .top(px((MEDIA_H - 48.0) / 2.0))
-                    .size(px(48.0))
-                    .rounded_full()
-                    .bg(colors.modal_backdrop.gpui())
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(icons::element_resting(
-                        Icon::Play,
-                        icons::SIZE_LARGE,
-                        crate::theme::Color::opaque(0xFF_FFFF),
-                    )),
-            );
+        .id(("video-tile", id.0 as usize))
+        .relative()
+        .w(px(MEDIA_W))
+        .h(px(MEDIA_H))
+        .rounded(px(theme.radius.micro))
+        .overflow_hidden()
+        .bg(colors.bg_tile.gpui())
+        .cursor_pointer()
+        .child(content)
+        // The centre disc: a dark translucent circle
+        // with the white play glyph, the egui tile.
+        .child(
+            div()
+                .absolute()
+                .left(px((MEDIA_W - 48.0) / 2.0))
+                .top(px((MEDIA_H - 48.0) / 2.0))
+                .size(px(48.0))
+                .rounded_full()
+                .bg(colors.modal_backdrop.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icons::element_resting(
+                    Icon::Play,
+                    icons::SIZE_LARGE,
+                    crate::theme::Color::opaque(0xFF_FFFF),
+                )),
+        );
     // The duration chip on its dark scrim at the
     // tile's bottom left, the egui placement; a clip
     // whose wire stated no length wears none rather
@@ -1277,6 +1269,14 @@ fn video_body<T: 'static>(
     if meta_overlays_media(message) {
         tile = tile.child(meta_overlay(theme, message, locale));
     }
+    let tile = a11y::button(i18n::t("message.video", locale).to_owned())
+        .apply(tile)
+        .on_click(move |_event, _window, app| {
+            let _ = weak_open.update(app, |this, cx| {
+                cx.stop_propagation();
+                on_action(this, ConversationAction::OpenVideo(id), cx);
+            });
+        });
     let body = div().flex().flex_col().gap(px(theme.spacing.s1)).child(tile);
     if message.body.is_empty() {
         body

@@ -3251,7 +3251,11 @@ impl LiveBackend {
             }
             WireEvent::VideoBytes { chat_jid, message_id, bytes } => {
                 if bytes.is_empty() {
-                    self.fail_video_fetch(&chat_jid, &message_id, "That video could not be loaded.");
+                    self.fail_video_fetch(
+                        &chat_jid,
+                        &message_id,
+                        "That video could not be loaded.",
+                    );
                 } else {
                     self.apply_video_source(
                         &chat_jid,
@@ -3667,10 +3671,8 @@ impl LiveBackend {
         }
         message.video_fetch = crate::model::StatusMediaFetch::Failed;
         let id = self.ids().message(chat_jid, message_id);
-        self.pending.push(PortEvent::VideoFetchFailed {
-            message_id: id,
-            message: reason.to_owned(),
-        });
+        self.pending
+            .push(PortEvent::VideoFetchFailed { message_id: id, message: reason.to_owned() });
         self.push_chat_upsert(chat_jid);
     }
 
@@ -4044,10 +4046,11 @@ impl LiveBackend {
         let (video_source, video_fetch) = if live.view_once {
             (None, crate::model::StatusMediaFetch::Ready)
         } else {
-            self.messages.get(&key).map_or(
-                (None, crate::model::StatusMediaFetch::Idle),
-                |message| (message.video_source.clone(), message.video_fetch),
-            )
+            self.messages
+                .get(&key)
+                .map_or((None, crate::model::StatusMediaFetch::Idle), |message| {
+                    (message.video_source.clone(), message.video_fetch)
+                })
         };
         let previous_poster_fetch =
             self.message_meta.get(&key).map_or(PhotoFetch::Idle, |meta| meta.poster_fetch);
@@ -4104,11 +4107,7 @@ impl LiveBackend {
                 ),
                 video_ref: if live.view_once { None } else { live.video_ref.clone() },
                 poster_ref: if live.view_once { None } else { live.poster_ref.clone() },
-                poster_fetch: if live.view_once {
-                    PhotoFetch::Idle
-                } else {
-                    previous_poster_fetch
-                },
+                poster_fetch: if live.view_once { PhotoFetch::Idle } else { previous_poster_fetch },
                 server_id: live.server_id,
                 poll: match &live.kind {
                     LiveMessageKind::Poll { question, options, multiple, my_votes, .. } => {
@@ -6006,9 +6005,8 @@ impl BackendPort for LiveBackend {
             if let Some(message) = self.messages.get_mut(&key) {
                 message.video_secs = media.seconds;
                 message.gif_playback = media.kind == OutgoingMediaKind::Gif;
-                message.video_source = Some(crate::model::FetchedVideoSource::Bytes(
-                    Arc::from(media.data.as_slice()),
-                ));
+                message.video_source =
+                    Some(crate::model::FetchedVideoSource::Bytes(Arc::from(media.data.as_slice())));
                 message.video_fetch = crate::model::StatusMediaFetch::Ready;
             }
             if let Some(meta) = self.message_meta.get_mut(&key) {
@@ -6287,10 +6285,8 @@ impl BackendPort for LiveBackend {
             // failed fetch waits, the egui
             // `ensure_poster_fetch` rule. View-once never
             // asks: its poster is sealed content.
-            let has_poster = self
-                .messages
-                .get(&key)
-                .is_some_and(|message| message.media_bytes.is_some());
+            let has_poster =
+                self.messages.get(&key).is_some_and(|message| message.media_bytes.is_some());
             if has_poster {
                 continue;
             }
@@ -7178,9 +7174,7 @@ impl BackendPort for LiveBackend {
                             // A channel video post paints its
                             // poster, the channel surface's
                             // image shape.
-                            MessageKind::Image | MessageKind::Video => {
-                                ChannelPostKind::Image
-                            }
+                            MessageKind::Image | MessageKind::Video => ChannelPostKind::Image,
                             MessageKind::Voice => ChannelPostKind::Voice,
                             MessageKind::Document => ChannelPostKind::Document,
                             MessageKind::Location => ChannelPostKind::Unsupported,
@@ -13764,14 +13758,10 @@ mod tests {
         let message = live.messages(chat_id).unwrap().pop().unwrap();
         assert_eq!(
             message.video_source,
-            Some(crate::model::FetchedVideoSource::File(std::path::PathBuf::from(
-                "/cache/v1.mp4"
-            )))
+            Some(crate::model::FetchedVideoSource::File(std::path::PathBuf::from("/cache/v1.mp4")))
         );
         assert!(
-            live.drain_events()
-                .iter()
-                .any(|event| matches!(event, PortEvent::VideoReady { .. })),
+            live.drain_events().iter().any(|event| matches!(event, PortEvent::VideoReady { .. })),
             "the waiting viewer is told"
         );
         // Landed: asking again answers from the model.
@@ -13785,12 +13775,8 @@ mod tests {
         once.view_once = true;
         once.video_thumbnail = Some(vec![0xff, 0xd8, 9]);
         live.apply_wire_event(WireEvent::MessageUpsert(once));
-        let once = live
-            .messages(chat_id)
-            .unwrap()
-            .into_iter()
-            .find(|message| message.view_once)
-            .unwrap();
+        let once =
+            live.messages(chat_id).unwrap().into_iter().find(|message| message.view_once).unwrap();
         assert_eq!(once.kind, MessageKind::Video);
         assert!(once.media_bytes.is_none());
         let refused = live.fetch_video(once.id).unwrap_err();
@@ -13802,12 +13788,8 @@ mod tests {
             message_id: "once-video".to_owned(),
             bytes: vec![1, 2, 3],
         });
-        let once = live
-            .messages(chat_id)
-            .unwrap()
-            .into_iter()
-            .find(|message| message.view_once)
-            .unwrap();
+        let once =
+            live.messages(chat_id).unwrap().into_iter().find(|message| message.view_once).unwrap();
         assert!(once.video_source.is_none(), "sealed source dropped");
     }
 

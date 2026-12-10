@@ -2282,7 +2282,7 @@ pub type MediaHandler<T> = fn(&mut T, MediaAction, &mut Context<T>);
 // ----------------------------------------------------------------
 
 /// Everything one frame of the gallery paints.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct GalleryProps<'a> {
     /// Tokens for the active scheme.
     pub theme: Theme,
@@ -2320,7 +2320,7 @@ impl<'a> GalleryProps<'a> {
 /// Everything one frame of the viewer paints. The strip is
 /// the viewable items in gallery order; `position` is the
 /// current item's index and the strip length.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct ViewerProps<'a> {
     /// Tokens for the active scheme.
     pub theme: Theme,

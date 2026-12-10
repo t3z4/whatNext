@@ -11491,10 +11491,7 @@ impl Shell {
             if message.kind != MessageKind::Video || message.view_once {
                 return None;
             }
-            message
-                .video_source
-                .clone()
-                .map(|source| (source, message.video_secs))
+            message.video_source.clone().map(|source| (source, message.video_secs))
         });
         self.conv_video = source.map(|(source, seconds)| {
             let source = match source {
@@ -11520,9 +11517,7 @@ impl Shell {
             position_secs: transport.position_secs,
             duration_secs: transport.duration_secs,
             muted: transport.muted,
-            failed: stage
-                .failed()
-                .map(|error| video_stage::video_error_text(error, self.locale)),
+            failed: stage.failed().map(|error| video_stage::video_error_text(error, self.locale)),
             audio_note: stage
                 .audio_note()
                 .map(|error| video_stage::video_error_text(error, self.locale)),
