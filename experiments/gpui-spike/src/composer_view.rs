@@ -460,12 +460,12 @@ impl ComposerView {
     /// (typed text, IME) skip the notify calls; the platform
     /// already knows.
     fn after_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        window.notify_text_input_changed(&self.focus_handle);
+        let _ = window;
         self.changed(cx);
     }
 
     fn after_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        window.notify_text_selection_changed(&self.focus_handle);
+        let _ = window;
         self.changed(cx);
     }
 
@@ -475,7 +475,7 @@ impl ComposerView {
         }
         if let Some(message) = self.state.take_message() {
             self.reset_popups();
-            window.notify_text_input_changed(&self.focus_handle);
+            let _ = window;
             cx.emit(ComposerEvent::Send(message));
             self.changed(cx);
         }
@@ -922,13 +922,9 @@ impl EntityInputHandler for ComposerView {
         _cx: &mut Context<Self>,
     ) -> Option<usize> {
         let byte = self.byte_offset_for_point(point);
-        Some(gpui::utf8_to_utf16_offset(self.state.text(), byte))
+        Some(self.state.text()[..byte.min(self.state.text().len())].encode_utf16().count())
     }
 
-    fn paste(&mut self, item: ClipboardItem, window: &mut Window, cx: &mut Context<Self>) {
-        let payload = payload_from_item(&item);
-        self.paste_payload(payload, window, cx);
-    }
 
     fn set_selected_text_range(
         &mut self,
@@ -1017,7 +1013,7 @@ impl ComposerView {
             .child(glyph)
     }
 
-    fn formatting_toolbar(&self, theme: Theme, cx: &mut Context<Self>) -> gpui::Div {
+    fn formatting_toolbar(&self, theme: Theme, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let colors = theme.colors;
         let buttons = [
             (Format::Bold, "B", "Bold"),
@@ -1066,7 +1062,7 @@ impl ComposerView {
             }))
     }
 
-    fn mention_popup(&self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::Div> {
+    fn mention_popup(&self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::Stateful<gpui::Div>> {
         let candidates = self.mention_candidates();
         if candidates.is_empty() {
             return None;
