@@ -31,6 +31,7 @@ never imports another feature module.
 | 3 | `crates/ui-kit` (widgets, icons, doodle, emoji font, anim, motion, theme helpers) | `core`, egui, plus the support crates listed in `scripts/module-fences.conf` |
 | 4 | `crates/app` feature modules (below) | all of the above, via contract |
 | 5 | `crates/features/*` (stickers) | `core` |
+| 4 | `crates/gpui` (GPUI rewrite app, branch `gpui` only, not a default member) | `core`, `backend::contract`, `store` once live wiring lands; GPUI only until then |
 
 `ui-kit` is pure drawing: functions take a painter/ui, the theme
 tokens, and plain view data, and return an optional action. It never

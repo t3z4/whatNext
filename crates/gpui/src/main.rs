@@ -1,37 +1,11 @@
-// Modules land ahead of shell wiring during the rewrite; dead code
-// warnings return once every surface is wired.
-#![allow(dead_code)]
+//! Thin entry point for the GPUI application. All surfaces live in
+//! the `gpui_app` library; this file only parses the bench flag and
+//! opens the main window.
 
-use gpui::{prelude::*, App, QuitMode};
 use std::time::Instant;
 
-mod a11y;
-mod backend;
-mod business;
-mod calls;
-mod status;
-mod new_chat;
-mod communities;
-mod channels;
-mod chat_list;
-mod composer;
-mod composer_view;
-mod connect;
-mod conversation;
-mod harness;
-mod i18n;
-mod icons;
-mod info_dock;
-mod media;
-mod model;
-mod platform;
-mod primitives;
-mod search;
-mod settings_deep;
-mod shell;
-mod surfaces;
-mod theme;
-mod r#virtual;
+use gpui::{prelude::*, App, QuitMode};
+use gpui_app::{r#virtual, shell};
 
 fn bench() {
     let started = Instant::now();
