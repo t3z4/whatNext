@@ -74,7 +74,7 @@ impl Locale {
 /// parity tests keep every shipped key present in both
 /// tables, so the English fallback only covers a key this
 /// core subset has not copied yet.
-pub fn t<'a>(key: &'a str, locale: Locale) -> &'a str {
+pub fn t(key: &str, locale: Locale) -> &str {
     try_t(key, locale).unwrap_or(key)
 }
 

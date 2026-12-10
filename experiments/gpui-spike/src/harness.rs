@@ -1286,8 +1286,8 @@ mod tests {
     #[test]
     fn mobile_viewport_is_portrait_and_desktop_is_two_pane() {
         assert!(MOBILE_VIEWPORT.aspect() >= 1.75);
-        assert!(MOBILE_VIEWPORT.width < 804);
-        assert!(DESKTOP_VIEWPORT.width >= 804);
+        assert!(std::hint::black_box(MOBILE_VIEWPORT.width) < 804);
+        assert!(std::hint::black_box(DESKTOP_VIEWPORT.width) >= 804);
         assert_eq!(FormFactor::Mobile.viewport(), MOBILE_VIEWPORT);
     }
 

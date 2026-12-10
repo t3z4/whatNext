@@ -2091,6 +2091,7 @@ fn text_button<T: 'static>(
 
 /// A search pill: glyph, query or placeholder, clear control
 /// while a query stands. Editing is the caller's text field.
+#[allow(clippy::too_many_arguments)]
 fn search_field<T: 'static>(
     theme: Theme,
     id: &'static str,
@@ -2228,6 +2229,7 @@ fn switch(theme: Theme, on: bool) -> Div {
 
 /// A toggle row: label and optional caption left, switch
 /// right, whole row tappable.
+#[allow(clippy::too_many_arguments)]
 fn toggle_row<T: 'static>(
     theme: Theme,
     id: &'static str,
@@ -2278,6 +2280,7 @@ fn toggle_row<T: 'static>(
 
 /// A radio row: label left, the standing choice checked at
 /// the right, the native picker anatomy.
+#[allow(clippy::too_many_arguments)]
 fn radio_row<T: 'static>(
     theme: Theme,
     id: impl Into<gpui::ElementId>,

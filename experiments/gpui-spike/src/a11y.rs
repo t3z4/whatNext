@@ -791,6 +791,7 @@ pub fn alert(label: impl Into<String>) -> A11y {
 /// deliberately not in the name: it changes under the user and
 /// belongs in the description if anywhere.
 #[must_use]
+#[allow(clippy::too_many_arguments)]
 pub fn chat_row_label(name: &str, unread: u32, muted: bool, pinned: bool) -> String {
     let mut label = name.trim().to_owned();
     if pinned {
@@ -1723,7 +1724,7 @@ mod tests {
         // its headroom so a token drift is visible, not silent.
         let light = Theme::light().colors;
         let faint = contrast_ratio(light.text_faint, light.bg_panel);
-        assert!(faint >= CONTRAST_AA_TEXT && faint < 5.0, "faint on panel {faint}");
+        assert!((CONTRAST_AA_TEXT..5.0).contains(&faint), "faint on panel {faint}");
     }
 
     #[test]
