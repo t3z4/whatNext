@@ -1823,6 +1823,15 @@ impl PendingLink {
         }
     }
 
+    /// Holds an already validated action, replacing any
+    /// earlier held link. The shell re-holds through here
+    /// when a taken chat link cannot resolve yet because
+    /// the roster has not landed: the link waits instead
+    /// of reporting a chat missing that may only be late.
+    pub fn hold_action(&mut self, action: LinkAction) {
+        self.action = Some(action);
+    }
+
     #[must_use]
     pub fn is_held(&self) -> bool {
         self.action.is_some()
@@ -1905,6 +1914,42 @@ pub fn linux_autostart_entry(exec_path: &Path) -> String {
          X-GNOME-Autostart-enabled=true\n",
         desktop_entry_exec(exec_path)
     )
+}
+
+/// The installed Linux desktop entry for `exec_path`, in
+/// the exact shape `packaging/whatNext.desktop` ships plus
+/// the running executable: the Icon name and the window
+/// class stay `whatNext` so the entry matches the app_id
+/// the window reports, `Exec` carries `%u` so a clicked
+/// link arrives as one argv element, and the `MimeType`
+/// line is the scheme registration itself
+/// (`x-scheme-handler/whatNext`). Pure, so tests assert on
+/// it without a home directory.
+#[must_use]
+pub fn linux_desktop_entry(exec_path: &Path) -> String {
+    format!(
+        "[Desktop Entry]\n\
+         Type=Application\n\
+         Name=whatNext\n\
+         Comment=A fast, native WhatsApp client\n\
+         Exec={} %u\n\
+         Icon=whatNext\n\
+         MimeType=x-scheme-handler/whatNext;\n\
+         Terminal=false\n\
+         Categories=Network;InstantMessaging;Chat;\n\
+         StartupWMClass=whatNext\n",
+        desktop_entry_exec(exec_path)
+    )
+}
+
+/// The Windows protocol open command for `exec_path`: the
+/// quoted path plus the URL placeholder as one quoted
+/// argument. The URL arrives as a single argv element; no
+/// shell is involved. Pure on every platform so the text
+/// is tested where the registry write cannot run.
+#[must_use]
+pub fn windows_open_command(exec_path: &Path) -> String {
+    format!("\"{}\" \"%1\"", exec_path.display())
 }
 
 /// The Windows Run value for `exec_path`: the quoted
@@ -3471,6 +3516,23 @@ mod tests {
         let plist = macos_launch_agent_plist(&PathBuf::from("/Applications/whatNext.app"));
         assert!(plist.contains("<string>dev.rifan.whatNext</string>"));
         assert!(plist.contains("<true/>"));
+    }
+
+    #[test]
+    fn desktop_entry_and_protocol_command_texts() {
+        let entry = linux_desktop_entry(&PathBuf::from("/home/user/whatNext-gpui"));
+        assert!(entry.contains("Exec=/home/user/whatNext-gpui %u\n"));
+        assert!(entry.contains("MimeType=x-scheme-handler/whatNext;\n"));
+        assert!(entry.contains("Icon=whatNext\n"));
+        assert!(entry.contains("StartupWMClass=whatNext\n"));
+        // A spaced path stays one Exec argument, the quoting
+        // the autostart entry already proves.
+        let spaced = linux_desktop_entry(&PathBuf::from("/home/user/My Apps/whatNext-gpui"));
+        assert!(spaced.contains("Exec=\"/home/user/My Apps/whatNext-gpui\" %u\n"));
+        assert_eq!(
+            windows_open_command(&PathBuf::from("C:\\My Apps\\whatNext.exe")),
+            "\"C:\\My Apps\\whatNext.exe\" \"%1\""
+        );
     }
 
     // -- Updates -------------------------------------------------------------

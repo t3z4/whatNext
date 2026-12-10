@@ -40,6 +40,40 @@
 //! yet, so [`sync_autostart`] returns an honest
 //! unsupported error there and the settings switch reverts
 //! instead of claiming a registration that never landed.
+//!
+//! Deep links and desktop install ride the same split.
+//! The scheme is the egui shell's `whatNext://` with its
+//! two payloads (`chat/<jid>`, `join/<code>`); parsing and
+//! holding live in `platform.rs`. Delivery per OS, read in
+//! the pinned gpui-ce 0.2.2 sources: the Linux and Windows
+//! platforms store the `Application::on_open_urls` callback
+//! and never invoke it, and their `register_url_scheme`
+//! answers unimplemented, so there the OS launches a second
+//! process with the URL as one argv element and the
+//! single-instance lock plus link inbox below forward it
+//! to the running app, the egui mechanism whole. The macOS
+//! platform does invoke `on_open_urls` from its
+//! `application:openURLs:` delegate and its
+//! `register_url_scheme` sets the default handler for a
+//! bundled app, so macOS links queue through
+//! [`queue_open_urls`] and registration is that one call
+//! from `main`; the egui `macos-url` Apple Event handler
+//! is not reused, because gpui-ce's delegate already owns
+//! that delivery and a second handler would supersede it.
+//! Linux registration is the installed desktop entry's
+//! `MimeType=x-scheme-handler/whatNext` line, written with
+//! the themed icons by [`ensure_desktop_integration`], the
+//! egui self-install. Windows registration is the per-user
+//! protocol keys under `Software\Classes`, the egui write.
+//!
+//! The lock and the inbox live in this binary's account
+//! slot (`accounts/gpui/` under the data dir), not at the
+//! egui app's data-dir root: the two binaries own separate
+//! session stores and may run side by side, so each holds
+//! its own lock and drains its own inbox. Whichever binary
+//! launched last owns the shared desktop entry, the same
+//! keyed-to-the-running-executable rule autostart already
+//! follows.
 
 #[cfg(target_os = "linux")]
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -465,6 +499,325 @@ pub fn sync_autostart(enabled: bool) -> std::io::Result<()> {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Deep links: single instance, link inbox, protocol registration
+// ---------------------------------------------------------------------------
+
+/// Raw URLs the platform delivered through
+/// `Application::on_open_urls` and the shell has not
+/// drained yet. Only the macOS platform invokes that
+/// callback in the pinned gpui-ce; on Linux and Windows
+/// links arrive as argv and through the inbox below, and
+/// this queue simply stays empty.
+static OPEN_URLS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Queues platform-delivered URLs for the shell's link
+/// poll. Every string still passes the platform parser
+/// before it can act, exactly like an argv token.
+pub fn queue_open_urls(urls: Vec<String>) {
+    if let Ok(mut queue) = OPEN_URLS.lock() {
+        queue.extend(urls);
+    }
+}
+
+/// Drains every queued platform URL, oldest first.
+pub fn take_open_urls() -> Vec<String> {
+    OPEN_URLS.lock().map(|mut queue| std::mem::take(&mut *queue)).unwrap_or_default()
+}
+
+/// This binary's account slot under the data dir: its
+/// session store, settings, archive, instance lock and
+/// link inbox all live here, apart from the egui app's
+/// `default` slot.
+#[must_use]
+pub fn gpui_slot_dir() -> std::path::PathBuf {
+    backend::data_dir().join("accounts").join("gpui")
+}
+
+/// The single-instance lock: the open file in the slot
+/// directory whose exclusive lock the running instance
+/// holds for its whole life. The operating system
+/// releases the lock when the process ends, however it
+/// ends, so a crashed instance never blocks the next
+/// launch.
+pub struct InstanceLock {
+    _file: std::fs::File,
+}
+
+/// The outcome of taking the instance lock: held by this
+/// process, held by another live instance, or not
+/// decidable because the lock file itself is broken. The
+/// third case must never be reported as the second: a
+/// slot directory that cannot be opened is a real error,
+/// not a second instance.
+pub enum LockOutcome {
+    Acquired(InstanceLock),
+    Held,
+    Failed(std::io::Error),
+}
+
+/// Takes the instance lock inside `dir`.
+pub fn acquire_instance_lock_in(dir: &std::path::Path) -> LockOutcome {
+    let _ = std::fs::create_dir_all(dir);
+    let file = match std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join("instance.lock"))
+    {
+        Ok(file) => file,
+        Err(error) => return LockOutcome::Failed(error),
+    };
+    match file.try_lock() {
+        Ok(()) => LockOutcome::Acquired(InstanceLock { _file: file }),
+        Err(std::fs::TryLockError::WouldBlock) => LockOutcome::Held,
+        Err(std::fs::TryLockError::Error(error)) => LockOutcome::Failed(error),
+    }
+}
+
+/// The link inbox inside the slot directory: one file per
+/// forwarded link, written by a second process that found
+/// the instance lock held, drained by the running app.
+fn inbox_dir(slot_dir: &std::path::Path) -> std::path::PathBuf {
+    slot_dir.join("link-inbox")
+}
+
+/// Validates `raw` and, only if valid, writes it as one
+/// inbox file for the running app (temp file plus rename,
+/// so the reader never sees a partial URL). Returns
+/// whether a file was written. An invalid link writes
+/// nothing: a malformed link must not become a way to
+/// make the running app show notices on demand.
+pub fn forward_link(slot_dir: &std::path::Path, raw: &str) -> bool {
+    if crate::platform::parse_link(raw).is_none() {
+        return false;
+    }
+    let dir = inbox_dir(slot_dir);
+    if std::fs::create_dir_all(&dir).is_err() {
+        return false;
+    }
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let base = format!("link-{}-{stamp}", std::process::id());
+    let tmp = dir.join(format!("{base}.tmp"));
+    if std::fs::write(&tmp, raw).is_err() {
+        return false;
+    }
+    if std::fs::rename(&tmp, dir.join(format!("{base}.link"))).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        return false;
+    }
+    true
+}
+
+/// The per-poll inbox budget: at most eight files and
+/// 16 KiB of reads per drain, so one poll never collects,
+/// sorts, reads, and processes an unbounded backlog.
+/// Files past the budget wait for the next poll, oldest
+/// first; a file larger than any link can be is dropped
+/// unread, since the parser rejects it. The listing cap
+/// bounds the scan the same way: four times the file
+/// budget, so oversize files ahead of a valid link cannot
+/// starve it for many polls.
+const MAX_INBOX_FILES_PER_POLL: usize = 8;
+const MAX_INBOX_BYTES_PER_POLL: usize = 16 * 1024;
+const MAX_INBOX_LIST_PER_POLL: usize = 32;
+
+/// Reads and deletes inbox files, oldest name first,
+/// within the poll budget. Deleting after a successful
+/// read gives at-most-once delivery per file; a crash
+/// between read and apply loses that one link, which is
+/// acceptable because every payload is a navigation or a
+/// confirmation prompt, never an irreversible action.
+/// Every attempted file spends one file slot before it is
+/// read: an oversize file is deleted on its slot and a
+/// file that is not valid UTF-8 is dropped like one, so
+/// neither can slip past the budget by failing to become
+/// a link. A file the byte budget defers spends no slot;
+/// it only waits, because no work was done on it. A read
+/// that fails for an I/O error leaves the file in place:
+/// a transient failure must not lose a link. The shell
+/// re-validates every returned string; same-user input is
+/// not trusted input.
+pub fn drain_link_inbox(slot_dir: &std::path::Path) -> Vec<String> {
+    let Ok(read) = std::fs::read_dir(inbox_dir(slot_dir)) else {
+        return Vec::new();
+    };
+    let mut paths: Vec<std::path::PathBuf> = read
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "link"))
+        .take(MAX_INBOX_LIST_PER_POLL)
+        .collect();
+    paths.sort();
+    let mut files_left = MAX_INBOX_FILES_PER_POLL;
+    let mut bytes_left = MAX_INBOX_BYTES_PER_POLL;
+    let mut links = Vec::new();
+    for path in paths {
+        if files_left == 0 {
+            break;
+        }
+        let size = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0) as usize;
+        if size > crate::platform::MAX_LINK_LEN {
+            files_left -= 1;
+            let _ = std::fs::remove_file(&path);
+            continue;
+        }
+        if bytes_left < size {
+            break;
+        }
+        files_left -= 1;
+        if let Ok(bytes) = std::fs::read(&path) {
+            match String::from_utf8(bytes) {
+                Ok(text) => {
+                    bytes_left -= text.len();
+                    links.push(text);
+                    let _ = std::fs::remove_file(&path);
+                }
+                Err(_) => {
+                    let _ = std::fs::remove_file(&path);
+                }
+            }
+        }
+    }
+    links
+}
+
+/// Drops every inbox file unread: logout's counterpart
+/// to clearing the held link. A file left behind would
+/// be drained by the next session's poll and could select
+/// a matching chat or prefill an invite for the next
+/// account. Uncapped on purpose: logout is not a poll,
+/// and a leftover past the listing cap would survive it.
+pub fn discard_link_inbox(slot_dir: &std::path::Path) {
+    let Ok(read) = std::fs::read_dir(inbox_dir(slot_dir)) else {
+        return;
+    };
+    for entry in read.flatten() {
+        let path = entry.path();
+        if path.extension().is_some_and(|ext| ext == "link") {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
+/// Refreshes the Windows protocol registration for the
+/// running executable (the scheme in
+/// [`crate::platform::DEEP_LINK_SCHEMES`]). The portable
+/// executable's only registration path; the installer's
+/// `[Registry]` section writes the identical keys.
+/// Compare-first, like the autostart reconcile. A no-op
+/// off Windows: Linux registers through the desktop
+/// entry and macOS through the bundle declaration plus
+/// gpui-ce's `register_url_scheme`.
+pub fn sync_protocol_handler() {
+    #[cfg(windows)]
+    {
+        let _ = windows_sync_protocol_handler();
+    }
+}
+
+#[cfg(windows)]
+fn windows_sync_protocol_handler() -> std::io::Result<()> {
+    use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE};
+    let exec_path = std::env::current_exe()?;
+    let hkcu = winreg::RegKey::predef(HKEY_CURRENT_USER);
+    for scheme in crate::platform::DEEP_LINK_SCHEMES {
+        let root_path = format!(r"Software\Classes\{scheme}");
+        let (root, _) = hkcu.create_subkey_with_flags(&root_path, KEY_READ | KEY_WRITE)?;
+        set_value_if_changed(&root, "", "URL:whatNext Protocol")?;
+        set_value_if_changed(&root, "URL Protocol", "")?;
+        let (icon, _) = hkcu
+            .create_subkey_with_flags(format!(r"{root_path}\DefaultIcon"), KEY_READ | KEY_WRITE)?;
+        set_value_if_changed(&icon, "", &format!("\"{}\",0", exec_path.display()))?;
+        let (command, _) = hkcu.create_subkey_with_flags(
+            format!(r"{root_path}\shell\open\command"),
+            KEY_READ | KEY_WRITE,
+        )?;
+        set_value_if_changed(&command, "", &crate::platform::windows_open_command(&exec_path))?;
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn set_value_if_changed(key: &winreg::RegKey, name: &str, want: &str) -> std::io::Result<()> {
+    let current: std::io::Result<String> = key.get_value(name);
+    if current.is_ok_and(|cur| cur == want) {
+        return Ok(());
+    }
+    key.set_value(name, &want)
+}
+
+// ---------------------------------------------------------------------------
+// Desktop install (Linux)
+// ---------------------------------------------------------------------------
+
+/// The icon set this installer writes. The staleness
+/// check is content comparison, so a new set replaces
+/// the old one on the next launch by itself; this marker
+/// names the set in the installed tree, so a stale
+/// install is identifiable from the files alone. Set 2
+/// is the plate set below, the egui installer's marker.
+#[cfg(target_os = "linux")]
+const ICON_SET_VERSION: &str = "2";
+
+/// The themed icon payloads: the plate rasters (the
+/// white mark on its dark plate), embedded from the
+/// shipped packaging set. A freedesktop icon theme
+/// cannot follow the panel's darkness, so the OS-facing
+/// set is the plated variant, which stays legible on
+/// light and dark panels alike.
+#[cfg(target_os = "linux")]
+fn icon_payloads() -> [(u32, &'static [u8]); 8] {
+    [
+        (16, include_bytes!("../../../packaging/icons/whatNext-plate-16.png")),
+        (24, include_bytes!("../../../packaging/icons/whatNext-plate-24.png")),
+        (32, include_bytes!("../../../packaging/icons/whatNext-plate-32.png")),
+        (48, include_bytes!("../../../packaging/icons/whatNext-plate-48.png")),
+        (64, include_bytes!("../../../packaging/icons/whatNext-plate-64.png")),
+        (128, include_bytes!("../../../packaging/icons/whatNext-plate-128.png")),
+        (256, include_bytes!("../../../packaging/icons/whatNext-plate-256.png")),
+        (512, include_bytes!("../../../packaging/icons/whatNext-plate-512.png")),
+    ]
+}
+
+/// Installs (or refreshes) the user-level desktop entry
+/// and themed icons under `data_home` for `exec_path`.
+/// On Wayland the compositor resolves the window icon
+/// from the app_id through this entry and the icon
+/// theme; the entry's `MimeType` line is also the
+/// `whatNext://` scheme registration. The write is
+/// idempotent and best-effort: a packaged install's
+/// system files are never touched (the user copies
+/// shadow them, with the same content), and any failure
+/// is silent, because desktop integration must never
+/// block the app from starting.
+#[cfg(target_os = "linux")]
+pub fn ensure_desktop_integration_in(data_home: &std::path::Path, exec_path: &std::path::Path) {
+    let entry = crate::platform::linux_desktop_entry(exec_path);
+    let _ = write_if_changed(&data_home.join("applications/whatNext.desktop"), entry.as_bytes());
+    for (size, bytes) in icon_payloads() {
+        let path = data_home.join(format!("icons/hicolor/{size}x{size}/apps/whatNext.png"));
+        let _ = write_if_changed(&path, bytes);
+    }
+    let _ = write_if_changed(
+        &data_home.join("icons/hicolor/.whatNext-icon-set"),
+        format!("{ICON_SET_VERSION}\n").as_bytes(),
+    );
+}
+
+/// Installs the desktop integration for the running
+/// executable into the user's data home. Called once at
+/// startup on Linux; every error is swallowed by the
+/// caller-visible `()` contract.
+#[cfg(target_os = "linux")]
+pub fn ensure_desktop_integration() {
+    let Some(dirs) = directories::BaseDirs::new() else { return };
+    let Ok(exec_path) = std::env::current_exe() else { return };
+    ensure_desktop_integration_in(dirs.data_dir(), &exec_path);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -521,5 +874,104 @@ mod tests {
         sync_file_entry(&path, false, crate::platform::linux_autostart_entry)
             .expect("disabling an absent entry is success");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn temp_slot(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir()
+            .join(format!("whatNext-gpui-{tag}-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn instance_lock_refuses_a_second_holder_and_releases() {
+        let dir = temp_slot("instance-lock");
+        let first = acquire_instance_lock_in(&dir);
+        assert!(matches!(first, LockOutcome::Acquired(_)));
+        // A second launch while the first holds the lock
+        // is the forwarding case, never a second window.
+        assert!(matches!(acquire_instance_lock_in(&dir), LockOutcome::Held));
+        drop(first);
+        // After the holder ends, the next launch acquires:
+        // a crashed instance never blocks the next start.
+        assert!(matches!(acquire_instance_lock_in(&dir), LockOutcome::Acquired(_)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_unopenable_lock_file_is_a_failure_not_a_second_instance() {
+        let dir = temp_slot("instance-lock-broken");
+        std::fs::create_dir_all(dir.join("instance.lock")).unwrap();
+        assert!(matches!(acquire_instance_lock_in(&dir), LockOutcome::Failed(_)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn forwarded_links_drain_once_and_invalid_links_write_nothing() {
+        let slot = temp_slot("link-inbox");
+        assert!(forward_link(&slot, "whatNext://join/AbCdEfGh12345678"));
+        assert!(!forward_link(&slot, "whatNext://join/short"), "invalid writes nothing");
+        assert!(!forward_link(&slot, "https://example.com/AbCdEfGh12345678"));
+        assert_eq!(drain_link_inbox(&slot), ["whatNext://join/AbCdEfGh12345678"]);
+        assert!(drain_link_inbox(&slot).is_empty(), "at most once per file");
+        let _ = std::fs::remove_dir_all(&slot);
+    }
+
+    #[test]
+    fn inbox_drain_drops_oversize_and_non_utf8_and_discards_unread() {
+        let slot = temp_slot("link-inbox-junk");
+        let dir = inbox_dir(&slot);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("link-1.link"), "x".repeat(crate::platform::MAX_LINK_LEN + 1))
+            .unwrap();
+        std::fs::write(dir.join("link-2.link"), [0xff, 0xfe]).unwrap();
+        std::fs::write(dir.join("link-3.link"), "whatNext://chat/12345@s.whatsapp.net").unwrap();
+        assert_eq!(drain_link_inbox(&slot), ["whatNext://chat/12345@s.whatsapp.net"]);
+        assert!(forward_link(&slot, "whatNext://join/AbCdEfGh12345678"));
+        discard_link_inbox(&slot);
+        assert!(drain_link_inbox(&slot).is_empty(), "logout discards unread");
+        let _ = std::fs::remove_dir_all(&slot);
+    }
+
+    #[test]
+    fn platform_urls_queue_and_drain_oldest_first() {
+        let _ = take_open_urls();
+        queue_open_urls(vec!["whatNext://join/AbCdEfGh12345678".to_owned()]);
+        queue_open_urls(vec!["whatNext://chat/12345@s.whatsapp.net".to_owned()]);
+        assert_eq!(
+            take_open_urls(),
+            ["whatNext://join/AbCdEfGh12345678", "whatNext://chat/12345@s.whatsapp.net"]
+        );
+        assert!(take_open_urls().is_empty());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn desktop_install_writes_entry_icons_and_marker_idempotently() {
+        let data = temp_slot("desktop-install");
+        let exec = std::path::Path::new("/home/user/whatNext-gpui");
+        ensure_desktop_integration_in(&data, exec);
+        let entry =
+            std::fs::read_to_string(data.join("applications/whatNext.desktop")).unwrap();
+        assert!(entry.contains("Exec=/home/user/whatNext-gpui %u\n"));
+        assert!(entry.contains("MimeType=x-scheme-handler/whatNext;\n"));
+        for (size, bytes) in icon_payloads() {
+            assert!(bytes.starts_with(b"\x89PNG"), "size {size} is not a PNG");
+            let installed =
+                std::fs::read(data.join(format!("icons/hicolor/{size}x{size}/apps/whatNext.png")))
+                    .unwrap();
+            assert_eq!(installed, bytes, "size {size} installed bytes differ");
+        }
+        assert_eq!(
+            std::fs::read_to_string(data.join("icons/hicolor/.whatNext-icon-set")).unwrap(),
+            "2\n"
+        );
+        // A moved binary repairs its entry on the next
+        // launch; a steady state rewrites nothing.
+        ensure_desktop_integration_in(&data, std::path::Path::new("/opt/whatNext-gpui"));
+        let entry =
+            std::fs::read_to_string(data.join("applications/whatNext.desktop")).unwrap();
+        assert!(entry.contains("Exec=/opt/whatNext-gpui %u\n"));
+        let _ = std::fs::remove_dir_all(&data);
     }
 }
