@@ -357,6 +357,49 @@ fn prepare_picture_jpeg(bytes: &[u8]) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// Prepare a picked wallpaper photo: decode under the
+/// same limits as a picture pick, cap the long side at
+/// 1920 keeping the aspect (a wallpaper is not cropped
+/// square), and re-encode as JPEG.
+fn prepare_wallpaper_jpeg(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let unusable = || "That image cannot be used.".to_owned();
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|_| unusable())?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(8192);
+    limits.max_alloc = Some(64 * 1024 * 1024);
+    reader.limits(limits);
+    let img = reader.decode().map_err(|_| unusable())?;
+    let (width, height) = (img.width(), img.height());
+    if width == 0 || height == 0 {
+        return Err(unusable());
+    }
+    let sized = if width.max(height) > 1920 {
+        let scale = 1920.0 / f64::from(width.max(height));
+        img.resize(
+            ((f64::from(width) * scale).round() as u32).max(1),
+            ((f64::from(height) * scale).round() as u32).max(1),
+            image::imageops::FilterType::Lanczos3,
+        )
+    } else {
+        img
+    };
+    let rgb = sized.to_rgb8();
+    let mut out = Vec::new();
+    let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 85);
+    image::ImageEncoder::write_image(
+        encoder,
+        rgb.as_raw(),
+        rgb.width(),
+        rgb.height(),
+        image::ExtendedColorType::Rgb8,
+    )
+    .map_err(|_| unusable())?;
+    Ok(out)
+}
+
 /// Which surface a picture pick stands on. The pick flow
 /// is one: platform dialog, square preparation, then the
 /// bytes land where the target keeps them.
@@ -375,6 +418,9 @@ enum PictureTarget {
     /// The own profile photo, saved at once through the
     /// profile path and settled by the backend's answer.
     OwnProfile,
+    /// The chat wallpaper photo, kept beside the slot
+    /// settings document by the live adapter.
+    Wallpaper,
 }
 
 /// One Nominatim place search, blocking; the caller
@@ -813,6 +859,8 @@ enum TextTarget {
     GroupInfo(GroupField),
     /// The own-profile editor's open field.
     Profile(settings_deep::ProfileField),
+    /// The open gradient stop editor's hex draft.
+    GradientStop,
 }
 
 /// Which attach sub-picker stands over the conversation.
@@ -1370,6 +1418,8 @@ pub struct Shell {
     /// seeded from the backend settings on open and
     /// settled only by the backend's answer.
     profile_editor: settings_deep::ProfileEditorState,
+    /// The open gradient stop editor, when one stands.
+    gradient_editor: Option<settings_deep::GradientEditorState>,
     /// The measured storage report behind the Storage
     /// pages, taken when a storage page opens and after
     /// a clear, never per frame: walking the folders is
@@ -1747,6 +1797,7 @@ impl Shell {
             settings_state,
             settings_search: String::new(),
             profile_editor: settings_deep::ProfileEditorState::default(),
+            gradient_editor: None,
             storage_report: None,
             storage_clear_chat: None,
             business_name_save_pending: false,
@@ -1975,7 +2026,42 @@ impl Shell {
     }
 
     fn theme(&self) -> Theme {
-        Theme::for_scheme(self.scheme)
+        let mut theme = Theme::for_scheme(self.scheme);
+        // The whatNext custom theme overlays the native
+        // tokens while it stands enabled, the egui
+        // `CustomTheme::apply` rule narrowed to what this
+        // shell paints from tokens: the accent (the
+        // gradient midpoint while the gradient stands,
+        // like core), the badge derived from it, and the
+        // corner radius ladder scaled. Disabled is the
+        // native table byte for byte.
+        let state = &self.settings_state;
+        if state.custom_theme_enabled {
+            let accent = if state.gradient_enabled {
+                crate::theme::Color::opaque(state.gradient_from)
+                    .mix(crate::theme::Color::opaque(state.gradient_to), 0.5)
+            } else {
+                state.accent.color(theme)
+            };
+            if accent != theme.colors.accent {
+                theme.colors.accent = accent;
+                theme.colors.badge_bg = accent;
+                theme.colors.chip_active = theme.colors.bg_chat.mix(accent, 0.24);
+            }
+            let scale = state.radius_slider.value;
+            if (scale - 1.0).abs() > f32::EPSILON {
+                let radius = &mut theme.radius;
+                radius.panel *= scale;
+                radius.dialog *= scale;
+                radius.sheet *= scale;
+                radius.button *= scale;
+                radius.button_medium *= scale;
+                radius.small *= scale;
+                radius.micro *= scale;
+                radius.bubble *= scale;
+            }
+        }
+        theme
     }
 
     /// The snapshot every surface reads.
@@ -4770,6 +4856,33 @@ impl Shell {
 
     // -- deep settings ------------------------------------------------------
 
+    /// Commit the open gradient stop draft: parse it,
+    /// fold it into the settings state, and persist
+    /// through the same sync every settings edit takes.
+    /// A refused draft stays open with its error and
+    /// nothing persists.
+    fn save_gradient_stop(&mut self, cx: &mut Context<Self>) {
+        let Some(editor) = &mut self.gradient_editor else {
+            return;
+        };
+        let Some(hex) = editor.parsed() else {
+            editor.error = Some("That is not a hex color. Use six digits, for example #7C3AED.");
+            cx.notify();
+            return;
+        };
+        if editor.from {
+            self.settings_state.gradient_from = hex;
+        } else {
+            self.settings_state.gradient_to = hex;
+        }
+        self.gradient_editor = None;
+        self.text_target = TextTarget::None;
+        if let Err(error) = self.sync_settings(cx) {
+            self.toast(ToastKind::Info, error.to_string(), None, cx);
+        }
+        cx.notify();
+    }
+
     /// Fold the settings pages' standing values back into
     /// the backend settings the model carries, and apply
     /// the ones that change the shell itself: scheme,
@@ -4778,9 +4891,8 @@ impl Shell {
     /// the notification switches) persist through the
     /// port: the live adapter writes its slot settings
     /// document on this call. Values with no model
-    /// counterpart (wallpaper, renderer, audiences past
-    /// last seen) stay in `settings_state` for the
-    /// session.
+    /// counterpart (renderer, audiences past last seen)
+    /// stay in `settings_state` for the session.
     fn sync_settings(&mut self, cx: &mut Context<Self>) -> Result<(), BackendError> {
         let state = self.settings_state;
         let mut settings = self.backend.settings();
@@ -4804,6 +4916,27 @@ impl Shell {
         };
         settings.tray_residence = state.tray_residence;
         settings.autostart = state.autostart;
+        // The custom theme and wallpaper are local
+        // preferences the port persists beside the
+        // session; the advanced overrides the egui page
+        // carries stay untouched here.
+        settings.custom_theme.enabled = state.custom_theme_enabled;
+        settings.custom_theme.accent = match state.accent {
+            settings_deep::AccentChoice::Green => core::theme::AccentChoice::Green,
+            settings_deep::AccentChoice::Blue => core::theme::AccentChoice::Blue,
+            settings_deep::AccentChoice::Purple => core::theme::AccentChoice::Purple,
+            settings_deep::AccentChoice::Orange => core::theme::AccentChoice::Orange,
+            settings_deep::AccentChoice::Pink => core::theme::AccentChoice::Pink,
+        };
+        settings.custom_theme.gradient_enabled = state.gradient_enabled;
+        settings.custom_theme.gradient_from = format!("#{:06X}", state.gradient_from);
+        settings.custom_theme.gradient_to = format!("#{:06X}", state.gradient_to);
+        settings.custom_theme.radius_scale_x100 =
+            (state.radius_slider.value * 100.0).round() as u16;
+        settings.chat_wallpaper = state.wallpaper.key().to_owned();
+        if state.wallpaper != settings_deep::WallpaperChoice::Photo {
+            settings.wallpaper_photo = None;
+        }
         // App lock stands only with its verifier; the
         // verifier itself rides the backend settings
         // untouched here and persists through the live
@@ -5765,6 +5898,34 @@ impl Shell {
                 self.confirm_about_dialog(cx);
                 return;
             }
+            SettingsAction::EditGradientStop { from } => {
+                let hex = if from {
+                    self.settings_state.gradient_from
+                } else {
+                    self.settings_state.gradient_to
+                };
+                self.gradient_editor = Some(settings_deep::GradientEditorState::open(from, hex));
+                self.text_target = TextTarget::GradientStop;
+                self.pending_focus = PendingFocus::Shell;
+                cx.notify();
+                return;
+            }
+            SettingsAction::SaveGradientStop => {
+                self.save_gradient_stop(cx);
+                return;
+            }
+            SettingsAction::CancelGradientStop => {
+                self.gradient_editor = None;
+                if self.text_target == TextTarget::GradientStop {
+                    self.text_target = TextTarget::None;
+                }
+                cx.notify();
+                return;
+            }
+            SettingsAction::PickWallpaperPhoto => {
+                self.prompt_picture(PictureTarget::Wallpaper, cx);
+                return;
+            }
             SettingsAction::ChangeProfilePhoto => {
                 if self.profile_editor.saving {
                     self.toast(
@@ -5864,22 +6025,41 @@ impl Shell {
             return;
         }
         // Everything `apply` leaves to the caller and the
-        // shell cannot run yet says so, by name.
-        let what = match action {
-            SettingsAction::ChangeNumber => "Change number",
-            SettingsAction::TwoStepVerification => "Two-step verification",
-            SettingsAction::RequestAccountInfo => "Account info report",
-            SettingsAction::DeleteAccount => "Delete account",
-            SettingsAction::PickWallpaperPhoto => "Wallpaper photo picker",
-            SettingsAction::BackUpNow => "Chat backup",
-            SettingsAction::ExportChat => "Export chat",
+        // shell cannot run yet says so, with the specific
+        // reason. The account rows have no command in the
+        // backend contract at all: WhatsApp keeps them on
+        // the primary phone, so the toast points there
+        // instead of promising a linked-device flow.
+        let reason = match action {
+            SettingsAction::ChangeNumber => {
+                "Changing your number is not available in whatNext yet. \
+                 Use WhatsApp on your phone to change your number."
+            }
+            SettingsAction::TwoStepVerification => {
+                "Two-step verification cannot be managed in whatNext yet. \
+                 Use WhatsApp on your phone to turn it on or change your PIN."
+            }
+            SettingsAction::RequestAccountInfo => {
+                "Requesting account info is not available in whatNext yet. \
+                 Use WhatsApp on your phone to request your account report."
+            }
+            SettingsAction::DeleteAccount => {
+                "Deleting your account is not available in whatNext yet. \
+                 Use WhatsApp on your phone if you want to delete your account."
+            }
+            SettingsAction::BackUpNow => {
+                "Chat backup is not available in whatNext yet. \
+                 Your chats stay in the encrypted archive on this device."
+            }
+            SettingsAction::ExportChat => "Exporting a chat is not available in whatNext yet.",
             SettingsAction::ClearVideoCache
             | SettingsAction::ClearDownloads
-            | SettingsAction::ClearChatMedia(_) => "Manage storage",
-            SettingsAction::EditGradientStop { .. } => "Gradient stop editing",
-            _ => "Settings action",
+            | SettingsAction::ClearChatMedia(_) => {
+                "Manage storage is not available without a linked account's folders."
+            }
+            _ => "That settings action is not available in this build yet.",
         };
-        self.unavailable(what, cx);
+        self.toast(ToastKind::Info, reason.to_owned(), None, cx);
     }
 
     /// Blocked chat ids in the order the settings page
@@ -10398,7 +10578,13 @@ impl Shell {
         };
         let prepared = std::fs::read(&file.path)
             .map_err(|error| format!("Could not read that file: {error}"))
-            .and_then(|bytes| prepare_picture_jpeg(&bytes));
+            .and_then(|bytes| {
+                if target == PictureTarget::Wallpaper {
+                    prepare_wallpaper_jpeg(&bytes)
+                } else {
+                    prepare_picture_jpeg(&bytes)
+                }
+            });
         let jpeg = match prepared {
             Ok(jpeg) => jpeg,
             Err(error) => {
@@ -10442,6 +10628,23 @@ impl Shell {
                         self.profile_editor.failed = Some(error.to_string());
                         cx.notify();
                     }
+                }
+            }
+            PictureTarget::Wallpaper => {
+                // The choice and its bytes persist together
+                // through the port: the live adapter keeps
+                // the photo beside the slot document.
+                self.settings_state.wallpaper = settings_deep::WallpaperChoice::Photo;
+                let mut settings = self.backend.settings();
+                settings.chat_wallpaper = "photo".to_owned();
+                settings.wallpaper_photo = Some(std::sync::Arc::from(jpeg));
+                match self.backend.update_settings(settings) {
+                    Ok(()) => {
+                        self.drain_backend_events();
+                        self.refresh_view();
+                        cx.notify();
+                    }
+                    Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
                 }
             }
             PictureTarget::CommunityCreate => {
@@ -11985,7 +12188,14 @@ impl Shell {
     }
 
     fn escape(&mut self, cx: &mut Context<Self>) {
-        if (self.profile_editor.about_dialog.is_some() || self.profile_editor.editing.is_some())
+        if self.gradient_editor.is_some() {
+            self.gradient_editor = None;
+            if self.text_target == TextTarget::GradientStop {
+                self.text_target = TextTarget::None;
+            }
+            cx.notify();
+        } else if (self.profile_editor.about_dialog.is_some()
+            || self.profile_editor.editing.is_some())
             && !self.profile_editor.saving
         {
             self.cancel_profile_edit(cx);
@@ -12408,6 +12618,7 @@ impl Shell {
                 self.confirm_about_dialog(cx)
             }
             TextTarget::Profile(field) => self.save_profile_field(field, cx),
+            TextTarget::GradientStop => self.save_gradient_stop(cx),
             TextTarget::Calls(calls::Field::LinkInput) => {
                 self.on_calls_action(CallsAction::PreviewLink, cx)
             }
@@ -12589,6 +12800,15 @@ impl Shell {
                     }
                 }
             },
+            TextTarget::GradientStop => {
+                if let Some(editor) = &mut self.gradient_editor {
+                    edit(&mut editor.draft);
+                    if editor.draft.chars().count() > 7 {
+                        editor.draft = editor.draft.chars().take(7).collect();
+                    }
+                    editor.error = None;
+                }
+            }
             TextTarget::GroupInfo(field) => match field {
                 GroupField::Subject => edit(&mut self.group_subject_draft),
                 GroupField::Description => edit(&mut self.group_description_draft),
@@ -13206,6 +13426,10 @@ impl Shell {
         props.own_photo = settings.own_photo.as_deref();
         props.username = settings.username.as_deref();
         props.profile_editor = Some(&self.profile_editor);
+        props.gradient_editor = self.gradient_editor.as_ref();
+        props.wallpaper_photo_standing = settings.wallpaper_photo.is_some()
+            && self.settings_state.wallpaper == settings_deep::WallpaperChoice::Photo;
+        props.wallpaper_photo = settings.wallpaper_photo.as_deref();
         props.about_visibility = self.about_visibility_label();
         let about_duration = settings_deep::about_duration_line(
             self.profile_editor
@@ -13596,10 +13820,25 @@ impl Shell {
 
     fn conversation_column(&mut self, theme: Theme, cx: &mut Context<Self>) -> Div {
         let chat = self.open_chat.and_then(|id| self.model().chat(id));
+        // The standing wallpaper choice tints the chat
+        // ground the pane paints; a picked photo rides
+        // into the pane and covers that ground.
+        let mut theme = theme;
+        theme.colors.bg_chat = self.settings_state.wallpaper.ground(theme);
         let mut pane = Conversation::new(theme, chat, self.rows.clone(), self.list_state.clone())
             .with_pane_width(self.conversation_pane_width());
+        if self.settings_state.wallpaper == settings_deep::WallpaperChoice::Photo {
+            pane.wallpaper_photo = self
+                .model()
+                .settings
+                .wallpaper_photo
+                .as_deref()
+                .and_then(crate::avatar::photo_source);
+        }
         pane.show_scroll_pill = conversation::should_show_scroll_pill(&self.list_state);
-        let mut column = div().flex_1().h_full().flex().flex_col().bg(theme.colors.bg_chat.gpui());
+        let wallpaper = self.settings_state.wallpaper;
+        let mut column =
+            div().flex_1().h_full().flex().flex_col().bg(wallpaper.ground(theme).gpui());
         if self.search_state.in_chat.open && self.search_state.in_chat.chat_id == self.open_chat {
             column = column.child(search::render_in_chat_bar(
                 theme,
@@ -14824,6 +15063,26 @@ fn settings_seed(model: &DemoModel) -> SettingsDeepState {
         },
         autostart: settings.autostart,
         tray_residence: settings.tray_residence,
+        wallpaper: settings_deep::WallpaperChoice::from_key(&settings.chat_wallpaper),
+        custom_theme_enabled: settings.custom_theme.enabled,
+        accent: match settings.custom_theme.accent {
+            core::theme::AccentChoice::Green => settings_deep::AccentChoice::Green,
+            core::theme::AccentChoice::Blue => settings_deep::AccentChoice::Blue,
+            core::theme::AccentChoice::Purple => settings_deep::AccentChoice::Purple,
+            core::theme::AccentChoice::Orange => settings_deep::AccentChoice::Orange,
+            core::theme::AccentChoice::Pink => settings_deep::AccentChoice::Pink,
+        },
+        gradient_enabled: settings.custom_theme.gradient_enabled,
+        gradient_from: settings_deep::parse_hex_stop(&settings.custom_theme.gradient_from)
+            .unwrap_or(0x7c_3aed),
+        gradient_to: settings_deep::parse_hex_stop(&settings.custom_theme.gradient_to)
+            .unwrap_or(0xdb_2777),
+        radius_slider: crate::primitives::SliderState::new(
+            settings_deep::RADIUS_MIN,
+            settings_deep::RADIUS_MAX,
+            settings_deep::RADIUS_STEP,
+            settings.custom_theme.radius_scale(),
+        ),
         app_lock_enabled: settings.app_lock_enabled && settings.lock_code.is_some(),
         last_seen: match settings.last_seen_privacy {
             Privacy::Everyone => settings_deep::Audience::Everyone,

@@ -240,6 +240,9 @@ fn local_settings_changed(a: &Settings, b: &Settings) -> bool {
         || a.app_lock_enabled != b.app_lock_enabled
         || a.lock_code != b.lock_code
         || a.auto_download_photos != b.auto_download_photos
+        || a.custom_theme != b.custom_theme
+        || a.chat_wallpaper != b.chat_wallpaper
+        || a.wallpaper_photo != b.wallpaper_photo
 }
 
 /// Applies one parsed settings document's local keys
@@ -294,6 +297,11 @@ fn apply_local_settings(settings: &mut Settings, doc: &serde_json::Value) {
     // carries, under the egui document's key names.
     settings.about_emoji = doc["my_about_emoji"].as_str().unwrap_or_default().to_owned();
     settings.about_expiry_secs = doc["my_about_expiry_secs"].as_u64();
+    // The custom theme under the egui document's
+    // `custom_theme` key; a malformed value loads as the
+    // disabled native theme, never a guessed accent.
+    settings.custom_theme = serde_json::from_value(doc["custom_theme"].clone()).unwrap_or_default();
+    settings.chat_wallpaper = doc["chat_wallpaper"].as_str().unwrap_or("default").to_owned();
 }
 
 /// Stamps the local preferences into a settings
@@ -326,6 +334,16 @@ fn write_local_settings(doc: &mut serde_json::Value, settings: &Settings) {
     });
     doc["my_about_emoji"] = serde_json::json!(settings.about_emoji);
     doc["my_about_expiry_secs"] = serde_json::json!(settings.about_expiry_secs);
+    doc["custom_theme"] =
+        serde_json::to_value(&settings.custom_theme).unwrap_or(serde_json::Value::Null);
+    doc["chat_wallpaper"] = serde_json::json!(settings.chat_wallpaper);
+}
+
+/// The wallpaper photo file beside the slot settings
+/// document. The bytes live outside the document so a
+/// photo never bloats every settings save.
+fn wallpaper_photo_path(settings_file: &std::path::Path) -> std::path::PathBuf {
+    settings_file.with_file_name("wallpaper.jpg")
 }
 
 /// How many archive hits one port search asks the store for. The
@@ -1271,6 +1289,20 @@ impl LiveBackend {
                 apply_local_settings(&mut self.settings, &doc);
             }
         }
+        if self.settings.chat_wallpaper == "photo" {
+            if let Ok(bytes) = std::fs::read(wallpaper_photo_path(&path)) {
+                if !bytes.is_empty() {
+                    self.settings.wallpaper_photo =
+                        Some(std::sync::Arc::from(bytes.into_boxed_slice()));
+                }
+            }
+            if self.settings.wallpaper_photo.is_none() {
+                // The choice names a photo that is not on
+                // disk anymore; rest on the native ground
+                // instead of painting a missing photo.
+                self.settings.chat_wallpaper = "default".to_owned();
+            }
+        }
         self.settings_file = Some(path);
         self
     }
@@ -1304,6 +1336,21 @@ impl LiveBackend {
         write_local_settings(&mut doc, &self.settings);
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
+        }
+        // The wallpaper photo rides beside the document:
+        // written while the choice stands on it, removed
+        // when it no longer does, so no stale photo
+        // outlives its choice.
+        let photo_path = wallpaper_photo_path(path);
+        match &self.settings.wallpaper_photo {
+            Some(bytes) if self.settings.chat_wallpaper == "photo" => {
+                let tmp = photo_path.with_extension("jpg.tmp");
+                std::fs::write(&tmp, bytes)?;
+                std::fs::rename(&tmp, &photo_path)?;
+            }
+            _ => {
+                let _ = std::fs::remove_file(&photo_path);
+            }
         }
         let tmp = path.with_extension("json.tmp");
         std::fs::write(&tmp, doc.to_string())?;
@@ -12625,6 +12672,17 @@ mod tests {
         changed.auto_download_photos = MediaAutoDownload::WifiAndMobile;
         changed.tray_residence = false;
         changed.autostart = true;
+        changed.custom_theme = core::theme::CustomTheme {
+            enabled: true,
+            accent: core::theme::AccentChoice::Purple,
+            gradient_enabled: true,
+            gradient_from: "#7C3AED".to_owned(),
+            gradient_to: "#DB2777".to_owned(),
+            radius_scale_x100: 150,
+            ..core::theme::CustomTheme::default()
+        };
+        changed.chat_wallpaper = "photo".to_owned();
+        changed.wallpaper_photo = Some(std::sync::Arc::from(vec![0xff, 0xd8, 0xff]));
         live.update_settings(changed).unwrap();
         // Local preferences never ride the wire.
         assert!(cmd_rx.try_recv().is_err());
@@ -12639,6 +12697,11 @@ mod tests {
         assert_eq!(doc["auto_download_photos"], "wifi_and_mobile");
         assert_eq!(doc["tray_residence"], false);
         assert_eq!(doc["autostart"], true);
+        assert_eq!(doc["custom_theme"]["gradient_from"], "#7C3AED");
+        assert_eq!(doc["custom_theme"]["radius_scale_x100"], 150);
+        assert_eq!(doc["chat_wallpaper"], "photo");
+        // The photo bytes ride beside the document, not in it.
+        assert_eq!(std::fs::read(dir.join("wallpaper.jpg")).unwrap(), vec![0xff, 0xd8, 0xff]);
         // A newer build's key survives the merge.
         assert_eq!(doc["future_key"], 7);
 
@@ -12667,6 +12730,13 @@ mod tests {
         assert!(fresh.settings().update_auto_check);
         assert_eq!(fresh.settings().auto_download_photos, MediaAutoDownload::WifiAndMobile);
         assert!(fresh.settings().app_lock_enabled);
+        assert!(fresh.settings().custom_theme.enabled);
+        assert_eq!(fresh.settings().custom_theme.gradient_to, "#DB2777");
+        assert_eq!(fresh.settings().chat_wallpaper, "photo");
+        assert_eq!(
+            fresh.settings().wallpaper_photo.as_deref(),
+            Some([0xff, 0xd8, 0xff].as_slice())
+        );
         assert!(!fresh.settings().tray_residence, "a stored tray choice wins");
         assert!(fresh.settings().autostart);
         assert!(
