@@ -3793,10 +3793,7 @@ impl Shell {
         Self::map_business_profile(self.backend.business_profile(chat_id), name)
     }
 
-    fn map_business_profile(
-        state: BusinessProfileState,
-        name: String,
-    ) -> business::ProfileLoad {
+    fn map_business_profile(state: BusinessProfileState, name: String) -> business::ProfileLoad {
         match state {
             BusinessProfileState::Loading => business::ProfileLoad::Loading,
             BusinessProfileState::Failed(message) => business::ProfileLoad::Failed(message),
@@ -3833,10 +3830,8 @@ impl Shell {
     /// rows read, from the model clock.
     fn business_now(&self) -> (business::Weekday, u32) {
         let now_minutes = self.model().now_minutes();
-        let weekday = business::Weekday::WEEK[usize::try_from(
-            (now_minutes.div_euclid(24 * 60) + 4).rem_euclid(7),
-        )
-        .unwrap_or(0)];
+        let weekday = business::Weekday::WEEK
+            [usize::try_from((now_minutes.div_euclid(24 * 60) + 4).rem_euclid(7)).unwrap_or(0)];
         (weekday, u32::try_from(now_minutes.rem_euclid(24 * 60)).unwrap_or(0))
     }
 
@@ -4273,12 +4268,10 @@ impl Shell {
                         self.drain_backend_events();
                     }
                     business::BusinessPage::Catalog => {
-                        let _ = self
-                            .backend
-                            .request_business_catalog(self.business_browse_chat, false);
-                        let _ = self
-                            .backend
-                            .request_business_collections(self.business_browse_chat);
+                        let _ =
+                            self.backend.request_business_catalog(self.business_browse_chat, false);
+                        let _ =
+                            self.backend.request_business_collections(self.business_browse_chat);
                         self.drain_backend_events();
                     }
                     _ => {}
@@ -10786,17 +10779,16 @@ impl Shell {
                     None => self.business_profile_load(),
                 };
                 let catalog = self.business_catalog_data();
-                let orders = if browse.is_some() { Vec::new() } else { self.business_order_props() };
+                let orders =
+                    if browse.is_some() { Vec::new() } else { self.business_order_props() };
                 let order_load = if browse.is_some() { None } else { self.business_order_load() };
                 let quick_replies =
                     if browse.is_some() { Vec::new() } else { self.business_quick_reply_props() };
                 let labels = if browse.is_some() { Vec::new() } else { self.label_props() };
                 let business_name = match browse {
-                    Some(chat_id) => self
-                        .model()
-                        .chat(chat_id)
-                        .map(|chat| chat.name.clone())
-                        .unwrap_or_default(),
+                    Some(chat_id) => {
+                        self.model().chat(chat_id).map(|chat| chat.name.clone()).unwrap_or_default()
+                    }
                     None => self.business_name(),
                 };
                 let props = business::BusinessProps {
@@ -11208,16 +11200,15 @@ impl Shell {
         } else {
             Vec::new()
         };
-        let business_profile = (chat.kind == ChatKind::Direct)
-            .then(|| self.chat_business_profile_load(chat.id));
+        let business_profile =
+            (chat.kind == ChatKind::Direct).then(|| self.chat_business_profile_load(chat.id));
         let mut props = InfoDockProps::new(theme, chat);
-        props.business = business_profile.as_ref().map(|profile| {
-            crate::info_dock::BusinessSection {
+        props.business =
+            business_profile.as_ref().map(|profile| crate::info_dock::BusinessSection {
                 profile,
                 now: Some(self.business_now()),
                 hours_expanded: self.business_dock_hours_expanded,
-            }
-        });
+            });
         props.subpage = self.drawer_subpage;
         props.counts = counts;
         props.gallery_items = &gallery;

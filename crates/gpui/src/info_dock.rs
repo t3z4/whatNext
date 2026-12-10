@@ -832,19 +832,17 @@ fn business_section<T: 'static>(
         }
         ProfileLoad::Failed(message) => {
             sections.push(prose(theme, message).into_any_element());
-            sections.push(
-                row(
-                    props,
-                    RowSpec::action(
-                        "info-business-retry",
-                        Icon::Storefront,
-                        "Retry",
-                        InfoAction::RetryBusinessProfile,
-                    ),
-                    cx,
-                    on_action,
+            sections.push(row(
+                props,
+                RowSpec::action(
+                    "info-business-retry",
+                    Icon::Storefront,
+                    "Retry",
+                    InfoAction::RetryBusinessProfile,
                 ),
-            );
+                cx,
+                on_action,
+            ));
             sections.push(separator(theme).into_any_element());
             return;
         }
@@ -855,7 +853,9 @@ fn business_section<T: 'static>(
         sections.push(prose(theme, &categories).into_any_element());
     }
     sections.push(prose(theme, "This is a business account.").into_any_element());
-    if let Some((open, summary)) = section.now.and_then(|(day, minute)| profile.open_status(day, minute)) {
+    if let Some((open, summary)) =
+        section.now.and_then(|(day, minute)| profile.open_status(day, minute))
+    {
         let mut spec = RowSpec::action(
             "info-business-hours",
             Icon::Schedule,
@@ -881,22 +881,23 @@ fn business_section<T: 'static>(
         sections.push(prose(theme, profile.description.trim()).into_any_element());
     }
     let mut link_index = 0usize;
-    let mut link_row = |sections: &mut Vec<AnyElement>, icon: Icon, text: &str, target: Option<String>| {
-        match target {
-            Some(target) => {
-                let mut spec = RowSpec::action(
-                    "info-business-link",
-                    icon,
-                    text.to_owned(),
-                    InfoAction::OpenBusinessLink(target),
-                );
-                spec.id_index = Some(link_index);
-                link_index += 1;
-                sections.push(row(props, spec, cx, on_action));
+    let mut link_row =
+        |sections: &mut Vec<AnyElement>, icon: Icon, text: &str, target: Option<String>| {
+            match target {
+                Some(target) => {
+                    let mut spec = RowSpec::action(
+                        "info-business-link",
+                        icon,
+                        text.to_owned(),
+                        InfoAction::OpenBusinessLink(target),
+                    );
+                    spec.id_index = Some(link_index);
+                    link_index += 1;
+                    sections.push(row(props, spec, cx, on_action));
+                }
+                None => sections.push(prose(theme, text).into_any_element()),
             }
-            None => sections.push(prose(theme, text).into_any_element()),
-        }
-    };
+        };
     if let Some(email) = profile.email.as_deref().map(str::trim).filter(|e| !e.is_empty()) {
         link_row(sections, Icon::Mail, email, business::email_target(email));
     }

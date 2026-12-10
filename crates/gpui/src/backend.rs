@@ -4109,9 +4109,7 @@ impl BackendPort for DemoBackend {
     fn business_catalog(&self, chat_id: Option<ChatId>) -> BusinessCatalog {
         match chat_id {
             None => self.business.catalog.clone(),
-            Some(id) if self.business.chat_id == Some(id) => {
-                self.business.chat_catalog.clone()
-            }
+            Some(id) if self.business.chat_id == Some(id) => self.business.chat_catalog.clone(),
             // A chat with no demo shop has an empty catalog,
             // landed: browsing it paints the empty state.
             Some(_) => BusinessCatalog { landed: true, ..BusinessCatalog::default() },
