@@ -3871,7 +3871,14 @@ fn viewer_stage<T: 'static>(
         .and_then(|playback| playback.frame.clone())
         .filter(|_| matches!(item.kind, MediaKind::Video { .. }) && !item.view_once)
     {
-        sized_image(theme, &frame, stage_w, stage_h, ObjectFit::Contain)
+        sized_image(
+            theme,
+            &frame,
+            crate::asset_cache::ImageClass::Media,
+            stage_w,
+            stage_h,
+            ObjectFit::Contain,
+        )
     } else if item.view_once {
         stage_placeholder(
             theme,
