@@ -2535,7 +2535,7 @@ fn request_button<T: 'static>(
     action: InfoAction,
     cx: &mut Context<T>,
     on_action: InfoHandler<T>,
-) -> Div {
+) -> AnyElement {
     div()
         .id(id)
         .px(px(theme.spacing.s3))
@@ -2549,6 +2549,7 @@ fn request_button<T: 'static>(
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, action.clone(), cx);
         }))
+        .into_any_element()
 }
 
 /// Reported messages page, admins only: the failure
