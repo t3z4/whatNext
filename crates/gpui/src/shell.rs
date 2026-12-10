@@ -1998,6 +1998,11 @@ impl Shell {
         // chat title, mute and archive flags it reads are
         // the standing ones. History never queues.
         let mut incoming: Vec<(crate::model::Message, bool)> = Vec::new();
+        // Genuinely new live status posts queue the same
+        // way; history, redeliveries, media landings and
+        // seen receipts never reach this list, the live
+        // adapter separates them before the port.
+        let mut new_statuses: Vec<StatusUpdate> = Vec::new();
         for event in events {
             match event {
                 BackendEvent::Connected => {
@@ -2473,6 +2478,11 @@ impl Shell {
                     }
                     self.pending_notices.push(message);
                 }
+                BackendEvent::StatusReceived { status, live } => {
+                    if live {
+                        new_statuses.push(status);
+                    }
+                }
                 // Draft, own-status, audience, mute and
                 // media-fetch changes repaint from the
                 // rebuilt snapshot alone; no row moves.
@@ -2503,6 +2513,9 @@ impl Shell {
         self.refresh_view();
         if !incoming.is_empty() {
             self.post_message_notifications(&incoming);
+        }
+        if !new_statuses.is_empty() {
+            self.post_status_notifications(&new_statuses);
         }
         if roster_moved {
             self.request_list_contact_details();
@@ -3268,6 +3281,56 @@ impl Shell {
         let strings = self.notification_strings();
         for popup in self.platform.notifications.drain(settings, looking_at, strings) {
             platform::fire_os_notification(popup.title, popup.body, popup.sound);
+        }
+    }
+
+    /// Post one drain's genuinely new live status posts
+    /// through the Status switch, the egui rule: the
+    /// master and Status switches, the author's status
+    /// mute and block gate the popup, preview off keeps
+    /// the caption inside the app, and a locked author
+    /// chat (or the app gate standing) names nobody.
+    /// The author resolves to a roster chat through the
+    /// status contacts, the address identity the feed
+    /// keys on; an author with no roster row is neither
+    /// blocked nor locked here, and an unresolved name
+    /// (the raw address) never titles a popup.
+    fn post_status_notifications(&mut self, posts: &[StatusUpdate]) {
+        let settings = self.notify_settings();
+        let contacts = self.backend.status_contacts();
+        for post in posts {
+            let author_chat = contacts
+                .iter()
+                .find(|contact| contact.id == post.author_address)
+                .and_then(|contact| contact.chat_id);
+            let blocked = author_chat.is_some_and(|id| self.blocked_chats.contains(&id));
+            if !platform::should_notify_status(settings, post.own, post.author_muted, blocked) {
+                continue;
+            }
+            let locked = self.app_locked()
+                || author_chat
+                    .and_then(|id| self.model().chat(id))
+                    .is_some_and(|chat| chat.locked);
+            let generic_body = self
+                .label("notifications.status_body", "New status update")
+                .to_owned();
+            let (title, body) = if locked {
+                ("whatNext".to_owned(), generic_body)
+            } else {
+                let author = post.author.trim();
+                let title = if author.is_empty() || author.contains('@') {
+                    self.label("notifications.status_title", "Status").to_owned()
+                } else {
+                    author.to_owned()
+                };
+                let body = if settings.preview {
+                    platform::preview_text(&post.caption).unwrap_or(generic_body)
+                } else {
+                    generic_body
+                };
+                (title, body)
+            };
+            platform::fire_os_notification(title, body, settings.sound);
         }
     }
 

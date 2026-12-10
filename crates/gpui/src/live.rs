@@ -4060,7 +4060,22 @@ impl LiveBackend {
             self.own_statuses.insert(live.id, entry);
             self.pending.push(PortEvent::OwnStatusChanged(snapshot));
         } else {
+            // The new-post signal, decided here where the
+            // held set and the connect stamp both stand: an
+            // id the feed does not hold yet is a new post,
+            // a redelivery of a held id is not, and media
+            // bytes or a seen receipt ride their own paths
+            // above, never this one. Catch-up stamped
+            // before this connection came up is history and
+            // never pops up, the message rule.
+            let is_new = previous.is_none();
+            let live_now = !crate::platform::is_history(live.timestamp, self.connected_at);
+            let snapshot = entry.status.clone();
             self.statuses.insert(live.id, entry);
+            if is_new {
+                self.pending
+                    .push(PortEvent::StatusReceived { status: snapshot, live: live_now });
+            }
         }
     }
 
@@ -11839,6 +11854,76 @@ mod tests {
             .drain_events()
             .iter()
             .any(|event| matches!(event, PortEvent::CallHistoryChanged)));
+    }
+
+    #[test]
+    fn new_status_post_signal_separates_history_redelivery_media_and_seen() {
+        let (mut live, _cmd_rx) = manual();
+        live.connected_at = Some(1_700_000_000);
+        let status = |id: &str, timestamp: i64, from_me: bool| WireEvent::StatusReceived {
+            status: Box::new(LiveStatus {
+                id: id.to_owned(),
+                author_jid: DM.to_owned(),
+                author_name: Some("Sarah Miller".to_owned()),
+                body: "studio light".to_owned(),
+                timestamp,
+                from_me,
+                kind: LiveMessageKind::Text,
+                background_argb: None,
+                reactions: Vec::new(),
+                my_reaction: None,
+                photo_ref: None,
+                photo_thumbnail: None,
+                video_ref: None,
+                video_thumbnail: None,
+                poster_ref: None,
+                video_width: None,
+                video_height: None,
+            }),
+        };
+        let received = |live: &mut LiveBackend| {
+            live.drain_events()
+                .into_iter()
+                .filter_map(|event| match event {
+                    PortEvent::StatusReceived { status, live } => Some((status.caption, live)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        // Catch-up stamped before the connection is a new
+        // held post but never live news.
+        live.apply_wire_event(status("old1", 1_699_999_900, false));
+        assert_eq!(received(&mut live), vec![("studio light".to_owned(), false)]);
+        // A post stamped at or after the connection is live.
+        live.apply_wire_event(status("new1", 1_700_000_300, false));
+        assert_eq!(received(&mut live), vec![("studio light".to_owned(), true)]);
+        // A redelivery of a held id is not a new post.
+        live.apply_wire_event(status("new1", 1_700_000_300, false));
+        assert!(received(&mut live).is_empty());
+        // Media bytes landing and a seen receipt ride
+        // their own events, never the new-post signal.
+        live.apply_wire_event(WireEvent::PhotoBytes {
+            chat_jid: STATUS_BROADCAST_JID.to_owned(),
+            message_id: "new1".to_owned(),
+            bytes: vec![0xff, 0xd8, 1],
+        });
+        live.apply_wire_event(WireEvent::Receipt {
+            chat_jid: STATUS_BROADCAST_JID.to_owned(),
+            message_ids: vec!["new1".to_owned()],
+            kind: ReceiptKind::ReadSelf,
+            at: 1_700_000_400,
+            actor: None,
+        });
+        let events = live.drain_events();
+        assert!(events.iter().any(|event| matches!(event, PortEvent::StatusChanged(_))));
+        assert!(events.iter().any(|event| matches!(event, PortEvent::StatusSeen(_))));
+        assert!(
+            !events.iter().any(|event| matches!(event, PortEvent::StatusReceived { .. })),
+            "media and seen never read as a new post"
+        );
+        // An own post is never feed news.
+        live.apply_wire_event(status("mine1", 1_700_000_500, true));
+        assert!(received(&mut live).is_empty());
     }
 
     #[test]
