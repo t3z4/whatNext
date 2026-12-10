@@ -4455,3 +4455,34 @@ Main and staging are never touched. PR #624 stays draft.
   before it reaches the adapter, which drops receipts
   for messages it does not hold yet, the same rule
   its delivery ticks already stand on.
+
+- Batch 26 integration gate (the three lanes above
+  merged over batch 25 `0baa3ee`, gif tile then gif
+  viewer then opened receipt, with the independent
+  gif tile critic gaps closed in the merge: the
+  painted-surface gate, the per-message fetch latch
+  and the tile retire queue over the batch 25 frame
+  slot alone). Gate once on the worker box
+  (well-shrew-21724, resumed warm, tree transferred
+  as a binary patch from the box base with the gzip
+  sha256 verified identical local and box before
+  applying): fmt clean after one formatting commit
+  on the merged seams, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 590 gpui-app tests passed in
+  both configurations (579 at batch 25, 11 new: the
+  gif tile 4, the critic-fix seams 3, the gif
+  viewer 2, the opened receipt 2; 1 ignored capture
+  with the feature, 2 ignored doc tests in both),
+  20 video tests, 1696 app tests passed with 5
+  ignored, the capture run writing 88 PNG (68
+  English: 4 shell and 32 surfaces in both schemes,
+  plus the 10 Indonesian settings pages in both
+  schemes; the lane-tree 68 was the English count
+  before the Indonesian pages, never 69), and
+  `cargo check -p gpui-app --target
+  x86_64-pc-windows-gnu` clean with the mingw
+  linker. Still UNVERIFIED: everything the three
+  lane entries above name, none of it re-proven by
+  this gate, which proves the seams and the paint
+  layout only.
