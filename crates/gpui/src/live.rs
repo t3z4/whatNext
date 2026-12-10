@@ -2183,6 +2183,7 @@ impl LiveBackend {
                 self.pending.push(PortEvent::Connected);
             }
             WireEvent::LoggedOut => {
+                self.release_rich_session_state();
                 self.call_au_resync.clear();
                 self.connected = false;
                 self.own_presence_sent = None;
@@ -2196,6 +2197,7 @@ impl LiveBackend {
                 self.pending.push(PortEvent::LoggedOut);
             }
             WireEvent::ConnectionLost { reason } => {
+                self.release_rich_session_state();
                 self.connected = false;
                 self.own_presence_sent = None;
                 self.presence_watch = None;
@@ -2208,6 +2210,7 @@ impl LiveBackend {
                 self.pending.push(PortEvent::Disconnected);
             }
             WireEvent::Crashed { summary, restarted } => {
+                self.release_rich_session_state();
                 self.connected = false;
                 // The link died with the crash: forget
                 // the presence, watch and typing markers
@@ -5528,10 +5531,20 @@ impl LiveBackend {
                     voters: Vec::new(),
                 };
                 if let Some(previous) = &previous_poll {
-                    if standing.total_votes() == 0 && previous.total_votes() > 0 {
+                    // Preservation is whole or not at
+                    // all: only a bare re-upsert (no
+                    // tally, no ballots) keeps the
+                    // standing tally and my ballot. An
+                    // upsert that states a tally without
+                    // me states my retraction too, and
+                    // reviving my ballot beside it would
+                    // double count me at the next
+                    // recompute.
+                    let bare = standing.total_votes() == 0 && live.poll_ballots.is_empty();
+                    if bare && previous.total_votes() > 0 {
                         standing.options = previous.options.clone();
                     }
-                    if standing.my_votes.is_empty() {
+                    if bare && standing.my_votes.is_empty() {
                         standing.my_votes = previous.my_votes.clone();
                     }
                 }
@@ -5585,14 +5598,20 @@ impl LiveBackend {
                     *not_going,
                 );
                 if let Some(previous) = &previous_event {
-                    if standing.going + standing.maybe + standing.not_going == 0
-                        && previous.going + previous.maybe + previous.not_going > 0
-                    {
+                    // The poll rule whole: only a bare
+                    // re-upsert (no tally, no ballots)
+                    // keeps the standing tally and my
+                    // answer; a stated tally without me
+                    // is my retraction stated, and the
+                    // two never mix into a hybrid.
+                    let bare = standing.going + standing.maybe + standing.not_going == 0
+                        && live.event_ballots.is_empty();
+                    if bare && previous.going + previous.maybe + previous.not_going > 0 {
                         standing.going = previous.going;
                         standing.maybe = previous.maybe;
                         standing.not_going = previous.not_going;
                     }
-                    if standing.my_rsvp.is_none() {
+                    if bare && standing.my_rsvp.is_none() {
                         standing.my_rsvp = previous.my_rsvp;
                     }
                     // The guest count is this client's own
@@ -5746,6 +5765,24 @@ impl LiveBackend {
             self.chats.get(jid).map(|entry| entry.chat.name.as_str()).filter(|name| *name != jid)
         });
         person_label(roster, "", jid)
+    }
+
+    /// Releases the poll and event state the ended
+    /// session owned, the egui `release_in_flight_state`
+    /// rule: the pending vote, answer, edit and channel
+    /// vote snapshots are settled only by that session's
+    /// outcome events, so a survivor would be spent by
+    /// the next session's first failure and roll back to
+    /// a standing it never made; the registered-secret
+    /// ledger goes too, so a restarted backend is handed
+    /// the archive secrets again on the next upsert, the
+    /// egui per-session registration.
+    fn release_rich_session_state(&mut self) {
+        self.pending_poll_votes.clear();
+        self.pending_event_rsvps.clear();
+        self.pending_event_edits.clear();
+        self.pending_channel_votes.clear();
+        self.registered_secrets.clear();
     }
 
     /// Hands one poll or event creation secret the
@@ -18263,5 +18300,104 @@ mod tests {
         let standing = live.messages(chat_id).unwrap()[1].event.clone().unwrap();
         assert!(standing.canceled);
         assert_eq!(standing.going, 1);
+    }
+
+    #[test]
+    fn session_end_releases_pending_rich_state_and_secrets() {
+        let (mut live, cmd_rx, chat_id) = rich_seeded();
+        let _ = cmd_rx.try_iter().count();
+        live.drain_events();
+        let messages = live.messages(chat_id).unwrap();
+        let poll_id = messages.iter().find(|m| m.kind == MessageKind::Poll).unwrap().id;
+        let event_id = messages.iter().find(|m| m.kind == MessageKind::Event).unwrap().id;
+        // One write of each kind stands unsettled, plus
+        // a channel vote snapshot.
+        live.vote_poll(poll_id, 1).unwrap();
+        live.respond_event(event_id, EventRsvp::Going, 0).unwrap();
+        let standing = live.messages(chat_id).unwrap()[1].event.clone().unwrap();
+        let fields = EventDraftFields {
+            name: "Review moved".to_owned(),
+            description: standing.description.clone(),
+            start_wall_minutes: standing.start_wall_minutes,
+            end_wall_minutes: Some(standing.end_wall_minutes),
+            location: standing.location.clone(),
+            link: String::new(),
+            extra_guests: true,
+        };
+        live.edit_event(event_id, &fields, false).unwrap();
+        live.pending_channel_votes.insert(
+            (GROUP.to_owned(), 7),
+            ChannelPoll { question: "Ship it?".to_owned(), options: Vec::new(), multiple: false },
+        );
+        assert!(!live.pending_poll_votes.is_empty());
+        assert!(!live.pending_event_rsvps.is_empty());
+        assert!(!live.pending_event_edits.is_empty());
+        assert!(!live.registered_secrets.is_empty());
+        // Logout mid-vote: every snapshot and the
+        // secret ledger go with the session, so no
+        // later failure spends a dead snapshot and a
+        // restarted backend hears the secrets again.
+        live.apply_wire_event(WireEvent::LoggedOut);
+        assert!(live.pending_poll_votes.is_empty());
+        assert!(live.pending_event_rsvps.is_empty());
+        assert!(live.pending_event_edits.is_empty());
+        assert!(live.pending_channel_votes.is_empty());
+        assert!(live.registered_secrets.is_empty());
+        let _ = cmd_rx.try_iter().count();
+        live.apply_wire_event(WireEvent::MessageUpsert(poll_message("p1", false)));
+        assert!(
+            cmd_rx.try_iter().any(|cmd| matches!(cmd, WireCommand::RegisterPollSecret { .. })),
+            "the next session registers the archive secret again"
+        );
+        live.drain_events();
+    }
+
+    #[test]
+    fn stated_tally_without_me_is_my_retraction_not_a_hybrid() {
+        let (mut live, _cmd_rx, chat_id) = rich_seeded();
+        live.drain_events();
+        // I stand voted and going, counted in both
+        // tallies.
+        let mut poll = poll_message("p1", false);
+        if let LiveMessageKind::Poll { options, my_votes, .. } = &mut poll.kind {
+            *options = vec![("Yes".to_owned(), 2), ("No".to_owned(), 0)];
+            *my_votes = vec![0];
+        }
+        poll.poll_ballots = vec![(DM.to_owned(), vec![0])];
+        live.apply_wire_event(WireEvent::MessageUpsert(poll));
+        let mut event = event_message("e1", true);
+        if let LiveMessageKind::Event { my_rsvp, going, .. } = &mut event.kind {
+            *my_rsvp = Some(WireRsvp::Going);
+            *going = 2;
+        }
+        event.event_ballots = vec![(DM.to_owned(), WireRsvp::Going)];
+        live.apply_wire_event(WireEvent::MessageUpsert(event));
+        // The archive states both tallies again without
+        // me: I retracted from another device. My
+        // ballot and answer clear with the tally
+        // instead of standing beside a count that no
+        // longer includes me.
+        let mut poll = poll_message("p1", false);
+        if let LiveMessageKind::Poll { options, .. } = &mut poll.kind {
+            *options = vec![("Yes".to_owned(), 1), ("No".to_owned(), 0)];
+        }
+        poll.poll_ballots = vec![(DM.to_owned(), vec![0])];
+        live.apply_wire_event(WireEvent::MessageUpsert(poll));
+        let mut event = event_message("e1", true);
+        if let LiveMessageKind::Event { going, .. } = &mut event.kind {
+            *going = 1;
+        }
+        event.event_ballots = vec![(DM.to_owned(), WireRsvp::Going)];
+        live.apply_wire_event(WireEvent::MessageUpsert(event));
+        let messages = live.messages(chat_id).unwrap();
+        let standing =
+            messages.iter().find(|m| m.kind == MessageKind::Poll).unwrap().poll.clone().unwrap();
+        assert_eq!(standing.options, vec![("Yes".to_owned(), 1), ("No".to_owned(), 0)]);
+        assert!(standing.my_votes.is_empty(), "retracted ballot does not revive");
+        let event =
+            messages.iter().find(|m| m.kind == MessageKind::Event).unwrap().event.clone().unwrap();
+        assert_eq!(event.going, 1);
+        assert_eq!(event.my_rsvp, None, "retracted answer does not revive");
+        live.drain_events();
     }
 }

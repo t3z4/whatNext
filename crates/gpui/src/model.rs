@@ -2321,6 +2321,7 @@ impl DemoModel {
             voters: Vec::new(),
         });
         let event = original.event.as_ref().map(|event| EventMessage {
+            canceled: false,
             my_rsvp: None,
             my_guests: 0,
             going: 0,
@@ -4004,10 +4005,19 @@ mod tests {
         let poll = model.message(poll_id).unwrap().poll.clone().unwrap();
         assert_eq!(poll.options, vec![("Yes".to_owned(), 0), ("Not yet".to_owned(), 0)]);
         assert!(poll.my_votes.is_empty() && poll.voters.is_empty());
+        // A canceled original forwards as a fresh,
+        // uncanceled event: the copy is a new event,
+        // not the canceled one reposted.
+        if let Some(original) =
+            model.messages.iter_mut().find(|m| m.id == MessageId(15)).and_then(|m| m.event.as_mut())
+        {
+            original.canceled = true;
+        }
         let event_id = model.forward_message_to(MessageId(15), ChatId(1)).unwrap();
         let event = model.message(event_id).unwrap().event.clone().unwrap();
         assert_eq!((event.going, event.maybe, event.not_going), (0, 0, 0));
         assert_eq!(event.my_rsvp, None);
+        assert!(!event.canceled, "the forwarded copy starts uncanceled");
     }
 
     #[test]

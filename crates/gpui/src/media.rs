@@ -2028,24 +2028,27 @@ pub fn event_minutes(date: &str, time: &str) -> Option<i64> {
 }
 
 impl EventDraft {
-    /// Why creating is blocked, in the egui wording, or `None`.
+    /// Why creating is blocked, as the egui catalog key
+    /// naming the refusal, or `None`. An empty end time
+    /// is no end at all and the end date beside it is
+    /// ignored, the egui `validate_event_draft` rule:
+    /// the edit seed of an event without an end carries
+    /// the start date in the end date field, and that
+    /// shape must save as it stands.
     #[must_use]
     pub fn validation_error(&self) -> Option<&'static str> {
         if self.name.trim().is_empty() {
-            return Some("An event needs a name.");
+            return Some("event.error_name");
         }
         let Some(start) = event_minutes(&self.start_date, &self.start_time) else {
-            return Some("Enter the start as a date (YYYY-MM-DD) and a time (HH:MM).");
+            return Some("event.error_start");
         };
-        if self.end_time.trim().is_empty() && !self.end_date.trim().is_empty() {
-            return Some("The end time must be after the start time.");
-        }
         if !self.end_time.trim().is_empty() {
             let end_date =
                 if self.end_date.trim().is_empty() { &self.start_date } else { &self.end_date };
             match event_minutes(end_date, &self.end_time) {
                 Some(end) if end > start => {}
-                _ => return Some("The end time must be after the start time."),
+                _ => return Some("event.error_end"),
             }
         }
         None
@@ -6018,9 +6021,9 @@ pub fn render_event<T: 'static>(
                         .child(form_field(
                             theme,
                             "media-event-name",
-                            "Name",
+                            i18n::t("event.name", props.locale),
                             &draft.name,
-                            "Event name",
+                            i18n::t("event.name", props.locale),
                             FieldId::EventName,
                             props.focused,
                             cx,
@@ -6029,9 +6032,9 @@ pub fn render_event<T: 'static>(
                         .child(form_field(
                             theme,
                             "media-event-description",
-                            "Description",
+                            i18n::t("event.description", props.locale),
                             &draft.description,
-                            "Add a description",
+                            i18n::t("event.description", props.locale),
                             FieldId::EventDescription,
                             props.focused,
                             cx,
@@ -6044,7 +6047,7 @@ pub fn render_event<T: 'static>(
                                 .child(div().flex_1().child(form_field(
                                     theme,
                                     "media-event-start-date",
-                                    "Start date",
+                                    i18n::t("event.pick_date", props.locale),
                                     &draft.start_date,
                                     "YYYY-MM-DD",
                                     FieldId::EventStartDate,
@@ -6055,9 +6058,9 @@ pub fn render_event<T: 'static>(
                                 .child(div().flex_1().child(form_field(
                                     theme,
                                     "media-event-start-time",
-                                    "Start time",
+                                    i18n::t("event.start_hint", props.locale),
                                     &draft.start_time,
-                                    "Start HH:MM",
+                                    i18n::t("event.start_hint", props.locale),
                                     FieldId::EventStartTime,
                                     props.focused,
                                     cx,
@@ -6071,7 +6074,7 @@ pub fn render_event<T: 'static>(
                                 .child(div().flex_1().child(form_field(
                                     theme,
                                     "media-event-end-date",
-                                    "End date",
+                                    i18n::t("event.pick_end_date", props.locale),
                                     &draft.end_date,
                                     "YYYY-MM-DD",
                                     FieldId::EventEndDate,
@@ -6082,9 +6085,9 @@ pub fn render_event<T: 'static>(
                                 .child(div().flex_1().child(form_field(
                                     theme,
                                     "media-event-end-time",
-                                    "End time",
+                                    i18n::t("event.end_hint", props.locale),
                                     &draft.end_time,
-                                    "End HH:MM (optional)",
+                                    i18n::t("event.end_hint", props.locale),
                                     FieldId::EventEndTime,
                                     props.focused,
                                     cx,
@@ -6094,9 +6097,9 @@ pub fn render_event<T: 'static>(
                         .child(form_field(
                             theme,
                             "media-event-location",
-                            "Location",
+                            i18n::t("event.location", props.locale),
                             &draft.location,
-                            "Add a location",
+                            i18n::t("event.location", props.locale),
                             FieldId::EventLocation,
                             props.focused,
                             cx,
@@ -6105,9 +6108,9 @@ pub fn render_event<T: 'static>(
                         .child(form_field(
                             theme,
                             "media-event-link",
-                            "Link",
+                            i18n::t("event.link", props.locale),
                             &draft.link,
-                            "Add a link",
+                            i18n::t("event.link", props.locale),
                             FieldId::EventLink,
                             props.focused,
                             cx,
@@ -6116,7 +6119,7 @@ pub fn render_event<T: 'static>(
                         .child(toggle_row(
                             theme,
                             "media-event-extra-guests",
-                            "Allow extra guests",
+                            i18n::t("event.extra_guests", props.locale),
                             draft.allow_extra_guests,
                             MediaAction::EventToggleExtraGuests,
                             cx,
@@ -6133,7 +6136,11 @@ pub fn render_event<T: 'static>(
                 .gap(px(theme.spacing.s2))
                 .child(error_line(
                     theme,
-                    if props.can_submit { None } else { draft.validation_error() },
+                    if props.can_submit {
+                        None
+                    } else {
+                        draft.validation_error().map(|key| i18n::t(key, props.locale))
+                    },
                 ))
                 .child(
                     div().flex().justify_end().child(pill_button(
@@ -6573,7 +6580,7 @@ mod tests {
     #[test]
     fn event_draft_validation_and_date_math() {
         let mut event = EventDraft::default();
-        assert_eq!(event.validation_error(), Some("An event needs a name."));
+        assert_eq!(event.validation_error(), Some("event.error_name"));
         event.name = "Demo".to_string();
         assert!(event.validation_error().is_some(), "start required");
         event.start_date = "2026-12-31".to_string();
@@ -6618,6 +6625,24 @@ mod tests {
         draft.end_time.clear();
         let open = draft.for_edit_submit("2026-12-10", "2026-12-10");
         assert_eq!(open.end_date, "2026-12-10");
+    }
+
+    #[test]
+    fn edit_seed_without_an_end_saves_as_it_stands() {
+        // The edit seed of an event without an end:
+        // end date carries the start date, end time
+        // empty. The egui rule reads that as no end,
+        // so Save stands enabled before any touch.
+        let draft = EventDraft {
+            name: "Review".to_string(),
+            start_date: "2026-12-10".to_string(),
+            start_time: "19:00".to_string(),
+            end_date: "2026-12-10".to_string(),
+            end_time: String::new(),
+            ..EventDraft::default()
+        };
+        assert_eq!(draft.validation_error(), None);
+        assert!(draft.can_create());
     }
 
     #[test]

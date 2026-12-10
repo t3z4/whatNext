@@ -5059,3 +5059,53 @@ Main and staging are never touched. PR #624 stays draft.
   window, and a voter row seeded before my identity
   was known painting until the next tally recompute
   scrubs it.
+
+- Batch 28 poll and event critique fix, round two
+  (over `9835cb0`). Six gaps from the second
+  independent critique close against the egui rules:
+  an event without an end edits and saves as seeded,
+  an empty end time reading as no end with the end
+  date beside it ignored, the egui
+  `validate_event_draft` rule; the pending poll vote,
+  event answer, event edit and channel vote
+  snapshots and the registered-secret ledger release
+  with the ended session (logout, connection lost,
+  crash), the egui `release_in_flight_state` rule, so
+  no later failure spends a dead snapshot and a
+  restarted backend hears the archive secrets again;
+  standing preservation is whole or not at all, only
+  a bare re-upsert with no tally and no ballots
+  keeping the tally and my own answer, so a stated
+  tally without me reads as my retraction from
+  another device instead of reviving my ballot beside
+  a count that excludes me; the poll and event cards
+  cap their fixed 320 and 340 pt measures at the
+  stream room a narrow pane leaves, avatar seat and
+  failed disc counted, and the capture run adds the
+  pair in the mobile portrait framing; the event
+  form labels, hints and validation refusals and the
+  guest stepper accessibility names join the EN and
+  ID catalogs, the form words verbatim from the egui
+  catalogs; and a forwarded event starts fresh and
+  uncanceled even when the original stands canceled.
+  Gate once on the worker box (kind-vervet-54406,
+  resumed warm, patch gzip sha256 verified identical
+  local and box before applying, one compile fix
+  inside the gate phase bundling the stream room
+  into one struct for the argument-count lint, tree
+  pulled back per chunk with the sha256 verified so
+  the commit is the gated tree plus this entry): fmt
+  clean, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 656 gpui-app tests passed in
+  both configurations (652 at the round one head, 4
+  net new; 1 ignored capture with the feature, 2
+  ignored doc tests in both), and the capture run
+  writing 106 PNG, every report at
+  `missing_tiles=0`, the mobile poll and event pair
+  included. Still UNVERIFIED: the live wire against
+  a real account (no QR was scanned in this lane), a
+  real GPU window, quiz answers from a real payload,
+  secret re-registration for a poll archived in an
+  earlier session end to end, and an edit across the
+  autumn fold hour.

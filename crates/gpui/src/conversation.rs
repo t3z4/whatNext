@@ -111,8 +111,37 @@ const VOICE_W: f32 = 280.0;
 /// other rich bodies stand on (voice 280, media 300);
 /// egui grows further with long labels to the bubble
 /// cap, this surface wraps inside the card instead.
+/// The fixed measure never outruns the pane: in a
+/// narrow single-pane window the card caps at what
+/// the stream leaves it, the egui bubble cap rule.
 const POLL_W: f32 = 320.0;
 const EVENT_W: f32 = 340.0;
+
+/// The stream room one row paints in: the side
+/// margin, the pane width behind it, and the width
+/// row furniture beside the bubble (avatar seat,
+/// failed disc) takes from a capped card.
+#[derive(Debug, Clone, Copy)]
+struct StreamRoom {
+    margin: f32,
+    pane_width: f32,
+    extra: f32,
+}
+
+/// The card measure for a pane of `pane_width` points:
+/// the fixed measure, capped at the stream room the
+/// pane leaves beside its margins and the bubble
+/// padding, less `extra` for the avatar seat or the
+/// failed disc standing beside the bubble. An unknown
+/// pane keeps the fixed measure.
+#[must_use]
+pub fn card_width_for_pane(fixed: f32, pane_width: f32, extra: f32) -> f32 {
+    if !pane_width.is_finite() || pane_width <= 0.0 {
+        return fixed;
+    }
+    let room = pane_width - 2.0 * stream_margin_for_width(pane_width) - 2.0 * BUBBLE_PAD_X - extra;
+    fixed.min(room.max(0.0))
+}
 
 /// What the pane asks its owner to do. One enum, one callback: the
 /// owner maps these onto menus, calls, the info drawer and scroll
@@ -539,6 +568,10 @@ pub struct Conversation<'a> {
     pub locale: Locale,
     /// Stream side margin for the pane width the shell paints.
     pub stream_margin: f32,
+    /// The pane width the shell paints, zero while
+    /// unknown; the poll and event cards cap their
+    /// fixed measure against it.
+    pub pane_width: f32,
     /// The picked chat wallpaper photo, painted cover-fit
     /// behind the message stream. `None` paints the theme
     /// chat ground (which the shell already tinted to the
@@ -571,6 +604,7 @@ impl<'a> Conversation<'a> {
             unread_below: 0,
             locale: Locale::default(),
             stream_margin: STREAM_MARGIN,
+            pane_width: 0.0,
             wallpaper_photo: None,
             gif_frame: None,
         }
@@ -589,6 +623,7 @@ impl<'a> Conversation<'a> {
     #[must_use]
     pub fn with_pane_width(mut self, pane_width: f32) -> Self {
         self.stream_margin = stream_margin_for_width(pane_width);
+        self.pane_width = pane_width;
         self
     }
 
@@ -604,10 +639,12 @@ impl<'a> Conversation<'a> {
         let weak = cx.entity().downgrade();
         let rows = self.rows.clone();
         let margin = self.stream_margin;
+        let pane_width = self.pane_width;
         let gif_frame = self.gif_frame.clone();
         let stream = list(self.list_state.clone(), move |index, _window, _app| {
             let row = &rows[index];
-            row_element(theme, row, locale, margin, &weak, on_action, gif_frame.as_ref())
+            let room = StreamRoom { margin, pane_width, extra: 0.0 };
+            row_element(theme, row, locale, room, &weak, on_action, gif_frame.as_ref())
                 .into_any_element()
         })
         .flex_1()
@@ -838,18 +875,18 @@ fn row_element<T: 'static>(
     theme: Theme,
     row: &ConversationRow,
     locale: Locale,
-    margin: f32,
+    room: StreamRoom,
     weak: &gpui::WeakEntity<T>,
     on_action: ConversationHandler<T>,
     gif_frame: Option<&(MessageId, ImageSource)>,
 ) -> Div {
     match row {
-        ConversationRow::DateChip(label) => system_row(theme, margin, date_chip(theme, label)),
-        ConversationRow::EncryptionNotice => system_row(theme, margin, encryption_card(theme)),
+        ConversationRow::DateChip(label) => system_row(theme, room.margin, date_chip(theme, label)),
+        ConversationRow::EncryptionNotice => system_row(theme, room.margin, encryption_card(theme)),
         ConversationRow::Message(row) => {
-            message_row(theme, row, locale, margin, weak, on_action, gif_frame)
+            message_row(theme, row, locale, room, weak, on_action, gif_frame)
         }
-        ConversationRow::Typing(_name) => typing_row(theme, margin),
+        ConversationRow::Typing(_name) => typing_row(theme, room.margin),
     }
 }
 
@@ -937,7 +974,7 @@ fn message_row<T: 'static>(
     theme: Theme,
     row: &MessageRow,
     locale: Locale,
-    margin: f32,
+    room: StreamRoom,
     weak: &gpui::WeakEntity<T>,
     on_action: ConversationHandler<T>,
     gif_frame: Option<&(MessageId, ImageSource)>,
@@ -948,7 +985,20 @@ fn message_row<T: 'static>(
     let top = if row.first_in_run { RUN_GAP } else { RUN_TIGHT };
     let bottom = if message.reactions.is_empty() { 0.0 } else { REACTION_CLEARANCE };
 
-    let bubble = bubble(theme, row, locale, weak, on_action, gif_frame);
+    // Room the row furniture beside the bubble takes
+    // from a capped card: the avatar seat, or the
+    // failed disc with its gap.
+    let room = StreamRoom {
+        extra: if row.avatar_column {
+            SENDER_AVATAR_SLOT
+        } else if failed {
+            FAILED_DISC + theme.spacing.s2
+        } else {
+            0.0
+        },
+        ..room
+    };
+    let bubble = bubble(theme, row, locale, room, weak, on_action, gif_frame);
     let line = if row.avatar_column {
         div().flex().items_end().child(sender_avatar_seat(theme, row)).child(bubble)
     } else if failed {
@@ -965,7 +1015,7 @@ fn message_row<T: 'static>(
     div()
         .w_full()
         .flex()
-        .px(px(margin))
+        .px(px(room.margin))
         .pt(px(top))
         .pb(px(bottom))
         .when(outgoing, |row| row.justify_end())
@@ -976,6 +1026,7 @@ fn bubble<T: 'static>(
     theme: Theme,
     row: &MessageRow,
     locale: Locale,
+    room: StreamRoom,
     weak: &gpui::WeakEntity<T>,
     on_action: ConversationHandler<T>,
     gif_frame: Option<&(MessageId, ImageSource)>,
@@ -1051,7 +1102,7 @@ fn bubble<T: 'static>(
                 )),
         );
     } else {
-        bubble = bubble.child(message_body(theme, row, locale, weak, on_action, gif_frame));
+        bubble = bubble.child(message_body(theme, row, locale, room, weak, on_action, gif_frame));
     }
     // A captionless photo carries its meta as an overlay on
     // the tile, the native placement; every other bubble
@@ -1120,6 +1171,7 @@ fn message_body<T: 'static>(
     theme: Theme,
     row: &MessageRow,
     locale: Locale,
+    room: StreamRoom,
     weak: &gpui::WeakEntity<T>,
     on_action: ConversationHandler<T>,
     gif_frame: Option<&(MessageId, ImageSource)>,
@@ -1132,8 +1184,8 @@ fn message_body<T: 'static>(
         MessageKind::Voice => voice_body(theme, row, locale, weak, on_action),
         MessageKind::Document => document_body(theme, message, locale),
         MessageKind::Location => location_body(theme, row, locale),
-        MessageKind::Poll => poll_body(theme, row, locale, weak, on_action),
-        MessageKind::Event => event_body(theme, row, locale, weak, on_action),
+        MessageKind::Poll => poll_body(theme, row, locale, room, weak, on_action),
+        MessageKind::Event => event_body(theme, row, locale, room, weak, on_action),
     }
 }
 
@@ -1902,6 +1954,7 @@ fn poll_body<T: 'static>(
     theme: Theme,
     row: &MessageRow,
     locale: Locale,
+    room: StreamRoom,
     weak: &gpui::WeakEntity<T>,
     on_action: ConversationHandler<T>,
 ) -> Div {
@@ -1914,8 +1967,9 @@ fn poll_body<T: 'static>(
     };
     let total = poll.total_votes().max(1);
     let reveal = poll.quiz_revealed(outgoing);
+    let card_w = card_width_for_pane(POLL_W, room.pane_width, room.extra);
     let mut body = div()
-        .w(px(POLL_W))
+        .w(px(card_w))
         .flex()
         .flex_col()
         .child(
@@ -1938,7 +1992,7 @@ fn poll_body<T: 'static>(
         );
     for (index, (label, votes)) in poll.options.iter().enumerate() {
         body = body.child(poll_option_row(
-            theme, row, poll, index, label, *votes, total, reveal, weak, on_action,
+            theme, row, poll, card_w, index, label, *votes, total, reveal, weak, on_action,
         ));
     }
     if poll.total_votes() > 0 {
@@ -1955,6 +2009,7 @@ fn poll_option_row<T: 'static>(
     theme: Theme,
     row: &MessageRow,
     poll: &PollMessage,
+    card_w: f32,
     index: usize,
     label: &str,
     votes: u32,
@@ -2038,7 +2093,7 @@ fn poll_option_row<T: 'static>(
                             .child(
                                 div()
                                     .h(px(4.0))
-                                    .w(px((POLL_W - 21.0) * share))
+                                    .w(px((card_w - 21.0).max(0.0) * share))
                                     .rounded_full()
                                     .bg(colors.accent.gpui()),
                             ),
@@ -2213,6 +2268,7 @@ fn event_body<T: 'static>(
     theme: Theme,
     row: &MessageRow,
     locale: Locale,
+    room: StreamRoom,
     weak: &gpui::WeakEntity<T>,
     on_action: ConversationHandler<T>,
 ) -> Div {
@@ -2244,30 +2300,34 @@ fn event_body<T: 'static>(
                 div().text_size(px(17.0)).font_weight(FontWeight::SEMIBOLD).child(day.to_string()),
             )
         });
-    let mut body = div().w(px(EVENT_W)).flex().flex_col().child(
-        div().flex().gap(px(theme.spacing.s2)).child(tile).child(
-            div()
-                .flex_1()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .text_size(px(theme.type_scale.body))
-                        .line_height(px(theme.type_scale.leading_body))
-                        .child(event.name.clone()),
-                )
-                .when_some(event_when_line(event, locale), |col, when| {
-                    col.child(
+    let mut body = div()
+        .w(px(card_width_for_pane(EVENT_W, room.pane_width, room.extra)))
+        .flex()
+        .flex_col()
+        .child(
+            div().flex().gap(px(theme.spacing.s2)).child(tile).child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .child(
                         div()
-                            .pt(px(2.0))
-                            .text_size(px(theme.type_scale.body2))
-                            .line_height(px(theme.type_scale.leading_body2))
-                            .text_color(colors.text_secondary.gpui())
-                            .child(when),
+                            .text_size(px(theme.type_scale.body))
+                            .line_height(px(theme.type_scale.leading_body))
+                            .child(event.name.clone()),
                     )
-                }),
-        ),
-    );
+                    .when_some(event_when_line(event, locale), |col, when| {
+                        col.child(
+                            div()
+                                .pt(px(2.0))
+                                .text_size(px(theme.type_scale.body2))
+                                .line_height(px(theme.type_scale.leading_body2))
+                                .text_color(colors.text_secondary.gpui())
+                                .child(when),
+                        )
+                    }),
+            ),
+        );
     if !event.location.is_empty() {
         body = body.child(event_meta_row(
             theme,
@@ -2433,7 +2493,7 @@ fn event_guest_stepper<T: 'static>(
     on_action: ConversationHandler<T>,
 ) -> Div {
     let colors = theme.colors;
-    let disc = |icon: Icon, delta: i32, label: &'static str| {
+    let disc = |icon: Icon, delta: i32, label: &str| {
         let weak_click = weak.clone();
         a11y::button(label)
             .apply(
@@ -2461,7 +2521,7 @@ fn event_guest_stepper<T: 'static>(
         .h(px(26.0))
         .flex()
         .items_center()
-        .child(disc(Icon::Minus, -1, "Remove guest"))
+        .child(disc(Icon::Minus, -1, i18n::t("event.remove_guest", locale)))
         .child(
             div()
                 .flex_1()
@@ -2476,7 +2536,7 @@ fn event_guest_stepper<T: 'static>(
                 .text_size(px(theme.type_scale.body))
                 .child(event.my_guests.to_string()),
         )
-        .child(disc(Icon::Plus, 1, "Add guest"))
+        .child(disc(Icon::Plus, 1, i18n::t("event.add_guest", locale)))
 }
 
 /// Time, starred mark and delivery ticks, bottom-right in the
@@ -2875,6 +2935,25 @@ mod tests {
         assert_eq!(stream_margin_for_width(200.0), 14.0);
         assert_eq!(stream_margin_for_width(2000.0), 72.0);
         assert_eq!(stream_margin_for_width(f32::NAN), STREAM_MARGIN);
+    }
+
+    #[test]
+    fn poll_and_event_cards_cap_at_the_narrow_pane() {
+        // Desktop keeps the fixed measures; a 360 pt
+        // portrait pane caps both cards at the stream
+        // room so neither outruns the viewport, and
+        // the avatar seat narrows the cap further.
+        assert_eq!(card_width_for_pane(POLL_W, 936.0, 0.0), POLL_W);
+        assert_eq!(card_width_for_pane(EVENT_W, 936.0, 0.0), EVENT_W);
+        let room = 360.0 - 2.0 * stream_margin_for_width(360.0) - 2.0 * BUBBLE_PAD_X;
+        assert_eq!(card_width_for_pane(POLL_W, 360.0, 0.0), room);
+        assert_eq!(card_width_for_pane(EVENT_W, 360.0, 0.0), room);
+        assert_eq!(
+            card_width_for_pane(EVENT_W, 360.0, SENDER_AVATAR_SLOT),
+            room - SENDER_AVATAR_SLOT
+        );
+        assert_eq!(card_width_for_pane(EVENT_W, 0.0, 0.0), EVENT_W);
+        assert_eq!(card_width_for_pane(EVENT_W, f32::NAN, 0.0), EVENT_W);
     }
 
     #[test]

@@ -12484,7 +12484,7 @@ impl Shell {
             MediaAction::CreateEvent => {
                 let effective_draft = self.event_draft_for_submit();
                 if let Some(error) = effective_draft.validation_error() {
-                    self.toast(ToastKind::Info, error, None, cx);
+                    self.toast(ToastKind::Info, i18n::t(error, self.locale), None, cx);
                 } else if let Some(chat_id) = self.open_chat {
                     let draft = &effective_draft;
                     let start =
