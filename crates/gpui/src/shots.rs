@@ -1735,8 +1735,7 @@ mod driver {
                 .or_else(|| self.model.chats().first())
                 .expect("demo model carries chats");
             let messages = self.model.messages_for(chat.id);
-            let counts =
-                info_dock::MediaCounts::from_messages(messages.iter().copied());
+            let counts = info_dock::MediaCounts::from_messages(messages.iter().copied());
             let gallery_owned: Vec<(String, String)> = messages
                 .iter()
                 .filter(|message| message.kind == MessageKind::Image)

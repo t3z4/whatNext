@@ -1530,16 +1530,12 @@ mod tests {
             .chats()
             .iter()
             .find(|chat| {
-                model
-                    .messages_for(chat.id)
-                    .iter()
-                    .any(|message| message.kind == MessageKind::Image)
+                model.messages_for(chat.id).iter().any(|message| message.kind == MessageKind::Image)
             })
             .expect("demo model carries a photo chat");
         let messages = model.messages_for(chat.id);
         let counts = MediaCounts::from_messages(messages.iter().copied());
-        let photos =
-            messages.iter().filter(|message| message.kind == MessageKind::Image).count();
+        let photos = messages.iter().filter(|message| message.kind == MessageKind::Image).count();
         assert_eq!(counts.media, photos);
         assert!(counts.total() >= 1, "root count matches the media sub-page");
     }

@@ -591,13 +591,11 @@ fn encryption_card(theme: Theme) -> Div {
         // The text column shrinks and wraps inside the card;
         // as a bare flex child its min-content pushed the
         // sentence past the stream edge.
-        .child(
-            div().flex_1().min_w(px(0.0)).child(
-                "Messages and calls are end-to-end encrypted. Only people \
-                 in this chat can read, listen to, or share them. Click \
-                 to learn more.",
-            ),
-        )
+        .child(div().flex_1().min_w(px(0.0)).child(
+            "Messages and calls are end-to-end encrypted. Only people \
+             in this chat can read, listen to, or share them. Click \
+             to learn more.",
+        ))
 }
 
 /// Typing indicator: an incoming bubble carrying three dots.
