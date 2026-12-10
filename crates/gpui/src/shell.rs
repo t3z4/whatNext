@@ -4585,7 +4585,8 @@ impl Shell {
 
     fn conversation_column(&mut self, theme: Theme, cx: &mut Context<Self>) -> Div {
         let chat = self.open_chat.and_then(|id| self.model().chat(id));
-        let mut pane = Conversation::new(theme, chat, self.rows.clone(), self.list_state.clone());
+        let mut pane = Conversation::new(theme, chat, self.rows.clone(), self.list_state.clone())
+            .with_pane_width(self.conversation_pane_width());
         pane.show_scroll_pill = conversation::should_show_scroll_pill(&self.list_state);
         let mut column = div().flex_1().h_full().flex().flex_col().bg(theme.colors.bg_chat.gpui());
         if self.search_state.in_chat.open && self.search_state.in_chat.chat_id == self.open_chat {
@@ -4609,6 +4610,31 @@ impl Shell {
             )
         } else {
             column
+        }
+    }
+
+    /// The width the conversation column actually paints at,
+    /// so the stream margin follows the pane instead of a
+    /// desktop constant: the zone beside the panel minus a
+    /// push drawer in two-pane mode, the page minus rail and
+    /// back rail in single-pane, the full page in portrait.
+    fn conversation_pane_width(&self) -> f32 {
+        let window = self.platform.window.width;
+        match self.platform.mode {
+            LayoutMode::TwoPane => {
+                let zone = conversation_zone_width(window, self.platform.mode);
+                let placement = platform::drawer_layout(
+                    zone,
+                    self.platform.mode,
+                    self.platform.drawer_open && self.open_chat.is_some(),
+                );
+                match placement {
+                    DrawerPlacement::Push { width } => (zone - width).max(0.0),
+                    _ => zone,
+                }
+            }
+            LayoutMode::SinglePane => (window - platform::RAIL_WIDTH - 48.0).max(0.0),
+            LayoutMode::Portrait => window.max(0.0),
         }
     }
 
