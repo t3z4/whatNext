@@ -1202,7 +1202,7 @@ impl PendingOwnProfile {
 /// itself is never snapshotted whole, so another
 /// actor's reaction landing while mine is pending
 /// survives my rollback.
-type ReactionSnapshot = PendingWrite<Option<String>>;
+type MessageReactionSnapshot = PendingWrite<Option<String>>;
 
 /// A removed delete-for-me message awaiting settlement:
 /// the message and its whole meta record (media
@@ -1298,7 +1298,7 @@ pub struct LiveBackend {
     /// confirmed and optimistic emoji per queued write.
     /// Channel posts never queue here; their settlement
     /// is the channel lane's, keyed by server ID.
-    pending_reactions: PendingMap<ReactionSnapshot>,
+    pending_reactions: PendingMap<MessageReactionSnapshot>,
     /// Pre-write pin values awaiting settlement, the
     /// star rule: `MessagePinChanged` confirms,
     /// `PinFailed` restores.
