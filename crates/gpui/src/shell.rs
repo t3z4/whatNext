@@ -93,7 +93,7 @@
 //! share-capped push drawer this shell clips them with
 //! `overflow_hidden` rather than reflowing their internals;
 //! actions with no backing transition yet (placing a call,
-//! camera capture, group and community creation, channel
+//! group and community creation, channel
 //! saves, external help pages, a status reply's quoted
 //! send) say so in a toast, or settle through the owning
 //! module's failure note where it has one, instead of
@@ -789,6 +789,214 @@ struct StagedEntry {
     mime: String,
 }
 
+/// A live camera capture session behind the attach Camera
+/// row, the egui dialog's session shape: a worker thread
+/// owns the camera (the `camera` crate) and posts RGBA
+/// preview frames through a one-slot channel, so stale
+/// frames drop instead of lagging the preview; the setup
+/// channel carries the open result and any terminal
+/// failure. Dropping the session stops the thread, so an
+/// abandoned dialog cannot poll the camera forever.
+struct CameraCapture {
+    frame_rx: std::sync::mpsc::Receiver<(Vec<u8>, u32, u32)>,
+    setup_rx: std::sync::mpsc::Receiver<Result<(), String>>,
+    stop_tx: std::sync::mpsc::Sender<()>,
+    /// Setup finished without error; the preview is live.
+    ready: bool,
+    /// The setup or terminal failure, when one landed.
+    error: Option<String>,
+    /// The last preview frame as an image source.
+    preview: Option<ImageSource>,
+    /// The last preview frame's pixels, kept for Take
+    /// photo: the photo is written from these bytes.
+    last_frame: Option<(Vec<u8>, u32, u32)>,
+}
+
+impl Drop for CameraCapture {
+    fn drop(&mut self) {
+        let _ = self.stop_tx.send(());
+    }
+}
+
+/// The capture size the Camera dialog negotiates: the
+/// same 640x480 the egui dialog and the call camera use,
+/// so one camera serves every caller at one shape.
+const CAMERA_CAPTURE_W: u32 = 640;
+const CAMERA_CAPTURE_H: u32 = 480;
+
+/// The capture thread behind the Camera dialog, ported
+/// from the egui dialog: opens the first camera, posts
+/// the setup result, then loops dequeue, convert, post
+/// until told to stop. A device error mid-loop posts a
+/// terminal failure so the dialog reports it and disables
+/// Take photo instead of freezing on the last frame.
+/// Frames post at most 10 per second: the preview is a
+/// viewfinder, not a recording. The shell's drain timer
+/// wakes the UI; this thread never touches it.
+fn camera_capture_thread(
+    frame_tx: std::sync::mpsc::SyncSender<(Vec<u8>, u32, u32)>,
+    setup_tx: std::sync::mpsc::Sender<Result<(), String>>,
+    stop_rx: std::sync::mpsc::Receiver<()>,
+) {
+    let mut camera = match camera::Camera::open_first(CAMERA_CAPTURE_W, CAMERA_CAPTURE_H) {
+        Ok(camera) => camera,
+        Err(note) => {
+            let _ = setup_tx.send(Err(note));
+            return;
+        }
+    };
+    if stop_rx.try_recv().is_ok() {
+        return;
+    }
+    let _ = setup_tx.send(Ok(()));
+    let (width, height) = (camera.width(), camera.height());
+    let frame_interval = Duration::from_millis(100);
+    let mut last_post: Option<Instant> = None;
+    loop {
+        if stop_rx.try_recv().is_ok() {
+            return;
+        }
+        match camera.next_frame(Duration::from_millis(200)) {
+            camera::FrameOutcome::Timeout => {}
+            camera::FrameOutcome::Failed => {
+                let _ =
+                    setup_tx.send(Err("The camera stopped. Close this and try again.".to_owned()));
+                return;
+            }
+            camera::FrameOutcome::Frame(frame) => {
+                let pace_ok = last_post.is_none_or(|at| at.elapsed() >= frame_interval);
+                if pace_ok {
+                    last_post = Some(Instant::now());
+                    if let Some(rgba) = yuyv_to_rgba(frame.data(), width, height) {
+                        // Drop rather than queue stale video:
+                        // the channel is shallow on purpose.
+                        let _ = frame_tx.try_send((rgba, width, height));
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Converts one YUYV frame to RGBA pixels (BT.601, the
+/// egui conversion): two pixels share one U/V pair, so
+/// each pair converts together. `None` for a short
+/// buffer, an odd width, or a zero dimension.
+fn yuyv_to_rgba(raw: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {
+    let (w, h) = (width as usize, height as usize);
+    if w == 0 || h == 0 || w % 2 != 0 || raw.len() < w * h * 2 {
+        return None;
+    }
+    let clamp = |v: f32| v.round().clamp(0.0, 255.0) as u8;
+    let mut rgba = vec![0u8; w * h * 4];
+    for y in 0..h {
+        for x in (0..w).step_by(2) {
+            let at = (y * w + x) * 2;
+            let y0 = f32::from(raw[at]);
+            let u = f32::from(raw[at + 1]) - 128.0;
+            let y1 = f32::from(raw[at + 2]);
+            let v = f32::from(raw[at + 3]) - 128.0;
+            for (px, yy) in [(x, y0), (x + 1, y1)] {
+                let base = (y * w + px) * 4;
+                rgba[base] = clamp(1.164 * (yy - 16.0) + 1.596 * v);
+                rgba[base + 1] = clamp(1.164 * (yy - 16.0) - 0.813 * v - 0.391 * u);
+                rgba[base + 2] = clamp(1.164 * (yy - 16.0) + 2.018 * u);
+                rgba[base + 3] = 255;
+            }
+        }
+    }
+    Some(rgba)
+}
+
+/// Scan one local GIF directory: the files directly in it
+/// and one folder deep (the sticker packs' layout family),
+/// only the looping containers [`media::gif_mime`] names.
+/// Newest first by modification time, so a just-saved GIF
+/// stands first; ids are the stable path hash. A `.gif`
+/// file is its own thumbnail; a clip container paints the
+/// labelled tile, since no poster frame is decoded here.
+/// Nothing is seeded: a missing directory scans empty.
+fn scan_local_gifs(
+    root: &std::path::Path,
+    recents: &[u64],
+) -> (Vec<media::GifItem>, HashMap<u64, PathBuf>) {
+    let mut paths: Vec<PathBuf> = Vec::new();
+    let mut collect = |dir: &std::path::Path| {
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_file() && media::gif_mime(&path).is_some() {
+                    paths.push(path);
+                }
+            }
+        }
+    };
+    collect(root);
+    if let Ok(entries) = std::fs::read_dir(root) {
+        let mut dirs: Vec<PathBuf> =
+            entries.flatten().map(|entry| entry.path()).filter(|path| path.is_dir()).collect();
+        dirs.sort();
+        for dir in dirs {
+            collect(&dir);
+        }
+    }
+    paths.sort_by_key(|path| {
+        std::cmp::Reverse(
+            std::fs::metadata(path)
+                .and_then(|meta| meta.modified())
+                .unwrap_or(std::time::UNIX_EPOCH),
+        )
+    });
+    let mut items = Vec::new();
+    let mut files = HashMap::new();
+    for path in paths {
+        let id = media::local_media_id(&path);
+        if files.contains_key(&id) {
+            continue;
+        }
+        let label = path
+            .file_stem()
+            .map_or_else(|| "GIF".to_owned(), |stem| stem.to_string_lossy().into_owned());
+        let is_gif = media::gif_mime(&path) == Some("image/gif");
+        let duration_secs = if is_gif { gif_duration_secs(&path) } else { 0 };
+        files.insert(id, path.clone());
+        items.push(media::GifItem {
+            id,
+            label,
+            thumb: is_gif.then(|| ImageSource::from(path)),
+            duration_secs,
+            recent: recents.contains(&id),
+        });
+    }
+    (items, files)
+}
+
+/// One GIF file's loop duration in whole seconds, summed
+/// from its frame delays; zero when the file cannot be
+/// read as a GIF or is too large to decode for a label,
+/// so the tile paints the plain GIF mark instead of a
+/// guessed duration.
+fn gif_duration_secs(path: &std::path::Path) -> u32 {
+    use image::AnimationDecoder;
+    const MAX_LABEL_BYTES: u64 = 32 * 1024 * 1024;
+    if std::fs::metadata(path).is_ok_and(|meta| meta.len() > MAX_LABEL_BYTES) {
+        return 0;
+    }
+    let Ok(bytes) = std::fs::read(path) else { return 0 };
+    let Ok(decoder) = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes)) else {
+        return 0;
+    };
+    let mut millis: u64 = 0;
+    for frame in decoder.into_frames().take(600) {
+        let Ok(frame) = frame else { return 0 };
+        let (numer, denom) = frame.delay().numer_denom_ms();
+        if denom > 0 {
+            millis += u64::from(numer) / u64::from(denom);
+        }
+    }
+    u32::try_from(millis / 1000).unwrap_or(u32::MAX)
+}
+
 /// One frame of status surface data from the port,
 /// bundled so the props builder takes it whole.
 struct StatusFrameData {
@@ -1074,6 +1282,17 @@ pub struct Shell {
     sticker_files: HashMap<u64, PathBuf>,
     sticker_favorites: HashSet<u64>,
     sticker_recents: Vec<u64>,
+    /// GIFs on this device, scanned from
+    /// `plugin-state/gifs` when the picker opens or its
+    /// GIFs tab is picked, with the file behind each id.
+    /// Recents are this session's sends, like stickers.
+    gif_items: Vec<media::GifItem>,
+    gif_files: HashMap<u64, PathBuf>,
+    gif_recents: Vec<u64>,
+    /// The camera capture session while its dialog stands,
+    /// and the drain timer that lands its frames.
+    camera_capture: Option<CameraCapture>,
+    camera_timer: Option<Task<()>>,
     /// The forward picker's standing state; the overlay
     /// paints it while `media_overlay` names Forward.
     forward_state: media::ForwardState,
@@ -1264,6 +1483,11 @@ impl Shell {
             sticker_files: HashMap::new(),
             sticker_favorites: HashSet::new(),
             sticker_recents: Vec::new(),
+            gif_items: Vec::new(),
+            gif_files: HashMap::new(),
+            gif_recents: Vec::new(),
+            camera_capture: None,
+            camera_timer: None,
             forward_state: media::ForwardState::default(),
             connection: match (mode, &connect_error) {
                 (ShellMode::Demo, _) => ConnectionState::Online,
@@ -7046,20 +7270,7 @@ impl Shell {
                 self.gallery_state.set_tab(tab);
                 cx.notify();
             }
-            MediaAction::OpenItem(id) => {
-                let items = self.media_items();
-                let opened = items
-                    .iter()
-                    .find(|item| item.id == id)
-                    .is_some_and(|item| self.gallery_state.open_viewer(item));
-                if !opened {
-                    self.unavailable("Open media item", cx);
-                } else {
-                    self.focus_return = self.focus_stop.clone();
-                    self.focus_stop = Some("media-viewer".to_owned());
-                    cx.notify();
-                }
-            }
+            MediaAction::OpenItem(id) => self.open_media_item(id, cx),
             MediaAction::ToggleSelect(id) => {
                 self.gallery_state.toggle_select(id);
                 cx.notify();
@@ -7221,6 +7432,9 @@ impl Shell {
                 if tab == PickerTab::Stickers && self.picker_state.tab != PickerTab::Stickers {
                     self.refresh_sticker_packs();
                 }
+                if tab == PickerTab::Gifs && self.picker_state.tab != PickerTab::Gifs {
+                    self.refresh_local_gifs();
+                }
                 self.picker_state.tab = tab;
                 cx.notify();
             }
@@ -7255,11 +7469,9 @@ impl Shell {
                 self.refresh_sticker_marks();
                 cx.notify();
             }
-            // The GIF tab lists only GIFs already on this
-            // device and no local source feeds it yet, so
-            // no tile stands to pick; a pick that somehow
-            // arrives still refuses honestly.
-            MediaAction::PickGif(_) => self.unavailable("Send GIF", cx),
+            MediaAction::PickGif(id) => self.send_local_gif(id, cx),
+            MediaAction::CameraTakePhoto => self.take_camera_photo(cx),
+            MediaAction::CameraCancel => self.close_camera(cx),
             MediaAction::LocationSearch => self.search_places(cx),
             MediaAction::PickPlace(index) => {
                 if let Some(place) = self.place_results.get(index).cloned() {
@@ -7491,10 +7703,8 @@ impl Shell {
                 self.prompt_attach(platform::AttachPick::Audio, cx);
                 return;
             }
-            // No camera capture stands behind the shell
-            // yet; the row refuses honestly.
             AttachKind::Camera => {
-                self.unavailable("Camera", cx);
+                self.open_camera_capture(cx);
                 return;
             }
         }
@@ -7750,7 +7960,6 @@ impl Shell {
         let root = backend_data_dir().join("plugin-state").join("stickers");
         let mut packs = Vec::new();
         let mut files = HashMap::new();
-        let mut next_id = 1u64;
         if let Ok(entries) = std::fs::read_dir(&root) {
             let mut dirs: Vec<PathBuf> =
                 entries.flatten().map(|entry| entry.path()).filter(|path| path.is_dir()).collect();
@@ -7780,8 +7989,12 @@ impl Shell {
                 stickers.sort();
                 let mut items = Vec::new();
                 for path in stickers {
-                    let id = next_id;
-                    next_id += 1;
+                    // The stable path hash, so favorites
+                    // and recents keep naming this file
+                    // across rescans and pack changes; a
+                    // pick from any entry (pack, favorites,
+                    // recents) resolves through one map.
+                    let id = media::local_media_id(&path);
                     let label = path.file_stem().map_or_else(
                         || "Sticker".to_owned(),
                         |stem| stem.to_string_lossy().into_owned(),
@@ -7825,13 +8038,21 @@ impl Shell {
             self.toast(ToastKind::Info, "Select a chat first", None, cx);
             return;
         };
+        // A pick whose file left the standing scan (the
+        // pack changed under the open picker) rescans
+        // once before refusing, so every entry that
+        // paints a sticker can still send it.
+        if !self.sticker_files.contains_key(&id) {
+            self.refresh_sticker_packs();
+        }
         let Some(path) = self.sticker_files.get(&id).cloned() else {
-            self.unavailable("Send sticker", cx);
+            self.toast(ToastKind::Info, "That sticker is no longer on this device", None, cx);
             return;
         };
         let bytes = match std::fs::read(&path) {
             Ok(bytes) => bytes,
             Err(error) => {
+                self.refresh_sticker_packs();
                 self.toast(
                     ToastKind::Info,
                     format!("Could not read the sticker file: {error}"),
@@ -7870,6 +8091,262 @@ impl Shell {
             }
             Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
         }
+    }
+
+    /// Open one gallery item through its kind's path:
+    /// viewable kinds enter the viewer, a document
+    /// downloads, a link opens through the system
+    /// opener, and view-once locates its message in the
+    /// chat (its content is never painted here).
+    fn open_media_item(&mut self, id: media::MediaId, cx: &mut Context<Self>) {
+        let items = self.media_items();
+        let Some(item) = items.iter().find(|item| item.id == id).cloned() else {
+            self.toast(ToastKind::Info, "That media is no longer available", None, cx);
+            return;
+        };
+        match media::open_route(&item) {
+            media::OpenRoute::Viewer => {
+                if self.gallery_state.open_viewer(&item) {
+                    self.focus_return = self.focus_stop.clone();
+                    self.focus_stop = Some("media-viewer".to_owned());
+                    cx.notify();
+                } else {
+                    self.toast(ToastKind::Info, "That media is no longer available", None, cx);
+                }
+            }
+            media::OpenRoute::Download => {
+                self.on_media_item(id, media::ItemAction::Download, cx);
+            }
+            media::OpenRoute::OpenLink(url) => cx.open_url(&url),
+            media::OpenRoute::LocateInChat => match item.chat {
+                Some(chat) => self.activate_chat(chat, cx),
+                None => {
+                    self.toast(ToastKind::Info, "View-once media opens in its chat", None, cx);
+                }
+            },
+        }
+    }
+
+    /// Re-read the GIFs on this device from
+    /// `plugin-state/gifs`, the sticker scan's opening
+    /// rule: read when the picker opens or its GIFs tab
+    /// is picked, never per frame, and never fetched
+    /// from a remote provider.
+    fn refresh_local_gifs(&mut self) {
+        let root = backend_data_dir().join("plugin-state").join("gifs");
+        let (items, files) = scan_local_gifs(&root, &self.gif_recents);
+        self.gif_items = items;
+        self.gif_files = files;
+    }
+
+    /// Send one picked local GIF through the port's
+    /// media send as the looping form: the wire carries
+    /// it as a video with gif playback, never a remote
+    /// catalogue reference.
+    fn send_local_gif(&mut self, id: u64, cx: &mut Context<Self>) {
+        let Some(chat_id) = self.open_chat else {
+            self.toast(ToastKind::Info, "Select a chat first", None, cx);
+            return;
+        };
+        if !self.gif_files.contains_key(&id) {
+            self.refresh_local_gifs();
+        }
+        let Some(path) = self.gif_files.get(&id).cloned() else {
+            self.toast(ToastKind::Info, "That GIF is no longer on this device", None, cx);
+            return;
+        };
+        let Some(mime) = media::gif_mime(&path) else {
+            self.refresh_local_gifs();
+            self.toast(ToastKind::Info, "That GIF is no longer on this device", None, cx);
+            return;
+        };
+        let data = match std::fs::read(&path) {
+            Ok(data) if !data.is_empty() => data,
+            Ok(_) => {
+                self.refresh_local_gifs();
+                self.toast(ToastKind::Info, "That GIF file is empty", None, cx);
+                return;
+            }
+            Err(error) => {
+                self.refresh_local_gifs();
+                self.toast(
+                    ToastKind::Info,
+                    format!("Could not read the GIF file: {error}"),
+                    None,
+                    cx,
+                );
+                return;
+            }
+        };
+        let seconds =
+            self.gif_items.iter().find(|gif| gif.id == id).map_or(0, |gif| gif.duration_secs);
+        let media = OutgoingMedia {
+            kind: OutgoingMediaKind::Gif,
+            data,
+            mime: mime.to_owned(),
+            caption: String::new(),
+            file_name: path.file_name().map(|name| name.to_string_lossy().into_owned()),
+            seconds,
+            view_once: false,
+        };
+        match self.backend.send_media(chat_id, &media) {
+            Ok(_) => {
+                self.gif_recents.retain(|recent| *recent != id);
+                self.gif_recents.insert(0, id);
+                for gif in &mut self.gif_items {
+                    gif.recent = self.gif_recents.contains(&gif.id);
+                }
+                self.emoji_open = false;
+                self.drain_backend_events();
+                self.refresh_rows(RowsRefresh::Append);
+                conversation::scroll_to_bottom(&self.list_state);
+                cx.notify();
+            }
+            Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+        }
+    }
+
+    /// Open the attach Camera row's capture dialog: a
+    /// worker thread opens the first camera and posts
+    /// preview frames; the drain timer lands them. When
+    /// no camera can open the dialog says so honestly
+    /// and offers nothing to take. The previous session,
+    /// if any, drops first, so at most one capture
+    /// thread runs.
+    fn open_camera_capture(&mut self, cx: &mut Context<Self>) {
+        let (frame_tx, frame_rx) = std::sync::mpsc::sync_channel::<(Vec<u8>, u32, u32)>(1);
+        let (setup_tx, setup_rx) = std::sync::mpsc::channel::<Result<(), String>>();
+        let (stop_tx, stop_rx) = std::sync::mpsc::channel::<()>();
+        let spawned = std::thread::Builder::new()
+            .name("camera_capture".to_owned())
+            .spawn(move || camera_capture_thread(frame_tx, setup_tx, stop_rx))
+            .is_ok();
+        self.camera_capture = Some(CameraCapture {
+            frame_rx,
+            setup_rx,
+            stop_tx,
+            ready: false,
+            error: (!spawned).then(|| "Could not start the camera.".to_owned()),
+            preview: None,
+            last_frame: None,
+        });
+        self.focus_return = self.focus_stop.clone();
+        self.focus_stop = Some("media-camera".to_owned());
+        self.start_camera_timer(cx);
+        cx.notify();
+    }
+
+    /// Drain the capture session on the preview cadence
+    /// while its dialog stands; the task ends with the
+    /// session. A setup or terminal failure reports
+    /// itself and clears `ready`, which disables Take
+    /// photo, so a frozen frame is never staged as
+    /// fresh; a disconnected frame channel with no
+    /// failure post reports the same way.
+    fn start_camera_timer(&mut self, cx: &mut Context<Self>) {
+        self.camera_timer = Some(cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(Duration::from_millis(100)).await;
+            let keep = this
+                .update(cx, |shell, cx| {
+                    if shell.camera_capture.is_none() {
+                        shell.camera_timer = None;
+                        return false;
+                    }
+                    if shell.drain_camera_capture() {
+                        cx.notify();
+                    }
+                    true
+                })
+                .unwrap_or(false);
+            if !keep {
+                break;
+            }
+        }));
+    }
+
+    /// One drain of the capture channels; `true` when
+    /// the dialog state moved and the frame repaints.
+    fn drain_camera_capture(&mut self) -> bool {
+        let Some(capture) = &mut self.camera_capture else { return false };
+        let mut moved = false;
+        while let Ok(result) = capture.setup_rx.try_recv() {
+            moved = true;
+            match result {
+                Ok(()) => capture.ready = true,
+                Err(note) => {
+                    capture.ready = false;
+                    capture.error = Some(note);
+                }
+            }
+        }
+        loop {
+            match capture.frame_rx.try_recv() {
+                Ok(frame) => {
+                    moved = true;
+                    capture.preview = preview_source(&frame.0, frame.1, frame.2);
+                    capture.last_frame = Some(frame);
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    if capture.error.is_none() {
+                        moved = true;
+                        capture.ready = false;
+                        capture.error =
+                            Some("The camera stopped. Close this and try again.".to_owned());
+                    }
+                    break;
+                }
+            }
+        }
+        moved
+    }
+
+    fn close_camera(&mut self, cx: &mut Context<Self>) {
+        self.camera_capture = None;
+        self.camera_timer = None;
+        self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+        cx.notify();
+    }
+
+    /// Take the photo from the dialog's latest preview
+    /// frame: write it as a PNG into the pasted temp
+    /// directory (the egui take's file, same lifecycle
+    /// as a pasted image) and stage it as a photo above
+    /// the composer, then close the dialog. No frame
+    /// yet means no photo.
+    fn take_camera_photo(&mut self, cx: &mut Context<Self>) {
+        let Some((rgba, width, height)) = self
+            .camera_capture
+            .as_ref()
+            .filter(|capture| capture.ready && capture.error.is_none())
+            .and_then(|capture| capture.last_frame.clone())
+        else {
+            return;
+        };
+        let Some(image) = image::RgbaImage::from_raw(width, height, rgba) else {
+            return;
+        };
+        let dir = backend_data_dir().join("pasted");
+        let _ = std::fs::create_dir_all(&dir);
+        static CAMERA_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let counter = CAMERA_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = dir.join(format!(
+            "pasted-{}-{}-{counter}.png",
+            self.snapshot_now_unix(),
+            std::process::id()
+        ));
+        if image.save(&path).is_err() {
+            self.toast(ToastKind::Info, "Could not save the photo", None, cx);
+            return;
+        }
+        self.camera_capture = None;
+        self.camera_timer = None;
+        self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+        let selection = platform::classify_attach_paths(
+            platform::AttachPick::PhotoVideo,
+            std::slice::from_ref(&path),
+        );
+        self.stage_selection(selection, cx);
     }
 
     /// Run the place search off the UI thread, the egui
@@ -8283,6 +8760,7 @@ impl Shell {
             ComposerEvent::EmojiToggled(open) => {
                 if open && !self.emoji_open {
                     self.refresh_sticker_packs();
+                    self.refresh_local_gifs();
                 }
                 self.emoji_open = open;
                 cx.notify();
@@ -8377,6 +8855,10 @@ impl Shell {
             ShortcutAction::AttachOptions => self.attach_requested(cx),
             ShortcutAction::EmojiPanel => {
                 self.picker_state.tab = PickerTab::Emoji;
+                if !self.emoji_open {
+                    self.refresh_sticker_packs();
+                    self.refresh_local_gifs();
+                }
                 self.emoji_open = !self.emoji_open;
                 cx.notify();
             }
@@ -8495,6 +8977,10 @@ impl Shell {
             self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
         } else if self.account_open {
             self.account_open = false;
+        } else if self.camera_capture.is_some() {
+            self.camera_capture = None;
+            self.camera_timer = None;
+            self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
         } else if self.media_overlay.is_some() {
             self.media_overlay = None;
             self.text_target = TextTarget::None;
@@ -9954,10 +10440,15 @@ impl Shell {
         }
         let emojis = emoji_entries();
         // The GIF tab lists only GIFs already on this
-        // device and no local source feeds it yet, so
-        // it paints its empty state.
-        let props =
-            media::PickerProps::new(theme, &self.picker_state, &emojis, &self.sticker_packs, &[]);
+        // device, scanned from `plugin-state/gifs` when
+        // the picker opens; no remote catalogue exists.
+        let props = media::PickerProps::new(
+            theme,
+            &self.picker_state,
+            &emojis,
+            &self.sticker_packs,
+            &self.gif_items,
+        );
         Some(
             deferred(
                 div()
@@ -10082,6 +10573,37 @@ impl Shell {
                     .justify_center()
                     .bg(theme.colors.modal_backdrop.gpui())
                     .child(body),
+            )
+            .with_priority(3)
+            .into_any_element(),
+        )
+    }
+
+    /// The camera capture dialog over the conversation,
+    /// in the dialog layer: the live preview from the
+    /// capture session, Take photo to stage the frame.
+    fn camera_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let capture = self.camera_capture.as_ref()?;
+        let width = 440.0_f32.min((self.platform.window.width - 32.0).max(280.0));
+        let props = media::CameraProps {
+            theme,
+            preview: capture.preview.as_ref(),
+            ready: capture.ready,
+            error: capture.error.as_deref(),
+            width,
+        };
+        Some(
+            deferred(
+                div()
+                    .absolute()
+                    .top(px(0.0))
+                    .left(px(0.0))
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(theme.colors.modal_backdrop.gpui())
+                    .child(media::render_camera(&props, cx, Self::on_media_action)),
             )
             .with_priority(3)
             .into_any_element(),
@@ -10487,6 +11009,9 @@ impl Render for Shell {
             root = root.child(overlay);
         }
         if let Some(overlay) = self.media_overlay(theme, cx) {
+            root = root.child(overlay);
+        }
+        if let Some(overlay) = self.camera_overlay(theme, cx) {
             root = root.child(overlay);
         }
         if let Some(overlay) = self.bug_overlay(theme, cx) {
@@ -11269,5 +11794,64 @@ mod tests {
     fn rail_disc_lands_on_the_native_values() {
         assert_eq!(rail_disc(Theme::dark()).hex, 0x34_3535);
         assert_eq!(rail_disc(Theme::light()).hex, 0xef_edea);
+    }
+    #[test]
+    fn local_gif_scan_reads_only_looping_files() {
+        let root = std::env::temp_dir().join(format!("whatnext-gpui-gifs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("saved")).unwrap();
+        std::fs::write(root.join("loop.gif"), b"GIF89a").unwrap();
+        std::fs::write(root.join("clip.mp4"), b"clip").unwrap();
+        std::fs::write(root.join("still.png"), b"still").unwrap();
+        std::fs::write(root.join("saved").join("deep.webm"), b"deep").unwrap();
+        let loop_id = media::local_media_id(&root.join("loop.gif"));
+        let (items, files) = scan_local_gifs(&root, &[loop_id]);
+        let labels: Vec<&str> = items.iter().map(|gif| gif.label.as_str()).collect();
+        assert_eq!(items.len(), 3, "png never scans: {labels:?}");
+        assert!(labels.contains(&"loop") && labels.contains(&"clip") && labels.contains(&"deep"));
+        let looped = items.iter().find(|gif| gif.id == loop_id).unwrap();
+        assert!(looped.recent && looped.thumb.is_some());
+        let clip = items.iter().find(|gif| gif.label == "clip").unwrap();
+        assert!(clip.thumb.is_none(), "no poster is invented for a clip");
+        assert_eq!(files.len(), 3);
+        let (empty, _) = scan_local_gifs(&root.join("missing"), &[]);
+        assert!(empty.is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn gif_duration_sums_frame_delays() {
+        let root =
+            std::env::temp_dir().join(format!("whatnext-gpui-gif-duration-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("two.gif");
+        {
+            let file = std::fs::File::create(&path).unwrap();
+            let mut encoder = image::codecs::gif::GifEncoder::new(file);
+            for _ in 0..2 {
+                let frame = image::Frame::from_parts(
+                    image::RgbaImage::new(2, 2),
+                    0,
+                    0,
+                    image::Delay::from_numer_denom_ms(600, 1),
+                );
+                encoder.encode_frame(frame).unwrap();
+            }
+        }
+        assert_eq!(gif_duration_secs(&path), 1);
+        assert_eq!(gif_duration_secs(&root.join("missing.gif")), 0);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn yuyv_converts_and_rejects_degenerate_frames() {
+        let black = yuyv_to_rgba(&[16, 128, 16, 128, 16, 128, 16, 128], 2, 2).unwrap();
+        assert_eq!(black, [0, 0, 0, 255].repeat(4));
+        let white = yuyv_to_rgba(&[235, 128, 235, 128, 235, 128, 235, 128], 2, 2).unwrap();
+        assert_eq!(white, [255, 255, 255, 255].repeat(4));
+        assert!(yuyv_to_rgba(&[0u8; 4], 2, 2).is_none());
+        assert!(yuyv_to_rgba(&[0u8; 6], 3, 1).is_none());
+        assert!(yuyv_to_rgba(&[], 0, 0).is_none());
     }
 }

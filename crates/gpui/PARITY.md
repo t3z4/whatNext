@@ -2182,3 +2182,56 @@ Main and staging are never touched. PR #624 stays draft.
   this lane), the calendar sheet and picker in a real
   GPU window, a blank-query day browse past the
   session cache, and GPU-window compositing.
+
+- Batch 18 media lane (10 Dec 2026, branch
+  `feat/gpui-media18-wire`, base `f166361`): the last
+  media unavailable toasts became real actions. The
+  GIF tab now reads GIFs already on this device from
+  `plugin-state/gifs` (the sticker packs' layout
+  family: the folder itself plus one folder deep,
+  newest first, rescanned when the picker opens or
+  the tab is picked; still local only by ruling, no
+  remote provider), a `.gif` file paints as its own
+  thumbnail with its loop duration summed from the
+  frame delays, clip containers (mp4, webm, mov)
+  paint the labelled tile, and a pick sends through
+  the port media send as the looping form (wire video
+  with gif playback), with session recents. The
+  attach Camera row opens the egui capture dialog's
+  GPUI twin over the `camera` crate (new gpui-app
+  dependency): a worker thread opens the first camera
+  at 640x480, posts YUYV frames converted to RGBA at
+  most 10 per second through a one-slot channel, the
+  shell drains them on a 100 ms timer, Take photo
+  writes the latest frame as a PNG into the pasted
+  temp directory and stages it above the composer,
+  and a camera that cannot open or stops mid-preview
+  says so in the dialog with Take photo disabled, so
+  a frozen frame never stages as fresh. Sticker sends
+  resolve from every entry: sticker ids are now the
+  stable path hash (favorites and recents keep naming
+  the same file across rescans), and a pick whose
+  file left the standing scan rescans once before an
+  honest refusal. Opening a gallery item routes by
+  kind (`media::open_route`): viewable kinds enter
+  the viewer, a document downloads through the port,
+  a link opens through the system opener, and
+  view-once locates its message in its chat instead
+  of painting it. Gate on the lane box
+  (folk-upstash-145, free-lobster-30442, patch sha256
+  verified identical before applying and after
+  formatting; the box disk filled mid-gate and two
+  stale clone target directories were removed before
+  the rerun): fmt clean, clippy `--all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 493 tests passed in both
+  configurations (1 ignored capture with the
+  feature), six of them new (open routing, stable
+  local ids, GIF mime gating, the local GIF scan,
+  GIF duration, YUYV conversion). Still UNVERIFIED:
+  the camera dialog against a real device (no camera
+  on the gate box; the open, preview and take paths
+  compile and follow the egui session, but no frame
+  has landed in this shell yet), every new live wire
+  path against a real linked account (no QR scan in
+  this lane), and GPU-window compositing.

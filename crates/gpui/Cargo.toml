@@ -77,6 +77,11 @@ image = "0.25"
 # Default features only: the keyring credential backend stays
 # off until the GPUI binary owns account startup.
 core = { path = "../core" }
+# Camera capture for the attach Camera row: the one crate
+# holding the unsafe device surface (V4L2, Media
+# Foundation, AVFoundation) behind a safe API, the same
+# crate the egui dialog and the call camera open.
+camera = { path = "../camera" }
 # The protocol boundary: BackendCommand, BackendEvent, the
 # LiveChat/LiveMessage/LiveStatus/LiveChannel payloads, the
 # Backend trait, spawn_backend, and the deterministic
