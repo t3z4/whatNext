@@ -134,12 +134,13 @@
 //! ring needs the canvas path port; [`ring_segments`] pins
 //! the arc geometry for that port and the row's a11y label
 //! carries the counts meanwhile. Video statuses paint the
-//! caller's poster with a play disc: the moving picture
-//! needs the egui app's decoder (its MP4 demuxer and
-//! OpenH264 session live crate-private in the app crate,
-//! and this crate carries neither dependency), so no
-//! player is faked on the stage until that stack is
-//! extracted for both shells.
+//! caller's poster with a play disc until the caller's
+//! player stands on the shown item (the shared video
+//! crate, presented through `crate::video_stage`); then
+//! the presented frame replaces the poster and the
+//! transport bar rides the stage foot. Live playback
+//! against a real account stays UNVERIFIED until the
+//! owner runs it.
 
 use gpui::{
     div, img, prelude::*, px, AnyElement, Context, Div, FontWeight, ImageSource, ObjectFit,
@@ -354,7 +355,28 @@ pub const EN: &[(&str, &str)] = &[
     ("updates.video", "Video"),
     ("updates.viewer_menu", "More options"),
     ("updates.voice", "Voice message"),
+    ("video.audio_codec_type", "MPEG-4 audio (type {type})"),
+    ("video.audio_codec_unsupported", "This video uses {codec} audio, which whatNext cannot play yet."),
+    ("video.audio_decode_failed", "This video's audio track could not be decoded."),
+    ("video.audio_read_failed", "This video's audio track could not be read."),
+    ("video.audio_too_long", "This video's audio track is too long to play."),
+    ("video.codec_unsupported", "This video uses the {name} codec, which whatNext cannot play yet."),
+    ("video.decode_failed", "That video could not be decoded."),
+    ("video.decoder_start_failed", "The video decoder could not start on this device."),
+    ("video.file_read_failed", "That video's downloaded file could not be read."),
+    ("video.no_track", "That video has no video track to play."),
+    ("video.not_playable", "That file is not a playable video."),
+    ("viewer.audio_format_unsupported", "The audio output format {format} is not supported."),
+    ("viewer.audio_output_open_failed", "Could not open the audio output: {error}"),
+    ("viewer.audio_output_start_failed", "Could not start the audio output: {error}"),
+    ("viewer.audio_output_unavailable", "Audio output unavailable: {error}"),
     ("viewer.download", "Download"),
+    ("viewer.no_audio_output", "No audio output device found."),
+    ("viewer.pause", "Pause"),
+    ("viewer.play", "Play"),
+    ("viewer.playback_start_failed", "Could not start playback: {error}"),
+    ("viewer.playback_stopped", "Playback stopped before it started."),
+    ("viewer.seek", "Seek"),
 ];
 
 /// Indonesian copies from `crates/app/locales/id/`, same
@@ -419,7 +441,28 @@ pub const ID: &[(&str, &str)] = &[
     ("updates.video", "Video"),
     ("updates.viewer_menu", "Opsi lainnya"),
     ("updates.voice", "Voice message"),
+    ("video.audio_codec_type", "audio MPEG-4 (tipe {type})"),
+    ("video.audio_codec_unsupported", "Video ini menggunakan audio {codec}, yang belum dapat diputar whatNext."),
+    ("video.audio_decode_failed", "Trek audio video ini tidak dapat didekode."),
+    ("video.audio_read_failed", "Trek audio video ini tidak dapat dibaca."),
+    ("video.audio_too_long", "Trek audio video ini terlalu panjang untuk diputar."),
+    ("video.codec_unsupported", "Video ini menggunakan codec {name}, yang belum dapat diputar whatNext."),
+    ("video.decode_failed", "Video tersebut tidak dapat didekode."),
+    ("video.decoder_start_failed", "Dekoder video tidak dapat dimulai di perangkat ini."),
+    ("video.file_read_failed", "File video yang diunduh tersebut tidak dapat dibaca."),
+    ("video.no_track", "Video tersebut tidak memiliki trek video untuk diputar."),
+    ("video.not_playable", "File tersebut bukan video yang dapat diputar."),
+    ("viewer.audio_format_unsupported", "Format output audio {format} tidak didukung."),
+    ("viewer.audio_output_open_failed", "Tidak dapat membuka output audio: {error}"),
+    ("viewer.audio_output_start_failed", "Tidak dapat memulai output audio: {error}"),
+    ("viewer.audio_output_unavailable", "Output audio tidak tersedia: {error}"),
     ("viewer.download", "Unduh"),
+    ("viewer.no_audio_output", "Perangkat output audio tidak ditemukan."),
+    ("viewer.pause", "Jeda"),
+    ("viewer.play", "Putar"),
+    ("viewer.playback_start_failed", "Tidak dapat memulai pemutaran: {error}"),
+    ("viewer.playback_stopped", "Pemutaran berhenti sebelum dimulai."),
+    ("viewer.seek", "Geser"),
 ];
 
 // ----------------------------------------------------------------
@@ -440,9 +483,36 @@ pub enum MediaFetch {
     Failed,
 }
 
+/// One video status's playback as the stage paints it:
+/// the caller owns the player (the shared video stage)
+/// and snapshots its facts per frame. `None` on the kind
+/// while no player stands: the poster and its play disc
+/// paint, exactly the pre-fetch stage.
+#[derive(Clone)]
+pub struct VideoPlayback {
+    /// The presented frame's pixels, once one presents;
+    /// the poster paints until then.
+    pub frame: Option<ImageSource>,
+    /// The player is running.
+    pub playing: bool,
+    /// Presented position in seconds.
+    pub position_secs: f64,
+    /// The stream's duration in seconds.
+    pub duration_secs: f64,
+    /// Mute state, `None` with no sound track playing.
+    pub muted: Option<bool>,
+    /// The failure line, in the viewer's words, when the
+    /// stream cannot proceed.
+    pub failed: Option<String>,
+    /// The sound-track note, in the viewer's words, when
+    /// a track exists but is not playing.
+    pub audio_note: Option<String>,
+}
+
 /// What one status carries. Text paints on its own
 /// background in its Aa font; photo and video paint the
-/// caller's image (a video's poster) with the caption band
+/// caller's image (a video's poster, or its presented
+/// frame while a player stands) with the caption band
 /// over the stage foot; anything else reads as its typed
 /// kind label.
 #[derive(Clone)]
@@ -466,8 +536,9 @@ pub enum StatusKind {
         /// Where the bytes stand.
         fetch: MediaFetch,
     },
-    /// A video status. The poster paints with a play disc;
-    /// the moving picture is the shell's video stage.
+    /// A video status. The poster paints with a play disc
+    /// until the caller's player stands; then its frame
+    /// and transport paint the stage.
     Video {
         /// Poster frame, once fetched.
         poster: Option<ImageSource>,
@@ -477,6 +548,9 @@ pub enum StatusKind {
         seconds: u32,
         /// Where the bytes stand.
         fetch: MediaFetch,
+        /// Playback facts while the caller's player stands
+        /// on this item.
+        playback: Option<VideoPlayback>,
     },
     /// A voice status: the typed label, no fake player.
     Voice {
@@ -526,6 +600,15 @@ impl StatusKind {
     #[must_use]
     pub const fn is_video(&self) -> bool {
         matches!(self, Self::Video { .. })
+    }
+
+    /// Playback facts while a player stands on this item.
+    #[must_use]
+    pub fn playback(&self) -> Option<&VideoPlayback> {
+        match self {
+            Self::Video { playback, .. } => playback.as_ref(),
+            _ => None,
+        }
     }
 }
 
@@ -1211,6 +1294,13 @@ pub enum StatusAction {
     },
     /// Press-and-hold on the stage: pauses while it lasts.
     ViewerHold(bool),
+    /// Video transport play or pause. The caller owns
+    /// the player.
+    VideoTogglePlay,
+    /// Video transport seek to this position in seconds.
+    VideoSeek(f64),
+    /// Video transport mute or unmute.
+    VideoToggleMute,
     /// Viewer header kebab.
     ToggleViewerMenu,
     /// Viewer menu: delete my shown status. Lands the
@@ -1855,6 +1945,9 @@ impl StatusState {
                 }
                 true
             }
+            StatusAction::VideoTogglePlay
+            | StatusAction::VideoSeek(_)
+            | StatusAction::VideoToggleMute => false,
             StatusAction::ToggleViewerMenu => {
                 if let Some(viewer) = &mut self.viewer {
                     viewer.menu_open = !viewer.menu_open;
@@ -4308,8 +4401,16 @@ fn viewer_stage<T: 'static>(
         .rounded(px(theme.radius.small))
         .overflow_hidden()
         .child(stage_content(props, item));
+    let playback = item.kind.playback();
     if !item.kind.caption().trim().is_empty() {
-        stage = stage.child(caption_band(props, item.kind.caption()));
+        // The caption rides above the transport bar while
+        // a player stands, never under it.
+        let bottom = if playback.is_some_and(|playback| playback.failed.is_none()) {
+            crate::video_stage::TRANSPORT_H
+        } else {
+            0.0
+        };
+        stage = stage.child(caption_band(props, item.kind.caption(), bottom));
     }
     if failed {
         let id = item.id.clone();
@@ -4353,6 +4454,66 @@ fn viewer_stage<T: 'static>(
                         on_action(this, StatusAction::ViewerStageTap { back: false, run_len }, cx);
                     })),
             );
+    }
+    // The video transport stands over the tap zones at
+    // the stage foot: its buttons and seek track own
+    // their gestures, the zones keep the rest. A failed
+    // stream states its line instead of a dead transport.
+    if let Some(playback) = playback {
+        if let Some(failed) = &playback.failed {
+            stage = stage.child(
+                div()
+                    .absolute()
+                    .left(px(0.0))
+                    .right(px(0.0))
+                    .bottom(px(theme.spacing.s6))
+                    .px(px(theme.spacing.s6))
+                    .flex()
+                    .justify_center()
+                    .text_size(px(theme.type_scale.caption))
+                    .text_color(STAGE_INK_SECONDARY.gpui())
+                    .child(failed.clone()),
+            );
+        } else if playback.frame.is_some() {
+            let transport = crate::video_stage::TransportState {
+                playing: playback.playing,
+                position_secs: playback.position_secs,
+                duration_secs: playback.duration_secs,
+                muted: playback.muted,
+            };
+            let mut foot = div()
+                .absolute()
+                .left(px(0.0))
+                .right(px(0.0))
+                .bottom(px(0.0))
+                .flex()
+                .flex_col();
+            if let Some(note) = &playback.audio_note {
+                foot = foot.child(crate::video_stage::render_audio_note(theme, note));
+            }
+            foot = foot.child(crate::video_stage::render_transport(
+                theme,
+                props.locale,
+                &transport,
+                stage_w,
+                cx,
+                move |this, action, cx| {
+                    let action = match action {
+                        crate::video_stage::TransportAction::TogglePlay => {
+                            StatusAction::VideoTogglePlay
+                        }
+                        crate::video_stage::TransportAction::Seek(target) => {
+                            StatusAction::VideoSeek(target)
+                        }
+                        crate::video_stage::TransportAction::ToggleMute => {
+                            StatusAction::VideoToggleMute
+                        }
+                    };
+                    on_action(this, action, cx);
+                },
+            ));
+            stage = stage.child(foot);
+        }
     }
     stage
 }
@@ -4417,7 +4578,12 @@ fn stage_content(props: &StatusProps<'_>, item: &StatusItem) -> AnyElement {
                     false,
                 ))
                 .into_any_element(),
-            MediaFetch::Ready => match item.kind.image() {
+            MediaFetch::Ready => match item
+                .kind
+                .playback()
+                .and_then(|playback| playback.frame.as_ref())
+                .or_else(|| item.kind.image())
+            {
                 Some(source) => div()
                     .relative()
                     .size_full()
@@ -4430,7 +4596,7 @@ fn stage_content(props: &StatusProps<'_>, item: &StatusItem) -> AnyElement {
                             .size_full()
                             .object_fit(ObjectFit::Contain),
                     )
-                    .when(item.kind.is_video(), |stage| {
+                    .when(item.kind.is_video() && item.kind.playback().is_none(), |stage| {
                         stage.child(
                             div()
                                 .absolute()
@@ -4490,13 +4656,13 @@ fn stage_label(props: &StatusProps<'_>, item: &StatusItem) -> AnyElement {
 
 /// The media caption: wrapped and centred on a dark band
 /// across the stage foot, readable over a bright photo.
-fn caption_band(props: &StatusProps<'_>, caption: &str) -> Div {
+fn caption_band(props: &StatusProps<'_>, caption: &str, bottom: f32) -> Div {
     let theme = props.theme;
     div()
         .absolute()
         .left(px(0.0))
         .right(px(0.0))
-        .bottom(px(0.0))
+        .bottom(px(bottom))
         .bg(CAPTION_FILL.gpui())
         .px(px(theme.spacing.s4))
         .py(px(theme.spacing.s3))
@@ -5811,6 +5977,7 @@ mod tests {
             caption: String::new(),
             seconds: 42,
             fetch: MediaFetch::Ready,
+            playback: None,
         };
         assert_eq!(video.view_seconds(), 42.0);
         assert_eq!(reactions_summary(&[("❤️".to_owned(), 2), ("😂".to_owned(), 0)]), "❤️ 2");
@@ -5864,6 +6031,18 @@ mod tests {
         assert!(state.apply(&StatusAction::CloseViewer, Locale::En));
         assert!(state.apply(&StatusAction::MyStatusBadge, Locale::En));
         assert!(state.composer.is_some());
+    }
+
+    #[test]
+    fn video_transport_actions_hand_back_to_the_player_owner() {
+        let mut state = StatusState::new();
+        for action in [
+            StatusAction::VideoTogglePlay,
+            StatusAction::VideoSeek(3.5),
+            StatusAction::VideoToggleMute,
+        ] {
+            assert!(!state.apply(&action, Locale::En), "{action:?}");
+        }
     }
 
     #[test]

@@ -184,6 +184,7 @@ use crate::model::{
     ChannelId, ChannelPostKind, ChannelRole, ChatFilter, ChatId, ChatKind, CommunityId, DemoModel,
     MessageId, MessageKind, PhotoBytes, Privacy, Sender, StatusAudienceMode, StatusId,
     StatusKind as ModelStatusKind, StatusMediaFetch as ModelStatusFetch, StatusUpdate,
+    StatusVideoSource,
 };
 use crate::new_chat::{self, NewChatAction, NewChatState};
 use crate::platform::{
@@ -203,6 +204,7 @@ use crate::status::{self, StatusAction, StatusState};
 use crate::storage::{StorageClear, StorageReport};
 use crate::surfaces::{DeepRoute, Surface};
 use crate::theme::{Color, Scheme, Theme};
+use crate::video_stage::{self, TransportAction as VideoTransportAction, VideoStage};
 use crate::voice::{self, RecordingState, VoiceSpeed};
 
 /// Register every key binding the shell answers: the platform
@@ -1455,6 +1457,12 @@ pub struct Shell {
     /// The status viewer's progress cadence, while a run
     /// stands open.
     status_timer: Option<Task<()>>,
+    /// The shown status video's player, while its fetched
+    /// source stands. Dropping it stops the decode
+    /// worker, the egui viewer's close rule.
+    status_video: Option<VideoStage>,
+    /// The video frame cadence, while a stage stands.
+    status_video_timer: Option<Task<()>>,
     channels_state: ChannelsState,
     /// Channel standings the port cannot write yet, by
     /// channel id, folded into the props mapping.
@@ -1821,6 +1829,8 @@ impl Shell {
             status_state: StatusState::new(),
             status_staged: None,
             status_timer: None,
+            status_video: None,
+            status_video_timer: None,
             channels_state: ChannelsState::default(),
             channels_favorites: HashSet::new(),
             channels_follower_muted: HashSet::new(),
@@ -7352,6 +7362,26 @@ impl Shell {
                 caption: update.caption.clone(),
                 seconds: *seconds,
                 fetch,
+                playback: self
+                    .status_video
+                    .as_ref()
+                    .filter(|stage| stage.key() == update.id.0.to_string())
+                    .map(|stage| {
+                        let transport = stage.transport();
+                        status::VideoPlayback {
+                            frame: stage.frame(),
+                            playing: transport.playing,
+                            position_secs: transport.position_secs,
+                            duration_secs: transport.duration_secs,
+                            muted: transport.muted,
+                            failed: stage
+                                .failed()
+                                .map(|error| video_stage::video_error_text(error, self.locale)),
+                            audio_note: stage.audio_note().map(|error| {
+                                video_stage::video_error_text(error, self.locale)
+                            }),
+                        }
+                    }),
             },
             ModelStatusKind::Voice { seconds } => status::StatusKind::Voice { seconds: *seconds },
             ModelStatusKind::Other(label) => status::StatusKind::Other { label: label.clone() },
@@ -7570,6 +7600,97 @@ impl Shell {
         self.status_state.note_shown(&id);
     }
 
+    /// The shown item's video stage, kept in step with
+    /// the viewer: a video item whose fetched source has
+    /// landed starts its player (paused on the first
+    /// frame, the egui rule), stepping away or closing
+    /// drops it and stops the worker. Runs on the status
+    /// cadence, so a source landing mid-view starts
+    /// within a tick.
+    fn sync_status_video_player(&mut self) {
+        let shown = self.status_state.viewer.as_ref().map(|viewer| {
+            let data = self.status_data();
+            let run = if viewer.mine {
+                status::status_run(&data.mine, None, self.snapshot_now_unix())
+            } else {
+                status::status_run(&data.feed, viewer.author_id.as_deref(), self.snapshot_now_unix())
+            };
+            run.get(viewer.index.min(run.len().saturating_sub(1))).map(|item| {
+                let seconds = match &item.kind {
+                    status::StatusKind::Video { seconds, .. } => Some(*seconds),
+                    _ => None,
+                };
+                (item.id.clone(), seconds)
+            })
+        });
+        let Some(Some((id, Some(seconds)))) = shown else {
+            self.status_video = None;
+            return;
+        };
+        if self.status_video.as_ref().is_some_and(|stage| stage.key() == id) {
+            return;
+        }
+        let feed = self.backend.statuses();
+        let mine = self.backend.own_statuses();
+        let source = id.parse::<u32>().ok().and_then(|raw| {
+            feed.iter()
+                .chain(mine.iter())
+                .find(|update| update.id == StatusId(raw))
+                .and_then(|update| update.video_source.clone())
+        });
+        self.status_video = source.map(|source| {
+            let source = match source {
+                StatusVideoSource::File(path) => video::VideoSource::File(path),
+                StatusVideoSource::Bytes(bytes) => video::VideoSource::Bytes(bytes.to_vec()),
+            };
+            VideoStage::start(id, source, seconds)
+        });
+    }
+
+    /// Drive the video stage on the frame cadence while
+    /// it stands: pump the player, freeze it with the
+    /// viewer's pause reasons, repaint on a new frame or
+    /// a moving clock. The task ends with the stage.
+    fn ensure_status_video_timer(&mut self, cx: &mut Context<Self>) {
+        if self.status_video.is_none() {
+            self.status_video_timer = None;
+            return;
+        }
+        if self.status_video_timer.is_some() {
+            return;
+        }
+        self.status_video_timer = Some(cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(Duration::from_millis(33)).await;
+            let keep = this
+                .update(cx, |shell, cx| {
+                    if shell.status_state.viewer.is_none() || shell.status_video.is_none() {
+                        shell.status_video = None;
+                        shell.status_video_timer = None;
+                        return false;
+                    }
+                    let paused = shell
+                        .status_state
+                        .viewer
+                        .as_ref()
+                        .is_some_and(|viewer| viewer.paused())
+                        || shell.status_state.delete_confirm.is_some()
+                        || shell.media_overlay == Some(MediaOverlay::Forward);
+                    if let Some(stage) = &mut shell.status_video {
+                        stage.sync_viewer_paused(paused);
+                        let changed = stage.pump();
+                        if changed || stage.transport().playing {
+                            cx.notify();
+                        }
+                    }
+                    true
+                })
+                .unwrap_or(false);
+            if !keep {
+                break;
+            }
+        }));
+    }
+
     /// Drive the viewer clock on the progress cadence while
     /// a run stands; the task ends with the viewer.
     fn ensure_status_timer(&mut self, cx: &mut Context<Self>) {
@@ -7622,6 +7743,8 @@ impl Shell {
                     if matches!(tick, status::ViewerTick::Advanced(_)) {
                         shell.sync_status_shown();
                     }
+                    shell.sync_status_video_player();
+                    shell.ensure_status_video_timer(cx);
                     if shell.status_state.viewer.is_none() {
                         shell.status_timer = None;
                         cx.notify();
@@ -7794,11 +7917,34 @@ impl Shell {
             self.sync_status_shown();
         }
         if settled {
+            if self.status_state.viewer.is_none() {
+                self.status_video = None;
+            }
+            self.sync_status_video_player();
             self.ensure_status_timer(cx);
+            self.ensure_status_video_timer(cx);
             cx.notify();
             return;
         }
         match action {
+            StatusAction::VideoTogglePlay => {
+                if let Some(stage) = &mut self.status_video {
+                    stage.apply(VideoTransportAction::TogglePlay);
+                }
+                cx.notify();
+            }
+            StatusAction::VideoSeek(target) => {
+                if let Some(stage) = &mut self.status_video {
+                    stage.apply(VideoTransportAction::Seek(target));
+                }
+                cx.notify();
+            }
+            StatusAction::VideoToggleMute => {
+                if let Some(stage) = &mut self.status_video {
+                    stage.apply(VideoTransportAction::ToggleMute);
+                }
+                cx.notify();
+            }
             StatusAction::CreateMedia => self.prompt_status_media(cx),
             StatusAction::ToggleMuteAuthor { author_id } => {
                 let muted = self
@@ -7972,7 +8118,9 @@ impl Shell {
             }
             _ => self.unavailable("Status action", cx),
         }
+        self.sync_status_video_player();
         self.ensure_status_timer(cx);
+        self.ensure_status_video_timer(cx);
     }
 
     // -- channels -----------------------------------------------------------
