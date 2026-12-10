@@ -4455,3 +4455,69 @@ Main and staging are never touched. PR #624 stays draft.
   before it reaches the adapter, which drops receipts
   for messages it does not hold yet, the same rule
   its delivery ticks already stand on.
+
+- Batch 27 message-menu lane (branch
+  `feat/gpui-msgmenu27`, base `d69cd59`): the native
+  message menu ported from the egui reference in its
+  draw order (quick-reaction strip over Reply, React,
+  Copy text, Edit where the window allows, Forward,
+  Star or Unstar, Pin or Unpin, Report, Report to
+  admins where the group allows, Download for live
+  media, Delete last), with the channel subset, the
+  admin group delete, and the view-once exclusions
+  (no forward, no download) decided in the pure
+  `msgmenu` seam and pinned by seam tests per context.
+  Reply parks per chat, paints the bar over the
+  composer with the excerpt as the message stands
+  now, and sends quoted on the wire (`QuotedRef`
+  resolved at send time, exact-wire test); the bubble
+  quote falls back to the wire excerpt when the
+  original is not loaded, and sealed or deleted
+  content never leaks into a quote, the bar, or the
+  pinned banner. Reactions carry the core tally model
+  (`Vec<(String, u32)>` plus my standing emoji), the
+  strip and full picker settle through the same
+  toggle, actor updates move the tally without
+  double-counting my optimistic write, and the bubble
+  paints the native tally pill. Pin opens the egui
+  duration sheet (24 hours, 7 days, 30 days), unpin
+  dispatches directly, the banner reveals the newest
+  pinned message, and delete opens the egui forms
+  alert (for everyone where applicable, for me,
+  cancel) with eligibility revalidated at pick time.
+  Every write dispatches first and rolls back whole
+  on wire failure (reaction, pin, revoke,
+  delete-for-me, channel reaction). Forward from a
+  message sources the standing picker. The locale
+  tables stand at 605 of 605 key-identical (13 new
+  keys). Deviations from egui, named: Message info
+  is not carried (no receipts surface stands behind
+  it here, so the row would be a fake door); a
+  tombstone keeps only its delete forms; a reply
+  whose target left the chat refuses the send
+  instead of egui's silent unquoted send; channel
+  reactions wire through the port here while the
+  channels surface still holds its shell-local map;
+  keep is not carried (egui's keep write is dead
+  code with no menu row); menu rows carry no icon
+  gutter glyphs. Gate once on the lane box
+  (folk-upstash-msgmenu27, kind-vervet-54406, created
+  for this lane after two stock boxes refused resume,
+  cloned at `d69cd59`, patch gzip sha256
+  `ff17579afa2368851e87e9fbb3dfec094c421fd3a95c444863b66b3c7bf95d06`
+  verified identical local and box before applying):
+  fmt clean, clippy `--all-targets -D warnings` clean
+  with and without `headless-shots`, 605 tests passed
+  in both configurations (15 new lane tests; 1
+  ignored capture with the feature, 2 ignored doc
+  tests in both), headless capture 92 shots including
+  the message menu and reply bar in both schemes.
+  Still UNVERIFIED: every wire write against a real
+  linked account (no QR scan in this lane), the menu,
+  strip, picker, choice dialog, reply bar and banner
+  in a real GPU window, keyboard navigation of the
+  reaction strip, the pinned banner cycle against
+  native (this banner reveals the newest pin only),
+  and the actor tally at the snapshot boundary (an
+  actor first seen after an upsert snapshot can
+  over-count until the next upsert re-snapshots).

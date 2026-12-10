@@ -191,7 +191,8 @@ use backend::{
     CallPhase as WireCallPhase, CallRecord, ChatAction, CommunityOverview, CommunitySubgroupInfo,
     DeliveryState, HistoryMessageRecord, HistoryShareReport, LabelAction, LiveChannel,
     LiveChannelRole, LiveChat, LiveChatKind, LiveMessage, LiveMessageKind, LiveStatus, MediaKind,
-    ParticipantOp, PhotoRef, PosterRef, QuotedRef, ReceiptKind, VideoRef, VoiceRef,
+    ParticipantOp, PhotoRef, PinDuration as WirePinDuration, PosterRef, QuotedRef, ReceiptKind,
+    VideoRef, VoiceRef,
 };
 
 use crate::backend::{
@@ -206,12 +207,13 @@ use crate::backend::{
     OutgoingStatusMedia, PrivacyCategory, PrivacyRecord, QuickReply, SearchHit, StatusContactInfo,
 };
 use crate::model::{
-    format_clock, is_meta_ai_jid, Call, CallDirection, CallId, CallKind, Channel, ChannelId,
-    ChannelPoll, ChannelPollOption, ChannelPost, ChannelPostKind, ChannelRole, Chat, ChatFilter,
-    ChatId, ChatKind, Community, CommunityId, CommunityMember, CommunityOtherGroup, DemoModel,
-    Label, MediaAutoDownload, Message, MessageId, MessageKind, MessageStatus, PhotoBytes, Privacy,
-    Sender, Settings, StatusAudience, StatusAudienceMode, StatusId, StatusKind, StatusMediaFetch,
-    StatusUpdate, StatusVideoSource, StatusViewer, MAX_PINNED_CHATS,
+    apply_actor_reaction, apply_my_reaction, format_clock, is_meta_ai_jid, Call, CallDirection,
+    CallId, CallKind, Channel, ChannelId, ChannelPoll, ChannelPollOption, ChannelPost,
+    ChannelPostKind, ChannelRole, Chat, ChatFilter, ChatId, ChatKind, Community, CommunityId,
+    CommunityMember, CommunityOtherGroup, DemoModel, Label, MediaAutoDownload, Message, MessageId,
+    MessageKind, MessageStatus, PhotoBytes, PinDuration, Privacy, Sender, Settings, StatusAudience,
+    StatusAudienceMode, StatusId, StatusKind, StatusMediaFetch, StatusUpdate, StatusVideoSource,
+    StatusViewer, MAX_PINNED_CHATS,
 };
 use crate::storage::{ClearOutcome, StorageClear, StorageReport, StorageRoots};
 
@@ -655,6 +657,13 @@ struct MessageMeta {
     reactions: Vec<(String, u32)>,
     my_reaction: Option<String>,
     views: Option<u64>,
+    /// Other actors' standing reactions, actor to emoji,
+    /// so a changed or cleared reaction adjusts the tally
+    /// instead of double-counting, the status accounting
+    /// applied to messages. Seeded empty: the upsert tally
+    /// is the snapshot, this map only knows actors this
+    /// session watched react.
+    reaction_actors: BTreeMap<String, String>,
 }
 
 struct StatusEntry {
@@ -987,6 +996,17 @@ impl PendingOwnProfile {
     }
 }
 
+/// A pre-write reaction standing: the whole tally plus
+/// my own emoji, restored verbatim when the wire
+/// refuses the write.
+type ReactionSnapshot = (Vec<(String, u32)>, Option<String>);
+
+/// A removed delete-for-me message awaiting settlement:
+/// the message, its author JID, the from-me flag, the
+/// wire timestamp and the view-once flag, enough to file
+/// it back whole on failure.
+type DeleteForMeSnapshot = (Message, Option<String>, bool, i64, bool);
+
 pub struct LiveBackend {
     commands: CommandSender<WireCommand>,
     events_rx: Receiver<WireEvent>,
@@ -1023,8 +1043,25 @@ pub struct LiveBackend {
     /// restores the snapshot. An unsettled earlier write
     /// keeps its older snapshot.
     pending_stars: BTreeMap<(String, String), bool>,
-    /// The reaction counterpart of `pending_stars`.
-    pending_reactions: BTreeMap<(String, String), Option<char>>,
+    /// The reaction counterpart of `pending_stars`: the
+    /// pre-write (tally, my standing) a `ReactionFailed`
+    /// or `ChannelReactionFailed` restores whole.
+    pending_reactions: BTreeMap<(String, String), ReactionSnapshot>,
+    /// Pre-write pin values awaiting settlement, the
+    /// star rule: `MessagePinChanged` confirms,
+    /// `PinFailed` restores.
+    pending_pins: BTreeMap<(String, String), bool>,
+    /// Pre-revoke message snapshots awaiting settlement:
+    /// `MessageRevoked` confirms the tombstone, a
+    /// `RevokeMessageFailed` restores the message whole.
+    pending_revokes: BTreeMap<(String, String), Message>,
+    /// Removed delete-for-me messages awaiting
+    /// settlement: (message, author JID, from-me, wire
+    /// timestamp, view-once) so a `DeleteForMeFailed`
+    /// files the message back; media references do not
+    /// survive the round trip and re-ask through the
+    /// fetch funnels.
+    pending_delete_for_me: BTreeMap<(String, String), DeleteForMeSnapshot>,
     /// Pre-edit (body, edited mark) snapshots awaiting
     /// wire settlement, the egui `pending_edits` rule:
     /// a `MessageEdited` confirms and clears the entry,
@@ -1251,6 +1288,9 @@ impl LiveBackend {
             message_meta: BTreeMap::new(),
             pending_stars: BTreeMap::new(),
             pending_reactions: BTreeMap::new(),
+            pending_pins: BTreeMap::new(),
+            pending_revokes: BTreeMap::new(),
+            pending_delete_for_me: BTreeMap::new(),
             pending_edits: BTreeMap::new(),
             pending_leave: BTreeMap::new(),
             pending_status_reactions: BTreeMap::new(),
@@ -1776,20 +1816,74 @@ impl LiveBackend {
                         }
                     }
                 } else {
+                    // The tally is per actor: my own update
+                    // confirms the optimistic write (or
+                    // moves my standing when another device
+                    // reacted), another actor's change
+                    // adjusts the count from their previous
+                    // standing this session recorded.
                     let key = (chat_jid.clone(), message_id.clone());
-                    self.pending_reactions.remove(&key);
-                    let reaction = emoji.chars().next();
-                    if let Some(message) = self.messages.get_mut(&key) {
-                        if message.reaction != reaction {
-                            message.reaction = reaction;
-                            let chat_id = self.ids().chat(&chat_jid);
-                            let port_id = self.ids().message(&chat_jid, &message_id);
-                            self.pending.push(PortEvent::MessageReactionChanged {
-                                chat_id,
-                                message_id: port_id,
-                                reaction,
-                            });
+                    let optimistic = self.pending_reactions.remove(&key).is_some();
+                    let mut changed = false;
+                    if actor == "Me" {
+                        if !optimistic {
+                            if let Some(message) = self.messages.get_mut(&key) {
+                                let next = (!emoji.is_empty()).then(|| emoji.clone());
+                                if message.my_reaction != next {
+                                    let (tally, mine) = match &next {
+                                        Some(tapped) => apply_my_reaction(
+                                            &message.reactions,
+                                            message.my_reaction.as_deref(),
+                                            tapped,
+                                        ),
+                                        None => match message.my_reaction.clone() {
+                                            Some(old) => apply_my_reaction(
+                                                &message.reactions,
+                                                Some(&old),
+                                                &old,
+                                            ),
+                                            None => (message.reactions.clone(), None),
+                                        },
+                                    };
+                                    message.reactions = tally;
+                                    message.my_reaction = mine;
+                                    changed = true;
+                                }
+                            }
                         }
+                    } else {
+                        let previous = self
+                            .message_meta
+                            .get(&key)
+                            .and_then(|meta| meta.reaction_actors.get(&actor).cloned());
+                        if let Some(meta) = self.message_meta.get_mut(&key) {
+                            if emoji.is_empty() {
+                                meta.reaction_actors.remove(&actor);
+                            } else {
+                                meta.reaction_actors.insert(actor.clone(), emoji.clone());
+                            }
+                        }
+                        if let Some(message) = self.messages.get_mut(&key) {
+                            let tally = apply_actor_reaction(
+                                &message.reactions,
+                                previous.as_deref(),
+                                &emoji,
+                            );
+                            if tally != message.reactions {
+                                message.reactions = tally;
+                                changed = true;
+                            }
+                        }
+                    }
+                    if changed {
+                        let reaction = self.messages.get(&key).and_then(|m| m.my_reaction.clone());
+                        let chat_id = self.ids().chat(&chat_jid);
+                        let port_id = self.ids().message(&chat_jid, &message_id);
+                        self.pending.push(PortEvent::MessageReactionChanged {
+                            chat_id,
+                            message_id: port_id,
+                            reaction,
+                        });
                     }
                 }
             }
@@ -1847,21 +1941,23 @@ impl LiveBackend {
                     self.last_error = Some(message);
                 } else {
                     let key = (chat_jid.clone(), message_id.clone());
-                    if let Some(confirmed) = self.pending_reactions.remove(&key) {
+                    if let Some((tally, confirmed)) = self.pending_reactions.remove(&key) {
                         if let Some(cached) = self.messages.get_mut(&key) {
-                            if cached.reaction != confirmed {
-                                cached.reaction = confirmed;
-                                let chat_id = self.ids().chat(&chat_jid);
-                                let port_id = self.ids().message(&chat_jid, &message_id);
-                                self.pending.push(PortEvent::MessageReactionChanged {
-                                    chat_id,
-                                    message_id: port_id,
-                                    reaction: confirmed,
-                                });
+                            cached.reactions = tally;
+                            if cached.my_reaction != confirmed {
+                                cached.my_reaction = confirmed.clone();
                             }
+                            let chat_id = self.ids().chat(&chat_jid);
+                            let port_id = self.ids().message(&chat_jid, &message_id);
+                            self.pending.push(PortEvent::MessageReactionChanged {
+                                chat_id,
+                                message_id: port_id,
+                                reaction: confirmed,
+                            });
                         }
                     }
-                    self.last_error = Some(message);
+                    self.last_error = Some(message.clone());
+                    self.pending.push(PortEvent::ActionFailed(message));
                 }
             }
             WireEvent::MessageEdited { chat_jid, message_id, new_body } => {
@@ -1894,24 +1990,164 @@ impl LiveBackend {
                 self.pending.push(PortEvent::ActionFailed(message));
             }
             WireEvent::MessageRevoked { chat_jid, message_id } => {
-                // The port model has no revoked flag; an empty
-                // body is the honest residue, and the surface
-                // renders its deleted label from that. The
-                // media bytes and the fetch reference go with
-                // the body: a revoked photo paints nothing
-                // and fetches nothing.
-                let key = (chat_jid, message_id);
+                // The tombstone stands: body, media,
+                // reactions and fetch references go with
+                // the revoke, the surface paints the
+                // deleted label from the flag.
+                let key = (chat_jid.clone(), message_id.clone());
+                self.pending_revokes.remove(&key);
                 if let Some(message) = self.messages.get_mut(&key) {
+                    message.deleted = true;
                     message.body.clear();
                     message.media_bytes = None;
+                    message.video_source = None;
+                    message.reactions.clear();
+                    message.my_reaction = None;
+                    let chat_id = message.chat_id;
+                    let port_id = message.id;
+                    self.pending.push(PortEvent::MessageRevoked { chat_id, message_id: port_id });
                 }
                 if let Some(meta) = self.message_meta.get_mut(&key) {
                     meta.is_photo = false;
                     meta.photo_ref = None;
                     meta.photo_fetch = PhotoFetch::Idle;
+                    meta.reactions.clear();
+                    meta.my_reaction = None;
+                    meta.reaction_actors.clear();
                 }
             }
+            WireEvent::RevokeMessageFailed { chat_jid, message_id, message } => {
+                // The revoke never reached the server: the
+                // message stands whole again.
+                let key = (chat_jid.clone(), message_id.clone());
+                if let Some(snapshot) = self.pending_revokes.remove(&key) {
+                    let chat_id = snapshot.chat_id;
+                    let port_id = snapshot.id;
+                    self.messages.insert(key, snapshot);
+                    self.pending.push(PortEvent::MessageRevoked { chat_id, message_id: port_id });
+                }
+                self.last_error = Some(message.clone());
+                self.pending.push(PortEvent::ActionFailed(message));
+            }
+            WireEvent::MessagePinChanged { chat_jid, message_id, pinned } => {
+                let key = (chat_jid.clone(), message_id.clone());
+                self.pending_pins.remove(&key);
+                if let Some(message) = self.messages.get_mut(&key) {
+                    if message.pinned != pinned {
+                        message.pinned = pinned;
+                        let chat_id = self.ids().chat(&chat_jid);
+                        let port_id = self.ids().message(&chat_jid, &message_id);
+                        self.pending.push(PortEvent::MessagePinChanged {
+                            chat_id,
+                            message_id: port_id,
+                            pinned,
+                        });
+                    }
+                }
+            }
+            WireEvent::PinFailed { chat_jid, message_id, message } => {
+                let key = (chat_jid.clone(), message_id.clone());
+                if let Some(confirmed) = self.pending_pins.remove(&key) {
+                    if let Some(cached) = self.messages.get_mut(&key) {
+                        if cached.pinned != confirmed {
+                            cached.pinned = confirmed;
+                            let chat_id = self.ids().chat(&chat_jid);
+                            let port_id = self.ids().message(&chat_jid, &message_id);
+                            self.pending.push(PortEvent::MessagePinChanged {
+                                chat_id,
+                                message_id: port_id,
+                                pinned: confirmed,
+                            });
+                        }
+                    }
+                }
+                self.last_error = Some(message.clone());
+                self.pending.push(PortEvent::ActionFailed(message));
+            }
+            WireEvent::DeleteForMeFailed { chat_jid, message_id, message } => {
+                // The delete never reached the server: the
+                // removed message files back whole (media
+                // references re-ask through the funnels).
+                let key = (chat_jid.clone(), message_id.clone());
+                if let Some((snapshot, sender_jid, from_me, timestamp, view_once)) =
+                    self.pending_delete_for_me.remove(&key)
+                {
+                    let chat_id = snapshot.chat_id;
+                    let port_id = snapshot.id;
+                    let reactions = snapshot.reactions.clone();
+                    let my_reaction = snapshot.my_reaction.clone();
+                    self.messages.insert(key.clone(), snapshot);
+                    self.message_meta.insert(
+                        key,
+                        MessageMeta {
+                            sender_jid,
+                            from_me,
+                            timestamp,
+                            is_photo: false,
+                            view_once,
+                            photo_ref: None,
+                            photo_fetch: PhotoFetch::Idle,
+                            is_voice: false,
+                            voice_ref: None,
+                            is_video: false,
+                            video_ref: None,
+                            poster_ref: None,
+                            poster_fetch: PhotoFetch::Idle,
+                            server_id: None,
+                            poll: None,
+                            reactions,
+                            my_reaction,
+                            views: None,
+                            reaction_actors: BTreeMap::new(),
+                        },
+                    );
+                    self.pending.push(PortEvent::MessageRevoked { chat_id, message_id: port_id });
+                }
+                self.last_error = Some(message.clone());
+                self.pending.push(PortEvent::ActionFailed(message));
+            }
+            WireEvent::ChannelReactionSet { jid, server_id, .. } => {
+                // The optimistic tally stands confirmed;
+                // drop its rollback snapshot.
+                if let Some(key) = self
+                    .message_meta
+                    .iter()
+                    .find(|((chat_jid, _), meta)| {
+                        chat_jid == &jid && meta.server_id == Some(server_id)
+                    })
+                    .map(|(key, _)| key.clone())
+                {
+                    self.pending_reactions.remove(&key);
+                }
+            }
+            WireEvent::ChannelReactionFailed { jid, server_id, message } => {
+                if let Some(key) = self
+                    .message_meta
+                    .iter()
+                    .find(|((chat_jid, _), meta)| {
+                        chat_jid == &jid && meta.server_id == Some(server_id)
+                    })
+                    .map(|(key, _)| key.clone())
+                {
+                    if let Some((tally, confirmed)) = self.pending_reactions.remove(&key) {
+                        if let Some(cached) = self.messages.get_mut(&key) {
+                            cached.reactions = tally;
+                            cached.my_reaction = confirmed.clone();
+                            let chat_id = cached.chat_id;
+                            let port_id = cached.id;
+                            self.pending.push(PortEvent::MessageReactionChanged {
+                                chat_id,
+                                message_id: port_id,
+                                reaction: confirmed,
+                            });
+                        }
+                    }
+                }
+                self.last_error = Some(message.clone());
+                self.pending.push(PortEvent::ActionFailed(message));
+            }
             WireEvent::MessageDeletedForMe { chat_jid, message_id } => {
+                self.pending_delete_for_me.remove(&(chat_jid.clone(), message_id.clone()));
                 let id = self.ids().message(&chat_jid, &message_id);
                 self.messages.remove(&(chat_jid.clone(), message_id.clone()));
                 self.message_meta.remove(&(chat_jid.clone(), message_id));
@@ -4146,8 +4382,16 @@ impl LiveBackend {
             sent_at: minutes(live.timestamp),
             status: delivery_status(live.delivery, live.from_me),
             starred: live.starred,
+            pinned: live.pinned,
+            // The wire upsert carries no deleted flag; a
+            // tombstone this session already stands never
+            // un-deletes on a re-upsert.
+            deleted: self.messages.get(&key).is_some_and(|message| message.deleted),
             reply_to,
-            reaction: live.my_reaction.as_deref().and_then(|emoji| emoji.chars().next()),
+            quoted_sender: live.quoted_sender.clone(),
+            quoted_body: live.quoted_body.clone(),
+            reactions: live.reactions.clone(),
+            my_reaction: live.my_reaction.clone(),
             media_bytes,
             view_once: live.view_once,
             view_once_opened,
@@ -4164,6 +4408,10 @@ impl LiveBackend {
             video_source,
             video_fetch,
         };
+        let reaction_actors = self
+            .message_meta
+            .get(&key)
+            .map_or_else(BTreeMap::new, |meta| meta.reaction_actors.clone());
         self.message_meta.insert(
             key.clone(),
             MessageMeta {
@@ -4214,6 +4462,7 @@ impl LiveBackend {
                 reactions: live.reactions.clone(),
                 my_reaction: live.my_reaction.clone(),
                 views: live.views_count,
+                reaction_actors,
             },
         );
         self.messages.insert(key, message.clone());
@@ -5554,8 +5803,13 @@ impl LiveBackend {
             sent_at: minutes(now),
             status: MessageStatus::Sending,
             starred: false,
+            pinned: false,
+            deleted: false,
             reply_to: None,
-            reaction: None,
+            quoted_sender: None,
+            quoted_body: None,
+            reactions: Vec::new(),
+            my_reaction: None,
             media_bytes: if view_once { None } else { media_bytes },
             view_once,
             view_once_opened: false,
@@ -5590,6 +5844,7 @@ impl LiveBackend {
                 reactions: Vec::new(),
                 my_reaction: None,
                 views: None,
+                reaction_actors: BTreeMap::new(),
             },
         );
         self.messages.insert(key, message);
@@ -5833,13 +6088,53 @@ impl BackendPort for LiveBackend {
         Ok(messages)
     }
 
-    fn send_message(&mut self, chat_id: ChatId, body: &str) -> BackendResult<MessageId> {
+    fn send_message(
+        &mut self,
+        chat_id: ChatId,
+        body: &str,
+        reply_to: Option<MessageId>,
+    ) -> BackendResult<MessageId> {
         self.poll();
         let jid = self.chat_jid(chat_id)?;
         let body = body.trim();
         if body.is_empty() {
             return Err(BackendError::EmptyMessage);
         }
+        // The reply quote resolves at send time against
+        // this chat, the egui `live_quote_for_reply` rule:
+        // the target must stand here, its excerpt is the
+        // message as it stands now (deleted placeholder,
+        // view-once kind label, never sealed content), and
+        // a target that left the chat refuses the send
+        // whole instead of going out unquoted.
+        let quote = match reply_to {
+            Some(target) => {
+                let (key, _, _) = self.message_target(target)?;
+                if key.0 != jid {
+                    return Err(BackendError::UnknownMessage(target));
+                }
+                let original = &self.messages[&key];
+                let sender_name = match &original.sender {
+                    Sender::Me => "You".to_owned(),
+                    Sender::Other(name) => name.clone(),
+                };
+                let excerpt = original.preview();
+                let sender_jid =
+                    self.message_meta.get(&key).and_then(|meta| meta.sender_jid.clone());
+                Some((
+                    target,
+                    sender_name,
+                    QuotedRef {
+                        message_id: key.1.clone(),
+                        sender_jid,
+                        excerpt: excerpt.clone(),
+                        remote_jid: None,
+                    },
+                    excerpt,
+                ))
+            }
+            None => None,
+        };
         // The app mints the protocol id at compose time and the
         // local echo files under it, so the wire stanza, the
         // echo upsert, and every receipt name one id from birth.
@@ -5850,7 +6145,7 @@ impl BackendPort for LiveBackend {
             send_id: Some(wire_id.clone()),
             body: body.to_owned(),
             mentions: Vec::new(),
-            quoted: None,
+            quoted: quote.as_ref().map(|(_, _, quoted, _)| quoted.clone()),
             ephemeral_secs,
         })?;
         let now = std::time::SystemTime::now()
@@ -5869,8 +6164,13 @@ impl BackendPort for LiveBackend {
             // native clock rung.
             status: MessageStatus::Sending,
             starred: false,
-            reply_to: None,
-            reaction: None,
+            pinned: false,
+            deleted: false,
+            reply_to: quote.as_ref().map(|(target, _, _, _)| *target),
+            quoted_sender: quote.as_ref().map(|(_, sender, _, _)| sender.clone()),
+            quoted_body: quote.as_ref().map(|(_, _, _, excerpt)| excerpt.clone()),
+            reactions: Vec::new(),
+            my_reaction: None,
             media_bytes: None,
             view_once: false,
             view_once_opened: false,
@@ -5905,6 +6205,7 @@ impl BackendPort for LiveBackend {
                 reactions: Vec::new(),
                 my_reaction: None,
                 views: None,
+                reaction_actors: BTreeMap::new(),
             },
         );
         self.messages.insert(key, message);
@@ -5932,20 +6233,122 @@ impl BackendPort for LiveBackend {
             .filter(|key| self.messages.contains_key(key))
             .ok_or(BackendError::UnknownMessage(id))?;
         let meta = self.message_meta.get(&(chat_jid.clone(), message_id.clone()));
+        let snapshot = self.messages.get(&(chat_jid.clone(), message_id.clone())).cloned();
+        let rollback = snapshot.map(|message| {
+            (
+                message,
+                meta.and_then(|meta| meta.sender_jid.clone()),
+                meta.is_some_and(|meta| meta.from_me),
+                meta.map_or(0, |meta| meta.timestamp),
+                meta.is_some_and(|meta| meta.view_once),
+            )
+        });
         self.send(WireCommand::DeleteMessageForMe {
             chat_jid: chat_jid.clone(),
             message_id: message_id.clone(),
             sender_jid: meta.and_then(|meta| meta.sender_jid.clone()),
             from_me: meta.is_some_and(|meta| meta.from_me),
-            delete_media: false,
+            delete_media: true,
             message_timestamp: meta.map(|meta| meta.timestamp),
         })?;
+        if let Some(rollback) = rollback {
+            self.pending_delete_for_me
+                .entry((chat_jid.clone(), message_id.clone()))
+                .or_insert(rollback);
+        }
         self.messages.remove(&(chat_jid.clone(), message_id.clone()));
         self.message_meta.remove(&(chat_jid.clone(), message_id));
         let chat_id = self.ids().chat(&chat_jid);
         self.pending.push(PortEvent::MessageDeleted { chat_id, message_id: id });
         self.push_chat_upsert(&chat_jid);
         Ok(())
+    }
+
+    fn delete_message_for_everyone(&mut self, id: MessageId) -> BackendResult<()> {
+        self.poll();
+        let (key, sender_jid, from_me) = self.message_target(id)?;
+        if key.0.ends_with("@newsletter") {
+            // A channel post revokes through the channel
+            // contract and stands until
+            // `ChannelUpdateRevoked` confirms, the
+            // `delete_channel_post` rule.
+            return self.send(WireCommand::RevokeChannelUpdate {
+                jid: key.0.clone(),
+                message_id: key.1.clone(),
+            });
+        }
+        // Dispatch first: the tombstone below is durable
+        // local state, while the failure event that would
+        // roll it back can only answer a command that left.
+        self.send(WireCommand::RevokeMessage {
+            chat_jid: key.0.clone(),
+            message_id: key.1.clone(),
+            sender_jid,
+            from_me,
+        })?;
+        if let Some(message) = self.messages.get(&key).cloned() {
+            self.pending_revokes.entry(key.clone()).or_insert(message);
+        }
+        if let Some(message) = self.messages.get_mut(&key) {
+            message.deleted = true;
+            message.body.clear();
+            message.media_bytes = None;
+            message.video_source = None;
+            message.reactions.clear();
+            message.my_reaction = None;
+            let chat_id = message.chat_id;
+            self.pending.push(PortEvent::MessageRevoked { chat_id, message_id: id });
+        }
+        self.push_chat_upsert(&key.0);
+        Ok(())
+    }
+
+    fn set_message_pinned(
+        &mut self,
+        id: MessageId,
+        pinned: bool,
+        duration: PinDuration,
+    ) -> BackendResult<()> {
+        self.poll();
+        let (key, sender_jid, from_me) = self.message_target(id)?;
+        if self.messages[&key].pinned == pinned {
+            return Ok(());
+        }
+        self.send(WireCommand::PinMessage {
+            chat_jid: key.0.clone(),
+            message_id: key.1.clone(),
+            sender_jid,
+            from_me,
+            pin: pinned,
+            duration: match duration {
+                PinDuration::Hours24 => WirePinDuration::Hours24,
+                PinDuration::Days7 => WirePinDuration::Days7,
+                PinDuration::Days30 => WirePinDuration::Days30,
+            },
+        })?;
+        let previous = self.messages[&key].pinned;
+        self.pending_pins.entry(key.clone()).or_insert(previous);
+        if let Some(message) = self.messages.get_mut(&key) {
+            message.pinned = pinned;
+        }
+        let chat_id = self.ids().chat(&key.0);
+        self.pending.push(PortEvent::MessagePinChanged { chat_id, message_id: id, pinned });
+        Ok(())
+    }
+
+    fn report_message(&mut self, id: MessageId) -> BackendResult<()> {
+        self.poll();
+        let (key, sender_jid, from_me) = self.message_target(id)?;
+        if from_me {
+            return Err(BackendError::Invalid("Your own message cannot be reported."));
+        }
+        let message_timestamp = self.message_meta.get(&key).map_or(0, |meta| meta.timestamp);
+        self.send(WireCommand::ReportSpam {
+            chat_jid: key.0.clone(),
+            message_id: key.1.clone(),
+            sender_jid,
+            message_timestamp,
+        })
     }
 
     fn send_poll(
@@ -6234,6 +6637,9 @@ impl BackendPort for LiveBackend {
         if self.messages.get(&(from_jid.clone(), message_id.clone())).is_some_and(|m| m.view_once) {
             return Err(BackendError::Invalid("View-once media cannot be forwarded."));
         }
+        if self.messages.get(&(from_jid.clone(), message_id.clone())).is_some_and(|m| m.deleted) {
+            return Err(BackendError::Invalid("This message was deleted."));
+        }
         let to_jid = self.chat_jid(to)?;
         // Dispatch only, no optimistic copy: the forward
         // lands from its own upsert in the target chat.
@@ -6442,26 +6848,65 @@ impl BackendPort for LiveBackend {
         Ok(())
     }
 
-    fn set_message_reaction(&mut self, id: MessageId, reaction: Option<char>) -> BackendResult<()> {
+    fn set_message_reaction(&mut self, id: MessageId, reaction: Option<&str>) -> BackendResult<()> {
         self.poll();
         let (key, sender_jid, from_me) = self.message_target(id)?;
-        if self.messages[&key].reaction == reaction {
+        if self.messages[&key].my_reaction.as_deref() == reaction {
             return Ok(());
         }
-        self.send(WireCommand::React {
-            chat_jid: key.0.clone(),
-            message_id: key.1.clone(),
-            sender_jid,
-            from_me,
-            emoji: reaction.map_or_else(String::new, |emoji| emoji.to_string()),
-        })?;
-        let previous = self.messages[&key].reaction;
+        // Dispatch first, the star discipline: the tally
+        // move applies only once the command has left. A
+        // channel update reacts through the channel
+        // contract keyed by server ID; without one loaded
+        // the pick refuses in the loading words instead of
+        // pretending.
+        if key.0.ends_with("@newsletter") {
+            let server_id = self.message_meta.get(&key).and_then(|meta| meta.server_id);
+            let Some(server_id) = server_id else {
+                return Err(BackendError::Invalid(
+                    "This post is still loading. Try again in a moment.",
+                ));
+            };
+            self.send(WireCommand::ReactToChannelUpdate {
+                jid: key.0.clone(),
+                server_id,
+                emoji: reaction.unwrap_or_default().to_owned(),
+            })?;
+        } else {
+            self.send(WireCommand::React {
+                chat_jid: key.0.clone(),
+                message_id: key.1.clone(),
+                sender_jid,
+                from_me,
+                emoji: reaction.unwrap_or_default().to_owned(),
+            })?;
+        }
+        let previous =
+            (self.messages[&key].reactions.clone(), self.messages[&key].my_reaction.clone());
         self.pending_reactions.entry(key.clone()).or_insert(previous);
         if let Some(message) = self.messages.get_mut(&key) {
-            message.reaction = reaction;
+            let (tally, mine) = match reaction {
+                Some(emoji) => {
+                    apply_my_reaction(&message.reactions, message.my_reaction.as_deref(), emoji)
+                }
+                None => match message.my_reaction.clone() {
+                    Some(old) => apply_my_reaction(&message.reactions, Some(&old), &old),
+                    None => (message.reactions.clone(), None),
+                },
+            };
+            message.reactions = tally;
+            message.my_reaction = mine;
+        }
+        if let Some(meta) = self.message_meta.get_mut(&key) {
+            meta.reactions = self.messages[&key].reactions.clone();
+            meta.my_reaction = self.messages[&key].my_reaction.clone();
         }
         let chat_id = self.ids().chat(&key.0);
-        self.pending.push(PortEvent::MessageReactionChanged { chat_id, message_id: id, reaction });
+        self.pending.push(PortEvent::MessageReactionChanged {
+            chat_id,
+            message_id: id,
+            reaction: reaction.map(str::to_owned),
+        });
         Ok(())
     }
 
@@ -6533,8 +6978,13 @@ impl BackendPort for LiveBackend {
                                 MessageStatus::Delivered
                             },
                             starred: false,
+                            pinned: false,
+                            deleted: false,
                             reply_to: None,
-                            reaction: None,
+                            quoted_sender: None,
+                            quoted_body: None,
+                            reactions: Vec::new(),
+                            my_reaction: None,
                             media_bytes: None,
                             view_once: false,
                             view_once_opened: false,
@@ -10491,7 +10941,8 @@ mod tests {
         });
         let messages = live.messages(chat_id).unwrap();
         assert_eq!(messages[0].body, "edited body");
-        assert_eq!(messages[0].reaction, Some('❤'));
+        assert_eq!(messages[0].reactions, vec![("❤".to_owned(), 1)]);
+        assert_eq!(messages[0].my_reaction, None);
         assert!(messages[0].starred);
         assert_eq!(messages[1].status, MessageStatus::Read);
 
@@ -10542,7 +10993,7 @@ mod tests {
         assert!(cmd_rx.try_recv().is_err());
         assert!(live.drain_events().is_empty());
 
-        live.set_message_reaction(message_id, Some('\u{2764}')).unwrap();
+        live.set_message_reaction(message_id, Some("\u{2764}")).unwrap();
         match cmd_rx.try_recv() {
             Ok(WireCommand::React { chat_jid, message_id, sender_jid, from_me, emoji }) => {
                 assert_eq!(chat_jid, DM);
@@ -10553,7 +11004,7 @@ mod tests {
             }
             other => panic!("expected React, got {other:?}"),
         }
-        assert_eq!(live.messages(chat_id).unwrap()[0].reaction, Some('\u{2764}'));
+        assert_eq!(live.messages(chat_id).unwrap()[0].my_reaction.as_deref(), Some("\u{2764}"));
         live.drain_events();
 
         // A failed reaction rolls back to the confirmed
@@ -10563,15 +11014,19 @@ mod tests {
             message_id: "m1".to_owned(),
             message: "reaction refused".to_owned(),
         });
-        assert_eq!(live.messages(chat_id).unwrap()[0].reaction, None);
+        assert_eq!(live.messages(chat_id).unwrap()[0].my_reaction, None);
+        assert!(live.messages(chat_id).unwrap()[0].reactions.is_empty());
         assert_eq!(live.last_error(), Some("reaction refused"));
         assert_eq!(
             live.drain_events(),
-            vec![PortEvent::MessageReactionChanged { chat_id, message_id, reaction: None }]
+            vec![
+                PortEvent::MessageReactionChanged { chat_id, message_id, reaction: None },
+                PortEvent::ActionFailed("reaction refused".to_owned()),
+            ]
         );
 
         // Clearing sends the empty emoji, the wire's removal.
-        live.set_message_reaction(message_id, Some('\u{1f44d}')).unwrap();
+        live.set_message_reaction(message_id, Some("\u{1f44d}")).unwrap();
         assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::React { .. })));
         live.apply_wire_event(WireEvent::ReactionUpdate {
             chat_jid: DM.to_owned(),
@@ -10589,6 +11044,126 @@ mod tests {
             Err(BackendError::UnknownMessage(MessageId(99)))
         );
         assert!(cmd_rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn reply_send_dispatches_the_exact_quoted_ref() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        let target = live.messages(chat_id).unwrap()[0].id;
+        let sent = live.send_message(chat_id, "thanks", Some(target)).unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::SendText { chat_jid, body, quoted, .. }) => {
+                assert_eq!(chat_jid, DM);
+                assert_eq!(body, "thanks");
+                let quoted = quoted.expect("the quote rides the wire");
+                assert_eq!(quoted.message_id, "m1");
+                assert_eq!(quoted.excerpt, "Sure, I will send the notes");
+                assert_eq!(quoted.remote_jid, None);
+            }
+            other => panic!("expected quoted SendText, got {other:?}"),
+        }
+        let echo = live.messages(chat_id).unwrap().into_iter().find(|m| m.id == sent).unwrap();
+        assert_eq!(echo.reply_to, Some(target));
+        assert_eq!(echo.quoted_sender.as_deref(), Some("Sarah Miller"));
+        assert_eq!(echo.quoted_body.as_deref(), Some("Sure, I will send the notes"));
+        // A target that left the chat refuses the send
+        // whole: nothing dispatches, no echo files.
+        assert_eq!(
+            live.send_message(chat_id, "gone", Some(MessageId(99))),
+            Err(BackendError::UnknownMessage(MessageId(99)))
+        );
+        assert!(cmd_rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn pin_revoke_and_delete_for_me_settle_and_roll_back() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        let message_id = live.messages(chat_id).unwrap()[0].id;
+        live.set_message_pinned(message_id, true, PinDuration::Days7).unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::PinMessage { chat_jid, message_id, pin, duration, .. }) => {
+                assert_eq!(chat_jid, DM);
+                assert_eq!(message_id, "m1");
+                assert!(pin);
+                assert_eq!(duration, WirePinDuration::Days7);
+            }
+            other => panic!("expected PinMessage, got {other:?}"),
+        }
+        assert!(live.messages(chat_id).unwrap()[0].pinned);
+        live.apply_wire_event(WireEvent::PinFailed {
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+            message: "pin refused".to_owned(),
+        });
+        assert!(!live.messages(chat_id).unwrap()[0].pinned, "PinFailed rolls back");
+        assert!(live.drain_events().contains(&PortEvent::ActionFailed("pin refused".to_owned())));
+
+        // Revoke tombstones optimistically; the failure
+        // restores the message whole.
+        live.delete_message_for_everyone(message_id).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::RevokeMessage { ref message_id, from_me: false, .. })
+                if message_id == "m1"
+        ));
+        let tombstone = &live.messages(chat_id).unwrap()[0];
+        assert!(tombstone.deleted && tombstone.body.is_empty());
+        live.apply_wire_event(WireEvent::RevokeMessageFailed {
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+            message: "revoke refused".to_owned(),
+        });
+        let restored = &live.messages(chat_id).unwrap()[0];
+        assert!(!restored.deleted);
+        assert_eq!(restored.body, "Sure, I will send the notes");
+
+        // Delete for me removes at once; its failure
+        // files the message back.
+        live.delete_message(message_id).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::DeleteMessageForMe { ref message_id, delete_media: true, .. })
+                if message_id == "m1"
+        ));
+        assert!(live.messages(chat_id).unwrap().is_empty());
+        live.apply_wire_event(WireEvent::DeleteForMeFailed {
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+            message: "delete refused".to_owned(),
+        });
+        assert_eq!(live.messages(chat_id).unwrap().len(), 1, "failure restores the message");
+    }
+
+    #[test]
+    fn actor_reactions_tally_without_double_counting() {
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        let react = |actor: &str, emoji: &str| WireEvent::ReactionUpdate {
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+            actor: actor.to_owned(),
+            emoji: emoji.to_owned(),
+        };
+        live.apply_wire_event(react(DM, "\u{1f44d}"));
+        live.apply_wire_event(react("other@s.whatsapp.net", "\u{1f44d}"));
+        assert_eq!(live.messages(chat_id).unwrap()[0].reactions, vec![("\u{1f44d}".to_owned(), 2)]);
+        // The same actor moving their reaction moves the
+        // count; clearing removes it.
+        live.apply_wire_event(react(DM, "\u{2764}\u{fe0f}"));
+        assert_eq!(
+            live.messages(chat_id).unwrap()[0].reactions,
+            vec![("\u{1f44d}".to_owned(), 1), ("\u{2764}\u{fe0f}".to_owned(), 1)]
+        );
+        live.apply_wire_event(react(DM, ""));
+        assert_eq!(live.messages(chat_id).unwrap()[0].reactions, vec![("\u{1f44d}".to_owned(), 1)]);
+        // My own reaction from another device joins the
+        // tally as mine.
+        live.apply_wire_event(react("Me", "\u{1f602}"));
+        let message = &live.messages(chat_id).unwrap()[0];
+        assert_eq!(message.my_reaction.as_deref(), Some("\u{1f602}"));
+        assert_eq!(
+            message.reactions,
+            vec![("\u{1f44d}".to_owned(), 1), ("\u{1f602}".to_owned(), 1)]
+        );
     }
 
     #[test]
@@ -10653,7 +11228,7 @@ mod tests {
         live.set_draft(chat_id, "typed but unsent").unwrap();
         assert!(live.drain_events().is_empty());
         // Sending clears the parked draft.
-        live.send_message(chat_id, "typed but unsent").unwrap();
+        live.send_message(chat_id, "typed but unsent", None).unwrap();
         assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SendText { .. })));
         assert_eq!(live.draft(chat_id).unwrap(), "");
         assert!(live
@@ -10759,10 +11334,10 @@ mod tests {
     #[test]
     fn send_and_delete_translate_with_minted_ids() {
         let (mut live, cmd_rx, chat_id) = seeded();
-        assert_eq!(live.send_message(chat_id, "   "), Err(BackendError::EmptyMessage));
+        assert_eq!(live.send_message(chat_id, "   ", None), Err(BackendError::EmptyMessage));
         assert!(cmd_rx.try_recv().is_err());
 
-        let id = live.send_message(chat_id, "  hello wire  ").unwrap();
+        let id = live.send_message(chat_id, "  hello wire  ", None).unwrap();
         let wire_id = match cmd_rx.try_recv() {
             Ok(WireCommand::SendText { chat_jid, send_id, body, .. }) => {
                 assert_eq!(chat_jid, DM);
@@ -10865,7 +11440,7 @@ mod tests {
         assert_eq!(status_of(&live, "in flight"), MessageStatus::Sent);
 
         // A port send echoes as Sending until MessageSent.
-        let id = live.send_message(chat_id, "echo").unwrap();
+        let id = live.send_message(chat_id, "echo", None).unwrap();
         assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SendText { .. })));
         assert_eq!(status_of(&live, "echo"), MessageStatus::Sending);
         let wire_id = live.ids().message_wire[&id].1.clone();
@@ -14276,7 +14851,7 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
 
-        let sent_id = live.send_message(sarah.id, "hello from the gpui adapter").unwrap();
+        let sent_id = live.send_message(sarah.id, "hello from the gpui adapter", None).unwrap();
         while !live
             .messages(sarah.id)
             .unwrap()

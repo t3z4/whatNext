@@ -282,7 +282,7 @@ pub fn build_rows_localized(
         let last_in_run = messages.get(index + 1).is_none_or(|next| {
             next.sender != message.sender || next.sent_at.div_euclid(24 * 60) != day
         });
-        let quote = message.reply_to.map(|id| resolve_quote(messages, id, locale));
+        let quote = message.reply_to.map(|id| resolve_quote(messages, message, id, locale));
         rows.push(ConversationRow::Message(Box::new(MessageRow {
             message: (*message).clone(),
             first_in_run,
@@ -430,8 +430,12 @@ fn day_label(minutes: i64, now: i64, locale: Locale) -> String {
     }
 }
 
-fn resolve_quote(messages: &[&Message], id: MessageId, locale: Locale) -> Quote {
-    match messages.iter().find(|message| message.id == id) {
+fn resolve_quote(messages: &[&Message], message: &Message, id: MessageId, locale: Locale) -> Quote {
+    match messages.iter().find(|candidate| candidate.id == id) {
+        // The loaded original as it stands now: an edited
+        // target quotes its edited text, a deleted one
+        // its placeholder, a view-once one its kind label
+        // alone (`preview` is sealed-safe).
         Some(quoted) => Quote {
             id,
             sender: match &quoted.sender {
@@ -440,11 +444,18 @@ fn resolve_quote(messages: &[&Message], id: MessageId, locale: Locale) -> Quote 
             },
             preview: quoted.preview(),
         },
-        // The original is outside the loaded window; say so instead
-        // of inventing a body. No core i18n key for this yet.
-        None => {
-            Quote { id, sender: String::new(), preview: "Original message unavailable".to_owned() }
-        }
+        // The original is outside the loaded window: the
+        // excerpt the wire itself carried paints, and
+        // only a quote with no stated excerpt says so
+        // instead of inventing a body.
+        None => Quote {
+            id,
+            sender: message.quoted_sender.clone().unwrap_or_default(),
+            preview: message
+                .quoted_body
+                .clone()
+                .unwrap_or_else(|| "Original message unavailable".to_owned()),
+        },
     }
 }
 
@@ -905,7 +916,7 @@ fn message_row<T: 'static>(
     let outgoing = message.is_outgoing();
     let failed = outgoing && message.status == MessageStatus::Failed;
     let top = if row.first_in_run { RUN_GAP } else { RUN_TIGHT };
-    let bottom = if message.reaction.is_some() { REACTION_CLEARANCE } else { 0.0 };
+    let bottom = if message.reactions.is_empty() { 0.0 } else { REACTION_CLEARANCE };
 
     let bubble = bubble(theme, row, locale, weak, on_action, gif_frame);
     let line = if row.avatar_column {
@@ -989,15 +1000,30 @@ fn bubble<T: 'static>(
     if let Some(quote) = &row.quote {
         bubble = bubble.child(quote_card(theme, quote, fill));
     }
-    bubble = bubble.child(message_body(theme, row, locale, weak, on_action, gif_frame));
+    if message.deleted {
+        // The tombstone: the native deleted sentence in
+        // place of every kind's body, media included.
+        bubble = bubble.child(
+            div()
+                .text_size(px(theme.type_scale.body))
+                .line_height(px(theme.type_scale.leading_body))
+                .text_color(colors.text_secondary.gpui())
+                .child(i18n::t(
+                    if outgoing { "message.deleted_mine" } else { "message.deleted" },
+                    locale,
+                )),
+        );
+    } else {
+        bubble = bubble.child(message_body(theme, row, locale, weak, on_action, gif_frame));
+    }
     // A captionless photo carries its meta as an overlay on
     // the tile, the native placement; every other bubble
     // keeps the meta line under its body.
     if !meta_overlays_media(message) {
         bubble = bubble.child(meta_line(theme, message, locale, false));
     }
-    if let Some(reaction) = message.reaction {
-        bubble = bubble.child(reaction_pill(theme, reaction, outgoing));
+    if !message.reactions.is_empty() {
+        bubble = bubble.child(reaction_pill(theme, &message.reactions, outgoing));
     }
     bubble
 }
@@ -1837,6 +1863,9 @@ fn meta_line(theme: Theme, message: &Message, locale: Locale, overlay: bool) -> 
         .when(!overlay, |line| line.pt(px(theme.spacing.half)))
         .text_color(meta_color.gpui())
         .text_size(px(theme.type_scale.caption));
+    if message.pinned {
+        line = line.child(icons::element_resting(Icon::Pin, icons::SIZE_BADGE, meta_color));
+    }
     if message.starred {
         line = line.child(icons::element_selected(Icon::Star, icons::SIZE_BADGE, meta_color));
     }
@@ -1876,8 +1905,21 @@ fn tick_icon(status: MessageStatus, theme: Theme) -> (Option<Icon>, crate::theme
     }
 }
 
-/// Reaction pill hanging below the bubble's sender-side edge.
-fn reaction_pill(theme: Theme, reaction: char, outgoing: bool) -> Div {
+/// The tally label inside the reaction pill: each emoji
+/// with its count when more than one actor stands on it,
+/// the native pill (`\u{2764}\u{fe0f} 2 \u{1f44d}`).
+#[must_use]
+pub fn reaction_tally_label(reactions: &[(String, u32)]) -> String {
+    reactions
+        .iter()
+        .map(|(emoji, count)| if *count > 1 { format!("{emoji} {count}") } else { emoji.clone() })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Reaction pill hanging below the bubble's sender-side
+/// edge, carrying the whole tally.
+fn reaction_pill(theme: Theme, reactions: &[(String, u32)], outgoing: bool) -> Div {
     let colors = theme.colors;
     let pill = div()
         .absolute()
@@ -1890,7 +1932,7 @@ fn reaction_pill(theme: Theme, reaction: char, outgoing: bool) -> Div {
         .bg(colors.popup.gpui())
         .shadow_sm()
         .text_size(px(theme.type_scale.caption))
-        .child(reaction.to_string());
+        .child(reaction_tally_label(reactions));
     if outgoing {
         pill.right(px(theme.spacing.s2))
     } else {
@@ -2110,7 +2152,15 @@ mod tests {
         let firsts: Vec<bool> = bubbles.iter().map(|row| row.first_in_run).collect();
         assert_eq!(firsts, vec![true, true, true, false, false, false]);
         assert!(bubbles[1].message.starred);
-        assert_eq!(bubbles[2].message.reaction, Some('\u{2764}'));
+        assert_eq!(
+            bubbles[2].message.reactions,
+            vec![("\u{2764}\u{fe0f}".to_owned(), 2), ("\u{1f44d}".to_owned(), 1)]
+        );
+        assert_eq!(bubbles[2].message.my_reaction.as_deref(), Some("\u{2764}\u{fe0f}"));
+        assert_eq!(
+            reaction_tally_label(&bubbles[2].message.reactions),
+            "\u{2764}\u{fe0f} 2 \u{1f44d}"
+        );
         let quote = bubbles[4].quote.as_ref().unwrap();
         assert_eq!(quote.sender, "You");
         assert_eq!(quote.preview, "Rail 64, list 440, bubble radius 8.");

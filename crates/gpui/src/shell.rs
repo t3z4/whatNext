@@ -183,10 +183,11 @@ use crate::live::LiveBackend;
 use crate::media::{self, AttachKind, GalleryState, MediaAction, PickerState, PickerTab};
 use crate::model::{
     ChannelId, ChannelPostKind, ChannelRole, ChatFilter, ChatId, ChatKind, CommunityId, DemoModel,
-    MessageId, MessageKind, PhotoBytes, Privacy, Sender, StatusAudienceMode, StatusId,
+    MessageId, MessageKind, PhotoBytes, PinDuration, Privacy, Sender, StatusAudienceMode, StatusId,
     StatusKind as ModelStatusKind, StatusMediaFetch as ModelStatusFetch, StatusUpdate,
-    StatusVideoSource,
+    StatusVideoSource, QUICK_REACTIONS,
 };
+use crate::msgmenu::{self, MessageMenuContext, MessageMenuRow};
 use crate::new_chat::{self, NewChatAction, NewChatState};
 use crate::platform::{
     self, DrawerPlacement, IssueFilter, LayoutMode, Platform, ShortcutAction, ShortcutDecision,
@@ -1392,7 +1393,6 @@ enum MenuKind {
 /// on confirm; the rest report honestly (see `run_confirm`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ConfirmAction {
-    DeleteMessage(MessageId),
     ClearChat(ChatId),
     BlockChat(ChatId),
     ReportChat(ChatId),
@@ -1408,6 +1408,9 @@ enum ConfirmAction {
     RemoveGroupPhoto(ChatId),
     /// Report one group message to its admins.
     ReportToAdmins(MessageId),
+    /// Report one received message as spam, the menu's
+    /// Report row behind its confirm.
+    ReportMessage(MessageId),
     /// Settings chat history: archive every chat that
     /// is not archived yet.
     ArchiveAllChats,
@@ -1453,6 +1456,17 @@ enum BusinessSaveKind {
 enum BusinessDelete {
     QuickReply(String),
     Label(String),
+}
+
+/// The message menu's follow-up choice dialog, the egui
+/// `MenuChoice` pair this shell carries: the delete
+/// forms alert and the pin duration sheet, each bound to
+/// the chat the menu opened in so a pick after a chat
+/// switch dispatches nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MsgChoice {
+    DeleteForms { chat_id: ChatId, message_id: MessageId, everyone: bool, for_me: bool },
+    PinDuration { chat_id: ChatId, message_id: MessageId },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1926,6 +1940,17 @@ pub struct Shell {
     /// with the edit bar above it; mutually exclusive
     /// with a fresh send, the egui composer target.
     editing: Option<MessageId>,
+    /// Armed reply targets parked per chat, the egui
+    /// composer parking: switching chats keeps each
+    /// chat's reply bar standing for its return, and a
+    /// target never crosses chats.
+    reply_targets: HashMap<ChatId, MessageId>,
+    /// The message the full reaction picker stands over,
+    /// opened from the menu strip's expand affordance or
+    /// its React row.
+    reaction_picker: Option<MessageId>,
+    /// The delete-forms / pin-duration choice dialog.
+    msg_choice: Option<MsgChoice>,
     /// Per-message playback rates chosen on the speed
     /// pill, the egui rate map.
     voice_speeds: HashMap<MessageId, VoiceSpeed>,
@@ -2217,6 +2242,9 @@ impl Shell {
             recording_press_at: None,
             recording_timer: None,
             editing: None,
+            reply_targets: HashMap::new(),
+            reaction_picker: None,
+            msg_choice: None,
             voice_speeds: HashMap::new(),
             voice_player: None,
             voice_wanted: None,
@@ -2330,6 +2358,20 @@ impl Shell {
         self.scheme = scheme;
         self.composer.update(cx, |composer, cx| composer.set_scheme(scheme, cx));
         cx.notify();
+    }
+
+    /// Open one message's menu from outside the shell:
+    /// the parity shot of the native menu standing over
+    /// the conversation, strip and rows together.
+    pub fn open_message_menu(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        self.open_menu(MenuKind::Message(id), cx);
+    }
+
+    /// Arm one message's reply bar from outside the
+    /// shell: the parity shot of the bar standing over
+    /// the composer.
+    pub fn arm_reply(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        self.start_reply(id, cx);
     }
 
     /// Which backend stands behind this shell.
@@ -2450,19 +2492,28 @@ impl Shell {
         self.drain_backend_events();
     }
 
-    /// Toggle a heart reaction through the port, the same
-    /// write path as the star above.
-    fn toggle_reaction(&mut self, id: MessageId) {
+    /// Apply one reaction pick through the port: picking
+    /// my standing emoji clears it, picking another moves
+    /// it, the egui `apply_reaction` toggle. A refusal
+    /// speaks instead of painting a reaction that never
+    /// left.
+    fn apply_reaction_pick(&mut self, id: MessageId, emoji: &str, cx: &mut Context<Self>) {
         let current = self
             .view
             .chats()
             .iter()
             .flat_map(|chat| self.view.messages_for(chat.id))
             .find(|message| message.id == id)
-            .and_then(|message| message.reaction);
-        let next = if current == Some('\u{2764}') { None } else { Some('\u{2764}') };
-        let _ = self.backend.set_message_reaction(id, next);
-        self.drain_backend_events();
+            .and_then(|message| message.my_reaction.clone());
+        let next = if current.as_deref() == Some(emoji) { None } else { Some(emoji) };
+        match self.backend.set_message_reaction(id, next) {
+            Ok(()) => {
+                self.drain_backend_events();
+                self.refresh_rows(RowsRefresh::Remeasure);
+            }
+            Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+        }
+        cx.notify();
     }
 
     /// Whether the relink respawn may fire: a logout is
@@ -2687,6 +2738,9 @@ impl Shell {
         self.recording_press_at = None;
         self.recording_timer = None;
         self.editing = None;
+        self.reply_targets.clear();
+        self.reaction_picker = None;
+        self.msg_choice = None;
         self.voice_speeds.clear();
         self.voice_player = None;
         self.voice_wanted = None;
@@ -2803,9 +2857,30 @@ impl Shell {
                         incoming.push((message, mentions_me));
                     }
                 }
-                BackendEvent::MessageSent { chat_id, .. }
-                | BackendEvent::MessageDeleted { chat_id, .. } => {
+                BackendEvent::MessageSent { chat_id, .. } => {
                     refresh_rows |= Some(chat_id) == self.open_chat;
+                }
+                BackendEvent::MessageDeleted { chat_id, message_id } => {
+                    refresh_rows |= Some(chat_id) == self.open_chat;
+                    roster_moved = true;
+                    // A deleted reply target leaves no bar
+                    // standing over a message that is gone;
+                    // overlays naming it close with it.
+                    if self.reply_targets.get(&chat_id) == Some(&message_id) {
+                        self.reply_targets.remove(&chat_id);
+                    }
+                    if self.reaction_picker == Some(message_id) {
+                        self.reaction_picker = None;
+                    }
+                    if matches!(self.msg_choice, Some(MsgChoice::DeleteForms { message_id: id, .. } | MsgChoice::PinDuration { message_id: id, .. }) if id == message_id)
+                    {
+                        self.msg_choice = None;
+                    }
+                }
+                BackendEvent::MessagePinChanged { chat_id, .. }
+                | BackendEvent::MessageRevoked { chat_id, .. } => {
+                    refresh_rows |= Some(chat_id) == self.open_chat;
+                    roster_moved = true;
                 }
                 BackendEvent::ChatUpserted(_) => {
                     roster_moved = true;
@@ -3614,7 +3689,13 @@ impl Shell {
         let mut rows = match self.open_chat.and_then(|id| self.model().chat(id)) {
             Some(chat) => {
                 let messages = self.model().messages_for(chat.id);
-                conversation::build_rows(chat, &messages, self.model().now_minutes(), None)
+                conversation::build_rows_localized(
+                    chat,
+                    &messages,
+                    self.model().now_minutes(),
+                    None,
+                    self.locale,
+                )
             }
             None => Vec::new(),
         };
@@ -4649,28 +4730,18 @@ impl Shell {
                     MenuItem::danger(if group { "Exit group" } else { "Block" }),
                 ]
             }
-            MenuKind::Message(id) => {
-                let starred = self.message_starred(id);
-                let mut items = vec![
-                    MenuItem::new("React \u{2764}"),
-                    MenuItem::new(if starred { "Unstar" } else { "Star" }),
-                    MenuItem::new(self.label("common.copy", "Copy")),
-                ];
-                // Edit only where the native window and
-                // settlement allow it, the egui menu gate.
-                if self.message_editable(id) {
-                    items.push(MenuItem::new(self.label("common.edit", "Edit")));
-                }
-                // Report to admins stands only where the
-                // group allows admin reports and the
-                // message is another member's.
-                if self.message_reportable_to_admins(id) {
-                    items.push(MenuItem::new("Report to admins"));
-                }
-                items.push(MenuItem::separator());
-                items.push(MenuItem::danger(self.label("common.delete", "Delete")));
-                items
-            }
+            MenuKind::Message(id) => self
+                .message_menu_rows(id)
+                .iter()
+                .map(|row| {
+                    let label = i18n::t(row.label_key(), self.locale);
+                    if row.danger() {
+                        MenuItem::danger(label)
+                    } else {
+                        MenuItem::new(label)
+                    }
+                })
+                .collect(),
         }
     }
 
@@ -4700,19 +4771,167 @@ impl Shell {
                 .any(|message| message.id == id && message.sender != Sender::Me)
     }
 
-    fn message_starred(&self, id: MessageId) -> bool {
-        self.open_chat.is_some_and(|chat_id| {
-            self.model()
-                .messages_for(chat_id)
-                .iter()
-                .any(|message| message.id == id && message.starred)
-        })
+    /// The open chat's message by id, cloned for menu
+    /// decisions that outlive the snapshot borrow.
+    fn open_message(&self, id: MessageId) -> Option<crate::model::Message> {
+        let chat_id = self.open_chat?;
+        self.model().messages_for(chat_id).into_iter().find(|message| message.id == id).cloned()
+    }
+
+    /// The menu gating facts for the open chat: channel
+    /// subset, live-only rows, admin delete and reports
+    /// from the group record (unknown never offers), and
+    /// the edit window verdict.
+    fn message_menu_context(&self, id: MessageId) -> MessageMenuContext {
+        let chat = self.open_chat.and_then(|chat_id| self.model().chat(chat_id));
+        let group = chat.is_some_and(|chat| chat.is_group());
+        let info = if group {
+            self.open_chat.and_then(|chat_id| self.backend.group_info(chat_id))
+        } else {
+            None
+        };
+        MessageMenuContext {
+            in_channel: chat.is_some_and(|chat| chat.is_channel()),
+            live: self.mode == ShellMode::Live,
+            admin_can_delete: group && info.as_ref().is_some_and(|info| info.own_admin),
+            admin_reports_allowed: info
+                .as_ref()
+                .is_some_and(|info| info.permissions.allow_admin_reports == Some(true)),
+            editable: self.message_editable(id),
+        }
+    }
+
+    fn message_menu_rows(&self, id: MessageId) -> Vec<MessageMenuRow> {
+        match self.open_message(id) {
+            Some(message) => msgmenu::message_menu_rows(&message, self.message_menu_context(id)),
+            None => Vec::new(),
+        }
+    }
+
+    /// Arm the reply bar for one message in the open
+    /// chat: the target parks per chat, an armed edit
+    /// clears (one composer target at a time), and the
+    /// composer takes focus for the answer.
+    fn start_reply(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        let Some(chat_id) = self.open_chat else { return };
+        if self.open_message(id).is_none() {
+            return;
+        }
+        self.editing = None;
+        self.reply_targets.insert(chat_id, id);
+        self.pending_focus = PendingFocus::Composer;
+        cx.notify();
+    }
+
+    fn cancel_reply(&mut self, cx: &mut Context<Self>) {
+        if let Some(chat_id) = self.open_chat {
+            self.reply_targets.remove(&chat_id);
+        }
+        cx.notify();
+    }
+
+    /// One message-menu row pick, run after the menu
+    /// closed. Every row settles through the port or an
+    /// overlay that does; a refusal toasts its words.
+    fn on_message_menu_row(&mut self, id: MessageId, row: MessageMenuRow, cx: &mut Context<Self>) {
+        match row {
+            MessageMenuRow::Reply => self.start_reply(id, cx),
+            MessageMenuRow::React => {
+                self.reaction_picker = Some(id);
+                cx.notify();
+            }
+            MessageMenuRow::CopyText => {
+                if let Some(body) = self.message_body(id) {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(body));
+                    self.toast(ToastKind::Info, "Message copied", None, cx);
+                }
+            }
+            MessageMenuRow::Edit => self.start_edit(id, cx),
+            MessageMenuRow::Forward => {
+                // The standing forward picker, sourced
+                // from this message exactly as the gallery
+                // and status doors source it.
+                self.open_forward_picker(vec![media::MediaId(id.0)], cx);
+            }
+            MessageMenuRow::Star | MessageMenuRow::Unstar => {
+                self.toggle_starred(id);
+                self.refresh_rows(RowsRefresh::Remeasure);
+                cx.notify();
+            }
+            MessageMenuRow::Pin => {
+                if let Some(chat_id) = self.open_chat {
+                    self.msg_choice = Some(MsgChoice::PinDuration { chat_id, message_id: id });
+                    cx.notify();
+                }
+            }
+            MessageMenuRow::Unpin => {
+                match self.backend.set_message_pinned(id, false, PinDuration::Days7) {
+                    Ok(()) => {
+                        self.drain_backend_events();
+                        self.refresh_rows(RowsRefresh::Remeasure);
+                        cx.notify();
+                    }
+                    Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+                }
+            }
+            MessageMenuRow::Report => {
+                let name = self
+                    .open_message(id)
+                    .and_then(|message| match message.sender {
+                        Sender::Other(name) => Some(name),
+                        Sender::Me => None,
+                    })
+                    .unwrap_or_else(|| "this contact".to_owned());
+                self.open_confirm(
+                    i18n::t("chat.report_title", self.locale),
+                    &i18n::t("chat.report_body", self.locale).replace("{name}", &name),
+                    i18n::t("chat.report_confirm", self.locale),
+                    true,
+                    ConfirmAction::ReportMessage(id),
+                    cx,
+                );
+            }
+            MessageMenuRow::ReportToAdmins => {
+                let name = self
+                    .open_chat
+                    .and_then(|chat_id| self.model().chat(chat_id))
+                    .map_or_else(String::new, |chat| chat.name.clone());
+                self.open_confirm(
+                    i18n::t("group.report_admins_title", self.locale),
+                    &i18n::t("group.report_admins_body", self.locale).replace("{name}", &name),
+                    i18n::t("group.report_admins_confirm", self.locale),
+                    false,
+                    ConfirmAction::ReportToAdmins(id),
+                    cx,
+                );
+            }
+            MessageMenuRow::Download => match self.backend.download_media(id) {
+                Ok(()) => self.toast(ToastKind::Info, "Downloading\u{2026}", None, cx),
+                Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+            },
+            MessageMenuRow::Delete
+            | MessageMenuRow::DeleteForMe
+            | MessageMenuRow::DeleteForEveryone => {
+                if let (Some(chat_id), Some(message)) = (self.open_chat, self.open_message(id)) {
+                    let (everyone, for_me) =
+                        msgmenu::delete_forms(&message, self.message_menu_context(id));
+                    self.msg_choice =
+                        Some(MsgChoice::DeleteForms { chat_id, message_id: id, everyone, for_me });
+                    cx.notify();
+                }
+            }
+        }
     }
 
     fn open_menu(&mut self, kind: MenuKind, cx: &mut Context<Self>) {
         let viewport = (self.platform.window.width, self.platform.window.height);
         let items = self.menu_items(kind);
-        let height = items.len() as f32 * primitives::MENU_ROW_H + 16.0;
+        let height = if matches!(kind, MenuKind::Message(_)) {
+            // The reaction strip stands above the rows.
+            items.len() as f32 * primitives::CONTEXT_ROW_H + primitives::CONTEXT_PAD_Y * 2.0 + 44.0
+        } else {
+            items.len() as f32 * primitives::MENU_ROW_H + 16.0
+        };
         let (x, y) = match kind {
             MenuKind::ListKebab => {
                 let rail = if self.platform.mode.shows_rail() { platform::RAIL_WIDTH } else { 0.0 };
@@ -4782,55 +5001,10 @@ impl Shell {
                     self.confirm_open_chat(ConfirmAction::BlockChat, cx);
                 }
             }
-            (MenuKind::Message(id), 0) => {
-                self.toggle_reaction(id);
-                self.refresh_rows(RowsRefresh::Remeasure);
-                cx.notify();
-            }
-            (MenuKind::Message(id), 1) => {
-                self.toggle_starred(id);
-                self.refresh_rows(RowsRefresh::Remeasure);
-                cx.notify();
-            }
-            (MenuKind::Message(id), 2) => {
-                if let Some(body) = self.message_body(id) {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(body));
-                    self.toast(ToastKind::Info, "Message copied", None, cx);
+            (MenuKind::Message(id), index) => {
+                if let Some(row) = self.message_menu_rows(id).get(index).copied() {
+                    self.on_message_menu_row(id, row, cx);
                 }
-            }
-            (MenuKind::Message(id), 3) if self.message_editable(id) => {
-                self.start_edit(id, cx);
-            }
-            (MenuKind::Message(id), index)
-                if self.message_reportable_to_admins(id)
-                    && index == 3 + usize::from(self.message_editable(id)) =>
-            {
-                let name = self
-                    .open_chat
-                    .and_then(|chat_id| self.model().chat(chat_id))
-                    .map_or_else(String::new, |chat| chat.name.clone());
-                self.open_confirm(
-                    "Report to admins",
-                    &format!("Send this message to the admins of {name} for review?"),
-                    "Send",
-                    false,
-                    ConfirmAction::ReportToAdmins(id),
-                    cx,
-                );
-            }
-            (MenuKind::Message(id), index)
-                if index
-                    == 4 + usize::from(self.message_editable(id))
-                        + usize::from(self.message_reportable_to_admins(id)) =>
-            {
-                self.open_confirm(
-                    "Delete message?",
-                    "This message will be deleted for you.",
-                    "Delete",
-                    true,
-                    ConfirmAction::DeleteMessage(id),
-                    cx,
-                );
             }
             _ => {}
         }
@@ -4931,7 +5105,9 @@ impl Shell {
                 "You will no longer receive messages from this group.".to_owned(),
                 "Exit",
             ),
-            ConfirmAction::DeleteMessage(_) => unreachable!("message confirm has its own path"),
+            ConfirmAction::ReportMessage(_) => {
+                unreachable!("report message confirm has its own path")
+            }
             ConfirmAction::DeleteBusiness => {
                 unreachable!("business confirm has its own path")
             }
@@ -4981,19 +5157,16 @@ impl Shell {
 
     fn run_confirm(&mut self, action: ConfirmAction, cx: &mut Context<Self>) {
         match action {
-            ConfirmAction::DeleteMessage(id) => {
-                let row = self.rows.iter().position(|row| {
-                    matches!(row, ConversationRow::Message(message) if message.message.id == id)
-                });
-                if self.backend.delete_message(id).is_ok() {
+            ConfirmAction::ReportMessage(id) => match self.backend.report_message(id) {
+                // The accepted report names itself through
+                // the drain's notice; a refusal speaks its
+                // own words here.
+                Ok(()) => {
                     self.drain_backend_events();
-                    match row {
-                        Some(row) => self.refresh_rows(RowsRefresh::Remove(row)),
-                        None => self.refresh_rows(RowsRefresh::Reset),
-                    }
-                    self.toast(ToastKind::Info, "Message deleted", None, cx);
+                    cx.notify();
                 }
-            }
+                Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+            },
             ConfirmAction::BlockChat(id) => {
                 if self.blocked_chats.insert(id) {
                     self.toast(ToastKind::Info, "Contact blocked", None, cx);
@@ -10991,7 +11164,7 @@ impl Shell {
                 let url = self.calls_state.link_send_url.clone();
                 match parse_chat_id(&peer_id) {
                     Some(chat_id) if !url.is_empty() => {
-                        match self.backend.send_message(chat_id, &url) {
+                        match self.backend.send_message(chat_id, &url, None) {
                             Ok(_) => {
                                 self.drain_backend_events();
                                 self.activate_chat(chat_id, cx);
@@ -12351,11 +12524,8 @@ impl Shell {
                         // holds its last frame. Replaced
                         // frames evict inside the pump, the
                         // FrameSlot rule.
-                        let changed = if loop_gif {
-                            stage.pump_loop(autoplay, cx)
-                        } else {
-                            stage.pump(cx)
-                        };
+                        let changed =
+                            if loop_gif { stage.pump_loop(autoplay, cx) } else { stage.pump(cx) };
                         if changed || stage.transport().playing {
                             cx.notify();
                         }
@@ -12400,12 +12570,9 @@ impl Shell {
     fn gif_tile_surface_visible_now(&self) -> bool {
         let conversation_painted = self.open_chat.is_some()
             && match self.platform.mode {
-                LayoutMode::TwoPane => {
-                    self.destination != Destination::Surface(Surface::Status)
-                }
+                LayoutMode::TwoPane => self.destination != Destination::Surface(Surface::Status),
                 LayoutMode::SinglePane | LayoutMode::Portrait => {
-                    self.mobile_page == MobilePage::Conversation
-                        && !self.platform.drawer_open
+                    self.mobile_page == MobilePage::Conversation && !self.platform.drawer_open
                 }
             };
         let overlay_covering = self.gallery_state.viewer.is_some()
@@ -13634,6 +13801,9 @@ impl Shell {
             .find(|message| message.id == id && voice::can_edit(message, now))
             .map(|message| message.body.clone());
         let Some(body) = body else { return };
+        // One composer target at a time: arming the edit
+        // clears the chat's parked reply.
+        self.reply_targets.remove(&chat_id);
         self.editing = Some(id);
         self.composer.update(cx, |composer, cx| composer.set_text(&body, cx));
         self.pending_focus = PendingFocus::Composer;
@@ -13698,10 +13868,14 @@ impl Shell {
                     // the backend rejects broadcast sends
                     // on a linked device.
                     let broadcast = self.model().chat(id).is_some_and(|chat| chat.is_broadcast());
+                    // The parked reply rides the send; a
+                    // broadcast list has no quote target, so
+                    // its reply stays parked for the chat.
+                    let reply_to = if broadcast { None } else { self.reply_targets.remove(&id) };
                     let result = if broadcast {
                         self.backend.send_broadcast_message(id, &text)
                     } else {
-                        self.backend.send_message(id, &text)
+                        self.backend.send_message(id, &text, reply_to)
                     };
                     match result {
                         Ok(_) => {
@@ -13712,7 +13886,17 @@ impl Shell {
                         Err(error) if broadcast => {
                             self.toast(ToastKind::Info, Self::broadcast_error(&error), None, cx);
                         }
-                        Err(_) => {}
+                        Err(error) => {
+                            // The send refused: the reply
+                            // target parks again so the bar
+                            // never claims a quote that did
+                            // not leave, and the refusal
+                            // speaks.
+                            if let Some(reply_to) = reply_to {
+                                self.reply_targets.insert(id, reply_to);
+                            }
+                            self.toast(ToastKind::Info, error.to_string(), None, cx);
+                        }
                     }
                 }
                 cx.notify();
@@ -13973,6 +14157,10 @@ impl Shell {
             self.dialog = None;
             self.dialog_state.close();
             self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+        } else if self.msg_choice.is_some() {
+            self.msg_choice = None;
+        } else if self.reaction_picker.is_some() {
+            self.reaction_picker = None;
         } else if self.menu.is_some() {
             self.close_menu();
         } else if self.bug_open {
@@ -14024,6 +14212,9 @@ impl Shell {
             return;
         } else if self.editing.is_some() {
             self.cancel_edit(cx);
+            return;
+        } else if self.open_chat.is_some_and(|chat_id| self.reply_targets.contains_key(&chat_id)) {
+            self.cancel_reply(cx);
             return;
         } else if self.platform.drawer_open {
             self.platform.drawer_open = false;
@@ -15561,6 +15752,154 @@ impl Shell {
     /// The edit bar above the composer: accent edge,
     /// "Editing message", and the cancel cross, the
     /// egui accessory bar treatment.
+    /// The reply bar above the composer: sender name and
+    /// the quoted excerpt as the message stands now
+    /// (edited shows edited, deleted and sealed show
+    /// their safe words through `preview`), with the
+    /// cancel X. A target that left the chat paints no
+    /// bar.
+    fn reply_bar(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<Div> {
+        let chat_id = self.open_chat?;
+        let target = *self.reply_targets.get(&chat_id)?;
+        let message = self.open_message(target)?;
+        let colors = theme.colors;
+        let sender = match &message.sender {
+            Sender::Me => i18n::t("common.you", self.locale).to_owned(),
+            Sender::Other(name) => name.clone(),
+        };
+        let excerpt: String = message.preview().chars().take(64).collect();
+        Some(
+            div()
+                .flex_none()
+                .mx(px(theme.spacing.s4))
+                .mb(px(theme.spacing.s2))
+                .px(px(theme.spacing.s4))
+                .py(px(theme.spacing.s2))
+                .rounded(px(theme.radius.sheet))
+                .bg(colors.bg_panel_alt.gpui())
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s3))
+                .child(
+                    div()
+                        .w(px(3.0))
+                        .h(px(30.0))
+                        .flex_none()
+                        .rounded_full()
+                        .bg(colors.accent.gpui()),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .flex()
+                        .flex_col()
+                        .child(
+                            div()
+                                .text_color(colors.accent.gpui())
+                                .text_size(px(theme.type_scale.caption))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(sender),
+                        )
+                        .child(
+                            div()
+                                .text_color(colors.text_secondary.gpui())
+                                .text_size(px(theme.type_scale.caption))
+                                .child(excerpt),
+                        ),
+                )
+                .child(
+                    a11y::button(self.label("common.cancel", "Cancel"))
+                        .apply(
+                            div()
+                                .id("reply-cancel")
+                                .size(px(28.0))
+                                .flex_none()
+                                .rounded_full()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
+                                .child(icons::element_resting(
+                                    Icon::X,
+                                    icons::SIZE_ROW,
+                                    colors.text_secondary,
+                                )),
+                        )
+                        .on_click(cx.listener(|shell, _event, _window, cx| {
+                            shell.cancel_reply(cx);
+                        })),
+                ),
+        )
+    }
+
+    /// The pinned banner under the conversation header:
+    /// pin glyph, the newest pinned message's safe
+    /// preview, and a count when more stand pinned. A
+    /// tap reveals that message in the list.
+    fn pinned_banner(
+        &mut self,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Stateful<Div>> {
+        let chat_id = self.open_chat?;
+        let pinned: Vec<_> = self
+            .model()
+            .messages_for(chat_id)
+            .into_iter()
+            .filter(|message| message.pinned && !message.deleted)
+            .collect();
+        let latest = pinned.last()?;
+        let (latest_id, preview, count) = (latest.id, latest.preview(), pinned.len());
+        let colors = theme.colors;
+        let label = if count > 1 {
+            format!("{} \u{b7} {count}", i18n::t("conversation.pinned", self.locale))
+        } else {
+            i18n::t("conversation.pinned", self.locale).to_owned()
+        };
+        Some(
+            div()
+                .id("pinned-banner")
+                .flex_none()
+                .px(px(theme.spacing.s4))
+                .py(px(theme.spacing.s2))
+                .bg(colors.bg_panel.gpui())
+                .border_b_1()
+                .border_color(colors.hairline.gpui())
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s3))
+                .cursor_pointer()
+                .child(icons::element_resting(Icon::Pin, icons::SIZE_ROW, colors.accent))
+                .child(
+                    div()
+                        .flex_1()
+                        .flex()
+                        .flex_col()
+                        .child(
+                            div()
+                                .text_color(colors.accent.gpui())
+                                .text_size(px(theme.type_scale.caption))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(label),
+                        )
+                        .child(
+                            div()
+                                .text_color(colors.text_secondary.gpui())
+                                .text_size(px(theme.type_scale.caption))
+                                .child(preview),
+                        ),
+                )
+                .on_click(cx.listener(move |shell, _event, _window, cx| {
+                    if let Some(row) = shell.rows.iter().position(|row| {
+                        matches!(row, ConversationRow::Message(message) if message.message.id == latest_id)
+                    }) {
+                        shell.list_state.scroll_to_reveal_item(row);
+                    }
+                    cx.notify();
+                })),
+        )
+    }
+
     fn edit_bar(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<Div> {
         self.editing?;
         let colors = theme.colors;
@@ -15617,6 +15956,7 @@ impl Shell {
     }
 
     fn conversation_column(&mut self, theme: Theme, cx: &mut Context<Self>) -> Div {
+        let pinned_banner = self.pinned_banner(theme, cx);
         let chat = self.open_chat.and_then(|id| self.model().chat(id));
         // The standing wallpaper choice tints the chat
         // ground the pane paints; a picked photo rides
@@ -15656,6 +15996,10 @@ impl Shell {
                 Self::on_search_action,
             ));
         }
+        let column = match pinned_banner {
+            Some(banner) => column.child(banner),
+            None => column,
+        };
         let column = column.child(pane.render(cx, Self::on_conversation_action));
         if chat.is_some() {
             let mut column =
@@ -15686,6 +16030,9 @@ impl Shell {
                 column = column.child(bar);
             }
             if let Some(bar) = self.edit_bar(theme, cx) {
+                column = column.child(bar);
+            }
+            if let Some(bar) = self.reply_bar(theme, cx) {
                 column = column.child(bar);
             }
             column.child(
@@ -16020,11 +16367,64 @@ impl Shell {
 
     // -- overlays -----------------------------------------------------------
 
+    /// The message menu's quick-reaction strip: the six
+    /// native quick emoji plus the expand disc opening
+    /// the full picker, my standing reaction washed.
+    /// Picking a glyph settles through the same toggle
+    /// the picker uses and closes the menu.
+    fn reaction_strip(&mut self, id: MessageId, theme: Theme, cx: &mut Context<Self>) -> Div {
+        let colors = theme.colors;
+        let mine = self.open_message(id).and_then(|message| message.my_reaction);
+        let cells: Vec<_> = QUICK_REACTIONS
+            .iter()
+            .enumerate()
+            .map(|(index, emoji)| {
+                let emoji = (*emoji).to_owned();
+                let standing = mine.as_deref() == Some(emoji.as_str());
+                div()
+                    .id(("shell-reaction-strip", index))
+                    .w(px(32.0))
+                    .h(px(36.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(theme.radius.micro))
+                    .text_size(px(20.0))
+                    .cursor_pointer()
+                    .when(standing, |cell| cell.bg(colors.context_menu_hover().gpui()))
+                    .child(emoji.clone())
+                    .on_click(cx.listener(move |shell, _event, _window, cx| {
+                        shell.close_menu();
+                        shell.apply_reaction_pick(id, &emoji, cx);
+                    }))
+            })
+            .collect();
+        div().flex().items_center().justify_center().gap(px(2.0)).pb(px(8.0)).children(cells).child(
+            div()
+                .id("shell-reaction-expand")
+                .w(px(26.0))
+                .h(px(26.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .bg(colors.context_menu_hover().gpui())
+                .cursor_pointer()
+                .child(icons::element_resting(Icon::Plus, 16.0, colors.text_primary))
+                .on_click(cx.listener(move |shell, _event, _window, cx| {
+                    shell.close_menu();
+                    shell.reaction_picker = Some(id);
+                    cx.notify();
+                })),
+        )
+    }
+
     fn menu_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let kind = self.menu?;
         let items = self.menu_items(kind);
-        let surface = if matches!(kind, MenuKind::Message(_)) {
-            primitives::context_menu(
+        let surface = if let MenuKind::Message(id) = kind {
+            let strip = self.reaction_strip(id, theme, cx);
+            primitives::context_menu_with_header(
                 theme,
                 &self.context_menu_state,
                 &items,
@@ -16032,6 +16432,7 @@ impl Shell {
                 "shell-context-menu",
                 cx,
                 Self::on_menu_pick,
+                Some(strip),
             )
         } else {
             primitives::menu(
@@ -16062,6 +16463,277 @@ impl Shell {
                     .child(wrapped),
             )
             .with_priority(2)
+            .into_any_element(),
+        )
+    }
+
+    /// Settle one choice-dialog pick. The dialog bound
+    /// itself to a chat and message at open; a pick after
+    /// the chat switched, the message left, or the
+    /// eligibility moved dispatches nothing, the egui
+    /// revalidation rule.
+    fn on_msg_choice_pick(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(choice) = self.msg_choice.take() else { return };
+        match choice {
+            MsgChoice::DeleteForms { chat_id, message_id, everyone, for_me } => {
+                let mut forms: Vec<bool> = Vec::new();
+                if everyone {
+                    forms.push(true);
+                }
+                if for_me {
+                    forms.push(false);
+                }
+                let Some(for_everyone) = forms.get(index).copied() else {
+                    cx.notify();
+                    return;
+                };
+                if self.open_chat != Some(chat_id) {
+                    cx.notify();
+                    return;
+                }
+                let Some(message) = self.open_message(message_id) else {
+                    cx.notify();
+                    return;
+                };
+                if for_everyone
+                    && !msgmenu::delete_forms(&message, self.message_menu_context(message_id)).0
+                {
+                    cx.notify();
+                    return;
+                }
+                let result = if for_everyone {
+                    self.backend.delete_message_for_everyone(message_id)
+                } else {
+                    self.backend.delete_message(message_id)
+                };
+                match result {
+                    Ok(()) => {
+                        self.drain_backend_events();
+                        if for_everyone {
+                            self.refresh_rows(RowsRefresh::Remeasure);
+                        } else {
+                            self.refresh_rows(RowsRefresh::Reset);
+                            self.toast(ToastKind::Info, "Message deleted", None, cx);
+                        }
+                        cx.notify();
+                    }
+                    Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+                }
+            }
+            MsgChoice::PinDuration { chat_id, message_id } => {
+                let durations = [PinDuration::Hours24, PinDuration::Days7, PinDuration::Days30];
+                let Some(duration) = durations.get(index).copied() else {
+                    cx.notify();
+                    return;
+                };
+                if self.open_chat != Some(chat_id)
+                    || self.open_message(message_id).is_none_or(|message| message.pinned)
+                {
+                    cx.notify();
+                    return;
+                }
+                match self.backend.set_message_pinned(message_id, true, duration) {
+                    Ok(()) => {
+                        self.drain_backend_events();
+                        self.refresh_rows(RowsRefresh::Remeasure);
+                        cx.notify();
+                    }
+                    Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+                }
+            }
+        }
+    }
+
+    /// The delete-forms / pin-duration choice dialog:
+    /// title over stacked plain rows and Cancel, the
+    /// egui sheet anatomy on the dialog scrim.
+    fn msg_choice_overlay(
+        &mut self,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        let choice = self.msg_choice?;
+        let colors = theme.colors;
+        let (title, rows): (&str, Vec<(&str, bool, bool)>) = match choice {
+            MsgChoice::DeleteForms { everyone, for_me, .. } => {
+                let mut rows = Vec::new();
+                if everyone {
+                    rows.push((i18n::t("menu.delete_for_everyone", self.locale), true, false));
+                }
+                if for_me {
+                    rows.push((i18n::t("menu.delete_for_me", self.locale), false, false));
+                }
+                (i18n::t("menu.delete_title", self.locale), rows)
+            }
+            MsgChoice::PinDuration { .. } => (
+                i18n::t("menu.pin_message", self.locale),
+                vec![
+                    (i18n::t("menu.pin_24h", self.locale), false, true),
+                    (i18n::t("menu.pin_7d", self.locale), false, true),
+                    (i18n::t("menu.pin_30d", self.locale), false, true),
+                ],
+            ),
+        };
+        let cancel_index = rows.len();
+        let mut row_elements: Vec<_> = rows
+            .into_iter()
+            .enumerate()
+            .map(|(index, (label, danger, pin_icon))| {
+                div()
+                    .id(("shell-msg-choice", index))
+                    .h(px(primitives::CONTEXT_ROW_H))
+                    .flex()
+                    .items_center()
+                    .gap(px(theme.spacing.s3))
+                    .px(px(theme.spacing.s4))
+                    .rounded(px(theme.radius.micro))
+                    .text_size(px(theme.type_scale.body2))
+                    .text_color(
+                        if danger { colors.context_menu_danger } else { colors.text_primary }
+                            .gpui(),
+                    )
+                    .cursor_pointer()
+                    .when(pin_icon, |row| {
+                        row.child(icons::element_resting(Icon::Pin, 20.0, colors.text_secondary))
+                    })
+                    .child(label.to_owned())
+                    .on_click(cx.listener(move |shell, _event, _window, cx| {
+                        shell.on_msg_choice_pick(index, cx);
+                    }))
+            })
+            .collect();
+        row_elements.push(
+            div()
+                .id(("shell-msg-choice", cancel_index))
+                .h(px(primitives::CONTEXT_ROW_H))
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s3))
+                .px(px(theme.spacing.s4))
+                .rounded(px(theme.radius.micro))
+                .text_size(px(theme.type_scale.body2))
+                .text_color(colors.text_primary.gpui())
+                .cursor_pointer()
+                .child(icons::element_resting(Icon::X, 20.0, colors.text_secondary))
+                .child(self.label("common.cancel", "Cancel").to_owned())
+                .on_click(cx.listener(move |shell, _event, _window, cx| {
+                    shell.on_msg_choice_pick(cancel_index, cx);
+                })),
+        );
+        let card = div()
+            .id("shell-msg-choice-card")
+            .w(px(300.0))
+            .py(px(primitives::CONTEXT_PAD_Y))
+            .flex()
+            .flex_col()
+            .bg(colors.popup.gpui())
+            .border_1()
+            .border_color(colors.hairline.gpui())
+            .rounded(px(theme.radius.dialog))
+            .shadow_lg()
+            .child(
+                div()
+                    .px(px(theme.spacing.s4))
+                    .pb(px(theme.spacing.s2))
+                    .text_size(px(theme.type_scale.dialog_title))
+                    .text_color(colors.text_primary.gpui())
+                    .child(title.to_owned()),
+            )
+            .children(row_elements)
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|shell, _event, _window, cx| {
+                    shell.msg_choice = None;
+                    cx.notify();
+                }),
+            );
+        Some(
+            deferred(
+                div()
+                    .absolute()
+                    .top(px(0.0))
+                    .left(px(0.0))
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(colors.modal_backdrop.gpui())
+                    .child(card),
+            )
+            .with_priority(3)
+            .into_any_element(),
+        )
+    }
+
+    /// The full reaction picker: the quick six first,
+    /// then the shell's standing emoji set, one grid on
+    /// the popup surface. A pick settles through the
+    /// strip's toggle and closes.
+    fn reaction_picker_overlay(
+        &mut self,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        let id = self.reaction_picker?;
+        let colors = theme.colors;
+        let mine = self.open_message(id).and_then(|message| message.my_reaction);
+        let mut glyphs: Vec<String> =
+            QUICK_REACTIONS.iter().map(|emoji| (*emoji).to_owned()).collect();
+        for entry in emoji_entries() {
+            if !glyphs.contains(&entry.glyph) {
+                glyphs.push(entry.glyph);
+            }
+        }
+        let cells: Vec<_> = glyphs
+            .into_iter()
+            .enumerate()
+            .map(|(index, glyph)| {
+                let standing = mine.as_deref() == Some(glyph.as_str());
+                div()
+                    .id(("shell-reaction-picker", index))
+                    .w(px(40.0))
+                    .h(px(40.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(theme.radius.micro))
+                    .text_size(px(22.0))
+                    .cursor_pointer()
+                    .when(standing, |cell| cell.bg(colors.context_menu_hover().gpui()))
+                    .child(glyph.clone())
+                    .on_click(cx.listener(move |shell, _event, _window, cx| {
+                        shell.reaction_picker = None;
+                        shell.apply_reaction_pick(id, &glyph, cx);
+                    }))
+            })
+            .collect();
+        let card = primitives::surface(theme)
+            .id("shell-reaction-picker-card")
+            .w(px(352.0))
+            .p(px(theme.spacing.s3))
+            .flex()
+            .flex_wrap()
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|shell, _event, _window, cx| {
+                    shell.reaction_picker = None;
+                    cx.notify();
+                }),
+            )
+            .children(cells);
+        Some(
+            deferred(
+                div()
+                    .absolute()
+                    .top(px(0.0))
+                    .left(px(0.0))
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(card),
+            )
+            .with_priority(3)
             .into_any_element(),
         )
     }
@@ -16859,6 +17531,12 @@ impl Render for Shell {
                 root = root.child(overlay);
             }
             if let Some(overlay) = self.dialog_overlay(theme, cx) {
+                root = root.child(overlay);
+            }
+            if let Some(overlay) = self.msg_choice_overlay(theme, cx) {
+                root = root.child(overlay);
+            }
+            if let Some(overlay) = self.reaction_picker_overlay(theme, cx) {
                 root = root.child(overlay);
             }
             if let Some(overlay) = self.about_dialog_overlay(theme, cx) {
