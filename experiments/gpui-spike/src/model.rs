@@ -1,0 +1,1357 @@
+//! Deterministic demo model for the GPUI spike.
+//!
+//! This module owns state and state transitions only. It has no GPUI,
+//! backend, or persistence dependency, so every surface (chat list,
+//! conversation, status, channels, communities, calls, settings) can be
+//! sliced and tested against the same contract before real data is wired in.
+//!
+//! Time is modelled as whole minutes since a fixed demo epoch. The clock
+//! only moves when a message is sent or received, which keeps ordering,
+//! previews, and tests fully deterministic.
+
+use std::collections::BTreeMap;
+
+pub const MAX_PINNED_CHATS: usize = 3;
+const MINUTES_PER_DAY: i64 = 24 * 60;
+/// Day 3 of the demo epoch, 18:42.
+const DEMO_NOW_MINUTES: i64 = 3 * MINUTES_PER_DAY + 18 * 60 + 42;
+
+// ---------------------------------------------------------------------------
+// Identifiers
+// ---------------------------------------------------------------------------
+
+macro_rules! id_type {
+    ($name:ident, $inner:ty) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        pub struct $name(pub $inner);
+    };
+}
+
+id_type!(ChatId, u32);
+id_type!(MessageId, u64);
+id_type!(StatusId, u32);
+id_type!(ChannelId, u32);
+id_type!(CommunityId, u32);
+id_type!(CallId, u32);
+
+// ---------------------------------------------------------------------------
+// Chats and messages
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChatKind {
+    Direct,
+    Group,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Chat {
+    pub id: ChatId,
+    pub name: String,
+    pub kind: ChatKind,
+    /// Presence line for direct chats, member summary for groups.
+    pub subtitle: String,
+    pub unread_count: u32,
+    pub pinned: bool,
+    pub archived: bool,
+    pub muted: bool,
+    pub favorite: bool,
+    /// Minutes since the demo epoch; drives list ordering.
+    pub last_activity: i64,
+}
+
+impl Chat {
+    fn new(id: u32, name: &str, kind: ChatKind, subtitle: &str, last_activity: i64) -> Self {
+        Self {
+            id: ChatId(id),
+            name: name.to_owned(),
+            kind,
+            subtitle: subtitle.to_owned(),
+            unread_count: 0,
+            pinned: false,
+            archived: false,
+            muted: false,
+            favorite: false,
+            last_activity,
+        }
+    }
+
+    #[must_use]
+    pub fn is_group(&self) -> bool {
+        self.kind == ChatKind::Group
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Sender {
+    Me,
+    Other(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MessageStatus {
+    Sent,
+    Delivered,
+    Read,
+    Failed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MessageKind {
+    Text,
+    Image,
+    Voice,
+    Document,
+    Location,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Message {
+    pub id: MessageId,
+    pub chat_id: ChatId,
+    pub sender: Sender,
+    pub kind: MessageKind,
+    pub body: String,
+    pub sent_at: i64,
+    /// Only meaningful for outgoing messages; incoming ones stay `Read`
+    /// once seen and `Delivered` before that.
+    pub status: MessageStatus,
+    pub starred: bool,
+    pub reply_to: Option<MessageId>,
+    pub reaction: Option<char>,
+}
+
+impl Message {
+    fn outgoing(id: u64, chat_id: u32, body: &str, sent_at: i64) -> Self {
+        Self {
+            id: MessageId(id),
+            chat_id: ChatId(chat_id),
+            sender: Sender::Me,
+            kind: MessageKind::Text,
+            body: body.to_owned(),
+            sent_at,
+            status: MessageStatus::Read,
+            starred: false,
+            reply_to: None,
+            reaction: None,
+        }
+    }
+
+    fn incoming(id: u64, chat_id: u32, sender: &str, body: &str, sent_at: i64) -> Self {
+        Self {
+            sender: Sender::Other(sender.to_owned()),
+            status: MessageStatus::Delivered,
+            ..Self::outgoing(id, chat_id, body, sent_at)
+        }
+    }
+
+    #[must_use]
+    pub fn is_outgoing(&self) -> bool {
+        self.sender == Sender::Me
+    }
+
+    /// One-line preview used by the chat list, with a media label when the
+    /// body alone would not describe the message.
+    #[must_use]
+    pub fn preview(&self) -> String {
+        match self.kind {
+            MessageKind::Text => self.body.clone(),
+            MessageKind::Image => labelled("Photo", &self.body),
+            MessageKind::Voice => labelled("Voice message", &self.body),
+            MessageKind::Document => labelled("Document", &self.body),
+            MessageKind::Location => labelled("Location", &self.body),
+        }
+    }
+}
+
+fn labelled(label: &str, body: &str) -> String {
+    if body.is_empty() {
+        label.to_owned()
+    } else {
+        format!("{label}: {body}")
+    }
+}
+
+/// Chat list filter chips, mirroring the native set plus the archive view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ChatFilter {
+    #[default]
+    All,
+    Unread,
+    Favorites,
+    Groups,
+    Archived,
+}
+
+impl ChatFilter {
+    #[must_use]
+    pub fn matches(self, chat: &Chat) -> bool {
+        match self {
+            Self::All => !chat.archived,
+            Self::Unread => !chat.archived && chat.unread_count > 0,
+            Self::Favorites => !chat.archived && chat.favorite,
+            Self::Groups => !chat.archived && chat.is_group(),
+            Self::Archived => chat.archived,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Status, channels, communities, calls
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatusUpdate {
+    pub id: StatusId,
+    pub author: String,
+    pub caption: String,
+    pub posted_at: i64,
+    pub seen: bool,
+    pub author_muted: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Channel {
+    pub id: ChannelId,
+    pub name: String,
+    pub followers: u64,
+    pub verified: bool,
+    pub unread_count: u32,
+    pub muted: bool,
+    pub last_post: String,
+    pub last_activity: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Community {
+    pub id: CommunityId,
+    pub name: String,
+    pub member_count: u32,
+    pub unread_count: u32,
+    pub announcement: String,
+    pub last_activity: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CallKind {
+    Audio,
+    Video,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CallDirection {
+    Incoming,
+    Outgoing,
+    Missed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Call {
+    pub id: CallId,
+    pub peer: String,
+    pub kind: CallKind,
+    pub direction: CallDirection,
+    pub started_at: i64,
+    /// `None` for missed calls.
+    pub duration_seconds: Option<u32>,
+}
+
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Theme {
+    Light,
+    #[default]
+    Dark,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Privacy {
+    Everyone,
+    MyContacts,
+    Nobody,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Settings {
+    pub profile_name: String,
+    pub about: String,
+    pub theme: Theme,
+    pub notifications_enabled: bool,
+    pub message_preview_in_notifications: bool,
+    pub enter_to_send: bool,
+    pub keep_chats_archived: bool,
+    pub read_receipts: bool,
+    pub last_seen_privacy: Privacy,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            profile_name: "You".to_owned(),
+            about: "Hey there! I am using whatNext.".to_owned(),
+            theme: Theme::Dark,
+            notifications_enabled: true,
+            message_preview_in_notifications: true,
+            enter_to_send: true,
+            keep_chats_archived: false,
+            read_receipts: true,
+            last_seen_privacy: Privacy::Everyone,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Model
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DemoModel {
+    chats: Vec<Chat>,
+    messages: Vec<Message>,
+    statuses: Vec<StatusUpdate>,
+    channels: Vec<Channel>,
+    communities: Vec<Community>,
+    calls: Vec<Call>,
+    pub settings: Settings,
+    selected_chat: Option<ChatId>,
+    search_query: String,
+    filter: ChatFilter,
+    drafts: BTreeMap<ChatId, String>,
+    now_minutes: i64,
+    next_message_id: u64,
+}
+
+impl Default for DemoModel {
+    fn default() -> Self {
+        Self::demo()
+    }
+}
+
+impl DemoModel {
+    /// The fixed demo dataset. Calling this twice yields equal models.
+    #[must_use]
+    pub fn demo() -> Self {
+        let day = MINUTES_PER_DAY;
+        let at = |days: i64, hour: i64, minute: i64| days * day + hour * 60 + minute;
+
+        let mut alya = Chat::new(1, "Alya Prameswari", ChatKind::Direct, "online", at(3, 18, 40));
+        alya.pinned = true;
+        alya.favorite = true;
+        alya.unread_count = 2;
+
+        let mut studio = Chat::new(
+            2,
+            "Studio Slicing",
+            ChatKind::Group,
+            "Alya, Bimo, Citra, You",
+            at(3, 17, 5),
+        );
+        studio.pinned = true;
+        studio.unread_count = 5;
+
+        let mut bimo = Chat::new(
+            3,
+            "Bimo Aditama",
+            ChatKind::Direct,
+            "last seen today at 16:12",
+            at(3, 16, 12),
+        );
+        bimo.favorite = true;
+
+        let mut citra = Chat::new(4, "Citra Lestari", ChatKind::Direct, "online", at(3, 9, 31));
+        citra.unread_count = 1;
+
+        let mut family = Chat::new(
+            5,
+            "Keluarga",
+            ChatKind::Group,
+            "Ibu, Ayah, Dimas, You",
+            at(2, 20, 14),
+        );
+        family.muted = true;
+        family.unread_count = 12;
+
+        let mut dimas = Chat::new(
+            6,
+            "Dimas Saputra",
+            ChatKind::Direct,
+            "last seen yesterday at 21:03",
+            at(2, 21, 3),
+        );
+        dimas.archived = true;
+
+        let mut sinta = Chat::new(7, "Sinta Maharani", ChatKind::Direct, "online", at(1, 13, 48));
+        sinta.muted = true;
+        sinta.unread_count = 3;
+
+        let chats = vec![alya, studio, bimo, citra, family, dimas, sinta];
+
+        let mut photo =
+            Message::incoming(4, 1, "Alya Prameswari", "the new hero slice", at(3, 18, 39));
+        photo.kind = MessageKind::Image;
+        let mut voice = Message::incoming(9, 4, "Citra Lestari", "0:42", at(3, 9, 31));
+        voice.kind = MessageKind::Voice;
+        let mut starred =
+            Message::outgoing(2, 1, "Rail 64, list 440, bubble radius 8.", at(3, 18, 35));
+        starred.starred = true;
+        let mut reacted = Message::incoming(
+            3,
+            1,
+            "Alya Prameswari",
+            "And the pixel values stay exact.",
+            at(3, 18, 37),
+        );
+        reacted.reaction = Some('❤');
+        let mut reply = Message::incoming(
+            5,
+            1,
+            "Alya Prameswari",
+            "Ship it behind the spike flag first.",
+            at(3, 18, 40),
+        );
+        reply.reply_to = Some(MessageId(2));
+
+        let messages = vec![
+            Message::incoming(
+                1,
+                1,
+                "Alya Prameswari",
+                "Slicing this in GPUI feels like Tailwind.",
+                at(3, 18, 33),
+            ),
+            starred,
+            reacted,
+            photo,
+            reply,
+            Message::incoming(
+                6,
+                2,
+                "Bimo Aditama",
+                "Menu primitive is next on the list.",
+                at(3, 16, 58),
+            ),
+            Message::incoming(
+                7,
+                2,
+                "Citra Lestari",
+                "Virtual list holds at ten thousand rows.",
+                at(3, 17, 5),
+            ),
+            Message::outgoing(8, 3, "That sounds good, thanks.", at(3, 16, 12)),
+            voice,
+            Message::incoming(10, 5, "Ibu", "Jangan lupa makan malam.", at(2, 20, 14)),
+            Message::outgoing(11, 6, "See you at the studio tonight.", at(2, 21, 3)),
+            Message::incoming(
+                12,
+                7,
+                "Sinta Maharani",
+                "The mock is in the shared drive.",
+                at(1, 13, 48),
+            ),
+        ];
+        let next_message_id = messages.iter().map(|m| m.id.0).max().unwrap_or(0) + 1;
+
+        let statuses = vec![
+            StatusUpdate {
+                id: StatusId(1),
+                author: "Alya Prameswari".to_owned(),
+                caption: "Studio light, no filter".to_owned(),
+                posted_at: at(3, 17, 50),
+                seen: false,
+                author_muted: false,
+            },
+            StatusUpdate {
+                id: StatusId(2),
+                author: "Bimo Aditama".to_owned(),
+                caption: "Trail run done".to_owned(),
+                posted_at: at(3, 15, 20),
+                seen: false,
+                author_muted: false,
+            },
+            StatusUpdate {
+                id: StatusId(3),
+                author: "Citra Lestari".to_owned(),
+                caption: "New sketchbook".to_owned(),
+                posted_at: at(3, 8, 5),
+                seen: true,
+                author_muted: false,
+            },
+            StatusUpdate {
+                id: StatusId(4),
+                author: "Sinta Maharani".to_owned(),
+                caption: "Promo of the week".to_owned(),
+                posted_at: at(2, 19, 0),
+                seen: false,
+                author_muted: true,
+            },
+        ];
+
+        let channels = vec![
+            Channel {
+                id: ChannelId(1),
+                name: "whatNext Updates".to_owned(),
+                followers: 12_480,
+                verified: true,
+                unread_count: 2,
+                muted: false,
+                last_post: "GPUI spike: shell measurements are in.".to_owned(),
+                last_activity: at(3, 12, 0),
+            },
+            Channel {
+                id: ChannelId(2),
+                name: "Rust Weekly".to_owned(),
+                followers: 98_200,
+                verified: true,
+                unread_count: 0,
+                muted: true,
+                last_post: "This week in Rust, issue 612.".to_owned(),
+                last_activity: at(2, 7, 30),
+            },
+        ];
+
+        let communities = vec![
+            Community {
+                id: CommunityId(1),
+                name: "Informatika 26".to_owned(),
+                member_count: 114,
+                unread_count: 4,
+                announcement: "Praktikum minggu ini pindah ke lab 3.".to_owned(),
+                last_activity: at(3, 10, 15),
+            },
+            Community {
+                id: CommunityId(2),
+                name: "Rust Indonesia".to_owned(),
+                member_count: 2_340,
+                unread_count: 0,
+                announcement: "Meetup bulan depan di Jakarta.".to_owned(),
+                last_activity: at(1, 19, 45),
+            },
+        ];
+
+        let calls = vec![
+            Call {
+                id: CallId(1),
+                peer: "Alya Prameswari".to_owned(),
+                kind: CallKind::Video,
+                direction: CallDirection::Incoming,
+                started_at: at(3, 14, 2),
+                duration_seconds: Some(754),
+            },
+            Call {
+                id: CallId(2),
+                peer: "Bimo Aditama".to_owned(),
+                kind: CallKind::Audio,
+                direction: CallDirection::Outgoing,
+                started_at: at(3, 11, 26),
+                duration_seconds: Some(183),
+            },
+            Call {
+                id: CallId(3),
+                peer: "Citra Lestari".to_owned(),
+                kind: CallKind::Audio,
+                direction: CallDirection::Missed,
+                started_at: at(2, 22, 41),
+                duration_seconds: None,
+            },
+        ];
+
+        Self {
+            chats,
+            messages,
+            statuses,
+            channels,
+            communities,
+            calls,
+            settings: Settings::default(),
+            selected_chat: Some(ChatId(1)),
+            search_query: String::new(),
+            filter: ChatFilter::All,
+            drafts: BTreeMap::new(),
+            now_minutes: DEMO_NOW_MINUTES,
+            next_message_id,
+        }
+    }
+
+    // -- clock -------------------------------------------------------------
+
+    #[must_use]
+    pub fn now_minutes(&self) -> i64 {
+        self.now_minutes
+    }
+
+    /// Advances the demo clock. Negative amounts are ignored so message
+    /// ordering can never go backwards.
+    pub fn advance_minutes(&mut self, minutes: i64) {
+        if minutes > 0 {
+            self.now_minutes += minutes;
+        }
+    }
+
+    fn tick(&mut self) -> i64 {
+        self.now_minutes += 1;
+        self.now_minutes
+    }
+
+    // -- chat list -----------------------------------------------------------
+
+    #[must_use]
+    pub fn chats(&self) -> &[Chat] {
+        &self.chats
+    }
+
+    #[must_use]
+    pub fn chat(&self, id: ChatId) -> Option<&Chat> {
+        self.chats.iter().find(|chat| chat.id == id)
+    }
+
+    fn chat_mut(&mut self, id: ChatId) -> Option<&mut Chat> {
+        self.chats.iter_mut().find(|chat| chat.id == id)
+    }
+
+    #[must_use]
+    pub fn filter(&self) -> ChatFilter {
+        self.filter
+    }
+
+    pub fn set_filter(&mut self, filter: ChatFilter) {
+        self.filter = filter;
+    }
+
+    #[must_use]
+    pub fn search_query(&self) -> &str {
+        &self.search_query
+    }
+
+    pub fn set_search_query(&mut self, query: &str) {
+        self.search_query = query.trim().to_owned();
+    }
+
+    pub fn clear_search(&mut self) {
+        self.search_query.clear();
+    }
+
+    /// Chats passing the active filter and search query, pinned first and
+    /// then by most recent activity. Ties break by name, then id, so the
+    /// order is stable across runs.
+    #[must_use]
+    pub fn visible_chats(&self) -> Vec<&Chat> {
+        let query = self.search_query.to_lowercase();
+        let mut visible: Vec<&Chat> = self
+            .chats
+            .iter()
+            .filter(|chat| self.filter.matches(chat))
+            .filter(|chat| query.is_empty() || self.chat_matches(chat, &query))
+            .collect();
+        visible.sort_by(|a, b| {
+            b.pinned
+                .cmp(&a.pinned)
+                .then_with(|| b.last_activity.cmp(&a.last_activity))
+                .then_with(|| a.name.cmp(&b.name))
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        visible
+    }
+
+    fn chat_matches(&self, chat: &Chat, query_lowercase: &str) -> bool {
+        chat.name.to_lowercase().contains(query_lowercase)
+            || self
+                .messages
+                .iter()
+                .filter(|message| message.chat_id == chat.id)
+                .any(|message| message.body.to_lowercase().contains(query_lowercase))
+    }
+
+    /// Messages matching `query` across every chat, oldest first.
+    #[must_use]
+    pub fn search_messages(&self, query: &str) -> Vec<&Message> {
+        let query = query.trim().to_lowercase();
+        if query.is_empty() {
+            return Vec::new();
+        }
+        let mut hits: Vec<&Message> = self
+            .messages
+            .iter()
+            .filter(|message| message.body.to_lowercase().contains(&query))
+            .collect();
+        hits.sort_by_key(|message| (message.sent_at, message.id));
+        hits
+    }
+
+    /// Badge count: unread messages outside the archive, muted chats
+    /// excluded, matching the native rail badge.
+    #[must_use]
+    pub fn unread_badge_count(&self) -> u32 {
+        self.chats
+            .iter()
+            .filter(|chat| !chat.archived && !chat.muted)
+            .map(|chat| chat.unread_count)
+            .sum()
+    }
+
+    #[must_use]
+    pub fn archived_count(&self) -> usize {
+        self.chats.iter().filter(|chat| chat.archived).count()
+    }
+
+    // -- selection and per-chat transitions --------------------------------
+
+    #[must_use]
+    pub fn selected_chat(&self) -> Option<ChatId> {
+        self.selected_chat
+    }
+
+    /// Opens a chat and marks it read, like tapping a row natively.
+    /// Returns `false` for an unknown id and leaves state untouched.
+    pub fn select_chat(&mut self, id: ChatId) -> bool {
+        if self.chat(id).is_none() {
+            return false;
+        }
+        self.selected_chat = Some(id);
+        self.mark_read(id)
+    }
+
+    pub fn mark_read(&mut self, id: ChatId) -> bool {
+        let Some(chat) = self.chat_mut(id) else {
+            return false;
+        };
+        chat.unread_count = 0;
+        for message in self
+            .messages
+            .iter_mut()
+            .filter(|message| message.chat_id == id && !message.is_outgoing())
+        {
+            message.status = MessageStatus::Read;
+        }
+        true
+    }
+
+    /// Marks a chat unread with at least one unread message, without
+    /// inventing a count the user never saw.
+    pub fn mark_unread(&mut self, id: ChatId) -> bool {
+        let Some(chat) = self.chat_mut(id) else {
+            return false;
+        };
+        chat.unread_count = chat.unread_count.max(1);
+        true
+    }
+
+    /// Archiving the open chat clears the selection so the conversation
+    /// pane never points at a row the list no longer shows.
+    pub fn set_archived(&mut self, id: ChatId, archived: bool) -> bool {
+        let Some(chat) = self.chat_mut(id) else {
+            return false;
+        };
+        chat.archived = archived;
+        if archived && self.selected_chat == Some(id) {
+            self.selected_chat = None;
+        }
+        true
+    }
+
+    pub fn toggle_archived(&mut self, id: ChatId) -> bool {
+        match self.chat(id) {
+            Some(chat) => self.set_archived(id, !chat.archived),
+            None => false,
+        }
+    }
+
+    pub fn set_muted(&mut self, id: ChatId, muted: bool) -> bool {
+        match self.chat_mut(id) {
+            Some(chat) => {
+                chat.muted = muted;
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn toggle_muted(&mut self, id: ChatId) -> bool {
+        match self.chat(id) {
+            Some(chat) => self.set_muted(id, !chat.muted),
+            None => false,
+        }
+    }
+
+    pub fn toggle_favorite(&mut self, id: ChatId) -> bool {
+        match self.chat_mut(id) {
+            Some(chat) => {
+                chat.favorite = !chat.favorite;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Pins or unpins a chat. Pinning beyond [`MAX_PINNED_CHATS`] is
+    /// refused and leaves state untouched, matching the native limit.
+    pub fn toggle_pinned(&mut self, id: ChatId) -> bool {
+        let Some(chat) = self.chat(id) else {
+            return false;
+        };
+        if !chat.pinned && self.chats.iter().filter(|c| c.pinned).count() >= MAX_PINNED_CHATS {
+            return false;
+        }
+        if let Some(chat) = self.chat_mut(id) {
+            chat.pinned = !chat.pinned;
+        }
+        true
+    }
+
+    // -- messages ------------------------------------------------------------
+
+    /// Messages of one chat, oldest first.
+    #[must_use]
+    pub fn messages_for(&self, chat_id: ChatId) -> Vec<&Message> {
+        let mut messages: Vec<&Message> = self
+            .messages
+            .iter()
+            .filter(|message| message.chat_id == chat_id)
+            .collect();
+        messages.sort_by_key(|message| (message.sent_at, message.id));
+        messages
+    }
+
+    #[must_use]
+    pub fn last_message(&self, chat_id: ChatId) -> Option<&Message> {
+        self.messages
+            .iter()
+            .filter(|message| message.chat_id == chat_id)
+            .max_by_key(|message| (message.sent_at, message.id))
+    }
+
+    #[must_use]
+    pub fn chat_preview(&self, chat_id: ChatId) -> Option<String> {
+        self.last_message(chat_id).map(Message::preview)
+    }
+
+    #[must_use]
+    pub fn draft(&self, chat_id: ChatId) -> &str {
+        self.drafts.get(&chat_id).map_or("", String::as_str)
+    }
+
+    /// Stores a composer draft per chat; an empty draft is removed so the
+    /// map only ever holds real text.
+    pub fn set_draft(&mut self, chat_id: ChatId, draft: &str) {
+        if draft.is_empty() {
+            self.drafts.remove(&chat_id);
+        } else {
+            self.drafts.insert(chat_id, draft.to_owned());
+        }
+    }
+
+    /// Sends the selected chat's draft. Returns the new message id, or
+    /// `None` when nothing is selected or the draft is blank.
+    pub fn send_draft(&mut self) -> Option<MessageId> {
+        let chat_id = self.selected_chat?;
+        let draft = self.draft(chat_id).to_owned();
+        self.send_message_to(chat_id, &draft)
+    }
+
+    pub fn send_message(&mut self, body: &str) -> Option<MessageId> {
+        let chat_id = self.selected_chat?;
+        self.send_message_to(chat_id, body)
+    }
+
+    /// Appends an outgoing message, clears that chat's draft, marks the
+    /// chat read, and unarchives it, matching native send behaviour.
+    /// Blank bodies and unknown chats are rejected without side effects.
+    pub fn send_message_to(&mut self, chat_id: ChatId, body: &str) -> Option<MessageId> {
+        let body = body.trim();
+        if body.is_empty() || self.chat(chat_id).is_none() {
+            return None;
+        }
+        let sent_at = self.tick();
+        let id = MessageId(self.next_message_id);
+        self.next_message_id += 1;
+        let mut message = Message::outgoing(id.0, chat_id.0, body, sent_at);
+        message.status = MessageStatus::Sent;
+        self.messages.push(message);
+        self.drafts.remove(&chat_id);
+        if let Some(chat) = self.chat_mut(chat_id) {
+            chat.last_activity = sent_at;
+            chat.unread_count = 0;
+            chat.archived = false;
+        }
+        Some(id)
+    }
+
+    /// Appends an incoming message. Unread grows unless the chat is open;
+    /// an archived chat stays archived only when the user asked to keep
+    /// chats archived in settings.
+    pub fn receive_message(
+        &mut self,
+        chat_id: ChatId,
+        sender: &str,
+        body: &str,
+    ) -> Option<MessageId> {
+        let body = body.trim();
+        if body.is_empty() || self.chat(chat_id).is_none() {
+            return None;
+        }
+        let sent_at = self.tick();
+        let id = MessageId(self.next_message_id);
+        self.next_message_id += 1;
+        let mut message = Message::incoming(id.0, chat_id.0, sender, body, sent_at);
+        let is_open = self.selected_chat == Some(chat_id);
+        if is_open {
+            message.status = MessageStatus::Read;
+        }
+        self.messages.push(message);
+        let keep_archived = self.settings.keep_chats_archived;
+        if let Some(chat) = self.chat_mut(chat_id) {
+            chat.last_activity = sent_at;
+            if !is_open {
+                chat.unread_count = chat.unread_count.saturating_add(1);
+            }
+            if !keep_archived {
+                chat.archived = false;
+            }
+        }
+        Some(id)
+    }
+
+    pub fn toggle_starred(&mut self, id: MessageId) -> bool {
+        match self.messages.iter_mut().find(|m| m.id == id) {
+            Some(message) => {
+                message.starred = !message.starred;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Sets a reaction, or clears it when the same one is chosen again.
+    pub fn toggle_reaction(&mut self, id: MessageId, reaction: char) -> bool {
+        match self.messages.iter_mut().find(|m| m.id == id) {
+            Some(message) => {
+                message.reaction = if message.reaction == Some(reaction) {
+                    None
+                } else {
+                    Some(reaction)
+                };
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Deletes a message and recomputes the chat's activity from what
+    /// remains, so list order and preview never point at a ghost.
+    pub fn delete_message(&mut self, id: MessageId) -> bool {
+        let Some(position) = self.messages.iter().position(|m| m.id == id) else {
+            return false;
+        };
+        let chat_id = self.messages[position].chat_id;
+        self.messages.remove(position);
+        if let Some(last) = self.last_message(chat_id).map(|m| m.sent_at) {
+            if let Some(chat) = self.chat_mut(chat_id) {
+                chat.last_activity = last;
+            }
+        }
+        true
+    }
+
+    // -- status --------------------------------------------------------------
+
+    /// Unseen first, muted authors last, newest first within each group.
+    #[must_use]
+    pub fn statuses(&self) -> Vec<&StatusUpdate> {
+        let mut statuses: Vec<&StatusUpdate> = self.statuses.iter().collect();
+        statuses.sort_by(|a, b| {
+            a.author_muted
+                .cmp(&b.author_muted)
+                .then_with(|| a.seen.cmp(&b.seen))
+                .then_with(|| b.posted_at.cmp(&a.posted_at))
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        statuses
+    }
+
+    #[must_use]
+    pub fn unseen_status_count(&self) -> usize {
+        self.statuses
+            .iter()
+            .filter(|status| !status.seen && !status.author_muted)
+            .count()
+    }
+
+    pub fn mark_status_seen(&mut self, id: StatusId) -> bool {
+        match self.statuses.iter_mut().find(|s| s.id == id) {
+            Some(status) => {
+                status.seen = true;
+                true
+            }
+            None => false,
+        }
+    }
+
+    // -- channels and communities -------------------------------------------
+
+    #[must_use]
+    pub fn channels(&self) -> &[Channel] {
+        &self.channels
+    }
+
+    #[must_use]
+    pub fn channel_unread_count(&self) -> u32 {
+        self.channels
+            .iter()
+            .filter(|channel| !channel.muted)
+            .map(|channel| channel.unread_count)
+            .sum()
+    }
+
+    pub fn mark_channel_read(&mut self, id: ChannelId) -> bool {
+        match self.channels.iter_mut().find(|c| c.id == id) {
+            Some(channel) => {
+                channel.unread_count = 0;
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn toggle_channel_muted(&mut self, id: ChannelId) -> bool {
+        match self.channels.iter_mut().find(|c| c.id == id) {
+            Some(channel) => {
+                channel.muted = !channel.muted;
+                true
+            }
+            None => false,
+        }
+    }
+
+    #[must_use]
+    pub fn communities(&self) -> &[Community] {
+        &self.communities
+    }
+
+    pub fn mark_community_read(&mut self, id: CommunityId) -> bool {
+        match self.communities.iter_mut().find(|c| c.id == id) {
+            Some(community) => {
+                community.unread_count = 0;
+                true
+            }
+            None => false,
+        }
+    }
+
+    // -- calls ---------------------------------------------------------------
+
+    /// Most recent call first.
+    #[must_use]
+    pub fn calls(&self) -> Vec<&Call> {
+        let mut calls: Vec<&Call> = self.calls.iter().collect();
+        calls.sort_by(|a, b| b.started_at.cmp(&a.started_at).then_with(|| a.id.cmp(&b.id)));
+        calls
+    }
+
+    #[must_use]
+    pub fn missed_call_count(&self) -> usize {
+        self.calls
+            .iter()
+            .filter(|call| call.direction == CallDirection::Missed)
+            .count()
+    }
+
+    // -- settings --------------------------------------------------------------
+
+    pub fn toggle_theme(&mut self) {
+        self.settings.theme = match self.settings.theme {
+            Theme::Dark => Theme::Light,
+            Theme::Light => Theme::Dark,
+        };
+    }
+}
+
+/// `HH:MM` clock label for a demo-epoch timestamp.
+#[must_use]
+pub fn format_clock(minutes: i64) -> String {
+    let minute_of_day = minutes.rem_euclid(MINUTES_PER_DAY);
+    format!("{:02}:{:02}", minute_of_day / 60, minute_of_day % 60)
+}
+
+/// Relative day label against `now`, for chat rows and date dividers.
+#[must_use]
+pub fn format_day_label(minutes: i64, now: i64) -> String {
+    let days_ago = now.div_euclid(MINUTES_PER_DAY) - minutes.div_euclid(MINUTES_PER_DAY);
+    match days_ago {
+        0 => "Today".to_owned(),
+        1 => "Yesterday".to_owned(),
+        _ => format!("Day {}", minutes.div_euclid(MINUTES_PER_DAY)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn visible_ids(model: &DemoModel) -> Vec<u32> {
+        model.visible_chats().iter().map(|chat| chat.id.0).collect()
+    }
+
+    #[test]
+    fn demo_is_deterministic() {
+        assert_eq!(DemoModel::demo(), DemoModel::demo());
+        assert_eq!(DemoModel::default(), DemoModel::demo());
+    }
+
+    #[test]
+    fn visible_chats_pin_first_then_recent_and_hide_archived() {
+        let model = DemoModel::demo();
+        // Pinned: Alya (18:40), Studio (17:05). Then Bimo, Citra, Keluarga,
+        // Sinta by activity. Dimas is archived and hidden.
+        assert_eq!(visible_ids(&model), vec![1, 2, 3, 4, 5, 7]);
+        assert_eq!(model.archived_count(), 1);
+    }
+
+    #[test]
+    fn filters_match_native_chips() {
+        let mut model = DemoModel::demo();
+        model.set_filter(ChatFilter::Unread);
+        assert_eq!(visible_ids(&model), vec![1, 2, 4, 5, 7]);
+        model.set_filter(ChatFilter::Favorites);
+        assert_eq!(visible_ids(&model), vec![1, 3]);
+        model.set_filter(ChatFilter::Groups);
+        assert_eq!(visible_ids(&model), vec![2, 5]);
+        model.set_filter(ChatFilter::Archived);
+        assert_eq!(visible_ids(&model), vec![6]);
+    }
+
+    #[test]
+    fn search_matches_name_and_message_body_case_insensitively() {
+        let mut model = DemoModel::demo();
+        model.set_search_query("  ALYA ");
+        assert_eq!(visible_ids(&model), vec![1]);
+        model.set_search_query("virtual list");
+        assert_eq!(visible_ids(&model), vec![2]);
+        model.set_search_query("no such text");
+        assert!(model.visible_chats().is_empty());
+        model.clear_search();
+        assert_eq!(visible_ids(&model).len(), 6);
+    }
+
+    #[test]
+    fn search_messages_spans_chats_oldest_first() {
+        let model = DemoModel::demo();
+        let hits = model.search_messages("studio");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].chat_id, ChatId(6));
+        assert!(model.search_messages("  ").is_empty());
+    }
+
+    #[test]
+    fn select_chat_marks_read_and_rejects_unknown() {
+        let mut model = DemoModel::demo();
+        assert!(model.select_chat(ChatId(2)));
+        assert_eq!(model.selected_chat(), Some(ChatId(2)));
+        assert_eq!(model.chat(ChatId(2)).unwrap().unread_count, 0);
+        assert!(!model.select_chat(ChatId(99)));
+        assert_eq!(model.selected_chat(), Some(ChatId(2)));
+    }
+
+    #[test]
+    fn mark_unread_keeps_existing_count() {
+        let mut model = DemoModel::demo();
+        assert!(model.mark_unread(ChatId(3)));
+        assert_eq!(model.chat(ChatId(3)).unwrap().unread_count, 1);
+        assert!(model.mark_unread(ChatId(5)));
+        assert_eq!(model.chat(ChatId(5)).unwrap().unread_count, 12);
+        assert!(!model.mark_unread(ChatId(99)));
+    }
+
+    #[test]
+    fn badge_excludes_archived_and_muted() {
+        let mut model = DemoModel::demo();
+        // Alya 2 + Studio 5 + Citra 1; Keluarga and Sinta are muted.
+        assert_eq!(model.unread_badge_count(), 8);
+        assert!(model.set_muted(ChatId(1), true));
+        assert_eq!(model.unread_badge_count(), 6);
+        assert!(model.toggle_muted(ChatId(1)));
+        assert_eq!(model.unread_badge_count(), 8);
+        assert!(!model.set_muted(ChatId(99), true));
+    }
+
+    #[test]
+    fn archiving_selected_chat_clears_selection() {
+        let mut model = DemoModel::demo();
+        assert_eq!(model.selected_chat(), Some(ChatId(1)));
+        assert!(model.toggle_archived(ChatId(1)));
+        assert_eq!(model.selected_chat(), None);
+        assert!(!visible_ids(&model).contains(&1));
+        assert!(model.toggle_archived(ChatId(1)));
+        assert!(visible_ids(&model).contains(&1));
+    }
+
+    #[test]
+    fn pin_limit_is_enforced() {
+        let mut model = DemoModel::demo();
+        assert!(model.toggle_pinned(ChatId(3))); // third pin
+        assert!(!model.toggle_pinned(ChatId(4))); // beyond the limit
+        assert!(!model.chat(ChatId(4)).unwrap().pinned);
+        assert!(model.toggle_pinned(ChatId(3))); // unpin frees a slot
+        assert!(model.toggle_pinned(ChatId(4)));
+        assert_eq!(visible_ids(&model)[..3], [1, 2, 4]);
+    }
+
+    #[test]
+    fn send_message_trims_updates_preview_and_order() {
+        let mut model = DemoModel::demo();
+        let id = model.send_message_to(ChatId(7), "  On my way.  ").unwrap();
+        let message = model.last_message(ChatId(7)).unwrap();
+        assert_eq!(message.id, id);
+        assert_eq!(message.body, "On my way.");
+        assert_eq!(message.status, MessageStatus::Sent);
+        assert_eq!(model.chat_preview(ChatId(7)).as_deref(), Some("On my way."));
+        // Sinta is muted but not pinned, so she leads the unpinned rows.
+        assert_eq!(visible_ids(&model), vec![1, 2, 7, 3, 4, 5]);
+        assert_eq!(model.chat(ChatId(7)).unwrap().unread_count, 0);
+    }
+
+    #[test]
+    fn send_rejects_blank_unknown_and_unarchives() {
+        let mut model = DemoModel::demo();
+        assert_eq!(model.send_message_to(ChatId(1), "   "), None);
+        assert_eq!(model.send_message_to(ChatId(99), "hello"), None);
+        assert!(model.send_message_to(ChatId(6), "Back again.").is_some());
+        assert!(!model.chat(ChatId(6)).unwrap().archived);
+    }
+
+    #[test]
+    fn draft_round_trip_and_send_draft() {
+        let mut model = DemoModel::demo();
+        model.set_draft(ChatId(1), "half typed");
+        model.set_draft(ChatId(3), "other chat");
+        assert_eq!(model.draft(ChatId(1)), "half typed");
+        assert!(model.send_draft().is_some());
+        assert_eq!(model.draft(ChatId(1)), "");
+        assert_eq!(model.draft(ChatId(3)), "other chat");
+        assert_eq!(model.send_draft(), None);
+        model.set_draft(ChatId(3), "");
+        assert_eq!(model.draft(ChatId(3)), "");
+    }
+
+    #[test]
+    fn receive_message_unread_only_when_not_open() {
+        let mut model = DemoModel::demo();
+        assert!(model.receive_message(ChatId(3), "Bimo Aditama", "Ping.").is_some());
+        assert_eq!(model.chat(ChatId(3)).unwrap().unread_count, 1);
+        // Alya is the open chat: no unread growth, message lands read.
+        assert!(model.receive_message(ChatId(1), "Alya Prameswari", "Here.").is_some());
+        assert_eq!(model.chat(ChatId(1)).unwrap().unread_count, 2);
+        assert_eq!(model.last_message(ChatId(1)).unwrap().status, MessageStatus::Read);
+        assert_eq!(model.receive_message(ChatId(99), "Ghost", "Boo."), None);
+        assert_eq!(model.receive_message(ChatId(3), "Bimo Aditama", " "), None);
+    }
+
+    #[test]
+    fn receive_respects_keep_archived_setting() {
+        let mut model = DemoModel::demo();
+        assert!(model.receive_message(ChatId(6), "Dimas Saputra", "Hi.").is_some());
+        assert!(!model.chat(ChatId(6)).unwrap().archived);
+
+        let mut model = DemoModel::demo();
+        model.settings.keep_chats_archived = true;
+        assert!(model.receive_message(ChatId(6), "Dimas Saputra", "Hi.").is_some());
+        assert!(model.chat(ChatId(6)).unwrap().archived);
+    }
+
+    #[test]
+    fn message_ids_stay_unique_and_clock_only_moves_forward() {
+        let mut model = DemoModel::demo();
+        let first = model.send_message("one").unwrap();
+        let second = model.send_message("two").unwrap();
+        assert!(second.0 > first.0);
+        let now = model.now_minutes();
+        model.advance_minutes(-30);
+        assert_eq!(model.now_minutes(), now);
+        model.advance_minutes(15);
+        assert_eq!(model.now_minutes(), now + 15);
+    }
+
+    #[test]
+    fn star_reaction_and_delete_transitions() {
+        let mut model = DemoModel::demo();
+        assert!(model.toggle_starred(MessageId(1)));
+        assert!(model.messages_for(ChatId(1))[0].starred);
+        assert!(model.toggle_reaction(MessageId(3), '❤')); // same: clears
+        assert_eq!(model.messages_for(ChatId(1))[2].reaction, None);
+        assert!(model.toggle_reaction(MessageId(3), '👍'));
+        assert_eq!(model.messages_for(ChatId(1))[2].reaction, Some('👍'));
+        assert!(!model.toggle_starred(MessageId(99)));
+
+        assert_eq!(
+            model.chat_preview(ChatId(1)).as_deref(),
+            Some("Ship it behind the spike flag first.")
+        );
+        assert!(model.delete_message(MessageId(5)));
+        assert_eq!(model.chat_preview(ChatId(1)).as_deref(), Some("Photo: the new hero slice"));
+        assert!(!model.delete_message(MessageId(5)));
+    }
+
+    #[test]
+    fn media_preview_labels() {
+        let model = DemoModel::demo();
+        assert_eq!(model.chat_preview(ChatId(4)).as_deref(), Some("Voice message: 0:42"));
+        assert_eq!(model.chat_preview(ChatId(99)), None);
+    }
+
+    #[test]
+    fn statuses_unseen_first_muted_last() {
+        let mut model = DemoModel::demo();
+        let order: Vec<u32> = model.statuses().iter().map(|s| s.id.0).collect();
+        assert_eq!(order, vec![1, 2, 3, 4]);
+        assert_eq!(model.unseen_status_count(), 2);
+        assert!(model.mark_status_seen(StatusId(1)));
+        assert_eq!(model.unseen_status_count(), 1);
+        let order: Vec<u32> = model.statuses().iter().map(|s| s.id.0).collect();
+        assert_eq!(order, vec![2, 1, 3, 4]);
+        assert!(!model.mark_status_seen(StatusId(99)));
+    }
+
+    #[test]
+    fn channels_communities_and_calls() {
+        let mut model = DemoModel::demo();
+        assert_eq!(model.channel_unread_count(), 2);
+        assert!(model.toggle_channel_muted(ChannelId(1)));
+        assert_eq!(model.channel_unread_count(), 0);
+        assert!(model.mark_channel_read(ChannelId(1)));
+        assert!(model.toggle_channel_muted(ChannelId(1)));
+        assert_eq!(model.channel_unread_count(), 0);
+        assert!(!model.mark_channel_read(ChannelId(99)));
+
+        assert_eq!(model.communities()[0].unread_count, 4);
+        assert!(model.mark_community_read(CommunityId(1)));
+        assert_eq!(model.communities()[0].unread_count, 0);
+
+        let order: Vec<u32> = model.calls().iter().map(|c| c.id.0).collect();
+        assert_eq!(order, vec![1, 2, 3]);
+        assert_eq!(model.missed_call_count(), 1);
+    }
+
+    #[test]
+    fn settings_defaults_and_theme_toggle() {
+        let mut model = DemoModel::demo();
+        assert_eq!(model.settings.theme, Theme::Dark);
+        assert!(model.settings.notifications_enabled);
+        model.toggle_theme();
+        assert_eq!(model.settings.theme, Theme::Light);
+        model.toggle_theme();
+        assert_eq!(model.settings.theme, Theme::Dark);
+    }
+
+    #[test]
+    fn time_labels() {
+        let model = DemoModel::demo();
+        assert_eq!(format_clock(model.now_minutes()), "18:42");
+        assert_eq!(format_clock(0), "00:00");
+        assert_eq!(format_day_label(model.now_minutes(), model.now_minutes()), "Today");
+        assert_eq!(
+            format_day_label(model.now_minutes() - MINUTES_PER_DAY, model.now_minutes()),
+            "Yesterday"
+        );
+    }
+}
