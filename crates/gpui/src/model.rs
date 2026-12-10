@@ -876,6 +876,30 @@ pub struct Settings {
     /// live adapter persists only salt and digest in
     /// the slot settings document.
     pub lock_code: Option<core::lockcode::LockCode>,
+    /// When shown photos fetch their full bytes on their
+    /// own (Settings > Storage and data). Local
+    /// preference: no wire command carries it, the live
+    /// adapter persists it beside the session. Only
+    /// photos fetch automatically in this shell; voice
+    /// notes, videos and documents fetch on the tap that
+    /// plays or saves them, so no choice stands for them.
+    pub auto_download_photos: MediaAutoDownload,
+}
+
+/// When media downloads itself. Desktop cannot tell
+/// Wi-Fi from a metered link, so the two allowing
+/// choices behave alike here; the distinction is kept
+/// because the native page offers it and the stored
+/// value must round-trip honestly.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum MediaAutoDownload {
+    /// Never download automatically.
+    Never,
+    /// On Wi-Fi only.
+    #[default]
+    Wifi,
+    /// On Wi-Fi and mobile data.
+    WifiAndMobile,
 }
 
 impl Default for Settings {
@@ -905,6 +929,7 @@ impl Default for Settings {
             update_auto_check: true,
             app_lock_enabled: false,
             lock_code: None,
+            auto_download_photos: MediaAutoDownload::default(),
         }
     }
 }

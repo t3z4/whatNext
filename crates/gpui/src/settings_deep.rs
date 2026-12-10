@@ -130,6 +130,9 @@ pub enum SettingsPage {
     Notifications,
     /// Storage and data page.
     Storage,
+    /// Manage storage, drilled inside Storage: the
+    /// clearable folders and the per-chat media rows.
+    ManageStorage,
     /// Keyboard shortcuts table.
     Shortcuts,
     /// Help and feedback page.
@@ -163,6 +166,7 @@ impl SettingsPage {
             Self::ChatHistory => "Chat history",
             Self::Notifications => "Notifications",
             Self::Storage => "Storage and data",
+            Self::ManageStorage => "Manage storage",
             Self::Shortcuts => "Keyboard shortcuts",
             Self::Help => "Help and feedback",
             Self::Advanced => "Advanced",
@@ -189,6 +193,7 @@ impl SettingsPage {
             | Self::FontSize
             | Self::Backup
             | Self::ChatHistory => Some(Self::Chats),
+            Self::ManageStorage => Some(Self::Storage),
             _ => Some(Self::Root),
         }
     }
@@ -1423,7 +1428,9 @@ impl SettingsDeepState {
             | SettingsAction::ClearAllChats
             | SettingsAction::DeleteAllChats
             | SettingsAction::SendTestNotification
-            | SettingsAction::ManageStorage
+            | SettingsAction::ClearVideoCache
+            | SettingsAction::ClearDownloads
+            | SettingsAction::ClearChatMedia(_)
             | SettingsAction::OpenHelpCenter
             | SettingsAction::ContactUs
             | SettingsAction::OpenPrivacyPolicy
@@ -1535,8 +1542,18 @@ pub enum SettingsAction {
     DeleteAllChats,
     /// Notifications: send a test notification.
     SendTestNotification,
-    /// Storage: manage storage (largest chats surface).
-    ManageStorage,
+    /// Storage: clear the cached videos folder. The
+    /// caller confirms first; the files re-download on
+    /// next play.
+    ClearVideoCache,
+    /// Storage: clear the saved downloads folder. The
+    /// caller confirms first; these are the user's own
+    /// saved files.
+    ClearDownloads,
+    /// Storage: clear one chat's saved and cached
+    /// media; the index names the caller's manage-row
+    /// slice and the caller confirms first.
+    ClearChatMedia(usize),
     /// An auto-download choice was picked.
     SetAutoDownload {
         /// The media kind.
@@ -1648,19 +1665,39 @@ pub struct PrivacyContact<'a> {
 /// and proportions them; it never invents a byte count.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct StorageUsage {
-    /// Chat database and message store bytes.
+    /// Chat archive database bytes in this slot.
     pub chats_bytes: u64,
-    /// Downloaded media bytes.
-    pub media_bytes: u64,
-    /// Everything else whatNext holds on disk.
+    /// Saved media bytes in the downloads folder.
+    pub downloads_bytes: u64,
+    /// Cached playback bytes in the video cache.
+    pub video_cache_bytes: u64,
+    /// Everything else this slot holds on disk.
     pub other_bytes: u64,
+}
+
+/// One per-chat media row on the manage page, caller
+/// resolved and largest first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ManageRow<'a> {
+    /// Chat name, or the address part when no chat
+    /// resolves.
+    pub name: &'a str,
+    /// Measured size and file count line.
+    pub subtitle: &'a str,
 }
 
 impl StorageUsage {
     /// Total bytes across the three buckets.
     #[must_use]
     pub const fn total(self) -> u64 {
-        self.chats_bytes + self.media_bytes + self.other_bytes
+        self.chats_bytes + self.downloads_bytes + self.video_cache_bytes + self.other_bytes
+    }
+
+    /// Saved and cached media together, the usage
+    /// bar's middle segment.
+    #[must_use]
+    pub const fn media_bytes(self) -> u64 {
+        self.downloads_bytes + self.video_cache_bytes
     }
 
     /// Bucket shares of the total as `(chats, media, other)`
@@ -1673,7 +1710,7 @@ impl StorageUsage {
             return (0.0, 0.0, 0.0);
         }
         let share = |bytes: u64| bytes as f32 / total as f32;
-        (share(self.chats_bytes), share(self.media_bytes), share(self.other_bytes))
+        (share(self.chats_bytes), share(self.media_bytes()), share(self.other_bytes))
     }
 }
 
@@ -1736,6 +1773,9 @@ pub struct SettingsDeepProps<'a> {
     pub privacy_contacts: &'a [PrivacyContact<'a>],
     /// Measured storage; `None` prints the pending line.
     pub storage: Option<StorageUsage>,
+    /// Per-chat media rows for the manage page, caller
+    /// order (largest first).
+    pub manage_rows: &'a [ManageRow<'a>],
     /// Last backup line the caller formatted (for example a
     /// date); `None` prints that no backup stands yet.
     pub last_backup: Option<&'a str>,
@@ -1770,6 +1810,7 @@ impl<'a> SettingsDeepProps<'a> {
             locked_chats: &[],
             privacy_contacts: &[],
             storage: None,
+            manage_rows: &[],
             last_backup: None,
             version: None,
             search_query: "",
@@ -1777,6 +1818,89 @@ impl<'a> SettingsDeepProps<'a> {
             pin_masked: "",
         }
     }
+}
+
+/// Manage storage, drilled inside Storage: the two
+/// clearable shared folders with their measured sizes,
+/// then the per-chat media rows largest first. The
+/// archive itself never clears here; chats leave
+/// through Chat history with its wire confirmations.
+fn manage_storage_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let mut children: Vec<AnyElement> = Vec::new();
+    match props.storage {
+        Some(usage) => {
+            children.push(section_label(theme, "Free up space").into_any_element());
+            children.push(nav_row(
+                props,
+                "settings-storage-clear-cache",
+                Icon::Database,
+                "Clear cached videos",
+                format!(
+                    "{}; videos download again when played",
+                    format_bytes(usage.video_cache_bytes)
+                ),
+                SettingsAction::ClearVideoCache,
+                cx,
+                on_action,
+            ));
+            children.push(nav_row(
+                props,
+                "settings-storage-clear-downloads",
+                Icon::Document,
+                "Clear downloads",
+                format!("{}; files you saved", format_bytes(usage.downloads_bytes)),
+                SettingsAction::ClearDownloads,
+                cx,
+                on_action,
+            ));
+            children.push(section_label(theme, "Chats").into_any_element());
+            if props.manage_rows.is_empty() {
+                children.push(
+                    empty_state(
+                        theme,
+                        "No downloaded media",
+                        "Media you save or play will appear here by chat.",
+                    )
+                    .into_any_element(),
+                );
+            }
+            for (index, row) in props.manage_rows.iter().enumerate() {
+                children.push(person_row(
+                    props,
+                    ("settings-storage-chat", index),
+                    &PersonRow { name: row.name, subtitle: row.subtitle },
+                    "Clear",
+                    SettingsAction::ClearChatMedia(index),
+                    cx,
+                    on_action,
+                ));
+            }
+            children.push(
+                prose(
+                    theme,
+                    "Clearing a chat here removes its saved downloads and cached videos only. \
+                     The messages stay; clear or delete the chat itself from Chat history.",
+                )
+                .into_any_element(),
+            );
+        }
+        None => {
+            children.push(
+                empty_state(
+                    theme,
+                    "Storage usage unavailable",
+                    "whatNext has not measured its storage yet.",
+                )
+                .into_any_element(),
+            );
+        }
+    }
+    div().flex().flex_col().children(children)
 }
 
 // ----------------------------------------------------------------
@@ -1894,6 +2018,7 @@ pub fn render<T: 'static>(
         SettingsPage::ChatHistory => history_body(props, cx, on_action).into_any_element(),
         SettingsPage::Notifications => notifications_body(props, cx, on_action).into_any_element(),
         SettingsPage::Storage => storage_body(props, cx, on_action).into_any_element(),
+        SettingsPage::ManageStorage => manage_storage_body(props, cx, on_action).into_any_element(),
         SettingsPage::Shortcuts => shortcuts_body(props).into_any_element(),
         SettingsPage::Help => help_body(props, cx, on_action).into_any_element(),
         SettingsPage::Advanced => advanced_body(props, cx, on_action).into_any_element(),
@@ -3539,6 +3664,12 @@ fn backup_body<T: 'static>(
              Media included in a backup counts against your storage.",
         )
         .into_any_element(),
+        prose(
+            theme,
+            "whatNext cannot create or restore chat backups yet, so these choices do not \
+             back anything up. Your chats stay in the encrypted archive on this device.",
+        )
+        .into_any_element(),
         nav_row(
             props,
             "settings-backup-now",
@@ -3593,6 +3724,12 @@ fn history_body<T: 'static>(
 ) -> Div {
     let theme = props.theme;
     div().flex().flex_col().children(vec![
+        prose(
+            theme,
+            "Exporting a chat is not available in whatNext yet. Archive, clear and delete \
+             below act on every chat at once.",
+        )
+        .into_any_element(),
         switch_row(
             props,
             "settings-history-keep-archived",
@@ -3796,7 +3933,8 @@ fn storage_body<T: 'static>(
             );
             for (label, bytes) in [
                 ("Chats", usage.chats_bytes),
-                ("Media", usage.media_bytes),
+                ("Downloads", usage.downloads_bytes),
+                ("Cached videos", usage.video_cache_bytes),
                 ("Other", usage.other_bytes),
             ] {
                 children.push(value_row(theme, label, format_bytes(bytes)));
@@ -3807,7 +3945,7 @@ fn storage_body<T: 'static>(
                 Icon::Database,
                 "Manage storage",
                 "Review and delete large items".to_string(),
-                SettingsAction::ManageStorage,
+                SettingsAction::OpenPage(SettingsPage::ManageStorage),
                 cx,
                 on_action,
             ));
@@ -3823,30 +3961,45 @@ fn storage_body<T: 'static>(
             );
         }
     }
+    if props.storage.is_some() {
+        children.push(
+            prose(
+                theme,
+                "Chats and Other count this account on this device. Downloads and cached \
+                 videos are shared folders, so they include media saved from other accounts \
+                 on this device.",
+            )
+            .into_any_element(),
+        );
+    }
     children.push(section_label(theme, "Media auto-download").into_any_element());
     children.push(
-        prose(theme, "Choose when media downloads itself. Voice messages are always downloaded.")
-            .into_any_element(),
+        prose(
+            theme,
+            "Choose when photos download themselves. Voice messages, videos and documents \
+             download when you play or save them. This device cannot tell Wi-Fi from mobile \
+             data, so both allowing choices download.",
+        )
+        .into_any_element(),
     );
-    for kind in [MediaKind::Photos, MediaKind::Audio, MediaKind::Videos, MediaKind::Documents] {
-        let options: Vec<(&'static str, bool, SettingsAction)> = AutoDownload::ALL
-            .iter()
-            .map(|choice| {
-                (
-                    choice.label(),
-                    state.auto_download(kind) == *choice,
-                    SettingsAction::SetAutoDownload { kind, choice: *choice },
-                )
-            })
-            .collect();
-        let id_prefix = match kind {
-            MediaKind::Photos => "settings-download-photos",
-            MediaKind::Audio => "settings-download-audio",
-            MediaKind::Videos => "settings-download-videos",
-            MediaKind::Documents => "settings-download-documents",
-        };
-        children.push(segmented(props, id_prefix, kind.label(), &options, cx, on_action));
-    }
+    let kind = MediaKind::Photos;
+    let options: Vec<(&'static str, bool, SettingsAction)> = AutoDownload::ALL
+        .iter()
+        .map(|choice| {
+            (
+                choice.label(),
+                state.auto_download(kind) == *choice,
+                SettingsAction::SetAutoDownload { kind, choice: *choice },
+            )
+        })
+        .collect();
+    let id_prefix = match kind {
+        MediaKind::Photos => "settings-download-photos",
+        MediaKind::Audio => "settings-download-audio",
+        MediaKind::Videos => "settings-download-videos",
+        MediaKind::Documents => "settings-download-documents",
+    };
+    children.push(segmented(props, id_prefix, kind.label(), &options, cx, on_action));
     div().flex().flex_col().children(children)
 }
 
@@ -5351,7 +5504,12 @@ mod tests {
 
     #[test]
     fn storage_math_and_byte_formatting() {
-        let usage = StorageUsage { chats_bytes: 512, media_bytes: 1536, other_bytes: 0 };
+        let usage = StorageUsage {
+            chats_bytes: 512,
+            downloads_bytes: 1024,
+            video_cache_bytes: 512,
+            other_bytes: 0,
+        };
         assert_eq!(usage.total(), 2048);
         let (chats, media, other) = usage.shares();
         assert!((chats - 0.25).abs() < 0.001);

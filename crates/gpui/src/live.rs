@@ -209,10 +209,11 @@ use crate::model::{
     format_clock, is_meta_ai_jid, Call, CallDirection, CallId, CallKind, Channel, ChannelId,
     ChannelPoll, ChannelPollOption, ChannelPost, ChannelPostKind, ChannelRole, Chat, ChatFilter,
     ChatId, ChatKind, Community, CommunityId, CommunityMember, CommunityOtherGroup, DemoModel,
-    Label, Message, MessageId, MessageKind, MessageStatus, PhotoBytes, Privacy, Sender, Settings,
-    StatusAudience, StatusAudienceMode, StatusId, StatusKind, StatusMediaFetch, StatusUpdate,
-    StatusViewer, MAX_PINNED_CHATS,
+    Label, MediaAutoDownload, Message, MessageId, MessageKind, MessageStatus, PhotoBytes, Privacy,
+    Sender, Settings, StatusAudience, StatusAudienceMode, StatusId, StatusKind, StatusMediaFetch,
+    StatusUpdate, StatusViewer, MAX_PINNED_CHATS,
 };
+use crate::storage::{ClearOutcome, StorageClear, StorageReport, StorageRoots};
 
 /// The broadcast address statuses arrive under. It is never a
 /// chat row, the same filter the egui app applies to its roster.
@@ -236,6 +237,7 @@ fn local_settings_changed(a: &Settings, b: &Settings) -> bool {
         || a.update_auto_check != b.update_auto_check
         || a.app_lock_enabled != b.app_lock_enabled
         || a.lock_code != b.lock_code
+        || a.auto_download_photos != b.auto_download_photos
 }
 
 /// Applies one parsed settings document's local keys
@@ -274,6 +276,11 @@ fn apply_local_settings(settings: &mut Settings, doc: &serde_json::Value) {
     };
     settings.app_lock_enabled =
         doc["app_lock_enabled"].as_bool().unwrap_or(false) && settings.lock_code.is_some();
+    settings.auto_download_photos = match doc["auto_download_photos"].as_str() {
+        Some("never") => MediaAutoDownload::Never,
+        Some("wifi_and_mobile") => MediaAutoDownload::WifiAndMobile,
+        _ => MediaAutoDownload::Wifi,
+    };
 }
 
 /// Stamps the local preferences into a settings
@@ -297,6 +304,11 @@ fn write_local_settings(doc: &mut serde_json::Value, settings: &Settings) {
     doc["app_lock_enabled"] = serde_json::json!(settings.app_lock_enabled);
     doc["lock_salt"] = serde_json::json!(settings.lock_code.as_ref().map(|c| c.salt()));
     doc["lock_hash"] = serde_json::json!(settings.lock_code.as_ref().map(|c| c.digest()));
+    doc["auto_download_photos"] = serde_json::json!(match settings.auto_download_photos {
+        MediaAutoDownload::Never => "never",
+        MediaAutoDownload::Wifi => "wifi",
+        MediaAutoDownload::WifiAndMobile => "wifi_and_mobile",
+    });
 }
 
 /// How many archive hits one port search asks the store for. The
@@ -1097,6 +1109,11 @@ pub struct LiveBackend {
     /// one (`with_settings_file`). `None` keeps them
     /// session-only, the demo and test standing.
     settings_file: Option<std::path::PathBuf>,
+    /// The storage roots the Storage and data page
+    /// measures, when the host attached them
+    /// (`with_storage_roots`). `None` keeps the page
+    /// honestly unavailable, the test standing.
+    storage_roots: Option<StorageRoots>,
     /// The standing pairing QR payload and when it dies.
     qr: Option<(String, std::time::Instant)>,
     privacy: BTreeMap<String, String>,
@@ -1195,6 +1212,7 @@ impl LiveBackend {
             settings: Settings::default(),
             pending_own_profile: None,
             settings_file: None,
+            storage_roots: None,
             qr: None,
             privacy: BTreeMap::new(),
             privacy_exceptions: BTreeMap::new(),
@@ -1231,6 +1249,16 @@ impl LiveBackend {
             }
         }
         self.settings_file = Some(path);
+        self
+    }
+
+    /// Attaches the storage roots the Storage and data
+    /// page measures and clears: the data directory
+    /// root for the shared media folders and this
+    /// slot's own directory for the archive.
+    #[must_use]
+    pub fn with_storage_roots(mut self, roots: StorageRoots) -> Self {
+        self.storage_roots = Some(roots);
         self
     }
 
@@ -8334,6 +8362,33 @@ impl BackendPort for LiveBackend {
         self.settings.clone()
     }
 
+    fn storage_report(&self) -> Option<StorageReport> {
+        self.storage_roots.as_ref().map(StorageRoots::measure)
+    }
+
+    fn clear_storage(&mut self, target: StorageClear) -> BackendResult<ClearOutcome> {
+        let roots =
+            self.storage_roots.as_ref().ok_or(BackendError::Unsupported("clear storage"))?;
+        Ok(roots.clear(target))
+    }
+
+    fn clear_chat_media(&mut self, user_part: &str) -> BackendResult<usize> {
+        let roots =
+            self.storage_roots.as_ref().ok_or(BackendError::Unsupported("clear chat media"))?;
+        Ok(roots.clear_chat_media(user_part))
+    }
+
+    fn chat_name_for_user_part(&self, user_part: &str) -> Option<String> {
+        self.chats.iter().find_map(|(jid, entry)| {
+            let user = jid.split('@').next().unwrap_or(jid);
+            let folded: String = user
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
+                .collect();
+            (folded == user_part).then(|| entry.chat.name.clone())
+        })
+    }
+
     fn request_own_profile(&mut self) -> BackendResult<()> {
         self.poll();
         self.send(WireCommand::FetchOwnProfile)
@@ -12403,7 +12458,7 @@ mod tests {
         let path = dir.join("settings.json");
         std::fs::write(
             &path,
-            r#"{"theme":"Light","enter_sends":false,"keep_archived":false,"notify_preview":true,"notify_status":true,"update_last_check":12345,"update_auto_check":false,"future_key":7}"#,
+            r#"{"theme":"Light","enter_sends":false,"keep_archived":false,"notify_preview":true,"notify_status":true,"update_last_check":12345,"update_auto_check":false,"auto_download_photos":"never","future_key":7}"#,
         )
         .unwrap();
         let (live, cmd_rx) = manual();
@@ -12418,6 +12473,7 @@ mod tests {
         assert!(settings.notify_messages);
         assert!(settings.notifications_enabled);
         assert_eq!(settings.update_last_check, 12345);
+        assert_eq!(settings.auto_download_photos, MediaAutoDownload::Never);
         assert!(!settings.update_auto_check);
 
         let mut changed = settings;
@@ -12426,6 +12482,7 @@ mod tests {
         changed.notify_groups = false;
         changed.update_last_check = 67890;
         changed.update_auto_check = true;
+        changed.auto_download_photos = MediaAutoDownload::WifiAndMobile;
         live.update_settings(changed).unwrap();
         // Local preferences never ride the wire.
         assert!(cmd_rx.try_recv().is_err());
@@ -12437,6 +12494,7 @@ mod tests {
         assert_eq!(doc["keep_archived"], false);
         assert_eq!(doc["update_last_check"], 67890);
         assert_eq!(doc["update_auto_check"], true);
+        assert_eq!(doc["auto_download_photos"], "wifi_and_mobile");
         // A newer build's key survives the merge.
         assert_eq!(doc["future_key"], 7);
 
@@ -12463,6 +12521,7 @@ mod tests {
         assert!(!fresh.settings().notify_groups);
         assert_eq!(fresh.settings().update_last_check, 67890);
         assert!(fresh.settings().update_auto_check);
+        assert_eq!(fresh.settings().auto_download_photos, MediaAutoDownload::WifiAndMobile);
         assert!(fresh.settings().app_lock_enabled);
         assert!(
             fresh.settings().lock_code.as_ref().is_some_and(|code| code.verify("2468")),
@@ -13006,6 +13065,32 @@ mod tests {
         live.request_photo_bytes(&[photo_id]).unwrap();
         live.retry_photo_bytes(&[photo_id]).unwrap();
         assert_eq!(cmd_rx.try_iter().count(), 0);
+    }
+
+    #[test]
+    fn storage_report_and_clears_stand_on_the_attached_roots() {
+        let (live, _cmd_rx) = manual();
+        assert!(live.storage_report().is_none(), "no roots, no invented figures");
+        let dir = std::env::temp_dir()
+            .join(format!("whatnext-gpui-storage-live-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let slot = dir.join("accounts").join("gpui");
+        std::fs::create_dir_all(&slot).unwrap();
+        std::fs::create_dir_all(dir.join("downloads")).unwrap();
+        std::fs::create_dir_all(dir.join("video-cache")).unwrap();
+        std::fs::write(slot.join("archive.db"), vec![0u8; 64]).unwrap();
+        std::fs::write(dir.join("downloads/62812-AAA.jpg"), vec![0u8; 10]).unwrap();
+        std::fs::write(dir.join("video-cache/62812-BBB.mp4"), vec![0u8; 20]).unwrap();
+        let mut live =
+            live.with_storage_roots(StorageRoots { data_dir: dir.clone(), slot_dir: slot });
+        let report = live.storage_report().expect("roots attached");
+        assert_eq!(report.chats_bytes, 64);
+        assert_eq!(report.downloads_bytes, 10);
+        assert_eq!(report.video_cache_bytes, 20);
+        assert_eq!(report.per_chat.len(), 1);
+        assert_eq!(live.clear_chat_media("62812").unwrap(), 2);
+        assert_eq!(live.storage_report().unwrap().total(), 64);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

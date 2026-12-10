@@ -2837,3 +2837,62 @@ Main and staging are never touched. PR #624 stays draft.
   with a notification daemon, the lock gate and
   profile editor in a real GPU window, and
   GPU-window compositing.
+- Batch 21 storage wire lane (branch
+  `feat/gpui-storage21-wire`, base `b2ba6e4`): the
+  Storage and data page measures real files instead
+  of standing unavailable. A new storage module
+  accounts the slot archive (`archive.db` with its
+  sidecars) as Chats, everything else in the slot as
+  Other, and the two shared media folders the backend
+  writes (`downloads`, `video-cache`) as Downloads
+  and Cached videos, disclosing on the page that the
+  shared folders include other accounts on the
+  device. The port gained `storage_report`,
+  `clear_storage`, `clear_chat_media` and
+  `chat_name_for_user_part`; the demo backend answers
+  `None` and refuses clears, so no figure is invented
+  without files. The live backend measures through
+  roots the host attaches beside the settings file.
+  Manage storage drills inside the page: clear cached
+  videos and clear downloads under their own confirms
+  worded with the measured size, then per-chat media
+  rows largest first, grouped by the download stem
+  user part under the backend boundary rule (the id
+  segment carries no dash, so a longer chat is never
+  swept by a shorter prefix), names resolved from
+  standing chats and the bare part painted when none
+  resolves. Clearing removes regular files directly
+  inside a media folder only; symlinks and
+  subdirectories stay, the archive and session store
+  are never touched here, and the report re-measures
+  after every clear. The report is taken when a
+  storage page opens, never per frame. Media
+  auto-download now stands for photos only, the one
+  kind this shell fetches on its own: the choice
+  persists in the slot settings document
+  (`auto_download_photos`), seeds and syncs through
+  the shell, and Never stops the automatic photo
+  fetch so bubbles keep their thumbnails; voice
+  notes, videos and documents fetch on the tap that
+  plays or saves them, and the page says desktop
+  cannot tell Wi-Fi from mobile data, so both
+  allowing choices download. The backup and chat
+  history pages gained honesty prose (no backup
+  create or restore yet, no chat export yet). Gate
+  on the lane box (folk-upstash-storage21b,
+  quiet-honeybee-25136, large, created for this lane
+  after the first lane box filled its 10 GB disk
+  mid-gate, cloned at `b2ba6e4`, patch gzip sha256
+  verified identical local and box before applying;
+  the box needed pkg-config, fontconfig, xcb,
+  xkbcommon with its x11 part, wayland, ssl, alsa,
+  opus and cmake dev packages): fmt clean, clippy
+  `--all-targets -D warnings` clean with and without
+  `headless-shots`, 524 tests passed in both
+  configurations (1 ignored capture with the
+  feature, 2 ignored doc tests in both). Still
+  UNVERIFIED: measuring and clearing against a real
+  linked account's folders on a desktop (no QR scan
+  in this lane), the manage page and clear confirms
+  in a real GPU window, and auto-download Never
+  against live photo traffic.
