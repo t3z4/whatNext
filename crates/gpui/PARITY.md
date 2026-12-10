@@ -4472,9 +4472,14 @@ Main and staging are never touched. PR #624 stays draft.
   now, and sends quoted on the wire (`QuotedRef`
   resolved at send time, exact-wire test); the bubble
   quote falls back to the wire excerpt when the
-  original is not loaded, and sealed or deleted
-  content never leaks into a quote, the bar, or the
-  pinned banner. Reactions carry the core tally model
+  original is not loaded; a view-once or revoked
+  quoted payload carries no excerpt across the backend
+  boundary, a loaded deleted or view-once original
+  states none in the adapter, and the bar and banner
+  paint the sealed-safe preview. A quote whose
+  original was deleted elsewhere and never loaded here
+  can still state its old wire excerpt, the egui
+  fallback rule. Reactions carry the core tally model
   (`Vec<(String, u32)>` plus my standing emoji), the
   strip and full picker settle through the same
   toggle, actor updates move the tally without
@@ -4485,19 +4490,33 @@ Main and staging are never touched. PR #624 stays draft.
   pinned message, and delete opens the egui forms
   alert (for everyone where applicable, for me,
   cancel) with eligibility revalidated at pick time.
-  Every write dispatches first and rolls back whole
-  on wire failure (reaction, pin, revoke,
-  delete-for-me, channel reaction). Forward from a
+  Every write dispatches first and rolls back on wire
+  failure: reaction, pin, star and edit restore their
+  own field only, revoke restores the fields the
+  tombstone cleared, and delete-for-me files the
+  message and its meta back whole. Pending writes
+  queue per message in dispatch order with their own
+  snapshots, another actor's event never drops my
+  snapshot, and a superseded write hands its confirmed
+  value to the next queued write instead of clobbering
+  the newer standing. Forward from a
   message sources the standing picker. The locale
-  tables stand at 605 of 605 key-identical (13 new
-  keys). Deviations from egui, named: Message info
+  tables stand at 609 of 609 key-identical (13 keys
+  with the lane, 4 more with the critic fix). Deviations from egui, named: Message info
   is not carried (no receipts surface stands behind
   it here, so the row would be a fake door); a
   tombstone keeps only its delete forms; a reply
   whose target left the chat refuses the send
   instead of egui's silent unquoted send; channel
-  reactions wire through the port here while the
-  channels surface still holds its shell-local map;
+  reactions take the one `set_channel_reaction` route
+  from the conversation menu and the channels surface
+  alike, reading the one backend tally, with settlement
+  owned by the channel settlement lane keyed by
+  (channel JID, server ID): this lane keeps no
+  newsletter pending snapshot and no shell-local map,
+  so integration must wire that lane's queue as the
+  single rollback authority and must not merge a
+  second channel-reaction mechanism from here;
   keep is not carried (egui's keep write is dead
   code with no menu row); menu rows carry no icon
   gutter glyphs. Gate once on the lane box
@@ -4512,12 +4531,34 @@ Main and staging are never touched. PR #624 stays draft.
   ignored capture with the feature, 2 ignored doc
   tests in both), headless capture 92 shots including
   the message menu and reply bar in both schemes.
+  The critic fix on this branch: a tombstone carries
+  no reaction strip and refuses reaction, pin and a
+  second revoke at the port, and a revoke closes the
+  picker, choice dialog, reply bar and menu naming
+  it; the menu paints and picks from its open-time
+  row snapshot anchored to the bubble point with flip
+  and clamp; keyboard highlight is one state across
+  menu rows, strip, picker grid, choice dialog and
+  the pinned banner, each carrying button or dialog
+  roles and labels; the lane's toasts and report
+  fallback resolve through i18n in both locales.
+  Gate once on the same lane box (folk-upstash-msgmenu27,
+  kind-vervet-54406, resumed, fix patch gzip sha256
+  `fa7408dd1521c98ca836a47b6096603ca0ad232000f6839347734ecfb2d04587`
+  verified identical local and box before applying):
+  fmt clean, clippy `--all-targets -D warnings` clean
+  with and without `headless-shots`, 614 tests passed
+  in both configurations (605 before, 9 new; 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both), the backend quote-filter test green, and the
+  headless capture wrote its 92 shots plus report.
   Still UNVERIFIED: every wire write against a real
   linked account (no QR scan in this lane), the menu,
   strip, picker, choice dialog, reply bar and banner
-  in a real GPU window, keyboard navigation of the
-  reaction strip, the pinned banner cycle against
-  native (this banner reveals the newest pin only),
-  and the actor tally at the snapshot boundary (an
-  actor first seen after an upsert snapshot can
-  over-count until the next upsert re-snapshots).
+  in a real GPU window, the channel reaction rollback
+  until the settlement lane integrates, the pinned
+  banner cycle against native (this banner reveals
+  the newest pin only), and the actor tally at the
+  snapshot boundary (an actor first seen after an
+  upsert snapshot can over-count until the next upsert
+  re-snapshots).

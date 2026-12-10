@@ -122,6 +122,9 @@ pub enum ConversationAction {
     More,
     /// A bubble (or its failed disc) tapped: context menu / resend.
     Message(MessageId),
+    /// A bubble pressed at this window point: the menu
+    /// anchor the tap that follows opens from.
+    MessageAnchor(MessageId, f32, f32),
     /// A voice bubble's play disc tapped: play, pause,
     /// or restart the note.
     VoicePlay(MessageId),
@@ -979,6 +982,13 @@ fn bubble<T: 'static>(
     bubble = a11y::button(message.preview()).apply(bubble);
     let weak_click = weak.clone();
     let id = message.id;
+    let weak_press = weak.clone();
+    bubble = bubble.on_mouse_down(gpui::MouseButton::Left, move |event, _window, app| {
+        let (x, y) = (f32::from(event.position.x), f32::from(event.position.y));
+        let _ = weak_press.update(app, |this, cx| {
+            on_action(this, ConversationAction::MessageAnchor(id, x, y), cx);
+        });
+    });
     bubble = bubble.on_click(move |_event, _window, app| {
         let _ = weak_click.update(app, |this, cx| {
             on_action(this, ConversationAction::Message(id), cx);
@@ -1969,6 +1979,15 @@ fn failed_disc<T: 'static>(
                 .text_size(px(theme.type_scale.caption))
                 .child("!"),
         )
+        .on_mouse_down(gpui::MouseButton::Left, {
+            let weak = weak.clone();
+            move |event, _window, app| {
+                let (x, y) = (f32::from(event.position.x), f32::from(event.position.y));
+                let _ = weak.update(app, |this, cx| {
+                    on_action(this, ConversationAction::MessageAnchor(id, x, y), cx);
+                });
+            }
+        })
         .on_click(move |_event, _window, app| {
             let _ = weak.update(app, |this, cx| {
                 on_action(this, ConversationAction::Message(id), cx);

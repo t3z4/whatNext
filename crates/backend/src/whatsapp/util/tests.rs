@@ -823,6 +823,43 @@ fn quote_context_comes_from_whichever_slot_carries_it() {
     assert!(quoted_context_of(&plain).is_none());
 }
 
+/// A view-once or revoked quoted payload states no
+/// excerpt: the stanza id still names the quote, the
+/// sealed caption and the revoked words stay behind.
+#[test]
+fn quote_excerpt_never_carries_sealed_or_revoked_content() {
+    let quote_of = |quoted: wa::Message| {
+        let mut context = wa::ContextInfo::default();
+        context.stanza_id = Some("wamid-original".to_owned());
+        context.quoted_message = MessageField::some(quoted);
+        let mut text = wa::message::ExtendedTextMessage::default();
+        text.context_info = MessageField::some(context);
+        let mut msg = wa::Message::default();
+        msg.extended_text_message = MessageField::some(text);
+        quoted_context_of(&msg)
+    };
+    let mut image = wa::message::ImageMessage::default();
+    image.caption = Some("sealed caption".to_owned());
+    image.view_once = Some(true);
+    let mut sealed = wa::Message::default();
+    sealed.image_message = MessageField::some(image);
+    assert_eq!(
+        quote_of(sealed).map(|(_, excerpt, _)| excerpt),
+        Some(None),
+        "view-once caption is not quote text"
+    );
+    let mut protocol = wa::message::ProtocolMessage::default();
+    protocol.r#type = Some(wa::message::protocol_message::Type::REVOKE);
+    let mut revoked = wa::Message::default();
+    revoked.protocol_message = MessageField::some(protocol);
+    revoked.conversation = Some("deleted words".to_owned());
+    assert_eq!(
+        quote_of(revoked).map(|(_, excerpt, _)| excerpt),
+        Some(None),
+        "revoked payload is not quote text"
+    );
+}
+
 /// A sticker reference is usable only complete: every field
 /// the download validation needs must be present and sized.
 #[test]

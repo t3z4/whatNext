@@ -241,9 +241,13 @@ pub struct Message {
     /// paints its real excerpt instead of a placeholder.
     pub quoted_sender: Option<String>,
     /// Quoted excerpt as the wire stated it
-    /// (`quoted_body`), already sealed-safe: the backend
-    /// replaces a deleted original with its placeholder
-    /// and never carries view-once content here.
+    /// (`quoted_body`), filtered at the backend boundary:
+    /// a view-once or revoke payload in the quoted slot
+    /// carries no excerpt here, and the live adapter
+    /// drops the excerpt when the loaded original stands
+    /// deleted or view-once. A quote whose original was
+    /// deleted elsewhere and never loaded here can still
+    /// state its old excerpt, the egui fallback rule.
     pub quoted_body: Option<String>,
     /// (emoji, count) reaction summary, core
     /// `Message.reactions` whole: every actor's standing
@@ -1179,6 +1183,9 @@ pub struct DemoModel {
     search_query: String,
     filter: ChatFilter,
     drafts: BTreeMap<ChatId, String>,
+    /// My reaction on each demo channel's standing post,
+    /// the backend record the channels surface reads.
+    channel_post_reactions: BTreeMap<ChannelId, String>,
     now_minutes: i64,
     next_message_id: u64,
 }
@@ -1602,6 +1609,7 @@ impl DemoModel {
             search_query: String::new(),
             filter: ChatFilter::All,
             drafts: BTreeMap::new(),
+            channel_post_reactions: BTreeMap::new(),
             now_minutes: DEMO_NOW_MINUTES,
             next_message_id,
         }
@@ -1646,6 +1654,7 @@ impl DemoModel {
             search_query: String::new(),
             filter: ChatFilter::All,
             drafts: drafts.into_iter().filter(|(_, draft)| !draft.is_empty()).collect(),
+            channel_post_reactions: BTreeMap::new(),
             now_minutes,
             next_message_id,
         }
@@ -2672,12 +2681,35 @@ impl DemoModel {
             body: channel.last_post.clone(),
             sent_at: channel.last_activity,
             media_bytes: None,
-            reactions: Vec::new(),
-            my_reaction: None,
+            reactions: self
+                .channel_post_reactions
+                .get(&id)
+                .map_or_else(Vec::new, |emoji| vec![(emoji.clone(), 1)]),
+            my_reaction: self.channel_post_reactions.get(&id).cloned(),
             poll: None,
             views: None,
             edited: false,
         }]
+    }
+
+    /// Sets or clears my reaction on one demo channel's
+    /// standing post. False when the channel or its post
+    /// does not stand.
+    pub fn set_channel_post_reaction(&mut self, id: ChannelId, reaction: Option<&str>) -> bool {
+        let stands =
+            self.channels.iter().any(|channel| channel.id == id && !channel.last_post.is_empty());
+        if !stands {
+            return false;
+        }
+        match reaction {
+            Some(emoji) => {
+                self.channel_post_reactions.insert(id, emoji.to_owned());
+            }
+            None => {
+                self.channel_post_reactions.remove(&id);
+            }
+        }
+        true
     }
 
     /// Creates a channel locally, the demo counterpart of

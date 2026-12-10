@@ -148,7 +148,7 @@ pub fn message_menu_rows(message: &Message, context: MessageMenuContext) -> Vec<
     if !mine && !context.in_channel && context.live {
         rows.push(MessageMenuRow::Report);
     }
-    if !mine && !context.in_channel && context.admin_reports_allowed {
+    if !mine && !context.in_channel && context.live && context.admin_reports_allowed {
         rows.push(MessageMenuRow::ReportToAdmins);
     }
     if is_media && !message.view_once && context.live {
@@ -164,6 +164,53 @@ pub fn message_menu_rows(message: &Message, context: MessageMenuContext) -> Vec<
         rows.push(MessageMenuRow::DeleteForMe);
     }
     rows
+}
+
+/// Whether the quick-reaction strip may stand over one
+/// message: a tombstone carries no react affordance, the
+/// same rule its row set states.
+#[must_use]
+pub fn reaction_strip_allowed(message: &Message) -> bool {
+    !message.deleted
+}
+
+/// The menu origin anchored to the bubble point that
+/// opened it, the native placement: below the point,
+/// aligned to the sender side, flipping above the point
+/// when the menu would leave the viewport bottom, then
+/// clamped inside an 8 point margin on every side.
+#[must_use]
+pub fn menu_anchor_origin(
+    point: (f32, f32),
+    outgoing: bool,
+    size: (f32, f32),
+    viewport: (f32, f32),
+) -> (f32, f32) {
+    let x = if outgoing { point.0 - size.0 + 32.0 } else { point.0 - 32.0 };
+    let mut y = point.1 + 8.0;
+    if y + size.1 > viewport.1 - 8.0 {
+        y = point.1 - size.1 - 8.0;
+    }
+    (
+        x.clamp(8.0, (viewport.0 - size.0 - 8.0).max(8.0)),
+        y.clamp(8.0, (viewport.1 - size.1 - 8.0).max(8.0)),
+    )
+}
+
+/// One keyboard step over a flat choice list (the strip,
+/// the picker grid, the choice dialog rows): wraps at
+/// both ends, an unset highlight enters at the edge the
+/// step came from.
+#[must_use]
+pub fn stepped_highlight(current: Option<usize>, delta: i32, len: usize) -> Option<usize> {
+    if len == 0 {
+        return None;
+    }
+    Some(match current {
+        Some(index) => (index as i32 + delta).rem_euclid(len as i32) as usize,
+        None if delta < 0 => len - 1,
+        None => 0,
+    })
 }
 
 /// The delete forms the follow-up dialog stacks for one
@@ -341,5 +388,37 @@ mod tests {
         assert_eq!(message_menu_rows(&message, Default::default()), [MessageMenuRow::DeleteForMe]);
         let admin = MessageMenuContext { admin_can_delete: true, ..Default::default() };
         assert_eq!(message_menu_rows(&message, admin), [MessageMenuRow::Delete]);
+    }
+    #[test]
+    fn tombstone_carries_no_reaction_strip() {
+        let mut message = message(false, MessageKind::Text);
+        assert!(reaction_strip_allowed(&message));
+        message.deleted = true;
+        assert!(!reaction_strip_allowed(&message));
+    }
+
+    #[test]
+    fn menu_anchor_flips_and_clamps_to_the_bubble() {
+        let size = (240.0, 300.0);
+        let viewport = (1200.0, 800.0);
+        // Incoming bubble: menu below the point, left aligned.
+        assert_eq!(menu_anchor_origin((500.0, 200.0), false, size, viewport), (468.0, 208.0));
+        // Outgoing bubble: right edge near the point.
+        assert_eq!(menu_anchor_origin((900.0, 200.0), true, size, viewport), (692.0, 208.0));
+        // Near the bottom the menu flips above the point.
+        assert_eq!(menu_anchor_origin((500.0, 700.0), false, size, viewport), (468.0, 392.0));
+        // Corners clamp inside the margin.
+        assert_eq!(menu_anchor_origin((10.0, 10.0), false, size, viewport), (8.0, 18.0));
+        assert_eq!(menu_anchor_origin((1190.0, 790.0), true, size, viewport), (952.0, 482.0));
+    }
+
+    #[test]
+    fn highlight_steps_wrap_and_enter_from_the_edge() {
+        assert_eq!(stepped_highlight(None, 1, 7), Some(0));
+        assert_eq!(stepped_highlight(None, -1, 7), Some(6));
+        assert_eq!(stepped_highlight(Some(6), 1, 7), Some(0));
+        assert_eq!(stepped_highlight(Some(0), -1, 7), Some(6));
+        assert_eq!(stepped_highlight(Some(2), 8, 24), Some(10));
+        assert_eq!(stepped_highlight(None, 1, 0), None);
     }
 }

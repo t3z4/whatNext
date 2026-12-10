@@ -1644,6 +1644,22 @@ pub trait BackendPort {
         Err(BackendError::Unsupported("reaction write"))
     }
 
+    /// Sets or clears (`None`) my reaction on a channel
+    /// post, the one route every channel pick takes (the
+    /// conversation menu strip and picker, and the
+    /// channels surface pills alike), so the tally has a
+    /// single source. Settlement is owned by the channel
+    /// settlement lane keyed by (channel JID, server ID),
+    /// the wire key; this lane keeps no second pending
+    /// snapshot for channel posts. The default refuses.
+    fn set_channel_reaction(
+        &mut self,
+        _id: MessageId,
+        _reaction: Option<&str>,
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("channel reaction write"))
+    }
+
     /// Global search across every chat, oldest first. A blank query
     /// matches nothing rather than everything.
     fn search_messages(&self, query: &str) -> Vec<SearchHit>;
@@ -3740,6 +3756,9 @@ impl BackendPort for DemoBackend {
 
     fn delete_message_for_everyone(&mut self, id: MessageId) -> BackendResult<()> {
         let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
+        if message.deleted {
+            return Err(BackendError::Invalid("This message was already deleted."));
+        }
         let chat_id = message.chat_id;
         self.model.delete_for_everyone(id);
         self.events.push(BackendEvent::MessageRevoked { chat_id, message_id: id });
@@ -3754,6 +3773,9 @@ impl BackendPort for DemoBackend {
         _duration: PinDuration,
     ) -> BackendResult<()> {
         let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
+        if pinned && message.deleted {
+            return Err(BackendError::Invalid("A deleted message cannot be pinned."));
+        }
         if message.pinned == pinned {
             return Ok(());
         }
@@ -4015,6 +4037,9 @@ impl BackendPort for DemoBackend {
 
     fn set_message_reaction(&mut self, id: MessageId, reaction: Option<&str>) -> BackendResult<()> {
         let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
+        if message.deleted {
+            return Err(BackendError::Invalid("A deleted message cannot be reacted to."));
+        }
         if message.my_reaction.as_deref() == reaction {
             return Ok(());
         }
@@ -4026,6 +4051,21 @@ impl BackendPort for DemoBackend {
             reaction: reaction.map(str::to_owned),
         });
         Ok(())
+    }
+
+    fn set_channel_reaction(&mut self, id: MessageId, reaction: Option<&str>) -> BackendResult<()> {
+        // A channel post standing as a model message takes
+        // the same tally write through the channel route;
+        // the demo channels surface's standing post is
+        // keyed by its channel id in the model record.
+        let channel_id = crate::model::ChannelId(u32::try_from(id.0).unwrap_or(u32::MAX));
+        if self.model.set_channel_post_reaction(channel_id, reaction) {
+            return Ok(());
+        }
+        if self.model.message(id).is_some() {
+            return self.set_message_reaction(id, reaction);
+        }
+        Err(BackendError::UnknownMessage(id))
     }
 
     fn draft(&self, chat_id: ChatId) -> BackendResult<String> {
@@ -5817,6 +5857,19 @@ mod tests {
             backend.delete_message(MessageId(5)),
             Err(BackendError::UnknownMessage(MessageId(5)))
         );
+    }
+
+    #[test]
+    fn channel_reaction_writes_the_one_backend_tally() {
+        let mut backend = DemoBackend::demo();
+        let channel_id = backend.channels()[0].id;
+        assert_eq!(backend.channel_posts(channel_id)[0].my_reaction, None);
+        backend.set_channel_reaction(MessageId(u64::from(channel_id.0)), Some("\u{2764}")).unwrap();
+        let post = &backend.channel_posts(channel_id)[0];
+        assert_eq!(post.my_reaction.as_deref(), Some("\u{2764}"));
+        assert_eq!(post.reactions, vec![("\u{2764}".to_owned(), 1)]);
+        backend.set_channel_reaction(MessageId(u64::from(channel_id.0)), None).unwrap();
+        assert_eq!(backend.channel_posts(channel_id)[0].my_reaction, None);
     }
 
     #[test]

@@ -120,6 +120,7 @@
 //! `store::Store`. Without a closure, search falls back to the
 //! cached messages only and says so in `PARITY.md`.
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 /// One archive search hit, field for field the store crate's
@@ -604,6 +605,7 @@ enum PhotoFetch {
     Failed,
 }
 
+#[derive(Clone)]
 struct MessageMeta {
     sender_jid: Option<String>,
     from_me: bool,
@@ -996,16 +998,60 @@ impl PendingOwnProfile {
     }
 }
 
-/// A pre-write reaction standing: the whole tally plus
-/// my own emoji, restored verbatim when the wire
-/// refuses the write.
-type ReactionSnapshot = (Vec<(String, u32)>, Option<String>);
+/// A pre-write reaction standing: my confirmed emoji
+/// and the optimistic emoji that replaced it. The tally
+/// itself is never snapshotted whole, so another
+/// actor's reaction landing while mine is pending
+/// survives my rollback.
+type ReactionSnapshot = PendingWrite<Option<String>>;
 
 /// A removed delete-for-me message awaiting settlement:
-/// the message, its author JID, the from-me flag, the
-/// wire timestamp and the view-once flag, enough to file
-/// it back whole on failure.
-type DeleteForMeSnapshot = (Message, Option<String>, bool, i64, bool);
+/// the message and its whole meta record (media
+/// references and flags, server ID, poll, views, the
+/// per-actor reaction map), so a failure files both
+/// back exactly as they stood.
+type DeleteForMeSnapshot = (Message, Option<MessageMeta>);
+
+/// The fields a revoke tombstone clears, held for a
+/// field-level rollback: a failure restores exactly
+/// these, so a star, pin or edit that landed while the
+/// revoke was pending stands.
+struct RevokeSnapshot {
+    body: String,
+    media_bytes: Option<PhotoBytes>,
+    video_source: Option<crate::model::FetchedVideoSource>,
+    reactions: Vec<(String, u32)>,
+    my_reaction: Option<String>,
+}
+
+/// One optimistic write awaiting settlement: the
+/// confirmed value it replaced and the optimistic value
+/// it painted. Pending writes queue per message in
+/// dispatch order, so a second write before the first
+/// settles keeps its own snapshot, and a failure
+/// restores its confirmed value only while its
+/// optimistic value still stands; a superseded write
+/// hands its confirmed value to the next queued write
+/// instead of clobbering the newer standing.
+type PendingWrite<T> = (T, T);
+
+/// Queued pending writes per message key.
+type PendingMap<T> = BTreeMap<(String, String), VecDeque<T>>;
+
+/// Pop the oldest queued write for one message.
+fn pop_pending<T>(map: &mut PendingMap<T>, key: &(String, String)) -> Option<T> {
+    let queue = map.get_mut(key)?;
+    let value = queue.pop_front();
+    if queue.is_empty() {
+        map.remove(key);
+    }
+    value
+}
+
+/// Queue one optimistic write for one message.
+fn push_pending<T>(map: &mut PendingMap<T>, key: (String, String), value: T) {
+    map.entry(key).or_default().push_back(value);
+}
 
 pub struct LiveBackend {
     commands: CommandSender<WireCommand>,
@@ -1042,31 +1088,29 @@ pub struct LiveBackend {
     /// confirms and clears the entry, a `StarFailed`
     /// restores the snapshot. An unsettled earlier write
     /// keeps its older snapshot.
-    pending_stars: BTreeMap<(String, String), bool>,
-    /// The reaction counterpart of `pending_stars`: the
-    /// pre-write (tally, my standing) a `ReactionFailed`
-    /// or `ChannelReactionFailed` restores whole.
-    pending_reactions: BTreeMap<(String, String), ReactionSnapshot>,
+    pending_stars: PendingMap<PendingWrite<bool>>,
+    /// The reaction counterpart of `pending_stars`: my
+    /// confirmed and optimistic emoji per queued write.
+    /// Channel posts never queue here; their settlement
+    /// is the channel lane's, keyed by server ID.
+    pending_reactions: PendingMap<ReactionSnapshot>,
     /// Pre-write pin values awaiting settlement, the
     /// star rule: `MessagePinChanged` confirms,
     /// `PinFailed` restores.
-    pending_pins: BTreeMap<(String, String), bool>,
-    /// Pre-revoke message snapshots awaiting settlement:
+    pending_pins: PendingMap<PendingWrite<bool>>,
+    /// Pre-revoke field snapshots awaiting settlement:
     /// `MessageRevoked` confirms the tombstone, a
-    /// `RevokeMessageFailed` restores the message whole.
-    pending_revokes: BTreeMap<(String, String), Message>,
+    /// `RevokeMessageFailed` restores the cleared fields.
+    pending_revokes: PendingMap<RevokeSnapshot>,
     /// Removed delete-for-me messages awaiting
-    /// settlement: (message, author JID, from-me, wire
-    /// timestamp, view-once) so a `DeleteForMeFailed`
-    /// files the message back; media references do not
-    /// survive the round trip and re-ask through the
-    /// fetch funnels.
-    pending_delete_for_me: BTreeMap<(String, String), DeleteForMeSnapshot>,
+    /// settlement, message and meta whole, so a
+    /// `DeleteForMeFailed` files both back exactly.
+    pending_delete_for_me: PendingMap<DeleteForMeSnapshot>,
     /// Pre-edit (body, edited mark) snapshots awaiting
     /// wire settlement, the egui `pending_edits` rule:
     /// a `MessageEdited` confirms and clears the entry,
     /// an `EditMessageFailed` restores it verbatim.
-    pending_edits: BTreeMap<(String, String), (String, bool)>,
+    pending_edits: PendingMap<PendingWrite<(String, bool)>>,
     /// Pre-leave archived flags awaiting settlement: a
     /// `LeaveGroupFailed` restores the row, the egui
     /// `pending_leave` rule.
@@ -1823,10 +1867,24 @@ impl LiveBackend {
                     // adjusts the count from their previous
                     // standing this session recorded.
                     let key = (chat_jid.clone(), message_id.clone());
-                    let optimistic = self.pending_reactions.remove(&key).is_some();
                     let mut changed = false;
                     if actor == "Me" {
-                        if !optimistic {
+                        // My echo settles the oldest queued
+                        // write only when it states that
+                        // write's optimistic emoji; another
+                        // actor never touches my queue, and
+                        // a mismatched echo is another
+                        // device moving my standing.
+                        let echo = (!emoji.is_empty()).then(|| emoji.clone());
+                        let settles = self
+                            .pending_reactions
+                            .get(&key)
+                            .and_then(|queue| queue.front())
+                            .is_some_and(|(_, optimistic)| *optimistic == echo);
+                        if settles {
+                            pop_pending(&mut self.pending_reactions, &key);
+                        }
+                        if !settles {
                             if let Some(message) = self.messages.get_mut(&key) {
                                 let next = (!emoji.is_empty()).then(|| emoji.clone());
                                 if message.my_reaction != next {
@@ -1889,7 +1947,7 @@ impl LiveBackend {
             }
             WireEvent::StarChanged { chat_jid, message_id, starred } => {
                 let key = (chat_jid.clone(), message_id.clone());
-                self.pending_stars.remove(&key);
+                pop_pending(&mut self.pending_stars, &key);
                 if let Some(message) = self.messages.get_mut(&key) {
                     if message.starred != starred {
                         message.starred = starred;
@@ -1908,18 +1966,25 @@ impl LiveBackend {
                 // the optimistic star back to the last
                 // confirmed value, the egui settlement rule.
                 let key = (chat_jid.clone(), message_id.clone());
-                if let Some(confirmed) = self.pending_stars.remove(&key) {
-                    if let Some(cached) = self.messages.get_mut(&key) {
-                        if cached.starred != confirmed {
-                            cached.starred = confirmed;
-                            let chat_id = self.ids().chat(&chat_jid);
-                            let port_id = self.ids().message(&chat_jid, &message_id);
-                            self.pending.push(PortEvent::MessageStarChanged {
-                                chat_id,
-                                message_id: port_id,
-                                starred: confirmed,
-                            });
+                if let Some((confirmed, optimistic)) = pop_pending(&mut self.pending_stars, &key) {
+                    let standing = self.messages.get(&key).map(|cached| cached.starred);
+                    if standing == Some(optimistic) {
+                        if let Some(cached) = self.messages.get_mut(&key) {
+                            if cached.starred != confirmed {
+                                cached.starred = confirmed;
+                                let chat_id = self.ids().chat(&chat_jid);
+                                let port_id = self.ids().message(&chat_jid, &message_id);
+                                self.pending.push(PortEvent::MessageStarChanged {
+                                    chat_id,
+                                    message_id: port_id,
+                                    starred: confirmed,
+                                });
+                            }
                         }
+                    } else if let Some(next) =
+                        self.pending_stars.get_mut(&key).and_then(|queue| queue.front_mut())
+                    {
+                        next.0 = confirmed;
                     }
                 }
                 self.last_error = Some(message);
@@ -1941,19 +2006,57 @@ impl LiveBackend {
                     self.last_error = Some(message);
                 } else {
                     let key = (chat_jid.clone(), message_id.clone());
-                    if let Some((tally, confirmed)) = self.pending_reactions.remove(&key) {
+                    if let Some((confirmed, optimistic)) =
+                        pop_pending(&mut self.pending_reactions, &key)
+                    {
+                        // Field-level rollback: only my own
+                        // contribution leaves the tally, so
+                        // reactions other actors landed
+                        // while mine was pending stand. A
+                        // superseded standing (a newer write
+                        // or another device) is not
+                        // clobbered; the confirmed value
+                        // passes to the next queued write.
+                        let mut restored = None;
                         if let Some(cached) = self.messages.get_mut(&key) {
-                            cached.reactions = tally;
-                            if cached.my_reaction != confirmed {
+                            if cached.my_reaction == optimistic {
+                                let mut tally = cached.reactions.clone();
+                                if let Some(old) = &optimistic {
+                                    tally = apply_actor_reaction(&tally, Some(old), "");
+                                }
+                                if let Some(next) = &confirmed {
+                                    tally = apply_actor_reaction(&tally, None, next);
+                                }
+                                cached.reactions = tally;
                                 cached.my_reaction = confirmed.clone();
+                                restored = Some(confirmed.clone());
                             }
-                            let chat_id = self.ids().chat(&chat_jid);
-                            let port_id = self.ids().message(&chat_jid, &message_id);
-                            self.pending.push(PortEvent::MessageReactionChanged {
-                                chat_id,
-                                message_id: port_id,
-                                reaction: confirmed,
-                            });
+                        }
+                        match restored {
+                            Some(reaction) => {
+                                if let Some(meta) = self.message_meta.get_mut(&key) {
+                                    if let Some(cached) = self.messages.get(&key) {
+                                        meta.reactions = cached.reactions.clone();
+                                        meta.my_reaction = cached.my_reaction.clone();
+                                    }
+                                }
+                                let chat_id = self.ids().chat(&chat_jid);
+                                let port_id = self.ids().message(&chat_jid, &message_id);
+                                self.pending.push(PortEvent::MessageReactionChanged {
+                                    chat_id,
+                                    message_id: port_id,
+                                    reaction,
+                                });
+                            }
+                            None => {
+                                if let Some(next) = self
+                                    .pending_reactions
+                                    .get_mut(&key)
+                                    .and_then(|queue| queue.front_mut())
+                                {
+                                    next.0 = confirmed;
+                                }
+                            }
                         }
                     }
                     self.last_error = Some(message.clone());
@@ -1962,7 +2065,7 @@ impl LiveBackend {
             }
             WireEvent::MessageEdited { chat_jid, message_id, new_body } => {
                 let key = (chat_jid.clone(), message_id.clone());
-                self.pending_edits.remove(&key);
+                pop_pending(&mut self.pending_edits, &key);
                 if let Some(message) = self.messages.get_mut(&key) {
                     message.body = new_body;
                     message.edited = true;
@@ -1977,14 +2080,23 @@ impl LiveBackend {
                 // the wire's words are the notice, the
                 // egui rollback.
                 let key = (chat_jid.clone(), message_id.clone());
-                if let Some((body, edited)) = self.pending_edits.remove(&key) {
-                    if let Some(cached) = self.messages.get_mut(&key) {
-                        cached.body = body;
-                        cached.edited = edited;
+                if let Some((confirmed, optimistic)) = pop_pending(&mut self.pending_edits, &key) {
+                    let standing =
+                        self.messages.get(&key).map(|cached| (cached.body.clone(), cached.edited));
+                    if standing.as_ref() == Some(&optimistic) {
+                        if let Some(cached) = self.messages.get_mut(&key) {
+                            cached.body = confirmed.0;
+                            cached.edited = confirmed.1;
+                        }
+                        let chat_id = self.ids().chat(&chat_jid);
+                        let port_id = self.ids().message(&chat_jid, &message_id);
+                        self.pending
+                            .push(PortEvent::MessageEdited { chat_id, message_id: port_id });
+                    } else if let Some(next) =
+                        self.pending_edits.get_mut(&key).and_then(|queue| queue.front_mut())
+                    {
+                        next.0 = confirmed;
                     }
-                    let chat_id = self.ids().chat(&chat_jid);
-                    let port_id = self.ids().message(&chat_jid, &message_id);
-                    self.pending.push(PortEvent::MessageEdited { chat_id, message_id: port_id });
                 }
                 self.last_error = Some(message.clone());
                 self.pending.push(PortEvent::ActionFailed(message));
@@ -1995,7 +2107,7 @@ impl LiveBackend {
                 // the revoke, the surface paints the
                 // deleted label from the flag.
                 let key = (chat_jid.clone(), message_id.clone());
-                self.pending_revokes.remove(&key);
+                pop_pending(&mut self.pending_revokes, &key);
                 if let Some(message) = self.messages.get_mut(&key) {
                     message.deleted = true;
                     message.body.clear();
@@ -2018,20 +2130,48 @@ impl LiveBackend {
             }
             WireEvent::RevokeMessageFailed { chat_jid, message_id, message } => {
                 // The revoke never reached the server: the
-                // message stands whole again.
+                // fields the tombstone cleared stand again,
+                // and only those. A star, pin or edit that
+                // landed while the revoke was pending, and
+                // reactions other actors added meanwhile,
+                // survive the rollback.
                 let key = (chat_jid.clone(), message_id.clone());
-                if let Some(snapshot) = self.pending_revokes.remove(&key) {
-                    let chat_id = snapshot.chat_id;
-                    let port_id = snapshot.id;
-                    self.messages.insert(key, snapshot);
-                    self.pending.push(PortEvent::MessageRevoked { chat_id, message_id: port_id });
+                if let Some(snapshot) = pop_pending(&mut self.pending_revokes, &key) {
+                    if let Some(cached) = self.messages.get_mut(&key) {
+                        if cached.deleted {
+                            cached.deleted = false;
+                            if cached.body.is_empty() {
+                                cached.body = snapshot.body;
+                            }
+                            if cached.media_bytes.is_none() {
+                                cached.media_bytes = snapshot.media_bytes;
+                            }
+                            if cached.video_source.is_none() {
+                                cached.video_source = snapshot.video_source;
+                            }
+                            let mut tally = snapshot.reactions;
+                            for (emoji, count) in &cached.reactions {
+                                for _ in 0..*count {
+                                    tally = apply_actor_reaction(&tally, None, emoji);
+                                }
+                            }
+                            cached.reactions = tally;
+                            if cached.my_reaction.is_none() {
+                                cached.my_reaction = snapshot.my_reaction;
+                            }
+                            let chat_id = cached.chat_id;
+                            let port_id = cached.id;
+                            self.pending
+                                .push(PortEvent::MessageRevoked { chat_id, message_id: port_id });
+                        }
+                    }
                 }
                 self.last_error = Some(message.clone());
                 self.pending.push(PortEvent::ActionFailed(message));
             }
             WireEvent::MessagePinChanged { chat_jid, message_id, pinned } => {
                 let key = (chat_jid.clone(), message_id.clone());
-                self.pending_pins.remove(&key);
+                pop_pending(&mut self.pending_pins, &key);
                 if let Some(message) = self.messages.get_mut(&key) {
                     if message.pinned != pinned {
                         message.pinned = pinned;
@@ -2047,18 +2187,25 @@ impl LiveBackend {
             }
             WireEvent::PinFailed { chat_jid, message_id, message } => {
                 let key = (chat_jid.clone(), message_id.clone());
-                if let Some(confirmed) = self.pending_pins.remove(&key) {
-                    if let Some(cached) = self.messages.get_mut(&key) {
-                        if cached.pinned != confirmed {
-                            cached.pinned = confirmed;
-                            let chat_id = self.ids().chat(&chat_jid);
-                            let port_id = self.ids().message(&chat_jid, &message_id);
-                            self.pending.push(PortEvent::MessagePinChanged {
-                                chat_id,
-                                message_id: port_id,
-                                pinned: confirmed,
-                            });
+                if let Some((confirmed, optimistic)) = pop_pending(&mut self.pending_pins, &key) {
+                    let standing = self.messages.get(&key).map(|cached| cached.pinned);
+                    if standing == Some(optimistic) {
+                        if let Some(cached) = self.messages.get_mut(&key) {
+                            if cached.pinned != confirmed {
+                                cached.pinned = confirmed;
+                                let chat_id = self.ids().chat(&chat_jid);
+                                let port_id = self.ids().message(&chat_jid, &message_id);
+                                self.pending.push(PortEvent::MessagePinChanged {
+                                    chat_id,
+                                    message_id: port_id,
+                                    pinned: confirmed,
+                                });
+                            }
                         }
+                    } else if let Some(next) =
+                        self.pending_pins.get_mut(&key).and_then(|queue| queue.front_mut())
+                    {
+                        next.0 = confirmed;
                     }
                 }
                 self.last_error = Some(message.clone());
@@ -2066,88 +2213,50 @@ impl LiveBackend {
             }
             WireEvent::DeleteForMeFailed { chat_jid, message_id, message } => {
                 // The delete never reached the server: the
-                // removed message files back whole (media
-                // references re-ask through the funnels).
+                // removed message and its meta file back
+                // exactly as they stood, media references,
+                // server ID, poll, views and per-actor
+                // reactions included.
                 let key = (chat_jid.clone(), message_id.clone());
-                if let Some((snapshot, sender_jid, from_me, timestamp, view_once)) =
-                    self.pending_delete_for_me.remove(&key)
-                {
+                if let Some((snapshot, meta)) = pop_pending(&mut self.pending_delete_for_me, &key) {
                     let chat_id = snapshot.chat_id;
                     let port_id = snapshot.id;
-                    let reactions = snapshot.reactions.clone();
-                    let my_reaction = snapshot.my_reaction.clone();
                     self.messages.insert(key.clone(), snapshot);
-                    self.message_meta.insert(
-                        key,
-                        MessageMeta {
-                            sender_jid,
-                            from_me,
-                            timestamp,
-                            is_photo: false,
-                            view_once,
-                            photo_ref: None,
-                            photo_fetch: PhotoFetch::Idle,
-                            is_voice: false,
-                            voice_ref: None,
-                            is_video: false,
-                            video_ref: None,
-                            poster_ref: None,
-                            poster_fetch: PhotoFetch::Idle,
-                            server_id: None,
-                            poll: None,
-                            reactions,
-                            my_reaction,
-                            views: None,
-                            reaction_actors: BTreeMap::new(),
-                        },
-                    );
+                    match meta {
+                        Some(meta) => {
+                            self.message_meta.insert(key, meta);
+                        }
+                        None => {
+                            self.message_meta.remove(&key);
+                        }
+                    }
                     self.pending.push(PortEvent::MessageRevoked { chat_id, message_id: port_id });
                 }
                 self.last_error = Some(message.clone());
                 self.pending.push(PortEvent::ActionFailed(message));
             }
-            WireEvent::ChannelReactionSet { jid, server_id, .. } => {
-                // The optimistic tally stands confirmed;
-                // drop its rollback snapshot.
-                if let Some(key) = self
-                    .message_meta
-                    .iter()
-                    .find(|((chat_jid, _), meta)| {
-                        chat_jid == &jid && meta.server_id == Some(server_id)
-                    })
-                    .map(|(key, _)| key.clone())
-                {
-                    self.pending_reactions.remove(&key);
-                }
+            WireEvent::ChannelReactionSet { .. } => {
+                // Settlement authority for channel reactions
+                // is the channel settlement lane, keyed by
+                // (channel JID, server ID): it owns the
+                // pending queue and the rollback snapshot.
+                // This lane routes picks to that verb and
+                // keeps no second snapshot here, so the
+                // optimistic tally simply stands confirmed.
             }
-            WireEvent::ChannelReactionFailed { jid, server_id, message } => {
-                if let Some(key) = self
-                    .message_meta
-                    .iter()
-                    .find(|((chat_jid, _), meta)| {
-                        chat_jid == &jid && meta.server_id == Some(server_id)
-                    })
-                    .map(|(key, _)| key.clone())
-                {
-                    if let Some((tally, confirmed)) = self.pending_reactions.remove(&key) {
-                        if let Some(cached) = self.messages.get_mut(&key) {
-                            cached.reactions = tally;
-                            cached.my_reaction = confirmed.clone();
-                            let chat_id = cached.chat_id;
-                            let port_id = cached.id;
-                            self.pending.push(PortEvent::MessageReactionChanged {
-                                chat_id,
-                                message_id: port_id,
-                                reaction: confirmed,
-                            });
-                        }
-                    }
-                }
+            WireEvent::ChannelReactionFailed { message, .. } => {
+                // The rollback itself is the settlement
+                // lane's, from its (JID, server ID) queue;
+                // until that lane integrates, the failure
+                // still speaks instead of passing silently.
                 self.last_error = Some(message.clone());
                 self.pending.push(PortEvent::ActionFailed(message));
             }
             WireEvent::MessageDeletedForMe { chat_jid, message_id } => {
-                self.pending_delete_for_me.remove(&(chat_jid.clone(), message_id.clone()));
+                pop_pending(
+                    &mut self.pending_delete_for_me,
+                    &(chat_jid.clone(), message_id.clone()),
+                );
                 let id = self.ids().message(&chat_jid, &message_id);
                 self.messages.remove(&(chat_jid.clone(), message_id.clone()));
                 self.message_meta.remove(&(chat_jid.clone(), message_id));
@@ -4389,7 +4498,23 @@ impl LiveBackend {
             deleted: self.messages.get(&key).is_some_and(|message| message.deleted),
             reply_to,
             quoted_sender: live.quoted_sender.clone(),
-            quoted_body: live.quoted_body.clone(),
+            // A loaded original that stands deleted or
+            // view-once states no excerpt here; the bubble
+            // paints its sealed-safe preview instead. An
+            // original outside the window keeps the wire
+            // excerpt, already filtered at the backend
+            // boundary for sealed and revoked payloads.
+            quoted_body: match live.quoted_id.as_deref() {
+                Some(quoted)
+                    if self
+                        .messages
+                        .get(&(live.chat_jid.clone(), quoted.to_owned()))
+                        .is_some_and(|original| original.deleted || original.view_once) =>
+                {
+                    None
+                }
+                _ => live.quoted_body.clone(),
+            },
             reactions: live.reactions.clone(),
             my_reaction: live.my_reaction.clone(),
             media_bytes,
@@ -5744,6 +5869,30 @@ impl LiveBackend {
     /// builds the target key's participant from it and
     /// refuses without one), my own messages and direct
     /// chats name none.
+    /// Move my reaction in the one tally both surfaces
+    /// read, message and meta together.
+    fn apply_reaction_tally(&mut self, key: &(String, String), reaction: Option<&str>) {
+        if let Some(message) = self.messages.get_mut(key) {
+            let (tally, mine) = match reaction {
+                Some(emoji) => {
+                    apply_my_reaction(&message.reactions, message.my_reaction.as_deref(), emoji)
+                }
+                None => match message.my_reaction.clone() {
+                    Some(old) => apply_my_reaction(&message.reactions, Some(&old), &old),
+                    None => (message.reactions.clone(), None),
+                },
+            };
+            message.reactions = tally;
+            message.my_reaction = mine;
+        }
+        if let Some(meta) = self.message_meta.get_mut(key) {
+            if let Some(message) = self.messages.get(key) {
+                meta.reactions = message.reactions.clone();
+                meta.my_reaction = message.my_reaction.clone();
+            }
+        }
+    }
+
     fn message_target(
         &self,
         id: MessageId,
@@ -6234,15 +6383,7 @@ impl BackendPort for LiveBackend {
             .ok_or(BackendError::UnknownMessage(id))?;
         let meta = self.message_meta.get(&(chat_jid.clone(), message_id.clone()));
         let snapshot = self.messages.get(&(chat_jid.clone(), message_id.clone())).cloned();
-        let rollback = snapshot.map(|message| {
-            (
-                message,
-                meta.and_then(|meta| meta.sender_jid.clone()),
-                meta.is_some_and(|meta| meta.from_me),
-                meta.map_or(0, |meta| meta.timestamp),
-                meta.is_some_and(|meta| meta.view_once),
-            )
-        });
+        let rollback = snapshot.map(|message| (message, meta.cloned()));
         self.send(WireCommand::DeleteMessageForMe {
             chat_jid: chat_jid.clone(),
             message_id: message_id.clone(),
@@ -6252,9 +6393,11 @@ impl BackendPort for LiveBackend {
             message_timestamp: meta.map(|meta| meta.timestamp),
         })?;
         if let Some(rollback) = rollback {
-            self.pending_delete_for_me
-                .entry((chat_jid.clone(), message_id.clone()))
-                .or_insert(rollback);
+            push_pending(
+                &mut self.pending_delete_for_me,
+                (chat_jid.clone(), message_id.clone()),
+                rollback,
+            );
         }
         self.messages.remove(&(chat_jid.clone(), message_id.clone()));
         self.message_meta.remove(&(chat_jid.clone(), message_id));
@@ -6267,6 +6410,9 @@ impl BackendPort for LiveBackend {
     fn delete_message_for_everyone(&mut self, id: MessageId) -> BackendResult<()> {
         self.poll();
         let (key, sender_jid, from_me) = self.message_target(id)?;
+        if self.messages[&key].deleted {
+            return Err(BackendError::Invalid("This message was already deleted."));
+        }
         if key.0.ends_with("@newsletter") {
             // A channel post revokes through the channel
             // contract and stands until
@@ -6286,8 +6432,18 @@ impl BackendPort for LiveBackend {
             sender_jid,
             from_me,
         })?;
-        if let Some(message) = self.messages.get(&key).cloned() {
-            self.pending_revokes.entry(key.clone()).or_insert(message);
+        if let Some(message) = self.messages.get(&key) {
+            push_pending(
+                &mut self.pending_revokes,
+                key.clone(),
+                RevokeSnapshot {
+                    body: message.body.clone(),
+                    media_bytes: message.media_bytes.clone(),
+                    video_source: message.video_source.clone(),
+                    reactions: message.reactions.clone(),
+                    my_reaction: message.my_reaction.clone(),
+                },
+            );
         }
         if let Some(message) = self.messages.get_mut(&key) {
             message.deleted = true;
@@ -6314,6 +6470,9 @@ impl BackendPort for LiveBackend {
         if self.messages[&key].pinned == pinned {
             return Ok(());
         }
+        if pinned && self.messages[&key].deleted {
+            return Err(BackendError::Invalid("A deleted message cannot be pinned."));
+        }
         self.send(WireCommand::PinMessage {
             chat_jid: key.0.clone(),
             message_id: key.1.clone(),
@@ -6327,7 +6486,7 @@ impl BackendPort for LiveBackend {
             },
         })?;
         let previous = self.messages[&key].pinned;
-        self.pending_pins.entry(key.clone()).or_insert(previous);
+        push_pending(&mut self.pending_pins, key.clone(), (previous, pinned));
         if let Some(message) = self.messages.get_mut(&key) {
             message.pinned = pinned;
         }
@@ -6691,7 +6850,8 @@ impl BackendPort for LiveBackend {
         let key = (chat_jid, message_id);
         if let Some(message) = self.messages.get(&key) {
             let previous = (message.body.clone(), message.edited);
-            self.pending_edits.entry(key.clone()).or_insert(previous);
+            let optimistic = (new_body.trim().to_owned(), true);
+            push_pending(&mut self.pending_edits, key.clone(), (previous, optimistic));
         }
         if let Some(message) = self.messages.get_mut(&key) {
             message.body = new_body.trim().to_owned();
@@ -6839,7 +6999,7 @@ impl BackendPort for LiveBackend {
         // Optimistic, with the pre-write value held until
         // the wire settles it (see `pending_stars`).
         let previous = self.messages[&key].starred;
-        self.pending_stars.entry(key.clone()).or_insert(previous);
+        push_pending(&mut self.pending_stars, key.clone(), (previous, starred));
         if let Some(message) = self.messages.get_mut(&key) {
             message.starred = starred;
         }
@@ -6851,56 +7011,73 @@ impl BackendPort for LiveBackend {
     fn set_message_reaction(&mut self, id: MessageId, reaction: Option<&str>) -> BackendResult<()> {
         self.poll();
         let (key, sender_jid, from_me) = self.message_target(id)?;
+        if self.messages[&key].deleted {
+            return Err(BackendError::Invalid("A deleted message cannot be reacted to."));
+        }
         if self.messages[&key].my_reaction.as_deref() == reaction {
             return Ok(());
         }
-        // Dispatch first, the star discipline: the tally
-        // move applies only once the command has left. A
-        // channel update reacts through the channel
-        // contract keyed by server ID; without one loaded
-        // the pick refuses in the loading words instead of
-        // pretending.
+        // A channel post reacts through the channel route
+        // only, never through a second pending snapshot
+        // here: settlement is the channel lane's, keyed by
+        // (channel JID, server ID).
         if key.0.ends_with("@newsletter") {
-            let server_id = self.message_meta.get(&key).and_then(|meta| meta.server_id);
-            let Some(server_id) = server_id else {
-                return Err(BackendError::Invalid(
-                    "This post is still loading. Try again in a moment.",
-                ));
-            };
-            self.send(WireCommand::ReactToChannelUpdate {
-                jid: key.0.clone(),
-                server_id,
-                emoji: reaction.unwrap_or_default().to_owned(),
-            })?;
-        } else {
-            self.send(WireCommand::React {
-                chat_jid: key.0.clone(),
-                message_id: key.1.clone(),
-                sender_jid,
-                from_me,
-                emoji: reaction.unwrap_or_default().to_owned(),
-            })?;
+            return self.set_channel_reaction(id, reaction);
         }
-        let previous =
-            (self.messages[&key].reactions.clone(), self.messages[&key].my_reaction.clone());
-        self.pending_reactions.entry(key.clone()).or_insert(previous);
-        if let Some(message) = self.messages.get_mut(&key) {
-            let (tally, mine) = match reaction {
-                Some(emoji) => {
-                    apply_my_reaction(&message.reactions, message.my_reaction.as_deref(), emoji)
-                }
-                None => match message.my_reaction.clone() {
-                    Some(old) => apply_my_reaction(&message.reactions, Some(&old), &old),
-                    None => (message.reactions.clone(), None),
-                },
-            };
-            message.reactions = tally;
-            message.my_reaction = mine;
+        // Dispatch first, the star discipline: the tally
+        // move applies only once the command has left.
+        self.send(WireCommand::React {
+            chat_jid: key.0.clone(),
+            message_id: key.1.clone(),
+            sender_jid,
+            from_me,
+            emoji: reaction.unwrap_or_default().to_owned(),
+        })?;
+        let previous = self.messages[&key].my_reaction.clone();
+        push_pending(
+            &mut self.pending_reactions,
+            key.clone(),
+            (previous, reaction.map(str::to_owned)),
+        );
+        self.apply_reaction_tally(&key, reaction);
+        let chat_id = self.ids().chat(&key.0);
+        self.pending.push(PortEvent::MessageReactionChanged {
+            chat_id,
+            message_id: id,
+            reaction: reaction.map(str::to_owned),
+        });
+        Ok(())
+    }
+
+    fn set_channel_reaction(&mut self, id: MessageId, reaction: Option<&str>) -> BackendResult<()> {
+        self.poll();
+        let (key, _, _) = self.message_target(id)?;
+        if self.messages[&key].deleted {
+            return Err(BackendError::Invalid("A deleted message cannot be reacted to."));
         }
-        if let Some(meta) = self.message_meta.get_mut(&key) {
-            meta.reactions = self.messages[&key].reactions.clone();
-            meta.my_reaction = self.messages[&key].my_reaction.clone();
+        if self.messages[&key].my_reaction.as_deref() == reaction {
+            return Ok(());
         }
+        // The wire key is the server ID; without one loaded
+        // the pick refuses in the loading words instead of
+        // pretending. No pending snapshot is kept in this
+        // lane: the channel settlement lane owns the queue
+        // keyed by (channel JID, server ID) and its
+        // rollback, and the tally below is the one source
+        // both the conversation and the channels surface
+        // read.
+        let server_id = self.message_meta.get(&key).and_then(|meta| meta.server_id);
+        let Some(server_id) = server_id else {
+            return Err(BackendError::Invalid(
+                "This post is still loading. Try again in a moment.",
+            ));
+        };
+        self.send(WireCommand::ReactToChannelUpdate {
+            jid: key.0.clone(),
+            server_id,
+            emoji: reaction.unwrap_or_default().to_owned(),
+        })?;
+        self.apply_reaction_tally(&key, reaction);
         let chat_id = self.ids().chat(&key.0);
         self.pending.push(PortEvent::MessageReactionChanged {
             chat_id,
@@ -11164,6 +11341,183 @@ mod tests {
             message.reactions,
             vec![("\u{1f44d}".to_owned(), 1), ("\u{1f602}".to_owned(), 1)]
         );
+    }
+
+    #[test]
+    fn reaction_rollback_survives_concurrent_actor_events() {
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        let message_id = live.messages(chat_id).unwrap()[0].id;
+        // My write goes pending; a peer reaction lands
+        // before my failure answers. The peer event must
+        // not drop my snapshot, and my rollback must not
+        // drop the peer count.
+        live.set_message_reaction(message_id, Some("\u{2764}")).unwrap();
+        live.apply_wire_event(WireEvent::ReactionUpdate {
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+            actor: "other@s.whatsapp.net".to_owned(),
+            emoji: "\u{1f44d}".to_owned(),
+        });
+        live.apply_wire_event(WireEvent::ReactionFailed {
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+            message: "refused".to_owned(),
+        });
+        let message = &live.messages(chat_id).unwrap()[0];
+        assert_eq!(message.my_reaction, None);
+        assert_eq!(message.reactions, vec![("\u{1f44d}".to_owned(), 1)]);
+
+        // Two writes queue before either settles: each
+        // failure rolls back to its own confirmed value,
+        // in dispatch order.
+        live.set_message_reaction(message_id, Some("\u{2764}")).unwrap();
+        live.set_message_reaction(message_id, Some("\u{1f602}")).unwrap();
+        live.apply_wire_event(WireEvent::ReactionFailed {
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+            message: "first refused".to_owned(),
+        });
+        // The newer optimistic standing is not clobbered.
+        assert_eq!(live.messages(chat_id).unwrap()[0].my_reaction.as_deref(), Some("\u{1f602}"));
+        live.apply_wire_event(WireEvent::ReactionFailed {
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+            message: "second refused".to_owned(),
+        });
+        let message = &live.messages(chat_id).unwrap()[0];
+        assert_eq!(message.my_reaction, None, "the chain restores the first confirmed value");
+        assert_eq!(message.reactions, vec![("\u{1f44d}".to_owned(), 1)]);
+    }
+
+    #[test]
+    fn revoke_and_delete_rollbacks_restore_fields_and_meta_whole() {
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        let message_id = live.messages(chat_id).unwrap()[0].id;
+        // Star and a peer reaction land while my revoke
+        // is pending; the failure restores the cleared
+        // fields and keeps both.
+        live.delete_message_for_everyone(message_id).unwrap();
+        live.apply_wire_event(WireEvent::StarChanged {
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+            starred: true,
+        });
+        live.apply_wire_event(WireEvent::ReactionUpdate {
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+            actor: "other@s.whatsapp.net".to_owned(),
+            emoji: "\u{1f44d}".to_owned(),
+        });
+        live.apply_wire_event(WireEvent::RevokeMessageFailed {
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+            message: "refused".to_owned(),
+        });
+        let message = &live.messages(chat_id).unwrap()[0];
+        assert!(!message.deleted);
+        assert_eq!(message.body, "Sure, I will send the notes");
+        assert!(message.starred, "concurrent star survives revoke rollback");
+        assert_eq!(message.reactions, vec![("\u{1f44d}".to_owned(), 1)]);
+
+        // Delete-for-me failure files message and meta
+        // back whole: server ID, views and the per-actor
+        // map included.
+        let key = (DM.to_owned(), "m1".to_owned());
+        if let Some(meta) = live.message_meta.get_mut(&key) {
+            meta.server_id = Some(42);
+            meta.views = Some(7);
+        }
+        live.delete_message(message_id).unwrap();
+        assert!(live.messages(chat_id).unwrap().is_empty());
+        live.apply_wire_event(WireEvent::DeleteForMeFailed {
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+            message: "refused".to_owned(),
+        });
+        assert_eq!(live.messages(chat_id).unwrap().len(), 1);
+        let meta = live.message_meta.get(&key).expect("meta restored");
+        assert_eq!(meta.server_id, Some(42));
+        assert_eq!(meta.views, Some(7));
+        assert_eq!(
+            meta.reaction_actors.get("other@s.whatsapp.net").map(String::as_str),
+            Some("\u{1f44d}")
+        );
+    }
+
+    #[test]
+    fn channel_reaction_routes_by_server_id_without_a_second_snapshot() {
+        let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            CHANNEL,
+            "whatNext Updates",
+            LiveChatKind::Channel,
+            1_700_000_300,
+        )));
+        let mut post =
+            LiveMessage::text("p1", CHANNEL, None, "release notes", 1_700_000_300, false);
+        post.server_id = Some(101);
+        live.apply_wire_event(WireEvent::MessageUpsert(post));
+        let chat_id = live.chats(ChatFilter::All, "")[0].id;
+        let message_id = live.messages(chat_id).unwrap()[0].id;
+        live.drain_events();
+        live.set_channel_reaction(message_id, Some("\u{2764}")).unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::ReactToChannelUpdate { jid, server_id, emoji }) => {
+                assert_eq!(jid, CHANNEL);
+                assert_eq!(server_id, 101);
+                assert_eq!(emoji, "\u{2764}");
+            }
+            other => panic!("expected ReactToChannelUpdate, got {other:?}"),
+        }
+        // No msgmenu pending snapshot for channel posts:
+        // settlement is the channel lane's alone.
+        assert!(live.pending_reactions.is_empty());
+        assert_eq!(live.messages(chat_id).unwrap()[0].my_reaction.as_deref(), Some("\u{2764}"));
+        // The message route delegates to the same channel
+        // route instead of queueing its own snapshot.
+        live.set_message_reaction(message_id, None).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::ReactToChannelUpdate { server_id: 101, ref emoji, .. }) if emoji.is_empty()
+        ));
+        assert!(live.pending_reactions.is_empty());
+    }
+
+    #[test]
+    fn tombstone_refuses_reaction_pin_and_second_revoke() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        let message_id = live.messages(chat_id).unwrap()[0].id;
+        live.apply_wire_event(WireEvent::MessageRevoked {
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+        });
+        assert!(live.set_message_reaction(message_id, Some("\u{2764}")).is_err());
+        assert!(live.set_message_pinned(message_id, true, PinDuration::Days7).is_err());
+        assert!(live.delete_message_for_everyone(message_id).is_err());
+        assert!(cmd_rx.try_recv().is_err(), "nothing dispatched for a tombstone");
+    }
+
+    #[test]
+    fn quote_excerpt_drops_when_the_loaded_original_is_deleted() {
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        live.apply_wire_event(WireEvent::MessageRevoked {
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+        });
+        let mut reply = LiveMessage::text(
+            "m2",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "agreed",
+            1_700_000_400,
+            false,
+        );
+        reply.quoted_id = Some("m1".to_owned());
+        reply.quoted_body = Some("Sure, I will send the notes".to_owned());
+        live.apply_wire_event(WireEvent::MessageUpsert(reply));
+        let messages = live.messages(chat_id).unwrap();
+        let reply = messages.iter().find(|message| message.body == "agreed").unwrap();
+        assert_eq!(reply.quoted_body, None, "deleted original states no excerpt");
     }
 
     #[test]
