@@ -1758,7 +1758,9 @@ mod tests {
         assert_eq!(chats[0].name, "Sarah Miller");
         assert_eq!(chats[0].kind, ChatKind::Direct);
         assert_eq!(chats[0].unread_count, 2);
-        assert_eq!(chats[0].last_activity, 1_700_000_300 / 60);
+        // Activity follows the newest message (the photo, a minute
+        // after the roster row), in whole minutes.
+        assert_eq!(chats[0].last_activity, 1_700_000_360 / 60);
         assert_eq!(chats[1].kind, ChatKind::Group);
         // Muted group unread stays out of the badge.
         assert_eq!(live.unread_badge_count(), 2);
