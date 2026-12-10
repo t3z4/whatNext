@@ -90,6 +90,14 @@ backend = { path = "../backend", default-features = false }
 # The chat archive (see the archive feature above for why this
 # is optional). Search is the one archive read the port needs.
 store = { path = "../store", optional = true }
+# The local UTC offset for displayed times (message and
+# chat times are local, like every other client): the
+# system zone name resolved against the compiled-in
+# IANA database, the same pair and versions the egui app
+# crate carries. tz-rs supplies the zone type tzdb's
+# lookups return; tzdb does not re-export it.
+tzdb = "0.6"
+tz-rs = "0.6"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gpui_wgpu = { package = "gpui_ce_wgpu", version = "0.1", optional = true }

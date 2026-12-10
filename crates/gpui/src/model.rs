@@ -5,9 +5,12 @@
 //! conversation, status, channels, communities, calls, settings) can be
 //! sliced and tested against the same contract before real data is wired in.
 //!
-//! Time is modelled as whole minutes since a fixed demo epoch. The clock
-//! only moves when a message is sent or received, which keeps ordering,
-//! previews, and tests fully deterministic.
+//! Time is modelled as whole minutes on a wall-clock grid: the demo
+//! dataset counts from a fixed demo epoch, and the live adapter maps
+//! wire timestamps onto the device's local wall clock, so clock and
+//! day labels read local time. The demo clock only moves when a
+//! message is sent or received, which keeps ordering, previews, and
+//! tests fully deterministic.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -1215,7 +1218,7 @@ impl DemoModel {
     }
 }
 
-/// `HH:MM` clock label for a demo-epoch timestamp.
+/// `HH:MM` clock label for a wall-clock minute value.
 #[must_use]
 pub fn format_clock(minutes: i64) -> String {
     let minute_of_day = minutes.rem_euclid(MINUTES_PER_DAY);
