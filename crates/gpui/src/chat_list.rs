@@ -78,6 +78,76 @@ const HEADER_DISC: f32 = 40.0;
 /// Text column offset from the row's left edge (ui-kit `TEXT_X`):
 /// the 49 pt avatar ends at 56.5, the text starts at 68.
 const TEXT_X: f32 = 68.0;
+/// The hover chevron's square, the egui `hover_menu_rect`
+/// measure, and the snippet reserve it keeps: the square
+/// plus its 6 pt gap plus the text column's 6 pt right
+/// padding, so the preview truncates 40 pt short of the
+/// row's right edge while the chevron stands.
+pub const CHEVRON_SIZE: f32 = 28.0;
+/// The preview truncation reserve while the chevron stands.
+pub const CHEVRON_RESERVE: f32 = 40.0;
+
+/// Focus stop ids for the header kebab and the selection
+/// bar, the same strings the elements stamp, so the
+/// shell registry, the painted ring and the keyboard
+/// activation cannot disagree about identity.
+pub const FOCUS_KEBAB: &str = "chat-list-menu";
+/// The selection bar's close stop.
+pub const FOCUS_SELECTION_CLOSE: &str = "chat-list-selection-close";
+/// The selection bar's archive stop.
+pub const FOCUS_SELECTION_ARCHIVE: &str = "chat-list-selection-archive";
+/// The selection bar's mute stop.
+pub const FOCUS_SELECTION_MUTE: &str = "chat-list-selection-mute";
+/// The selection bar's mark-read stop.
+pub const FOCUS_SELECTION_READ: &str = "chat-list-selection-read";
+/// The selection bar's delete stop.
+pub const FOCUS_SELECTION_DELETE: &str = "chat-list-selection-delete";
+/// The row list's own stop.
+pub const FOCUS_LIST: &str = "chat-list";
+
+/// The action one header or selection-bar focus stop
+/// activates on Enter or Space, the keyboard door to the
+/// same picks the pointer makes. `None` for any other
+/// stop, the row list included: its Enter opens or
+/// toggles the focused row through the list walk.
+#[must_use]
+pub fn control_action(stop: &str) -> Option<ChatListAction> {
+    match stop {
+        FOCUS_KEBAB => Some(ChatListAction::OpenMenu),
+        FOCUS_SELECTION_CLOSE => Some(ChatListAction::SelectionClose),
+        FOCUS_SELECTION_ARCHIVE => Some(ChatListAction::SelectionBulk(BulkAction::Archive)),
+        FOCUS_SELECTION_MUTE => Some(ChatListAction::SelectionBulk(BulkAction::Mute)),
+        FOCUS_SELECTION_READ => Some(ChatListAction::SelectionBulk(BulkAction::MarkRead)),
+        FOCUS_SELECTION_DELETE => Some(ChatListAction::SelectionBulk(BulkAction::Delete)),
+        _ => None,
+    }
+}
+
+/// The focus stop one selection-bar bulk action stands
+/// on, so a pointer pick and the keyboard record agree.
+#[must_use]
+pub fn bulk_focus_stop(action: BulkAction) -> &'static str {
+    match action {
+        BulkAction::Archive => FOCUS_SELECTION_ARCHIVE,
+        BulkAction::Mute => FOCUS_SELECTION_MUTE,
+        BulkAction::MarkRead => FOCUS_SELECTION_READ,
+        BulkAction::Delete => FOCUS_SELECTION_DELETE,
+    }
+}
+
+/// Where the hover chevron stands inside the snippet
+/// line: absolute at its right end, ending 4 pt short of
+/// the row's right edge (the text column pads 6, so 2 pt
+/// past the line's right edge) and centred on the line,
+/// overlaying the pin and badge end exactly as the egui
+/// `hover_menu_rect` overlays them. Returns the right
+/// and top offsets; the chevron never stands in flow, so
+/// its 28 pt square cannot raise the text column or
+/// shift the title when it appears.
+#[must_use]
+pub fn chevron_offsets(snippet_height: f32) -> (f32, f32) {
+    (-2.0, (snippet_height - CHEVRON_SIZE) / 2.0)
+}
 
 /// Caller-owned list state: the scroll handle that must survive
 /// across frames for `uniform_list` to keep its position.
@@ -180,7 +250,7 @@ pub fn render<T: 'static>(
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
 ) -> Div {
-    render_localized(theme, model, state, Locale::default(), None, true, cx, on_action)
+    render_localized(theme, model, state, Locale::default(), None, Some(FOCUS_LIST), cx, on_action)
 }
 
 /// [`render`] in the caller's locale: core strings and every
@@ -192,7 +262,7 @@ pub fn render_localized<T: 'static>(
     state: &ChatListState,
     locale: Locale,
     selection: Option<&ChatSelection>,
-    list_focused: bool,
+    focused_stop: Option<&str>,
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
 ) -> Div {
@@ -205,7 +275,7 @@ pub fn render_localized<T: 'static>(
         locale,
         selection,
         state.hovered,
-        if list_focused { state.focused } else { None },
+        if focused_stop == Some(FOCUS_LIST) { state.focused } else { None },
     )
     .into();
     let mut panel = div()
@@ -219,12 +289,20 @@ pub fn render_localized<T: 'static>(
         .border_r_1()
         .border_color(theme.colors.border.gpui())
         .text_color(theme.colors.text_primary.gpui())
-        .child(header(theme, archived, locale, cx, on_action));
+        .child(header(theme, archived, locale, focused_stop, cx, on_action));
     // The selection bar stands under the header while
     // Select chats stands, the egui placement: close, the
     // live count, and the bulk actions.
     if let Some(selection) = selection {
-        panel = panel.child(selection_bar(theme, model, selection, locale, cx, on_action));
+        panel = panel.child(selection_bar(
+            theme,
+            model,
+            selection,
+            locale,
+            focused_stop,
+            cx,
+            on_action,
+        ));
     }
     if archived {
         panel = panel.child(archived_explainer(theme, locale));
@@ -251,6 +329,7 @@ fn header<T: 'static>(
     theme: Theme,
     archived: bool,
     locale: Locale,
+    focused_stop: Option<&str>,
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
 ) -> Div {
@@ -268,6 +347,7 @@ fn header<T: 'static>(
                 i18n::t("common.back", locale).to_owned(),
                 theme.colors.text_secondary,
                 None,
+                false,
                 cx,
                 on_action,
                 ChatListAction::SelectFilter(ChatFilter::All),
@@ -277,11 +357,12 @@ fn header<T: 'static>(
     row.child(div().flex_1().min_w(px(0.0)).child(title))
         .child(icon_disc(
             theme,
-            "chat-list-menu",
+            FOCUS_KEBAB,
             Icon::MoreVert,
             i18n::t("conversation.more_options", locale).to_owned(),
             theme.colors.text_secondary,
             None,
+            focused_stop == Some(FOCUS_KEBAB),
             cx,
             on_action,
             ChatListAction::OpenMenu,
@@ -293,6 +374,7 @@ fn header<T: 'static>(
             i18n::t("chats.new_chat", locale).to_owned(),
             theme.colors.on_accent,
             Some(theme.colors.accent),
+            false,
             cx,
             on_action,
             ChatListAction::NewChat,
@@ -309,6 +391,7 @@ fn icon_disc<T: 'static>(
     label: String,
     ink: Color,
     fill: Option<Color>,
+    focused: bool,
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
     action: ChatListAction,
@@ -316,6 +399,7 @@ fn icon_disc<T: 'static>(
     let hover =
         fill.map_or(theme.colors.bg_search, |fill| fill.mix(theme.colors.text_primary, 0.08));
     a11y::button(label)
+        .with_accessibility_id(id)
         .apply(
             div()
                 .id(id)
@@ -326,6 +410,7 @@ fn icon_disc<T: 'static>(
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
+                .when(focused, |disc| disc.border_2().border_color(theme.colors.focus_ring.gpui()))
                 .when_some(fill, |disc, fill| disc.bg(fill.gpui()))
                 .hover(move |style| style.bg(hover.gpui()))
                 .child(icons::element_resting(icon, icons::SIZE_MENU, ink)),
@@ -931,7 +1016,9 @@ fn snippet_line<T: 'static>(
     on_action: ChatListHandler<T>,
 ) -> Div {
     let colors = theme.colors;
-    let mut line = div().flex().items_center().gap(px(theme.spacing.s1_5));
+    // Relative, so the hover chevron can stand absolute
+    // over the line's right end without raising it.
+    let mut line = div().relative().flex().items_center().gap(px(theme.spacing.s1_5));
     if let Some(draft) = &row.draft {
         line = line
             .child(
@@ -951,14 +1038,19 @@ fn snippet_line<T: 'static>(
         line = line.child(preview_text(theme, row.preview.clone()));
     }
     if row.hovered && !row.selecting {
-        // The hover chevron at the snippet line's right
-        // end, the visible door to the same menu a
-        // right-click opens; the pin and badge rest
-        // covered under it while it stands, as in the
-        // reference. Its click anchors the menu under
-        // the chevron and never opens the chat: the
-        // click event carries the point, and the shell
-        // opens the menu instead of the row.
+        // The hover chevron absolute at the snippet
+        // line's right end, the visible door to the same
+        // menu a right-click opens; the pin and badge
+        // rest covered under it while it stands, as in
+        // the reference, and the preview keeps its 40 pt
+        // truncation reserve through a zero-height spacer
+        // where the square overlays. In flow the 28 pt
+        // square raised the text column and shifted the
+        // title 4 pt on hover; absolute, nothing moves.
+        // Its click anchors the menu under the chevron
+        // and never opens the chat.
+        line = line.child(div().w(px(CHEVRON_SIZE)).h(px(0.0)).flex_none());
+        let (chevron_right, chevron_top) = chevron_offsets(theme.type_scale.leading_body2);
         let id = row.id;
         // The chevron's painted bounds, captured at
         // prepaint: the menu anchors at the chevron
@@ -971,8 +1063,10 @@ fn snippet_line<T: 'static>(
                 .apply(
                     div()
                         .id(("chat-list-row-menu", id.0 as usize))
-                        .relative()
-                        .size(px(28.0))
+                        .absolute()
+                        .right(px(chevron_right))
+                        .top(px(chevron_top))
+                        .size(px(CHEVRON_SIZE))
                         .flex_none()
                         .rounded(px(theme.radius.micro))
                         .bg(surface.gpui())
@@ -1082,6 +1176,7 @@ fn selection_bar<T: 'static>(
     model: &DemoModel,
     selection: &ChatSelection,
     locale: Locale,
+    focused_stop: Option<&str>,
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
 ) -> Div {
@@ -1099,9 +1194,10 @@ fn selection_bar<T: 'static>(
         .gap(px(theme.spacing.s2))
         .child(selection_button(
             theme,
-            "chat-list-selection-close",
+            FOCUS_SELECTION_CLOSE,
             Icon::X,
             i18n::t("common.close", locale).to_owned(),
+            focused_stop == Some(FOCUS_SELECTION_CLOSE),
             cx,
             on_action,
             ChatListAction::SelectionClose,
@@ -1122,36 +1218,40 @@ fn selection_bar<T: 'static>(
         bar = bar
             .child(selection_button(
                 theme,
-                "chat-list-selection-archive",
+                FOCUS_SELECTION_ARCHIVE,
                 Icon::Archive,
                 i18n::t(rowmenu::archive_label_key(all_archived), locale).to_owned(),
+                focused_stop == Some(FOCUS_SELECTION_ARCHIVE),
                 cx,
                 on_action,
                 ChatListAction::SelectionBulk(BulkAction::Archive),
             ))
             .child(selection_button(
                 theme,
-                "chat-list-selection-mute",
+                FOCUS_SELECTION_MUTE,
                 Icon::BellOff,
                 i18n::t("chats.mute_selected", locale).to_owned(),
+                focused_stop == Some(FOCUS_SELECTION_MUTE),
                 cx,
                 on_action,
                 ChatListAction::SelectionBulk(BulkAction::Mute),
             ))
             .child(selection_button(
                 theme,
-                "chat-list-selection-read",
+                FOCUS_SELECTION_READ,
                 Icon::CheckCircle,
                 i18n::t("chats.mark_read_selected", locale).to_owned(),
+                focused_stop == Some(FOCUS_SELECTION_READ),
                 cx,
                 on_action,
                 ChatListAction::SelectionBulk(BulkAction::MarkRead),
             ))
             .child(selection_button(
                 theme,
-                "chat-list-selection-delete",
+                FOCUS_SELECTION_DELETE,
                 Icon::Delete,
                 delete_label,
+                focused_stop == Some(FOCUS_SELECTION_DELETE),
                 cx,
                 on_action,
                 ChatListAction::SelectionBulk(BulkAction::Delete),
@@ -1167,12 +1267,14 @@ fn selection_button<T: 'static>(
     id: &'static str,
     icon: Icon,
     label: String,
+    focused: bool,
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
     action: ChatListAction,
 ) -> Stateful<Div> {
     let colors = theme.colors;
     a11y::button(label)
+        .with_accessibility_id(id)
         .apply(
             div()
                 .id(id)
@@ -1183,6 +1285,7 @@ fn selection_button<T: 'static>(
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
+                .when(focused, |button| button.border_2().border_color(colors.focus_ring.gpui()))
                 .hover(move |style| style.bg(colors.bg_search.gpui()))
                 .child(icons::element_resting(icon, icons::SIZE_MENU, colors.text_secondary)),
         )
@@ -1370,6 +1473,35 @@ mod tests {
         model.clear_search();
         model.set_filter(ChatFilter::Unread);
         assert!(!show_archived_entry(&model));
+    }
+
+    #[test]
+    fn chevron_overlays_without_raising_the_snippet_line() {
+        // Centred on the 20 pt snippet line, ending 4 pt
+        // short of the row edge: the text column pads 6,
+        // so the square stands 2 past the line's edge.
+        assert_eq!(chevron_offsets(20.0), (-2.0, -4.0));
+        // The reserve the preview truncates against: the
+        // square, its 6 pt gap and the 6 pt column pad.
+        assert_eq!(CHEVRON_RESERVE, CHEVRON_SIZE + 6.0 + 6.0);
+    }
+
+    #[test]
+    fn control_stops_activate_their_pointer_picks() {
+        assert_eq!(control_action(FOCUS_KEBAB), Some(ChatListAction::OpenMenu));
+        assert_eq!(control_action(FOCUS_SELECTION_CLOSE), Some(ChatListAction::SelectionClose));
+        for action in
+            [BulkAction::Archive, BulkAction::Mute, BulkAction::MarkRead, BulkAction::Delete]
+        {
+            assert_eq!(
+                control_action(bulk_focus_stop(action)),
+                Some(ChatListAction::SelectionBulk(action))
+            );
+        }
+        // The row list and foreign stops activate nothing
+        // here; the list walk owns its Enter.
+        assert_eq!(control_action(FOCUS_LIST), None);
+        assert_eq!(control_action("nav-chats"), None);
     }
 
     #[test]

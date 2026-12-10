@@ -525,6 +525,13 @@ impl ChatFilter {
         if chat.locked {
             return false;
         }
+        // Channels live in the Channels list, not in the
+        // chat lists, the egui filter rule: a channel
+        // passes only the Archived destination, where an
+        // archived channel lands in its state folder.
+        if chat.is_channel() {
+            return self == Self::Archived && chat.archived;
+        }
         match self {
             Self::All => !chat.archived,
             Self::Unread => !chat.archived && chat.unread_count > 0,
@@ -1807,12 +1814,13 @@ impl DemoModel {
     }
 
     /// Badge count: unread messages outside the archive, muted chats
-    /// excluded, matching the native rail badge.
+    /// and channels excluded, matching the native rail badge:
+    /// channel unread posts belong to the Channels surface.
     #[must_use]
     pub fn unread_badge_count(&self) -> u32 {
         self.chats
             .iter()
-            .filter(|chat| !chat.archived && !chat.muted)
+            .filter(|chat| !chat.archived && !chat.muted && !chat.is_channel())
             .map(|chat| chat.unread_count)
             .sum()
     }
@@ -3185,12 +3193,22 @@ mod tests {
         assert!(channel.is_channel() && !channel.is_group() && !channel.is_broadcast());
         assert!(broadcast.is_broadcast() && !broadcast.is_group() && !broadcast.is_channel());
         // The Groups chip is groups only, the native set:
-        // neither a channel nor a broadcast list joins it,
-        // and both still ride the All list.
+        // neither a channel nor a broadcast list joins it.
+        // The broadcast list still rides the All list; the
+        // channel lives in the Channels list and passes
+        // no chat-list filter, the egui rule, until it
+        // stands archived in its state folder.
         assert!(!ChatFilter::Groups.matches(&channel));
         assert!(!ChatFilter::Groups.matches(&broadcast));
-        assert!(ChatFilter::All.matches(&channel));
+        assert!(!ChatFilter::All.matches(&channel));
+        assert!(!ChatFilter::Unread.matches(&channel));
+        assert!(!ChatFilter::Favorites.matches(&channel));
+        assert!(!ChatFilter::Archived.matches(&channel));
         assert!(ChatFilter::All.matches(&broadcast));
+        let mut archived_channel = channel.clone();
+        archived_channel.archived = true;
+        assert!(ChatFilter::Archived.matches(&archived_channel));
+        assert!(!ChatFilter::All.matches(&archived_channel));
     }
 
     #[test]

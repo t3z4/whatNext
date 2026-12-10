@@ -146,10 +146,15 @@ impl RowMenuRow {
 }
 
 /// The rows one chat's menu carries, in native order. A
-/// group, channel or broadcast chat carries no Block row,
-/// exactly the egui gating (direct chats only).
+/// group or broadcast chat carries no Block row, exactly
+/// the egui gating (direct chats only). A channel carries
+/// no row menu at all: channels live in the Channels
+/// list, never the chat list, the egui filter rule.
 #[must_use]
 pub fn row_menu_rows(chat: &Chat) -> Vec<RowMenuRow> {
+    if chat.is_channel() {
+        return Vec::new();
+    }
     let mut rows = vec![
         RowMenuRow::SetArchived(!chat.archived),
         if chat.muted { RowMenuRow::Unmute } else { RowMenuRow::Mute },
@@ -221,9 +226,26 @@ pub fn mute_flyout_origin(
     (x, y)
 }
 
-/// The list kebab's measured width, the egui
-/// `KEBAB_MENU_WIDTH`.
-pub const KEBAB_MENU_W: f32 = 220.0;
+/// The kebab menu's hug floor and cap, the egui popup
+/// menu range (`MENU_MIN_W`..=`MENU_MAX_W` in ui-kit):
+/// the menu is as wide as its longest row, never a fixed
+/// slab, the caller's 220 pt only a legacy ceiling the
+/// rows already cap under.
+pub const KEBAB_MENU_MIN_W: f32 = 168.0;
+/// The kebab hug cap; a longer label truncates instead
+/// of widening the menu.
+pub const KEBAB_MENU_MAX_W: f32 = 256.0;
+
+/// The kebab width hugging its longest label: the 38 pt
+/// label inset of a standard menu row plus the label at
+/// the caption step plus the 16 pt right padding,
+/// clamped to the egui popup range. The label width is
+/// estimated per character because the shell has no text
+/// measure at menu-open time, the row menu's rule.
+#[must_use]
+pub fn kebab_menu_width(longest_label_chars: usize) -> f32 {
+    (38.0 + longest_label_chars as f32 * 6.2 + 16.0).clamp(KEBAB_MENU_MIN_W, KEBAB_MENU_MAX_W)
+}
 
 /// One row of the chat-list kebab. The native personal
 /// rows stand first in native order (New group, Starred,
@@ -526,8 +548,9 @@ pub struct BulkPlan {
 /// label says unarchive then.
 #[must_use]
 pub fn selection_all_archived(selection: &ChatSelection, roster: &[Chat]) -> bool {
-    selection.count() > 0
-        && roster.iter().filter(|chat| selection.contains(chat.id)).all(|chat| chat.archived)
+    let picked: Vec<&Chat> =
+        roster.iter().filter(|chat| selection.contains(chat.id) && !chat.is_channel()).collect();
+    !picked.is_empty() && picked.iter().all(|chat| chat.archived)
 }
 
 /// The bar's archive label key for the standing selection.
@@ -543,7 +566,11 @@ pub fn archive_label_key(all_archived: bool) -> &'static str {
 /// Plan one bulk pick against the roster as it stands.
 #[must_use]
 pub fn bulk_plan(action: BulkAction, selection: &ChatSelection, roster: &[Chat]) -> BulkPlan {
-    let picked: Vec<&Chat> = roster.iter().filter(|chat| selection.contains(chat.id)).collect();
+    // A channel never rides a bulk pick, however it
+    // entered the selection: channels live in the
+    // Channels list, the egui filter rule.
+    let picked: Vec<&Chat> =
+        roster.iter().filter(|chat| selection.contains(chat.id) && !chat.is_channel()).collect();
     let archive_target = picked.iter().any(|chat| !chat.archived);
     let ids = match action {
         BulkAction::Archive | BulkAction::Delete => picked.iter().map(|chat| chat.id).collect(),
@@ -553,6 +580,22 @@ pub fn bulk_plan(action: BulkAction, selection: &ChatSelection, roster: &[Chat])
         }
     };
     BulkPlan { action, ids, archive_target }
+}
+
+/// Whether one bulk archive dispatch closes the open
+/// pane: only an accepted archive of the open chat does,
+/// the single row's dispatch-first rule. A refused
+/// dispatch leaves the pane standing on the chat that
+/// never archived.
+#[must_use]
+pub fn bulk_archive_closes_pane(
+    action: BulkAction,
+    archive_target: bool,
+    open_chat: Option<ChatId>,
+    id: ChatId,
+    accepted: bool,
+) -> bool {
+    accepted && action == BulkAction::Archive && archive_target && open_chat == Some(id)
 }
 
 /// Where keyboard focus lands in the visible row list:
@@ -719,6 +762,39 @@ mod tests {
         let delete = bulk_plan(BulkAction::Delete, &selection, &roster);
         assert_eq!(delete.ids.len(), 2);
     }
+
+    #[test]
+    fn bulk_archive_closes_the_pane_only_when_accepted() {
+        let open = Some(ChatId(1));
+        assert!(bulk_archive_closes_pane(BulkAction::Archive, true, open, ChatId(1), true));
+        // A refused dispatch leaves the pane standing.
+        assert!(!bulk_archive_closes_pane(BulkAction::Archive, true, open, ChatId(1), false));
+        // Unarchiving, another chat, and other actions
+        // never close it.
+        assert!(!bulk_archive_closes_pane(BulkAction::Archive, false, open, ChatId(1), true));
+        assert!(!bulk_archive_closes_pane(BulkAction::Archive, true, open, ChatId(2), true));
+        assert!(!bulk_archive_closes_pane(BulkAction::Delete, true, open, ChatId(1), true));
+        assert!(!bulk_archive_closes_pane(BulkAction::Archive, true, None, ChatId(1), true));
+    }
+
+    #[test]
+    fn channel_carries_no_row_menu_and_no_bulk_pick() {
+        let mut channel = demo_chat(1);
+        channel.kind = ChatKind::Channel;
+        assert!(row_menu_rows(&channel).is_empty());
+        let roster = vec![channel, demo_chat(3)];
+        let mut selection = ChatSelection::new();
+        selection.toggle(ChatId(1));
+        selection.toggle(ChatId(3));
+        for action in
+            [BulkAction::Archive, BulkAction::Mute, BulkAction::MarkRead, BulkAction::Delete]
+        {
+            let plan = bulk_plan(action, &selection, &roster);
+            assert!(!plan.ids.contains(&ChatId(1)), "{action:?} reaches no channel");
+        }
+        assert!(!selection_all_archived(&selection, &roster));
+    }
+
     #[test]
     fn kebab_rows_carry_the_native_set_and_business_gating() {
         let personal = kebab_rows(false);
@@ -737,7 +813,15 @@ mod tests {
         let business = kebab_rows(true);
         assert_eq!(business[2], KebabRow::Labels, "Labels after Starred, the native slot");
         assert!(business.contains(&KebabRow::BusinessTools));
-        assert_eq!(KEBAB_MENU_W, 220.0);
+        // The kebab hugs its longest label inside the
+        // egui popup range, never the fixed 220 slab:
+        // short labels rest on the floor, a long locale
+        // label widens past it, and the cap truncates.
+        assert_eq!(kebab_menu_width(0), KEBAB_MENU_MIN_W);
+        assert_eq!(kebab_menu_width(16), KEBAB_MENU_MIN_W);
+        assert!(kebab_menu_width(24) > KEBAB_MENU_MIN_W);
+        assert!(kebab_menu_width(24) < 220.0);
+        assert_eq!(kebab_menu_width(100), KEBAB_MENU_MAX_W);
     }
 
     #[test]

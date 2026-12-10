@@ -1161,6 +1161,14 @@ fn menu_row<T: 'static>(
             .text_color(ink.gpui())
             .text_size(px(if context { theme.type_scale.body2 } else { theme.type_scale.caption }))
             .when(highlighted, |row| row.bg(wash.gpui()))
+            // A surface reporting hovers washes the row
+            // under the pointer at once, the egui menu row
+            // rule; the hover report then moves the one
+            // keyboard highlight onto the same row, so
+            // the two never stand apart.
+            .when(item.pickable() && on_hover.is_some(), |row| {
+                row.hover(move |style| style.bg(wash.gpui()))
+            })
             .when(item.pickable(), |row| row.cursor_pointer()),
     );
     let row = if gutter_w > 0.0 {
@@ -1272,6 +1280,37 @@ pub fn menu<T: 'static>(
     cx: &mut Context<T>,
     on_pick: PickHandler<T>,
 ) -> Div {
+    menu_full(theme, state, items, width, id_prefix, cx, on_pick, None)
+}
+
+/// [`menu`] reporting row hovers, so the pointer washes
+/// its row and the one highlight follows it, the egui
+/// popup menu rule.
+#[allow(clippy::too_many_arguments)]
+pub fn menu_with_hover<T: 'static>(
+    theme: Theme,
+    state: &MenuState,
+    items: &[MenuItem],
+    width: f32,
+    id_prefix: &'static str,
+    cx: &mut Context<T>,
+    on_pick: PickHandler<T>,
+    on_hover: PickHandler<T>,
+) -> Div {
+    menu_full(theme, state, items, width, id_prefix, cx, on_pick, Some(on_hover))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn menu_full<T: 'static>(
+    theme: Theme,
+    state: &MenuState,
+    items: &[MenuItem],
+    width: f32,
+    id_prefix: &'static str,
+    cx: &mut Context<T>,
+    on_pick: PickHandler<T>,
+    on_hover: Option<PickHandler<T>>,
+) -> Div {
     let rows: Vec<gpui::Stateful<Div>> = items
         .iter()
         .enumerate()
@@ -1285,7 +1324,7 @@ pub fn menu<T: 'static>(
                 id_prefix,
                 cx,
                 on_pick,
-                None,
+                on_hover,
             )
         })
         .collect();
@@ -1375,6 +1414,7 @@ pub fn context_menu_capped<T: 'static>(
     id_prefix: &'static str,
     cx: &mut Context<T>,
     on_pick: PickHandler<T>,
+    on_hover: PickHandler<T>,
     header: Option<Div>,
 ) -> Stateful<Div> {
     context_menu_full(
@@ -1387,7 +1427,7 @@ pub fn context_menu_capped<T: 'static>(
         id_prefix,
         cx,
         on_pick,
-        None,
+        Some(on_hover),
         header,
     )
 }

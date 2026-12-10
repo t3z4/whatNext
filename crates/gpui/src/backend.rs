@@ -3972,7 +3972,11 @@ impl BackendPort for DemoBackend {
     }
 
     fn clear_chat(&mut self, id: ChatId, keep_starred: bool) -> BackendResult<()> {
-        self.require_chat(id)?;
+        // A channel is never cleared from the chat list:
+        // it lives in the Channels list, the egui rule.
+        if self.require_chat(id)?.is_channel() {
+            return Err(BackendError::Unsupported("clearing a channel chat"));
+        }
         self.model.clear_chat(id, keep_starred);
         self.events.push(BackendEvent::ChatCleared(id));
         self.push_chat_upsert(id);
@@ -3980,7 +3984,9 @@ impl BackendPort for DemoBackend {
     }
 
     fn delete_chat(&mut self, id: ChatId) -> BackendResult<()> {
-        self.require_chat(id)?;
+        if self.require_chat(id)?.is_channel() {
+            return Err(BackendError::Unsupported("deleting a channel chat"));
+        }
         self.model.delete_chat(id);
         self.events.push(BackendEvent::ChatDeleted(id));
         Ok(())

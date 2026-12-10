@@ -7430,6 +7430,12 @@ impl BackendPort for LiveBackend {
 
     fn clear_chat(&mut self, id: ChatId, keep_starred: bool) -> BackendResult<()> {
         self.poll();
+        // A channel is never cleared from the chat list:
+        // it lives in the Channels list, the egui rule,
+        // so no wire command leaves for one.
+        if self.chat(id)?.is_channel() {
+            return Err(BackendError::Unsupported("clearing a channel chat"));
+        }
         let jid = self.chat_jid(id)?;
         // Dispatch only: the local clear is the confirming
         // `ChatCleared` report's, never this call's.
@@ -7438,6 +7444,9 @@ impl BackendPort for LiveBackend {
 
     fn delete_chat(&mut self, id: ChatId) -> BackendResult<()> {
         self.poll();
+        if self.chat(id)?.is_channel() {
+            return Err(BackendError::Unsupported("deleting a channel chat"));
+        }
         let jid = self.chat_jid(id)?;
         self.send(WireCommand::DeleteChat { chat_jid: jid })
     }
@@ -12748,7 +12757,10 @@ mod tests {
             LiveMessage::text("p1", CHANNEL, None, "release notes", 1_700_000_300, false);
         post.server_id = Some(101);
         live.apply_wire_event(WireEvent::MessageUpsert(post));
-        let chat_id = live.chats(ChatFilter::All, "")[0].id;
+        // The channel stands in the roster, never the
+        // chat list, so its id resolves by JID.
+        assert!(live.chats(ChatFilter::All, "").is_empty());
+        let chat_id = live.chat_id_for_jid(CHANNEL).expect("channel roster row");
         let message_id = live.messages(chat_id).unwrap()[0].id;
         live.drain_events();
         live.set_message_reaction(message_id, Some("\u{2764}")).unwrap();
@@ -13128,16 +13140,23 @@ mod tests {
             1_700_000_500,
         )));
 
+        // The channel lives in the Channels list, never
+        // the chat list, the egui filter rule: only the
+        // broadcast list rides All.
         let chats = live.chats(ChatFilter::All, "");
-        assert_eq!(chats.len(), 2);
-        let kinds: Vec<ChatKind> = chats.iter().map(|chat| chat.kind).collect();
-        assert!(kinds.contains(&ChatKind::Channel));
-        assert!(kinds.contains(&ChatKind::Broadcast));
+        assert_eq!(chats.len(), 1);
+        assert_eq!(chats[0].kind, ChatKind::Broadcast);
         // Neither joins the Groups chip.
         assert!(live.chats(ChatFilter::Groups, "").is_empty());
         // The rail badge excludes the channel (its own
         // badge counts it) and keeps the broadcast list.
         assert_eq!(live.unread_badge_count(), 1);
+        // Clear and delete refuse a channel whole: no
+        // wire command leaves for one.
+        let channel_id = live.chat_id_for_jid(CHANNEL).expect("channel roster row");
+        assert!(live.clear_chat(channel_id, false).is_err());
+        assert!(live.delete_chat(channel_id).is_err());
+        assert!(_cmd_rx.try_recv().is_err(), "no wire command for a channel");
     }
 
     #[test]

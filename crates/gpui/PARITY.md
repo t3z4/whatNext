@@ -4991,16 +4991,21 @@ Main and staging are never touched. PR #624 stays draft.
   the egui icon set through the primitives gutter, the
   menu hugs its longest label inside the measured
   184..=244 box and flips up at the window foot, and
-  every new string resolves through core i18n copied
-  from the egui catalogs (21 keys, EN and ID identical).
+  every new string resolves through i18n in both
+  locales (25 keys added in this lane, EN and ID
+  identical; 23 copied from the egui catalogs, and
+  `business.tools` plus `connect.linked_devices`
+  coined here because the egui catalogs carry neither
+  key, for the shell rows the kebab already carried).
   The capture grows 102 to 106 shots: the row menu and
   Select chats standing over the shell list in both
   schemes. Named deviations: the kebab keeps the extra
   rows this shell already carried after the native row
   set (New group, Starred, Labels for a known business
-  account, Select chats, Log out, each with its glyph
-  at the measured 220 width; Business tools gated on
-  the same known-business fact); a right-click on
+  account, Select chats, Log out, each with its glyph,
+  the menu hugging its longest label inside the egui
+  popup range instead of a fixed slab; Business tools
+  gated on the same known-business fact); a right-click on
   another row while
   the menu stands closes it instead of re-anchoring in
   one gesture. The independent critic pass closed the
@@ -5024,7 +5029,7 @@ Main and staging are never touched. PR #624 stays draft.
   washing the row-menu highlight and dropping the
   flyout from a sibling row, the dismissal catcher
   owning its click, and the clearing and deleting
-  notices resolving through i18n (2 more keys).
+  notices resolving through i18n (2 of the 25 keys above).
   The second independent critic pass closed its twelve
   gaps: selection pruning on filter, search, destination
   and bulk entry so bulk never reaches an invisible
@@ -5108,7 +5113,58 @@ Main and staging are never touched. PR #624 stays draft.
   2 ignored doc tests), the 106-shot capture green
   with `missing_tiles=0` on every shot including the
   row-menu and Select chats pairs in both schemes,
-  box paused after. Still UNVERIFIED: every wire
+  box paused after. The fourth independent critic pass
+  closed its nine gaps: dialog focus returning to the
+  opener on every exit (Cancel, Confirm, backdrop,
+  Escape, the shortcuts close) through one close
+  helper; the header kebab and the selection bar as
+  real Tab stops in painted order with focus rings,
+  accessibility ids and Enter or Space activation, so
+  Select chats runs keyboard-only end to end and focus
+  lands on the row list on entry and on leave; the
+  hover chevron absolute over the snippet line's right
+  end at the egui rect, the preview keeping its 40 pt
+  truncation reserve, so hover no longer raises the
+  text column or shifts the title; hover washing the
+  label checklist and kebab rows with the one highlight
+  following the pointer, as the row menu already did; a
+  refused bulk archive leaving the open pane standing,
+  dispatch first as the single row; a row menu or
+  checklist whose chat leaves the visible list closing
+  on the snapshot rebuild instead of painting stale
+  rows; menu dismissal answering every pointer button
+  outside the surface and swallowing every button
+  inside it and the flyout, middle included; channels
+  leaving the chat list entirely (the egui filter rule,
+  archived channels in their state folder only) with no
+  row menu, no selection pick, no bulk or all-chats
+  reach and clear or delete refused at both backends,
+  the Channels surface untouched; and the kebab hugging
+  its longest label inside the egui 168 to 256 popup
+  range, its right edge anchored when the business rows
+  land, with the key count above corrected to the 25
+  this lane added. Still UNVERIFIED, inherited with
+  every earlier menu surface: the egui menu entrance
+  motion (the popup fade and scale) has no GPUI motion
+  primitive yet, so these menus paint settled; no
+  motion was invented in this lane. The fourth critic
+  fix gated once on its own lane box
+  (folk-upstash-rowmenu28, quiet-sailfish-83289,
+  created for this lane, cloned at 30c9789, dev
+  packages including dbus and cmake installed, patch
+  gzip sha256 `d7267c3d` verified identical local and
+  box, the formatted tree hash-identical local and box,
+  tree diff sha256 `1cf6a9a2`): fmt clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 660 tests passed in
+  both configurations (652 at the lane head, the dialog
+  focus, stale menu, dismissal, focus controls, chevron
+  overlay, control activation, bulk refusal and channel
+  seams 8 new; 1 ignored capture with the feature, 2
+  ignored doc tests), the 106-shot capture green with
+  `missing_tiles=0` on every shot including the
+  row-menu and Select chats pairs in both schemes, box
+  paused after. Still UNVERIFIED: every wire
   write against a real linked account (no QR scan in
   this lane), the menu, flyout, checklist and selection
   bar in a real GPU window, and hover chevron paint
