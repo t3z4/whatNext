@@ -34,10 +34,12 @@
 //! The panel switches between the chat list and one secondary
 //! destination: the deep status, channels, communities,
 //! calls, search and new-chat modules, the deep settings
-//! pages, the business tools, or the media gallery; only
-//! the surfaces with no deep module yet (theme, lock,
-//! location, about) still paint the generic [`Surface`]
-//! slicing. The status viewer and composer, the channels
+//! pages, the business tools, or the media gallery. The
+//! remaining [`Surface`] doors route by
+//! [`Surface::deep_route`]: theme and about paint their
+//! deep settings pages, location the media picker, and
+//! only the lock unlock screen still paints the generic
+//! slicing, its rotary PIN dial unsliced. The status viewer and composer, the channels
 //! sheet and a live call stand above the shell through
 //! their modules' overlay renders, the status share
 //! placeholder takes the right pane while Status stands in
@@ -92,10 +94,10 @@
 //! (440 / 408 pt), so in a narrower single-pane window or a
 //! share-capped push drawer this shell clips them with
 //! `overflow_hidden` rather than reflowing their internals;
-//! actions with no backing transition yet (placing a call,
-//! camera capture, group and community creation, channel
-//! saves, external help pages, a status reply's quoted
-//! send) say so in a toast, or settle through the owning
+//! actions with no backing transition yet (camera
+//! capture on Windows, a status reply's quoted send,
+//! the update download behind a standing offer) say so
+//! in a toast, or settle through the owning
 //! module's failure note where it has one, instead of
 //! pretending to work. Clear, delete and leave a chat,
 //! the status heart, post, privacy, mute, delete and
@@ -422,6 +424,74 @@ fn parse_place_results(body: &str) -> Result<Vec<media::PlaceResult>, ()> {
         });
     }
     Ok(places)
+}
+
+/// The WhatsApp Help Center the settings Help row
+/// opens, the egui help page's address.
+const HELP_CENTER_URL: &str = "https://faq.whatsapp.com";
+/// The WhatsApp Privacy Policy the settings Help row
+/// opens, the egui help page's address.
+const PRIVACY_POLICY_URL: &str = "https://www.whatsapp.com/legal/privacy-policy";
+/// The WhatsApp legal index the terms rows open, the
+/// egui connect screen's address.
+const TERMS_URL: &str = "https://www.whatsapp.com/legal";
+
+/// GitHub API endpoint for the newest stable release,
+/// the egui updater's endpoint over the shared repo
+/// constant.
+fn latest_release_url() -> String {
+    format!("https://api.github.com/repos/{}/releases/latest", core::crash::GITHUB_REPO)
+}
+
+/// Human-facing release page for manual downloads.
+fn release_page_url() -> String {
+    format!("https://github.com/{}/releases/latest", core::crash::GITHUB_REPO)
+}
+
+/// The releases index the settings Help row opens.
+fn releases_url() -> String {
+    format!("https://github.com/{}/releases", core::crash::GITHUB_REPO)
+}
+
+/// One update check, blocking; the caller runs it off
+/// the UI thread. The egui worker's shape: HTTPS only,
+/// a 30 second budget, a capped answer, parsed by the
+/// shared `core::update` release parser. Failures
+/// carry the sentence the toast and dialog speak.
+fn check_latest_release_blocking() -> Result<core::update::ReleaseInfo, String> {
+    const MAX_RELEASE_BYTES: u64 = 1024 * 1024;
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(30)))
+        .https_only(true)
+        .user_agent(concat!("whatNext/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .into();
+    let mut response = agent.get(&latest_release_url()).call().map_err(|error| match error {
+        ureq::Error::Timeout(_) => {
+            "The update check timed out. Check your connection and try again.".to_owned()
+        }
+        ureq::Error::StatusCode(code) => {
+            format!("The update check failed (HTTP {code}). Try again later.")
+        }
+        _ => "Could not reach the update server. Check your connection.".to_owned(),
+    })?;
+    let body = response
+        .body_mut()
+        .with_config()
+        .limit(MAX_RELEASE_BYTES)
+        .read_to_string()
+        .map_err(|_| "The update server sent an unreadable answer.".to_owned())?;
+    core::update::ReleaseInfo::parse(&body)
+        .map_err(|_| "The update server sent an unreadable answer.".to_owned())
+}
+
+/// The offered version when `release` is newer than
+/// the running build, else `None`. An unparseable own
+/// version refuses the comparison: nothing is offered
+/// on a guess, the egui rule.
+fn offered_version(release: &core::update::ReleaseInfo, current: &str) -> Option<String> {
+    let current = core::update::Version::parse(current)?;
+    release.version.is_newer_than(&current).then(|| release.version.to_string())
 }
 
 /// Fold the backend's standing pairing QR payload
@@ -1082,6 +1152,14 @@ pub struct Shell {
     phone_form: connect::PhoneForm,
     ceremony: connect::PasskeyCeremony,
     account_open: bool,
+    /// The update dialog stands open. A manual check
+    /// that finds a newer release opens it; Later and
+    /// the backdrop close it while the offer (and the
+    /// rail dot) stand, the egui dialog rule.
+    update_dialog_open: bool,
+    /// The standing offer's release notes, for the
+    /// dialog body. `None` until a check lands one.
+    update_notes: Option<String>,
     bug_open: bool,
     bug_filter: IssueFilter,
     bug_query: String,
@@ -1274,6 +1352,8 @@ impl Shell {
             phone_form: connect::PhoneForm::default(),
             ceremony: connect::PasskeyCeremony::default(),
             account_open: false,
+            update_dialog_open: false,
+            update_notes: None,
             bug_open: false,
             bug_filter: IssueFilter::default(),
             bug_query: String::new(),
@@ -2103,10 +2183,12 @@ impl Shell {
     /// composer entity after a chat or theme switch.
     fn sync_composer(&mut self, cx: &mut Context<Self>) {
         let scheme = self.scheme;
+        let enter_to_send = self.model().settings.enter_to_send;
         let draft = self.open_chat.map(|id| self.model().draft(id).to_owned()).unwrap_or_default();
         let mentions = self.mention_candidates();
         self.composer.update(cx, |composer, cx| {
             composer.set_scheme(scheme, cx);
+            composer.set_enter_to_send(enter_to_send);
             composer.set_text(&draft, cx);
             composer.set_mentions(mentions, cx);
         });
@@ -2898,10 +2980,15 @@ impl Shell {
 
     /// Fold the settings pages' standing values back into
     /// the backend settings the model carries, and apply
-    /// the two that change the shell itself: scheme and
-    /// locale. Values with no model counterpart (wallpaper,
-    /// renderer, audiences past last seen) stay in
-    /// `settings_state` until a live adapter persists them.
+    /// the ones that change the shell itself: scheme,
+    /// locale and the composer's Enter rule. The local
+    /// preferences (theme, enter to send, keep archived,
+    /// the notification switches) persist through the
+    /// port: the live adapter writes its slot settings
+    /// document on this call. Values with no model
+    /// counterpart (wallpaper, renderer, audiences past
+    /// last seen) stay in `settings_state` for the
+    /// session.
     fn sync_settings(&mut self, cx: &mut Context<Self>) {
         let state = self.settings_state;
         let mut settings = self.backend.settings();
@@ -2909,6 +2996,11 @@ impl Shell {
         settings.enter_to_send = state.enter_to_send;
         settings.keep_chats_archived = state.keep_chats_archived;
         settings.notifications_enabled = state.show_notifications;
+        settings.notify_messages = state.notify_messages;
+        settings.notify_groups = state.notify_groups;
+        settings.notify_status = state.notify_status;
+        settings.notify_calls = state.notify_calls;
+        settings.notification_sound = state.notification_sound;
         settings.message_preview_in_notifications = state.notification_preview;
         settings.last_seen_privacy = state.last_seen.to_model();
         match state.theme_choice {
@@ -2925,7 +3017,11 @@ impl Shell {
             LanguageChoice::English | LanguageChoice::System => Locale::En,
         };
         let scheme = self.scheme;
-        self.composer.update(cx, |composer, cx| composer.set_scheme(scheme, cx));
+        let enter_to_send = state.enter_to_send;
+        self.composer.update(cx, |composer, cx| {
+            composer.set_scheme(scheme, cx);
+            composer.set_enter_to_send(enter_to_send);
+        });
     }
 
     /// Leave a deep door (theme, about, location) for the
@@ -3001,6 +3097,34 @@ impl Shell {
                 self.go(Destination::Surface(Surface::Lock), cx);
                 return;
             }
+            SettingsAction::CheckForUpdates => {
+                self.on_update_entry(cx);
+                return;
+            }
+            // The Help rows open their real pages, the
+            // egui help page's addresses: WhatsApp's own
+            // pages for the service, this project's
+            // releases and issue form for the app.
+            SettingsAction::OpenHelpCenter => {
+                cx.open_url(HELP_CENTER_URL);
+                return;
+            }
+            SettingsAction::OpenPrivacyPolicy => {
+                cx.open_url(PRIVACY_POLICY_URL);
+                return;
+            }
+            SettingsAction::OpenTerms => {
+                cx.open_url(TERMS_URL);
+                return;
+            }
+            SettingsAction::OpenReleases => {
+                cx.open_url(&releases_url());
+                return;
+            }
+            SettingsAction::ContactUs => {
+                cx.open_url(&core::crash::bug_issue_url());
+                return;
+            }
             SettingsAction::SetAudience { audience, .. } if audience.needs_list() => {
                 // The choice settles in state; the contact
                 // list picker it needs has no backend yet.
@@ -3033,12 +3157,6 @@ impl Shell {
             SettingsAction::DeleteAllChats => "Delete all chats",
             SettingsAction::SendTestNotification => "Test notification",
             SettingsAction::ManageStorage => "Manage storage",
-            SettingsAction::OpenHelpCenter => "Help Center",
-            SettingsAction::ContactUs => "Contact us",
-            SettingsAction::OpenPrivacyPolicy => "Privacy Policy",
-            SettingsAction::OpenTerms => "Terms",
-            SettingsAction::OpenReleases => "Releases",
-            SettingsAction::CheckForUpdates => "Update check",
             SettingsAction::EditGradientStop { .. } => "Gradient stop editing",
             SettingsAction::ChangeAppLockCode => "Change app lock code",
             _ => "Settings action",
@@ -7835,7 +7953,28 @@ impl Shell {
                 cx.notify();
             }
             ConnectAction::UpdateLater => {
+                self.update_dialog_open = false;
                 cx.notify();
+            }
+            ConnectAction::UpdatePrimary => {
+                // The toast's retry after a failed check
+                // re-runs the check; the offer dialog's
+                // primary would download, and no download
+                // stands behind this shell yet.
+                if matches!(self.platform.update.phase, platform::UpdatePhase::Failed(_)) {
+                    self.start_update_check(cx);
+                } else {
+                    self.unavailable("Update download", cx);
+                }
+            }
+            ConnectAction::UpdateReleasePage => {
+                cx.open_url(&release_page_url());
+            }
+            ConnectAction::NeedHelp => {
+                cx.open_url(HELP_CENTER_URL);
+            }
+            ConnectAction::TermsPrivacy => {
+                cx.open_url(TERMS_URL);
             }
             ConnectAction::ClosePanel => {
                 self.bug_open = false;
@@ -7890,12 +8029,10 @@ impl Shell {
             }
             _ => {
                 let what = match action {
-                    ConnectAction::NeedHelp => "Help Center",
                     ConnectAction::RequestPairCode => "Pairing code request",
                     ConnectAction::RetryStart => "Connect retry",
                     ConnectAction::StartFresh => "Start fresh",
                     ConnectAction::GetStarted => "Get started",
-                    ConnectAction::TermsPrivacy => "Terms and Privacy Policy",
                     ConnectAction::StartPasskeyCeremony(_) => "Passkey ceremony",
                     ConnectAction::AnswerPasskeyPin => "Passkey PIN",
                     ConnectAction::CancelPasskeyPin => "Passkey PIN cancel",
@@ -7904,8 +8041,6 @@ impl Shell {
                     ConnectAction::ExitDemo => "Exit demo",
                     ConnectAction::LogOut => "Log out",
                     ConnectAction::Quit => "Quit",
-                    ConnectAction::UpdatePrimary => "Update",
-                    ConnectAction::UpdateReleasePage => "Release page",
                     ConnectAction::CrashRestart => "Restart",
                     ConnectAction::ReportBug(_) => "Report bug",
                     ConnectAction::ReportAllBugs => "Report all bugs",
@@ -8787,20 +8922,70 @@ impl Shell {
     }
 
     /// The rail update entry's click, by the platform click
-    /// rule: a standing offer or staged restart owns the
-    /// update dialog the overlay already paints from the
-    /// phase, so the click only repaints; a resting phase
-    /// would check in the background, and no updater runs
-    /// in this shell yet, so it says so instead of
-    /// pretending to check (the settings check's answer).
+    /// rule: a standing offer or staged restart opens the
+    /// update dialog, a resting phase checks in the
+    /// background and answers by toast or dialog, and
+    /// running work answers with a busy toast. The
+    /// settings Help check is the same entry.
     fn on_update_entry(&mut self, cx: &mut Context<Self>) {
         match platform::update_click(&self.platform.update.phase) {
-            platform::UpdateClick::ShowDialog => cx.notify(),
-            platform::UpdateClick::CheckInBackground => self.unavailable("Update check", cx),
+            platform::UpdateClick::ShowDialog => {
+                self.update_dialog_open = true;
+                cx.notify();
+            }
+            platform::UpdateClick::CheckInBackground => self.start_update_check(cx),
             platform::UpdateClick::ReportBusy => {
                 self.toast(ToastKind::Info, "Update already in progress", None, cx);
             }
         }
+    }
+
+    /// Starts a manual update check on a worker, the egui
+    /// `start_update_check` shape: the phase moves to
+    /// Checking (the update toast speaks for it, no modal
+    /// rides a check), and the answer settles through the
+    /// platform machine. A newer release opens the offer
+    /// dialog with its notes; up to date and failure
+    /// answer through the update toast, the failure
+    /// keeping its retry. Downloading the offer is not
+    /// wired in this shell yet, so the dialog primary
+    /// says so instead of pretending.
+    fn start_update_check(&mut self, cx: &mut Context<Self>) {
+        if !self.platform.update.start_check() {
+            self.toast(ToastKind::Info, "Update already in progress", None, cx);
+            return;
+        }
+        self.update_dialog_open = false;
+        cx.spawn(async move |this, cx| {
+            let outcome = cx
+                .background_executor()
+                .spawn(async move { check_latest_release_blocking() })
+                .await;
+            this.update(cx, |shell, cx| {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |elapsed| elapsed.as_secs());
+                match outcome {
+                    Ok(release) => {
+                        let offered = offered_version(&release, env!("CARGO_PKG_VERSION"));
+                        shell.update_notes = offered.as_ref().map(|_| release.notes.clone());
+                        shell.platform.update.check_completed(offered, now);
+                        shell.update_dialog_open =
+                            matches!(shell.platform.update.phase, platform::UpdatePhase::Available);
+                    }
+                    Err(message) => {
+                        shell.platform.update.fail(platform::UpdateFailure::new(
+                            platform::UpdateErrorKind::Network,
+                            message,
+                        ));
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
     }
 
     /// The 64 pt rail: the top set in native order, the
@@ -9065,6 +9250,10 @@ impl Shell {
         props.locked_chats = &locked;
         props.version = Some(env!("CARGO_PKG_VERSION"));
         props.search_query = &self.settings_search;
+        props.update_available = matches!(
+            self.platform.update.phase,
+            platform::UpdatePhase::Available | platform::UpdatePhase::Ready
+        );
         match page {
             Some(page) => settings_deep::render_page(page, &props, cx, Self::on_settings_action)
                 .into_any_element(),
@@ -9859,17 +10048,18 @@ impl Shell {
 
     /// Update dialog and toast, painted only while the
     /// platform update machine stands in a phase that owns
-    /// them. No updater runs in this shell yet, so the
-    /// machine rests idle and both stay silent.
+    /// them: checking, up to date and failure speak by
+    /// toast, a standing offer opens its dialog when the
+    /// check or the rail entry asked for it.
     fn update_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let strings = self.connect_strings();
         let view = connect::UpdateView {
             state: &self.platform.update,
             current_version: env!("CARGO_PKG_VERSION"),
-            notes: None,
+            notes: self.update_notes.as_deref(),
             staged_installer: false,
             system_package: false,
-            dialog_open: true,
+            dialog_open: self.update_dialog_open,
         };
         if let Some(dialog) =
             connect::update_dialog(theme, &view, &strings, cx, Self::on_connect_action)
@@ -10193,6 +10383,11 @@ fn settings_seed(model: &DemoModel) -> SettingsDeepState {
         enter_to_send: settings.enter_to_send,
         keep_chats_archived: settings.keep_chats_archived,
         show_notifications: settings.notifications_enabled,
+        notify_messages: settings.notify_messages,
+        notify_groups: settings.notify_groups,
+        notify_status: settings.notify_status,
+        notify_calls: settings.notify_calls,
+        notification_sound: settings.notification_sound,
         notification_preview: settings.message_preview_in_notifications,
         last_seen: match settings.last_seen_privacy {
             Privacy::Everyone => settings_deep::Audience::Everyone,
@@ -10861,6 +11056,24 @@ mod tests {
         // The phone order, exactly four tabs; Settings is
         // not a tab and Meta AI stays on the rail.
         assert_eq!(bottom, ["Chats", "Updates", "Communities", "Calls"]);
+    }
+
+    #[test]
+    fn update_offer_only_when_the_release_is_newer() {
+        let release = |tag: &str| core::update::ReleaseInfo {
+            tag: tag.to_owned(),
+            version: core::update::Version::parse(tag).unwrap(),
+            name: String::new(),
+            notes: String::new(),
+            assets: Vec::new(),
+        };
+        assert_eq!(offered_version(&release("v0.3.0"), "0.2.0").as_deref(), Some("0.3.0"));
+        assert_eq!(offered_version(&release("v0.2.0"), "0.2.0"), None);
+        assert_eq!(offered_version(&release("v0.1.9"), "0.2.0"), None);
+        // An unparseable own version offers nothing.
+        assert_eq!(offered_version(&release("v9.9.9"), "not-a-version"), None);
+        assert!(latest_release_url().ends_with("/releases/latest"));
+        assert!(release_page_url().contains("/releases/latest"));
     }
 
     #[test]

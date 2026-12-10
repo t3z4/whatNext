@@ -226,6 +226,30 @@ pub enum PrimaryAction {
 /// Mic while the field holds nothing sendable, send otherwise.
 /// The same predicate Enter uses, so the button and the key can
 /// never disagree.
+/// What a plain Enter does in the composer. Mention
+/// completion wins in both modes (the popup is standing
+/// open); past that, the Enter to send setting decides,
+/// the egui rule. Shift Enter always breaks the line and
+/// the send button always sends, so neither consults
+/// this.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EnterAction {
+    CompleteMention,
+    Send,
+    NewLine,
+}
+
+#[must_use]
+pub fn enter_action(enter_to_send: bool, mention_open: bool) -> EnterAction {
+    if mention_open {
+        EnterAction::CompleteMention
+    } else if enter_to_send {
+        EnterAction::Send
+    } else {
+        EnterAction::NewLine
+    }
+}
+
 pub fn primary_action(state: &ComposerState) -> PrimaryAction {
     if state.can_send() {
         PrimaryAction::Send
@@ -339,6 +363,12 @@ pub struct ComposerView {
     mention_dismissed: Option<String>,
     formatting_visible: bool,
     emoji_open: bool,
+    /// Settings > Chats > Enter to send. On (the native
+    /// default) Enter sends and Shift Enter breaks the
+    /// line; off, Enter breaks the line and only the
+    /// send button sends. The shell feeds it from the
+    /// port settings, like the scheme.
+    enter_to_send: bool,
     /// Last painted field bounds, recorded by the input canvas so
     /// `bounds_for_range` can answer between frames.
     field_bounds: Rc<RefCell<Option<Bounds<Pixels>>>>,
@@ -359,6 +389,7 @@ impl ComposerView {
             mention_dismissed: None,
             formatting_visible: false,
             emoji_open: false,
+            enter_to_send: true,
             field_bounds: Rc::new(RefCell::new(None)),
         }
     }
@@ -376,6 +407,10 @@ impl ComposerView {
         self.state.set_text(text);
         self.reset_popups();
         self.changed(cx);
+    }
+
+    pub fn set_enter_to_send(&mut self, enter_to_send: bool) {
+        self.enter_to_send = enter_to_send;
     }
 
     pub fn set_scheme(&mut self, scheme: Scheme, cx: &mut Context<Self>) {
@@ -551,7 +586,13 @@ impl ComposerView {
     }
 
     fn on_send(&mut self, _: &Send, window: &mut Window, cx: &mut Context<Self>) {
-        self.send(window, cx);
+        match enter_action(self.enter_to_send, self.mention_open()) {
+            EnterAction::CompleteMention | EnterAction::Send => self.send(window, cx),
+            EnterAction::NewLine => {
+                self.state.insert_newline();
+                self.after_edit(window, cx);
+            }
+        }
     }
 
     fn on_new_line(&mut self, _: &NewLine, window: &mut Window, cx: &mut Context<Self>) {
@@ -947,6 +988,11 @@ impl EntityInputHandler for ComposerView {
         // inside longer text stays text.
         if text == "\n" && range.is_none() && !self.state.is_composing() {
             if self.complete_highlighted_mention_text_only(cx) {
+                return;
+            }
+            if !self.enter_to_send {
+                self.state.insert_newline();
+                self.changed(cx);
                 return;
             }
             if let Some(message) = self.state.take_message() {
@@ -1525,6 +1571,14 @@ mod tests {
         assert_eq!(primary_action(&ComposerState::new()), PrimaryAction::Mic);
         assert_eq!(primary_action(&ComposerState::from_text("   ")), PrimaryAction::Mic);
         assert_eq!(primary_action(&ComposerState::from_text("hi")), PrimaryAction::Send);
+    }
+
+    #[test]
+    fn enter_follows_the_enter_to_send_setting() {
+        assert_eq!(enter_action(true, false), EnterAction::Send);
+        assert_eq!(enter_action(false, false), EnterAction::NewLine);
+        assert_eq!(enter_action(true, true), EnterAction::CompleteMention);
+        assert_eq!(enter_action(false, true), EnterAction::CompleteMention);
     }
 
     #[test]
