@@ -9194,13 +9194,27 @@ impl BackendPort for LiveBackend {
                 value: if settings.read_receipts { "all" } else { "none" }.to_owned(),
             })?;
         }
-        if settings.link_previews != self.settings.link_previews {
+        let link_sent = settings.link_previews != self.settings.link_previews;
+        if link_sent {
             self.send(WireCommand::SetLinkPreviews { enabled: settings.link_previews })?;
         }
         if settings.default_ephemeral_secs != self.settings.default_ephemeral_secs {
-            self.send(WireCommand::SetDefaultDisappearingTimer {
+            if let Err(error) = self.send(WireCommand::SetDefaultDisappearingTimer {
                 duration_secs: settings.default_ephemeral_secs,
-            })?;
+            }) {
+                // The pair settles together or not at all:
+                // a timer that never left rolls the preview
+                // choice back on the wire, so the standing
+                // document and the account keep agreeing
+                // (the session-start resend would otherwise
+                // silently undo a settled-looking switch).
+                if link_sent {
+                    let _ = self.send(WireCommand::SetLinkPreviews {
+                        enabled: self.settings.link_previews,
+                    });
+                }
+                return Err(error);
+            }
         }
         let local_changed = local_settings_changed(&settings, &self.settings);
         self.settings = settings;
@@ -13613,6 +13627,21 @@ mod tests {
         assert_eq!(doc["link_previews"], false);
         assert_eq!(doc["default_ephemeral_secs"], 7_776_000);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn batch28_wire_failure_settles_nothing() {
+        let (mut live, cmd_rx) = manual();
+        drop(cmd_rx);
+        let mut changed = live.settings();
+        changed.link_previews = false;
+        changed.default_ephemeral_secs = 86_400;
+        changed.chat_doodle = false;
+        assert!(live.update_settings(changed).is_err());
+        let standing = live.settings();
+        assert!(standing.link_previews, "a dead channel keeps the standing choice");
+        assert_eq!(standing.default_ephemeral_secs, 0);
+        assert!(standing.chat_doodle, "local rows ride the same refused write");
     }
 
     #[test]

@@ -963,10 +963,7 @@ pub struct Settings {
     /// When shown photos fetch their full bytes on their
     /// own (Settings > Storage and data). Local
     /// preference: no wire command carries it, the live
-    /// adapter persists it beside the session. Only
-    /// photos fetch automatically in this shell; voice
-    /// notes, videos and documents fetch on the tap that
-    /// plays or saves them, so no choice stands for them.
+    /// adapter persists it beside the session.
     pub auto_download_photos: MediaAutoDownload,
     /// Auto-download choices for the other media kinds
     /// (Settings > Storage and data), persisted beside

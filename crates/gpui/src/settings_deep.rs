@@ -4985,7 +4985,6 @@ fn backup_body<T: 'static>(
     on_action: SettingsHandler<T>,
 ) -> Div {
     let theme = props.theme;
-    let state = props.state;
     let last = props
         .last_backup
         .map(|line| {
@@ -5017,7 +5016,6 @@ fn backup_body<T: 'static>(
             on_action,
         ),
     ];
-    let _ = state;
     div().flex().flex_col().children(children)
 }
 

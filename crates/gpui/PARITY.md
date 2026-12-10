@@ -4499,7 +4499,7 @@ Main and staging are never touched. PR #624 stays draft.
   `SetDefaultDisappearingTimer` and adopts
   `DefaultDisappearingTimerChanged` the same way. Chat
   doodle paints the vendored WhatsApp tiles behind the
-  conversation (dark white ink, light green ink, the egui
+  conversation (dark white ink, light #EAE0D3 ink, the egui
   alphas) unless a wallpaper photo stands; font size
   scales the conversation type scale from the 16 point
   standing size; replace-text-with-emoji runs the egui
@@ -4531,7 +4531,8 @@ Main and staging are never touched. PR #624 stays draft.
   `crates/video`; the egui composer keeps only its paint
   half in `spell_paint.rs`. `SettingsChanged` boxes its
   payload now that the settings document outgrew the
-  enum. Six new i18n keys, English and Indonesian paired.
+  enum. Three new i18n keys and three reworded, English
+  and Indonesian paired.
   Gate once on the lane box (folk-upstash-settings28,
   busy-heron-62096; the named resume box answered 500 and
   this box already stood for the lane, cloned at
@@ -4539,15 +4540,17 @@ Main and staging are never touched. PR #624 stays draft.
   and box before applying): fmt clean, clippy
   `-p gpui-app --all-targets -D warnings` clean with and
   without `headless-shots`, clippy clean for the spell
-  and app crates, 597 gpui-app tests passed in both
-  configurations (590 at batch 26, 7 new:
+  and app crates, 598 gpui-app tests passed in both
+  configurations (590 at batch 26, 8 new, the last
+  from the independent critic round:
   `batch28_settings_wire_persist_and_adopt`,
   `batch28_wire_choices_round_trip`,
   `batch28_unbacked_choices_settle_nothing`,
   `media_auto_download_keys_round_trip`,
   `voice_prefetch_skips_held_and_view_once`,
   `emoticons_convert_whole_tokens_only` and
-  `font_step_scales_body_text_only`; 1 ignored capture
+  `font_step_scales_body_text_only` and
+  `batch28_wire_failure_settles_nothing`; 1 ignored capture
   with the feature, 2
   ignored doc tests in both), 9 spell tests, and the
   capture run writing 88 PNG with `missing_tiles=0` and
@@ -4558,3 +4561,10 @@ Main and staging are never touched. PR #624 stays draft.
   real IME composition, the outgoing chirp on a real
   audio device, and auto-download kind decisions against
   live media arrivals.
+  Critic round over the lane head: a refused settings
+  write now settles nothing on the page (the wire rows
+  repaint the standing values and the failure toasts),
+  a timer send that fails after the preview send rolls
+  the preview choice back on the wire, and locale,
+  cache caps and composer settings apply only once a
+  sync lands.

@@ -5885,7 +5885,6 @@ impl Shell {
         settings.advanced_debug = state.debug_logging;
         settings.advanced_media_cap = state.media_quality_px;
         settings.advanced_cache_scale = state.cache_scale;
-        crate::asset_cache::set_cache_scale(state.cache_scale);
         settings.tray_residence = state.tray_residence;
         settings.autostart = state.autostart;
         // The custom theme and wallpaper are local
@@ -5934,8 +5933,7 @@ impl Shell {
             // System persists as the egui Auto choice
             // and resolves like the egui shell, whose
             // Auto falls back to Dark with no OS probe
-            // in either shell yet; the picker caption
-            // says so instead of promising a probe.
+            // in either shell yet.
             ThemeChoice::System => {
                 settings.theme = crate::model::Theme::Dark;
                 settings.theme_system = true;
@@ -5943,6 +5941,11 @@ impl Shell {
         }
         let result = self.backend.update_settings(settings);
         self.drain_backend_events();
+        // Nothing settled on a refused write: locale,
+        // cache caps and the composer keep the standing
+        // values until a sync lands.
+        result.as_ref().map_err(Clone::clone)?;
+        crate::asset_cache::set_cache_scale(state.cache_scale);
         self.locale = match state.language {
             LanguageChoice::Indonesian => Locale::Id,
             LanguageChoice::English => Locale::En,
@@ -7022,7 +7025,19 @@ impl Shell {
             _ => {}
         }
         if self.settings_state.apply(action) {
-            let _ = self.sync_settings(cx);
+            if let Err(error) = self.sync_settings(cx) {
+                // A refused write settles nothing: the
+                // wire-owned rows paint the standing
+                // backend values again and the failure
+                // says so, instead of a switch that
+                // looks settled over a dead channel.
+                let standing = self.backend.settings();
+                self.settings_state.disable_link_previews = !standing.link_previews;
+                self.settings_state.default_timer =
+                    settings_deep::TimerChoice::from_secs(standing.default_ephemeral_secs);
+                self.settings_state.read_receipts = standing.read_receipts;
+                self.toast(ToastKind::Info, error.to_string(), None, cx);
+            }
             cx.notify();
             return;
         }
