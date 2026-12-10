@@ -1766,22 +1766,6 @@ pub trait BackendPort {
         Err(BackendError::Unsupported("reaction write"))
     }
 
-    /// Sets or clears (`None`) my reaction on a channel
-    /// post, the one route every channel pick takes (the
-    /// conversation menu strip and picker, and the
-    /// channels surface pills alike), so the tally has a
-    /// single source. Settlement is owned by the channel
-    /// settlement lane keyed by (channel JID, server ID),
-    /// the wire key; this lane keeps no second pending
-    /// snapshot for channel posts. The default refuses.
-    fn set_channel_reaction(
-        &mut self,
-        _id: MessageId,
-        _reaction: Option<&str>,
-    ) -> BackendResult<()> {
-        Err(BackendError::Unsupported("channel reaction write"))
-    }
-
     /// Global search across every chat, oldest first. A blank query
     /// matches nothing rather than everything.
     fn search_messages(&self, query: &str) -> Vec<SearchHit>;
@@ -2113,7 +2097,15 @@ pub trait BackendPort {
     /// The default is empty: a port with no post
     /// vocabulary paints the honest empty stream.
     /// Reacts to one channel post (an empty `emoji`
-    /// removes my reaction). The live adapter sends the
+    /// removes my reaction), the one route every channel
+    /// pick takes: the channels surface pills call it
+    /// directly and the conversation menu reaches it
+    /// through `set_message_reaction`, which the live
+    /// adapter delegates here for newsletter chats, so
+    /// settlement has a single authority keyed by
+    /// (channel JID, server ID) and no second pending
+    /// snapshot or shell-local map stands beside it. The
+    /// live adapter sends the
     /// wire `ReactToChannelUpdate` keyed on the post's
     /// server id, applies the tally optimistically the
     /// egui way, and rolls back on
@@ -4298,21 +4290,6 @@ impl BackendPort for DemoBackend {
         Ok(())
     }
 
-    fn set_channel_reaction(&mut self, id: MessageId, reaction: Option<&str>) -> BackendResult<()> {
-        // A channel post standing as a model message takes
-        // the same tally write through the channel route;
-        // the demo channels surface's standing post is
-        // keyed by its channel id in the model record.
-        let channel_id = crate::model::ChannelId(u32::try_from(id.0).unwrap_or(u32::MAX));
-        if self.model.set_channel_post_reaction(channel_id, reaction) {
-            return Ok(());
-        }
-        if self.model.message(id).is_some() {
-            return self.set_message_reaction(id, reaction);
-        }
-        Err(BackendError::UnknownMessage(id))
-    }
-
     fn draft(&self, chat_id: ChatId) -> BackendResult<String> {
         self.require_chat(chat_id)?;
         Ok(self.model.draft(chat_id).to_owned())
@@ -6177,11 +6154,12 @@ mod tests {
         let mut backend = DemoBackend::demo();
         let channel_id = backend.channels()[0].id;
         assert_eq!(backend.channel_posts(channel_id)[0].my_reaction, None);
-        backend.set_channel_reaction(MessageId(u64::from(channel_id.0)), Some("\u{2764}")).unwrap();
+        let post_id = backend.channel_posts(channel_id)[0].id.clone();
+        backend.set_channel_reaction(channel_id, &post_id, "\u{2764}").unwrap();
         let post = &backend.channel_posts(channel_id)[0];
         assert_eq!(post.my_reaction.as_deref(), Some("\u{2764}"));
         assert_eq!(post.reactions, vec![("\u{2764}".to_owned(), 1)]);
-        backend.set_channel_reaction(MessageId(u64::from(channel_id.0)), None).unwrap();
+        backend.set_channel_reaction(channel_id, &post_id, "").unwrap();
         assert_eq!(backend.channel_posts(channel_id)[0].my_reaction, None);
     }
 

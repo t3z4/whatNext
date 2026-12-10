@@ -2860,9 +2860,20 @@ impl LiveBackend {
                     &emoji,
                 );
                 let painted = standing.unwrap_or(emoji);
-                for ((chat_jid, _), meta) in self.message_meta.iter_mut() {
-                    if chat_jid == &jid && meta.server_id == Some(server_id) {
+                let keys: Vec<(String, String)> = self
+                    .message_meta
+                    .iter()
+                    .filter(|((chat_jid, _), meta)| {
+                        chat_jid == &jid && meta.server_id == Some(server_id)
+                    })
+                    .map(|(key, _)| key.clone())
+                    .collect();
+                for key in &keys {
+                    if let Some(meta) = self.message_meta.get_mut(key) {
                         meta.my_reaction = (!painted.is_empty()).then(|| painted.clone());
+                    }
+                    if let Some(message) = self.messages.get_mut(key) {
+                        message.my_reaction = (!painted.is_empty()).then(|| painted.clone());
                     }
                 }
                 if let Some(snapshot) = self.channel_snapshot(&jid) {
@@ -2873,10 +2884,22 @@ impl LiveBackend {
                 if let Some((previous, tally)) =
                     queue_fail(&mut self.pending_channel_reactions, &(jid.clone(), server_id))
                 {
-                    for ((chat_jid, _), meta) in self.message_meta.iter_mut() {
-                        if chat_jid == &jid && meta.server_id == Some(server_id) {
+                    let keys: Vec<(String, String)> = self
+                        .message_meta
+                        .iter()
+                        .filter(|((chat_jid, _), meta)| {
+                            chat_jid == &jid && meta.server_id == Some(server_id)
+                        })
+                        .map(|(key, _)| key.clone())
+                        .collect();
+                    for key in &keys {
+                        if let Some(meta) = self.message_meta.get_mut(key) {
                             meta.my_reaction = previous.clone();
                             meta.reactions = tally.clone();
+                        }
+                        if let Some(message) = self.messages.get_mut(key) {
+                            message.my_reaction = previous.clone();
+                            message.reactions = tally.clone();
                         }
                     }
                     if let Some(snapshot) = self.channel_snapshot(&jid) {
@@ -7923,7 +7946,21 @@ impl BackendPort for LiveBackend {
         // here: settlement is the channel lane's, keyed by
         // (channel JID, server ID).
         if key.0.ends_with("@newsletter") {
-            return self.set_channel_reaction(id, reaction);
+            // The one settlement authority: resolve the
+            // channel and hand the pick to its verb, keyed
+            // by (channel JID, server ID) there.
+            let channel_id = self
+                .ids()
+                .channel_wire
+                .iter()
+                .find(|(_, jid)| *jid == &key.0)
+                .map(|(channel_id, _)| *channel_id)
+                .ok_or(BackendError::Invalid("That post is no longer available."))?;
+            return self.set_channel_reaction(
+                channel_id,
+                &id.0.to_string(),
+                reaction.unwrap_or_default(),
+            );
         }
         // Dispatch first, the star discipline: the tally
         // move applies only once the command has left.
@@ -7940,44 +7977,6 @@ impl BackendPort for LiveBackend {
             key.clone(),
             (previous, reaction.map(str::to_owned)),
         );
-        self.apply_reaction_tally(&key, reaction);
-        let chat_id = self.ids().chat(&key.0);
-        self.pending.push(PortEvent::MessageReactionChanged {
-            chat_id,
-            message_id: id,
-            reaction: reaction.map(str::to_owned),
-        });
-        Ok(())
-    }
-
-    fn set_channel_reaction(&mut self, id: MessageId, reaction: Option<&str>) -> BackendResult<()> {
-        self.poll();
-        let (key, _, _) = self.message_target(id)?;
-        if self.messages[&key].deleted {
-            return Err(BackendError::Invalid("A deleted message cannot be reacted to."));
-        }
-        if self.messages[&key].my_reaction.as_deref() == reaction {
-            return Ok(());
-        }
-        // The wire key is the server ID; without one loaded
-        // the pick refuses in the loading words instead of
-        // pretending. No pending snapshot is kept in this
-        // lane: the channel settlement lane owns the queue
-        // keyed by (channel JID, server ID) and its
-        // rollback, and the tally below is the one source
-        // both the conversation and the channels surface
-        // read.
-        let server_id = self.message_meta.get(&key).and_then(|meta| meta.server_id);
-        let Some(server_id) = server_id else {
-            return Err(BackendError::Invalid(
-                "This post is still loading. Try again in a moment.",
-            ));
-        };
-        self.send(WireCommand::ReactToChannelUpdate {
-            jid: key.0.clone(),
-            server_id,
-            emoji: reaction.unwrap_or_default().to_owned(),
-        })?;
         self.apply_reaction_tally(&key, reaction);
         let chat_id = self.ids().chat(&key.0);
         self.pending.push(PortEvent::MessageReactionChanged {
@@ -8837,8 +8836,25 @@ impl BackendPort for LiveBackend {
             (None, None) => tally.clone(),
         };
         if let Some(meta) = self.message_meta.get_mut(&key) {
-            meta.reactions = new_tally;
-            meta.my_reaction = next;
+            meta.reactions = new_tally.clone();
+            meta.my_reaction = next.clone();
+        }
+        // The conversation reads the message record, the
+        // channels surface the meta: one tally, both
+        // written here so a menu pick and a pill pick
+        // paint the same standing.
+        if let Some(message) = self.messages.get_mut(&key) {
+            message.reactions = new_tally;
+            message.my_reaction = next.clone();
+        }
+        if let Some(chat_id) = self.ids().chats.get(&jid).copied() {
+            if let Ok(raw) = post_id.parse::<u64>() {
+                self.pending.push(PortEvent::MessageReactionChanged {
+                    chat_id,
+                    message_id: MessageId(raw),
+                    reaction: next,
+                });
+            }
         }
         if let Some(snapshot) = self.channel_snapshot(&jid) {
             self.pending.push(PortEvent::ChannelUpdated(snapshot));
@@ -12488,7 +12504,7 @@ mod tests {
         let chat_id = live.chats(ChatFilter::All, "")[0].id;
         let message_id = live.messages(chat_id).unwrap()[0].id;
         live.drain_events();
-        live.set_channel_reaction(message_id, Some("\u{2764}")).unwrap();
+        live.set_message_reaction(message_id, Some("\u{2764}")).unwrap();
         match cmd_rx.try_recv() {
             Ok(WireCommand::ReactToChannelUpdate { jid, server_id, emoji }) => {
                 assert_eq!(jid, CHANNEL);
@@ -12500,6 +12516,7 @@ mod tests {
         // No msgmenu pending snapshot for channel posts:
         // settlement is the channel lane's alone.
         assert!(live.pending_reactions.is_empty());
+        assert_eq!(live.pending_channel_reactions.len(), 1);
         assert_eq!(live.messages(chat_id).unwrap()[0].my_reaction.as_deref(), Some("\u{2764}"));
         // The message route delegates to the same channel
         // route instead of queueing its own snapshot.

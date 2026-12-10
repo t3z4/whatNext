@@ -2536,15 +2536,12 @@ impl Shell {
         }
         let current = message.my_reaction.clone();
         let next = if current.as_deref() == Some(emoji) { None } else { Some(emoji) };
-        // Channel posts take the channel route, the one
-        // settlement authority keyed by server ID; every
-        // other message takes the message route.
-        let in_channel = self.model().chat(message.chat_id).is_some_and(|chat| chat.is_channel());
-        let result = if in_channel {
-            self.backend.set_channel_reaction(id, next)
-        } else {
-            self.backend.set_message_reaction(id, next)
-        };
+        // One route out of the shell: the adapter
+        // delegates a newsletter post to the channel
+        // settlement verb keyed by (channel JID, server
+        // ID), the same verb the channels surface pills
+        // call, so no second mechanism stands here.
+        let result = self.backend.set_message_reaction(id, next);
         match result {
             Ok(()) => {
                 self.drain_backend_events();
