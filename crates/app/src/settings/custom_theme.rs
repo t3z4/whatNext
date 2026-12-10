@@ -472,13 +472,70 @@ fn custom_theme_radius(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens)
             }
         });
         ui.add_space(SP_2);
-        let _ = ui.add(
-            egui::Slider::new(&mut scale, 0.25..=2.0)
-                .step_by(0.05)
-                .text(crate::i18n::t("custom_theme.radius_scale")),
-        );
+        radius_scale_slider(ui, t, &mut scale);
         app.settings.custom_theme.radius_scale_x100 = (scale * 100.0).round() as u16;
     });
+}
+
+/// The radius scale slider in the native slider anatomy:
+/// the label and the standing value on one line, a 4 pt
+/// rounded track under them filled in the accent up to a
+/// 20 pt thumb. The stock egui slider wore the toolkit
+/// rail, handle and value box. Dragging or tapping the
+/// track moves the value in the same 0.05 steps; the
+/// arrow keys step it while the track holds focus.
+fn radius_scale_slider(ui: &mut egui::Ui, t: core::theme::Tokens, scale: &mut f32) {
+    let label = crate::i18n::t("custom_theme.radius_scale");
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(&label).size(tokens::settings::ROW_SIZE).color(rgb(t.text_primary)));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(
+                RichText::new(format!("{scale:.2}"))
+                    .size(tokens::settings::META_SIZE)
+                    .color(rgb(t.text_secondary)),
+            );
+        });
+    });
+    let width = ui.available_width();
+    let (rect, resp) =
+        ui.allocate_exact_size(egui::vec2(width, 28.0), egui::Sense::click_and_drag());
+    resp.widget_info(|| egui::WidgetInfo::slider(ui.is_enabled(), f64::from(*scale), &label));
+    let track = egui::Rect::from_min_max(
+        egui::pos2(rect.left() + 10.0, rect.center().y - 2.0),
+        egui::pos2(rect.right() - 10.0, rect.center().y + 2.0),
+    );
+    if resp.dragged() || resp.clicked() {
+        if let Some(pos) = resp.interact_pointer_pos() {
+            let f = ((pos.x - track.left()) / track.width()).clamp(0.0, 1.0);
+            *scale = ((0.25 + f * 1.75) / 0.05).round() * 0.05;
+        }
+    }
+    if resp.has_focus() {
+        let step = ui.input(|i| {
+            let mut step = 0.0;
+            if i.key_pressed(egui::Key::ArrowRight) || i.key_pressed(egui::Key::ArrowUp) {
+                step += 0.05;
+            }
+            if i.key_pressed(egui::Key::ArrowLeft) || i.key_pressed(egui::Key::ArrowDown) {
+                step -= 0.05;
+            }
+            step
+        });
+        if step != 0.0 {
+            *scale = (*scale + step).clamp(0.25, 2.0);
+        }
+    }
+    let thumb_x = track.left() + track.width() * (((*scale - 0.25) / 1.75).clamp(0.0, 1.0));
+    ui.painter().rect_filled(track, egui::CornerRadius::same(2), rgb(t.bg_search));
+    let filled = egui::Rect::from_min_max(track.min, egui::pos2(thumb_x, track.bottom()));
+    ui.painter().rect_filled(filled, egui::CornerRadius::same(2), rgb(t.accent));
+    let thumb = egui::pos2(thumb_x, rect.center().y);
+    ui.painter().circle_filled(thumb, 10.0, rgb(t.accent));
+    ui.painter().circle_stroke(thumb, 10.0, egui::Stroke::new(2.0_f32, rgb(t.bg_panel)));
+    if resp.has_focus() {
+        ui.painter().circle_stroke(thumb, 13.0, egui::Stroke::new(1.5_f32, rgb(t.accent)));
+    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand);
 }
 
 /// The contrast warnings, directly under the preview they
