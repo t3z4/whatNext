@@ -45,8 +45,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    div, img, list, prelude::*, px, AnyElement, Context, Div, FollowMode, ListAlignment, ListState,
-    ObjectFit, Stateful, StyledImage,
+    div, img, list, prelude::*, px, AnyElement, Context, Div, FollowMode, ImageSource,
+    ListAlignment, ListState, ObjectFit, Stateful, StyledImage,
 };
 
 use crate::a11y;
@@ -434,6 +434,11 @@ pub struct Conversation<'a> {
     pub locale: Locale,
     /// Stream side margin for the pane width the shell paints.
     pub stream_margin: f32,
+    /// The picked chat wallpaper photo, painted cover-fit
+    /// behind the message stream. `None` paints the theme
+    /// chat ground (which the shell already tinted to the
+    /// standing wallpaper choice).
+    pub wallpaper_photo: Option<ImageSource>,
 }
 
 impl<'a> Conversation<'a> {
@@ -455,6 +460,7 @@ impl<'a> Conversation<'a> {
             unread_below: 0,
             locale: Locale::default(),
             stream_margin: STREAM_MARGIN,
+            wallpaper_photo: None,
         }
     }
 
@@ -500,12 +506,33 @@ impl<'a> Conversation<'a> {
             .flex_col()
             .bg(theme.colors.bg_chat.gpui())
             .child(header(theme, chat, self.typing, locale, cx, on_action))
-            .child(div().relative().flex_1().flex().flex_col().child(stream).when(
-                self.show_scroll_pill,
-                |pane| {
-                    pane.child(scroll_pill(theme, self.unread_below, locale, margin, cx, on_action))
-                },
-            ))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .when_some(self.wallpaper_photo.clone(), |pane, source| {
+                        pane.child(
+                            img(source)
+                                .absolute()
+                                .inset_0()
+                                .size_full()
+                                .object_fit(ObjectFit::Cover),
+                        )
+                    })
+                    .child(stream)
+                    .when(self.show_scroll_pill, |pane| {
+                        pane.child(scroll_pill(
+                            theme,
+                            self.unread_below,
+                            locale,
+                            margin,
+                            cx,
+                            on_action,
+                        ))
+                    }),
+            )
     }
 }
 

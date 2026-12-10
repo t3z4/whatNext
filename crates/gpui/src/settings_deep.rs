@@ -49,7 +49,10 @@
 //! port `AccentChoice::rgb` from core, green resolving to the
 //! scheme's own native accent untouched.
 
-use gpui::{div, prelude::*, px, AnyElement, Context, Div, FontWeight, Stateful};
+use gpui::{
+    div, img, prelude::*, px, AnyElement, Context, Div, FontWeight, ObjectFit, Stateful,
+    StyledImage,
+};
 
 use crate::app_lock::{self, LockAction};
 use crate::icons::{self, Icon};
@@ -446,6 +449,9 @@ pub enum WallpaperChoice {
     AccentWash,
     /// Outgoing-bubble ground.
     BubbleWash,
+    /// A photo the user picked. Not a swatch tile: the
+    /// photo row below the grid stands for it.
+    Photo,
 }
 
 impl WallpaperChoice {
@@ -462,6 +468,35 @@ impl WallpaperChoice {
             Self::SolidRaised => "Solid raised",
             Self::AccentWash => "Accent tint",
             Self::BubbleWash => "Chat tint",
+            Self::Photo => "Photo",
+        }
+    }
+
+    /// The stable key the choice persists under in the
+    /// slot settings document.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::SolidPanel => "solid_panel",
+            Self::SolidRaised => "solid_raised",
+            Self::AccentWash => "accent_wash",
+            Self::BubbleWash => "bubble_wash",
+            Self::Photo => "photo",
+        }
+    }
+
+    /// The choice a persisted key names; an unknown key
+    /// rests on the native ground.
+    #[must_use]
+    pub fn from_key(key: &str) -> Self {
+        match key {
+            "solid_panel" => Self::SolidPanel,
+            "solid_raised" => Self::SolidRaised,
+            "accent_wash" => Self::AccentWash,
+            "bubble_wash" => Self::BubbleWash,
+            "photo" => Self::Photo,
+            _ => Self::Default,
         }
     }
 
@@ -475,6 +510,9 @@ impl WallpaperChoice {
             Self::SolidRaised => colors.bg_panel_alt,
             Self::AccentWash => colors.bg_chat.mix(colors.accent, 0.16),
             Self::BubbleWash => colors.bg_chat.mix(colors.bubble_out, 0.45),
+            // The photo paints over this ground; until its
+            // bytes land the native ground stands.
+            Self::Photo => colors.bg_chat,
         }
     }
 }
@@ -1006,6 +1044,46 @@ impl ProfileEditorState {
             _ => None,
         }
     }
+}
+
+/// The open gradient stop editor: which stop, the hex
+/// draft as typed, and why the last save refused. The
+/// caller owns it beside [`SettingsDeepState`], like the
+/// profile editor, because the draft is text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GradientEditorState {
+    /// True edits the first stop, false the second.
+    pub from: bool,
+    /// The hex draft as typed (`#RRGGBB`).
+    pub draft: String,
+    /// Why the last save refused, painted under the field.
+    pub error: Option<&'static str>,
+}
+
+impl GradientEditorState {
+    /// Open the editor on one stop's standing value.
+    #[must_use]
+    pub fn open(from: bool, hex: u32) -> Self {
+        Self { from, draft: format!("#{hex:06X}"), error: None }
+    }
+
+    /// The parsed stop, when the draft is a full hex color.
+    #[must_use]
+    pub fn parsed(&self) -> Option<u32> {
+        parse_hex_stop(&self.draft)
+    }
+}
+
+/// Parse one gradient stop as typed: an optional `#`
+/// then exactly six hex digits, the egui custom theme
+/// field's rule. Anything else is refused, never guessed.
+#[must_use]
+pub fn parse_hex_stop(text: &str) -> Option<u32> {
+    let digits = text.trim().strip_prefix('#').unwrap_or_else(|| text.trim());
+    if digits.len() != 6 || !digits.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    u32::from_str_radix(digits, 16).ok()
 }
 
 // ----------------------------------------------------------------
@@ -1548,6 +1626,8 @@ impl SettingsDeepState {
             | SettingsAction::ReportBug
             | SettingsAction::CheckForUpdates
             | SettingsAction::EditGradientStop { .. }
+            | SettingsAction::SaveGradientStop
+            | SettingsAction::CancelGradientStop
             | SettingsAction::LockNow
             | SettingsAction::TogglePrivacyContact { .. }
             | SettingsAction::ChangeAppLockCode => false,
@@ -1731,6 +1811,12 @@ pub enum SettingsAction {
         /// True for the first stop, false for the second.
         from: bool,
     },
+    /// Custom theme: commit the open gradient stop draft.
+    /// The caller parses and persists it; a refused draft
+    /// stays open with its error.
+    SaveGradientStop,
+    /// Custom theme: abandon the open gradient stop draft.
+    CancelGradientStop,
     /// Custom theme: radius slider stepped (keyboard and the
     /// step controls; drag fractions enter through
     /// `SliderState::set_fraction` on the caller's state).
@@ -1900,6 +1986,15 @@ pub struct SettingsDeepProps<'a> {
     /// Profile page paints from it; `None` paints the
     /// standing values read-only.
     pub profile_editor: Option<&'a ProfileEditorState>,
+    /// The open gradient stop editor, when one stands.
+    pub gradient_editor: Option<&'a GradientEditorState>,
+    /// A wallpaper photo stands picked and paints the
+    /// chat ground; the photo row says so instead of
+    /// offering the pick as if none stood.
+    pub wallpaper_photo_standing: bool,
+    /// The picked wallpaper photo's encoded bytes, for
+    /// the wallpaper page preview.
+    pub wallpaper_photo: Option<&'a [u8]>,
     /// The About visibility audience label, when the
     /// caller holds the privacy record; `None` paints
     /// the unknown line, never a guessed audience.
@@ -1955,6 +2050,9 @@ impl<'a> SettingsDeepProps<'a> {
             own_photo: None,
             username: None,
             profile_editor: None,
+            gradient_editor: None,
+            wallpaper_photo_standing: false,
+            wallpaper_photo: None,
             about_visibility: None,
             about_duration: "Until I change it",
             about_emoji_catalog: &[],
@@ -2585,7 +2683,6 @@ fn account_body<T: 'static>(
     on_action: SettingsHandler<T>,
 ) -> Div {
     let theme = props.theme;
-    let state = props.state;
     let name =
         if props.profile_name.is_empty() { "Profile" } else { props.profile_name }.to_string();
     let phone = props.phone.unwrap_or("Phone number unavailable").to_string();
@@ -4094,9 +4191,22 @@ fn wallpaper_body<T: 'static>(
 ) -> Div {
     let theme = props.theme;
     let state = props.state;
-    let mut children: Vec<AnyElement> =
-        vec![chat_preview(theme, state.wallpaper.ground(theme), theme.colors.accent, 14.0)
-            .into_any_element()];
+    // The preview paints the standing choice: a picked
+    // photo covers the ground behind the sample bubbles,
+    // the same layering the conversation paints.
+    let photo_source = (state.wallpaper == WallpaperChoice::Photo)
+        .then(|| props.wallpaper_photo.and_then(crate::avatar::photo_source))
+        .flatten();
+    let preview = match photo_source {
+        Some(source) => div()
+            .relative()
+            .child(img(source).absolute().inset_0().size_full().object_fit(ObjectFit::Cover))
+            .child(chat_preview(theme, Color::with_alpha(0, 0), theme.colors.accent, 14.0))
+            .into_any_element(),
+        None => chat_preview(theme, state.wallpaper.ground(theme), theme.colors.accent, 14.0)
+            .into_any_element(),
+    };
+    let mut children: Vec<AnyElement> = vec![preview];
     // Swatch grid: one tile per choice, check on the standing
     // one, label under each tile.
     let tiles: Vec<AnyElement> = WallpaperChoice::ALL
@@ -4170,7 +4280,11 @@ fn wallpaper_body<T: 'static>(
         "settings-wallpaper-photo",
         Icon::AddPhoto,
         "Choose a photo",
-        "Set a photo as the wallpaper for chats".to_string(),
+        if props.wallpaper_photo_standing {
+            "A photo is set as the wallpaper for chats".to_string()
+        } else {
+            "Set a photo as the wallpaper for chats".to_string()
+        },
         SettingsAction::PickWallpaperPhoto,
         cx,
         on_action,
@@ -4912,6 +5026,107 @@ fn advanced_body<T: 'static>(
 // Custom theme (whatNext)
 // ----------------------------------------------------------------
 
+/// The open gradient stop's inline editor, in the
+/// profile field editor's anatomy: the hex field with a
+/// live swatch of the parsed draft, the hint or refusal
+/// under it, and the cancel and save pair.
+fn gradient_stop_editor<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    editor: &GradientEditorState,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> AnyElement {
+    let theme = props.theme;
+    let parsed = editor.parsed();
+    let shown = if editor.draft.is_empty() { "#RRGGBB".to_owned() } else { editor.draft.clone() };
+    div()
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s2))
+        .flex()
+        .flex_col()
+        .gap(px(theme.spacing.s2))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s3))
+                .child(
+                    div()
+                        .size(px(28.0))
+                        .flex_none()
+                        .rounded(px(theme.radius.micro))
+                        .bg(parsed.map_or(theme.colors.bg_tile, Color::opaque).gpui())
+                        .border_1()
+                        .border_color(theme.colors.border.gpui()),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .px(px(theme.spacing.s3))
+                        .py(px(theme.spacing.s2))
+                        .rounded(px(theme.radius.micro))
+                        .border_1()
+                        .border_color(theme.colors.accent.gpui())
+                        .text_size(px(theme.type_scale.body))
+                        .text_color(
+                            if editor.draft.is_empty() {
+                                theme.colors.text_secondary
+                            } else {
+                                theme.colors.text_primary
+                            }
+                            .gpui(),
+                        )
+                        .child(shown),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s3))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(
+                            if editor.error.is_some() {
+                                theme.colors.danger
+                            } else {
+                                theme.colors.text_secondary
+                            }
+                            .gpui(),
+                        )
+                        .child(
+                            editor
+                                .error
+                                .unwrap_or("Type a hex color, for example #7C3AED.")
+                                .to_owned(),
+                        ),
+                )
+                .child(profile_icon_button(
+                    theme,
+                    "settings-gradient-cancel",
+                    Icon::X,
+                    true,
+                    SettingsAction::CancelGradientStop,
+                    cx,
+                    on_action,
+                ))
+                .child(profile_icon_button(
+                    theme,
+                    "settings-gradient-save",
+                    Icon::Check,
+                    parsed.is_some(),
+                    SettingsAction::SaveGradientStop,
+                    cx,
+                    on_action,
+                )),
+        )
+        .into_any_element()
+}
+
 fn custom_theme_body<T: 'static>(
     props: &SettingsDeepProps<'_>,
     cx: &mut Context<T>,
@@ -5037,6 +5252,9 @@ fn custom_theme_body<T: 'static>(
                     }))
                     .into_any_element(),
             );
+            if let Some(editor) = props.gradient_editor.filter(|editor| editor.from == from) {
+                children.push(gradient_stop_editor(props, editor, cx, on_action));
+            }
         }
     }
     children.push(section_label(theme, "Corner radius").into_any_element());
@@ -6065,6 +6283,28 @@ mod tests {
         assert!(!state.custom_theme_enabled);
         assert_eq!(state.accent, AccentChoice::Green);
         assert_eq!(state.radius_slider.value, 1.0);
+    }
+
+    #[test]
+    fn gradient_stop_hex_parses_only_full_colors() {
+        assert_eq!(parse_hex_stop("#7C3AED"), Some(0x7c_3aed));
+        assert_eq!(parse_hex_stop("db2777"), Some(0xdb_2777));
+        assert_eq!(parse_hex_stop(" #00FF00 "), Some(0x00_ff00));
+        for bad in ["", "#", "#12345", "#1234567", "#GGGGGG", "red", "#12 456"] {
+            assert_eq!(parse_hex_stop(bad), None, "{bad} must refuse");
+        }
+        let editor = GradientEditorState::open(true, 0x7c_3aed);
+        assert_eq!(editor.draft, "#7C3AED");
+        assert_eq!(editor.parsed(), Some(0x7c_3aed));
+    }
+
+    #[test]
+    fn wallpaper_keys_round_trip_and_unknown_rests_native() {
+        for choice in WallpaperChoice::ALL.into_iter().chain([WallpaperChoice::Photo]) {
+            assert_eq!(WallpaperChoice::from_key(choice.key()), choice);
+        }
+        assert_eq!(WallpaperChoice::from_key("bogus"), WallpaperChoice::Default);
+        assert_eq!(WallpaperChoice::from_key(""), WallpaperChoice::Default);
     }
 
     #[test]

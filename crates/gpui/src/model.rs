@@ -907,6 +907,24 @@ pub struct Settings {
     /// notes, videos and documents fetch on the tap that
     /// plays or saves them, so no choice stands for them.
     pub auto_download_photos: MediaAutoDownload,
+    /// The whatNext custom theme choice (accent, gradient
+    /// stops, radius), the egui `custom_theme` document
+    /// value. Local preference: no wire command carries
+    /// it, the live adapter persists it beside the
+    /// session and the shell overlays its accent on the
+    /// native tokens while it stands enabled.
+    pub custom_theme: core::theme::CustomTheme,
+    /// Chat wallpaper ground choice, by its stable key
+    /// (`default`, `solid_panel`, `solid_raised`,
+    /// `accent_wash`, `bubble_wash`, `photo`). Local
+    /// preference persisted beside the session; the
+    /// settings page owns the typed choice.
+    pub chat_wallpaper: String,
+    /// The picked wallpaper photo's encoded JPEG bytes,
+    /// when the wallpaper choice is `photo`. The live
+    /// adapter keeps them in a file beside the slot
+    /// settings document, never inside it.
+    pub wallpaper_photo: Option<PhotoBytes>,
 }
 
 /// When media downloads itself. Desktop cannot tell
@@ -957,6 +975,9 @@ impl Default for Settings {
             app_lock_enabled: false,
             lock_code: None,
             auto_download_photos: MediaAutoDownload::default(),
+            custom_theme: core::theme::CustomTheme::default(),
+            chat_wallpaper: "default".to_owned(),
+            wallpaper_photo: None,
         }
     }
 }
