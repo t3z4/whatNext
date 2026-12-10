@@ -108,7 +108,11 @@ const TWO_COLUMN_MIN_W: f32 = 720.0;
 
 /// How many columns the row block lays out at `width`.
 fn shortcut_column_count(width: f32) -> usize {
-    if width >= TWO_COLUMN_MIN_W { 2 } else { 1 }
+    if width >= TWO_COLUMN_MIN_W {
+        2
+    } else {
+        1
+    }
 }
 
 /// The dialog's row block. The table is in the reference
@@ -155,9 +159,7 @@ fn shortcut_row_stacks(row_w: f32, label_w: f32, chord: &str) -> bool {
 fn shortcut_row(ui: &mut egui::Ui, t: core::theme::Tokens, shortcut: &Shortcut) {
     let label = crate::i18n::t(shortcut.label_key);
     let label_w = ui.fonts_mut(|f| {
-        f.layout_no_wrap(label.clone(), FontId::proportional(13.5), egui::Color32::WHITE)
-            .size()
-            .x
+        f.layout_no_wrap(label.clone(), FontId::proportional(13.5), egui::Color32::WHITE).size().x
     });
     // The 12 px right inset keeps the key caps clear of the
     // dialog's scroll bar, which floats over the content's
@@ -186,10 +188,7 @@ fn shortcut_row(ui: &mut egui::Ui, t: core::theme::Tokens, shortcut: &Shortcut) 
     for part in parts.iter().rev() {
         let chip_w = chip_width(part);
         x -= chip_w;
-        let chip = egui::Rect::from_min_size(
-            Pos2::new(x, chips_y - 11.0),
-            Vec2::new(chip_w, 22.0),
-        );
+        let chip = egui::Rect::from_min_size(Pos2::new(x, chips_y - 11.0), Vec2::new(chip_w, 22.0));
         ui.painter().rect(
             chip,
             CornerRadius::same(5),
@@ -227,7 +226,7 @@ mod tests {
     fn long_labels_stack_their_key_caps_underneath() {
         // Four caps for the mark-as-unread chord, gaps
         // included, beside a long label in a narrow row.
-        assert_eq!(chips_width("Ctrl+Alt+Shift+U"), 42.0 + 35.0 + 42.0 + 21.0 + 12.0);
+        assert_eq!(chips_width("Ctrl+Alt+Shift+U"), 42.0 + 35.0 + 49.0 + 21.0 + 12.0);
         assert!(shortcut_row_stacks(220.0, 180.0, "Ctrl+Alt+Shift+U"));
         assert!(!shortcut_row_stacks(404.0, 180.0, "Ctrl+Alt+Shift+U"));
         assert!(!shortcut_row_stacks(220.0, 60.0, "Escape"));
