@@ -822,6 +822,10 @@ pub enum SettingToggle {
     AppLockEnabled,
     /// Help: silent once-a-day update check on launch.
     UpdateAutoCheck,
+    /// Help: start at login (the egui About switch).
+    Autostart,
+    /// Help: keep whatNext in the system tray.
+    TrayResidence,
 }
 
 // ----------------------------------------------------------------
@@ -1042,6 +1046,10 @@ pub struct SettingsDeepState {
     pub app_lock_error: Option<AppLockError>,
     /// Help: automatic update checks switch.
     pub update_auto_check: bool,
+    /// Help: start at login switch, off by default.
+    pub autostart: bool,
+    /// Help: system tray residence switch, on by default.
+    pub tray_residence: bool,
 }
 
 impl Default for SettingsDeepState {
@@ -1107,6 +1115,8 @@ impl Default for SettingsDeepState {
             pin_reveal: false,
             app_lock_error: None,
             update_auto_check: true,
+            autostart: false,
+            tray_residence: true,
         }
     }
 }
@@ -1168,6 +1178,8 @@ impl SettingsDeepState {
             SettingToggle::GradientEnabled => self.gradient_enabled,
             SettingToggle::AppLockEnabled => self.app_lock_enabled,
             SettingToggle::UpdateAutoCheck => self.update_auto_check,
+            SettingToggle::Autostart => self.autostart,
+            SettingToggle::TrayResidence => self.tray_residence,
         }
     }
 
@@ -1198,6 +1210,8 @@ impl SettingsDeepState {
             SettingToggle::GradientEnabled => &mut self.gradient_enabled,
             SettingToggle::AppLockEnabled => &mut self.app_lock_enabled,
             SettingToggle::UpdateAutoCheck => &mut self.update_auto_check,
+            SettingToggle::Autostart => &mut self.autostart,
+            SettingToggle::TrayResidence => &mut self.tray_residence,
         };
         *slot = !*slot;
     }
@@ -3960,6 +3974,32 @@ fn help_body<T: 'static>(
             "Automatic checks",
             "Check for a new version once a day on launch",
             SettingToggle::UpdateAutoCheck,
+            cx,
+            on_action,
+        ),
+        // The two desktop-behaviour switches, in the egui
+        // About page's order and wording. They are this
+        // app's own behaviour, not WhatsApp settings, so
+        // they stand with the project rows, never on a
+        // WhatsApp page, and never only in the tray menu:
+        // that menu exists only while tray residence is on
+        // and a host is present, so the residence switch
+        // could never turn itself back on from there.
+        switch_row(
+            props,
+            "settings-help-autostart",
+            "Start at login",
+            "Launch whatNext automatically when you log in to this computer",
+            SettingToggle::Autostart,
+            cx,
+            on_action,
+        ),
+        switch_row(
+            props,
+            "settings-help-tray",
+            "Keep whatNext in the system tray",
+            "Closing the window hides whatNext to the tray instead of quitting, while a tray host is running",
+            SettingToggle::TrayResidence,
             cx,
             on_action,
         ),

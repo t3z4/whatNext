@@ -865,6 +865,19 @@ pub struct Settings {
     /// Whether the silent once-a-day update check runs
     /// on launch (egui `update_auto_check`, default on).
     pub update_auto_check: bool,
+    /// Keep whatNext in the system tray: closing the
+    /// window hides it to the tray instead of quitting,
+    /// while a tray host is running (egui
+    /// `tray_residence`, on by default). Local preference:
+    /// the live adapter persists it in the slot settings
+    /// document.
+    pub tray_residence: bool,
+    /// Start at login (egui `autostart`, off by default:
+    /// autostart is opt-in, unlike tray residence). The
+    /// stored half only; the OS registration is written by
+    /// `desktop::sync_autostart` when the switch flips and
+    /// reconciled at startup.
+    pub autostart: bool,
     /// App lock standing state. Only counts with a
     /// verifier below: enabled with no code is no gate,
     /// the egui loader rule.
@@ -903,6 +916,8 @@ impl Default for Settings {
             last_seen_privacy: Privacy::Everyone,
             update_last_check: 0,
             update_auto_check: true,
+            tray_residence: true,
+            autostart: false,
             app_lock_enabled: false,
             lock_code: None,
         }
