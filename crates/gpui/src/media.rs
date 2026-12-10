@@ -715,10 +715,6 @@ pub fn item_menu_rows(item: &MediaItem, in_channel: bool) -> Vec<ItemAction> {
 pub struct ViewerState {
     /// The item on stage.
     pub current: MediaId,
-    /// Video or GIF playback running.
-    pub playing: bool,
-    /// Playback position in seconds.
-    pub position_secs: f32,
     /// Photo zoom factor, `0.25..=4.0`, 1 is fit.
     pub zoom: f32,
     /// Header and footer chrome visible.
@@ -733,8 +729,6 @@ impl ViewerState {
     pub const fn open(current: MediaId) -> Self {
         Self {
             current,
-            playing: false,
-            position_secs: 0.0,
             zoom: 1.0,
             chrome: true,
             fullscreen: false,
@@ -764,8 +758,6 @@ impl ViewerState {
             return false;
         }
         self.current = viewable[target as usize];
-        self.playing = false;
-        self.position_secs = 0.0;
         self.zoom = 1.0;
         true
     }
@@ -782,22 +774,6 @@ impl ViewerState {
         self.position_in(viewable).is_some_and(|index| index + 1 < viewable.len())
     }
 
-    /// Seek by whole seconds, clamped to the duration. A
-    /// non-finite position rests at the start.
-    pub fn seek_by(&mut self, delta_secs: i32, duration_secs: u32) {
-        let base = if self.position_secs.is_finite() { self.position_secs } else { 0.0 };
-        self.position_secs = (base + delta_secs as f32).clamp(0.0, duration_secs as f32);
-    }
-
-    /// Playback fraction for the seek bar fill.
-    #[must_use]
-    pub fn progress(&self, duration_secs: u32) -> f32 {
-        if duration_secs == 0 || !self.position_secs.is_finite() {
-            return 0.0;
-        }
-        (self.position_secs / duration_secs as f32).clamp(0.0, 1.0)
-    }
-
     /// Zoom one step in, clamped.
     pub fn zoom_in(&mut self) {
         self.zoom = (self.zoom * 1.25).clamp(0.25, 4.0);
@@ -808,18 +784,15 @@ impl ViewerState {
         self.zoom = (self.zoom / 1.25).clamp(0.25, 4.0);
     }
 
-    /// Keyboard for the overlay: arrows walk, Activate toggles
-    /// playback, Escape asks to close. Returns whether the key
-    /// was consumed; Escape returns `false` so the caller
-    /// closes through its own action path.
+    /// Keyboard for the overlay: arrows walk, Escape asks
+    /// to close. Returns whether the key was consumed;
+    /// Escape and Activate return `false` so the caller
+    /// closes or toggles the real player through its own
+    /// action path.
     pub fn handle_key(&mut self, key: NavKey, viewable: &[MediaId]) -> bool {
         match key {
             NavKey::Left => self.previous(viewable),
             NavKey::Right => self.next(viewable),
-            NavKey::Activate => {
-                self.playing = !self.playing;
-                true
-            }
             _ => false,
         }
     }
@@ -6186,9 +6159,6 @@ mod tests {
         assert!(!viewer.previous(&viewable), "stops at the start");
         assert!(viewer.next(&viewable));
         assert!(!viewer.next(&viewable), "stops at the end");
-        viewer.seek_by(600, 65);
-        assert_eq!(viewer.position_secs, 65.0, "seek clamps to duration");
-        assert_eq!(viewer.progress(65), 1.0);
         viewer.zoom_in();
         assert!(viewer.zoom > 1.0);
         for _ in 0..20 {

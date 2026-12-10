@@ -10668,8 +10668,6 @@ impl Shell {
             MediaAction::ViewerJump(id) => {
                 if let Some(viewer) = &mut self.gallery_state.viewer {
                     viewer.current = id;
-                    viewer.playing = false;
-                    viewer.position_secs = 0.0;
                     viewer.zoom = 1.0;
                 }
                 self.sync_conv_video(cx);
@@ -11407,11 +11405,6 @@ impl Shell {
         }
     }
 
-    /// Open one gallery item through its kind's path:
-    /// viewable kinds enter the viewer, a document
-    /// downloads, a link opens through the system
-    /// opener, and view-once locates its message in the
-    /// chat (its content is never painted here).
     /// A conversation video tile tapped: the gallery
     /// opens scoped to the chat on that video in the
     /// viewer, and its moving picture fetch starts, the

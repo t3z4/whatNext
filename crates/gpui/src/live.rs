@@ -3623,16 +3623,6 @@ impl LiveBackend {
         }
     }
 
-    /// One full-photo answer onto its message: the bytes
-    /// replace the thumbnail on `media_bytes`, so the
-    /// conversation tile, the drawer gallery, and the
-    /// media gallery all sharpen from the one field. A
-    /// view-once photo's bytes are dropped unread, an
-    /// unknown or non-photo message is ignored, and an
-    /// empty payload is a failed fetch, never a blank
-    /// tile. The chat upsert is the repaint signal the
-    /// port vocabulary carries for a snapshot change
-    /// inside a chat.
     /// One video answer onto its message: the fetched
     /// source stands on the model for the viewer's
     /// player, announced so a waiting viewer starts.
