@@ -275,10 +275,7 @@ fn spawn_pairtest_backend() -> backend::BackendChannels {
 }
 
 fn request_pair_code(channels: &backend::BackendChannels, phone: &str) -> bool {
-    channels
-        .commands
-        .send(BackendCommand::ConnectPairCode { phone: phone.to_owned() })
-        .is_ok()
+    channels.commands.send(BackendCommand::ConnectPairCode { phone: phone.to_owned() }).is_ok()
 }
 
 /// Time-based retry: the error event only fires in response to a
@@ -305,6 +302,25 @@ fn retry_pair_code(
     if !saw_code && started.elapsed() > Duration::from_secs(240) {
         println!("HARNESS timeout waiting for pair code");
         std::process::exit(4);
+    }
+}
+
+fn on_connected(
+    channels: &backend::BackendChannels,
+    options: &Options,
+    cases: &mut Vec<(&str, bool)>,
+    saw_code: bool,
+) -> bool {
+    cases.push(("pair", saw_code));
+    cases.push(("connect", true));
+    println!("HARNESS connected");
+    match &options.send_to {
+        Some(target) => {
+            let requested = request_test_send(channels, target);
+            println!("HARNESS send requested={requested}");
+            requested
+        }
+        None => false,
     }
 }
 
@@ -356,13 +372,8 @@ fn run_live(options: &Options, started: Instant) {
                     BackendEvent::Connected { .. } => {
                         if connected_at.is_none() {
                             connected_at = Some(Instant::now());
-                            cases.push(("pair", saw_code));
-                            cases.push(("connect", true));
-                            println!("HARNESS connected");
-                            if let Some(target) = &options.send_to {
-                                send_requested = request_test_send(&channels, target);
-                                println!("HARNESS send requested={send_requested}");
-                            }
+                            send_requested =
+                                on_connected(&channels, options, &mut cases, saw_code);
                         }
                     }
                     BackendEvent::MessageSent { .. } if send_requested => {
@@ -397,7 +408,12 @@ fn run_live(options: &Options, started: Instant) {
             }
             Err(RecvTimeoutError::Timeout) => {
                 retry_pair_code(
-                    &channels, &phone, &mut retries, &mut last_retry, saw_code, started,
+                    &channels,
+                    &phone,
+                    &mut retries,
+                    &mut last_retry,
+                    saw_code,
+                    started,
                 );
             }
             Err(RecvTimeoutError::Disconnected) => {
