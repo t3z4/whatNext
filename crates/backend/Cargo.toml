@@ -96,6 +96,7 @@ serde = { workspace = true }
 serde_json = { workspace = true, optional = true }
 
 [dev-dependencies]
+serde_json = { workspace = true }
 store = { path = "../store" }
 # Temporary, for the headless pairing harness example only.
 tracing-log = "0.2"

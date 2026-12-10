@@ -7,6 +7,51 @@ ever opened. The debug inspector and the dev-agent flags
 compile into debug and test builds only; in a release build
 they are inert, and `--debug` writes structured logs alone.
 
+## Headless test runner (no window)
+
+The fastest check needs no display and no clicking. The
+`agent_test` example drives the backend contract against the
+deterministic fake backend only: offline, reproducible, and
+unable to address any chat except the scripted `dm` and `group`
+fixtures. It is an example, so it is not part of the shipped
+binary, and it opens no listener.
+
+```bash
+cargo run -p backend --example agent_test -- list
+cargo run -p backend --example agent_test -- scenario smoke --out /tmp/whatnext-agent
+cargo run -p backend --example agent_test -- scenario send-archive --out /tmp/whatnext-agent
+cargo run -p backend --example agent_test -- scenario search --out /tmp/whatnext-agent
+```
+
+Each scenario prints one JSON report (`ok`, `checks_passed`,
+`checks_failed`, `error`, counts-only `state`) and, with
+`--out`, writes `report.json`, `state.json`, and
+`events.jsonl` (event kinds only) there. Exit codes: 0 pass,
+1 a check failed, 2 bad usage, 3 timeout or backend error.
+Reports never carry message bodies, titles, or JIDs.
+
+For step-by-step control, `repl` reads one JSON command per
+line on stdin and answers one JSON object per line:
+
+```bash
+cargo run -p backend --example agent_test -- repl
+{"cmd":"wait_connected"}
+{"cmd":"send_text","chat":"dm","text":"hello"}
+{"cmd":"archive","chat":"dm","archived":true}
+{"cmd":"search","query":"hello"}
+{"cmd":"state"}
+{"cmd":"quit"}
+```
+
+Ready-made prompts for an agent session:
+
+- "Test send and archive headlessly" means run the
+  `send-archive` scenario above and report `ok`, the check
+  lists, and the exit code.
+- "Test search headlessly" means run the `search` scenario.
+- "Is the backend contract healthy" means run `smoke` first,
+  then the scenario closest to the change.
+
 ## Run modes
 
 ```bash
