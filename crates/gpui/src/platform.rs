@@ -27,11 +27,11 @@
 //!   `App::bind_keys`; the shell element carries the matching
 //!   `key_context` and `on_action` handlers, and app-wide
 //!   commands may instead register through `App::on_action`;
-//! * notifications: [`SystemNotification`] with a stable
-//!   `tag`, `title`, `body`, and `actions`; posting the same
-//!   tag replaces the earlier notification where the platform
-//!   supports it. This module only builds the value; the
-//!   caller posts it through the app context;
+//! * notifications: the planner below builds one popup per
+//!   chat and [`fire_os_notification`] posts it through
+//!   notify-rust, the egui shell's own poster, because the
+//!   GPUI system-notification value carries no sound or icon
+//!   and the sound switch must stay real;
 //! * file picking and drag and drop: `App::prompt_for_paths`
 //!   with [`PathPromptOptions`] opens the platform picker
 //!   (the xdg-desktop-portal file chooser on Linux, read in
@@ -62,7 +62,7 @@ use std::path::{Path, PathBuf};
 
 use gpui::{
     actions, point, px, size, App, Bounds, ExternalPaths, KeyBinding, PathPromptOptions,
-    SystemNotification, WindowBounds, WindowOptions,
+    WindowBounds, WindowOptions,
 };
 
 // ---------------------------------------------------------------------------
@@ -1100,6 +1100,9 @@ pub enum NotifyChatKind {
 /// state (Settings > Notifications).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NotifySettings {
+    /// The master switch (Show notifications): off silences
+    /// every category, whatever the granular switches say.
+    pub enabled: bool,
     pub messages: bool,
     pub groups: bool,
     pub status: bool,
@@ -1111,6 +1114,7 @@ pub struct NotifySettings {
 impl Default for NotifySettings {
     fn default() -> Self {
         Self {
+            enabled: true,
             messages: true,
             groups: true,
             status: false,
@@ -1157,7 +1161,7 @@ pub struct NotifyRequest {
 /// where a desktop popup would be noise.
 #[must_use]
 pub fn should_notify(settings: NotifySettings, req: &NotifyRequest, looking_at_it: bool) -> bool {
-    if looking_at_it || req.muted || req.blocked {
+    if !settings.enabled || looking_at_it || req.muted || req.blocked {
         return false;
     }
     match req.kind {
@@ -1192,7 +1196,7 @@ pub const fn should_notify_call(
     blocked: bool,
     focused: bool,
 ) -> bool {
-    settings.calls && !muted && !blocked && !focused
+    settings.enabled && settings.calls && !muted && !blocked && !focused
 }
 
 /// Whether a new status post earns an OS popup: the Status
@@ -1200,7 +1204,7 @@ pub const fn should_notify_call(
 /// and the user's own post is not news.
 #[must_use]
 pub const fn should_notify_status(settings: NotifySettings, from_me: bool, blocked: bool) -> bool {
-    settings.status && !from_me && !blocked
+    settings.enabled && settings.status && !from_me && !blocked
 }
 
 /// Whether a message counts as history for notification
@@ -1248,10 +1252,9 @@ pub fn preview_text(body: &str) -> Option<String> {
 }
 
 /// One popup ready to post: a stable tag, a title, a body,
-/// and whether it sounds. The tag is per chat, so a newer
-/// popup for the same chat replaces the earlier one in the
-/// OS notification center; a locked chat shares one generic
-/// tag so even the tag identifies nothing.
+/// and whether it sounds. The tag is per chat; a locked
+/// chat shares one generic tag so even the tag identifies
+/// nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NotificationPopup {
     pub tag: String,
@@ -1261,24 +1264,6 @@ pub struct NotificationPopup {
     /// The chat a click on the popup opens, when it names
     /// one. Locked and overflow popups open the app only.
     pub chat_id: Option<u64>,
-}
-
-impl NotificationPopup {
-    /// The GPUI system notification for this popup. The
-    /// caller posts it through the app context; posting the
-    /// same tag again replaces the earlier notification
-    /// where the platform supports it, and a response
-    /// carries the tag back, which [`Self::chat_id`] mirrors
-    /// for the shell's own routing.
-    #[must_use]
-    pub fn to_system_notification(&self) -> SystemNotification {
-        SystemNotification {
-            tag: self.tag.clone().into(),
-            title: self.title.clone().into(),
-            body: self.body.clone().into(),
-            actions: Vec::new(),
-        }
-    }
 }
 
 fn popup_tag(req: &NotifyRequest) -> String {
@@ -1291,19 +1276,19 @@ fn popup_tag(req: &NotifyRequest) -> String {
 
 /// Composes one popup from a single request, honoring the
 /// preview toggle: off means the message text never leaves
-/// the app. `new_message` is the localized generic body,
-/// injected so this module stays locale-free.
+/// the app. The localized lines ride in `strings`, injected
+/// so this module stays locale-free.
 #[must_use]
 pub fn compose_popup(
     settings: NotifySettings,
     req: &NotifyRequest,
-    new_message: &str,
+    strings: NotificationStrings<'_>,
 ) -> NotificationPopup {
     if req.locked {
         return NotificationPopup {
             tag: popup_tag(req),
             title: "whatNext".to_owned(),
-            body: new_message.to_owned(),
+            body: strings.new_message.to_owned(),
             sound: settings.sound,
             chat_id: None,
         };
@@ -1311,7 +1296,7 @@ pub fn compose_popup(
     let title = req.title.trim();
     let heading = match (&req.sender, req.kind) {
         (Some(sender), NotifyChatKind::Group) if !sender.trim().is_empty() && !title.is_empty() => {
-            format!("{} ({})", sender.trim(), title)
+            (strings.group_sender)(sender.trim(), title)
         }
         _ if !title.is_empty() => title.to_owned(),
         // A chat whose title has not resolved yet still gets
@@ -1319,9 +1304,9 @@ pub fn compose_popup(
         _ => "whatNext".to_owned(),
     };
     let body = if settings.preview {
-        preview_text(&req.body).unwrap_or_else(|| new_message.to_owned())
+        preview_text(&req.body).unwrap_or_else(|| strings.new_message.to_owned())
     } else {
-        new_message.to_owned()
+        strings.new_message.to_owned()
     };
     NotificationPopup {
         tag: popup_tag(req),
@@ -1338,6 +1323,8 @@ pub fn compose_popup(
 pub struct NotificationStrings<'a> {
     /// The generic body: "New message".
     pub new_message: &'a str,
+    /// The group heading: sender, then chat title.
+    pub group_sender: fn(&str, &str) -> String,
     /// Count summary for one chat, formatted by the caller
     /// through [`NotificationStrings::count_summary`]'s
     /// inputs; see [`plan_popups`].
@@ -1386,7 +1373,7 @@ pub fn plan_popups(
         .iter()
         .map(|(rep, count)| {
             if *count == 1 {
-                compose_popup(settings, rep, strings.new_message)
+                compose_popup(settings, rep, strings)
             } else if rep.locked || rep.title.trim().is_empty() {
                 NotificationPopup {
                     tag: popup_tag(rep),
@@ -1467,6 +1454,69 @@ impl NotificationState {
         let requests = std::mem::take(&mut self.queue);
         plan_popups(settings, &requests, looking_at, strings)
     }
+}
+
+/// Hands one popup to the single notification worker: a
+/// lazily started thread fed by a bounded channel, the egui
+/// shell's poster whole. Best effort: the planner already
+/// coalesces and caps what arrives here, the channel bound
+/// is the second line of defence, a full channel drops the
+/// popup, and every OS-side failure (no daemon, no session
+/// bus, a denied authorization) is swallowed by design,
+/// never an error the user sees. A worker that died
+/// (channel disconnected) is replaced once per call.
+pub fn fire_os_notification(summary: String, body: String, sound: bool) {
+    type Popup = (String, String, bool);
+    static SENDER: std::sync::OnceLock<
+        std::sync::Mutex<Option<std::sync::mpsc::SyncSender<Popup>>>,
+    > = std::sync::OnceLock::new();
+    let cell = SENDER.get_or_init(|| std::sync::Mutex::new(None));
+    let mut slot = cell.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if slot.is_none() {
+        *slot = Some(spawn_notify_worker());
+    }
+    let sender = slot.as_ref().expect("the slot was just filled").clone();
+    match sender.try_send((summary, body, sound)) {
+        Ok(()) => {}
+        Err(std::sync::mpsc::TrySendError::Disconnected(popup)) => {
+            let replacement = spawn_notify_worker();
+            let _ = replacement.try_send(popup);
+            *slot = Some(replacement);
+        }
+        Err(std::sync::mpsc::TrySendError::Full(_)) => {}
+    }
+}
+
+/// Spawns the notification worker thread and returns its
+/// channel. If the OS refuses the thread, the receiver drops
+/// with the failed closure and sends against the channel
+/// fail disconnected, which the caller treats as
+/// best-effort loss.
+fn spawn_notify_worker() -> std::sync::mpsc::SyncSender<(String, String, bool)> {
+    let (tx, rx) = std::sync::mpsc::sync_channel::<(String, String, bool)>(16);
+    std::thread::Builder::new()
+        .name("whatNext-notify".to_owned())
+        .spawn(move || {
+            while let Ok((summary, body, sound)) = rx.recv() {
+                let mut n = notify_rust::Notification::new();
+                n.appname("whatNext").summary(&summary).body(&body);
+                // The popup carries the app mark, not the
+                // daemon's generic placeholder: on Linux the
+                // themed icon name the desktop integration
+                // installs. Windows and macOS take the icon
+                // from the app registration and bundle
+                // instead, so the freedesktop name is set on
+                // Linux only, the egui rule.
+                #[cfg(target_os = "linux")]
+                n.icon("whatNext");
+                if sound {
+                    n.sound_name("message-new-instant");
+                }
+                let _ = n.show();
+            }
+        })
+        .ok();
+    tx
 }
 
 // ---------------------------------------------------------------------------
@@ -3083,6 +3133,7 @@ mod tests {
     fn strings() -> NotificationStrings<'static> {
         NotificationStrings {
             new_message: "New message",
+            group_sender: |sender, title| format!("{sender} in {title}"),
             count_summary: |n| format!("{n} new messages"),
             overflow_summary: |m, c| format!("{m} new messages in {c} chats"),
         }
@@ -3092,6 +3143,11 @@ mod tests {
     fn notification_gates() {
         let settings = NotifySettings::default();
         assert!(should_notify(settings, &req(1), false));
+        // The master switch silences every category.
+        let master_off = NotifySettings { enabled: false, ..settings };
+        assert!(!should_notify(master_off, &req(1), false));
+        assert!(!should_notify_call(master_off, false, false, false));
+        assert!(!should_notify_status(NotifySettings { status: true, ..master_off }, false, false));
         assert!(!should_notify(settings, &req(1), true));
         let mut muted = req(1);
         muted.muted = true;
@@ -3127,18 +3183,18 @@ mod tests {
         // Preview rests off (the egui default); this
         // compose is the switched-on standing.
         let settings = NotifySettings { preview: true, ..NotifySettings::default() };
-        let popup = compose_popup(settings, &req(9), "New message");
+        let popup = compose_popup(settings, &req(9), strings());
         assert_eq!(popup.title, "Ada");
         assert_eq!(popup.body, "hello");
         assert_eq!(popup.tag, "whatnext-chat-9");
         assert_eq!(popup.chat_id, Some(9));
         // Preview off: the text never leaves the app.
         let quiet = NotifySettings { preview: false, ..settings };
-        assert_eq!(compose_popup(quiet, &req(9), "New message").body, "New message");
+        assert_eq!(compose_popup(quiet, &req(9), strings()).body, "New message");
         // Locked: nothing identifies the chat, tag included.
         let mut locked = req(9);
         locked.locked = true;
-        let popup = compose_popup(settings, &locked, "New message");
+        let popup = compose_popup(settings, &locked, strings());
         assert_eq!(popup.title, "whatNext");
         assert_eq!(popup.tag, "whatnext-locked");
         assert_eq!(popup.chat_id, None);
@@ -3147,7 +3203,7 @@ mod tests {
         group.kind = NotifyChatKind::Group;
         group.title = "Team".to_owned();
         group.sender = Some("Bo".to_owned());
-        assert_eq!(compose_popup(settings, &group, "New message").title, "Bo (Team)");
+        assert_eq!(compose_popup(settings, &group, strings()).title, "Bo in Team");
     }
 
     #[test]

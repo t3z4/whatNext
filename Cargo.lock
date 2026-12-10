@@ -3929,6 +3929,7 @@ dependencies = [
  "gpui_ce_platform",
  "gpui_ce_wgpu",
  "image",
+ "notify-rust",
  "ogg",
  "opus",
  "opusic-sys",
