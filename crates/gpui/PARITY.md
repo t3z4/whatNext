@@ -554,3 +554,26 @@ Main and staging are never touched. PR #624 stays draft.
     is the white `ON_SCRIM` token in both schemes, in the
     viewer, the grid and staged marks, and the
     conversation photo meta overlay.
+- Batch 9 merged into `gpui` (10 Dec 2026): the three batch 9
+  lanes stand merged, critic clips, glyph migration and critic
+  media. The batch 8 known defect is closed: the new chat
+  section header id folds with wrapping arithmetic, so the
+  headless capture runs as a plain debug build with no
+  overflow-checks workaround. Settings, business, connect,
+  media and info dock surfaces paint vector icons through the
+  facade instead of unicode glyphs, the media viewer centers
+  on the full surface, the info drawer media page stands as a
+  fixed thumbnail grid, and the shot driver captures the shell
+  in light and dark on desktop and mobile framing, 48 shots.
+  Combined gate on the worker box at the merge head: fmt
+  clean, 381 tests passed, clippy clean with and without
+  `headless-shots`, 381 tests with `headless-shots` (1 ignored
+  capture), and the full 48-shot capture painted with zero
+  shots at paths=0 (minimum 2 paths per shot), zero missing
+  tiles and zero skipped backgrounds. Still open: profile
+  photos or the native avatar silhouette, a live QR payload
+  on connect, a color emoji font and category glyphs for the
+  picker, the viewer ten-second seek icons, recorded subset
+  icon gaps, GPU-window proof for compositing and frame time,
+  the chat list mobile row clip, and the info dock media
+  count.
