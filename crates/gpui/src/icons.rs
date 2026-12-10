@@ -79,8 +79,7 @@
 use std::borrow::Cow;
 
 use gpui::{
-    canvas, point, prelude::*, px, AnyElement, App, FillOptions, FillRule, PathBuilder,
-    PathStyle,
+    canvas, point, prelude::*, px, AnyElement, App, FillOptions, FillRule, PathBuilder, PathStyle,
 };
 
 use crate::theme::Color;
@@ -682,7 +681,6 @@ impl Icon {
         Some(bytes)
     }
 
-
     /// The vector paths that paint this icon in the given
     /// state, on the shared [`VIEW_BOX`] grid. Every icon is
     /// mapped: the WDS ten read their `<path>` elements from
@@ -1110,15 +1108,7 @@ enum Seg {
     Line(f32, f32),
     Quad(f32, f32, f32, f32),
     Cubic(f32, f32, f32, f32, f32, f32),
-    Arc {
-        rx: f32,
-        ry: f32,
-        rotation: f32,
-        large_arc: bool,
-        sweep: bool,
-        x: f32,
-        y: f32,
-    },
+    Arc { rx: f32, ry: f32, rotation: f32, large_arc: bool, sweep: bool, x: f32, y: f32 },
     Close,
 }
 
@@ -1279,8 +1269,8 @@ fn parse_path(data: &str) -> Option<Vec<Seg>> {
                 cy = y;
             }
             b'T' => {
-                let (qx, qy) = prev_quad_ctrl
-                    .map_or((cx, cy), |(px, py)| (2.0 * cx - px, 2.0 * cy - py));
+                let (qx, qy) =
+                    prev_quad_ctrl.map_or((cx, cy), |(px, py)| (2.0 * cx - px, 2.0 * cy - py));
                 let x = cursor.number()? + ox;
                 let y = cursor.number()? + oy;
                 segs.push(Seg::Quad(qx, qy, x, y));
@@ -1303,8 +1293,8 @@ fn parse_path(data: &str) -> Option<Vec<Seg>> {
                 cy = y;
             }
             b'S' => {
-                let (ax, ay) = prev_cubic_ctrl
-                    .map_or((cx, cy), |(px, py)| (2.0 * cx - px, 2.0 * cy - py));
+                let (ax, ay) =
+                    prev_cubic_ctrl.map_or((cx, cy), |(px, py)| (2.0 * cx - px, 2.0 * cy - py));
                 let bx = cursor.number()? + ox;
                 let by = cursor.number()? + oy;
                 let x = cursor.number()? + ox;
@@ -1405,10 +1395,7 @@ fn build_path(
         PathBuilder::fill().with_style(PathStyle::Fill(FillOptions::default().with_fill_rule(rule)))
     };
     let at = |x: f32, y: f32| {
-        point(
-            origin.x + px(offset + x * scale),
-            origin.y + px(offset + y * scale),
-        )
+        point(origin.x + px(offset + x * scale), origin.y + px(offset + y * scale))
     };
     for seg in segs {
         match seg {
@@ -1550,7 +1537,6 @@ mod tests {
             );
         }
     }
-
 
     #[test]
     fn every_icon_maps_to_vector_paths_on_the_shared_grid() {
