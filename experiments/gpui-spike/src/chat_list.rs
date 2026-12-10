@@ -31,8 +31,10 @@
 //! the pill paints the query, offers the native clear disc, and
 //! reports [`ChatListAction::FocusSearch`].
 //!
-//! Honesty notes: glyphs stand in for the WDS SVG icons until the
-//! asset pipeline lands (the surfaces/primitives precedent), the
+//! Honesty notes: icons paint through the `icons` facade (WDS
+//! SVG for ChatPlus, Material glyphs for the rest), core strings
+//! resolve through `i18n` for the caller's locale, interactive
+//! nodes carry `a11y` roles and labels, the
 //! avatar is an initial disc rather than a profile photo, hover
 //! and selected washes are derived from the theme rungs by
 //! [`row_washes`] because the theme table carries no dedicated
@@ -46,6 +48,9 @@ use gpui::{
     div, prelude::*, px, uniform_list, Context, Div, FontWeight, Stateful, UniformListScrollHandle,
 };
 
+use crate::a11y;
+use crate::i18n::{self, Locale};
+use crate::icons::{self, Icon};
 use crate::model::{
     format_clock, format_day_label, Chat, ChatFilter, ChatId, DemoModel, MessageStatus, Sender,
 };
@@ -68,19 +73,6 @@ const HEADER_DISC: f32 = 40.0;
 /// Text column offset from the row's left edge (ui-kit `TEXT_X`):
 /// the 49 pt avatar ends at 56.5, the text starts at 68.
 const TEXT_X: f32 = 68.0;
-
-// Glyph stand-ins for the WDS icons, replaced by SVG assets when
-// the pipeline lands. Kept in one place so the swap is one edit.
-const GLYPH_NEW_CHAT: &str = "\u{ff0b}";
-const GLYPH_KEBAB: &str = "\u{22ee}";
-const GLYPH_SEARCH: &str = "\u{2315}";
-const GLYPH_CLEAR: &str = "\u{2715}";
-const GLYPH_ARCHIVE: &str = "\u{25a4}";
-const GLYPH_BACK: &str = "\u{2039}";
-const GLYPH_PIN: &str = "\u{2691}";
-const GLYPH_MUTED: &str = "\u{25cc}";
-const GLYPH_TICK: &str = "\u{2713}";
-const GLYPH_TICKS: &str = "\u{2713}\u{2713}";
 
 /// Caller-owned list state: the scroll handle that must survive
 /// across frames for `uniform_list` to keep its position.
@@ -134,8 +126,21 @@ pub fn render<T: 'static>(
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
 ) -> Div {
+    render_localized(theme, model, state, Locale::default(), cx, on_action)
+}
+
+/// [`render`] in the caller's locale: core strings and every
+/// accessibility label resolve through `i18n` for `locale`.
+pub fn render_localized<T: 'static>(
+    theme: Theme,
+    model: &DemoModel,
+    state: &ChatListState,
+    locale: Locale,
+    cx: &mut Context<T>,
+    on_action: ChatListHandler<T>,
+) -> Div {
     let archived = model.filter() == ChatFilter::Archived;
-    let rows: Rc<[RowData]> = snapshot(model).into();
+    let rows: Rc<[RowData]> = snapshot(model, locale).into();
     let mut panel = div()
         .w(px(theme.layout.chat_list))
         .h_full()
@@ -147,21 +152,21 @@ pub fn render<T: 'static>(
         .border_r_1()
         .border_color(theme.colors.border.gpui())
         .text_color(theme.colors.text_primary.gpui())
-        .child(header(theme, archived, cx, on_action));
+        .child(header(theme, archived, locale, cx, on_action));
     if archived {
-        panel = panel.child(archived_explainer(theme));
+        panel = panel.child(archived_explainer(theme, locale));
     } else {
         panel = panel
-            .child(search_pill(theme, model.search_query(), cx, on_action))
-            .child(filter_chips(theme, model, cx, on_action))
+            .child(search_pill(theme, model.search_query(), locale, cx, on_action))
+            .child(filter_chips(theme, model, locale, cx, on_action))
             .when(show_archived_entry(model), |panel| {
-                panel.child(archived_entry(theme, model.archived_count(), cx, on_action))
+                panel.child(archived_entry(theme, model.archived_count(), locale, cx, on_action))
             });
     }
     if rows.is_empty() {
-        panel.child(empty_state(theme, model, cx, on_action))
+        panel.child(empty_state(theme, model, locale, cx, on_action))
     } else {
-        panel.child(row_list(theme, rows, state, cx, on_action))
+        panel.child(row_list(theme, rows, state, locale, cx, on_action))
     }
 }
 
@@ -172,20 +177,22 @@ pub fn render<T: 'static>(
 fn header<T: 'static>(
     theme: Theme,
     archived: bool,
+    locale: Locale,
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
 ) -> Div {
     let title = div()
         .text_size(px(theme.type_scale.heading))
         .font_weight(FontWeight::SEMIBOLD)
-        .child(if archived { "Archived" } else { "whatNext" });
+        .child(if archived { i18n::t("chats.filter_archived", locale) } else { "whatNext" });
     let row = div().h(px(HEADER_DISC)).flex().items_center().gap(px(theme.spacing.s1));
     if archived {
         return row
             .child(icon_disc(
                 theme,
                 "chat-list-back",
-                GLYPH_BACK,
+                Icon::ChevronLeft,
+                i18n::t("common.back", locale).to_owned(),
                 theme.colors.text_secondary,
                 None,
                 cx,
@@ -198,7 +205,9 @@ fn header<T: 'static>(
         .child(icon_disc(
             theme,
             "chat-list-menu",
-            GLYPH_KEBAB,
+            Icon::MoreVert,
+            // No core i18n key for the overflow label yet.
+            "More options".to_owned(),
             theme.colors.text_secondary,
             None,
             cx,
@@ -208,7 +217,8 @@ fn header<T: 'static>(
         .child(icon_disc(
             theme,
             "chat-list-new-chat",
-            GLYPH_NEW_CHAT,
+            Icon::ChatPlus,
+            i18n::t("chats.new_chat", locale).to_owned(),
             theme.colors.on_accent,
             Some(theme.colors.accent),
             cx,
@@ -223,7 +233,8 @@ fn header<T: 'static>(
 fn icon_disc<T: 'static>(
     theme: Theme,
     id: &'static str,
-    glyph: &'static str,
+    icon: Icon,
+    label: String,
     ink: Color,
     fill: Option<Color>,
     cx: &mut Context<T>,
@@ -232,34 +243,37 @@ fn icon_disc<T: 'static>(
 ) -> Stateful<Div> {
     let hover =
         fill.map_or(theme.colors.bg_search, |fill| fill.mix(theme.colors.text_primary, 0.08));
-    div()
-        .id(id)
-        .size(px(HEADER_DISC))
-        .flex_none()
-        .rounded_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_size(px(theme.type_scale.heading))
-        .text_color(ink.gpui())
-        .cursor_pointer()
-        .when_some(fill, |disc, fill| disc.bg(fill.gpui()))
-        .hover(move |style| style.bg(hover.gpui()))
-        .child(glyph)
+    a11y::button(label)
+        .apply(
+            div()
+                .id(id)
+                .size(px(HEADER_DISC))
+                .flex_none()
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .when_some(fill, |disc, fill| disc.bg(fill.gpui()))
+                .hover(move |style| style.bg(hover.gpui()))
+                .child(icons::element_resting(icon, icons::SIZE_MENU, ink)),
+        )
         .on_click(cx.listener(move |this, _event, _window, cx| on_action(this, action, cx)))
 }
 
 fn search_pill<T: 'static>(
     theme: Theme,
     query: &str,
+    locale: Locale,
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
 ) -> Div {
     let colors = theme.colors;
     let searching = !query.is_empty();
-    let text = if searching { query.to_owned() } else { "Search or start new chat".to_owned() };
+    let hint = i18n::t("chats.search_hint", locale);
+    let text = if searching { query.to_owned() } else { hint.to_owned() };
     let ink = if searching { colors.text_primary } else { colors.text_secondary };
-    let pill = div()
+    let pill = a11y::search_input(i18n::t("profile.search", locale), query, hint).apply(div()
         .id("chat-list-search")
         .h(px(theme.layout.search_pill))
         .rounded_full()
@@ -269,13 +283,7 @@ fn search_pill<T: 'static>(
         .gap(px(theme.spacing.s3))
         .bg(colors.bg_search.gpui())
         .cursor_pointer()
-        .child(
-            div()
-                .flex_none()
-                .text_size(px(theme.type_scale.body))
-                .text_color(colors.text_faint.gpui())
-                .child(GLYPH_SEARCH),
-        )
+        .child(icons::element_resting(Icon::Search, icons::SIZE_MENU, colors.text_faint))
         .child(
             div()
                 .flex_1()
@@ -287,23 +295,28 @@ fn search_pill<T: 'static>(
         )
         .when(searching, |pill| {
             pill.child(
-                div()
-                    .id("chat-list-search-clear")
-                    .size(px(24.0))
-                    .flex_none()
-                    .rounded_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_size(px(theme.type_scale.caption))
-                    .text_color(colors.text_secondary.gpui())
-                    .hover(move |style| style.bg(colors.bg_panel_alt.gpui()))
-                    .child(GLYPH_CLEAR)
+                a11y::button(i18n::t("search.clear", locale))
+                    .apply(
+                        div()
+                            .id("chat-list-search-clear")
+                            .size(px(24.0))
+                            .flex_none()
+                            .rounded_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .hover(move |style| style.bg(colors.bg_panel_alt.gpui()))
+                            .child(icons::element_resting(
+                                Icon::X,
+                                icons::SIZE_ROW,
+                                colors.text_secondary,
+                            )),
+                    )
                     .on_click(cx.listener(move |this, _event, _window, cx| {
                         on_action(this, ChatListAction::ClearSearch, cx);
                     })),
             )
-        })
+        }))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, ChatListAction::FocusSearch, cx);
         }));
@@ -312,11 +325,12 @@ fn search_pill<T: 'static>(
 
 /// The four native chips with their counted labels. Archived is
 /// not a chip; it is the entry row below.
+/// Filter chips with their core i18n keys.
 const CHIPS: [(ChatFilter, &str); 4] = [
-    (ChatFilter::All, "All"),
-    (ChatFilter::Unread, "Unread"),
-    (ChatFilter::Favorites, "Favorites"),
-    (ChatFilter::Groups, "Groups"),
+    (ChatFilter::All, "chats.filter_all"),
+    (ChatFilter::Unread, "chats.filter_unread"),
+    (ChatFilter::Favorites, "chats.filter_favorites"),
+    (ChatFilter::Groups, "chats.filter_groups"),
 ];
 
 fn chip_count(model: &DemoModel, filter: ChatFilter) -> usize {
@@ -326,6 +340,7 @@ fn chip_count(model: &DemoModel, filter: ChatFilter) -> usize {
 fn filter_chips<T: 'static>(
     theme: Theme,
     model: &DemoModel,
+    locale: Locale,
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
 ) -> Div {
@@ -336,9 +351,10 @@ fn filter_chips<T: 'static>(
     let chips: Vec<Stateful<Div>> = CHIPS
         .iter()
         .enumerate()
-        .map(|(index, &(filter, name))| {
+        .map(|(index, &(filter, key))| {
             let selected = model.filter() == filter;
             let count = chip_count(model, filter);
+            let name = i18n::t(key, locale);
             let label = if filter != ChatFilter::All && count > 0 {
                 format!("{name} {count}")
             } else {
@@ -353,23 +369,26 @@ fn filter_chips<T: 'static>(
             } else {
                 (colors.bg_panel, colors.text_secondary, colors.bg_panel_alt)
             };
-            div()
-                .id(("chat-list-chip", index))
-                .h(px(CHIP_H))
-                .flex_none()
-                .px(px(theme.spacing.s3))
-                .rounded_full()
-                .flex()
-                .items_center()
-                .bg(fill.gpui())
-                .border_1()
-                .border_color(ring.gpui())
-                .text_size(px(theme.type_scale.body2))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(ink.gpui())
-                .cursor_pointer()
-                .hover(move |style| style.bg(hover.gpui()))
-                .child(label)
+            a11y::toggle_button(label.clone(), selected)
+                .apply(
+                    div()
+                        .id(("chat-list-chip", index))
+                        .h(px(CHIP_H))
+                        .flex_none()
+                        .px(px(theme.spacing.s3))
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .bg(fill.gpui())
+                        .border_1()
+                        .border_color(ring.gpui())
+                        .text_size(px(theme.type_scale.body2))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(ink.gpui())
+                        .cursor_pointer()
+                        .hover(move |style| style.bg(hover.gpui()))
+                        .child(label),
+                )
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, ChatListAction::SelectFilter(filter), cx);
                 }))
@@ -395,12 +414,13 @@ fn show_archived_entry(model: &DemoModel) -> bool {
 fn archived_entry<T: 'static>(
     theme: Theme,
     count: usize,
+    locale: Locale,
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let (hover, _) = row_washes(theme);
-    div()
+    a11y::button(format!("{}, {count}", i18n::t("nav.archived", locale))).apply(div()
         .id("chat-list-archived")
         .mt(px(theme.spacing.s1))
         .h(px(ENTRY_ROW_H))
@@ -414,9 +434,11 @@ fn archived_entry<T: 'static>(
                 .flex_none()
                 .flex()
                 .justify_center()
-                .text_size(px(theme.type_scale.body))
-                .text_color(colors.text_secondary.gpui())
-                .child(GLYPH_ARCHIVE),
+                .child(icons::element_resting(
+                    Icon::Archive,
+                    icons::SIZE_MENU,
+                    colors.text_secondary,
+                )),
         )
         .child(
             div()
@@ -425,7 +447,7 @@ fn archived_entry<T: 'static>(
                 .truncate()
                 .text_size(px(theme.type_scale.body))
                 .font_weight(FontWeight::MEDIUM)
-                .child("Archived"),
+                .child(i18n::t("nav.archived", locale)),
         )
         .child(
             div()
@@ -434,21 +456,19 @@ fn archived_entry<T: 'static>(
                 .text_color(colors.text_faint.gpui())
                 .child(count.to_string()),
         )
+        )
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, ChatListAction::OpenArchived, cx);
         }))
 }
 
-fn archived_explainer(theme: Theme) -> Div {
+fn archived_explainer(theme: Theme, locale: Locale) -> Div {
     div()
         .py(px(theme.spacing.s1))
         .text_size(px(theme.type_scale.caption))
         .line_height(px(theme.type_scale.leading_caption))
         .text_color(theme.colors.text_secondary.gpui())
-        .child(
-            "These chats stay archived when new messages are received. \
-             To change this experience, go to Settings > Chats on your phone.",
-        )
+        .child(i18n::t("chats.archived_explainer", locale))
 }
 
 // ----------------------------------------------------------------
@@ -461,9 +481,10 @@ struct RowData {
     id: ChatId,
     name: String,
     preview: String,
-    /// Delivery ticks for an outgoing last message: glyph plus
-    /// whether it wears the read blue.
-    ticks: Option<(&'static str, bool)>,
+    /// Delivery ticks for an outgoing last message: icon plus
+    /// whether it wears the read blue. A failed send wears the
+    /// cancel icon instead of ticks.
+    ticks: Option<(Icon, bool)>,
     /// A standing draft replaces the preview, native style.
     draft: Option<String>,
     time: String,
@@ -473,12 +494,16 @@ struct RowData {
     selected: bool,
 }
 
-fn snapshot(model: &DemoModel) -> Vec<RowData> {
-    model.visible_chats().into_iter().map(|chat| RowData::from_chat(model, chat)).collect()
+fn snapshot(model: &DemoModel, locale: Locale) -> Vec<RowData> {
+    model
+        .visible_chats()
+        .into_iter()
+        .map(|chat| RowData::from_chat(model, chat, locale))
+        .collect()
 }
 
 impl RowData {
-    fn from_chat(model: &DemoModel, chat: &Chat) -> Self {
+    fn from_chat(model: &DemoModel, chat: &Chat, locale: Locale) -> Self {
         let last = model.last_message(chat.id);
         let preview = match last {
             // Group rows name the sender, first name only, the
@@ -496,10 +521,10 @@ impl RowData {
         };
         let ticks =
             last.filter(|message| message.is_outgoing()).map(|message| match message.status {
-                MessageStatus::Sent => (GLYPH_TICK, false),
-                MessageStatus::Delivered => (GLYPH_TICKS, false),
-                MessageStatus::Read => (GLYPH_TICKS, true),
-                MessageStatus::Failed => ("!", false),
+                MessageStatus::Sent => (Icon::Done, false),
+                MessageStatus::Delivered => (Icon::DoneAll, false),
+                MessageStatus::Read => (Icon::DoneAll, true),
+                MessageStatus::Failed => (Icon::Cancel, false),
             });
         let draft = model.draft(chat.id);
         Self {
@@ -508,7 +533,7 @@ impl RowData {
             preview,
             ticks,
             draft: (!draft.is_empty()).then(|| draft.to_owned()),
-            time: time_label(chat.last_activity, model.now_minutes()),
+            time: time_label(chat.last_activity, model.now_minutes(), locale),
             unread: chat.unread_count,
             pinned: chat.pinned,
             muted: chat.muted,
@@ -519,9 +544,10 @@ impl RowData {
 
 /// Today reads as the clock, yesterday as the word, older as the
 /// model's day label.
-fn time_label(minutes: i64, now: i64) -> String {
+fn time_label(minutes: i64, now: i64, locale: Locale) -> String {
     match format_day_label(minutes, now).as_str() {
         "Today" => format_clock(minutes),
+        "Yesterday" => i18n::t("time.yesterday", locale).to_owned(),
         label => label.to_owned(),
     }
 }
@@ -539,6 +565,7 @@ fn row_list<T: 'static>(
     theme: Theme,
     rows: Rc<[RowData]>,
     state: &ChatListState,
+    locale: Locale,
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
 ) -> Div {
@@ -548,7 +575,9 @@ fn row_list<T: 'static>(
             "chat-list-rows",
             count,
             cx.processor(move |_this, range: std::ops::Range<usize>, _window, cx| {
-                range.map(|index| chat_row(theme, &rows[index], cx, on_action)).collect::<Vec<_>>()
+                range
+                    .map(|index| chat_row(theme, &rows[index], index, count, locale, cx, on_action))
+                    .collect::<Vec<_>>()
             }),
         )
         .track_scroll(&state.scroll)
@@ -559,6 +588,9 @@ fn row_list<T: 'static>(
 fn chat_row<T: 'static>(
     theme: Theme,
     row: &RowData,
+    index: usize,
+    count: usize,
+    locale: Locale,
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
 ) -> Stateful<Div> {
@@ -566,7 +598,18 @@ fn chat_row<T: 'static>(
     let (hover, selected_fill) = row_washes(theme);
     let hover = if row.selected { selected_fill.mix(colors.text_primary, 0.05) } else { hover };
     let id = row.id;
-    div()
+    let description = row.draft.as_deref().unwrap_or(&row.preview);
+    a11y::chat_row(
+        &row.name,
+        Some(description),
+        row.unread,
+        row.muted,
+        row.pinned,
+        row.selected,
+        index + 1,
+        count,
+    )
+    .apply(div()
         .id(("chat-list-row", id.0 as usize))
         .h(px(ROW_H))
         .flex()
@@ -584,8 +627,8 @@ fn chat_row<T: 'static>(
                 .flex_col()
                 .gap(px(theme.spacing.half))
                 .child(title_line(theme, row))
-                .child(snippet_line(theme, row)),
-        )
+                .child(snippet_line(theme, row, locale)),
+        ))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, ChatListAction::OpenChat(id), cx);
         }))
@@ -645,19 +688,13 @@ fn title_line(theme: Theme, row: &RowData) -> Div {
                 .child(row.time.clone()),
         )
         .when(row.muted, |line| {
-            line.child(
-                div()
-                    .flex_none()
-                    .text_size(px(theme.type_scale.caption))
-                    .text_color(colors.text_faint.gpui())
-                    .child(GLYPH_MUTED),
-            )
+            line.child(icons::element_resting(Icon::BellOff, icons::SIZE_BADGE, colors.text_faint))
         })
 }
 
 /// Ticks or draft prefix, the preview, then pin and unread badge
 /// at the right edge, pin stepped left of the badge.
-fn snippet_line(theme: Theme, row: &RowData) -> Div {
+fn snippet_line(theme: Theme, row: &RowData, locale: Locale) -> Div {
     let colors = theme.colors;
     let mut line = div().flex().items_center().gap(px(theme.spacing.s1_5));
     if let Some(draft) = &row.draft {
@@ -668,30 +705,18 @@ fn snippet_line(theme: Theme, row: &RowData) -> Div {
                     .text_size(px(theme.type_scale.body2))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(colors.accent.gpui())
-                    .child("Draft:"),
+                    .child(i18n::t("chats.draft", locale)),
             )
             .child(preview_text(theme, draft.clone()));
     } else {
-        if let Some((glyph, read)) = row.ticks {
+        if let Some((icon, read)) = row.ticks {
             let ink = if read { colors.tick_read } else { colors.text_faint };
-            line = line.child(
-                div()
-                    .flex_none()
-                    .text_size(px(theme.type_scale.caption))
-                    .text_color(ink.gpui())
-                    .child(glyph),
-            );
+            line = line.child(icons::element_resting(icon, icons::SIZE_BADGE, ink));
         }
         line = line.child(preview_text(theme, row.preview.clone()));
     }
     if row.pinned {
-        line = line.child(
-            div()
-                .flex_none()
-                .text_size(px(theme.type_scale.caption))
-                .text_color(colors.text_faint.gpui())
-                .child(GLYPH_PIN),
-        );
+        line = line.child(icons::element_selected(Icon::Pin, icons::SIZE_BADGE, colors.text_faint));
     }
     if row.unread > 0 {
         line = line.child(unread_badge(theme, row));
@@ -776,44 +801,49 @@ fn empty_kind(model: &DemoModel) -> EmptyKind {
 fn empty_state<T: 'static>(
     theme: Theme,
     model: &DemoModel,
+    locale: Locale,
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
 ) -> Div {
     let colors = theme.colors;
-    let (glyph, title, caption, link) = match empty_kind(model) {
+    let (icon, title, caption, link) = match empty_kind(model) {
         EmptyKind::Roster => (
-            GLYPH_NEW_CHAT,
-            "No chats yet. Start a new one.".to_owned(),
+            Icon::ChatPlus,
+            i18n::t("chats.none_yet", locale).to_owned(),
             None,
-            Some(("New chat", ChatListAction::NewChat)),
+            Some((i18n::t("chats.new_chat", locale).to_owned(), ChatListAction::NewChat)),
         ),
         EmptyKind::Search(query) => (
-            GLYPH_SEARCH,
-            format!("No results for \u{201c}{query}\u{201d}"),
-            Some("Try a different search or filter."),
-            Some(("Clear search", ChatListAction::ClearSearch)),
+            Icon::Search,
+            format!("{} \u{201c}{query}\u{201d}", i18n::t("search.no_results", locale)),
+            Some(i18n::t("chats.no_match_caption", locale)),
+            Some((i18n::t("search.clear", locale).to_owned(), ChatListAction::ClearSearch)),
         ),
         // All with every chat archived: the entry row above is
         // the way out, so no link back to All is offered.
         EmptyKind::Filter(ChatFilter::All) => (
-            GLYPH_SEARCH,
-            "No chats match this filter.".to_owned(),
-            Some("Try a different search or filter."),
+            Icon::Search,
+            i18n::t("chats.no_match", locale).to_owned(),
+            Some(i18n::t("chats.no_match_caption", locale)),
             None,
         ),
         EmptyKind::Filter(filter) => {
             let name = CHIPS
                 .iter()
                 .find(|(chip, _)| *chip == filter)
-                .map_or("this filter", |(_, name)| name);
+                .map_or("this filter", |(_, key)| i18n::t(key, locale));
             (
-                GLYPH_SEARCH,
-                format!("No chats in {name}"),
+                Icon::Search,
+                i18n::tf("chats.no_chats_in_filter", locale, &[("filter", name)]),
                 None,
-                Some(("View all chats", ChatListAction::SelectFilter(ChatFilter::All))),
+                Some((
+                    i18n::t("chats.view_all_chats", locale).to_owned(),
+                    ChatListAction::SelectFilter(ChatFilter::All),
+                )),
             )
         }
-        EmptyKind::Archived => (GLYPH_ARCHIVE, "No archived chats".to_owned(), None, None),
+        // No core i18n key for the empty archived title yet.
+        EmptyKind::Archived => (Icon::Archive, "No archived chats".to_owned(), None, None),
     };
     let mut column = div()
         .flex_1()
@@ -831,9 +861,7 @@ fn empty_state<T: 'static>(
                 .items_center()
                 .justify_center()
                 .bg(colors.bg_search.gpui())
-                .text_size(px(theme.type_scale.large_title))
-                .text_color(colors.text_secondary.gpui())
-                .child(glyph),
+                .child(icons::element_resting(icon, icons::SIZE_DISPLAY, colors.text_secondary)),
         )
         .child(
             div()
@@ -852,13 +880,16 @@ fn empty_state<T: 'static>(
     }
     if let Some((label, action)) = link {
         column = column.child(
-            div()
-                .id("chat-list-empty-link")
-                .text_size(px(theme.type_scale.body2))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(colors.accent.gpui())
-                .cursor_pointer()
-                .child(label)
+            a11y::link(label.clone())
+                .apply(
+                    div()
+                        .id("chat-list-empty-link")
+                        .text_size(px(theme.type_scale.body2))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(colors.accent.gpui())
+                        .cursor_pointer()
+                        .child(label),
+                )
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, action, cx);
                 })),
@@ -875,7 +906,7 @@ mod tests {
     #[test]
     fn snapshot_orders_pinned_first_and_hides_archived() {
         let model = DemoModel::demo();
-        let rows = snapshot(&model);
+        let rows = snapshot(&model, Locale::En);
         let ids: Vec<u32> = rows.iter().map(|row| row.id.0).collect();
         // The model's visible order: pinned Alya, Studio, then by
         // activity; archived Dimas stays behind the entry row.
@@ -888,11 +919,11 @@ mod tests {
     #[test]
     fn group_preview_names_the_sender_and_outgoing_wears_ticks() {
         let model = DemoModel::demo();
-        let rows = snapshot(&model);
+        let rows = snapshot(&model, Locale::En);
         let studio = rows.iter().find(|row| row.id == ChatId(2)).unwrap();
         assert_eq!(studio.preview, "Citra: Virtual list holds at ten thousand rows.");
         let bimo = rows.iter().find(|row| row.id == ChatId(3)).unwrap();
-        assert_eq!(bimo.ticks, Some((GLYPH_TICKS, true)));
+        assert_eq!(bimo.ticks, Some((Icon::DoneAll, true)));
         assert_eq!(bimo.preview, "That sounds good, thanks.");
     }
 
@@ -900,7 +931,7 @@ mod tests {
     fn draft_replaces_the_preview() {
         let mut model = DemoModel::demo();
         model.set_draft(ChatId(3), "half typed");
-        let rows = snapshot(&model);
+        let rows = snapshot(&model, Locale::En);
         let bimo = rows.iter().find(|row| row.id == ChatId(3)).unwrap();
         assert_eq!(bimo.draft.as_deref(), Some("half typed"));
     }
@@ -934,8 +965,11 @@ mod tests {
         assert_eq!(badge_label(99), "99");
         assert_eq!(badge_label(100), "99+");
         let model = DemoModel::demo();
-        assert_eq!(time_label(model.now_minutes(), model.now_minutes()), "18:42");
-        assert_eq!(time_label(model.now_minutes() - 24 * 60, model.now_minutes()), "Yesterday");
+        assert_eq!(time_label(model.now_minutes(), model.now_minutes(), Locale::En), "18:42");
+        assert_eq!(
+            time_label(model.now_minutes() - 24 * 60, model.now_minutes(), Locale::En),
+            "Yesterday"
+        );
     }
 
     #[test]

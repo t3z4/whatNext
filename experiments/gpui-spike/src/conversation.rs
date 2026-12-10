@@ -25,9 +25,10 @@
 //! Colors come only from [`Theme`], so light and dark are the same
 //! tree painted with the other table.
 //!
-//! Known approximations, stated plainly: glyphs stand in for the WDS
-//! SVG icons until the asset pipeline lands (the `surfaces`
-//! precedent); the bubble tail is a squared sender corner plus a
+//! Icons paint through the `icons` facade, core strings resolve
+//! through `i18n` for the pane's locale, and interactive nodes
+//! carry `a11y` roles and labels. Known approximations, stated
+//! plainly: the bubble tail is a squared sender corner plus a
 //! small fused notch, not the native painted triangle; media,
 //! document and location bodies are labelled tiles, never fake
 //! photos or invented file metadata; the bubble width cap is the
@@ -42,6 +43,9 @@ use gpui::{
     div, list, prelude::*, px, Context, Div, FollowMode, ListAlignment, ListState, Stateful,
 };
 
+use crate::a11y;
+use crate::i18n::{self, Locale};
+use crate::icons::{self, Icon};
 use crate::model::{
     format_clock, format_day_label, Chat, Message, MessageId, MessageKind, MessageStatus, Sender,
 };
@@ -153,6 +157,21 @@ pub fn build_rows(
     now_minutes: i64,
     typing: Option<&str>,
 ) -> Vec<ConversationRow> {
+    build_rows_localized(chat, messages, now_minutes, typing, Locale::default())
+}
+
+/// [`build_rows`] in the caller's locale: day chips and the
+/// quoted-sender name resolve through `i18n` for `locale`. Pass
+/// the same locale to [`Conversation::with_locale`] so the
+/// snapshot and the pane agree.
+#[must_use]
+pub fn build_rows_localized(
+    chat: &Chat,
+    messages: &[&Message],
+    now_minutes: i64,
+    typing: Option<&str>,
+    locale: Locale,
+) -> Vec<ConversationRow> {
     let mut rows = Vec::with_capacity(messages.len() + 2);
     let mut last_day: Option<i64> = None;
     let mut notice_placed = false;
@@ -161,7 +180,7 @@ pub fn build_rows(
     for message in messages {
         let day = message.sent_at.div_euclid(24 * 60);
         if last_day != Some(day) {
-            rows.push(ConversationRow::DateChip(format_day_label(message.sent_at, now_minutes)));
+            rows.push(ConversationRow::DateChip(day_label(message.sent_at, now_minutes, locale)));
             last_day = Some(day);
             if !notice_placed {
                 rows.push(ConversationRow::EncryptionNotice);
@@ -175,7 +194,7 @@ pub fn build_rows(
             (Sender::Other(name), true, true) => Some(name.clone()),
             _ => None,
         };
-        let quote = message.reply_to.map(|id| resolve_quote(messages, id));
+        let quote = message.reply_to.map(|id| resolve_quote(messages, id, locale));
         rows.push(ConversationRow::Message(Box::new(MessageRow {
             message: (*message).clone(),
             first_in_run,
@@ -188,7 +207,7 @@ pub fn build_rows(
     if !notice_placed {
         // An empty conversation still opens on the notice, under
         // today's chip, like the native pane.
-        rows.push(ConversationRow::DateChip(format_day_label(now_minutes, now_minutes)));
+        rows.push(ConversationRow::DateChip(day_label(now_minutes, now_minutes, locale)));
         rows.push(ConversationRow::EncryptionNotice);
     }
     if let Some(name) = typing {
@@ -197,18 +216,28 @@ pub fn build_rows(
     rows
 }
 
-fn resolve_quote(messages: &[&Message], id: MessageId) -> Quote {
+/// The model's day label with its two named days localized;
+/// older days keep the model's date text.
+fn day_label(minutes: i64, now: i64, locale: Locale) -> String {
+    match format_day_label(minutes, now).as_str() {
+        "Today" => i18n::t("time.today", locale).to_owned(),
+        "Yesterday" => i18n::t("time.yesterday", locale).to_owned(),
+        label => label.to_owned(),
+    }
+}
+
+fn resolve_quote(messages: &[&Message], id: MessageId, locale: Locale) -> Quote {
     match messages.iter().find(|message| message.id == id) {
         Some(quoted) => Quote {
             id,
             sender: match &quoted.sender {
-                Sender::Me => "You".to_owned(),
+                Sender::Me => i18n::t("profile.you", locale).to_owned(),
                 Sender::Other(name) => name.clone(),
             },
             preview: quoted.preview(),
         },
         // The original is outside the loaded window; say so instead
-        // of inventing a body.
+        // of inventing a body. No core i18n key for this yet.
         None => {
             Quote { id, sender: String::new(), preview: "Original message unavailable".to_owned() }
         }
@@ -261,6 +290,8 @@ pub struct Conversation<'a> {
     pub show_scroll_pill: bool,
     /// Unread count badged on the pill.
     pub unread_below: u32,
+    /// Locale core strings and accessibility labels resolve in.
+    pub locale: Locale,
 }
 
 impl<'a> Conversation<'a> {
@@ -280,22 +311,32 @@ impl<'a> Conversation<'a> {
             typing: None,
             show_scroll_pill: false,
             unread_below: 0,
+            locale: Locale::default(),
         }
+    }
+
+    /// The same pane in `locale`; pair with
+    /// [`build_rows_localized`] in the same locale.
+    #[must_use]
+    pub fn with_locale(mut self, locale: Locale) -> Self {
+        self.locale = locale;
+        self
     }
 
     /// Builds the pane: header, virtualized stream, scroll pill.
     /// With no chat open this is the native empty right side.
     pub fn render<T: 'static>(self, cx: &mut Context<T>, on_action: ConversationHandler<T>) -> Div {
         let theme = self.theme;
+        let locale = self.locale;
         let Some(chat) = self.chat else {
-            return empty_pane(theme);
+            return empty_pane(theme, locale);
         };
 
         let weak = cx.entity().downgrade();
         let rows = self.rows.clone();
         let stream = list(self.list_state.clone(), move |index, _window, _app| {
             let row = &rows[index];
-            row_element(theme, row, &weak, on_action).into_any_element()
+            row_element(theme, row, locale, &weak, on_action).into_any_element()
         })
         .flex_1()
         .w_full();
@@ -306,7 +347,7 @@ impl<'a> Conversation<'a> {
             .flex()
             .flex_col()
             .bg(theme.colors.bg_chat.gpui())
-            .child(header(theme, chat, self.typing, cx, on_action))
+            .child(header(theme, chat, self.typing, locale, cx, on_action))
             .child(
                 div()
                     .relative()
@@ -315,7 +356,7 @@ impl<'a> Conversation<'a> {
                     .flex_col()
                     .child(stream)
                     .when(self.show_scroll_pill, |pane| {
-                        pane.child(scroll_pill(theme, self.unread_below, cx, on_action))
+                        pane.child(scroll_pill(theme, self.unread_below, locale, cx, on_action))
                     }),
             )
     }
@@ -329,15 +370,21 @@ fn header<T: 'static>(
     theme: Theme,
     chat: &Chat,
     typing: Option<&str>,
+    locale: Locale,
     cx: &mut Context<T>,
     on_action: ConversationHandler<T>,
 ) -> Div {
     let colors = theme.colors;
-    let presence =
-        if typing.is_some() { "typing\u{2026}".to_owned() } else { chat.subtitle.clone() };
+    let presence = if typing.is_some() {
+        i18n::t("conversation.typing", locale).to_owned()
+    } else {
+        chat.subtitle.clone()
+    };
     let presence_color = if typing.is_some() { colors.accent } else { colors.text_secondary };
 
-    let identity = div()
+    let identity = a11y::button(chat.name.clone())
+        .with_description(presence.clone())
+        .apply(div()
         .id("conversation-identity")
         .flex()
         .items_center()
@@ -363,31 +410,38 @@ fn header<T: 'static>(
                         .child(presence),
                 ),
         )
+        )
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, ConversationAction::OpenInfo, cx);
         }));
 
     let actions = [
-        ("\u{25a3}", ConversationAction::VideoCall),
-        ("\u{260e}", ConversationAction::VoiceCall),
-        ("\u{2315}", ConversationAction::Search),
-        ("\u{22ee}", ConversationAction::More),
+        (Icon::Videocam, i18n::t("conversation.video_call", locale), ConversationAction::VideoCall),
+        (Icon::Phone, i18n::t("conversation.voice_call", locale), ConversationAction::VoiceCall),
+        (Icon::Search, i18n::t("search.in_chat_hint", locale), ConversationAction::Search),
+        // No core i18n key for the overflow label yet.
+        (Icon::MoreVert, "More options", ConversationAction::More),
     ];
     let buttons: Vec<_> = actions
         .into_iter()
         .enumerate()
-        .map(|(index, (glyph, action))| {
-            div()
-                .id(("conversation-action", index))
-                .size(px(40.0))
-                .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .text_color(colors.text_secondary.gpui())
-                .text_size(px(20.0))
-                .child(glyph)
+        .map(|(index, (icon, label, action))| {
+            a11y::button(label)
+                .apply(
+                    div()
+                        .id(("conversation-action", index))
+                        .size(px(40.0))
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .child(icons::element_resting(
+                            icon,
+                            icons::SIZE_MENU,
+                            colors.text_secondary,
+                        )),
+                )
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, action, cx);
                 }))
@@ -464,13 +518,14 @@ pub fn initials(name: &str) -> String {
 fn row_element<T: 'static>(
     theme: Theme,
     row: &ConversationRow,
+    locale: Locale,
     weak: &gpui::WeakEntity<T>,
     on_action: ConversationHandler<T>,
 ) -> Div {
     match row {
         ConversationRow::DateChip(label) => system_row(theme, date_chip(theme, label)),
         ConversationRow::EncryptionNotice => system_row(theme, encryption_card(theme)),
-        ConversationRow::Message(row) => message_row(theme, row, weak, on_action),
+        ConversationRow::Message(row) => message_row(theme, row, locale, weak, on_action),
         ConversationRow::Typing(_name) => typing_row(theme),
     }
 }
@@ -521,7 +576,8 @@ fn encryption_card(theme: Theme) -> Div {
         .text_color(colors.system_text.gpui())
         .text_size(px(theme.type_scale.caption))
         .line_height(px(theme.type_scale.leading_caption))
-        .child(div().flex_none().child("\u{1f512}"))
+        .child(icons::element_resting(Icon::Lock, icons::SIZE_ROW, colors.system_text))
+        // No core i18n key for the encryption notice yet.
         .child(
             "Messages and calls are end-to-end encrypted. Only people \
              in this chat can read, listen to, or share them. Click \
@@ -553,6 +609,7 @@ fn typing_row(theme: Theme) -> Div {
 fn message_row<T: 'static>(
     theme: Theme,
     row: &MessageRow,
+    locale: Locale,
     weak: &gpui::WeakEntity<T>,
     on_action: ConversationHandler<T>,
 ) -> Div {
@@ -562,13 +619,13 @@ fn message_row<T: 'static>(
     let top = if row.first_in_run { RUN_GAP } else { RUN_TIGHT };
     let bottom = if message.reaction.is_some() { REACTION_CLEARANCE } else { 0.0 };
 
-    let bubble = bubble(theme, row, weak, on_action);
+    let bubble = bubble(theme, row, locale, weak, on_action);
     let line = if failed {
         div()
             .flex()
             .items_center()
             .gap(px(theme.spacing.s2))
-            .child(failed_disc(theme, message.id, weak, on_action))
+            .child(failed_disc(theme, message.id, locale, weak, on_action))
             .child(bubble)
     } else {
         div().flex().child(bubble)
@@ -587,6 +644,7 @@ fn message_row<T: 'static>(
 fn bubble<T: 'static>(
     theme: Theme,
     row: &MessageRow,
+    locale: Locale,
     weak: &gpui::WeakEntity<T>,
     on_action: ConversationHandler<T>,
 ) -> Stateful<Div> {
@@ -616,6 +674,7 @@ fn bubble<T: 'static>(
         bubble = bubble.rounded_tl(square);
     }
 
+    bubble = a11y::button(message.preview()).apply(bubble);
     let weak_click = weak.clone();
     let id = message.id;
     bubble = bubble.on_click(move |_event, _window, app| {
@@ -639,8 +698,8 @@ fn bubble<T: 'static>(
     if let Some(quote) = &row.quote {
         bubble = bubble.child(quote_card(theme, quote, fill));
     }
-    bubble = bubble.child(message_body(theme, message));
-    bubble = bubble.child(meta_line(theme, message));
+    bubble = bubble.child(message_body(theme, message, locale));
+    bubble = bubble.child(meta_line(theme, message, locale));
     if let Some(reaction) = message.reaction {
         bubble = bubble.child(reaction_pill(theme, reaction, outgoing));
     }
@@ -698,13 +757,13 @@ fn quote_card(theme: Theme, quote: &Quote, fill: crate::theme::Color) -> Div {
 
 /// Body per message kind. Non-text kinds render their native
 /// anatomy with labelled tiles until real media resolves.
-fn message_body(theme: Theme, message: &Message) -> Div {
+fn message_body(theme: Theme, message: &Message, locale: Locale) -> Div {
     match message.kind {
         MessageKind::Text => text_body(theme, &message.body),
         MessageKind::Image => media_body(theme, message),
         MessageKind::Voice => voice_body(theme, message),
-        MessageKind::Document => document_body(theme, message),
-        MessageKind::Location => location_body(theme, message),
+        MessageKind::Document => document_body(theme, message, locale),
+        MessageKind::Location => location_body(theme, message, locale),
     }
 }
 
@@ -725,9 +784,7 @@ fn media_body(theme: Theme, message: &Message) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .text_color(colors.text_faint.gpui())
-        .text_size(px(40.0))
-        .child("\u{25a6}");
+        .child(icons::element_resting(Icon::Image, icons::SIZE_DISPLAY, colors.text_faint));
     let body = div().flex().flex_col().gap(px(theme.spacing.s1)).child(tile);
     if message.body.is_empty() {
         body
@@ -746,6 +803,7 @@ fn voice_body(theme: Theme, message: &Message) -> Div {
             div().w(px(3.0)).h(px(height)).rounded_full().bg(colors.text_faint.gpui())
         })
         .collect();
+    // No core i18n key for the voice-message label yet.
     let duration =
         if message.body.is_empty() { "Voice message".to_owned() } else { message.body.clone() };
     div()
@@ -763,8 +821,7 @@ fn voice_body(theme: Theme, message: &Message) -> Div {
                 .items_center()
                 .justify_center()
                 .bg(colors.bg_search.gpui())
-                .text_color(colors.text_primary.gpui())
-                .child("\u{25b6}"),
+                .child(icons::element_resting(Icon::Play, icons::SIZE_MENU, colors.text_primary)),
         )
         .child(
             div()
@@ -782,9 +839,13 @@ fn voice_body(theme: Theme, message: &Message) -> Div {
         )
 }
 
-fn document_body(theme: Theme, message: &Message) -> Div {
+fn document_body(theme: Theme, message: &Message, locale: Locale) -> Div {
     let colors = theme.colors;
-    let name = if message.body.is_empty() { "Document".to_owned() } else { message.body.clone() };
+    let name = if message.body.is_empty() {
+        i18n::t("message.document", locale).to_owned()
+    } else {
+        message.body.clone()
+    };
     div()
         .flex()
         .items_center()
@@ -799,9 +860,11 @@ fn document_body(theme: Theme, message: &Message) -> Div {
                 .items_center()
                 .justify_center()
                 .bg(colors.bg_search.gpui())
-                .text_color(colors.text_primary.gpui())
-                .text_size(px(18.0))
-                .child("\u{25a4}"),
+                .child(icons::element_resting(
+                    Icon::Document,
+                    icons::SIZE_MENU,
+                    colors.text_primary,
+                )),
         )
         .child(
             div()
@@ -817,14 +880,18 @@ fn document_body(theme: Theme, message: &Message) -> Div {
                     div()
                         .text_color(colors.text_secondary.gpui())
                         .text_size(px(theme.type_scale.caption))
-                        .child("Document"),
+                        .child(i18n::t("message.document", locale)),
                 ),
         )
 }
 
-fn location_body(theme: Theme, message: &Message) -> Div {
+fn location_body(theme: Theme, message: &Message, locale: Locale) -> Div {
     let colors = theme.colors;
-    let label = if message.body.is_empty() { "Location".to_owned() } else { message.body.clone() };
+    let label = if message.body.is_empty() {
+        i18n::t("attach.location", locale).to_owned()
+    } else {
+        message.body.clone()
+    };
     div()
         .flex()
         .flex_col()
@@ -838,9 +905,7 @@ fn location_body(theme: Theme, message: &Message) -> Div {
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_color(colors.danger.gpui())
-                .text_size(px(36.0))
-                .child("\u{2316}"),
+                .child(icons::element_resting(Icon::LocationOn, icons::SIZE_LARGE, colors.danger)),
         )
         .child(
             div()
@@ -852,7 +917,7 @@ fn location_body(theme: Theme, message: &Message) -> Div {
 
 /// Time, starred mark and delivery ticks, bottom-right in the
 /// bubble like the native meta cluster.
-fn meta_line(theme: Theme, message: &Message) -> Div {
+fn meta_line(theme: Theme, message: &Message, locale: Locale) -> Div {
     let colors = theme.colors;
     let outgoing = message.is_outgoing();
     let failed = outgoing && message.status == MessageStatus::Failed;
@@ -866,27 +931,30 @@ fn meta_line(theme: Theme, message: &Message) -> Div {
         .text_color(meta_color.gpui())
         .text_size(px(theme.type_scale.caption));
     if message.starred {
-        line = line.child(div().child("\u{2605}"));
+        line = line.child(icons::element_selected(Icon::Star, icons::SIZE_BADGE, meta_color));
     }
     if failed {
-        line = line.child(div().child("Failed"));
+        line = line.child(div().child(i18n::t("message.not_sent", locale)));
     }
     line = line.child(div().child(format_clock(message.sent_at)));
     if outgoing && !failed {
-        let (ticks, color) = tick_glyph(message.status, theme);
-        line = line.child(div().text_color(color.gpui()).child(ticks));
+        let (ticks, color) = tick_icon(message.status, theme);
+        if let Some(ticks) = ticks {
+            line = line.child(icons::element_resting(ticks, icons::SIZE_BADGE, color));
+        }
     }
     line
 }
 
-/// Tick glyphs and ink per delivery state: single sent, double
-/// delivered, double in the read blue once read.
-fn tick_glyph(status: MessageStatus, theme: Theme) -> (&'static str, crate::theme::Color) {
+/// Tick icon and ink per delivery state: single sent, double
+/// delivered, double in the read blue once read. A failed send
+/// has no ticks; the failed disc beside the bubble carries it.
+fn tick_icon(status: MessageStatus, theme: Theme) -> (Option<Icon>, crate::theme::Color) {
     match status {
-        MessageStatus::Sent => ("\u{2713}", theme.colors.text_faint),
-        MessageStatus::Delivered => ("\u{2713}\u{2713}", theme.colors.text_faint),
-        MessageStatus::Read => ("\u{2713}\u{2713}", theme.colors.tick_read),
-        MessageStatus::Failed => ("", theme.colors.danger),
+        MessageStatus::Sent => (Some(Icon::Done), theme.colors.text_faint),
+        MessageStatus::Delivered => (Some(Icon::DoneAll), theme.colors.text_faint),
+        MessageStatus::Read => (Some(Icon::DoneAll), theme.colors.tick_read),
+        MessageStatus::Failed => (None, theme.colors.danger),
     }
 }
 
@@ -917,12 +985,15 @@ fn reaction_pill(theme: Theme, reaction: char, outgoing: bool) -> Div {
 fn failed_disc<T: 'static>(
     theme: Theme,
     id: MessageId,
+    locale: Locale,
     weak: &gpui::WeakEntity<T>,
     on_action: ConversationHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let weak = weak.clone();
-    div()
+    // The disc keeps its "!" mark: the icon registry has no
+    // error glyph, and inventing one is out of bounds.
+    a11y::button(i18n::t("menu.status_failed", locale)).apply(div()
         .id(("conversation-failed", id.0 as usize))
         .size(px(FAILED_DISC))
         .flex_none()
@@ -934,7 +1005,7 @@ fn failed_disc<T: 'static>(
         .bg(colors.danger.gpui())
         .text_color(colors.on_danger.gpui())
         .text_size(px(theme.type_scale.caption))
-        .child("!")
+        .child("!"))
         .on_click(move |_event, _window, app| {
             let _ = weak.update(app, |this, cx| {
                 on_action(this, ConversationAction::Message(id), cx);
@@ -949,11 +1020,25 @@ fn failed_disc<T: 'static>(
 fn scroll_pill<T: 'static>(
     theme: Theme,
     unread_below: u32,
+    locale: Locale,
     cx: &mut Context<T>,
     on_action: ConversationHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
-    div()
+    // No core i18n key for the scroll-to-bottom label yet; the
+    // unread count rides in the description through its keys.
+    let node = a11y::button("Scroll to bottom");
+    let node = if unread_below > 0 {
+        node.with_description(i18n::plural(
+            "conversation.unread_one",
+            "conversation.unread_messages",
+            u64::from(unread_below),
+            locale,
+        ))
+    } else {
+        node
+    };
+    node.apply(div()
         .id("conversation-scroll-pill")
         .absolute()
         .right(px(STREAM_MARGIN))
@@ -968,9 +1053,7 @@ fn scroll_pill<T: 'static>(
         .items_center()
         .justify_center()
         .cursor_pointer()
-        .text_color(colors.text_secondary.gpui())
-        .text_size(px(24.0))
-        .child("\u{2304}")
+        .child(icons::element_resting(Icon::ChevronDown, 24.0, colors.text_secondary))
         .when(unread_below > 0, |pill| {
             pill.child(
                 div()
@@ -990,6 +1073,7 @@ fn scroll_pill<T: 'static>(
                     .child(unread_below.to_string()),
             )
         })
+        )
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, ConversationAction::ScrollToBottom, cx);
         }))
@@ -997,7 +1081,7 @@ fn scroll_pill<T: 'static>(
 
 /// No chat open: the native empty right side, centered mark and
 /// one line of guidance over the chat ground.
-fn empty_pane(theme: Theme) -> Div {
+fn empty_pane(theme: Theme, _locale: Locale) -> Div {
     let colors = theme.colors;
     div()
         .flex_1()
@@ -1016,9 +1100,7 @@ fn empty_pane(theme: Theme) -> Div {
                 .items_center()
                 .justify_center()
                 .bg(colors.bg_tile.gpui())
-                .text_color(colors.accent.gpui())
-                .text_size(px(48.0))
-                .child("\u{25c9}"),
+                .child(icons::element_resting(Icon::ChatLines, icons::SIZE_DISPLAY, colors.accent)),
         )
         .child(
             div()
@@ -1035,6 +1117,7 @@ fn empty_pane(theme: Theme) -> Div {
                 .text_color(colors.text_secondary.gpui())
                 .text_size(px(theme.type_scale.body2))
                 .line_height(px(theme.type_scale.leading_body2))
+                // No core i18n key for the empty-pane guidance yet.
                 .child("Select a chat to start messaging."),
         )
         .child(
@@ -1044,7 +1127,8 @@ fn empty_pane(theme: Theme) -> Div {
                 .gap(px(theme.spacing.s1_5))
                 .text_color(colors.text_faint.gpui())
                 .text_size(px(theme.type_scale.caption))
-                .child("\u{1f512}")
+                .child(icons::element_resting(Icon::Lock, icons::SIZE_ROW, colors.text_faint))
+                // No core i18n key for this line yet.
                 .child("End-to-end encrypted"),
         )
 }
@@ -1128,8 +1212,10 @@ mod tests {
         assert_eq!(initials("Keluarga"), "K");
         assert_eq!(initials("  "), "?");
         let theme = Theme::dark();
-        assert_eq!(tick_glyph(MessageStatus::Sent, theme).0, "\u{2713}");
-        assert_eq!(tick_glyph(MessageStatus::Read, theme).1, theme.colors.tick_read);
-        assert_eq!(tick_glyph(MessageStatus::Delivered, theme).1, theme.colors.text_faint);
+        assert_eq!(tick_icon(MessageStatus::Sent, theme).0, Some(Icon::Done));
+        assert_eq!(tick_icon(MessageStatus::Read, theme).0, Some(Icon::DoneAll));
+        assert_eq!(tick_icon(MessageStatus::Read, theme).1, theme.colors.tick_read);
+        assert_eq!(tick_icon(MessageStatus::Delivered, theme).1, theme.colors.text_faint);
+        assert_eq!(tick_icon(MessageStatus::Failed, theme).0, None);
     }
 }
