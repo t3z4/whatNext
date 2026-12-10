@@ -49,7 +49,7 @@ Main and staging are never touched. PR #624 stays draft.
 - Batch 4: backend port, i18n EN/ID, accessibility, parity harness,
   business surfaces, shell runs from main.
 - Still open: screenshot parity pairs, frame time on a real GPU
-  window, backend wiring to core/store, removing dead-code allowance.
+  window, removing dead-code allowance.
 - Batch 5 (11 commits): shell deep wiring, icons/a11y/i18n in lists,
   surfaces unified on theme, search, calls. Gate: 264 tests.
 - Batch 6 (11 commits): status, channels, communities, new chat
@@ -64,3 +64,35 @@ Main and staging are never touched. PR #624 stays draft.
   restates the safety lints instead of inheriting the workspace
   table until its giant render functions ratchet under the clippy
   thresholds; that ratchet is tracked here as open work.
+- Batch 7 live backend lane: `live::LiveBackend` implements the
+  port over the real backend contract. It drains wire events
+  into a snapshot cache (chats, messages, statuses, channels,
+  communities, calls, profile, privacy), interns JIDs and
+  protocol ids to the port's numeric ids, and translates port
+  mutations into wire commands (chat actions, mark read/unread,
+  send with a minted id, delete for me, status receipt, channel
+  mute/read, subgroup mark read, profile and privacy updates).
+  Dependencies: core and backend with default features off, so
+  whatsapp-rust stays out of the default build. The store is
+  behind the opt-in `archive` feature because the store crate
+  depends on backend with default features, which would pull
+  the whole protocol stack into every surface gate; with the
+  feature on, archive search binds to a real `store::Store`,
+  without it search covers only this session's cached messages.
+  Proven against `FakeBackend` end to end (connect, roster,
+  statuses, channel and community lists, send receipt) plus
+  manual-channel unit tests for the exact command translation.
+  Gate on the worker box: fmt clean, clippy clean, 356 tests
+  (345 before this lane, 11 new), and the archive-feature store
+  search test against an in-memory store.
+  Still not live, by contract gap rather than omission: media
+  references and thumbnails, poll/event/button payloads beyond
+  a text label, channel and broadcast chat kinds (the model
+  has only direct and group), the sending delivery rung, own
+  status, live call phases (call history records and missed
+  signals only), pairing QR/passkey surfaces, and shell wiring
+  (the shell still renders DemoBackend; swapping it to
+  LiveBackend is the next lane). Settings fields that are local
+  app preference (theme, notifications, enter to send, keep
+  archived, notification preview) have no wire command and stay
+  in the adapter cache for the shell to persist.
