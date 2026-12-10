@@ -34,6 +34,7 @@ pub mod primitives;
 pub mod search;
 pub mod settings_deep;
 pub mod shell;
+pub mod shots;
 pub mod status;
 pub mod surfaces;
 pub mod theme;
