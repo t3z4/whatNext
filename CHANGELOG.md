@@ -4,7 +4,22 @@ All notable changes to whatNext are recorded here. The format
 follows Keep a Changelog, and the project uses semantic
 versioning.
 
-## [Unreleased]
+## [0.2.0] - 2026-12-10
+
+### Added
+
+- Headless agent test runner: named scenarios and a JSON
+  repl drive the backend contract against the deterministic
+  fake backend, with counts-only reports and no window
+- Dev protocol test actions in debug builds: navigate,
+  search, archive, send on demo or fake sessions, and
+  assert state fields over a local file channel
+- Live test harness safety: real-device pairing is opt-in,
+  owner-present, and refuses numbers outside the owner-set
+  allowlist, in an isolated account slot
+- A fuller README screenshot gallery covering new chat,
+  search, group info, the media gallery, the emoji
+  picker, privacy, archived chats, and About
 
 ### Changed
 

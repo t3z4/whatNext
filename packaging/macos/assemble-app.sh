@@ -5,7 +5,7 @@
 # cargo build --release -p app.
 #
 # Usage: assemble-app.sh <binary> <version> <app-dir>
-# Example: assemble-app.sh target/release/whatNext 0.1.0 build/whatNext.app
+# Example: assemble-app.sh target/release/whatNext 0.2.0 build/whatNext.app
 #
 # The bundle layout is the standard one:
 #   whatNext.app/Contents/MacOS/whatNext   (the binary)
