@@ -295,6 +295,71 @@ impl MediaItem {
         self.full.as_ref().or(self.thumb.as_ref())
     }
 
+    /// The source a grid tile or viewer-strip cell paints:
+    /// the thumbnail when one resolved, else the full image
+    /// cover-cropped into the cell. A caller that resolved
+    /// only full-size pixels (the model thumbnail path
+    /// below) must not leave the tile a placeholder while
+    /// the viewer paints the same item.
+    #[must_use]
+    pub fn tile_source(&self) -> Option<&ImageSource> {
+        if self.view_once {
+            return None;
+        }
+        self.thumb.as_ref().or(self.full.as_ref())
+    }
+
+    /// Resolve this item's pixels from encoded photo bytes,
+    /// the model shape (`photo_thumbnail` on the wire, the
+    /// shared `PhotoBytes` in the port model): the format is
+    /// sniffed from the magic bytes through the one shared
+    /// sniffer, never assumed from the caller. Sniffed bytes
+    /// stand as both thumbnail and full source (the tile
+    /// cover-crops, the viewer contains) and the item is
+    /// [`LoadState::Ready`]; bytes no known format claims
+    /// clear both sources and read [`LoadState::Failed`],
+    /// so the tile says so instead of painting a broken
+    /// image; `None` clears both and reads
+    /// [`LoadState::NotDownloaded`]. View-once items never
+    /// store a source here, whatever bytes arrive: their
+    /// content is never painted on this surface.
+    pub fn set_photo_bytes(&mut self, bytes: Option<&[u8]>) {
+        self.progress = None;
+        if self.view_once {
+            self.thumb = None;
+            self.full = None;
+            return;
+        }
+        match bytes {
+            Some(bytes) => match crate::avatar::photo_source(bytes) {
+                Some(source) => {
+                    self.thumb = Some(source.clone());
+                    self.full = Some(source);
+                    self.load = LoadState::Ready;
+                }
+                None => {
+                    self.thumb = None;
+                    self.full = None;
+                    self.load = LoadState::Failed;
+                }
+            },
+            None => {
+                self.thumb = None;
+                self.full = None;
+                self.load = LoadState::NotDownloaded;
+            }
+        }
+    }
+
+    /// [`set_photo_bytes`](Self::set_photo_bytes) as a
+    /// builder, for the caller mapping model messages into
+    /// gallery items in one expression.
+    #[must_use]
+    pub fn with_photo_bytes(mut self, bytes: Option<&[u8]>) -> Self {
+        self.set_photo_bytes(bytes);
+        self
+    }
+
     /// Whether this item answers a gallery search query. The
     /// caller lowercases nothing; matching is case-insensitive
     /// over caption, sender, chat, file name and link text.
@@ -2898,7 +2963,7 @@ fn media_cell<T: 'static>(
     let content: AnyElement = if item.view_once {
         tile_placeholder(theme, Icon::LooksOne, "View once", cell).into_any_element()
     } else {
-        match (item.load, &item.thumb) {
+        match (item.load, item.tile_source()) {
             (LoadState::Ready, Some(source)) => {
                 sized_image(theme, source, cell, cell, ObjectFit::Cover)
             }
@@ -3640,10 +3705,8 @@ fn viewer_strip<T: 'static>(
         .enumerate()
         .map(|(index, entry)| {
             let current = entry.id == props.state.current;
-            let content: AnyElement = match &entry.thumb {
-                Some(source) if !entry.view_once => {
-                    sized_image(theme, source, thumb, thumb, ObjectFit::Cover)
-                }
+            let content: AnyElement = match entry.tile_source() {
+                Some(source) => sized_image(theme, source, thumb, thumb, ObjectFit::Cover),
                 _ => stage_placeholder(theme, Icon::Image, "", thumb, thumb).into_any_element(),
             };
             let id = entry.id;
@@ -5446,6 +5509,59 @@ mod tests {
         assert!((h - 619.2).abs() < 0.01);
         // Narrow windows keep the floors.
         assert_eq!(viewer_stage_size(200.0), (240.0, 200.0));
+    }
+
+    #[test]
+    fn photo_bytes_resolve_to_tile_and_viewer_sources() {
+        // Encoded model bytes stand as both sources, so the
+        // grid tile, the viewer stage and the strip all
+        // paint the same pixels.
+        let resolved =
+            item(1, MediaKind::Photo).with_photo_bytes(Some(crate::model::DEMO_PHOTO_PNG));
+        assert_eq!(resolved.load, LoadState::Ready);
+        assert!(resolved.tile_source().is_some());
+        assert!(resolved.viewer_source().is_some());
+        // A JPEG header claims a source too: the format is
+        // sniffed, never assumed from the caller.
+        let jpeg = item(2, MediaKind::Photo).with_photo_bytes(Some(&[0xff, 0xd8, 0xff, 0xe0]));
+        assert_eq!(jpeg.load, LoadState::Ready);
+        assert!(jpeg.tile_source().is_some());
+    }
+
+    #[test]
+    fn photo_bytes_absent_or_unclaimed_read_honest_states() {
+        // No bytes yet is not-downloaded, not a ready
+        // placeholder; bytes no format claims are failed,
+        // never a broken image.
+        let missing = item(1, MediaKind::Photo).with_photo_bytes(None);
+        assert_eq!(missing.load, LoadState::NotDownloaded);
+        assert!(missing.tile_source().is_none());
+        let bogus = item(2, MediaKind::Photo).with_photo_bytes(Some(b"not an image"));
+        assert_eq!(bogus.load, LoadState::Failed);
+        assert!(bogus.tile_source().is_none());
+        assert!(bogus.viewer_source().is_none());
+        let empty = item(3, MediaKind::Photo).with_photo_bytes(Some(&[]));
+        assert_eq!(empty.load, LoadState::Failed);
+    }
+
+    #[test]
+    fn view_once_never_stores_photo_bytes() {
+        let mut once = item(1, MediaKind::Photo);
+        once.view_once = true;
+        once.set_photo_bytes(Some(crate::model::DEMO_PHOTO_PNG));
+        assert!(once.thumb.is_none() && once.full.is_none());
+        assert!(once.tile_source().is_none());
+        assert!(once.viewer_source().is_none());
+    }
+
+    #[test]
+    fn tile_source_falls_back_to_full_pixels() {
+        // Only full-size pixels resolved: the tile paints
+        // them cover-cropped instead of a placeholder.
+        let mut full_only = item(1, MediaKind::Photo);
+        full_only.full = crate::avatar::photo_source(crate::model::DEMO_PHOTO_PNG);
+        assert!(full_only.thumb.is_none());
+        assert!(full_only.tile_source().is_some());
     }
 
     #[test]

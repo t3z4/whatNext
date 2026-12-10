@@ -29,9 +29,12 @@
 //! through `i18n` for the pane's locale, and interactive nodes
 //! carry `a11y` roles and labels. Known approximations, stated
 //! plainly: the bubble tail is a squared sender corner plus a
-//! small fused notch, not the native painted triangle; media,
-//! document and location bodies are labelled tiles, never fake
-//! photos or invented file metadata; the bubble width cap is the
+//! small fused notch, not the native painted triangle; a photo
+//! bubble paints its model bytes cover-cropped into the tile
+//! when the caller attached them ([`attach_photo_bytes`]) and
+//! stands as a labelled tile until then, never a fake photo;
+//! document and location bodies are labelled tiles, never
+//! invented file metadata; the bubble width cap is the
 //! 620 pt ceiling only, the stream-share clamp needs a relative
 //! length the current GPUI surface does not expose here. All of it
 //! is UNVERIFIED against a native screenshot pair until the shell
@@ -40,14 +43,16 @@
 use std::rc::Rc;
 
 use gpui::{
-    div, list, prelude::*, px, Context, Div, FollowMode, ListAlignment, ListState, Stateful,
+    div, img, list, prelude::*, px, AnyElement, Context, Div, FollowMode, ListAlignment, ListState,
+    ObjectFit, Stateful, StyledImage,
 };
 
 use crate::a11y;
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::model::{
-    format_clock, format_day_label, Chat, Message, MessageId, MessageKind, MessageStatus, Sender,
+    format_clock, format_day_label, Chat, Message, MessageId, MessageKind, MessageStatus,
+    PhotoBytes, Sender,
 };
 use crate::theme::Theme;
 
@@ -87,9 +92,10 @@ const SCROLL_PILL: f32 = 46.0;
 const PRESENCE_SIZE: f32 = 13.0;
 /// Media tile geometry inside a bubble: the settled egui
 /// photo tile caps at 300 wide and, while the aspect is still
-/// unknown, stands 300 by 200. The model carries no pixels or
-/// dimensions yet, so the tile keeps that honest fallback
-/// proportion instead of a larger invented card.
+/// unknown, stands 300 by 200. The model carries no photo
+/// dimensions yet, so resolved pixels cover-crop into that
+/// honest fallback proportion instead of a larger invented
+/// card, and the tile never shifts when they land.
 const MEDIA_W: f32 = 300.0;
 const MEDIA_H: f32 = 200.0;
 const LOCATION_H: f32 = 180.0;
@@ -156,6 +162,12 @@ pub struct MessageRow {
     pub show_avatar: bool,
     /// Resolved reply quote, when the message replies to one.
     pub quote: Option<Quote>,
+    /// Encoded photo bytes for an image message, when the
+    /// caller resolved them ([`attach_photo_bytes`]). Shared
+    /// behind the model's `Arc`, so the row snapshot clone
+    /// is a refcount, never a copy of the picture. `None`
+    /// paints the labelled placeholder tile.
+    pub photo: Option<PhotoBytes>,
 }
 
 /// One row of the conversation stream. Date chips and the
@@ -237,6 +249,7 @@ pub fn build_rows_localized(
             avatar_column,
             show_avatar: avatar_column && last_in_run,
             quote,
+            photo: None,
         })));
         previous = Some(message);
     }
@@ -251,6 +264,27 @@ pub fn build_rows_localized(
         rows.push(ConversationRow::Typing(name.to_owned()));
     }
     rows
+}
+
+/// Attach resolved photo bytes to the image rows of a
+/// snapshot, keyed by message id: the caller maps its media
+/// store (the wire `photo_thumbnail`, fetched full pixels)
+/// onto the rows [`build_rows`] made, and the bubble tile
+/// paints them. Only image rows take bytes; a lookup miss
+/// leaves the row's placeholder standing, and bytes no
+/// known format claims paint the placeholder too (the
+/// sniffer decides at paint, never a broken image).
+pub fn attach_photo_bytes(
+    rows: &mut [ConversationRow],
+    lookup: impl Fn(MessageId) -> Option<PhotoBytes>,
+) {
+    for row in rows {
+        if let ConversationRow::Message(row) = row {
+            if row.message.kind == MessageKind::Image {
+                row.photo = lookup(row.message.id);
+            }
+        }
+    }
 }
 
 /// The model's day label with its two named days localized;
@@ -505,11 +539,11 @@ fn header<T: 'static>(
         .child(div().flex().items_center().gap(px(theme.spacing.s1)).children(buttons))
 }
 
-/// Header avatar through the shared facade: one initial
-/// letter in the identity tint pair for a named person, the
-/// silhouette for a bare number, the group glyph for a
-/// group. The model carries no profile photo yet, so the
-/// photo slot stands empty. No presence dot: WhatsApp shows
+/// Header avatar through the shared facade: the chat's
+/// model photo bytes when the backend delivered a picture,
+/// else one initial letter in the identity tint pair for a
+/// named person, the silhouette for a bare number, the
+/// group glyph for a group. No presence dot: WhatsApp shows
 /// online state as the subtitle text only, never as a badge
 /// on the avatar.
 fn avatar(theme: Theme, chat: &Chat) -> gpui::AnyElement {
@@ -518,7 +552,14 @@ fn avatar(theme: Theme, chat: &Chat) -> gpui::AnyElement {
     } else {
         crate::avatar::AvatarKind::Person
     };
-    crate::avatar::element(theme, &chat.name, kind, None, theme.layout.avatar_header)
+    crate::avatar::seeded_bytes(
+        theme,
+        &chat.name,
+        kind,
+        chat.photo.as_deref(),
+        theme.layout.avatar_header,
+        chat.avatar_seed,
+    )
 }
 
 /// Width of the group sender-avatar column reserved at the
@@ -745,7 +786,7 @@ fn bubble<T: 'static>(
     if let Some(quote) = &row.quote {
         bubble = bubble.child(quote_card(theme, quote, fill));
     }
-    bubble = bubble.child(message_body(theme, message, locale));
+    bubble = bubble.child(message_body(theme, row, locale));
     // A captionless photo carries its meta as an overlay on
     // the tile, the native placement; every other bubble
     // keeps the meta line under its body.
@@ -809,10 +850,11 @@ fn quote_card(theme: Theme, quote: &Quote, fill: crate::theme::Color) -> Div {
 
 /// Body per message kind. Non-text kinds render their native
 /// anatomy with labelled tiles until real media resolves.
-fn message_body(theme: Theme, message: &Message, locale: Locale) -> Div {
+fn message_body(theme: Theme, row: &MessageRow, locale: Locale) -> Div {
+    let message = &row.message;
     match message.kind {
         MessageKind::Text => text_body(theme, &message.body),
-        MessageKind::Image => media_body(theme, message, locale),
+        MessageKind::Image => media_body(theme, row, locale),
         MessageKind::Voice => voice_body(theme, message),
         MessageKind::Document => document_body(theme, message, locale),
         MessageKind::Location => location_body(theme, message, locale),
@@ -836,18 +878,65 @@ fn meta_overlays_media(message: &Message) -> bool {
 
 /// Photo body: the thumbnail tile, the caption under it when
 /// one stands, and the meta overlay on the tile corner when
-/// no caption does. No pixels reach this pane yet, so the
-/// tile is an honest labelled placeholder at the native
+/// no caption does. Resolved model bytes paint cover-cropped
+/// into the tile at its fixed measure (loading and failed
+/// decode stand on the tile rung, so layout never shifts);
+/// until they resolve, or when no known format claims them,
+/// the tile is an honest labelled placeholder at the native
 /// fallback proportion, never a fake photo: the vector image
 /// mark over a plain "Photo" label on the tile rung.
-fn media_body(theme: Theme, message: &Message, locale: Locale) -> Div {
+fn media_body(theme: Theme, row: &MessageRow, locale: Locale) -> Div {
     let colors = theme.colors;
+    let message = &row.message;
+    let content: AnyElement = match row.photo.as_deref().and_then(crate::avatar::photo_source) {
+        Some(source) => {
+            let loading = theme;
+            let fallback = theme;
+            img(source)
+                .w(px(MEDIA_W))
+                .h(px(MEDIA_H))
+                .object_fit(ObjectFit::Cover)
+                .with_loading(move || {
+                    div()
+                        .w(px(MEDIA_W))
+                        .h(px(MEDIA_H))
+                        .bg(loading.colors.bg_tile.gpui())
+                        .into_any_element()
+                })
+                .with_fallback(move || photo_placeholder(fallback).into_any_element())
+                .into_any_element()
+        }
+        None => photo_placeholder(theme).into_any_element(),
+    };
     let mut tile = div()
         .relative()
         .w(px(MEDIA_W))
         .h(px(MEDIA_H))
         .rounded(px(theme.radius.micro))
         .overflow_hidden()
+        .bg(colors.bg_tile.gpui())
+        .child(content);
+    if meta_overlays_media(message) {
+        tile = tile.child(meta_overlay(theme, message, locale));
+    }
+    let body = div().flex().flex_col().gap(px(theme.spacing.s1)).child(tile);
+    if message.body.is_empty() {
+        body
+    } else {
+        body.child(
+            div().w(px(MEDIA_W)).px(px(theme.spacing.half)).child(text_body(theme, &message.body)),
+        )
+    }
+}
+
+/// The labelled placeholder a photo tile stands on until
+/// pixels resolve: the vector image mark over a plain
+/// "Photo" label, centred at the tile measure.
+fn photo_placeholder(theme: Theme) -> Div {
+    let colors = theme.colors;
+    div()
+        .w(px(MEDIA_W))
+        .h(px(MEDIA_H))
         .bg(colors.bg_tile.gpui())
         .flex()
         .flex_col()
@@ -863,18 +952,7 @@ fn media_body(theme: Theme, message: &Message, locale: Locale) -> Div {
                 // No core i18n key for the photo label yet; the
                 // model preview uses the same word.
                 .child("Photo"),
-        );
-    if meta_overlays_media(message) {
-        tile = tile.child(meta_overlay(theme, message, locale));
-    }
-    let body = div().flex().flex_col().gap(px(theme.spacing.s1)).child(tile);
-    if message.body.is_empty() {
-        body
-    } else {
-        body.child(
-            div().w(px(MEDIA_W)).px(px(theme.spacing.half)).child(text_body(theme, &message.body)),
         )
-    }
 }
 
 /// The meta cluster over a captionless photo: time and ticks
@@ -1377,6 +1455,36 @@ mod tests {
         let mut text = captionless;
         text.kind = MessageKind::Text;
         assert!(!meta_overlays_media(&text));
+    }
+
+    #[test]
+    fn photo_bytes_attach_to_image_rows_only() {
+        let (_model, mut rows) = demo_rows();
+        // Before attach every tile stands on its placeholder.
+        assert!(rows.iter().all(|row| match row {
+            ConversationRow::Message(row) => row.photo.is_none(),
+            _ => true,
+        }));
+        let bytes: PhotoBytes = std::sync::Arc::from(crate::model::DEMO_PHOTO_PNG);
+        attach_photo_bytes(&mut rows, |_| Some(bytes.clone()));
+        for row in &rows {
+            if let ConversationRow::Message(row) = row {
+                if row.message.kind == MessageKind::Image {
+                    // The tile paints these bytes: the shared
+                    // sniffer claims them as a source.
+                    let attached = row.photo.as_deref().expect("image row carries bytes");
+                    assert!(crate::avatar::photo_source(attached).is_some());
+                } else {
+                    assert!(row.photo.is_none(), "only image rows take photo bytes");
+                }
+            }
+        }
+        // A lookup miss clears back to the placeholder.
+        attach_photo_bytes(&mut rows, |_| None);
+        assert!(rows.iter().all(|row| match row {
+            ConversationRow::Message(row) => row.photo.is_none(),
+            _ => true,
+        }));
     }
 
     #[test]
