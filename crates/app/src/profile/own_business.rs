@@ -56,7 +56,7 @@ pub struct OwnBusinessIntents {
 /// starts every field's content at one inset.
 const ICON_COL: f32 = 36.0;
 /// Height of one outlined input box.
-const INPUT_H: f32 = 38.0;
+pub(super) const INPUT_H: f32 = 38.0;
 
 /// The wire day name's locale key (same mapping as the
 /// business profile dock's `day_key`), or `None` for a
@@ -77,7 +77,7 @@ fn day_key(day: &str) -> Option<&'static str> {
 /// A day row's label: the localized day name, or the
 /// wire name verbatim when this client cannot name it
 /// (never relabelled Sunday).
-fn day_label(day: &str) -> String {
+pub(super) fn day_label(day: &str) -> String {
     match day_key(day) {
         Some(key) => crate::i18n::t(key),
         None => day.to_owned(),
@@ -87,9 +87,10 @@ fn day_label(day: &str) -> String {
 /// The hour modes the editor offers for one day, in wire
 /// spelling. A day whose mode is none of these keeps its
 /// server spelling as an extra, verbatim option.
-const DAY_MODES: [&str; 4] = ["specific_hours", "open_24h", "appointment_only", "closed"];
+pub(super) const DAY_MODES: [&str; 4] =
+    ["specific_hours", "open_24h", "appointment_only", "closed"];
 
-fn mode_label(mode: &str) -> String {
+pub(super) fn mode_label(mode: &str) -> String {
     match mode {
         "open_24h" => crate::i18n::t("business.open_24h"),
         "appointment_only" => crate::i18n::t("business.appointment_only"),
@@ -548,7 +549,7 @@ fn hours_block(
         ui.add_space(SP_1_5);
         if editing_field(ui) == Some(OwnBusinessField::Hours) {
             if let Some(form) = business.own_editor.as_mut() {
-                if hours_editor(ui, t, form) {
+                if super::own_business_hours::hours_editor(ui, t, form) {
                     intents.commit_field = Some(OwnBusinessField::Hours);
                 }
             }
@@ -860,87 +861,6 @@ fn add_another_line(ui: &mut egui::Ui, t: Tokens) -> bool {
             .sense(egui::Sense::click()),
     );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
-}
-
-/// The hours editor: one row per day (Sunday first),
-/// sized to the panel column it sits in: the day name
-/// and the mode picker share the first line inside the
-/// available width, and a specific-hours day puts its
-/// open and close boxes on the line under it, split
-/// across the same width. Nothing is fixed wider than
-/// the column, so the close box never clips. Returns
-/// whether the field should save in place now: a mode
-/// settled on anything but specific hours, or a time
-/// box losing focus to outside the row.
-fn hours_editor(ui: &mut egui::Ui, t: Tokens, form: &mut OwnBusinessForm) -> bool {
-    let mut commit = false;
-    let mut order: Vec<usize> = (0..form.days.len()).collect();
-    order.sort_by_key(|&i| match form.days[i].day.as_str() {
-        "sun" => 0,
-        "mon" => 1,
-        "tue" => 2,
-        "wed" => 3,
-        "thu" => 4,
-        "fri" => 5,
-        "sat" => 6,
-        _ => 7,
-    });
-    for index in order {
-        let day = &mut form.days[index];
-        let avail = ui.available_width();
-        let day_w = (avail * 0.34).clamp(64.0, 92.0);
-        let mode_w = (avail - day_w - SP_2).clamp(96.0, 168.0);
-        ui.horizontal(|ui| {
-            let (rect, _) =
-                ui.allocate_exact_size(egui::vec2(day_w, INPUT_H), egui::Sense::hover());
-            ui.painter().text(
-                egui::pos2(rect.left(), rect.center().y),
-                egui::Align2::LEFT_CENTER,
-                day_label(&day.day),
-                egui::FontId::proportional(TEXT_BODY2),
-                rgb(t.text_primary),
-            );
-            let picked = egui::ComboBox::from_id_salt(("own_business_day_mode", day.day.clone()))
-                .width(mode_w)
-                .selected_text(mode_label(&day.mode))
-                .show_ui(ui, |ui| {
-                    for mode in DAY_MODES {
-                        ui.selectable_value(&mut day.mode, mode.to_owned(), mode_label(mode));
-                    }
-                    if !DAY_MODES.contains(&day.mode.as_str()) {
-                        let current = day.mode.clone();
-                        ui.selectable_value(&mut day.mode, current.clone(), current);
-                    }
-                });
-            if picked.response.changed() && day.mode != "specific_hours" {
-                commit = true;
-            }
-        });
-        if day.mode == "specific_hours" {
-            ui.add_space(SP_1);
-            let time_w = ((avail - SP_2 - 14.0) / 2.0).clamp(56.0, 120.0);
-            let mut focus_left = false;
-            let mut focus_held = false;
-            ui.horizontal(|ui| {
-                let open = ui.add_sized(
-                    [time_w, INPUT_H],
-                    egui::TextEdit::singleline(&mut day.open).hint_text("09:00"),
-                );
-                ui.label(RichText::new("-").size(TEXT_BODY2).color(rgb(t.text_secondary)));
-                let close = ui.add_sized(
-                    [time_w, INPUT_H],
-                    egui::TextEdit::singleline(&mut day.close).hint_text("17:00"),
-                );
-                focus_left = open.lost_focus() || close.lost_focus();
-                focus_held = open.has_focus() || close.has_focus();
-            });
-            if focus_left && !focus_held {
-                commit = true;
-            }
-        }
-        ui.add_space(SP_1);
-    }
-    commit
 }
 
 #[cfg(test)]

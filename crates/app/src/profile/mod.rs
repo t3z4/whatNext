@@ -32,6 +32,7 @@ pub(crate) mod members;
 mod members_panel;
 mod my_profile;
 pub(crate) mod own_business;
+mod own_business_hours;
 mod panel;
 pub(crate) mod remove_contact;
 mod subpages;
