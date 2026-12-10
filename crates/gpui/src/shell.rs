@@ -45,8 +45,12 @@
 //! status cards over the channels panel. The connect screen
 //! takes the whole window, and the account switcher, bug
 //! center, attach picker and its sub-pickers stand as
-//! overlays. The rail and the bottom bar are the same
-//! destination list painted two ways, so they cannot drift.
+//! overlays. The rail paints the native stop order (Chats,
+//! Calls, Updates, Channels, Communities, Meta AI, then the
+//! update and bug-center entries above the profile avatar;
+//! no Settings gear), and the portrait bottom bar paints
+//! its four phone tabs from the same stop list in phone
+//! order, so the two cannot drift.
 //! Navigation labels resolve through `i18n` in the shell's
 //! [`Locale`]; the deep modules keep their own source-locale
 //! wording until their string tables land, except `connect`,
@@ -80,8 +84,9 @@
 //! [`register`] once at startup, and open the window with
 //! [`window_options`] and `cx.new(|cx| Shell::new(window, cx))`.
 //!
-//! Honesty notes: glyphs stand in for the WDS SVG icons until
-//! the asset pipeline lands (the surfaces precedent); the panel
+//! Honesty notes: the rail and bottom bar paint the `icons`
+//! facade paths (the Meta AI flower through its gradient
+//! painter); the panel
 //! and drawer modules paint at their fixed native widths
 //! (440 / 408 pt), so in a narrower single-pane window or a
 //! share-capped push drawer this shell clips them with
@@ -149,6 +154,7 @@ use crate::composer_view::{self, ComposerEvent, ComposerView, MentionCandidate};
 use crate::connect::{self, ConnectAction, ConnectStrings, ConnectionState};
 use crate::conversation::{self, Conversation, ConversationAction, ConversationRow};
 use crate::i18n::{self, Locale};
+use crate::icons::{self, Icon};
 use crate::info_dock::{
     self, Disappearing, GalleryItem, InfoAction, InfoDockProps, InfoSubpage, MediaCounts, MediaTab,
     Member, StarredEntry,
@@ -172,7 +178,7 @@ use crate::search::{self, SearchAction, SearchState};
 use crate::settings_deep::{self, LanguageChoice, SettingsAction, SettingsDeepState, ThemeChoice};
 use crate::status::{self, StatusAction, StatusState};
 use crate::surfaces::Surface;
-use crate::theme::{Scheme, Theme};
+use crate::theme::{Color, Scheme, Theme};
 
 /// Register every key binding the shell answers: the platform
 /// shortcut registry and the composer editing bindings. Call
@@ -295,22 +301,38 @@ enum Destination {
     Connect,
 }
 
-/// One rail / bottom-bar entry. The two bars paint this same
-/// list, so a destination can never exist on one and not the
-/// other.
+/// What a rail stop does when picked. Most stops switch the
+/// panel destination; Meta AI opens its bot chat, and the
+/// lower set opens the update entry or the bug center, so
+/// none of those three is a destination of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NavTarget {
+    Destination(Destination),
+    MetaAi,
+    Update,
+    BugCenter,
+}
+
+/// One rail entry, and for the four phone tabs also a
+/// bottom-bar entry. The rail paints [`NAV_ITEMS`] in list
+/// order (the native order); the bottom bar paints the
+/// entries carrying a `bottom` position in that position
+/// order (the phone order), so the two orders can differ
+/// without either list drifting from the other.
 #[derive(Debug, Clone, Copy)]
 struct NavItem {
-    destination: Destination,
+    target: NavTarget,
     /// Catalog key for the visible and accessible label.
     label_key: &'static str,
-    /// Source-locale label for destinations the core catalog
-    /// subset has not copied a key for yet; the key wins
-    /// whenever the catalog carries it.
+    /// Source-locale label for stops the core catalog subset
+    /// has not copied a key for yet; the key wins whenever
+    /// the catalog carries it.
     fallback: &'static str,
-    glyph: &'static str,
+    icon: Icon,
     id: &'static str,
-    /// Show in the phone bottom bar (the native five).
-    bottom_bar: bool,
+    /// Position in the phone bottom bar, when the stop is
+    /// one of its four tabs.
+    bottom: Option<usize>,
 }
 
 impl NavItem {
@@ -319,60 +341,171 @@ impl NavItem {
     }
 }
 
-/// The bottom-bar label for a destination. The phone shell
-/// folds Status and Channels into one Updates tab (the
-/// portrait page stacks both), so the tab says Updates even
-/// though the rail stop it shares says Status.
-fn bottom_label(item: NavItem, locale: Locale) -> &'static str {
-    if item.destination == Destination::Surface(Surface::Status) {
-        i18n::try_t("nav.updates", locale).unwrap_or("Updates")
-    } else {
-        item.label(locale)
+/// The rail's top set, in the native order (the egui rail,
+/// `crates/app/src/shell/rail.rs`): Chats, Calls, Updates,
+/// Channels, Communities, Meta AI. The Updates stop paints
+/// the status surface, which the portrait page stacks over
+/// channels; there is no Settings gear and no switch-account
+/// or gallery stop, matching native. Settings keeps its
+/// egui doors: the chat-list kebab row, the account menu,
+/// and the open-settings shortcut.
+const NAV_ITEMS: &[NavItem] = &[
+    NavItem {
+        target: NavTarget::Destination(Destination::Chats),
+        label_key: "nav.chats",
+        fallback: "Chats",
+        icon: Icon::ChatLines,
+        id: "nav-chats",
+        bottom: Some(0),
+    },
+    NavItem {
+        target: NavTarget::Destination(Destination::Surface(Surface::Calls)),
+        label_key: "nav.calls",
+        fallback: "Calls",
+        icon: Icon::Phone,
+        id: "nav-calls",
+        bottom: Some(3),
+    },
+    NavItem {
+        target: NavTarget::Destination(Destination::Surface(Surface::Status)),
+        label_key: "nav.updates",
+        fallback: "Updates",
+        icon: Icon::Status,
+        id: "nav-status",
+        bottom: Some(1),
+    },
+    NavItem {
+        target: NavTarget::Destination(Destination::Surface(Surface::Channels)),
+        label_key: "nav.channels",
+        fallback: "Channels",
+        icon: Icon::Channel,
+        id: "nav-channels",
+        bottom: None,
+    },
+    NavItem {
+        target: NavTarget::Destination(Destination::Surface(Surface::Communities)),
+        label_key: "nav.communities",
+        fallback: "Communities",
+        icon: Icon::Communities,
+        id: "nav-communities",
+        bottom: Some(2),
+    },
+    NavItem {
+        target: NavTarget::MetaAi,
+        label_key: "nav.meta_ai",
+        fallback: "Meta AI",
+        icon: Icon::MetaAi,
+        id: "nav-meta-ai",
+        bottom: None,
+    },
+];
+
+/// The rail's lower set, above the profile avatar: the
+/// update entry, then the bug center (the egui order).
+const RAIL_LOWER: &[NavItem] = &[
+    NavItem {
+        target: NavTarget::Update,
+        label_key: "nav.update",
+        fallback: "Update",
+        icon: Icon::Update,
+        id: "nav-update",
+        bottom: None,
+    },
+    NavItem {
+        target: NavTarget::BugCenter,
+        label_key: "nav.bug_center",
+        fallback: "Bug center",
+        icon: Icon::BugReport,
+        id: "nav-bug-center",
+        bottom: None,
+    },
+];
+
+/// The phone bottom bar's tabs in painted order: Chats,
+/// Updates, Communities, Calls (the egui portrait bar).
+/// Exactly four; Settings is not a tab.
+fn bottom_items() -> Vec<NavItem> {
+    let mut items: Vec<NavItem> =
+        NAV_ITEMS.iter().filter(|item| item.bottom.is_some()).copied().collect();
+    items.sort_by_key(|item| item.bottom);
+    items
+}
+
+/// The marker a nav stop paints at its icon's top right:
+/// the unread count pill, the plain new-content dot, or
+/// nothing. The native language is one or the other, never
+/// both (the egui `rail_button` rule).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NavMarker {
+    None,
+    Count(u32),
+    Dot,
+}
+
+/// The marker for one stop, from the counts behind it. The
+/// rail: Chats carries the unread count, Updates the
+/// unviewed dot, the lower set its standing dot; every
+/// other stop is bare, Meta AI included. The bottom bar
+/// folds channels into Updates, so its dot answers for an
+/// unviewed status or an unread channel post alike (the
+/// egui portrait rule).
+#[allow(clippy::too_many_arguments)]
+fn nav_marker(
+    target: NavTarget,
+    bottom_bar: bool,
+    unread: u32,
+    unseen_status: u32,
+    channel_unread: u32,
+    bug_unseen: u32,
+    update_standing: bool,
+) -> NavMarker {
+    match target {
+        NavTarget::Destination(Destination::Chats) if unread > 0 => NavMarker::Count(unread),
+        NavTarget::Destination(Destination::Surface(Surface::Status))
+            if unseen_status > 0 || (bottom_bar && channel_unread > 0) =>
+        {
+            NavMarker::Dot
+        }
+        NavTarget::BugCenter if bug_unseen > 0 => NavMarker::Dot,
+        NavTarget::Update if update_standing => NavMarker::Dot,
+        _ => NavMarker::None,
     }
 }
 
-const NAV_ITEMS: &[NavItem] = &[
-    NavItem {
-        destination: Destination::Chats,
-        label_key: "nav.chats",
-        fallback: "Chats",
-        glyph: "\u{25eb}",
-        id: "nav-chats",
-        bottom_bar: true,
-    },
-    NavItem {
-        destination: Destination::Surface(Surface::Status),
-        label_key: "status.title",
-        fallback: "Status",
-        glyph: "\u{25c9}",
-        id: "nav-status",
-        bottom_bar: true,
-    },
-    NavItem {
-        destination: Destination::Surface(Surface::Channels),
-        label_key: "nav.channels",
-        fallback: "Channels",
-        glyph: "\u{25ce}",
-        id: "nav-channels",
-        bottom_bar: false,
-    },
-    NavItem {
-        destination: Destination::Surface(Surface::Communities),
-        label_key: "nav.communities",
-        fallback: "Communities",
-        glyph: "\u{25cd}",
-        id: "nav-communities",
-        bottom_bar: true,
-    },
-    NavItem {
-        destination: Destination::Surface(Surface::Calls),
-        label_key: "nav.calls",
-        fallback: "Calls",
-        glyph: "\u{260e}",
-        id: "nav-calls",
-        bottom_bar: true,
-    },
-];
+/// The Meta AI bot chat standing in the roster, by the
+/// model's `meta_ai` flag (the live adapter sets it from
+/// the bot address, never the display name). The backend
+/// port carries no offered-but-never-opened bot yet, so a
+/// roster without the bot answers `None` and the rail
+/// flower's click is an honest no-op, the egui rule when
+/// no bot is offered and no chat stands.
+fn meta_ai_chat_id(chats: &[crate::model::Chat]) -> Option<ChatId> {
+    chats.iter().find(|chat| chat.meta_ai).map(|chat| chat.id)
+}
+
+/// Whether the Meta AI stop reads selected: the chats
+/// destination stands and the open chat is the bot chat
+/// (the egui rule; the Chats stop reads selected beside
+/// it, as native paints both).
+fn meta_ai_selected(
+    destination: Destination,
+    open_chat: Option<ChatId>,
+    meta_ai: Option<ChatId>,
+) -> bool {
+    destination == Destination::Chats && meta_ai.is_some() && open_chat == meta_ai
+}
+
+/// The selected rail disc's fill: the rail rung stepped
+/// toward the ink, the egui `active_surface_step` values
+/// (dark `#343535` over the rail, light `#efedea` over the
+/// warm rung), computed from the theme tokens the same
+/// way core computes them.
+fn rail_disc(theme: Theme) -> Color {
+    match theme.scheme {
+        Scheme::Dark => theme.colors.bg_app.mix(Color::opaque(0xff_ffff), 0.10),
+        Scheme::Light => theme.colors.bg_app.mix(Color::opaque(0xc2_bdb8), 0.15),
+    }
+}
 
 /// Which page a single-pane window shows. Two-pane ignores it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -4670,23 +4803,106 @@ impl Shell {
 
     // -- render helpers -----------------------------------------------------
 
-    fn badge(&self, destination: Destination) -> u32 {
-        match destination {
-            Destination::Chats => self.backend.unread_badge_count(),
-            Destination::Surface(Surface::Status) => self.model().unseen_status_count() as u32,
-            Destination::Surface(Surface::Channels) => self.backend.channel_unread_count(),
-            Destination::Surface(Surface::Calls) => self.backend.missed_call_count() as u32,
-            Destination::Surface(_)
-            | Destination::NewChat
-            | Destination::Business
-            | Destination::Connect => 0,
+    /// Whether a rail stop reads selected. Destination
+    /// stops follow the standing destination, Meta AI the
+    /// open bot chat, the bug center its open panel; the
+    /// update entry is a plain action and never reads
+    /// selected (the egui `selected: None`).
+    fn nav_active(&self, target: NavTarget) -> bool {
+        match target {
+            NavTarget::Destination(destination) => self.destination == destination,
+            NavTarget::MetaAi => meta_ai_selected(
+                self.destination,
+                self.open_chat,
+                meta_ai_chat_id(self.model().chats()),
+            ),
+            NavTarget::Update => false,
+            NavTarget::BugCenter => self.bug_open,
         }
     }
 
+    /// The marker one stop paints, from the standing counts.
+    fn marker(&self, target: NavTarget, bottom_bar: bool) -> NavMarker {
+        nav_marker(
+            target,
+            bottom_bar,
+            self.backend.unread_badge_count(),
+            self.model().unseen_status_count() as u32,
+            self.backend.channel_unread_count(),
+            self.platform.bugs.unseen_count() as u32,
+            matches!(
+                self.platform.update.phase,
+                platform::UpdatePhase::Available | platform::UpdatePhase::Ready
+            ),
+        )
+    }
+
+    /// Pick a rail or bottom-bar stop: destinations switch
+    /// the panel, Meta AI opens its bot chat, and the lower
+    /// set runs its own entry.
+    fn pick_nav(&mut self, target: NavTarget, cx: &mut Context<Self>) {
+        match target {
+            NavTarget::Destination(destination) => self.go(destination, cx),
+            NavTarget::MetaAi => {
+                self.open_meta_ai_chat(cx);
+            }
+            NavTarget::Update => self.on_update_entry(cx),
+            NavTarget::BugCenter => {
+                if self.bug_open {
+                    self.bug_open = false;
+                    self.focus_stop = Some("nav-bug-center".to_owned());
+                    self.pending_focus = PendingFocus::Shell;
+                    cx.notify();
+                } else {
+                    self.open_bug_center(cx);
+                }
+            }
+        }
+    }
+
+    /// Open the Meta AI bot chat from the rail flower. A
+    /// bot chat in the roster opens in place, with the
+    /// chat-list filter back at All so the selected row
+    /// stands in the list (the egui transition); no bot in
+    /// the roster is a no-op and nothing is invented.
+    /// Returns whether a chat opened.
+    fn open_meta_ai_chat(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(id) = meta_ai_chat_id(self.model().chats()) else {
+            return false;
+        };
+        self.filter = ChatFilter::All;
+        self.focus_stop = Some("nav-meta-ai".to_owned());
+        self.activate_chat(id, cx);
+        true
+    }
+
+    /// The rail update entry's click, by the platform click
+    /// rule: a standing offer or staged restart owns the
+    /// update dialog the overlay already paints from the
+    /// phase, so the click only repaints; a resting phase
+    /// would check in the background, and no updater runs
+    /// in this shell yet, so it says so instead of
+    /// pretending to check (the settings check's answer).
+    fn on_update_entry(&mut self, cx: &mut Context<Self>) {
+        match platform::update_click(&self.platform.update.phase) {
+            platform::UpdateClick::ShowDialog => cx.notify(),
+            platform::UpdateClick::CheckInBackground => self.unavailable("Update check", cx),
+            platform::UpdateClick::ReportBusy => {
+                self.toast(ToastKind::Info, "Update already in progress", None, cx);
+            }
+        }
+    }
+
+    /// The 64 pt rail: the top set in native order, the
+    /// lower set (Update, Bug center) above the profile
+    /// avatar at the foot. No Settings gear, matching
+    /// native; the avatar is the account door.
     fn rail(&mut self, theme: Theme, cx: &mut Context<Self>) -> Div {
         let colors = theme.colors;
         let items: Vec<_> =
             NAV_ITEMS.iter().map(|item| self.nav_button(theme, *item, cx)).collect();
+        let lower: Vec<_> =
+            RAIL_LOWER.iter().map(|item| self.nav_button(theme, *item, cx)).collect();
         div()
             .w(px(theme.layout.rail))
             .h_full()
@@ -4694,57 +4910,52 @@ impl Shell {
             .flex()
             .flex_col()
             .items_center()
-            .py(px(theme.spacing.s3))
+            .py(px(theme.spacing.s2))
             .gap(px(theme.spacing.s1))
             .bg(colors.bg_app.gpui())
             .children(items)
             .child(div().flex_1())
-            .child(self.nav_button(
-                theme,
-                NavItem {
-                    destination: Destination::Surface(Surface::Settings),
-                    label_key: "nav.settings",
-                    fallback: "Settings",
-                    glyph: "\u{2699}",
-                    id: "nav-settings",
-                    bottom_bar: true,
-                },
-                cx,
-            ))
+            .children(lower)
             .child(
-                a11y::disclosure_button(
-                    self.label("settings.panel_profile", "Profile"),
-                    self.account_open,
-                )
-                .with_accessibility_id("nav-profile")
-                .apply(div().id("nav-profile"))
-                .size(px(40.0))
-                .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .when(self.focus_stop.as_deref() == Some("nav-profile"), |disc| {
-                    disc.border_2().border_color(colors.accent.gpui())
-                })
-                .child(crate::avatar::element(
-                    theme,
-                    &self.view.settings.profile_name,
-                    crate::avatar::AvatarKind::Own,
-                    self.own_photo.as_ref().map(|(_, source)| source),
-                    40.0,
-                ))
-                .on_click(cx.listener(|shell, _event, _window, cx| {
-                    shell.account_open = !shell.account_open;
-                    if shell.account_open {
-                        shell.focus_return = shell.focus_stop.clone();
-                        shell.focus_stop = Some("account-switcher".to_owned());
-                    }
-                    cx.notify();
-                })),
+                a11y::disclosure_button(self.label("nav.account", "Account"), self.account_open)
+                    .with_accessibility_id("nav-profile")
+                    .apply(div().id("nav-profile"))
+                    .size(px(40.0))
+                    .flex_none()
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .hover(move |style| style.bg(colors.bg_panel_alt.gpui()))
+                    .when(self.focus_stop.as_deref() == Some("nav-profile"), |disc| {
+                        disc.border_2().border_color(colors.focus_ring.gpui())
+                    })
+                    .child(crate::avatar::element(
+                        theme,
+                        &self.view.settings.profile_name,
+                        crate::avatar::AvatarKind::Own,
+                        self.own_photo.as_ref().map(|(_, source)| source),
+                        24.0,
+                    ))
+                    .on_click(cx.listener(|shell, _event, _window, cx| {
+                        shell.account_open = !shell.account_open;
+                        if shell.account_open {
+                            shell.focus_return = shell.focus_stop.clone();
+                            shell.focus_stop = Some("account-switcher".to_owned());
+                        }
+                        cx.notify();
+                    })),
             )
     }
 
+    /// One rail stop: the native 40 pt seat with the
+    /// selected disc behind the icon, the facade path in
+    /// the secondary ink at rest and the primary ink while
+    /// selected (filled construction only while selected),
+    /// and the count pill or dot at the top right. The
+    /// Meta AI flower always paints its gradient, selected
+    /// or not, never a tinted glyph.
     fn nav_button(
         &mut self,
         theme: Theme,
@@ -4752,67 +4963,106 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<Div> {
         let colors = theme.colors;
-        let active = self.destination == item.destination;
-        let badge = self.badge(item.destination);
+        let active = self.nav_active(item.target);
+        let marker = self.marker(item.target, false);
         let focused = self.focus_stop.as_deref() == Some(item.id);
-        let mut node =
-            a11y::toggle_button(item.label(self.locale), active).with_accessibility_id(item.id);
-        if badge > 0 {
-            node = node.with_description(i18n::plural(
+        let mut node = a11y::button(item.label(self.locale)).with_accessibility_id(item.id);
+        if item.target != NavTarget::Update {
+            node = node.with_selected(active);
+        }
+        node = match marker {
+            NavMarker::Count(count) => node.with_description(i18n::plural(
                 "nav.badge_unread_one",
                 "nav.badge_unread",
-                u64::from(badge),
+                u64::from(count),
                 self.locale,
-            ));
-        }
+            )),
+            NavMarker::Dot => {
+                node.with_description(self.label("nav.badge_new", "new content"))
+            }
+            NavMarker::None => node,
+        };
+        let disc = rail_disc(theme);
+        let hover = if active {
+            disc.mix(Color::opaque(0xff_ffff), 0.12)
+        } else {
+            colors.bg_panel_alt
+        };
+        let ink = if active { colors.text_primary } else { colors.text_secondary };
+        let glyph = if item.target == NavTarget::MetaAi {
+            icons::element_meta_ai(icons::SIZE_TAB)
+        } else {
+            icons::element(item.icon, icons::SIZE_TAB, ink, active)
+        };
         node.apply(div().id(item.id))
             .relative()
-            .size(px(48.0))
+            .size(px(40.0))
             .flex_none()
-            .rounded(px(theme.radius.panel))
+            .rounded_full()
             .flex()
             .items_center()
             .justify_center()
-            .when(active, |button| button.bg(colors.chip_active.gpui()))
-            .when(focused, |button| button.border_2().border_color(colors.accent.gpui()))
-            .text_color(if active { colors.accent } else { colors.text_secondary }.gpui())
-            .text_size(px(20.0))
+            .when(active, |button| button.bg(disc.gpui()))
+            .when(focused, |button| {
+                button.border_2().border_color(colors.focus_ring.gpui())
+            })
             .cursor_pointer()
-            .hover(move |style| style.bg(colors.bg_search.gpui()))
-            .child(item.glyph)
-            .when(badge > 0, |button| {
-                button.child(badge_disc(theme, badge).absolute().top(px(2.0)).right(px(2.0)))
+            .hover(move |style| style.bg(hover.gpui()))
+            .child(glyph)
+            .when(matches!(marker, NavMarker::Count(_)), |button| {
+                let NavMarker::Count(count) = marker else { return button };
+                button.child(
+                    badge_disc(theme, count).absolute().top(px(-6.0)).right(px(-6.0)),
+                )
+            })
+            .when(marker == NavMarker::Dot, |button| {
+                button.child(
+                    div()
+                        .absolute()
+                        .top(px(0.0))
+                        .right(px(0.0))
+                        .size(px(10.0))
+                        .rounded_full()
+                        .bg(colors.accent.gpui()),
+                )
             })
             .on_click(cx.listener(move |shell, _event, _window, cx| {
-                shell.go(item.destination, cx);
+                shell.pick_nav(item.target, cx);
             }))
     }
 
-    /// The phone bottom bar: only the true 9:16 portrait mode
-    /// paints it, in the nav-bar tokens, never the rail fill.
+    /// The phone bottom bar: only the true 9:16 portrait
+    /// mode paints it, in the nav-bar tokens, never the
+    /// rail fill. Four tabs in the phone order (Chats,
+    /// Updates, Communities, Calls); Settings is not a tab.
     fn bottom_bar(&mut self, theme: Theme, cx: &mut Context<Self>) -> Div {
         let colors = theme.colors;
-        let settings = NavItem {
-            destination: Destination::Surface(Surface::Settings),
-            label_key: "nav.settings",
-            fallback: "Settings",
-            glyph: "\u{2699}",
-            id: "bottom-settings",
-            bottom_bar: true,
-        };
-        let entries: Vec<NavItem> =
-            NAV_ITEMS.iter().filter(|item| item.bottom_bar).copied().chain([settings]).collect();
+        let entries = bottom_items();
         let size = entries.len();
         let items: Vec<_> = entries
             .into_iter()
             .enumerate()
             .map(|(index, item)| {
-                let active = self.destination == item.destination;
-                let badge = self.badge(item.destination);
+                let active = self.nav_active(item.target);
+                let marker = self.marker(item.target, true);
                 let focused = self.focus_stop.as_deref() == Some(item.id);
-                a11y::tab(bottom_label(item, self.locale), active, index + 1, size)
-                    .with_accessibility_id(item.id)
-                    .apply(div().id(item.id))
+                let mut node = a11y::tab(item.label(self.locale), active, index + 1, size)
+                    .with_accessibility_id(item.id);
+                node = match marker {
+                    NavMarker::Count(count) => node.with_description(i18n::plural(
+                        "nav.badge_unread_one",
+                        "nav.badge_unread",
+                        u64::from(count),
+                        self.locale,
+                    )),
+                    NavMarker::Dot => {
+                        node.with_description(self.label("nav.badge_new", "new content"))
+                    }
+                    NavMarker::None => node,
+                };
+                let ink =
+                    if active { colors.nav_selected_glyph } else { colors.text_secondary };
+                node.apply(div().id(item.id))
                     .flex_1()
                     .h_full()
                     .flex()
@@ -4824,7 +5074,7 @@ impl Shell {
                     .child(
                         div()
                             .relative()
-                            .w(px(56.0))
+                            .w(px(64.0))
                             .h(px(32.0))
                             .rounded_full()
                             .flex()
@@ -4834,33 +5084,40 @@ impl Shell {
                             .when(focused, |pill| {
                                 pill.border_2().border_color(colors.focus_ring.gpui())
                             })
-                            .text_color(
-                                if active {
-                                    colors.nav_selected_glyph
-                                } else {
-                                    colors.text_secondary
-                                }
-                                .gpui(),
-                            )
-                            .text_size(px(20.0))
-                            .child(item.glyph)
-                            .when(badge > 0, |pill| {
+                            .child(icons::element(item.icon, 24.0, ink, active))
+                            .when(matches!(marker, NavMarker::Count(_)), |pill| {
+                                let NavMarker::Count(count) = marker else { return pill };
                                 pill.child(
-                                    badge_disc(theme, badge).absolute().top(px(0.0)).right(px(6.0)),
+                                    badge_disc(theme, count)
+                                        .absolute()
+                                        .top(px(-4.0))
+                                        .right(px(7.0)),
+                                )
+                            })
+                            .when(marker == NavMarker::Dot, |pill| {
+                                pill.child(
+                                    div()
+                                        .absolute()
+                                        .top(px(2.0))
+                                        .right(px(14.0))
+                                        .size(px(9.0))
+                                        .rounded_full()
+                                        .bg(colors.accent.gpui()),
                                 )
                             }),
                     )
                     .child(
                         div()
                             .text_size(px(theme.type_scale.caption))
+                            .when(active, |label| label.font_weight(FontWeight::SEMIBOLD))
                             .text_color(
                                 if active { colors.text_primary } else { colors.text_secondary }
                                     .gpui(),
                             )
-                            .child(bottom_label(item, self.locale)),
+                            .child(item.label(self.locale)),
                     )
                     .on_click(cx.listener(move |shell, _event, _window, cx| {
-                        shell.go(item.destination, cx);
+                        shell.pick_nav(item.target, cx);
                     }))
             })
             .collect();
@@ -5999,13 +6256,14 @@ fn conversation_zone_width(window_width: f32, mode: LayoutMode) -> f32 {
 }
 
 /// The nav stop id for a destination, when the rail paints
-/// one. Connect stands whole-window and has no rail stop.
+/// one. Settings has no rail stop (its doors are the
+/// chat-list kebab, the account menu and the shortcut), and
+/// Connect stands whole-window with no rail either.
 fn nav_id(destination: Destination) -> Option<&'static str> {
-    match destination {
-        Destination::Surface(Surface::Settings) => Some("nav-settings"),
-        Destination::Connect => None,
-        other => NAV_ITEMS.iter().find(|item| item.destination == other).map(|item| item.id),
-    }
+    NAV_ITEMS
+        .iter()
+        .find(|item| item.target == NavTarget::Destination(destination))
+        .map(|item| item.id)
 }
 
 /// Focus stops for one frame, in registry order, scoped to
@@ -6036,26 +6294,21 @@ fn focus_entries(
     {
         // The bottom bar replaces the rail on the panel page
         // (it leaves while a conversation or the drawer
-        // stands): its five tabs are the navigation stops, in
+        // stands): its four tabs are the navigation stops, in
         // painted order.
-        let mut order = 0;
-        for item in NAV_ITEMS.iter().filter(|item| item.bottom_bar) {
+        for (order, item) in bottom_items().iter().enumerate() {
             entries.push(FocusEntry::new(
                 item.id,
-                bottom_label(*item, locale),
+                item.label(locale),
                 FocusGroup::Rail,
-                order,
+                order as i32,
             ));
-            order += 1;
         }
-        entries.push(FocusEntry::new(
-            "bottom-settings",
-            i18n::try_t("nav.settings", locale).unwrap_or("Settings"),
-            FocusGroup::Rail,
-            order,
-        ));
     } else if !connect {
-        for (index, item) in NAV_ITEMS.iter().enumerate() {
+        // The rail in painted order: the top set, the lower
+        // set, then the profile avatar at the foot.
+        let rail = NAV_ITEMS.iter().chain(RAIL_LOWER.iter());
+        for (index, item) in rail.enumerate() {
             entries.push(FocusEntry::new(
                 item.id,
                 item.label(locale),
@@ -6064,16 +6317,10 @@ fn focus_entries(
             ));
         }
         entries.push(FocusEntry::new(
-            "nav-settings",
-            i18n::try_t("nav.settings", locale).unwrap_or("Settings"),
-            FocusGroup::Rail,
-            NAV_ITEMS.len() as i32,
-        ));
-        entries.push(FocusEntry::new(
             "nav-profile",
-            i18n::try_t("settings.panel_profile", locale).unwrap_or("Profile"),
+            i18n::try_t("nav.account", locale).unwrap_or("Account"),
             FocusGroup::Rail,
-            NAV_ITEMS.len() as i32 + 1,
+            (NAV_ITEMS.len() + RAIL_LOWER.len()) as i32,
         ));
     }
     let (panel_id, panel_label, panel_group) = match destination {
@@ -6345,8 +6592,19 @@ mod tests {
         assert_eq!(nav_id(Destination::Business), None);
         assert_eq!(nav_id(Destination::Surface(Surface::Media)), None);
         assert_eq!(nav_id(Destination::Surface(Surface::Search)), None);
+        // Settings has no rail gear, matching native; its
+        // doors are the kebab row, the account menu and the
+        // shortcut.
+        assert_eq!(nav_id(Destination::Surface(Surface::Settings)), None);
         let rail: Vec<&str> = NAV_ITEMS.iter().map(|item| item.label(Locale::En)).collect();
-        assert_eq!(rail, ["Chats", "Status", "Channels", "Communities", "Calls"]);
+        assert_eq!(rail, ["Chats", "Calls", "Updates", "Channels", "Communities", "Meta AI"]);
+        let lower: Vec<&str> = RAIL_LOWER.iter().map(|item| item.label(Locale::En)).collect();
+        assert_eq!(lower, ["Update", "Bug center"]);
+        // The rail icons are the facade's native rail set, in
+        // the same order, lower set included.
+        let icons: Vec<Icon> =
+            NAV_ITEMS.iter().chain(RAIL_LOWER.iter()).map(|item| item.icon).collect();
+        assert_eq!(icons, icons::RAIL_ICONS);
     }
 
     #[test]
@@ -6368,7 +6626,17 @@ mod tests {
             registry.register(entry).expect("valid focus entry");
         }
         assert_eq!(registry.first().map(|e| e.id.as_str()), Some("nav-chats"));
-        assert_eq!(registry.next(Some("nav-chats")).map(|e| e.id.as_str()), Some("nav-status"));
+        assert_eq!(registry.next(Some("nav-chats")).map(|e| e.id.as_str()), Some("nav-calls"));
+        // The walk runs the whole painted rail: top set,
+        // lower set, profile avatar last.
+        assert_eq!(
+            registry.next(Some("nav-meta-ai")).map(|e| e.id.as_str()),
+            Some("nav-update")
+        );
+        assert_eq!(
+            registry.next(Some("nav-bug-center")).map(|e| e.id.as_str()),
+            Some("nav-profile")
+        );
         let mut trapped = FocusRegistry::new();
         for entry in focus_entries(
             Destination::Chats,
@@ -6477,14 +6745,7 @@ mod tests {
         ));
         assert_eq!(
             portrait,
-            [
-                "nav-chats",
-                "nav-status",
-                "nav-communities",
-                "nav-calls",
-                "bottom-settings",
-                "chat-list"
-            ]
+            ["nav-chats", "nav-status", "nav-communities", "nav-calls", "chat-list"]
         );
         // No chat open: no conversation or composer stop.
         let idle = ids(focus_entries(
@@ -6535,14 +6796,67 @@ mod tests {
     }
 
     #[test]
-    fn bottom_bar_is_the_native_five() {
-        let bottom: Vec<&str> = NAV_ITEMS
-            .iter()
-            .filter(|item| item.bottom_bar)
-            .map(|item| bottom_label(*item, Locale::En))
-            .collect();
-        // Plus Settings appended by the bar itself: the native
-        // five, with Status folded into Updates.
+    fn bottom_bar_is_the_native_four() {
+        let bottom: Vec<&str> =
+            bottom_items().iter().map(|item| item.label(Locale::En)).collect();
+        // The phone order, exactly four tabs; Settings is
+        // not a tab and Meta AI stays on the rail.
         assert_eq!(bottom, ["Chats", "Updates", "Communities", "Calls"]);
     }
+
+    #[test]
+    fn meta_ai_stop_opens_the_roster_bot_and_no_ops_without_one() {
+        let model = DemoModel::demo();
+        let bot = meta_ai_chat_id(model.chats()).expect("demo roster carries the bot");
+        assert!(model.chat(bot).is_some_and(|chat| chat.meta_ai));
+        // A roster with no bot chat: no id, so the click is
+        // a no-op and no chat is invented.
+        let plain: Vec<_> =
+            model.chats().iter().filter(|chat| !chat.meta_ai).cloned().collect();
+        assert_eq!(meta_ai_chat_id(&plain), None);
+        assert_eq!(meta_ai_chat_id(&[]), None);
+        // Selected only while the bot chat stands open on
+        // the chats destination.
+        assert!(meta_ai_selected(Destination::Chats, Some(bot), Some(bot)));
+        assert!(!meta_ai_selected(Destination::Chats, Some(ChatId(1)), Some(bot)));
+        assert!(!meta_ai_selected(Destination::Chats, None, Some(bot)));
+        assert!(!meta_ai_selected(
+            Destination::Surface(Surface::Calls),
+            Some(bot),
+            Some(bot)
+        ));
+        assert!(!meta_ai_selected(Destination::Chats, Some(bot), None));
+    }
+
+    #[test]
+    fn nav_markers_follow_the_native_badge_language() {
+        let chats = NavTarget::Destination(Destination::Chats);
+        let updates = NavTarget::Destination(Destination::Surface(Surface::Status));
+        let calls = NavTarget::Destination(Destination::Surface(Surface::Calls));
+        // Chats: the unread count pill, bare at zero.
+        assert_eq!(nav_marker(chats, false, 3, 0, 0, 0, false), NavMarker::Count(3));
+        assert_eq!(nav_marker(chats, false, 0, 0, 0, 0, false), NavMarker::None);
+        // Updates: the dot, never a count; the bottom tab's
+        // dot also answers for unread channels, the rail's
+        // does not.
+        assert_eq!(nav_marker(updates, false, 0, 2, 0, 0, false), NavMarker::Dot);
+        assert_eq!(nav_marker(updates, false, 0, 0, 5, 0, false), NavMarker::None);
+        assert_eq!(nav_marker(updates, true, 0, 0, 5, 0, false), NavMarker::Dot);
+        // Calls, Channels, Communities and Meta AI are bare
+        // on the rail whatever stands behind them.
+        assert_eq!(nav_marker(calls, false, 9, 9, 9, 9, true), NavMarker::None);
+        assert_eq!(nav_marker(NavTarget::MetaAi, false, 9, 9, 9, 9, true), NavMarker::None);
+        // The lower set: standing dots only.
+        assert_eq!(nav_marker(NavTarget::Update, false, 0, 0, 0, 0, true), NavMarker::Dot);
+        assert_eq!(nav_marker(NavTarget::Update, false, 0, 0, 0, 0, false), NavMarker::None);
+        assert_eq!(nav_marker(NavTarget::BugCenter, false, 0, 0, 0, 1, false), NavMarker::Dot);
+        assert_eq!(nav_marker(NavTarget::BugCenter, false, 0, 0, 0, 0, false), NavMarker::None);
+    }
+
+    #[test]
+    fn rail_disc_lands_on_the_native_values() {
+        assert_eq!(rail_disc(Theme::dark()).hex, 0x34_3535);
+        assert_eq!(rail_disc(Theme::light()).hex, 0xef_edea);
+    }
+
 }
