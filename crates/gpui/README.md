@@ -26,27 +26,33 @@ Run the data benchmark without a display:
 cargo run --release -p gpui-app -- --bench
 ```
 
-Run the window (demo shell by default):
+Run the window. The default launch is the live shell over
+the backend adapter; demo data is never what a plain launch
+paints:
 
 ```sh
 cargo run --release -p gpui-app
+cargo run --release -p gpui-app --features whatsapp
 ```
 
-Run against a backend session, explicitly:
-
-```sh
-cargo run --release -p gpui-app -- --live
-cargo run --release -p gpui-app --features whatsapp -- --live
-```
-
-Without the `whatsapp` feature, `--live` runs the
+Without the `whatsapp` feature, the live shell runs the
 deterministic `FakeBackend` through the live adapter and
 says so in the log; it is not a linked account. With the
 feature, the real session spawns on a separate `gpui`
-account slot. The shell starts on the connect screen and
-moves to the chat list once linked; pairing QR is not in
-the shell yet, so only a stored session can link. The
-default stays demo until the pairing surface is ready.
+account slot with its encrypted archive attached for
+search, and `whatsapp` turns the `archive` feature on with
+it. The shell starts on the connect screen and moves to
+the chat list once linked; pairing QR is not painted in
+the shell yet, so only a stored session can link.
+
+The demo shell is opt-in, for shots and surface work:
+
+```sh
+cargo run --release -p gpui-app -- --demo
+```
+
+`WHATNEXT_GPUI_DEMO=1` spells the same choice, and `--live`
+stays accepted as the explicit spelling of the default.
 
 Gate on a worker box, never the coordinator VM:
 
@@ -71,7 +77,7 @@ WHATNEXT_SHOTS_DIR=evidence/gpui \
   -- --ignored --nocapture
 ```
 
-That writes 46 PNGs: shell (dark, desktop and mobile) plus 22
+That writes 48 PNGs: shell (light and dark, desktop and mobile) plus 22
 module surfaces in light and dark (chat list, conversation,
 settings root and sub-pages, status, channels, communities,
 calls, new chat, search, media gallery and viewer, business,
@@ -98,5 +104,8 @@ cargo test -p gpui-app --features archive
 
 Open proof items live in PARITY.md: screenshot pairs per surface
 and frame time on a real GPU window. The shell renders from a
-boxed backend port (demo by default, live behind `--live`) and
-exposes a public scheme setter for light shell shots.
+boxed backend port (live by default, demo behind `--demo`) and
+exposes a public scheme setter for light shell shots. The
+batch 11 surface map judges 0 of 25 surfaces at 1:1 parity
+with native WhatsApp; every surface still stands BELUM, and
+PARITY.md records why.

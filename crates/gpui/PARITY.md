@@ -1085,3 +1085,73 @@ Main and staging are never touched. PR #624 stays draft.
   GPU window runs them; the numbers above are CPU scene
   build, virtual scroll geometry, startup proxy and
   memory only, and claim nothing more.
+
+- Batch 11 completion (coordinator merge of the last two
+  lanes onto `gpui`): the parity critic lane
+  (`fix/gpui-parity-critic-batch11`) and the live wire lane
+  (`feat/gpui-live-wire-batch11`) merge over the adopt,
+  backend, critic and platform lanes already recorded
+  above. Batch 11 is complete as a merge; it is not a
+  parity pass.
+  - Parity critic lane: rail, panel and control anatomy
+    aligned with native in `surfaces.rs`, `status.rs`,
+    `settings_deep.rs` and `theme.rs`. Search and archived
+    stop standing as rail stops (they are chat-list
+    doors), the rail seat is the 48 pt rounded square in
+    the 64 pt rail with settings pinned at the foot, the
+    panel header, search pill and filter chip take the
+    measured ui-kit anatomy, and the switch (46 by 26
+    capsule, 20 pt thumb) and radio (20 pt ring, 10 pt
+    accent centre) paint the native forms instead of
+    generic controls.
+  - Live wire lane: the default launch is the live shell
+    over the live adapter and demo is opt-in behind
+    `--demo` or `WHATNEXT_GPUI_DEMO=1` (`--live` stays the
+    explicit spelling of the default), so a plain launch
+    never paints demo data as the account. Without the
+    `whatsapp` feature the live shell runs `FakeBackend`
+    through the same adapter and says so in the log. The
+    `whatsapp` feature turns `archive` on with it, the
+    binary opens the `gpui` slot archive and attaches
+    store-backed search, and the database key comes from
+    the store key file instead of the zero placeholder.
+    The shell asks the backend for contact details when
+    the new-chat picker opens and when a chat opens, the
+    picker row carries the model About, and the rail
+    paints the own profile photo through the avatar
+    facade. A photo-only settings edit sends exactly the
+    photo field on the wire.
+  - Merge resolution, recorded because both lanes built
+    the same facts independently: the backend lane model
+    stands canonical (`Chat.about`, `Chat.avatar_seed`,
+    `Chat.photo`, `Settings.own_photo`, the batch
+    `request_contact_details` over shown rows, and
+    `qr_payload`), and the live wire lane keeps its shell
+    wiring, its `PhotoBytes` alias for the same shared
+    bytes, the own-photo save, the alternate address-form
+    matching on `ContactInfo`, the own identity landing
+    from `AvatarBytes`, and the immediate avatar refetch
+    when the wire reports a change on an identity already
+    asked about. No duplicate fetch marks, handlers or
+    model fields survive the merge.
+  - Surface map verdict (batch 11 mapper, judged at the
+    batch 10 head with batch 11 noted separately):
+    0 of 25 surfaces pass 1:1, 25 stand BELUM, and every
+    surface carries an UNVERIFIED sub-aspect. Sub-geometry
+    that passes (rail 64, panel 440, drawer 408 push,
+    mobile only at true 9:16) does not raise any surface
+    verdict. The batch 11 lanes close code-level gaps
+    (avatar adoption, About, photo and QR plumbing, live
+    default) and change no verdict until GPU and live
+    proof stand.
+  - P0 gaps still open after batch 11, in order: real
+    GPU-window proof (compositing, frame time, startup,
+    idle CPU, scroll) since all 48 shots are CPU
+    headless; the live connect payload in the shell (QR
+    matrix painted from `qr_payload`, passkey events,
+    pairing proven by a scan); media and profile-photo
+    pixels end to end (media references and thumbnails
+    through model, port and adapter into conversation,
+    gallery, viewer, drawer, status and avatars); and
+    the Meta AI model flag or rail stop so the gradient
+    flower is proven in pixels instead of guessed.

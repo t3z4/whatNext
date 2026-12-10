@@ -54,8 +54,8 @@
 //! The capture driver (feature `headless-shots`, Linux) opens
 //! every surface in a `HeadlessAppContext` at fixed sizes
 //! in light and dark and writes PNG files plus a structured
-//! report: 46 shots, the shell dark on desktop and mobile
-//! plus 22 module surfaces in both schemes (chat list,
+//! report: 48 shots, the shell in both schemes on desktop
+//! and mobile plus 22 module surfaces in both schemes (chat list,
 //! conversation, settings root and the account, privacy,
 //! chats and notifications sub-pages, status, channels,
 //! communities, calls, new chat, search with a standing
@@ -66,10 +66,9 @@
 //! The test platform window has a fixed scale factor
 //! of 2.0, so PNG device pixels are twice the logical size
 //! on each axis (a 1440x900 shell shot is a 2880x1800 PNG).
-//! The shell only exposes its default dark scheme through
-//! its public API, so the shell shots are dark desktop and
-//! mobile, and the light and dark pairs come from composing
-//! the module renders directly over the deterministic demo
+//! The shell scheme setter stands public, so the shell
+//! shots cover both schemes, and the module pairs come from
+//! composing the module renders directly over the demo
 //! model, the same data mapping the shell applies. Run it
 //! through the ignored test:
 //!
