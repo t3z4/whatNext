@@ -202,8 +202,16 @@ fn link_impl(
         draw_icon(painter, icon, center, 15.0, ink, bg);
     }
     if interactive {
-        let label = text.to_owned();
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, label.clone()));
+        let link_label = text.to_owned();
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, link_label.clone()));
+        if resp.has_focus() {
+            painter.rect_stroke(
+                rect,
+                CornerRadius::same(tokens::RADIUS_HAIRLINE),
+                Stroke::new(1.5_f32, rgb(pal.link_green)),
+                egui::StrokeKind::Inside,
+            );
+        }
         resp.on_hover_cursor(egui::CursorIcon::PointingHand)
     } else {
         resp
@@ -229,8 +237,16 @@ pub(crate) fn primary_button(ui: &mut egui::Ui, pal: Palette, label: &str) -> eg
     let radius = CornerRadius::same((rect.height() / 2.0).round() as u8);
     ui.painter().rect_filled(rect, radius, rgb(cur));
     ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, font, Color32::WHITE);
-    let label = label.to_owned();
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
+    let button_label = label.to_owned();
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, button_label.clone()));
+    if resp.has_focus() {
+        ui.painter().rect_stroke(
+            rect,
+            radius,
+            Stroke::new(1.5_f32, Color32::WHITE),
+            egui::StrokeKind::Inside,
+        );
+    }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -437,8 +453,16 @@ pub(crate) fn demo_entry(ui: &mut egui::Ui, pal: Palette, label: &str) -> egui::
         font,
         rgb(color),
     );
-    let label = label.to_owned();
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
+    let entry_label = label.to_owned();
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, entry_label.clone()));
+    if resp.has_focus() {
+        ui.painter().rect_stroke(
+            rect,
+            radius,
+            Stroke::new(1.5_f32, rgb(pal.button_green)),
+            egui::StrokeKind::Inside,
+        );
+    }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -516,7 +540,7 @@ pub(crate) fn account_menu_height(
         + other_slots as f32 * 50.0
         + if demo_active { 50.0 } else { 0.0 }
         + if app_lock_enabled { 50.0 } else { 0.0 })
-    .min((area_h - 16.0).max(160.0))
+    .min((area_h - 16.0).max(0.0))
 }
 
 #[cfg(test)]
@@ -591,6 +615,10 @@ mod tests {
         assert!(screen.contains_rect(rect), "popup {rect:?} inside {screen:?}");
         // A roomy window keeps the natural height.
         assert_eq!(account_menu_height(false, 1, false, false, 900.0), 384.0);
+        // A point height under the old 160 pt floor (a
+        // raised render scale) keeps yielding instead of
+        // running off the bottom edge.
+        assert_eq!(account_menu_height(true, 12, true, true, 150.0), 134.0);
     }
 
     #[test]

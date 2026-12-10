@@ -13,7 +13,10 @@ mod viewer;
 mod viewer_helpers;
 
 pub(crate) use layout::panel_key_str;
-pub(crate) use viewer_helpers::{video_size, VIEWER_TEXT, VIEWER_TEXT_SECONDARY};
+pub(crate) use rail::nav_a11y_label;
+pub(crate) use viewer_helpers::{
+    arrow_step, seek_slider_focused, video_size, VIEWER_TEXT, VIEWER_TEXT_SECONDARY,
+};
 
 /// How long the session-restore gate may hold the first paint
 /// before it yields to the connect flow. A
@@ -463,6 +466,27 @@ fn demo_banner_button_rect(banner: egui::Rect, want_w: f32) -> egui::Rect {
     )
 }
 
+/// Names the demo banner's exit button and rings it on
+/// keyboard focus.
+fn demo_exit_accessibility(
+    ui: &egui::Ui,
+    t: core::theme::Tokens,
+    button: egui::Rect,
+    response: &egui::Response,
+    exit_label: &str,
+) {
+    let label = exit_label.to_owned();
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            button,
+            egui::CornerRadius::same((button.height() / 2.0).round() as u8),
+            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
+}
+
 impl App {
     /// The demo session's mark: a slim strip over the
     /// shell naming the demo for what it is, with the exit
@@ -514,6 +538,7 @@ impl App {
                 exit_font,
                 rgb(t.text_primary),
             );
+            demo_exit_accessibility(ui, t, button, &response, &exit_label);
             if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 exit = true;
             }

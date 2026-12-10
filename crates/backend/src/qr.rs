@@ -25,7 +25,10 @@ impl QrMatrix {
         // A hand-built matrix whose modules fall short of
         // size * size reads light past its end, never panics
         // a painter mid-frame.
-        self.modules.get(y * self.size + x).copied().unwrap_or(false)
+        y.checked_mul(self.size)
+            .and_then(|row| row.checked_add(x))
+            .and_then(|idx| self.modules.get(idx).copied())
+            .unwrap_or(false)
     }
 }
 
@@ -121,5 +124,15 @@ mod tests {
         for x in 8..m.size - 8 {
             assert_eq!(m.dark(x, 6), x % 2 == 0, "timing module {x}");
         }
+    }
+
+    #[test]
+    fn a_huge_hand_built_matrix_reads_light_instead_of_overflowing() {
+        // size * size overflows usize for a hand-built matrix;
+        // the painter must read light, not panic mid-frame.
+        let huge = QrMatrix { size: usize::MAX, modules: vec![true; 4] };
+        assert!(huge.dark(3, 0));
+        assert!(!huge.dark(usize::MAX - 1, usize::MAX - 1));
+        assert!(!huge.dark(0, usize::MAX - 1));
     }
 }

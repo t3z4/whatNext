@@ -62,8 +62,11 @@ pub(super) fn account_menu_row(
         label_galley,
         rgb(if danger { t.danger } else { t.text_primary }),
     );
-    let label = label.to_owned();
-    rresp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
+    let row_label = label.to_owned();
+    rresp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::MenuItem, true, row_label.clone()));
+    if rresp.has_focus() {
+        crate::widgets::paint_row_focus_ring(ui, t, rrect);
+    }
     (Pos2::new(rrect.left() + 26.0, rrect.center().y), rresp.clicked())
 }
 
@@ -112,7 +115,13 @@ pub(super) fn account_switch_rows(
             label_galley,
             rgb(t.text_primary),
         );
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
+        let row_label = label.clone();
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::MenuItem, true, row_label.clone())
+        });
+        if resp.has_focus() {
+            crate::widgets::paint_row_focus_ring(ui, t, rect);
+        }
         if resp.clicked() && !exiting {
             chosen = Some(slot.id.clone());
         }

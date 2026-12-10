@@ -61,11 +61,7 @@ const STATUS_LIFETIME_SECS: i64 = 24 * 3600;
 /// uppercase section language ("RECENT UPDATES", "VIEWED
 /// UPDATES", "HIDDEN"), not a sentence-case header.
 fn section_label(ui: &mut egui::Ui, t: core::theme::Tokens, key: &str) {
-    ui.label(
-        RichText::new(crate::i18n::t(key).to_uppercase())
-            .font(crate::theme::semibold(tokens::TEXT_LABEL))
-            .color(rgb(t.text_secondary)),
-    );
+    crate::widgets::section_label(ui, t, &crate::i18n::t(key).to_uppercase());
 }
 
 /// The background a text status post carries, as an ARGB
@@ -413,16 +409,7 @@ pub(crate) fn status_cross_post_rows(
             Pos2::new(rect.right() - 32.0, rect.center().y),
             Vec2::new(44.0, 26.0),
         );
-        crate::widgets::switch_hosted(
-            ui,
-            switch_rect,
-            t,
-            on,
-            resp.id,
-            resp.hovered(),
-            resp.is_pointer_button_down_on(),
-            resp.has_focus(),
-        );
+        crate::widgets::switch_hosted(ui, switch_rect, t, on, &resp, &crate::i18n::t(key));
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             changed = Some(if is_fb { (Some(!on), None) } else { (None, Some(!on)) });
         }
@@ -561,28 +548,10 @@ impl App {
         self.open_status_create(create_media, create_text);
     }
 
-    /// The Updates content, shared by the panel and the
-    /// portrait combined surface's Status section: title, My
-    /// Status row, then the feed grouped by author under
-    /// Recent updates / Viewed headers, or the feed's empty
-    /// state. The title is the panel-header semibold 19 on
-    /// both surfaces, the reference client's panel header
-    /// treatment.
-    pub(crate) fn updates_content(&mut self, ui: &mut egui::Ui, _panel: bool) {
-        let t = self.tokens();
-        let now = self.status_now();
-        self.prune_statuses();
-        // The Status privacy page and its contact picker
-        // replace the feed while they are open, the panel's
-        // drill-in shape.
-        if let Some(mode) = self.panels.updates.privacy_picker.clone() {
-            self.status_privacy_picker(ui, &mode);
-            return;
-        }
-        if self.panels.updates.privacy_open {
-            self.status_privacy_page(ui);
-            return;
-        }
+    /// The Updates header: the destination title, the
+    /// outline plus create menu, and the kebab carrying
+    /// Status privacy.
+    fn updates_header(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         // Header: the shared panel treatment (destination
         // title at semibold 22), the kebab, and the outline
         // plus circle, the reference panel's construction. The
@@ -637,7 +606,36 @@ impl App {
             // from the Status screen.
             self.panels.updates.privacy_open = true;
         }
+    }
+
+    /// The Updates content, shared by the panel and the
+    /// portrait combined surface's Status section: title, My
+    /// Status row, then the feed grouped by author under
+    /// Recent updates / Viewed headers, or the feed's empty
+    /// state. The title is the panel-header semibold 19 on
+    /// both surfaces, the reference client's panel header
+    /// treatment.
+    pub(crate) fn updates_content(&mut self, ui: &mut egui::Ui, _panel: bool) {
+        let t = self.tokens();
+        let now = self.status_now();
+        self.prune_statuses();
+        // The Status privacy page and its contact picker
+        // replace the feed while they are open, the panel's
+        // drill-in shape.
+        if let Some(mode) = self.panels.updates.privacy_picker.clone() {
+            self.status_privacy_picker(ui, &mode);
+            return;
+        }
+        if self.panels.updates.privacy_open {
+            self.status_privacy_page(ui);
+            return;
+        }
+        self.updates_header(ui, t);
         ui.add_space(SP_2);
+        // One arrow-key walk over the feed: My Status
+        // first, then Recent, Viewed and the Hidden row
+        // with its muted authors while expanded.
+        crate::widgets::list_nav_begin(ui.ctx(), "status_panel", None, None, ui.available_height());
         // The My Status row: my avatar with the add badge, the
         // title, and the state subtitle. The badge zone opens
         // the composer; the rest of the row opens my statuses
@@ -657,6 +655,7 @@ impl App {
         let rows = self.feed_rows();
         if rows.is_empty() {
             empty(ui, t, Icon::Status, "updates.empty", "updates.empty_caption");
+            crate::widgets::list_nav_end(ui.ctx(), "status_panel");
             return;
         }
         let mut header_shown = false;
@@ -714,18 +713,16 @@ impl App {
                     } else {
                         "updates.show"
                     });
-                    if ui
-                        .add(
-                            egui::Label::new(
-                                RichText::new(action.to_uppercase())
-                                    .font(crate::theme::medium(tokens::status::META_SIZE))
-                                    .color(rgb(t.accent)),
-                            )
-                            .sense(Sense::click()),
+                    let show_resp = ui.add(
+                        egui::Label::new(
+                            RichText::new(action.to_uppercase())
+                                .font(crate::theme::medium(tokens::status::META_SIZE))
+                                .color(rgb(t.accent)),
                         )
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .clicked()
-                    {
+                        .sense(Sense::click()),
+                    );
+                    crate::widgets::list_nav_register(ui, &show_resp);
+                    if show_resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                         toggle_muted = true;
                     }
                 });
@@ -751,6 +748,7 @@ impl App {
             let muted = !self.panels.updates.status_muted.contains(&author);
             self.set_status_muted(&author, muted);
         }
+        crate::widgets::list_nav_end(ui.ctx(), "status_panel");
         if let Some((author, index)) = open {
             self.open_status_viewer(Some(author), false, index);
         }
@@ -1271,6 +1269,7 @@ impl App {
             false,
             Sense::click(),
         );
+        crate::widgets::list_nav_register(ui, &lrow.response);
         let rect = lrow.rect;
         let author_photo =
             self.member_avatar_state(ui.ctx(), &row.author_jid.clone(), &row.name.clone());
@@ -1317,12 +1316,13 @@ impl App {
         painter.text(
             Pos2::new(text_left, rect.top() + crate::widgets::SNIPPET_DY),
             Align2::LEFT_CENTER,
-            subtitle,
+            subtitle.clone(),
             FontId::proportional(tokens::TEXT_BODY2),
             rgb(t.text_secondary),
         );
+        let row_label = format!("{}, {}", row.name, subtitle);
         lrow.response
-            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row.name.clone()));
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
         let mut action = FeedRowAction::None;
         lrow.response.context_menu(|ui| {
             let label = crate::i18n::t(if row.muted { "updates.unmute" } else { "updates.mute" });
@@ -2060,8 +2060,13 @@ impl App {
         // on. Re-delivery of a held status and history-sync
         // catch-up (stamped before this connection came up)
         // never pop up, the same discipline messages get.
-        let is_new =
-            !status.from_me && !self.panels.updates.feed.iter().any(|e| e.status.id == status.id);
+        let is_new = !status.from_me
+            && !self
+                .panels
+                .updates
+                .feed
+                .iter()
+                .any(|e| e.status.id == status.id && e.status.author_jid == status.author_jid);
         let history = self.session.live.as_ref().is_some_and(|s| {
             !s.fake && crate::notify::is_history(status.timestamp, s.connected_at)
         });
@@ -3398,6 +3403,12 @@ impl App {
         let tab = self.panels.updates.composer_emoji_tab;
         let query = self.panels.updates.composer_emoji_query.trim().to_lowercase();
         let recents = self.conversation.picker.emoji_recents.clone();
+        crate::widgets::list_nav_begin_search(
+            child.ctx(),
+            "status_composer_emoji_grid",
+            "status_composer_emoji_search",
+            child.available_height(),
+        );
         let any_match = query.is_empty()
             || crate::rich_ui::emoji::GROUPS.iter().any(|group| {
                 group.emoji.iter().any(|entry| crate::rich_ui::emoji::matches(entry, &query))
@@ -3437,6 +3448,7 @@ impl App {
                 });
             },
         );
+        crate::widgets::list_nav_end(child.ctx(), "status_composer_emoji_grid");
         if let Some(emoji) = picked {
             crate::rich_ui::emoji::note_used(&mut self.conversation.picker.emoji_recents, &emoji);
             // The draft field is the caption pill over staged
@@ -3864,13 +3876,14 @@ impl App {
                 close = true;
             }
         }
+        // Arrows step the run unless the seek slider holds
+        // focus (the shared guard; same stage and slider).
         if !exiting && !reply_focused && !viewer.show_viewers {
-            if ctx.input(|i| i.key_pressed(egui::Key::ArrowLeft)) {
-                step = -1;
-            }
-            if ctx.input(|i| i.key_pressed(egui::Key::ArrowRight)) {
-                step = 1;
-            }
+            let (left, right) = ctx.input(|i| {
+                (i.key_pressed(egui::Key::ArrowLeft), i.key_pressed(egui::Key::ArrowRight))
+            });
+            step = crate::shell::arrow_step(crate::shell::seek_slider_focused(ctx), left, right)
+                .unwrap_or(step);
         }
         egui::Area::new(egui::Id::unique("status_viewer"))
             .order(egui::Order::Foreground)
@@ -4296,9 +4309,8 @@ impl App {
                     if p < 0.999 {
                         ui.set_opacity(p);
                     }
-                    let frame = egui::Frame::new()
+                    let frame = crate::theme::bottom_sheet_frame(self.tokens())
                         .fill(tokens::status::VIEWERS_SHEET_FILL)
-                        .corner_radius(CornerRadius::same(self.tokens().radius.panel))
                         .inner_margin(Margin::symmetric(16, 12));
                     let _ = frame.show(ui, |ui| {
                         ui.set_width(stage_w - 32.0);

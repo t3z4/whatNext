@@ -255,14 +255,7 @@ pub(super) fn dock_card_fill(t: Tokens) -> core::theme::Rgb {
 /// but never at full border contrast (design standard,
 /// hairline discipline).
 pub(super) fn dock_separator(ui: &mut egui::Ui, t: Tokens) {
-    let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 1.0), egui::Sense::hover());
-    let c = rgb(t.border);
-    ui.painter().hline(
-        (rect.left() + DOCK_LABEL_X)..=rect.right(),
-        rect.center().y,
-        Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 100)),
-    );
+    crate::widgets::hairline_soft(ui, t, DOCK_LABEL_X);
 }
 
 /// One grouped dock section, flat on the panel: no fill, border
@@ -276,14 +269,8 @@ pub(super) fn dock_card<R>(
     ui: &mut egui::Ui,
     _t: Tokens,
     body: impl FnOnce(&mut egui::Ui) -> R,
-) -> egui::InnerResponse<R> {
-    egui::Frame::new().show(ui, |ui| {
-        // Every section spans the dock's full content width:
-        // a section whose body is one short row must not hug
-        // its content while its neighbours stretch.
-        ui.set_min_width(ui.available_width());
-        body(ui)
-    })
+) -> R {
+    crate::widgets::flat_section(ui, body)
 }
 
 /// Prose on the dock's label line (section captions, the
@@ -323,7 +310,6 @@ pub(super) fn dock_card_section<R>(
         ui.add_space(SP_1);
         body(ui)
     })
-    .inner
 }
 
 /// One full-width tappable dock row: an optional icon centred on
@@ -605,19 +591,13 @@ pub(super) fn ephemeral_value(secs: u32) -> String {
     }
 }
 
-/// The verify-security-code panel body. It paints only real
-/// safety-number material: the backend exposes no safety
-/// number for any chat in demo or live mode today, so the
-/// caller passes `None` and the panel carries the honest
-/// empty state below instead of an invented code or QR. When
-/// the backend learns to report a safety number, pass its 60
-/// digits here and the panel renders the native layout: the
-/// code in three lines of four five-digit groups under a
-/// white disc. Latent gap, recorded: the disc's QR paint is
-/// NOT implemented yet, so a future `Some` renders the digits
-/// over an empty disc until QR drawing lands with real
-/// material; never claim the panel complete from digits
-/// alone.
+/// The verify-security-code panel body. Only real safety
+/// material paints: the backend exposes none today, so the
+/// caller passes `None` and the panel shows the honest empty
+/// state, never an invented code or QR. A future `Some`
+/// (60 digits) renders three lines of four five-digit groups
+/// under a white disc; the disc's QR paint is NOT implemented
+/// yet, so digits alone never complete the panel.
 pub(crate) fn verify_body(
     ui: &mut egui::Ui,
     t: Tokens,
@@ -646,14 +626,14 @@ pub(crate) fn verify_body(
             ui.vertical_centered(|ui| {
                 let (rect, _) =
                     ui.allocate_exact_size(egui::vec2(96.0, 96.0), egui::Sense::hover());
-                ui.painter().circle_filled(rect.center(), 48.0, rgb(t.bg_panel_alt));
+                ui.painter().circle_filled(rect.center(), 48.0, crate::theme::panel_step_fill(t));
                 crate::icons::draw(
                     ui.painter(),
                     Icon::Lock,
                     rect.center(),
                     32.0,
                     rgb(t.text_secondary),
-                    rgb(t.bg_panel_alt),
+                    crate::theme::panel_step_fill(t),
                 );
             });
         }
@@ -789,17 +769,6 @@ pub(super) fn info_settings_rows(
     {
         intents.open_verify = true;
     }
-}
-
-/// The contact-only bottom rows' inputs: the display name
-/// the Block and Report rows carry, and the contact's
-/// current block state, which flips the Block row to its
-/// Unblock form.
-pub(crate) struct ContactRows {
-    /// The contact's display title.
-    pub name: String,
-    /// Whether the contact is currently blocked.
-    pub blocked: bool,
 }
 
 /// The bottom action group of the native info panels, in
@@ -1004,37 +973,12 @@ pub(crate) fn profile_user_body(
     super::remove_contact::remove_contact_row(ui, t, saved, intents);
 }
 
-/// The AI profile body, in the style of Meta AI's profile: a short
-/// capability description under the header, then suggestion chips
-/// that drop a starter prompt into the composer. Flat fills only,
-/// no gradients: the sparkle avatar in the header carries the AI
-/// identity. `description` and `suggestions` are resolved by the
-/// caller (the description differs between demo and live data).
-pub(crate) fn profile_ai_body(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    description: &str,
-    suggestions: &[String],
-    intents: &mut ProfileIntents,
-) {
-    ui.add_space(SP_2);
-    ui.label(RichText::new(description).size(CAPTION).color(rgb(t.text_secondary)));
-    ui.add_space(SP_3);
-    ui.label(
-        RichText::new(crate::i18n::t("profile.ai_suggest_label"))
-            .size(CAPTION)
-            .strong()
-            .color(rgb(t.text_primary)),
-    );
-    ui.add_space(SP_1);
-    ui.horizontal_wrapped(|ui| {
-        for s in suggestions {
-            if chip(ui, s, false, t).clicked() {
-                intents.suggestion = Some(s.clone());
-            }
-        }
-    });
-}
+mod ai_body;
+mod types;
+
+pub(crate) use types::ContactRows;
+
+pub(crate) use ai_body::profile_ai_body;
 
 #[cfg(test)]
 #[path = "dock_tests.rs"]

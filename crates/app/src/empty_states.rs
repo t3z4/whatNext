@@ -41,6 +41,7 @@
 //! own background so no darker band crosses it. Chats, Status
 //! and Channels right panes have no footer at all.
 
+use crate::empty_shortcuts::{shortcut_circle, shortcut_tile, TileSpec};
 use crate::state::{App, NewChatStep, Screen};
 use crate::tokens::{empty::*, TEXT_BODY as BODY, TEXT_BODY2 as BODY2, TEXT_HEADING as HEADING};
 
@@ -520,77 +521,6 @@ pub(crate) fn paint_panel_e2ee_footer_under(
     paint_e2ee_line(painter, strip, t, prefix, true, rgb(t.bg_panel));
 }
 
-/// One shortcut circle: a filled disc stepped off the app
-/// ground (see `ground_step_fill`) with its glyph, and its
-/// label centred under it.
-/// Returns true on click.
-fn shortcut_circle(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    id: &str,
-    icon: crate::icons::Icon,
-    label: &str,
-    center_x: f32,
-    top: f32,
-) -> bool {
-    const D: f32 = 56.0;
-    let rect = egui::Rect::from_min_size(Pos2::new(center_x - D / 2.0, top), Vec2::splat(D));
-    let resp = ui.interact(rect, egui::Id::unique(("empty_circle", id)), Sense::click());
-    let hov = crate::anim::hover_factor(ui, ("empty_circle_hov", id), resp.hovered());
-    let fill = crate::theme::ground_step_fill(t, 0.08, hov);
-    ui.painter().circle_filled(rect.center(), D / 2.0, fill);
-    crate::icons::draw(ui.painter(), icon, rect.center(), 24.0, rgb(t.text_primary), fill);
-    ui.painter().text(
-        Pos2::new(center_x, top + D + 14.0),
-        Align2::CENTER_CENTER,
-        label,
-        FontId::proportional(CAPTION_SIZE),
-        rgb(t.text_primary),
-    );
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
-}
-
-/// One Calls tile: a large square stepped off the app
-/// ground, its glyph centred inside, and its label outside
-/// and below it in secondary grey, the native construction
-/// (S10). The first tile rests one step up, the second and
-/// third a step higher again: the steps land on the two
-/// fills S10 measures in the dark scheme (#262828, then
-/// #343636) and stay distinct on the light ground, where
-/// the tile rungs collapse to one tone. Returns true on
-/// click.
-/// What one Calls tile shows and the ground step it rests on.
-struct TileSpec<'a> {
-    id: &'a str,
-    icon: crate::icons::Icon,
-    label: &'a str,
-    step: f32,
-}
-
-fn shortcut_tile(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    spec: TileSpec<'_>,
-    left: f32,
-    top: f32,
-    tile: f32,
-) -> bool {
-    let rect = egui::Rect::from_min_size(Pos2::new(left, top), Vec2::splat(tile));
-    let resp = ui.interact(rect, egui::Id::unique(("empty_tile", spec.id)), Sense::click());
-    let hov = crate::anim::hover_factor(ui, ("empty_tile_hov", spec.id), resp.hovered());
-    let fill = crate::theme::ground_step_fill(t, spec.step, hov);
-    ui.painter().rect_filled(rect, egui::CornerRadius::same(TILE_RADIUS), fill);
-    crate::icons::draw(ui.painter(), spec.icon, rect.center(), 26.0, rgb(t.text_primary), fill);
-    ui.painter().text(
-        Pos2::new(rect.center().x, top + tile + 25.0),
-        Align2::CENTER_CENTER,
-        spec.label,
-        FontId::proportional(CAPTION_SIZE),
-        rgb(t.text_secondary),
-    );
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
-}
-
 /// The Calls action block: two tiles on the top row, one
 /// centred below, each label under its tile (S10's measured
 /// geometry: 120pt tiles, a 90pt gap in the row, the second
@@ -935,17 +865,17 @@ impl App {
     /// The Invite friends action: copies the account's own
     /// click-to-chat link to the clipboard and confirms it in a
     /// notice. The link is built from the account's phone JID
-    /// (the first of [`App::own_jids`]): `wa.me/<number>` is the
+    /// (the phone form in [`App::own_jids`]): `wa.me/<number>` is the
     /// invite artifact WhatsApp itself issues for an account.
     /// Before the own profile has been read back there is no
     /// number to invite to, and the notice says so instead of
     /// copying a dead link.
     fn copy_invite_link(&mut self, ctx: &egui::Context) {
-        let number: String = self
-            .own_jids()
-            .first()
-            .map(|jid| jid.chars().take_while(|c| c.is_ascii_digit()).collect())
-            .unwrap_or_default();
+        // The phone form only: wa.me/<lid> is a dead link.
+        let own = self.own_jids();
+        let phone = own.iter().find(|jid| jid.ends_with("@s.whatsapp.net"));
+        let digits = |j: &String| j.chars().take_while(|c| c.is_ascii_digit()).collect();
+        let number: String = phone.map(digits).unwrap_or_default();
         if number.is_empty() {
             self.shell.notice =
                 Some(crate::state::Notice::info(crate::i18n::t("empty.invite_unavailable")));
@@ -961,48 +891,9 @@ impl App {
     }
 }
 
-/// The empty state for a call history with no calls at
-/// all: the shared illustration anatomy (the generated
-/// call illustration, title, hint), centred in the space
-/// the panel hands it. The search and filter no-match
-/// case takes the search illustration through `composed`.
-pub(crate) fn calls_empty_state(ui: &mut egui::Ui, t: core::theme::Tokens) {
-    let height = ui.available_height().max(220.0);
-    // Centre the block: illustration, gaps, title, hint.
-    let block_h = Pictogram::Call.display_size().y + 76.0;
-    ui.add_space(((height - block_h) / 2.0).max(0.0));
-    illustrated(
-        ui,
-        t,
-        Pictogram::Call,
-        &crate::i18n::t("calls.empty"),
-        &crate::i18n::t("calls.empty_hint"),
-    );
-}
+mod calls;
 
-/// The calls search/filter no-match state. In portrait the
-/// caller passes the bottom-bar inset and the block rides the
-/// same inset scroll area as the Recent rows, so its caption
-/// stays reachable above the bar however many favorites sit
-/// above it; the wide panel passes `None`.
-pub(crate) fn calls_no_match(ui: &mut egui::Ui, t: Tokens, nav_inset: Option<f32>) {
-    let draw = |ui: &mut egui::Ui| {
-        composed(ui, t, crate::icons::Icon::Search, "calls.no_match", "chats.no_match_caption");
-    };
-    match nav_inset {
-        Some(inset) => {
-            crate::widgets::show_scroll_area_at_panel_edge(
-                ui,
-                "calls_no_match_page",
-                egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .content_margin(egui::Margin { bottom: inset as i8, ..Default::default() }),
-                draw,
-            );
-        }
-        None => draw(ui),
-    }
-}
+pub(crate) use calls::{calls_empty_state, calls_no_match};
 
 #[cfg(test)]
 #[path = "empty_states_tests.rs"]

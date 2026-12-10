@@ -1,7 +1,8 @@
 //! Text inputs and form controls: text fields, selects, number fields,
 //! form rows, radio rows, switches and the search pill.
 
-use crate::theme::{rgb, SP_HALF};
+use crate::theme::rgb;
+use crate::tokens::{widgets, TEXT_CAPTION};
 use core::theme::Tokens;
 use egui::{self, Color32, CornerRadius, FontId, Pos2, Sense, Stroke, Vec2};
 
@@ -24,7 +25,7 @@ fn field_fill_rgb(t: Tokens) -> core::theme::Rgb {
 /// rings never stack). Fields rested inert under the pointer
 /// before, so a form gave no sign which field a click would
 /// land in until the click itself.
-fn paint_field_hover_ring(
+pub(super) fn paint_field_hover_ring(
     ui: &egui::Ui,
     t: Tokens,
     rect: egui::Rect,
@@ -352,7 +353,11 @@ pub fn radio_row(
     } else {
         ui.ctx()
             .fonts_mut(|f| {
-                f.layout_no_wrap(hint.to_owned(), FontId::proportional(12.0), rgb(t.text_faint))
+                f.layout_no_wrap(
+                    hint.to_owned(),
+                    FontId::proportional(TEXT_CAPTION),
+                    rgb(t.text_faint),
+                )
             })
             .size()
             .x
@@ -361,7 +366,7 @@ pub fn radio_row(
     let mut job = egui::text::LayoutJob::single_section(
         label.to_owned(),
         egui::TextFormat {
-            font_id: FontId::proportional(15.0),
+            font_id: FontId::proportional(widgets::BODY_SIZE),
             color: rgb(t.text_primary),
             ..Default::default()
         },
@@ -379,7 +384,7 @@ pub fn radio_row(
             Pos2::new(x + label_w + 10.0, cy),
             egui::Align2::LEFT_CENTER,
             hint,
-            FontId::proportional(12.0),
+            FontId::proportional(TEXT_CAPTION),
             rgb(t.text_faint),
         );
     }
@@ -448,8 +453,8 @@ pub fn switch_paint(
     // the light off-state thumb stays readable on its grey track
     // in the light scheme, where tone alone cannot separate a
     // white thumb from a light track.
-    painter.circle_filled(Pos2::new(cx, cy + 1.5), r + 0.5, Color32::from_black_alpha(26));
-    painter.circle_filled(Pos2::new(cx, cy + 1.0), r, Color32::from_black_alpha(36));
+    painter.circle_filled(Pos2::new(cx, cy + 1.5), r + 0.5, widgets::SWITCH_SHADOW_OUTER);
+    painter.circle_filled(Pos2::new(cx, cy + 1.0), r, widgets::SWITCH_SHADOW_INNER);
     // The off thumb is the scheme's light pole: near-white on a
     // dark scheme, the white shell surface on a light one. On,
     // it takes the accent's own on-colour.
@@ -478,25 +483,30 @@ pub fn switch_paint(
 /// The switch hosted by another interaction (the settings
 /// toggle row): the host owns the click, this runs the slide
 /// and interaction factors under the host's id and paints.
-#[allow(clippy::too_many_arguments)]
+/// The host also carries the accessible identity: the row's
+/// visible label names the switch, and the on state travels
+/// with it, so assistive technology announces the same
+/// control the eye sees instead of an unnamed toggle.
 pub fn switch_hosted(
     ui: &mut egui::Ui,
     rect: egui::Rect,
     t: Tokens,
     on: bool,
-    host: egui::Id,
-    hovered: bool,
-    down: bool,
-    focused: bool,
+    host: &egui::Response,
+    label: &str,
 ) {
+    host.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Switch, ui.is_enabled(), on, label.to_owned())
+    });
     // The thumb's slide runs through the shared factor, so it
     // takes the SWITCH duration as scaled by the Motion setting
     // (and snaps under Motion Off) instead of running on a raw
     // fixed-length animation the setting could not reach.
-    let k = crate::anim::switch_factor(ui, ("switch_thumb", host), on);
-    let hov = crate::anim::hover_factor(ui, ("switch", host), hovered);
-    let press = crate::anim::press_factor(ui, ("switch", host), down);
-    switch_paint(ui, rect, t, on, k, hov, press, focused);
+    let k = crate::anim::switch_factor(ui, ("switch_thumb", host.id), on);
+    let hov = crate::anim::hover_factor(ui, ("switch", host.id), host.hovered());
+    let press =
+        crate::anim::press_factor(ui, ("switch", host.id), host.is_pointer_button_down_on());
+    switch_paint(ui, rect, t, on, k, hov, press, host.has_focus());
 }
 
 /// The one switch: a crafted toggle in the canonical system.
@@ -505,22 +515,21 @@ pub fn switch_hosted(
 /// thumb slides the full inner length of the track on the
 /// motion system's SWITCH duration, the track steps on hover
 /// and press, and the control paints the shared focus ring.
-/// Toggles `on` in place.
-pub fn switch(ui: &mut egui::Ui, on: &mut bool, t: Tokens) {
+/// `label` is the visible text beside the switch; it names
+/// the control for assistive technology. Toggles `on` in
+/// place.
+pub fn switch(ui: &mut egui::Ui, on: &mut bool, t: Tokens, label: &str) {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(SWITCH_W, SWITCH_H), Sense::click());
-    switch_hosted(
-        ui,
-        rect,
-        t,
-        *on,
-        response.id,
-        response.hovered(),
-        response.is_pointer_button_down_on(),
-        response.has_focus(),
-    );
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, true, *on, ""));
-    if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+    switch_hosted(ui, rect, t, *on, &response, label);
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    if response.clicked() {
         *on = !*on;
+        // Restate the accessible state after the toggle, so
+        // the announced value is the new one this frame.
+        let now = *on;
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(egui::Role::Switch, true, now, label.to_owned())
+        });
     }
 }
 
@@ -577,7 +586,7 @@ pub fn checkbox_row(ui: &mut egui::Ui, t: Tokens, checked: bool, label: &str) ->
     let mut job = egui::text::LayoutJob::single_section(
         label.to_owned(),
         egui::TextFormat {
-            font_id: FontId::proportional(15.0),
+            font_id: FontId::proportional(widgets::BODY_SIZE),
             color: rgb(t.text_primary),
             ..Default::default()
         },
@@ -603,168 +612,9 @@ pub fn checkbox_row(ui: &mut egui::Ui, t: Tokens, checked: bool, label: &str) ->
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
-/// The one search pill for list panels (chat list, starred,
-/// calls) and the pickers: a glass pill with the search glyph,
-/// a frameless 15 pt editor, a clear disc while the query is
-/// non-empty (the native field's own way out, so a query never
-/// has to be selected and deleted by hand), and the shared
-/// accent focus ring, which fades in on the switch spring
-/// while the glyph takes the accent with it. Each panel passes
-/// its own stable [`egui::Id`] so the panels keep separate
-/// editor state, and the localized clear label for the disc's
-/// tooltip. Returns the editor's response; a clear marks it
-/// changed, like typing does.
-/// The editor's share of the search pill at a row width:
-/// the pill's fixed parts (frame margins, glyph, gaps, the
-/// clear disc while a query stands) come off the row, and
-/// the editor takes what remains, down to nothing in a
-/// row too narrow for the fixed parts alone. A floor here
-/// only pushed the pill past the panel edge.
-fn search_editor_width(available_width: f32, has_query: bool) -> f32 {
-    let clear_w = if has_query { 28.0 } else { 0.0 };
-    (available_width - 46.0 - clear_w).max(0.0)
-}
-
-pub fn search_pill(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    id: egui::Id,
-    hint: &str,
-    clear_label: &str,
-    value: &mut String,
-) -> egui::Response {
-    let has_query = !value.is_empty();
-    let search_width = search_editor_width(ui.available_width(), has_query);
-    let focused = ui.ctx().memory(|m| m.has_focus(id));
-    let focus_p = crate::anim::switch_factor(ui, ("search_pill_focus", id), focused);
-    let search_frame = egui::Frame::new()
-        .fill(crate::theme::glass_tint(t, t.bg_search))
-        .corner_radius(CornerRadius::same(20))
-        .inner_margin(egui::Margin::symmetric(crate::theme::SP_3 as i8, crate::theme::SP_2_5 as i8))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.add_space(SP_HALF);
-                {
-                    let (irect, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
-                    crate::icons::draw(
-                        ui.painter(),
-                        crate::icons::Icon::Search,
-                        irect.center(),
-                        crate::icons::SIZE_MENU,
-                        rgb(core::theme::mix(t.text_faint, t.accent, focus_p)),
-                        crate::theme::glass_tint(t, t.bg_search),
-                    );
-                }
-                let search = egui::TextEdit::singleline(value)
-                    .id(id)
-                    .hint_text(hint)
-                    .font(FontId::proportional(15.0))
-                    .desired_width(search_width)
-                    .frame(egui::Frame::NONE);
-                let resp = ui.add(search);
-                let mut cleared = false;
-                if has_query {
-                    let (x_rect, x_resp) =
-                        ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
-                    let hov =
-                        crate::anim::hover_factor(ui, ("search_pill_clear", id), x_resp.hovered());
-                    let press = crate::anim::press_scale_factor(
-                        ui,
-                        ("search_pill_clear", id),
-                        x_resp.is_pointer_button_down_on(),
-                    );
-                    let wash_press = crate::anim::press_factor(
-                        ui,
-                        ("search_pill_clear", id),
-                        x_resp.is_pointer_button_down_on(),
-                    );
-                    if hov > 0.001 || wash_press > 0.001 {
-                        // The disc steps on press as well as
-                        // dipping, chained through the hover
-                        // fill so a release never snaps.
-                        let fill = super::wash_fill(
-                            t.bg_search,
-                            t.bg_panel_alt,
-                            core::theme::pressed_step(t.bg_panel_alt),
-                            hov,
-                            wash_press,
-                        );
-                        ui.painter().circle_filled(
-                            x_rect.center(),
-                            11.0 * (1.0 - 0.08 * press),
-                            rgb(fill),
-                        );
-                    }
-                    crate::icons::draw(
-                        ui.painter(),
-                        crate::icons::Icon::X,
-                        x_rect.center(),
-                        15.0 * (1.0 - 0.08 * press),
-                        rgb(core::theme::mix(t.text_secondary, t.text_primary, hov)),
-                        crate::theme::glass_tint(t, t.bg_search),
-                    );
-                    if x_resp.has_focus() {
-                        ui.painter().circle_stroke(
-                            x_rect.center(),
-                            11.25,
-                            Stroke::new(1.5_f32, rgb(t.accent)),
-                        );
-                    }
-                    x_resp.widget_info(|| {
-                        egui::WidgetInfo::labeled(egui::Role::Button, true, clear_label.to_owned())
-                    });
-                    let x_resp = x_resp
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .on_hover_text(clear_label);
-                    if x_resp.clicked() {
-                        value.clear();
-                        cleared = true;
-                    }
-                }
-                (resp, cleared)
-            })
-            .inner
-        });
-    paint_field_hover_ring(
-        ui,
-        t,
-        search_frame.response.rect,
-        CornerRadius::same(20),
-        id,
-        ui.is_enabled() && ui.rect_contains_pointer(search_frame.response.rect),
-        focused,
-    );
-    if focus_p > 0.001 {
-        let ring = t.accent;
-        ui.painter().rect_stroke(
-            search_frame.response.rect,
-            CornerRadius::same(20),
-            Stroke::new(
-                1.5_f32,
-                Color32::from_rgba_unmultiplied(ring.0, ring.1, ring.2, (255.0 * focus_p) as u8),
-            ),
-            egui::StrokeKind::Inside,
-        );
-    }
-    let (mut resp, cleared) = search_frame.inner;
-    if cleared {
-        resp.mark_changed();
-        resp.request_focus();
-    }
-    resp
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{checkbox_row, form_control_w_for, radio_row, search_editor_width, FORM_CONTROL_W};
-
-    #[test]
-    fn search_editor_width_never_overflows_a_narrow_row() {
-        assert_eq!(search_editor_width(440.0, false), 394.0);
-        assert_eq!(search_editor_width(440.0, true), 366.0);
-        assert_eq!(search_editor_width(80.0, true), 6.0);
-        assert_eq!(search_editor_width(40.0, false), 0.0);
-    }
+    use super::{checkbox_row, form_control_w_for, radio_row, FORM_CONTROL_W};
 
     /// A long radio label and hint stay inside a narrow
     /// row instead of painting past its right edge.
@@ -809,7 +659,6 @@ mod tests {
             }
         }
     }
-
     #[test]
     fn form_control_width_clamps_to_what_the_row_offers() {
         assert_eq!(form_control_w_for(512.0), FORM_CONTROL_W);

@@ -1,7 +1,6 @@
 use crate::state::{App, Screen, RAIL_WIDTH};
 use crate::theme::{rgb, SP_1, SP_2};
 use crate::widgets::rail_button;
-use core::filter::total_unread;
 use core::theme::Tokens;
 use eframe::egui::{self, Align, Layout, Sense, Vec2};
 
@@ -26,7 +25,7 @@ impl App {
     // bug center entry.
     pub(crate) fn draw_rail(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
-        let unread = total_unread(&self.chatlist.chats);
+        let unread = self.total_unread_cached();
         let status_unviewed = self.updates_has_unviewed();
         let panel = egui::Panel::left("rail")
             .exact_size(RAIL_WIDTH)
@@ -36,46 +35,49 @@ impl App {
                 ui.vertical_centered(|ui| {
                     // No app logo, the rail starts straight with navigation.
                     ui.add_space(SP_2);
-                    // The reference client's rail set, in its
-                    // order: Chats, Calls, Status, Channels,
-                    // Communities. Starred, Archived and the
-                    // group filter live in the chat list's own
-                    // surfaces, not on the rail.
+                    // The reference client's rail set, in its order.
                     let rail_labels = [
-                        (Screen::Chats, crate::icons::Icon::ChatLines, crate::i18n::t("nav.chats")),
-                        (Screen::Calls, crate::icons::Icon::Phone, crate::i18n::t("nav.calls")),
+                        (
+                            Screen::Chats,
+                            crate::icons::Icon::ChatLines,
+                            crate::i18n::ts("nav.chats"),
+                        ),
+                        (Screen::Calls, crate::icons::Icon::Phone, crate::i18n::ts("nav.calls")),
                         (
                             Screen::Updates,
                             crate::icons::Icon::Status,
-                            crate::i18n::t("nav.updates"),
+                            crate::i18n::ts("nav.updates"),
                         ),
                         (
                             Screen::Channels,
                             crate::icons::Icon::Channel,
-                            crate::i18n::t("nav.channels"),
+                            crate::i18n::ts("nav.channels"),
                         ),
                         (
                             Screen::Communities,
                             crate::icons::Icon::Communities,
-                            crate::i18n::t("nav.communities"),
+                            crate::i18n::ts("nav.communities"),
                         ),
                     ];
                     for (screen, icon, label) in &rail_labels {
                         let screen = *screen;
-                        // The badge language: Chats carries the
-                        // total unread count pill; Status carries
-                        // the plain accent dot while an unviewed
-                        // update exists. Channels carries no
-                        // marker: the corpus documents the dot
-                        // for Status only (REPORT section 2.1;
-                        // ).
+                        // Chats carries the count pill; Status the dot.
                         let count = match screen {
                             Screen::Chats => unread,
                             _ => 0,
                         };
                         let dot = screen == Screen::Updates && status_unviewed;
-                        if rail_button(ui, *icon, label, self.shell.screen == screen, count, dot, t)
-                        {
+                        let a11y = nav_a11y_label(label, count, dot);
+                        if rail_button(
+                            ui,
+                            *icon,
+                            label,
+                            &a11y,
+                            Some(self.shell.screen == screen),
+                            count,
+                            dot,
+                            t,
+                        ) {
                             self.shell.screen = screen;
                             // Rail navigation lands on the new
                             // screen's list; only in single-pane
@@ -97,21 +99,7 @@ impl App {
                         ui.add_space(SP_1);
                         self.rail_bug_center_entry(ui, t);
                         ui.add_space(SP_1);
-                        // The update entry, above the bug center
-                        // entry: a click opens the update
-                        // dialog (and starts a manual check when
-                        // nothing stands); the dot is the standing
-                        // offer or staged restart, the same signal
-                        // the Settings > About row carries.
-                        {
-                            let dot = self.update_available();
-                            let label = crate::i18n::t("nav.update");
-                            if rail_button(ui, crate::icons::Icon::Update, &label, false, 0, dot, t)
-                            {
-                                let ctx = ui.ctx().clone();
-                                self.open_update_dialog(&ctx);
-                            }
-                        }
+                        self.rail_update_entry(ui, t);
                     });
                 });
             });
@@ -129,9 +117,31 @@ impl App {
         let selected = self.meta_ai_chat_id().is_some_and(|meta_id| {
             self.shell.screen == Screen::Chats && self.chatlist.selected_chat == meta_id
         });
-        let label = crate::i18n::t("nav.meta_ai");
-        if rail_button(ui, crate::icons::Icon::MetaAi, &label, selected, 0, false, t) {
+        let label = crate::i18n::ts("nav.meta_ai");
+        if rail_button(ui, crate::icons::Icon::MetaAi, label, label, Some(selected), 0, false, t) {
             self.open_meta_ai_chat();
+        }
+    }
+
+    /// The update entry in the rail's lower set, above the
+    /// bug center entry: a click checks in the background
+    /// and answers by toast, and only a standing offer or
+    /// staged restart opens the dialog; the dot is the
+    /// standing offer or staged restart, the same signal
+    /// the Settings > About row carries. The tooltip stays
+    /// the plain entry name; the accessible name says when
+    /// an update is standing.
+    fn rail_update_entry(&mut self, ui: &mut egui::Ui, t: Tokens) {
+        let dot = self.update_available();
+        let label = crate::i18n::ts("nav.update");
+        let a11y = if dot {
+            crate::i18n::t("about_page.dialog_title_available")
+        } else {
+            label.to_owned()
+        };
+        if rail_button(ui, crate::icons::Icon::Update, label, &a11y, None, 0, dot, t) {
+            let ctx = ui.ctx().clone();
+            self.open_update_dialog(&ctx);
         }
     }
 
@@ -142,9 +152,10 @@ impl App {
     /// carry; opening the panel clears it.
     fn rail_bug_center_entry(&mut self, ui: &mut egui::Ui, t: Tokens) {
         let dot = self.shell.bug_log.unseen_count() > 0;
-        let label = crate::i18n::t("nav.bug_center");
+        let label = crate::i18n::ts("nav.bug_center");
         let selected = self.shell.bug_log.open;
-        if rail_button(ui, crate::icons::Icon::BugReport, &label, selected, 0, dot, t) {
+        let a11y = nav_a11y_label(label, 0, dot);
+        if rail_button(ui, crate::icons::Icon::BugReport, label, &a11y, Some(selected), 0, dot, t) {
             self.shell.bug_log.open = !self.shell.bug_log.open;
         }
     }
@@ -176,13 +187,6 @@ impl App {
                 crate::theme::glass_wash(t, t.bg_panel_alt, wash_a as u8),
             );
         }
-        if resp.has_focus() {
-            ui.painter().circle_stroke(
-                rect.center(),
-                19.25,
-                egui::Stroke::new(1.5_f32, rgb(t.accent)),
-            );
-        }
         crate::profile::paint_my_avatar_disc(
             ui.painter(),
             rect.center(),
@@ -190,6 +194,23 @@ impl App {
             &self.panels.my_profile,
             t,
         );
+        // The keyboard focus ring, the rail button's own
+        // circle: the avatar is a click target like every
+        // other rail control, so tabbing to it must show.
+        if resp.has_focus() {
+            ui.painter().circle_stroke(
+                rect.center(),
+                19.25,
+                egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            );
+        }
+        let account_label = crate::i18n::ts("nav.account");
+        let menu_open = self.shell.account_menu_open;
+        resp.widget_info(|| {
+            let mut info = egui::WidgetInfo::labeled(egui::Role::Button, true, account_label);
+            info.selected = Some(menu_open);
+            info
+        });
         if resp.clicked() {
             // The avatar is the account popup's
             // door (owner's ruling, 6 Dec 2026:
@@ -198,7 +219,7 @@ impl App {
             self.toggle_account_menu(ui.ctx());
         }
         resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text(crate::i18n::t("nav.account"));
+            .on_hover_text(crate::i18n::ts("nav.account"));
     }
 
     /// Toggles the account popup. The opening frame is recorded
@@ -280,5 +301,21 @@ impl App {
         self.panels.community_home_from_overview = false;
         self.panels.community_origin = None;
         self.select_chat_now(id);
+    }
+}
+
+/// The navigation entry's accessible name: the plain label, plus
+/// what its badge or dot says visually, so a screen reader
+/// hears the unread count or the new-content marker the
+/// sighted user sees. The tooltip keeps the plain label.
+pub(crate) fn nav_a11y_label(label: &str, count: u32, dot: bool) -> String {
+    if count == 1 {
+        format!("{label}, {}", crate::i18n::t("nav.badge_unread_one"))
+    } else if count > 1 {
+        format!("{label}, {}", crate::i18n::tf("nav.badge_unread", "count", &count.to_string()))
+    } else if dot {
+        format!("{label}, {}", crate::i18n::t("nav.badge_new"))
+    } else {
+        label.to_owned()
     }
 }

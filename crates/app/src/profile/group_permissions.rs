@@ -50,7 +50,7 @@ fn restriction_switch(
         egui::Layout::right_to_left(egui::Align::Center),
         |ui| {
             let mut on = current;
-            crate::widgets::switch(ui, &mut on, t);
+            crate::widgets::switch(ui, &mut on, t, &crate::i18n::t(label_key));
             if on != current {
                 picked = Some(on);
             }

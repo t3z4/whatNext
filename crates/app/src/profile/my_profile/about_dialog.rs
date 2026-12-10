@@ -436,7 +436,11 @@ pub(super) fn draw_about_dialog(
                 };
                 if ctx.content_rect().height() < 760.0 {
                     egui::ScrollArea::vertical()
-                        .max_height((ctx.content_rect().height() - 96.0).max(240.0))
+                        .max_height(
+                            (ctx.content_rect().height() - 96.0)
+                                .max(240.0)
+                                .min((ctx.content_rect().height() - 80.0).max(0.0)),
+                        )
                         .auto_shrink([false, true])
                         .show(ui, &mut content);
                 } else {

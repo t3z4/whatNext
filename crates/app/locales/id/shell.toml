@@ -17,6 +17,10 @@
 "nav.bug_center" = "Pusat bug"
 "nav.calls" = "Panggilan"
 "nav.updates" = "Pembaruan"
+"nav.badge_unread_one" = "1 pesan belum dibaca"
+"nav.badge_unread" = "{count} pesan belum dibaca"
+"nav.badge_new" = "konten baru"
+"nav.new_updates" = "pembaruan baru"
 
 # ---- connect ----
 "connect.step_open_phone" = "Buka WhatsApp di telepon Anda"
@@ -144,5 +148,7 @@
 "tray.hide_failed_body" = "Jendela tetap terlihat saat whatNext mencoba berpindah ke baki, jadi menutup jendela sekarang keluar dari whatNext."
 "shell.link_not_openable" = "Tautan tersebut bukan tautan whatNext yang dapat dibuka oleh build ini."
 "shell.link_demo" = "Tautan terbuka di klien live; demo tidak dapat mengikutinya."
-"shell.link_chat_missing" = "Tautan tersebut mengarah ke chat yang tidak dimiliki akun ini: {jid}"
+"shell.link_chat_missing" = "Tautan tersebut mengarah ke chat yang tidak dimiliki akun ini."
 "shell.link_chat_locked" = "Chat tersebut berada di folder terkunci; buka kunci folder terlebih dahulu."
+"shell.tray_open" = "Buka whatNext"
+"shell.tray_quit" = "Keluar"

@@ -322,12 +322,7 @@ pub(crate) fn draw_profile_group_invite_page(
                 if button(ui, dock.t, &crate::i18n::t("profile.reset_link"), Btn::Secondary)
                     .clicked()
                 {
-                    if let Some(jid) = app.live_jid(dock.chat.id) {
-                        app.send_backend(backend::BackendCommand::FetchGroupInviteLink {
-                            chat_jid: jid,
-                            reset: true,
-                        });
-                    }
+                    crate::rich_ui::group_join::fetch_invite_link(app, dock.chat.id, true);
                 }
             });
             ui.add_space(SP_2);
@@ -348,12 +343,7 @@ pub(crate) fn draw_profile_group_invite_page(
             });
             ui.add_space(SP_2);
             if button(ui, dock.t, &crate::i18n::t("profile.show_link"), Btn::Secondary).clicked() {
-                if let Some(jid) = app.live_jid(dock.chat.id) {
-                    app.send_backend(backend::BackendCommand::FetchGroupInviteLink {
-                        chat_jid: jid,
-                        reset: false,
-                    });
-                }
+                crate::rich_ui::group_join::fetch_invite_link(app, dock.chat.id, false);
             }
         }
     }
@@ -495,7 +485,7 @@ pub(crate) fn draw_profile_group_share_history(
         egui::Layout::right_to_left(egui::Align::Center),
         |ui| {
             let mut on = app.panels.groups.share_history;
-            crate::widgets::switch(ui, &mut on, dock.t);
+            crate::widgets::switch(ui, &mut on, dock.t, &crate::i18n::t("profile.share_history"));
             if on != app.panels.groups.share_history {
                 app.panels.groups.share_history = on;
             }
@@ -547,7 +537,7 @@ pub(crate) fn draw_profile_group_approval(
         egui::Layout::right_to_left(egui::Align::Center),
         |ui| {
             let mut on = approval_on;
-            crate::widgets::switch(ui, &mut on, dock.t);
+            crate::widgets::switch(ui, &mut on, dock.t, &crate::i18n::t("profile.approve_members"));
             if on != approval_on {
                 if let Some(jid) = app.live_jid(dock.chat.id) {
                     app.send_backend(backend::BackendCommand::SetMembershipApproval {

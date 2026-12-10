@@ -116,7 +116,7 @@ fn draw_label_row(
     ui.painter().text(
         Pos2::new(rect.left() + crate::widgets::TEXT_X, rect.top() + crate::widgets::SNIPPET_DY),
         egui::Align2::LEFT_CENTER,
-        count_text,
+        count_text.clone(),
         FontId::proportional(tokens::TEXT_CAPTION),
         rgb(t.text_secondary),
     );
@@ -141,13 +141,8 @@ fn draw_label_row(
         )
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(crate::i18n::t("conversation.more_options"));
-    kebab.widget_info(|| {
-        egui::WidgetInfo::labeled(
-            egui::Role::Button,
-            true,
-            crate::i18n::t("conversation.more_options"),
-        )
-    });
+    let kebab_label = format!("{}, {}", crate::i18n::t("conversation.more_options"), label.name);
+    kebab.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, kebab_label.clone()));
     // The kebab answers the pointer like the shared icon
     // button (hover wash disc, press step, focus ring); a
     // painted glyph with no wash read as decoration.
@@ -227,15 +222,16 @@ fn draw_label_row(
         egui::Id::unique(("label_row_body", label.id.as_str())),
         Sense::click(),
     );
-    body.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.name.clone()));
-    // A truncated name stays identifiable: the full name
-    // rides the row's hover, so two labels sharing a long
-    // prefix do not read as the same row.
+    let body_label = format!("{}, {}", label.name, count_text);
+    body.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, body_label.clone()));
     let body = if shown_name != label.name { body.on_hover_text(&label.name) } else { body };
     if shown_name != label.name && body.has_focus() {
         egui::Tooltip::for_widget(&body).show(|ui| {
             ui.label(&label.name);
         });
+    }
+    if body.has_focus() {
+        crate::widgets::paint_row_focus_ring(ui, t, body_rect);
     }
     if body.clicked() {
         action = Some(LabelRowAction::Filter);
@@ -568,10 +564,20 @@ impl App {
         // Clamp the menu inside the screen: width in the
         // native menu range, height from the shared menu row.
         let screen = ctx.content_rect();
-        let menu_w = 240.0;
-        let menu_h = (labels.len().max(1) as f32) * crate::widgets::MENU_DISC_ROW_H + 20.0;
+        // Both dimensions yield to the window: a raised
+        // render scale can leave fewer points than the
+        // 240 pt menu or a long label list needs, and the
+        // rows scroll inside the capped height instead of
+        // running off the bottom edge.
+        let menu_w = 240.0_f32.min((screen.width() - 40.0).max(0.0));
+        let menu_h = (if labels.is_empty() {
+            200.0
+        } else {
+            labels.len() as f32 * crate::widgets::MENU_DISC_ROW_H + 20.0
+        })
+        .min((screen.height() - 16.0).max(0.0));
         let pos = Pos2::new(
-            anchor.0.min(screen.right() - menu_w - 8.0).max(screen.left() + 8.0),
+            anchor.0.min(screen.right() - menu_w - 32.0).max(screen.left() + 8.0),
             anchor.1.min(screen.bottom() - menu_h - 8.0).max(screen.top() + 8.0),
         );
         let mut toggles: Vec<(String, bool)> = Vec::new();
@@ -586,19 +592,28 @@ impl App {
             crate::widgets::MenuDismiss::Catcher,
             |ui| {
                 ui.set_width(menu_w);
-                if labels.is_empty() {
-                    crate::empty_states::inline(
-                        ui,
-                        t,
-                        crate::empty_states::Pictogram::Label,
-                        &crate::i18n::t("labels.empty"),
-                    );
-                }
-                for label in &labels {
-                    if label_picker_row(ui, t, label, &active_ids) {
-                        toggles.push((label.id.clone(), !active_ids.contains(&label.id)));
-                    }
-                }
+                crate::widgets::show_scroll_area(
+                    ui,
+                    "label_picker_rows",
+                    egui::ScrollArea::vertical()
+                        .max_height((menu_h - 20.0).max(0.0))
+                        .auto_shrink([false, true]),
+                    |ui| {
+                        if labels.is_empty() {
+                            crate::empty_states::inline(
+                                ui,
+                                t,
+                                crate::empty_states::Pictogram::Label,
+                                &crate::i18n::t("labels.empty"),
+                            );
+                        }
+                        for label in &labels {
+                            if label_picker_row(ui, t, label, &active_ids) {
+                                toggles.push((label.id.clone(), !active_ids.contains(&label.id)));
+                            }
+                        }
+                    },
+                );
             },
         );
         for (label_id, labeled) in toggles {
@@ -705,6 +720,10 @@ fn label_picker_row(
             rgb(t.bg_panel),
         );
     }
+    let row_label = label.name.clone();
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, row_label.clone())
+    });
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 

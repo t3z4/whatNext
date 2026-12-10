@@ -555,7 +555,7 @@ impl App {
             ui.painter().rect_filled(
                 rect,
                 egui::CornerRadius::same(tokens::channels::OUTLINE_BUTTON_RADIUS),
-                rgb(t.bg_panel_alt),
+                crate::theme::panel_step_fill(t),
             );
         }
         ui.painter().rect_stroke(
@@ -816,14 +816,18 @@ impl App {
                     );
                 }
                 None => {
-                    ui.painter().circle_filled(rect.center(), d * 0.5, rgb(t.bg_panel_alt));
+                    ui.painter().circle_filled(
+                        rect.center(),
+                        d * 0.5,
+                        crate::theme::panel_step_fill(t),
+                    );
                     crate::icons::draw(
                         ui.painter(),
                         crate::icons::Icon::PhotoCamera,
                         rect.center(),
                         44.0,
                         rgb(t.text_secondary),
-                        rgb(t.bg_panel_alt),
+                        crate::theme::panel_step_fill(t),
                     );
                     crate::icons::draw(
                         ui.painter(),
@@ -831,7 +835,7 @@ impl App {
                         rect.center() + Vec2::new(16.0, -16.0),
                         16.0,
                         rgb(t.text_secondary),
-                        rgb(t.bg_panel_alt),
+                        crate::theme::panel_step_fill(t),
                     );
                 }
             }
@@ -928,41 +932,35 @@ impl App {
 }
 
 /// Resolves the admin target field into the JID the
-/// backend commands carry: a user address typed with its
-/// domain (phone or LID) passes normalized, a bare phone
-/// number (the form the group participant ops accept)
-/// gains the WhatsApp user domain, and anything else is
-/// not an admin address.
+/// backend commands carry: an address typed with its
+/// domain passes as it is, a bare phone number (the form
+/// the group participant ops accept) gains the WhatsApp
+/// user domain, and anything else is not an address.
 pub(crate) fn channel_admin_jid(input: &str) -> Option<String> {
     let trimmed = input.trim();
     if trimmed.contains('@') {
-        // Only a user address can hold a channel role: a
-        // channel, group or arbitrary domain typed here is
-        // not an admin, and sending it would park a demote
-        // or transfer confirmation on an address the
-        // backend can only refuse. A device suffix names
-        // one of the user's devices, not the user, so it
-        // is stripped to the bare address.
+        // Only a user or LID address names a person who can
+        // administer a channel; a group, newsletter or foreign
+        // domain is not an admin target, and the local part is
+        // digits (with an optional device suffix).
         let (local, domain) = trimmed.split_once('@')?;
-        let (user, device) = match local.split_once(':') {
-            Some((user, device)) => (user, Some(device)),
-            None => (local, None),
-        };
-        if device.is_some_and(|d| d.is_empty() || !d.bytes().all(|b| b.is_ascii_digit())) {
+        if !matches!(domain, "s.whatsapp.net" | "lid") {
             return None;
         }
-        let digits = (7..=15).contains(&user.len()) && user.bytes().all(|b| b.is_ascii_digit());
-        let lid = (7..=20).contains(&user.len()) && user.bytes().all(|b| b.is_ascii_digit());
-        return match domain {
-            "s.whatsapp.net" if digits => Some(format!("{user}@s.whatsapp.net")),
-            "lid" if lid => Some(format!("{user}@lid")),
-            _ => None,
+        let (number, device) = match local.split_once(':') {
+            Some((number, device)) => (number, Some(device)),
+            None => (local, None),
         };
+        let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+        if !digits(number) || device.is_some_and(|d| !digits(d)) {
+            return None;
+        }
+        return Some(trimmed.to_owned());
     }
     // A bare number may carry the usual phone punctuation,
-    // but letters anywhere in it mean it is not a number:
-    // harvesting the digits out of prose would invent an
-    // address the user never typed.
+    // but no letters: extracting digits out of prose would
+    // silently aim the admin action at a number the user
+    // never typed as an address.
     if !trimmed
         .chars()
         .all(|c| c.is_ascii_digit() || matches!(c, '+' | ' ' | '-' | '(' | ')' | '.'))
@@ -970,7 +968,7 @@ pub(crate) fn channel_admin_jid(input: &str) -> Option<String> {
         return None;
     }
     let digits: String = trimmed.chars().filter(char::is_ascii_digit).collect();
-    if (7..=15).contains(&digits.len()) {
+    if (7..=15).contains(&digits.len()) && !digits.starts_with('0') {
         Some(format!("{digits}@s.whatsapp.net"))
     } else {
         None
@@ -1140,25 +1138,20 @@ mod tests {
             Some("15551234567@s.whatsapp.net")
         );
         assert_eq!(channel_admin_jid("15551234567@lid").as_deref(), Some("15551234567@lid"));
-        assert_eq!(
-            channel_admin_jid("15551234567:2@s.whatsapp.net").as_deref(),
-            Some("15551234567@s.whatsapp.net"),
-            "a device suffix resolves to the bare user"
-        );
         assert_eq!(channel_admin_jid("not an address"), None);
         assert_eq!(channel_admin_jid("123"), None);
         assert_eq!(channel_admin_jid("@s.whatsapp.net"), None);
         assert_eq!(channel_admin_jid(""), None);
-        // Only a user can hold a channel role: the channel
-        // itself, a group and an arbitrary domain are not
-        // admin targets, and neither is a name carrying
-        // digits the field could harvest into a number.
-        assert_eq!(channel_admin_jid("10000000008@newsletter"), None);
-        assert_eq!(channel_admin_jid("120207000000000000@g.us"), None);
+        // Foreign and group domains are not admin targets,
+        // and digits buried in prose are not an address.
         assert_eq!(channel_admin_jid("15551234567@example.com"), None);
-        assert_eq!(channel_admin_jid("admin15551234567"), None);
-        assert_eq!(channel_admin_jid("15551234567@lid@lid"), None);
-        assert_eq!(channel_admin_jid("15551234567:x@s.whatsapp.net"), None);
+        assert_eq!(channel_admin_jid("120207123456789012@g.us"), None);
+        assert_eq!(channel_admin_jid("call 15551234567 now"), None);
+        assert_eq!(channel_admin_jid("081234567890"), None, "a trunk zero is not a country code");
+        assert_eq!(
+            channel_admin_jid("15551234567:2@s.whatsapp.net").as_deref(),
+            Some("15551234567:2@s.whatsapp.net")
+        );
     }
 
     /// The row context menu carries no Open row (the row

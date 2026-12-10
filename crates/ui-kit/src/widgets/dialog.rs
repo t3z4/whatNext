@@ -80,7 +80,11 @@ fn dialog_backdrop_at(
         .fixed_pos(egui::Pos2::ZERO)
         .show(ctx, |ui| {
             let screen = ui.ctx().content_rect();
-            let resp = ui.allocate_rect(screen, egui::Sense::click());
+            // Sense::CLICK without FOCUSABLE: the backdrop is a
+            // pointer-only dismiss surface (Escape is the keyboard
+            // path), so it must not take a Tab stop with no visible
+            // focus ring or accessible name inside the dialog.
+            let resp = ui.allocate_rect(screen, egui::Sense::CLICK);
             ui.painter().rect_filled(screen, 0.0, modal_backdrop(t, p));
             if resp.clicked() {
                 clicked = true;
@@ -303,5 +307,14 @@ mod tests {
                 "below={below}: a click on the scrim did not dismiss"
             );
         }
+    }
+
+    #[test]
+    fn backdrop_sense_clicks_without_taking_keyboard_focus() {
+        // The backdrop and the menu catcher share this sense:
+        // pointer dismissal stays, the invisible Tab stop goes.
+        let sense = egui::Sense::CLICK;
+        assert!(sense.senses_click());
+        assert!(!sense.is_focusable());
     }
 }

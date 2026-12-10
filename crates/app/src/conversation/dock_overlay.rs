@@ -9,7 +9,7 @@
 //! keeps its legacy size.
 
 use crate::state::App;
-use crate::theme::rgb;
+use crate::theme::{drawer_frame, rgb, DRAWER_INSET_X, DRAWER_INSET_Y};
 use core::theme::Tokens;
 use eframe::egui::{self, Stroke};
 
@@ -68,10 +68,63 @@ pub(super) fn paint_overlay_dock(
     );
     let mut dock_ui = root.new_child(
         egui::UiBuilder::new()
-            .max_rect(dock_rect.shrink2(egui::vec2(16.0, 12.0)))
+            .max_rect(
+                dock_rect.shrink2(egui::vec2(f32::from(DRAWER_INSET_X), f32::from(DRAWER_INSET_Y))),
+            )
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
     app.draw_dock_content(&mut dock_ui, exiting);
+}
+
+/// Single-pane: the dock is the only screen, at the zone's
+/// full width. Painting it as a right panel beside a central
+/// conversation left a sliver of the conversation and its
+/// floating composer bleeding past the dock's left edge at
+/// phone width; the phone anatomy is a screen swap, so the
+/// conversation is not drawn under it at all. Returns true
+/// when it painted, so the caller draws nothing else.
+pub(super) fn single_pane_dock(
+    app: &mut App,
+    root: &mut egui::Ui,
+    t: Tokens,
+    zone_rect: egui::Rect,
+    dock_w: f32,
+    exiting: bool,
+) -> bool {
+    if !app.shell.single_pane || dock_w <= 0.5 {
+        return false;
+    }
+    paint_overlay_dock(app, root, t, zone_rect, zone_rect.width(), exiting);
+    true
+}
+
+/// The inline dock column at desktop widths: a real third
+/// column the conversation shrinks around, with the seam
+/// separating it from the conversation column it narrows at
+/// the standard soft alpha like every panel seam.
+pub(super) fn paint_dock_column(
+    app: &mut App,
+    root: &mut egui::Ui,
+    t: Tokens,
+    dock_w: f32,
+    exiting: bool,
+) {
+    let panel = egui::Panel::right("profile_dock")
+        .exact_size(dock_w)
+        .resizable(false)
+        .frame(drawer_frame(t))
+        .show(root, |ui| {
+            app.draw_dock_content(ui, exiting);
+        });
+    let seam = rgb(t.border);
+    root.painter().vline(
+        panel.response.rect.left() + 0.5,
+        panel.response.rect.y_range(),
+        Stroke::new(
+            1.0_f32,
+            egui::Color32::from_rgba_unmultiplied(seam.r(), seam.g(), seam.b(), 100),
+        ),
+    );
 }
 
 #[cfg(test)]
