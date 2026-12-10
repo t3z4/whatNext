@@ -21,9 +21,9 @@ use eframe::egui::{self, RichText};
 mod catalog;
 mod hours;
 
-pub(crate) use catalog::draw_catalog_when_open;
 #[cfg(test)]
 pub(crate) use catalog::catalog_body;
+pub(crate) use catalog::draw_catalog_when_open;
 
 use hours::{day_hours_text, day_key, day_order, valid_interval};
 
