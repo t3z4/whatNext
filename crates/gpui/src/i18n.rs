@@ -758,6 +758,10 @@ pub const EN: &[(&str, &str)] = &[
     ("updates.viewed", "Viewed updates"),
     ("updates.viewed_by", "Viewed by"),
     (
+        "view_once.photo",
+        "View once photo. For your privacy, it opens only on your phone.",
+    ),
+    (
         "view_once.video",
         "View once video. For your privacy, it opens only on your phone.",
     ),
@@ -1363,6 +1367,10 @@ pub const ID: &[(&str, &str)] = &[
     ("updates.unmute", "Bunyikan pembaruan status"),
     ("updates.viewed", "Pembaruan yang telah dilihat"),
     ("updates.viewed_by", "Dilihat oleh"),
+    (
+        "view_once.photo",
+        "Foto lihat sekali. Demi privasi Anda, foto ini hanya terbuka di telepon Anda.",
+    ),
     (
         "view_once.video",
         "Video lihat sekali. Demi privasi Anda, video ini hanya terbuka di telepon Anda.",

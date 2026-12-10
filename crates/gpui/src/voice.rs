@@ -1228,6 +1228,7 @@ mod tests {
             reaction: None,
             media_bytes: None,
             view_once: false,
+            view_once_opened: false,
             edited: false,
             voice_secs: 0,
             voice_waveform: None,
