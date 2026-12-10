@@ -3746,3 +3746,52 @@ Main and staging are never touched. PR #624 stays draft.
   and live playback and live log out against a real
   linked account, plus the Indonesian deep settings
   paint on a real desktop window.
+
+- Batch 24 relink lane (branch
+  `feat/gpui-relink24-respawn`, base `c07740b`): the
+  seam batch 23 left open closes. The shell now holds
+  the host's respawn factory beside the one backend
+  spawn it launched with, and a `LoggedOut`, from the
+  confirmed log out or a phone-side unlink alike,
+  names itself ("The device was logged out.", the egui
+  notice) and arms the respawn; the fresh session
+  fires only once the old run has actually ended, its
+  event channel closed and drained through the new
+  port `session_ended`, so a failure reported behind
+  the logout still lands before the teardown, the egui
+  order. The old spawn drops before the factory runs,
+  the shell's account mirrors reset whole (chats,
+  contacts, settings drafts, statuses, channels,
+  communities, calls, business, staged files, pickers,
+  overlays, gates and every in-flight flag of the dead
+  run), and the fresh adapter starts with an empty
+  mirror by construction, so nothing of the ended
+  account paints, notifies or submits under the next
+  link. Pairing restarts on its own on the plain login
+  page, QR or code, with no relaunch; a connect that
+  fails parks on the failed phase instead of looping,
+  the egui failed-start rule. The host's fresh spawn
+  clears the persisted lock code, app-lock switch and
+  About standing from the slot settings document and,
+  for a real session, removes the slot archive and its
+  sidecars before reopening, so the next account
+  searches an empty archive and starts without a lock;
+  device-local preferences stand, and a fake session
+  leaves the archive file alone. Unit tests cover the
+  session-ended ordering behind `LoggedOut`, the
+  respawn decision (once, behind an ended logout,
+  factory required), the fresh adapter's empty mirror,
+  and the persisted-state and archive clearing. Gate
+  on the lane box (folk-upstash-24, allowing-fowl-81325,
+  cloned at `c07740b`, patch gzip sha256
+  `c8043cffbc207e238f281db622486cf6006f1861ed672761b9c43e1e208b2328`
+  verified identical local and box before applying):
+  fmt clean, clippy `--all-targets -D warnings` clean
+  with and without `headless-shots`, 559 tests passed
+  in both configurations (554 before, 5 new; 1 ignored
+  capture with the feature, 2 ignored doc tests).
+  Still
+  UNVERIFIED: live log out and relink against a real
+  linked account, by design no live session was
+  touched, and the connect screen's paint across the
+  respawn on a real window.

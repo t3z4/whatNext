@@ -346,6 +346,39 @@ fn wallpaper_photo_path(settings_file: &std::path::Path) -> std::path::PathBuf {
     settings_file.with_file_name("wallpaper.jpg")
 }
 
+/// Clears the ended account's persisted state from the
+/// slot settings document before a relink respawn reads
+/// it back: the lock code verifier and its app-lock
+/// switch (logging out is the documented recovery for a
+/// forgotten code, and a fresh link starts without one,
+/// the egui teardown) and the About emoji standing (the
+/// ended account's own-profile state). Device-local
+/// preferences in the same document (theme, wallpaper,
+/// notification switches, the update stamp) stand, the
+/// way the egui settings survive a logout. A missing or
+/// malformed document is already clear; every other key
+/// is preserved verbatim.
+pub fn clear_persisted_account_state(settings_file: &std::path::Path) {
+    let Ok(text) = std::fs::read_to_string(settings_file) else {
+        return;
+    };
+    let Ok(mut doc) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return;
+    };
+    let Some(object) = doc.as_object_mut() else {
+        return;
+    };
+    object.remove("lock_salt");
+    object.remove("lock_hash");
+    object.remove("my_about_emoji");
+    object.remove("my_about_expiry_secs");
+    object.insert("app_lock_enabled".to_owned(), serde_json::json!(false));
+    let tmp = settings_file.with_extension("json.tmp");
+    if std::fs::write(&tmp, doc.to_string()).is_ok() {
+        let _ = std::fs::rename(&tmp, settings_file);
+    }
+}
+
 /// How many archive hits one port search asks the store for. The
 /// port has no paging yet, so this bounds one result list the way
 /// the egui global search bounds its own.
@@ -951,6 +984,11 @@ pub struct LiveBackend {
     /// the wire `Disconnect` exactly once, the egui
     /// session rule.
     logout_requested: bool,
+    /// The wire event channel closed: the backend run
+    /// ended and every event it queued has been applied.
+    /// Set only by `poll` reading the closure, never
+    /// guessed from a logout alone.
+    events_closed: bool,
     own_jid: String,
     own_lid: String,
     last_error: Option<String>,
@@ -1184,6 +1222,7 @@ impl LiveBackend {
             connected_at: None,
             account: None,
             logout_requested: false,
+            events_closed: false,
             own_jid: String::new(),
             own_lid: String::new(),
             last_error: None,
@@ -1455,11 +1494,34 @@ impl LiveBackend {
     /// `drain_events`, which polls first) once per frame.
     pub fn poll(&mut self) -> usize {
         let mut applied = 0;
-        while let Ok(event) = self.events_rx.try_recv() {
-            self.apply_wire_event(event);
-            applied += 1;
+        loop {
+            match self.events_rx.try_recv() {
+                Ok(event) => {
+                    self.apply_wire_event(event);
+                    applied += 1;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    // The run ended; the channel returns
+                    // every queued event before reporting
+                    // the closure, so nothing the backend
+                    // said behind its LoggedOut is lost.
+                    self.events_closed = true;
+                    break;
+                }
+            }
         }
         applied
+    }
+
+    /// Whether the backend run has ended for good (see
+    /// the port's `session_ended`): the event channel
+    /// closed and its queue drained. Polls first, so the
+    /// answer never lags a closure already in hand.
+    #[must_use]
+    pub fn session_ended(&mut self) -> bool {
+        self.poll();
+        self.events_closed
     }
 
     /// Settles an in-flight own-profile save as failed
@@ -8791,6 +8853,13 @@ impl BackendPort for LiveBackend {
         LiveBackend::log_out(self)
     }
 
+    fn session_ended(&self) -> bool {
+        // The flag only moves in `poll`, which every
+        // `drain_events` runs first, so by the time the
+        // shell asks behind a drain the answer is current.
+        self.events_closed
+    }
+
     fn request_lists(&mut self) -> BackendResult<()> {
         LiveBackend::request_lists(self)
     }
@@ -9871,6 +9940,80 @@ mod tests {
         live.apply_wire_event(WireEvent::ConnectionLost { reason: "down".to_owned() });
         let _ = live.drain_events();
         assert!(live.can_log_out(), "lost but linked can log out");
+    }
+
+    #[test]
+    fn session_ends_only_after_the_channel_closes_and_drains() {
+        let (cmd_tx, _cmd_rx) = channel();
+        let (evt_tx, evt_rx) = channel();
+        let mut live = LiveBackend::new(BackendChannels { commands: cmd_tx, events: evt_rx });
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        let _ = live.drain_events();
+        // LoggedOut alone does not end the session: what
+        // the backend reports behind it (a deregistration
+        // failure) must still land before the teardown,
+        // the egui order.
+        evt_tx.send(WireEvent::LoggedOut).unwrap();
+        assert_eq!(live.drain_events(), vec![PortEvent::LoggedOut]);
+        assert!(!live.session_ended(), "channel still open, run not over");
+        evt_tx.send(WireEvent::Error { message: "deregistration failed".to_owned() }).unwrap();
+        drop(evt_tx);
+        let _ = live.drain_events();
+        assert_eq!(live.last_error(), Some("deregistration failed"));
+        assert!(live.session_ended(), "closed and drained ends the session");
+    }
+
+    #[test]
+    fn a_fresh_adapter_carries_none_of_the_ended_account() {
+        // The respawn seam: the shell drops the seeded
+        // adapter whole and the factory's fresh one starts
+        // with an empty mirror, so no chat, contact or
+        // profile of the ended account can paint under
+        // the next link.
+        let (old, _cmd_rx, _chat_id) = seeded();
+        assert_eq!(old.snapshot().chats().len(), 1);
+        let (fresh, _fresh_rx) = manual();
+        let snapshot = fresh.snapshot();
+        assert!(snapshot.chats().is_empty());
+        assert!(snapshot.settings.own_photo.is_none());
+        assert!(!fresh.can_log_out(), "nothing linked yet to log out");
+        assert_eq!(fresh.account(), None);
+    }
+
+    #[test]
+    fn clearing_persisted_account_state_keeps_local_preferences() {
+        let dir =
+            std::env::temp_dir().join(format!("whatNext-gpui-relink-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        std::fs::write(
+            &path,
+            serde_json::json!({
+                "theme": "Light",
+                "lock_salt": "salt",
+                "lock_hash": "digest",
+                "app_lock_enabled": true,
+                "my_about_emoji": "wave",
+                "my_about_expiry_secs": 3600,
+                "update_last_check": 42,
+            })
+            .to_string(),
+        )
+        .unwrap();
+        clear_persisted_account_state(&path);
+        let doc: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(doc.get("lock_salt").is_none());
+        assert!(doc.get("lock_hash").is_none());
+        assert_eq!(doc["app_lock_enabled"], false);
+        assert!(doc.get("my_about_emoji").is_none());
+        assert!(doc.get("my_about_expiry_secs").is_none());
+        assert_eq!(doc["theme"], "Light", "device preference stands");
+        assert_eq!(doc["update_last_check"], 42);
+        // A missing document is already clear.
+        clear_persisted_account_state(&dir.join("missing.json"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

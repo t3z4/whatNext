@@ -37,7 +37,8 @@ use std::time::Instant;
 
 use gpui::{prelude::*, App, QuitMode};
 use gpui_app::{
-    desktop, emoji_font, live::LiveBackend, platform, r#virtual, shell, storage::StorageRoots,
+    backend::BackendPort, desktop, emoji_font, live::LiveBackend, platform, r#virtual, shell,
+    storage::StorageRoots,
 };
 
 /// Resident set size of this process from `/proc`, Linux
@@ -158,8 +159,23 @@ fn open_archive(data_dir: &std::path::Path) -> ([u8; 32], Option<gpui_app::live:
 /// carries it. The wake callback is a no-op: the shell polls
 /// the adapter on its own cadence, because the entity does
 /// not exist yet when the worker spawns.
-fn spawn_live() -> LiveBackend {
+fn spawn_live(fresh: bool) -> LiveBackend {
     let data_dir = backend::data_dir();
+    if fresh {
+        // A relink respawn after a log out: the ended
+        // account's persisted lock and About standing
+        // clear before the settings document is read
+        // back, and a real session's archive is removed
+        // before it is reopened, so the next account
+        // starts on an empty archive and no lock, the
+        // egui end-of-session teardown. A fake session
+        // never owned an archive and leaves the file
+        // alone. Local preferences stand.
+        let slot_dir = data_dir.join("accounts").join(ACCOUNT_ID);
+        gpui_app::live::clear_persisted_account_state(&slot_dir.join("settings.json"));
+        #[cfg(feature = "whatsapp")]
+        gpui_app::storage::remove_archive_files(&slot_dir);
+    }
     #[cfg(feature = "archive")]
     let (db_key, archive_search) = open_archive(&data_dir);
     #[cfg(not(feature = "archive"))]
@@ -172,7 +188,7 @@ fn spawn_live() -> LiveBackend {
     let channels = {
         eprintln!(
             "whatNext-gpui: live shell with the real WhatsApp session on the gpui account \
-             slot; pairing QR is not in the shell yet, so only a stored session can link"
+             slot; a stored session restores, otherwise the connect screen pairs by QR or code"
         );
         backend::spawn_backend(
             || Box::new(backend::WhatsappBackend) as Box<dyn backend::Backend>,
@@ -305,7 +321,12 @@ fn main() {
                 if demo {
                     shell::Shell::new(window, cx)
                 } else {
-                    shell::Shell::live(window, cx, spawn_live())
+                    shell::Shell::live(
+                        window,
+                        cx,
+                        spawn_live(false),
+                        Box::new(|| Box::new(spawn_live(true)) as Box<dyn BackendPort>),
+                    )
                 }
             });
             // The cold-start link rides the shell queue

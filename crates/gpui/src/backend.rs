@@ -2846,6 +2846,19 @@ pub trait BackendPort {
         Err(BackendError::Unsupported("log out"))
     }
 
+    /// Whether the backend run has ended for good: its
+    /// event channel closed after every queued event was
+    /// delivered. The shell respawns a fresh session for
+    /// relinking only once this stands behind a
+    /// [`BackendEvent::LoggedOut`], the egui order, so a
+    /// failure the backend reports behind the logout (a
+    /// deregistration error) is applied before the
+    /// teardown instead of dying with the old spawn. A
+    /// backend with no run to end (the demo) never ends.
+    fn session_ended(&self) -> bool {
+        false
+    }
+
     /// Asks the backend for the About line and profile
     /// photo of the named direct chats, the rows a picker
     /// or list is about to paint. Fetch-once per identity:
