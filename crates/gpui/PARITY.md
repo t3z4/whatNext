@@ -1415,3 +1415,39 @@ Main and staging are never touched. PR #624 stays draft.
   the update offer and ready states, a second stored
   account in the switcher, measured storage usage, and
   the video transport.
+- Batch 15 gallery keyboard lane (branch
+  `fix/gpui-gallery-keyboard-menu`, base `7147331`): the
+  keyboard access to the gallery item menu that the batch
+  14 anatomy lane left UNVERIFIED now stands in
+  `media.rs`. Gallery tiles and document or link rows are
+  tab stops with a button role, a label and the announced
+  Shift+F10 shortcut; the Menu key and Shift+F10 open the
+  same item menu a right click or the row menu control
+  opens, through the same `OpenItemMenu` action, and
+  retarget it when another tile holds focus. Escape on a
+  focused tile unwinds menu, viewer, then selection, the
+  `GalleryState::escape` order, because the shell root
+  key handler only runs while the shell itself holds
+  focus. The key decision is the pure `gallery_tile_key`
+  and `is_item_menu_key` pair, unit tested for the Menu
+  and contextmenu spellings, plain F10, modified chords,
+  the viewer covering the gallery, and each Escape layer.
+  The disc audit found the tile overlays already
+  consistent across the gallery, the sticker picker and
+  the favorites grid, so no visual change: play center,
+  duration bottom right, starred bottom left, progress on
+  the bottom edge, the sticker favorite disc top right
+  and the selection disc top left, with selection painted
+  last. `TileDisc`, `DiscAnchor` and
+  `TILE_DISC_PAINT_ORDER` name that vocabulary, the
+  gallery cell builds its overlays by walking the order,
+  and a unit test locks the anchors, their pairwise
+  separation and the paint order. Gate on the lane box
+  (folk-upstash-133, vocal-mosquito-97487, media.rs hash
+  verified identical to the lane head): `cargo fmt
+  --check` clean, clippy `-p gpui-app --all-targets -D
+  warnings` clean, 443 tests passed (3 new), 2 ignored.
+  Still UNVERIFIED: the Menu key, Shift+F10, tab order
+  and any focus ring in a real GPU window, and the exact
+  key name each platform backend reports for the Menu
+  key.
