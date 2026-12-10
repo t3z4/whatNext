@@ -7230,6 +7230,136 @@ mod tests {
     }
 
     #[test]
+    fn indonesian_deep_settings_labels_resolve_from_the_id_table() {
+        // The Indonesian paint must stand on Indonesian
+        // strings, never on the English fallback `label`
+        // keeps for a key the catalog has not grown yet.
+        // Every key the deep settings name through a typed
+        // seam (page titles, root rows, privacy audiences)
+        // plus the long prose each shot page paints is
+        // looked up in the Indonesian table directly: a key
+        // missing there fails here even though `label`
+        // would quietly paint English, and the resolved
+        // value must be the table's own, not the fallback.
+        let id_table = Locale::Id.table();
+        let mut pairs: Vec<(&'static str, &'static str)> = Vec::new();
+        for page in [
+            SettingsPage::Root,
+            SettingsPage::Account,
+            SettingsPage::Profile,
+            SettingsPage::Privacy,
+            SettingsPage::BlockedContacts,
+            SettingsPage::LockedChats,
+            SettingsPage::DefaultTimer,
+            SettingsPage::Chats,
+            SettingsPage::ThemePicker,
+            SettingsPage::Wallpaper,
+            SettingsPage::FontSize,
+            SettingsPage::Backup,
+            SettingsPage::ChatHistory,
+            SettingsPage::Notifications,
+            SettingsPage::Storage,
+            SettingsPage::ManageStorage,
+            SettingsPage::Shortcuts,
+            SettingsPage::Help,
+            SettingsPage::Advanced,
+            SettingsPage::CustomTheme,
+            SettingsPage::AppLockSetup,
+        ] {
+            pairs.push((page.title_key(), page.title()));
+        }
+        for kind in [
+            AudienceKind::LastSeen,
+            AudienceKind::ProfilePhoto,
+            AudienceKind::About,
+            AudienceKind::Status,
+            AudienceKind::Groups,
+            AudienceKind::Calls,
+        ] {
+            pairs.push((kind.title_key(), kind.title()));
+            pairs.push((
+                SettingsPage::PrivacyAudience(kind).title_key(),
+                SettingsPage::PrivacyAudience(kind).title(),
+            ));
+        }
+        for audience in [
+            Audience::Everyone,
+            Audience::MyContacts,
+            Audience::MyContactsExcept,
+            Audience::OnlyShareWith,
+            Audience::CloseFriends,
+            Audience::Nobody,
+        ] {
+            pairs.push((audience.label_key(), audience.label()));
+        }
+        for online in OnlineAudience::ALL {
+            pairs.push((online.label_key(), online.label()));
+        }
+        for entry in ROOT_WHATSAPP.iter().chain(ROOT_WHATNEXT) {
+            pairs.push((entry.title_key, entry.title));
+            pairs.push((entry.subtitle_key, entry.subtitle));
+        }
+        // The long Indonesian prose the shot pages wrap at
+        // the fixed 440 pt panel width, one or more per
+        // painted page, named by key with the English
+        // catalog value as the fallback that must not win.
+        for key in [
+            "settings.panel_search",
+            "settings.account_security",
+            "settings.security_notifications_caption",
+            "privacy.read_receipts_caption",
+            "privacy.last_seen_footnote",
+            "chats_page.chat_settings",
+            "notifications.permission_note",
+            "settings.media_auto_download_note",
+            "settings.storage_note",
+            "settings.download_wifi_mobile",
+            "help_page.unofficial_note",
+            "app_lock.caption",
+        ] {
+            pairs.push((key, i18n::t(key, Locale::En)));
+        }
+        let mut checked = 0_usize;
+        for (key, fallback) in pairs {
+            let indonesian = id_table
+                .iter()
+                .find(|(candidate, _)| *candidate == key)
+                .map(|(_, value)| *value)
+                .unwrap_or_else(|| panic!("{key} missing from the indonesian table"));
+            assert_eq!(
+                label(key, fallback, Locale::Id),
+                indonesian,
+                "{key} resolved away from its indonesian string"
+            );
+            // One cognate stands identical in both
+            // catalogs by native wording, not by fallback:
+            // the privacy Status row. Everything else must
+            // differ from the English it replaces.
+            if key != "privacy.status_row" {
+                assert_ne!(
+                    indonesian, fallback,
+                    "{key} indonesian value is the english fallback standing"
+                );
+            }
+            checked += 1;
+        }
+        assert!(checked >= 70, "deep settings id sweep shrank: {checked}");
+        // Named anchors, so a catalog edit that swaps a
+        // value for another Indonesian string still shows.
+        assert_eq!(label("nav.settings", "Settings", Locale::Id), "Pengaturan");
+        assert_eq!(
+            label("settings.storage_data", "Storage and data", Locale::Id),
+            "Penyimpanan dan data"
+        );
+        assert_eq!(
+            label("settings.panel_shortcuts", "Keyboard shortcuts", Locale::Id),
+            "Pintasan keyboard"
+        );
+        assert_eq!(label("app_lock.title", "App lock", Locale::Id), "Kunci aplikasi");
+        assert_eq!(label("appearance.theme", "Theme", Locale::Id), "Tema");
+    }
+
+    #[test]
     fn shortcut_table_lists_bound_chords() {
         assert_eq!(SHORTCUTS.len(), 26);
         assert!(SHORTCUTS.iter().all(|row| !row.chord.is_empty()));

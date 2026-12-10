@@ -3746,3 +3746,46 @@ Main and staging are never touched. PR #624 stays draft.
   and live playback and live log out against a real
   linked account, plus the Indonesian deep settings
   paint on a real desktop window.
+
+- Batch 25 Indonesian settings shots lane (branch
+  `feat/gpui-idshots25`, base `c07740b`): the batch 23
+  Indonesian deep settings paint now stands on headless
+  evidence instead of catalog tests alone. The shots
+  driver carries a locale seam (`ShotView::with_locale`)
+  and repaints the ten deep settings pages (root,
+  account, privacy, chats, notifications, storage,
+  shortcuts, help, theme, app lock) in Indonesian in
+  light and dark at the same 440 by 900 panel framing
+  as their English pairs, 68 shots growing to 88. The
+  capture test asserts every Indonesian shot differs
+  from its English pair in file bytes and mean pixels
+  at identical size, so an English fallback standing in
+  for the locale would fail the run, and a settings
+  test resolves the typed-seam keys (page titles, root
+  rows, privacy audiences, the long prose each page
+  wraps) directly against the Indonesian table, never
+  through the English fallback, with named anchors
+  (Pengaturan, Penyimpanan dan data, Pintasan
+  keyboard, Kunci aplikasi, Tema). The catalog audit
+  behind it: 232 unique label keys in the deep
+  settings, none missing from the Indonesian table,
+  and the one value identical in both locales is the
+  native cognate Status. Overflow was checked on the
+  painted shots, not assumed: OCR over all twenty
+  Indonesian shots found no ellipsis truncation, the
+  long prose wraps inside the fixed panel, and the
+  widest segmented label (Wi-Fi + data seluler) paints
+  whole, so no anatomy change was needed and none was
+  made. Gate on the lane box (folk-upstash-idshots25,
+  on-panther-04190, fresh clone of the base, patch
+  sha256 `f22709dbfdea520dbcf9ffecf3139916cc2e8abbdfbc492d9ec4305b2d8f887b`
+  verified identical local and box, dev packages
+  including dbus, cmake and xcb installed on the box):
+  fmt clean, clippy `--all-targets -D warnings` clean
+  with and without `headless-shots`, 555 tests passed
+  in both configurations (1 ignored capture with the
+  feature, 2 ignored doc tests in both), and the
+  headless capture wrote 88 shots, exit 0. Still
+  UNVERIFIED: the Indonesian deep settings paint on a
+  real desktop GPU window; the headless CPU raster
+  proves layout, tokens and text, not GPU compositing.
