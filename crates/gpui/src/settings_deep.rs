@@ -986,6 +986,19 @@ impl SettingsDeepState {
         }
     }
 
+    /// The same values standing on `page`. State is `Copy`, so
+    /// a caller that routes straight to one page (the theme
+    /// picker from a theme door, app lock setup from a lock
+    /// door) paints that page without mutating the page its
+    /// own settings panel stands on; every other value, the
+    /// standing theme choice and app lock stage included,
+    /// carries over untouched.
+    #[must_use]
+    pub const fn at_page(mut self, page: SettingsPage) -> Self {
+        self.page = page;
+        self
+    }
+
     /// The standing switch value for a toggle identity.
     #[must_use]
     pub const fn toggle_value(&self, toggle: SettingToggle) -> bool {
@@ -1683,6 +1696,64 @@ pub fn render<T: 'static>(
                 .pb(px(theme.spacing.s6))
                 .child(body),
         )
+}
+
+/// Render one named page from the caller's standing values,
+/// whatever page `props.state` itself stands on. This is the
+/// entry a shell door outside the settings panel calls: it
+/// paints the same panel [`render`] paints (header with the
+/// page's back step included), only the page is named by the
+/// caller instead of read from state, and the caller's state
+/// is not mutated. Actions still report through `on_action`,
+/// so a tap on the back arrow arrives as
+/// [`SettingsAction::Back`] and the caller decides where
+/// back leads from a door that never opened the panel.
+pub fn render_page<T: 'static>(
+    page: SettingsPage,
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let state = props.state.at_page(page);
+    let props = SettingsDeepProps { state: &state, ..*props };
+    render(&props, cx, on_action)
+}
+
+/// The theme picker page (system, light, dark, with preview)
+/// from the caller's standing values; [`render_page`] named
+/// for the theme door. The standing choice paints selected
+/// from `props.state.theme_choice`, never from the scheme
+/// alone, so a system choice stays visibly system.
+pub fn render_theme_picker<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    render_page(SettingsPage::ThemePicker, props, cx, on_action)
+}
+
+/// The whatNext custom theme page from the caller's standing
+/// values; [`render_page`] named for its door.
+pub fn render_custom_theme<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    render_page(SettingsPage::CustomTheme, props, cx, on_action)
+}
+
+/// The whatNext app lock setup page from the caller's
+/// standing values; [`render_page`] named for its door.
+/// Setup only: this page arms, changes and turns off the
+/// lock code. It is not the unlock screen a locked window
+/// shows, and a caller routing a lock-now door here would
+/// paint the setup switch where the code prompt belongs.
+pub fn render_app_lock_setup<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    render_page(SettingsPage::AppLockSetup, props, cx, on_action)
 }
 
 /// Page header: back arrow left of the title on drilled
@@ -4435,6 +4506,32 @@ mod tests {
         // Root rows never mix the families.
         assert!(ROOT_WHATSAPP.iter().all(|entry| !entry.page.is_whatnext()));
         assert!(ROOT_WHATNEXT.iter().all(|entry| entry.page.is_whatnext()));
+    }
+
+    #[test]
+    fn at_page_moves_only_the_page() {
+        // The door entry points paint a named page from the
+        // standing values: the page moves, nothing else does,
+        // and the caller's own state keeps standing where it
+        // was.
+        let state = SettingsDeepState {
+            theme_choice: ThemeChoice::Dark,
+            app_lock_enabled: true,
+            app_lock_stage: AppLockStage::Create,
+            pin_len: 3,
+            ..SettingsDeepState::default()
+        };
+        for page in
+            [SettingsPage::ThemePicker, SettingsPage::CustomTheme, SettingsPage::AppLockSetup]
+        {
+            let moved = state.at_page(page);
+            assert_eq!(moved.page, page);
+            assert_eq!(moved.theme_choice, ThemeChoice::Dark);
+            assert!(moved.app_lock_enabled);
+            assert_eq!(moved.app_lock_stage, AppLockStage::Create);
+            assert_eq!(moved.pin_len, 3);
+        }
+        assert_eq!(state.page, SettingsPage::Root, "the standing state never moved");
     }
 
     #[test]
