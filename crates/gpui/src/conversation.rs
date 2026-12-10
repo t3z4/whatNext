@@ -1628,8 +1628,7 @@ mod tests {
         let mut location = model.messages_for(ChatId(1))[0].clone();
         location.kind = MessageKind::Location;
         location.body = "Studio".to_owned();
-        location.media_bytes =
-            Some(std::sync::Arc::from(crate::model::DEMO_PHOTO_PNG));
+        location.media_bytes = Some(std::sync::Arc::from(crate::model::DEMO_PHOTO_PNG));
         let rows = build_rows(&chat, &[&location], model.now_minutes(), None);
         let row = rows
             .iter()
