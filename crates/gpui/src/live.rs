@@ -122,12 +122,13 @@ use backend::{
 };
 
 use crate::backend::{
-    BackendError, BackendEvent as PortEvent, BackendPort, BackendResult, SearchHit,
+    assemble_snapshot, BackendError, BackendEvent as PortEvent, BackendPort, BackendResult,
+    SearchHit,
 };
 use crate::model::{
     format_clock, Call, CallDirection, CallId, CallKind, Channel, ChannelId, Chat, ChatFilter,
-    ChatId, ChatKind, Community, CommunityId, Message, MessageId, MessageKind, MessageStatus,
-    Privacy, Sender, Settings, StatusId, StatusUpdate, MAX_PINNED_CHATS,
+    ChatId, ChatKind, Community, CommunityId, DemoModel, Message, MessageId, MessageKind,
+    MessageStatus, Privacy, Sender, Settings, StatusId, StatusUpdate, MAX_PINNED_CHATS,
 };
 
 /// The broadcast address statuses arrive under. It is never a
@@ -1658,6 +1659,25 @@ impl BackendPort for LiveBackend {
         self.poll();
         std::mem::take(&mut self.pending)
     }
+
+    fn connect(&mut self) -> BackendResult<()> {
+        LiveBackend::connect(self)
+    }
+
+    fn request_lists(&mut self) -> BackendResult<()> {
+        LiveBackend::request_lists(self)
+    }
+
+    /// The cache assembled on the wall clock, in the same
+    /// whole minutes the wire timestamps map to. The port
+    /// carries no timezone offset yet, so clock labels read
+    /// UTC until that vocabulary lands.
+    fn snapshot(&self) -> DemoModel {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| i64::try_from(elapsed.as_secs() / 60).unwrap_or(0));
+        assemble_snapshot(self, Some(now))
+    }
 }
 
 #[cfg(test)]
@@ -2297,6 +2317,19 @@ mod tests {
         assert_eq!(hits[0].chat_name, "Sarah Miller");
         assert_eq!(hits[0].message.body, "archived notes here");
         assert!(live.search_messages("absent").is_empty());
+    }
+
+    #[test]
+    fn snapshot_assembles_the_cache_on_the_wall_clock() {
+        let (live, _cmd_rx, chat_id) = seeded();
+        let snapshot = live.snapshot();
+        assert_eq!(snapshot.chats().len(), 1);
+        assert_eq!(snapshot.chats()[0].name, "Sarah Miller");
+        assert_eq!(snapshot.messages_for(chat_id).len(), 1);
+        assert_eq!(snapshot.unread_badge_count(), 2);
+        // Wall-clock minutes, far past the 2023 fixture rows.
+        assert!(snapshot.now_minutes() > 1_700_000_300 / 60);
+        assert_eq!(snapshot.selected_chat(), None);
     }
 
     #[test]
