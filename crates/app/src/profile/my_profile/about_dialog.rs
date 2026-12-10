@@ -203,14 +203,15 @@ pub(super) fn draw_about_dialog(
                                 ui.horizontal_wrapped(|ui| {
                                     for group in crate::rich_ui::emoji::GROUPS {
                                         for (glyph, _) in group.emoji {
-                                            if ui
-                                                .add(
-                                                    egui::Button::new(
-                                                        RichText::new(*glyph).size(20.0),
-                                                    )
-                                                    .frame(false),
-                                                )
-                                                .clicked()
+                                            if crate::widgets::emoji_cell(
+                                                ui,
+                                                t,
+                                                glyph,
+                                                20.0,
+                                                33.0,
+                                                ("about_emoji", group.label_key, *glyph),
+                                            )
+                                            .clicked()
                                             {
                                                 emoji = (*glyph).to_owned();
                                                 emoji_open = false;
