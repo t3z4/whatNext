@@ -911,15 +911,15 @@ impl crate::state::App {
             return;
         }
         let source = if let Some((path, _)) = self.media.video_files.get(&msg_id) {
-            crate::video::VideoSource::File(std::path::PathBuf::from(path))
+            video::VideoSource::File(std::path::PathBuf::from(path))
         } else if let Some(bytes) = self.media.video_bytes.get(&msg_id) {
-            crate::video::VideoSource::Bytes(bytes.clone())
+            video::VideoSource::Bytes(bytes.clone())
         } else {
             return;
         };
         let info =
-            crate::video::VideoInfo { width: 0, height: 0, duration_secs: f64::from(seconds) };
-        let mut player = crate::video::VideoPlayer::start(msg_id, source, info);
+            video::VideoInfo { width: 0, height: 0, duration_secs: f64::from(seconds) };
+        let mut player = video::VideoPlayer::start(msg_id, source, info);
         // A GIF plays on sight and loops (the viewer's pump
         // restarts it at the end): it is not a video the user
         // transports, it is a moving picture. With animated

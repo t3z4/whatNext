@@ -2856,7 +2856,7 @@ impl App {
         let (thumbnail, seconds) = match kind {
             backend::MediaKind::Photo => (crate::media::jpeg_thumbnail(&data), 0),
             _ => {
-                let seconds = crate::video::demux(&data)
+                let seconds = video::demux(&data)
                     .map(|d| d.info.duration_secs.round() as u32)
                     .unwrap_or(0);
                 (crate::media::video_poster_jpeg(&data).unwrap_or_default(), seconds)
