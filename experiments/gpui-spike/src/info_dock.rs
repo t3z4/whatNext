@@ -1,0 +1,1445 @@
+//! The right info drawer: contact info and group info, sliced
+//! 1:1 from the settled egui dock (`crates/app/src/profile/`)
+//! in the WhatsApp native anatomy.
+//!
+//! Placement contract: this renders a fixed-width column, never
+//! an overlay and never a modal. The caller puts it in the
+//! shell's flex row as the third column, so opening it pushes
+//! the conversation narrower (wrap), exactly the native drawer
+//! behaviour; only a genuinely narrow window may overlay it,
+//! and that decision stays with the shell. Sub-pages drill
+//! inside the dock: the caller swaps [`InfoSubpage`] and the
+//! header's left control becomes a back arrow, the native
+//! placement for media, starred, notifications, disappearing
+//! messages, encryption and chat lock. Nothing here opens a
+//! popup.
+//!
+//! Stateless, like `primitives`: the caller entity owns the
+//! chat, the current sub-page and every toggle, and receives
+//! one [`InfoAction`] per click through a plain function
+//! pointer wired with `Context::listener`. Rows whose data the
+//! caller has not loaded render as empty states, never
+//! invented members, media or security codes. Glyphs stand in
+//! for the WDS SVG icons until the asset pipeline lands, the
+//! same stand-in `surfaces` uses.
+//!
+//! Anatomy ported from the egui dock, not reinvented: 408 pt
+//! column (`DOCK_WIDTH`), 64 pt header with the close control
+//! left of the title, 96 pt centred avatar, action circles,
+//! 42 pt rows with the label on the 38 pt grid line, hairlines
+//! inset to the label, and the native row order per kind.
+//! Contact: media entry, starred, mute, disappearing, chat
+//! lock, encryption, favorite, clear, block, report, delete.
+//! Group: description, media entry, starred, notification
+//! settings, encryption, disappearing, chat lock, members,
+//! favorite, clear, exit. There is no group report row:
+//! reports in this client are per message, matching the egui
+//! dock's ruling.
+
+use gpui::{div, prelude::*, px, AnyElement, Context, Div};
+
+use crate::model::{Chat, ChatKind};
+use crate::theme::Theme;
+
+/// Drawer width in points, divider included. The widest panel
+/// the three-column layout gives the info surface (egui
+/// `DOCK_WIDTH`, widened from 360 by owner ruling).
+pub const WIDTH: f32 = 408.0;
+/// Simple row height (egui `DOCK_ROW_H`).
+pub const ROW_H: f32 = 42.0;
+/// Identity avatar diameter (egui profile header).
+pub const AVATAR: f32 = 96.0;
+
+// ----------------------------------------------------------------
+// Vocabulary
+// ----------------------------------------------------------------
+
+/// Which page the dock body shows. `Root` is the info body;
+/// every other variant drills inside the dock and returns to
+/// `Root` through the header back arrow. The caller owns the
+/// current value; rows only ask for a change via
+/// [`InfoAction::OpenSubpage`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum InfoSubpage {
+    /// Contact info / group info body.
+    #[default]
+    Root,
+    /// Media, links and docs gallery, on one tab.
+    Media(MediaTab),
+    /// This chat's starred messages.
+    Starred,
+    /// Notification settings (the mute toggle lives here for
+    /// groups, the native placement).
+    Notifications,
+    /// Disappearing-messages duration picker.
+    Disappearing,
+    /// Encryption verification page.
+    Encryption,
+    /// Chat lock page.
+    ChatLock,
+}
+
+impl InfoSubpage {
+    /// Header title. The root title follows the chat kind, the
+    /// native "Contact info" / "Group info" pair.
+    #[must_use]
+    pub const fn title(self, kind: ChatKind) -> &'static str {
+        match self {
+            Self::Root => match kind {
+                ChatKind::Direct => "Contact info",
+                ChatKind::Group => "Group info",
+            },
+            Self::Media(_) => "Media, links and docs",
+            Self::Starred => "Starred messages",
+            Self::Notifications => "Notification settings",
+            Self::Disappearing => "Disappearing messages",
+            Self::Encryption => "Encryption",
+            Self::ChatLock => "Chat lock",
+        }
+    }
+
+    /// Where the header's left control leads: `None` at the
+    /// root, where that control is the close X instead.
+    #[must_use]
+    pub const fn parent(self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            _ => Some(Self::Root),
+        }
+    }
+}
+
+/// One tab of the media gallery sub-page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum MediaTab {
+    /// Photos and videos grid.
+    #[default]
+    Media,
+    /// Shared links list.
+    Links,
+    /// Shared documents list.
+    Docs,
+}
+
+impl MediaTab {
+    /// All tabs in native order.
+    pub const ALL: [Self; 3] = [Self::Media, Self::Links, Self::Docs];
+
+    /// Tab label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Media => "Media",
+            Self::Links => "Links",
+            Self::Docs => "Docs",
+        }
+    }
+
+    /// Empty-state pair (title, caption) for a tab with no
+    /// loaded items, in the native wording.
+    #[must_use]
+    pub const fn empty(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Media => ("No media", "Media shared in this chat will appear here."),
+            Self::Links => ("No links", "Links shared in this chat will appear here."),
+            Self::Docs => ("No documents", "Documents shared in this chat will appear here."),
+        }
+    }
+}
+
+/// Disappearing-messages duration, the native four-step set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Disappearing {
+    /// Timer off.
+    #[default]
+    Off,
+    /// 24 hours.
+    Hours24,
+    /// 7 days.
+    Days7,
+    /// 90 days.
+    Days90,
+}
+
+impl Disappearing {
+    /// All durations in native order.
+    pub const ALL: [Self; 4] = [Self::Off, Self::Hours24, Self::Days7, Self::Days90];
+
+    /// Row label, also the value under the root row.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::Hours24 => "24 hours",
+            Self::Days7 => "7 days",
+            Self::Days90 => "90 days",
+        }
+    }
+}
+
+/// Media / links / docs counts for the entry row's total,
+/// computed by the caller from the loaded conversation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct MediaCounts {
+    /// Photos and videos.
+    pub media: usize,
+    /// Shared links.
+    pub links: usize,
+    /// Shared documents.
+    pub docs: usize,
+}
+
+impl MediaCounts {
+    /// The total the entry row prints.
+    #[must_use]
+    pub const fn total(self) -> usize {
+        self.media + self.links + self.docs
+    }
+
+    /// The count behind one gallery tab.
+    #[must_use]
+    pub const fn of(self, tab: MediaTab) -> usize {
+        match tab {
+            MediaTab::Media => self.media,
+            MediaTab::Links => self.links,
+            MediaTab::Docs => self.docs,
+        }
+    }
+}
+
+/// One group member row, caller-resolved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Member<'a> {
+    /// Display name.
+    pub name: &'a str,
+    /// About / phone line under the name; empty hides it.
+    pub subtitle: &'a str,
+    /// Carries the admin badge.
+    pub admin: bool,
+}
+
+/// One starred-message row on the starred sub-page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StarredEntry<'a> {
+    /// Sender line ("You" for own messages, caller-resolved).
+    pub sender: &'a str,
+    /// Date label beside the sender.
+    pub meta: &'a str,
+    /// Message snippet, already redacted by the caller where
+    /// the message kind demands it.
+    pub snippet: &'a str,
+}
+
+/// One gallery item on the media sub-page: a tile caption for
+/// media, a title/subtitle row for links and docs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GalleryItem<'a> {
+    /// Caption or title.
+    pub title: &'a str,
+    /// Subtitle; empty hides it.
+    pub subtitle: &'a str,
+}
+
+/// Everything the dock can ask the caller to do. Confirmations
+/// for the destructive tail (clear, block, report, delete,
+/// exit) are the caller's dialogs; the dock only reports the
+/// tap, in the native order those rows stand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InfoAction {
+    /// Header X at the root: close the drawer.
+    Close,
+    /// Header back arrow on a sub-page: return to the root.
+    Back,
+    /// Drill into a sub-page inside the dock.
+    OpenSubpage(InfoSubpage),
+    /// Audio call action circle.
+    AudioCall,
+    /// Video call action circle.
+    VideoCall,
+    /// Search action circle: search inside this chat.
+    SearchInChat,
+    /// Mute toggle flipped (root row for contacts, the
+    /// notifications page for groups).
+    ToggleMute,
+    /// Chat lock toggle flipped on its page.
+    ToggleChatLock,
+    /// A disappearing duration was picked.
+    SetDisappearing(Disappearing),
+    /// A starred entry was tapped: locate it in the
+    /// conversation. Index into the caller's starred slice.
+    OpenStarred(usize),
+    /// A gallery item was tapped. Index into the caller's
+    /// gallery slice for the open tab.
+    OpenGalleryItem(usize),
+    /// A member row was tapped. Index into the caller's
+    /// member slice.
+    OpenMember(usize),
+    /// Favourite row: add or remove, caller reads the chat.
+    ToggleFavorite,
+    /// Clear chat row (danger).
+    ClearChat,
+    /// Block / unblock row, contacts only (danger).
+    ToggleBlock,
+    /// Report row, contacts only (danger).
+    Report,
+    /// Delete chat row, contacts only (danger tail).
+    DeleteChat,
+    /// Exit group row, groups only (danger tail).
+    ExitGroup,
+}
+
+/// The trailing danger row each kind closes with.
+#[must_use]
+pub const fn trailing_danger(kind: ChatKind) -> InfoAction {
+    match kind {
+        ChatKind::Direct => InfoAction::DeleteChat,
+        ChatKind::Group => InfoAction::ExitGroup,
+    }
+}
+
+/// Callback into the caller entity, one action per tap. A
+/// plain function pointer, like `primitives::PickHandler`, so
+/// the dock stays stateless and ownership stays in one place.
+pub type InfoHandler<T> = fn(&mut T, InfoAction, &mut Context<T>);
+
+// ----------------------------------------------------------------
+// Props
+// ----------------------------------------------------------------
+
+/// Everything one frame of the dock paints. Build with
+/// [`InfoDockProps::new`] and set the fields the caller has
+/// loaded; unloaded data stays at its empty default and
+/// renders as the native empty state.
+#[derive(Debug, Clone, Copy)]
+pub struct InfoDockProps<'a> {
+    /// Tokens for the active scheme; light and dark paint
+    /// through the same code.
+    pub theme: Theme,
+    /// The chat whose info stands open. Name, subtitle, kind,
+    /// mute and favorite read from here.
+    pub chat: &'a Chat,
+    /// Current page inside the dock.
+    pub subpage: InfoSubpage,
+    /// Contact About text, when the contact carries one.
+    pub about: Option<&'a str>,
+    /// Group description; `None` prints the native
+    /// "No description yet." line.
+    pub description: Option<&'a str>,
+    /// Entry-row counts.
+    pub counts: MediaCounts,
+    /// Gallery items for the open media tab.
+    pub gallery_items: &'a [GalleryItem<'a>],
+    /// This chat's starred entries, newest first.
+    pub starred: &'a [StarredEntry<'a>],
+    /// Group members in display order; the caller truncates
+    /// long lists the way native pages them.
+    pub members: &'a [Member<'a>],
+    /// Current disappearing duration.
+    pub disappearing: Disappearing,
+    /// Chat lock state.
+    pub locked: bool,
+    /// Block state, contacts only; flips the row to Unblock.
+    pub blocked: bool,
+    /// Security code text for the encryption page, when the
+    /// session has one. `None` prints the pending line and
+    /// never a fabricated code.
+    pub security_code: Option<&'a str>,
+}
+
+impl<'a> InfoDockProps<'a> {
+    /// Root page for `chat` with nothing else loaded yet.
+    #[must_use]
+    pub fn new(theme: Theme, chat: &'a Chat) -> Self {
+        Self {
+            theme,
+            chat,
+            subpage: InfoSubpage::Root,
+            about: None,
+            description: None,
+            counts: MediaCounts::default(),
+            gallery_items: &[],
+            starred: &[],
+            members: &[],
+            disappearing: Disappearing::Off,
+            locked: false,
+            blocked: false,
+            security_code: None,
+        }
+    }
+}
+
+// ----------------------------------------------------------------
+// Render
+// ----------------------------------------------------------------
+
+/// Render the drawer as a push column: hairline divider on
+/// its left edge, header, then the scrolling page body. The
+/// caller places it as a flex sibling of the conversation so
+/// the conversation wraps narrower; this module never
+/// positions itself absolutely.
+pub fn render<T: 'static>(
+    props: &InfoDockProps<'_>,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let body: AnyElement = match props.subpage {
+        InfoSubpage::Root => root_body(props, cx, on_action).into_any_element(),
+        InfoSubpage::Media(tab) => media_body(props, tab, cx, on_action).into_any_element(),
+        InfoSubpage::Starred => starred_body(props, cx, on_action).into_any_element(),
+        InfoSubpage::Notifications => notifications_body(props, cx, on_action).into_any_element(),
+        InfoSubpage::Disappearing => disappearing_body(props, cx, on_action).into_any_element(),
+        InfoSubpage::Encryption => encryption_body(props).into_any_element(),
+        InfoSubpage::ChatLock => chat_lock_body(props, cx, on_action).into_any_element(),
+    };
+    div()
+        .w(px(WIDTH))
+        .h_full()
+        .flex()
+        .bg(theme.colors.bg_panel.gpui())
+        .text_color(theme.colors.text_primary.gpui())
+        .child(div().w(px(1.0)).h_full().bg(theme.colors.border.gpui()))
+        .child(
+            div()
+                .flex_1()
+                .h_full()
+                .flex()
+                .flex_col()
+                .child(header(props, cx, on_action))
+                .child(
+                    div()
+                        .id("info-dock-scroll")
+                        .flex_1()
+                        .overflow_y_scroll()
+                        .flex()
+                        .flex_col()
+                        .pb(px(theme.spacing.s6))
+                        .child(body),
+                ),
+        )
+}
+
+/// Header: close X (root) or back arrow (sub-page) left of
+/// the title, the native drawer header. No trailing control:
+/// native keeps this header bare.
+fn header<T: 'static>(
+    props: &InfoDockProps<'_>,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let (glyph, action) = match props.subpage.parent() {
+        None => ("\u{2715}", InfoAction::Close),
+        Some(_) => ("\u{2190}", InfoAction::Back),
+    };
+    div()
+        .h(px(theme.layout.header))
+        .px(px(theme.layout.drawer_inset_x))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .child(
+            div()
+                .id("info-dock-header-control")
+                .size(px(theme.layout.hit_target_min))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(theme.colors.text_primary.gpui())
+                .text_size(px(theme.type_scale.heading))
+                .cursor_pointer()
+                .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+                .child(glyph)
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, action, cx);
+                })),
+        )
+        .child(
+            div()
+                .text_size(px(theme.type_scale.heading))
+                .child(props.subpage.title(props.chat.kind)),
+        )
+}
+
+// ----------------------------------------------------------------
+// Root body
+// ----------------------------------------------------------------
+
+fn root_body<T: 'static>(
+    props: &InfoDockProps<'_>,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> Div {
+    let mut sections: Vec<AnyElement> = vec![identity(props, cx, on_action).into_any_element()];
+    match props.chat.kind {
+        ChatKind::Direct => contact_sections(props, cx, on_action, &mut sections),
+        ChatKind::Group => group_sections(props, cx, on_action, &mut sections),
+    }
+    div().flex().flex_col().children(sections)
+}
+
+/// Centred identity block: avatar, name, subtitle, then the
+/// Audio / Video / Search action circles.
+fn identity<T: 'static>(
+    props: &InfoDockProps<'_>,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let initial = props
+        .chat
+        .name
+        .chars()
+        .next()
+        .map(|ch| ch.to_uppercase().to_string())
+        .unwrap_or_default();
+    let glyph = if props.chat.is_group() { "\u{25cd}".to_string() } else { initial };
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(theme.spacing.s2))
+        .px(px(theme.layout.drawer_inset_x))
+        .pt(px(theme.spacing.s4))
+        .child(
+            div()
+                .size(px(AVATAR))
+                .rounded_full()
+                .bg(theme.colors.bg_search.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(theme.colors.text_secondary.gpui())
+                .text_size(px(theme.type_scale.title))
+                .child(glyph),
+        )
+        .child(
+            div()
+                .pt(px(theme.spacing.s2))
+                .text_size(px(theme.type_scale.heading))
+                .child(props.chat.name.clone()),
+        )
+        .when(!props.chat.subtitle.is_empty(), |block| {
+            block.child(
+                div()
+                    .text_color(theme.colors.text_secondary.gpui())
+                    .text_size(px(theme.type_scale.body2))
+                    .child(props.chat.subtitle.clone()),
+            )
+        })
+        .child(
+            div()
+                .flex()
+                .gap(px(theme.spacing.s6))
+                .pt(px(theme.spacing.s4))
+                .pb(px(theme.spacing.s2))
+                .child(action_circle(props, "info-action-audio", "\u{260e}", "Audio", InfoAction::AudioCall, cx, on_action))
+                .child(action_circle(props, "info-action-video", "\u{25a3}", "Video", InfoAction::VideoCall, cx, on_action))
+                .child(action_circle(props, "info-action-search", "\u{2315}", "Search", InfoAction::SearchInChat, cx, on_action)),
+        )
+}
+
+/// One action circle: accent glyph on the chip rung, label
+/// under it, the native identity-row anatomy.
+#[allow(clippy::too_many_arguments)]
+fn action_circle<T: 'static>(
+    props: &InfoDockProps<'_>,
+    id: &'static str,
+    glyph: &'static str,
+    label: &'static str,
+    action: InfoAction,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(theme.spacing.s1_5))
+        .child(
+            div()
+                .id(id)
+                .size(px(48.0))
+                .rounded_full()
+                .bg(theme.colors.chip_active.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(theme.colors.accent.gpui())
+                .text_size(px(theme.type_scale.heading))
+                .cursor_pointer()
+                .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+                .child(glyph)
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, action, cx);
+                })),
+        )
+        .child(
+            div()
+                .text_size(px(theme.type_scale.body2))
+                .child(label),
+        )
+}
+
+fn contact_sections<T: 'static>(
+    props: &InfoDockProps<'_>,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+    sections: &mut Vec<AnyElement>,
+) {
+    let theme = props.theme;
+    if let Some(about) = props.about {
+        sections.push(section_label(theme, "About").into_any_element());
+        sections.push(prose(theme, about).into_any_element());
+    }
+    sections.push(media_entry_row(props, cx, on_action).into_any_element());
+    sections.push(separator(theme).into_any_element());
+    // Native contact order: starred, mute toggle,
+    // disappearing, chat lock, encryption.
+    sections.push(
+        row(props, RowSpec::nav("info-starred", "\u{2606}", "Starred messages", InfoSubpage::Starred), cx, on_action)
+            .into_any_element(),
+    );
+    sections.push(
+        row(
+            props,
+            RowSpec::toggle(
+                "info-mute",
+                if props.chat.muted { "\u{266a}" } else { "\u{266a}" },
+                "Mute notifications",
+                props.chat.muted,
+                InfoAction::ToggleMute,
+            ),
+            cx,
+            on_action,
+        )
+        .into_any_element(),
+    );
+    sections.push(disappearing_row(props, cx, on_action).into_any_element());
+    sections.push(chat_lock_row(props, cx, on_action).into_any_element());
+    sections.push(encryption_row(props, cx, on_action).into_any_element());
+    sections.push(separator(theme).into_any_element());
+    sections.push(favorite_row(props, cx, on_action).into_any_element());
+    sections.push(
+        row(props, RowSpec::danger("info-clear", "\u{2298}", "Clear chat", InfoAction::ClearChat), cx, on_action)
+            .into_any_element(),
+    );
+    let block_label = if props.blocked {
+        format!("Unblock {}", props.chat.name)
+    } else {
+        format!("Block {}", props.chat.name)
+    };
+    sections.push(
+        row(props, RowSpec::danger("info-block", "\u{2298}", block_label, InfoAction::ToggleBlock), cx, on_action)
+            .into_any_element(),
+    );
+    sections.push(
+        row(
+            props,
+            RowSpec::danger("info-report", "\u{26e8}", format!("Report {}", props.chat.name), InfoAction::Report),
+            cx,
+            on_action,
+        )
+        .into_any_element(),
+    );
+    sections.push(
+        row(props, RowSpec::danger("info-delete", "\u{2715}", "Delete chat", InfoAction::DeleteChat), cx, on_action)
+            .into_any_element(),
+    );
+}
+
+fn group_sections<T: 'static>(
+    props: &InfoDockProps<'_>,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+    sections: &mut Vec<AnyElement>,
+) {
+    let theme = props.theme;
+    sections.push(section_label(theme, "Description").into_any_element());
+    sections.push(prose(theme, props.description.unwrap_or("No description yet.")).into_any_element());
+    sections.push(media_entry_row(props, cx, on_action).into_any_element());
+    sections.push(separator(theme).into_any_element());
+    // Native group order: starred, notification settings,
+    // encryption, disappearing, chat lock.
+    sections.push(
+        row(props, RowSpec::nav("info-starred", "\u{2606}", "Starred messages", InfoSubpage::Starred), cx, on_action)
+            .into_any_element(),
+    );
+    sections.push(
+        row(
+            props,
+            RowSpec::nav(
+                "info-notifications",
+                if props.chat.muted { "\u{266a}" } else { "\u{266a}" },
+                "Notification settings",
+                InfoSubpage::Notifications,
+            ),
+            cx,
+            on_action,
+        )
+        .into_any_element(),
+    );
+    sections.push(encryption_row(props, cx, on_action).into_any_element());
+    sections.push(disappearing_row(props, cx, on_action).into_any_element());
+    sections.push(chat_lock_row(props, cx, on_action).into_any_element());
+    sections.push(separator(theme).into_any_element());
+    sections.push(members_section(props, cx, on_action).into_any_element());
+    sections.push(separator(theme).into_any_element());
+    sections.push(favorite_row(props, cx, on_action).into_any_element());
+    sections.push(
+        row(props, RowSpec::danger("info-clear", "\u{2298}", "Clear chat", InfoAction::ClearChat), cx, on_action)
+            .into_any_element(),
+    );
+    sections.push(
+        row(props, RowSpec::danger("info-exit", "\u{21aa}", "Exit group", InfoAction::ExitGroup), cx, on_action)
+            .into_any_element(),
+    );
+}
+
+/// The "Media, links and docs" entry: total count trailing,
+/// drills into the gallery sub-page inside the dock.
+fn media_entry_row<T: 'static>(
+    props: &InfoDockProps<'_>,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> AnyElement {
+    let mut spec = RowSpec::nav(
+        "info-media",
+        "\u{25a3}",
+        "Media, links and docs",
+        InfoSubpage::Media(MediaTab::Media),
+    );
+    spec.trailing = Trailing::ValueChevron(props.counts.total().to_string());
+    row(props, spec, cx, on_action)
+}
+
+fn disappearing_row<T: 'static>(
+    props: &InfoDockProps<'_>,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> AnyElement {
+    let mut spec = RowSpec::nav(
+        "info-disappearing",
+        "\u{25f7}",
+        "Disappearing messages",
+        InfoSubpage::Disappearing,
+    );
+    spec.subtitle = Some(props.disappearing.label().to_string());
+    row(props, spec, cx, on_action)
+}
+
+fn chat_lock_row<T: 'static>(
+    props: &InfoDockProps<'_>,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> AnyElement {
+    let mut spec = RowSpec::nav("info-chat-lock", "\u{26e8}", "Chat lock", InfoSubpage::ChatLock);
+    spec.subtitle = Some(if props.locked { "On" } else { "Off" }.to_string());
+    row(props, spec, cx, on_action)
+}
+
+fn encryption_row<T: 'static>(
+    props: &InfoDockProps<'_>,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> AnyElement {
+    let mut spec = RowSpec::nav("info-encryption", "\u{26bf}", "Encryption", InfoSubpage::Encryption);
+    spec.subtitle = Some("Messages are end-to-end encrypted".to_string());
+    row(props, spec, cx, on_action)
+}
+
+fn favorite_row<T: 'static>(
+    props: &InfoDockProps<'_>,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> AnyElement {
+    let label = if props.chat.favorite { "Remove from favorites" } else { "Add to favorites" };
+    row(
+        props,
+        RowSpec::action("info-favorite", "\u{2665}", label, InfoAction::ToggleFavorite),
+        cx,
+        on_action,
+    )
+}
+
+/// Members block: section label with the loaded count, then
+/// member rows on the same grid (avatar on the icon axis,
+/// name on the label line, admin badge trailing).
+fn members_section<T: 'static>(
+    props: &InfoDockProps<'_>,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let mut block = div()
+        .flex()
+        .flex_col()
+        .child(section_label(theme, &format!("{} members", props.members.len())));
+    if props.members.is_empty() {
+        block = block.child(empty_state(theme, "Members will appear here", ""));
+    }
+    for (index, member) in props.members.iter().enumerate() {
+        block = block.child(member_row(props, index, member, cx, on_action));
+    }
+    block
+}
+
+fn member_row<T: 'static>(
+    props: &InfoDockProps<'_>,
+    index: usize,
+    member: &Member<'_>,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> AnyElement {
+    let theme = props.theme;
+    let initial = member
+        .name
+        .chars()
+        .next()
+        .map(|ch| ch.to_uppercase().to_string())
+        .unwrap_or_default();
+    div()
+        .min_h(px(56.0))
+        .px(px(theme.layout.drawer_inset_x))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .cursor_pointer()
+        .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+        .child(
+            div()
+                .size(px(theme.layout.avatar_header))
+                .rounded_full()
+                .bg(theme.colors.bg_search.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(theme.colors.text_secondary.gpui())
+                .child(initial),
+        )
+        .child(
+            div()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .gap(px(theme.spacing.half))
+                .child(div().text_size(px(theme.type_scale.body)).child(member.name.to_string()))
+                .when(!member.subtitle.is_empty(), |block| {
+                    block.child(
+                        div()
+                            .text_color(theme.colors.text_secondary.gpui())
+                            .text_size(px(theme.type_scale.body2))
+                            .child(member.subtitle.to_string()),
+                    )
+                }),
+        )
+        .when(member.admin, |row_el| {
+            row_el.child(
+                div()
+                    .px(px(theme.spacing.s2))
+                    .py(px(theme.spacing.half))
+                    .rounded(px(theme.radius.tiny))
+                    .bg(theme.colors.chip_active.gpui())
+                    .text_color(theme.colors.accent.gpui())
+                    .text_size(px(theme.type_scale.caption))
+                    .child("Admin"),
+            )
+        })
+        .id(("info-member", index))
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, InfoAction::OpenMember(index), cx);
+        }))
+        .into_any_element()
+}
+
+// ----------------------------------------------------------------
+// Sub-page bodies
+// ----------------------------------------------------------------
+
+/// Gallery: tab chips over a media grid or a links/docs
+/// list. Items come from the caller; an unloaded tab shows
+/// the native empty state, never placeholder tiles.
+fn media_body<T: 'static>(
+    props: &InfoDockProps<'_>,
+    tab: MediaTab,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let chips: Vec<AnyElement> = MediaTab::ALL
+        .into_iter()
+        .map(|candidate| {
+            let active = candidate == tab;
+            div()
+                .id(match candidate {
+                    MediaTab::Media => "info-tab-media",
+                    MediaTab::Links => "info-tab-links",
+                    MediaTab::Docs => "info-tab-docs",
+                })
+                .px(px(theme.spacing.s3))
+                .py(px(theme.spacing.s1_5))
+                .rounded_full()
+                .bg(if active { theme.colors.chip_active } else { theme.colors.bg_search }.gpui())
+                .text_color(if active { theme.colors.accent } else { theme.colors.text_secondary }.gpui())
+                .text_size(px(theme.type_scale.body2))
+                .cursor_pointer()
+                .child(format!("{} {}", candidate.label(), props.counts.of(candidate)))
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, InfoAction::OpenSubpage(InfoSubpage::Media(candidate)), cx);
+                }))
+                .into_any_element()
+        })
+        .collect();
+    let mut body = div()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .flex()
+                .gap(px(theme.spacing.s2))
+                .px(px(theme.layout.drawer_inset_x))
+                .py(px(theme.spacing.s3))
+                .children(chips),
+        );
+    if props.gallery_items.is_empty() {
+        let (title, caption) = tab.empty();
+        return body.child(empty_state(theme, title, caption));
+    }
+    match tab {
+        MediaTab::Media => {
+            // Three tiles per row, the native gallery grid.
+            for (row_index, chunk) in props.gallery_items.chunks(3).enumerate() {
+                let tiles: Vec<AnyElement> = chunk
+                    .iter()
+                    .enumerate()
+                    .map(|(offset, item)| {
+                        let index = row_index * 3 + offset;
+                        div()
+                            .flex_1()
+                            .h(px(116.0))
+                            .rounded(px(theme.radius.micro))
+                            .bg(theme.colors.bg_tile.gpui())
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .justify_center()
+                            .gap(px(theme.spacing.s1))
+                            .text_color(theme.colors.text_secondary.gpui())
+                            .cursor_pointer()
+                            .child(div().text_size(px(theme.type_scale.heading)).child("\u{25a3}"))
+                            .when(!item.title.is_empty(), |tile| {
+                                tile.child(
+                                    div()
+                                        .text_size(px(theme.type_scale.caption))
+                                        .child(item.title.to_string()),
+                                )
+                            })
+                            .id(("info-gallery-tile", index))
+                            .on_click(cx.listener(move |this, _event, _window, cx| {
+                                on_action(this, InfoAction::OpenGalleryItem(index), cx);
+                            }))
+                            .into_any_element()
+                    })
+                    .collect();
+                body = body.child(
+                    div()
+                        .flex()
+                        .gap(px(theme.spacing.s1))
+                        .px(px(theme.layout.drawer_inset_x))
+                        .pb(px(theme.spacing.s1))
+                        .children(tiles),
+                );
+            }
+            body
+        }
+        MediaTab::Links | MediaTab::Docs => {
+            for (index, item) in props.gallery_items.iter().enumerate() {
+                let mut spec = RowSpec::action(
+                    "info-gallery-row",
+                    if tab == MediaTab::Links { "\u{221e}" } else { "\u{25a4}" },
+                    item.title.to_string(),
+                    InfoAction::OpenGalleryItem(index),
+                );
+                spec.id_index = Some(index);
+                if !item.subtitle.is_empty() {
+                    spec.subtitle = Some(item.subtitle.to_string());
+                }
+                body = body.child(row(props, spec, cx, on_action));
+            }
+            body
+        }
+    }
+}
+
+/// Starred entries of this chat only, newest first.
+fn starred_body<T: 'static>(
+    props: &InfoDockProps<'_>,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    if props.starred.is_empty() {
+        return div().flex().flex_col().child(empty_state(
+            theme,
+            "No starred messages",
+            "Starred messages in this chat will appear here.",
+        ));
+    }
+    let mut body = div().flex().flex_col().pt(px(theme.spacing.s2));
+    for (index, entry) in props.starred.iter().enumerate() {
+        if index > 0 {
+            body = body.child(separator(theme));
+        }
+        body = body.child(
+            div()
+                .id(("info-starred-entry", index))
+                .min_h(px(58.0))
+                .px(px(theme.layout.drawer_inset_x))
+                .py(px(theme.spacing.s2))
+                .flex()
+                .flex_col()
+                .justify_center()
+                .gap(px(theme.spacing.half))
+                .cursor_pointer()
+                .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+                .child(
+                    div()
+                        .text_color(theme.colors.text_secondary.gpui())
+                        .text_size(px(theme.type_scale.caption))
+                        .child(format!("{}  \u{b7}  {}", entry.sender, entry.meta)),
+                )
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.body2))
+                        .child(entry.snippet.to_string()),
+                )
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, InfoAction::OpenStarred(index), cx);
+                })),
+        );
+    }
+    body
+}
+
+/// Notification settings page: the mute toggle, the group
+/// placement. Contacts carry the same toggle on the root.
+fn notifications_body<T: 'static>(
+    props: &InfoDockProps<'_>,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> Div {
+    div().flex().flex_col().pt(px(props.theme.spacing.s2)).child(row(
+        props,
+        RowSpec::toggle(
+            "info-mute",
+            if props.chat.muted { "\u{266a}" } else { "\u{266a}" },
+            "Mute notifications",
+            props.chat.muted,
+            InfoAction::ToggleMute,
+        ),
+        cx,
+        on_action,
+    ))
+}
+
+/// Disappearing picker: native heading and body prose, then
+/// the four radio durations.
+fn disappearing_body<T: 'static>(
+    props: &InfoDockProps<'_>,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let mut body = div()
+        .flex()
+        .flex_col()
+        .child(section_label(theme, "Make messages in this chat disappear"))
+        .child(prose(
+            theme,
+            "For more privacy and storage, new messages will disappear from this chat \
+             after the duration you choose, unless they are kept. You can change this \
+             setting at any time.",
+        ))
+        .child(div().h(px(theme.spacing.s3)));
+    for (index, duration) in Disappearing::ALL.into_iter().enumerate() {
+        let selected = duration == props.disappearing;
+        body = body.child(
+            div()
+                .id(("info-disappearing-option", index))
+                .min_h(px(ROW_H))
+                .px(px(theme.layout.drawer_inset_x))
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s3))
+                .cursor_pointer()
+                .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+                .child(radio(theme, selected))
+                .child(div().text_size(px(theme.type_scale.body)).child(duration.label()))
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, InfoAction::SetDisappearing(duration), cx);
+                })),
+        );
+    }
+    body
+}
+
+/// Encryption page: what end-to-end means here, and the
+/// security code when the session actually has one.
+fn encryption_body(props: &InfoDockProps<'_>) -> Div {
+    let theme = props.theme;
+    let mut body = div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .px(px(theme.layout.drawer_inset_x))
+        .pt(px(theme.spacing.s6))
+        .child(
+            div()
+                .size(px(72.0))
+                .rounded_full()
+                .bg(theme.colors.chip_active.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(theme.colors.accent.gpui())
+                .text_size(px(theme.type_scale.title))
+                .child("\u{26bf}"),
+        )
+        .child(
+            div()
+                .text_size(px(theme.type_scale.heading))
+                .child("Messages are end-to-end encrypted"),
+        );
+    body = match props.security_code {
+        Some(code) => body
+            .child(prose(
+                theme,
+                "Scan the code or compare the numbers with the other person to verify \
+                 that this chat is end-to-end encrypted.",
+            ))
+            .child(
+                div()
+                    .px(px(theme.spacing.s4))
+                    .py(px(theme.spacing.s3))
+                    .rounded(px(theme.radius.small))
+                    .bg(theme.colors.bg_search.gpui())
+                    .text_size(px(theme.type_scale.body))
+                    .child(code.to_string()),
+            ),
+        None => body.child(prose(
+            theme,
+            "The security code for this chat is not available yet. It will appear \
+             here once the session provides it.",
+        )),
+    };
+    body
+}
+
+/// Chat lock page: explanation, then the switch row.
+fn chat_lock_body<T: 'static>(
+    props: &InfoDockProps<'_>,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    div()
+        .flex()
+        .flex_col()
+        .child(div().h(px(theme.spacing.s3)))
+        .child(prose(
+            theme,
+            "Lock this chat to keep it behind your app lock. Locked chats stay \
+             hidden from the chat list until you unlock them.",
+        ))
+        .child(div().h(px(theme.spacing.s3)))
+        .child(row(
+            props,
+            RowSpec::toggle("info-chat-lock-toggle", "\u{26e8}", "Chat lock", props.locked, InfoAction::ToggleChatLock),
+            cx,
+            on_action,
+        ))
+}
+
+// ----------------------------------------------------------------
+// Row primitives
+// ----------------------------------------------------------------
+
+/// What stands at a row's trailing edge.
+enum Trailing {
+    /// Nothing.
+    None,
+    /// Drill chevron.
+    Chevron,
+    /// Value text, then chevron.
+    ValueChevron(String),
+    /// Switch in this state.
+    Toggle(bool),
+}
+
+/// One dock row's content. Build through the named
+/// constructors so call sites read as the native anatomy.
+struct RowSpec {
+    id: &'static str,
+    /// Suffix for repeated rows (gallery list), keeping ids
+    /// unique without leaking a string per row.
+    id_index: Option<usize>,
+    glyph: &'static str,
+    label: String,
+    subtitle: Option<String>,
+    trailing: Trailing,
+    danger: bool,
+    action: InfoAction,
+}
+
+impl RowSpec {
+    fn action(id: &'static str, glyph: &'static str, label: impl Into<String>, action: InfoAction) -> Self {
+        Self {
+            id,
+            id_index: None,
+            glyph,
+            label: label.into(),
+            subtitle: None,
+            trailing: Trailing::None,
+            danger: false,
+            action,
+        }
+    }
+
+    fn nav(id: &'static str, glyph: &'static str, label: impl Into<String>, page: InfoSubpage) -> Self {
+        Self {
+            trailing: Trailing::Chevron,
+            ..Self::action(id, glyph, label, InfoAction::OpenSubpage(page))
+        }
+    }
+
+    fn toggle(id: &'static str, glyph: &'static str, label: impl Into<String>, on: bool, action: InfoAction) -> Self {
+        Self { trailing: Trailing::Toggle(on), ..Self::action(id, glyph, label, action) }
+    }
+
+    fn danger(id: &'static str, glyph: &'static str, label: impl Into<String>, action: InfoAction) -> Self {
+        Self { danger: true, ..Self::action(id, glyph, label, action) }
+    }
+}
+
+/// One 42 pt row on the dock grid: icon axis at the inset,
+/// label on the 38 pt line, subtitle under the label, hover
+/// wash stepping from the panel fill the row rests on.
+fn row<T: 'static>(
+    props: &InfoDockProps<'_>,
+    spec: RowSpec,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> AnyElement {
+    let theme = props.theme;
+    let ink = if spec.danger { theme.colors.danger } else { theme.colors.text_primary };
+    let icon_ink = if spec.danger { theme.colors.danger } else { theme.colors.text_secondary };
+    let action = spec.action;
+    let mut el = div()
+        .min_h(px(ROW_H))
+        .px(px(theme.layout.drawer_inset_x))
+        .py(px(theme.spacing.s1_5))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s4))
+        .cursor_pointer()
+        .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+        .child(
+            div()
+                .w(px(22.0))
+                .flex()
+                .justify_center()
+                .text_color(icon_ink.gpui())
+                .text_size(px(theme.type_scale.body))
+                .child(spec.glyph),
+        )
+        .child(
+            div()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .gap(px(theme.spacing.half))
+                .child(div().text_color(ink.gpui()).text_size(px(theme.type_scale.body)).child(spec.label))
+                .when_some(spec.subtitle, |block, subtitle| {
+                    block.child(
+                        div()
+                            .text_color(theme.colors.text_secondary.gpui())
+                            .text_size(px(theme.type_scale.body2))
+                            .child(subtitle),
+                    )
+                }),
+        );
+    el = match spec.trailing {
+        Trailing::None => el,
+        Trailing::Chevron => el.child(chevron(theme)),
+        Trailing::ValueChevron(value) => el
+            .child(
+                div()
+                    .text_color(theme.colors.text_secondary.gpui())
+                    .text_size(px(theme.type_scale.body2))
+                    .child(value),
+            )
+            .child(chevron(theme)),
+        Trailing::Toggle(on) => el.child(switch(theme, on)),
+    };
+    // Ids must be unique per element; repeated rows carry an
+    // index suffix, singletons their stable name.
+    match spec.id_index {
+        Some(index) => el
+            .id((spec.id, index))
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                on_action(this, action, cx);
+            }))
+            .into_any_element(),
+        None => el
+            .id(spec.id)
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                on_action(this, action, cx);
+            }))
+            .into_any_element(),
+    }
+}
+
+fn chevron(theme: Theme) -> Div {
+    div()
+        .text_color(theme.colors.text_faint.gpui())
+        .text_size(px(theme.type_scale.heading))
+        .child("\u{203a}")
+}
+
+/// The native switch: accent track when on, search-rung
+/// track when off, panel knob riding the active end.
+fn switch(theme: Theme, on: bool) -> Div {
+    div()
+        .w(px(40.0))
+        .h(px(22.0))
+        .rounded_full()
+        .px(px(theme.spacing.half))
+        .flex()
+        .items_center()
+        .when(on, |track| track.justify_end())
+        .bg(if on { theme.colors.accent } else { theme.colors.bg_search }.gpui())
+        .child(
+            div()
+                .size(px(18.0))
+                .rounded_full()
+                .bg(if on { theme.colors.on_accent } else { theme.colors.text_secondary }.gpui()),
+        )
+}
+
+/// Radio ring for the disappearing picker, accent-filled
+/// with a panel dot when selected.
+fn radio(theme: Theme, selected: bool) -> Div {
+    div()
+        .size(px(20.0))
+        .rounded_full()
+        .border_1()
+        .border_color(if selected { theme.colors.accent } else { theme.colors.text_faint }.gpui())
+        .bg(if selected { theme.colors.accent } else { theme.colors.bg_panel }.gpui())
+        .flex()
+        .items_center()
+        .justify_center()
+        .when(selected, |ring| {
+            ring.child(div().size(px(8.0)).rounded_full().bg(theme.colors.on_accent.gpui()))
+        })
+}
+
+/// Accent section label, the settings-page voice.
+fn section_label(theme: Theme, label: &str) -> Div {
+    div()
+        .px(px(theme.layout.drawer_inset_x))
+        .pt(px(theme.spacing.s4))
+        .pb(px(theme.spacing.s2))
+        .text_color(theme.colors.accent.gpui())
+        .text_size(px(theme.type_scale.body2))
+        .child(label.to_string())
+}
+
+/// Body prose at the drawer inset, secondary ink.
+fn prose(theme: Theme, text: &str) -> Div {
+    div()
+        .px(px(theme.layout.drawer_inset_x))
+        .text_color(theme.colors.text_secondary.gpui())
+        .text_size(px(theme.type_scale.body2))
+        .child(text.to_string())
+}
+
+/// Hairline inset to the label line, so it runs under the
+/// row text and never at full border contrast.
+fn separator(theme: Theme) -> Div {
+    div()
+        .pl(px(theme.layout.drawer_inset_x + 38.0))
+        .py(px(theme.spacing.s2))
+        .child(div().h(px(1.0)).w_full().bg(theme.colors.border.gpui()))
+}
+
+/// Centred empty state: title, then caption when present.
+fn empty_state(theme: Theme, title: &str, caption: &str) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(theme.spacing.s1))
+        .px(px(theme.layout.drawer_inset_x))
+        .py(px(theme.spacing.s6))
+        .child(
+            div()
+                .text_color(theme.colors.text_secondary.gpui())
+                .text_size(px(theme.type_scale.body))
+                .child(title.to_string()),
+        )
+        .when(!caption.is_empty(), |block| {
+            block.child(
+                div()
+                    .text_color(theme.colors.text_faint.gpui())
+                    .text_size(px(theme.type_scale.body2))
+                    .child(caption.to_string()),
+            )
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn root_title_follows_kind_and_subpages_drill_home() {
+        assert_eq!(InfoSubpage::Root.title(ChatKind::Direct), "Contact info");
+        assert_eq!(InfoSubpage::Root.title(ChatKind::Group), "Group info");
+        assert_eq!(InfoSubpage::Root.parent(), None);
+        for page in [
+            InfoSubpage::Media(MediaTab::Links),
+            InfoSubpage::Starred,
+            InfoSubpage::Notifications,
+            InfoSubpage::Disappearing,
+            InfoSubpage::Encryption,
+            InfoSubpage::ChatLock,
+        ] {
+            assert_eq!(page.parent(), Some(InfoSubpage::Root));
+        }
+    }
+
+    #[test]
+    fn danger_tail_is_delete_for_contacts_and_exit_for_groups() {
+        assert_eq!(trailing_danger(ChatKind::Direct), InfoAction::DeleteChat);
+        assert_eq!(trailing_danger(ChatKind::Group), InfoAction::ExitGroup);
+    }
+
+    #[test]
+    fn counts_total_and_tab_views_agree() {
+        let counts = MediaCounts { media: 3, links: 2, docs: 1 };
+        assert_eq!(counts.total(), 6);
+        assert_eq!(counts.of(MediaTab::Media), 3);
+        assert_eq!(counts.of(MediaTab::Links), 2);
+        assert_eq!(counts.of(MediaTab::Docs), 1);
+    }
+
+    #[test]
+    fn disappearing_labels_are_the_native_set() {
+        let labels: Vec<&str> = Disappearing::ALL.iter().map(|d| d.label()).collect();
+        assert_eq!(labels, ["Off", "24 hours", "7 days", "90 days"]);
+        assert_eq!(Disappearing::default(), Disappearing::Off);
+    }
+}
