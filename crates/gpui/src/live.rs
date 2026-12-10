@@ -6645,6 +6645,90 @@ impl LiveBackend {
         Ok(key)
     }
 
+    /// The one channel reaction settlement, keyed by
+    /// (channel JID, server ID): the channels pills reach
+    /// it through the minted channel id above, a
+    /// conversation menu pick through the post JID, and
+    /// both stand on the same pending queue.
+    fn settle_channel_reaction(
+        &mut self,
+        jid: &str,
+        post_id: &str,
+        emoji: &str,
+    ) -> BackendResult<()> {
+        self.poll();
+        let key = self.channel_post_key(jid, post_id)?;
+        let (server_id, previous, tally) = {
+            let meta = self.message_meta.get(&key);
+            match meta.and_then(|meta| meta.server_id) {
+                Some(server_id) => (
+                    server_id,
+                    meta.and_then(|meta| meta.my_reaction.clone()),
+                    meta.map_or_else(Vec::new, |meta| meta.reactions.clone()),
+                ),
+                // Without a server id the update's page is
+                // still loading; fetch the page so the
+                // retry can land, and refuse honestly
+                // rather than painting a reaction the
+                // server does not have, the egui rule.
+                None => {
+                    self.fetch_channel_page(jid);
+                    return Err(BackendError::Invalid(
+                        "Loading this channel's updates. Try the reaction again in a moment.",
+                    ));
+                }
+            }
+        };
+        let next = (!emoji.is_empty()).then(|| emoji.to_owned());
+        if previous == next {
+            return Ok(());
+        }
+        self.send(WireCommand::ReactToChannelUpdate {
+            jid: jid.to_owned(),
+            server_id,
+            emoji: emoji.to_owned(),
+        })?;
+        self.pending_channel_reactions
+            .entry((jid.to_owned(), server_id))
+            .or_default()
+            .push((previous.clone(), tally.clone()), emoji.to_owned());
+        // Clearing taps my standing reaction off; the
+        // empty wire emoji is not itself a tally entry.
+        let new_tally = match (&next, &previous) {
+            (Some(emoji), _) => core::rich::apply_my_reaction(&tally, previous.as_deref(), emoji).0,
+            (None, Some(previous)) => {
+                core::rich::apply_my_reaction(&tally, Some(previous), previous).0
+            }
+            (None, None) => tally.clone(),
+        };
+        if let Some(meta) = self.message_meta.get_mut(&key) {
+            meta.reactions = new_tally.clone();
+            meta.my_reaction = next.clone();
+        }
+        // The conversation reads the message record, the
+        // channels surface the meta: one tally, both
+        // written here so a menu pick and a pill pick
+        // paint the same standing.
+        if let Some(message) = self.messages.get_mut(&key) {
+            message.reactions = new_tally;
+            message.my_reaction = next.clone();
+        }
+        let chat_id = self.ids().chats.get(jid).copied();
+        if let Some(chat_id) = chat_id {
+            if let Ok(raw) = post_id.parse::<u64>() {
+                self.pending.push(PortEvent::MessageReactionChanged {
+                    chat_id,
+                    message_id: MessageId(raw),
+                    reaction: next,
+                });
+            }
+        }
+        if let Some(snapshot) = self.channel_snapshot(jid) {
+            self.pending.push(PortEvent::ChannelUpdated(snapshot));
+        }
+        Ok(())
+    }
+
     fn chat_action(&mut self, id: ChatId, action: ChatAction) -> BackendResult<String> {
         let jid = self.chat_jid(id)?;
         self.send(WireCommand::ChatAction { chat_jid: jid.clone(), action })?;
@@ -8031,15 +8115,13 @@ impl BackendPort for LiveBackend {
             // The one settlement authority: resolve the
             // channel and hand the pick to its verb, keyed
             // by (channel JID, server ID) there.
-            let channel_id = self
-                .ids()
-                .channel_wire
-                .iter()
-                .find(|(_, jid)| *jid == &key.0)
-                .map(|(channel_id, _)| *channel_id)
-                .ok_or(BackendError::Invalid("That post is no longer available."))?;
-            return self.set_channel_reaction(
-                channel_id,
+            // By JID, not by minted channel id: a post
+            // opened from the chat list can react before
+            // the channels roster ever listed it, and the
+            // settlement queue keys by JID either way.
+            let jid = key.0.clone();
+            return self.settle_channel_reaction(
+                &jid,
                 &id.0.to_string(),
                 reaction.unwrap_or_default(),
             );
@@ -8871,78 +8953,8 @@ impl BackendPort for LiveBackend {
         post_id: &str,
         emoji: &str,
     ) -> BackendResult<()> {
-        self.poll();
         let jid = self.channel_jid(id)?;
-        let key = self.channel_post_key(&jid, post_id)?;
-        let (server_id, previous, tally) = {
-            let meta = self.message_meta.get(&key);
-            match meta.and_then(|meta| meta.server_id) {
-                Some(server_id) => (
-                    server_id,
-                    meta.and_then(|meta| meta.my_reaction.clone()),
-                    meta.map_or_else(Vec::new, |meta| meta.reactions.clone()),
-                ),
-                // Without a server id the update's page is
-                // still loading; fetch the page so the
-                // retry can land, and refuse honestly
-                // rather than painting a reaction the
-                // server does not have, the egui rule.
-                None => {
-                    self.fetch_channel_page(&jid);
-                    return Err(BackendError::Invalid(
-                        "Loading this channel's updates. Try the reaction again in a moment.",
-                    ));
-                }
-            }
-        };
-        let next = (!emoji.is_empty()).then(|| emoji.to_owned());
-        if previous == next {
-            return Ok(());
-        }
-        self.send(WireCommand::ReactToChannelUpdate {
-            jid: jid.clone(),
-            server_id,
-            emoji: emoji.to_owned(),
-        })?;
-        self.pending_channel_reactions
-            .entry((jid.clone(), server_id))
-            .or_default()
-            .push((previous.clone(), tally.clone()), emoji.to_owned());
-        // Clearing taps my standing reaction off; the
-        // empty wire emoji is not itself a tally entry.
-        let new_tally = match (&next, &previous) {
-            (Some(emoji), _) => core::rich::apply_my_reaction(&tally, previous.as_deref(), emoji).0,
-            (None, Some(previous)) => {
-                core::rich::apply_my_reaction(&tally, Some(previous), previous).0
-            }
-            (None, None) => tally.clone(),
-        };
-        if let Some(meta) = self.message_meta.get_mut(&key) {
-            meta.reactions = new_tally.clone();
-            meta.my_reaction = next.clone();
-        }
-        // The conversation reads the message record, the
-        // channels surface the meta: one tally, both
-        // written here so a menu pick and a pill pick
-        // paint the same standing.
-        if let Some(message) = self.messages.get_mut(&key) {
-            message.reactions = new_tally;
-            message.my_reaction = next.clone();
-        }
-        let chat_id = self.ids().chats.get(&jid).copied();
-        if let Some(chat_id) = chat_id {
-            if let Ok(raw) = post_id.parse::<u64>() {
-                self.pending.push(PortEvent::MessageReactionChanged {
-                    chat_id,
-                    message_id: MessageId(raw),
-                    reaction: next,
-                });
-            }
-        }
-        if let Some(snapshot) = self.channel_snapshot(&jid) {
-            self.pending.push(PortEvent::ChannelUpdated(snapshot));
-        }
-        Ok(())
+        self.settle_channel_reaction(&jid, post_id, emoji)
     }
 
     fn set_channel_follower_muted(&mut self, id: ChannelId, muted: bool) -> BackendResult<()> {
