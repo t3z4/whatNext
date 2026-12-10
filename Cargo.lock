@@ -3925,10 +3925,12 @@ dependencies = [
  "camera",
  "core",
  "cpal",
+ "directories",
  "gpui-ce",
  "gpui_ce_platform",
  "gpui_ce_wgpu",
  "image",
+ "ksni",
  "notify-rust",
  "ogg",
  "opus",
@@ -3938,6 +3940,7 @@ dependencies = [
  "tz-rs",
  "tzdb",
  "ureq",
+ "zbus 4.4.0",
 ]
 
 [[package]]

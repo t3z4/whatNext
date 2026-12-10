@@ -3007,3 +3007,62 @@ Main and staging are never touched. PR #624 stays draft.
   system package and AppImage classification on
   real installs, and the offer dialog and progress
   toast in a real GPU window.
+- Batch 21 tray wire lane (branch
+  `feat/gpui-tray21-wire`, base `b2ba6e4`): the Linux
+  tray backend is real, ksni over D-Bus, the egui
+  shell's own crate and major line, with genuine
+  hosting read as the conjunction of watcher
+  registration and a registered StatusNotifierHost
+  (polled with a deadline, any failure reads as no
+  host). The icon carries the unread title, a click
+  and the Open menu pick raise the window through
+  gpui-ce `activate_window`, Quit quits, and the
+  menu labels follow the interface language. Start
+  at login writes the OS entry for real: the Linux
+  XDG autostart file and the macOS LaunchAgent
+  plist, compare-first and atomic, reconciled
+  silently at launch and written before the setting
+  persists on a switch flip, with rollback when the
+  save fails. Both switches stand on the Help page
+  with the project rows, persisted in the slot
+  settings document, tray on and autostart off by
+  default like egui. A clicked OS notification now
+  raises the window and opens its chat, never past
+  the app gate. Close-to-tray residence is honestly
+  off: gpui-ce 0.2.2, read in the pinned registry
+  source, offers `activate_window`,
+  `minimize_window` and `on_window_should_close`
+  but no window hide, show or visibility method,
+  and the Linux platform's `App::hide` is a logged
+  no-op, so closing the window quits even while
+  the tray icon stands and the settings caption
+  says so instead of promising a hide this build
+  cannot perform. Minimizing is never used as a
+  substitute. The platform tray state machine
+  stands as the model for the day gpui-ce grows a
+  hide API. Windows and macOS tray rendering (the
+  egui tray-icon backends) and the Windows Run-key
+  autostart write are not ported: those platforms
+  compile an honest stub, `hosted()` stays false,
+  and the autostart switch reverts on an
+  unsupported error instead of claiming a
+  registration that never landed. Gate on the lane
+  box (folk-upstash-tray21, hopeful-civet-32024,
+  created for this lane, cloned at `b2ba6e4`, patch
+  gzip sha256 verified identical local and box
+  before applying, formatted files synced back
+  hash-identical; the box needed pkg-config,
+  fontconfig, xcb, xkbcommon with its x11 part,
+  wayland, ssl, alsa, opus, cmake and dbus dev
+  packages): fmt clean, clippy `--all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 522 tests passed in both
+  configurations (1 ignored capture with the
+  feature, 2 ignored doc tests in both), and the
+  68-shot headless capture run painted every
+  surface. Still UNVERIFIED: a real tray icon on a
+  desktop with a StatusNotifier host, Open and Quit
+  from that icon, autostart across a real relogin,
+  a notification click on a real desktop, and
+  every Windows and macOS path, which no Linux
+  aarch64 gate can compile or prove.

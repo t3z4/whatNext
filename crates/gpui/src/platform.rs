@@ -46,13 +46,23 @@
 //!
 //! GPUI-CE has no system tray API in its documented surface,
 //! so the tray is modelled here as state plus a menu model,
-//! and a platform backend (StatusNotifierItem on Linux,
-//! `Shell_NotifyIcon` on Windows, `NSStatusItem` on macOS, as
-//! in the egui shell) renders it and reports picks back as
+//! and the desktop backend (`desktop.rs`, ksni
+//! StatusNotifierItem on Linux, an honest no-host stub
+//! elsewhere until the egui Windows and macOS tray-icon
+//! backends port) renders it and reports picks back as
 //! [`TrayAction`] values. The same split holds for autostart
-//! registration, deep-link scheme registration, the update
-//! download, and the passkey ceremony: this module decides,
-//! a backend performs.
+//! registration (real on Linux and macOS, an honest
+//! unsupported error elsewhere), deep-link scheme
+//! registration, the update download, and the passkey
+//! ceremony: this module decides, a backend performs. The
+//! window half is GPUI's own surface, read in the
+//! gpui-ce 0.2.2 source: `Window::activate_window` raises
+//! and focuses, and there is no window hide, show or
+//! visibility method at all, which is why close-to-tray
+//! residence is off in the shell (see
+//! `desktop::WINDOW_HIDE_SUPPORTED`) while the tray state
+//! machine below stands as the model for the day gpui-ce
+//! grows one.
 //!
 //! Time is injected as plain numbers (milliseconds or unix
 //! seconds, named per type), never read from a clock, so
@@ -896,15 +906,21 @@ pub enum CloseDecision {
 /// What the shell does with a tray pick.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayEffect {
-    /// Unhide, un-minimize, then focus, in that order.
+    /// Raise and focus the window. (With a window hide API
+    /// this would unhide first; today the window was never
+    /// hidden, so raising is the whole effect.)
     RaiseWindow,
     /// Quit for real; the next close is not intercepted.
     QuitApp,
 }
 
-/// Tray residence state: while the setting is on and the
-/// tray is genuinely hosted, closing the window hides the
-/// app to the tray instead of quitting. The safety-critical
+/// Tray residence state, the model for close-to-tray:
+/// while the setting is on and the tray is genuinely
+/// hosted, closing the window would hide the app to the
+/// tray instead of quitting. The shell does not wire that
+/// hide today because gpui-ce 0.2.2 has no window hide
+/// API, so closes quit and only the tray icon, its menu
+/// and the unread title are live. The safety-critical
 /// rule is the hide verification: a compositor can silently
 /// keep a window it was asked to unmap, so a hide that
 /// provably never took latches for the rest of the run and
@@ -1471,7 +1487,46 @@ impl NotificationState {
 /// never an error the user sees. A worker that died
 /// (channel disconnected) is replaced once per call.
 pub fn fire_os_notification(summary: String, body: String, sound: bool) {
-    type Popup = (String, String, bool);
+    fire_os_notification_for_chat(summary, body, sound, None, String::new());
+}
+
+/// Registers the receiver notification clicks land on:
+/// the chat id a clicked popup names. One shell owns the
+/// receiver; registering again replaces the standing
+/// sender, so a rebuilt shell never leaves clicks queued
+/// for a dead receiver. Clicks only exist where the
+/// poster can hear them (Linux, through the freedesktop
+/// `default` action); elsewhere the receiver simply never
+/// fires, and a click does whatever the platform does
+/// with an actionless popup, the egui behaviour.
+pub fn register_notification_clicks() -> std::sync::mpsc::Receiver<u64> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let cell = click_sender_cell();
+    *cell.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(sender);
+    receiver
+}
+
+fn click_sender_cell() -> &'static std::sync::Mutex<Option<std::sync::mpsc::Sender<u64>>> {
+    static SENDER: std::sync::OnceLock<std::sync::Mutex<Option<std::sync::mpsc::Sender<u64>>>> =
+        std::sync::OnceLock::new();
+    SENDER.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+/// Hands one chat popup to the notification worker with
+/// the chat a click opens. Locked and overflow popups
+/// carry `None` from the planner and open nothing; the
+/// click never identifies a chat the popup itself kept
+/// generic. `open_label` is the localized default-action
+/// label; most daemons never paint it, but the action
+/// carries a real label either way.
+pub fn fire_os_notification_for_chat(
+    summary: String,
+    body: String,
+    sound: bool,
+    chat_id: Option<u64>,
+    open_label: String,
+) {
+    type Popup = (String, String, bool, Option<u64>, String);
     static SENDER: std::sync::OnceLock<
         std::sync::Mutex<Option<std::sync::mpsc::SyncSender<Popup>>>,
     > = std::sync::OnceLock::new();
@@ -1481,7 +1536,7 @@ pub fn fire_os_notification(summary: String, body: String, sound: bool) {
         *slot = Some(spawn_notify_worker());
     }
     let sender = slot.as_ref().expect("the slot was just filled").clone();
-    match sender.try_send((summary, body, sound)) {
+    match sender.try_send((summary, body, sound, chat_id, open_label)) {
         Ok(()) => {}
         Err(std::sync::mpsc::TrySendError::Disconnected(popup)) => {
             let replacement = spawn_notify_worker();
@@ -1492,17 +1547,28 @@ pub fn fire_os_notification(summary: String, body: String, sound: bool) {
     }
 }
 
+/// Most click waiters standing at once. Each clickable
+/// popup blocks one waiter thread until the daemon
+/// reports the click or the close; the planner already
+/// caps a drain at three popups, and this bound keeps a
+/// daemon that never reports closes from stacking
+/// threads without limit. Past it, popups post plainly
+/// and their clicks open nothing.
+const MAX_NOTIFICATION_CLICK_WAITERS: usize = 8;
+
 /// Spawns the notification worker thread and returns its
 /// channel. If the OS refuses the thread, the receiver drops
 /// with the failed closure and sends against the channel
 /// fail disconnected, which the caller treats as
 /// best-effort loss.
-fn spawn_notify_worker() -> std::sync::mpsc::SyncSender<(String, String, bool)> {
-    let (tx, rx) = std::sync::mpsc::sync_channel::<(String, String, bool)>(16);
+fn spawn_notify_worker() -> std::sync::mpsc::SyncSender<(String, String, bool, Option<u64>, String)>
+{
+    let (tx, rx) = std::sync::mpsc::sync_channel::<(String, String, bool, Option<u64>, String)>(16);
     std::thread::Builder::new()
         .name("whatNext-notify".to_owned())
         .spawn(move || {
-            while let Ok((summary, body, sound)) = rx.recv() {
+            let waiters = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            while let Ok((summary, body, sound, chat_id, open_label)) = rx.recv() {
                 let mut n = notify_rust::Notification::new();
                 n.appname("whatNext").summary(&summary).body(&body);
                 // The popup carries the app mark, not the
@@ -1517,6 +1583,48 @@ fn spawn_notify_worker() -> std::sync::mpsc::SyncSender<(String, String, bool)> 
                 if sound {
                     n.sound_name("message-new-instant");
                 }
+                // A click on the popup itself is the
+                // freedesktop `default` action. notify-rust
+                // hears actions only on the XDG path:
+                // `wait_for_action` does not compile on
+                // macOS or Windows, so the clickable form is
+                // Linux only and other platforms post the
+                // plain popup the egui shell posts.
+                #[cfg(target_os = "linux")]
+                {
+                    let clickable = chat_id.filter(|_| {
+                        waiters.load(std::sync::atomic::Ordering::Relaxed)
+                            < MAX_NOTIFICATION_CLICK_WAITERS
+                    });
+                    if let Some(chat_id) = clickable {
+                        n.action("default", &open_label);
+                        if let Ok(handle) = n.show() {
+                            waiters.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            let waiters = waiters.clone();
+                            std::thread::Builder::new()
+                                .name("whatNext-notify-click".to_owned())
+                                .spawn(move || {
+                                    handle.wait_for_action(|action| {
+                                        if action == "default" {
+                                            let cell = click_sender_cell();
+                                            let sender = cell
+                                                .lock()
+                                                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                                .clone();
+                                            if let Some(sender) = sender {
+                                                let _ = sender.send(chat_id);
+                                            }
+                                        }
+                                    });
+                                    waiters.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+                                })
+                                .ok();
+                        }
+                        continue;
+                    }
+                }
+                #[cfg(not(target_os = "linux"))]
+                let _ = (chat_id, open_label);
                 let _ = n.show();
             }
         })

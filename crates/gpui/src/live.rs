@@ -235,6 +235,8 @@ fn local_settings_changed(a: &Settings, b: &Settings) -> bool {
         || a.message_preview_in_notifications != b.message_preview_in_notifications
         || a.update_last_check != b.update_last_check
         || a.update_auto_check != b.update_auto_check
+        || a.tray_residence != b.tray_residence
+        || a.autostart != b.autostart
         || a.app_lock_enabled != b.app_lock_enabled
         || a.lock_code != b.lock_code
         || a.auto_download_photos != b.auto_download_photos
@@ -265,6 +267,13 @@ fn apply_local_settings(settings: &mut Settings, doc: &serde_json::Value) {
     // completed check, and the opt-out defaults on.
     settings.update_last_check = doc["update_last_check"].as_u64().unwrap_or(0);
     settings.update_auto_check = doc["update_auto_check"].as_bool().unwrap_or(true);
+    // Tray residence rests on and autostart rests off,
+    // the egui defaults. This slot's document never
+    // carried the egui pre-stamp ambient false, so a
+    // stored value here is a choice and wins as written;
+    // a missing key keeps the default.
+    settings.tray_residence = doc["tray_residence"].as_bool().unwrap_or(true);
+    settings.autostart = doc["autostart"].as_bool().unwrap_or(false);
     // The lock code verifier, under the egui document's
     // key names. Only the salt and the iterated digest
     // persist, never the code; a malformed pair loads as
@@ -305,6 +314,8 @@ fn write_local_settings(doc: &mut serde_json::Value, settings: &Settings) {
     doc["notify_preview"] = serde_json::json!(settings.message_preview_in_notifications);
     doc["update_last_check"] = serde_json::json!(settings.update_last_check);
     doc["update_auto_check"] = serde_json::json!(settings.update_auto_check);
+    doc["tray_residence"] = serde_json::json!(settings.tray_residence);
+    doc["autostart"] = serde_json::json!(settings.autostart);
     doc["app_lock_enabled"] = serde_json::json!(settings.app_lock_enabled);
     doc["lock_salt"] = serde_json::json!(settings.lock_code.as_ref().map(|c| c.salt()));
     doc["lock_hash"] = serde_json::json!(settings.lock_code.as_ref().map(|c| c.digest()));
@@ -1277,28 +1288,26 @@ impl LiveBackend {
     /// Writes the local preferences back to the attached
     /// document, merging over whatever keys already
     /// stand so a newer build's keys survive an older
-    /// one's save. Best effort like the egui persist: a
-    /// failed write logs and the session keeps the
-    /// value, it never fails the settings change.
-    fn persist_local_settings(&self) {
-        let Some(path) = &self.settings_file else { return };
+    /// one's save. The failure is returned, not swallowed:
+    /// most callers ignore it like the egui persist, but
+    /// the autostart switch already changed OS state on
+    /// the assumption the save landed and must roll that
+    /// back when it did not. No attached document (demo,
+    /// tests) is success: nothing was promised to disk.
+    fn persist_local_settings(&self) -> std::io::Result<()> {
+        let Some(path) = &self.settings_file else { return Ok(()) };
         let mut doc = std::fs::read_to_string(path)
             .ok()
             .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
             .filter(serde_json::Value::is_object)
             .unwrap_or_else(|| serde_json::json!({}));
         write_local_settings(&mut doc, &self.settings);
-        let Some(parent) = path.parent() else { return };
-        if let Err(error) = std::fs::create_dir_all(parent) {
-            eprintln!("whatNext-gpui: could not create settings dir: {error}");
-            return;
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
         }
         let tmp = path.with_extension("json.tmp");
-        let result =
-            std::fs::write(&tmp, doc.to_string()).and_then(|()| std::fs::rename(&tmp, path));
-        if let Err(error) = result {
-            eprintln!("whatNext-gpui: could not save settings: {error}");
-        }
+        std::fs::write(&tmp, doc.to_string())?;
+        std::fs::rename(&tmp, path)
     }
 
     /// Whether the wire session reported itself connected and
@@ -8509,11 +8518,16 @@ impl BackendPort for LiveBackend {
         }
         let local_changed = local_settings_changed(&settings, &self.settings);
         self.settings = settings;
-        if local_changed {
-            self.persist_local_settings();
-        }
         let snapshot = self.settings.clone();
         self.pending.push(PortEvent::SettingsChanged(snapshot));
+        if local_changed {
+            // The in-memory value stands either way, like
+            // the egui persist; the error rides back so a
+            // caller that changed OS state first (the
+            // autostart switch) can roll it back.
+            self.persist_local_settings()
+                .map_err(|error| BackendError::Unavailable(error.to_string()))?;
+        }
         Ok(())
     }
 
@@ -12594,6 +12608,9 @@ mod tests {
         assert_eq!(settings.update_last_check, 12345);
         assert_eq!(settings.auto_download_photos, MediaAutoDownload::Never);
         assert!(!settings.update_auto_check);
+        // Tray residence rests on, autostart rests off.
+        assert!(settings.tray_residence);
+        assert!(!settings.autostart);
 
         let mut changed = settings;
         changed.theme = crate::model::Theme::Dark;
@@ -12602,6 +12619,8 @@ mod tests {
         changed.update_last_check = 67890;
         changed.update_auto_check = true;
         changed.auto_download_photos = MediaAutoDownload::WifiAndMobile;
+        changed.tray_residence = false;
+        changed.autostart = true;
         live.update_settings(changed).unwrap();
         // Local preferences never ride the wire.
         assert!(cmd_rx.try_recv().is_err());
@@ -12614,6 +12633,8 @@ mod tests {
         assert_eq!(doc["update_last_check"], 67890);
         assert_eq!(doc["update_auto_check"], true);
         assert_eq!(doc["auto_download_photos"], "wifi_and_mobile");
+        assert_eq!(doc["tray_residence"], false);
+        assert_eq!(doc["autostart"], true);
         // A newer build's key survives the merge.
         assert_eq!(doc["future_key"], 7);
 
@@ -12642,6 +12663,8 @@ mod tests {
         assert!(fresh.settings().update_auto_check);
         assert_eq!(fresh.settings().auto_download_photos, MediaAutoDownload::WifiAndMobile);
         assert!(fresh.settings().app_lock_enabled);
+        assert!(!fresh.settings().tray_residence, "a stored tray choice wins");
+        assert!(fresh.settings().autostart);
         assert!(
             fresh.settings().lock_code.as_ref().is_some_and(|code| code.verify("2468")),
             "the standing verifier reads back and verifies"

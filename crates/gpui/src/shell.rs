@@ -171,6 +171,7 @@ use crate::communities::{self, CommunitiesAction, CommunitiesState};
 use crate::composer_view::{self, ComposerEvent, ComposerView, MentionCandidate};
 use crate::connect::{self, ConnectAction, ConnectStrings, ConnectionState};
 use crate::conversation::{self, Conversation, ConversationAction, ConversationRow};
+use crate::desktop::{self, TrayRuntime};
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::info_dock::{
@@ -1328,6 +1329,17 @@ pub struct Shell {
     /// still pops up, the egui rule.
     window_active: bool,
     platform: Platform,
+    /// Handle to the main window, for the tray and
+    /// notification-click paths that raise it from outside
+    /// a render pass.
+    window_handle: gpui::AnyWindowHandle,
+    /// The running tray backend while the tray setting is
+    /// on (live mode only; demo and tests never register
+    /// a real tray icon).
+    tray: Option<TrayRuntime>,
+    /// Chat ids from clicked OS notification popups,
+    /// drained on the poll cadence.
+    notification_clicks: std::sync::mpsc::Receiver<u64>,
     destination: Destination,
     /// Where a deep door opened from outside its panel
     /// (theme, about, location) returns on Back, instead
@@ -1678,6 +1690,11 @@ impl Shell {
         let gate = (view.settings.app_lock_enabled && view.settings.lock_code.is_some())
             .then(|| GateState::new(GatePurpose::App));
 
+        // No close interception: gpui-ce 0.2.2 has no
+        // window hide API (desktop::WINDOW_HIDE_SUPPORTED),
+        // so closing the window quits even while the tray
+        // icon stands. Residence returns when the API does.
+        let started = Instant::now();
         let composer = cx.new(ComposerView::new);
         let subscriptions = vec![
             cx.subscribe(&composer, |this, composer, event, cx| {
@@ -1709,6 +1726,9 @@ impl Shell {
             locale: Locale::default(),
             window_active: window.is_window_active(),
             platform: Platform::new(WindowSize::default()),
+            window_handle: window.window_handle(),
+            tray: None,
+            notification_clicks: platform::register_notification_clicks(),
             destination: match mode {
                 ShellMode::Demo => Destination::Chats,
                 ShellMode::Live => Destination::Connect,
@@ -1854,7 +1874,7 @@ impl Shell {
             voice_bytes: HashMap::new(),
             voice_timer: None,
             pending_voice_start: None,
-            started: Instant::now(),
+            started,
             _subscriptions: subscriptions,
         };
         if mode == ShellMode::Demo {
@@ -1880,6 +1900,17 @@ impl Shell {
         shell.refresh_rows(RowsRefresh::Reset);
         shell.sync_composer(cx);
         if mode == ShellMode::Live {
+            // Autostart reconcile against the stored
+            // setting, silent like the egui startup: desktop
+            // integration must never block the app from
+            // starting, and a moved binary repairs its entry
+            // here. Tests never write a real entry.
+            if !cfg!(test) {
+                if let Err(error) = desktop::sync_autostart(shell.backend.settings().autostart) {
+                    eprintln!("whatNext-gpui: autostart reconcile failed: {error}");
+                }
+            }
+            shell.tray_step(cx, false);
             shell.start_poll_timer(cx);
             shell.maybe_silent_update_check(cx);
         }
@@ -1899,6 +1930,12 @@ impl Shell {
                     // The app gate halts the backend poll,
                     // the egui lock rule: nothing drains
                     // behind a locked window.
+                    // Tray picks and notification clicks
+                    // answer even behind the app gate: Open
+                    // raises the window, Quit quits, and a
+                    // click never opens a chat past the gate.
+                    shell.tray_step(cx, true);
+                    shell.drain_notification_clicks(cx);
                     if shell.app_locked() {
                         return true;
                     }
@@ -2266,7 +2303,15 @@ impl Shell {
                                     .to_owned(),
                                 )
                             };
-                            platform::fire_os_notification(summary, body, settings.sound);
+                            platform::fire_os_notification_for_chat(
+                                summary,
+                                body,
+                                settings.sound,
+                                // A locked chat's popup stays
+                                // generic, click included.
+                                (!locked).then(|| u64::from(chat_id.0)),
+                                self.label("shell.tray_open", "Open whatNext").to_owned(),
+                            );
                         }
                     }
                 }
@@ -3288,6 +3333,156 @@ impl Shell {
         }
     }
 
+    // -- tray and autostart ------------------------------------------------
+
+    /// The tray menu labels in the active interface
+    /// language, the egui catalog wording.
+    fn tray_labels(&self) -> (String, String) {
+        (
+            self.label("shell.tray_open", "Open whatNext").to_owned(),
+            self.label("shell.tray_quit", "Quit").to_owned(),
+        )
+    }
+
+    /// Brings the main window forward with gpui-ce's
+    /// `activate_window`, the raise the pinned source
+    /// actually offers (X11 `_NET_ACTIVE_WINDOW`, a Wayland
+    /// activation token). Used by tray Open and
+    /// notification clicks. There is no unhide step: the
+    /// window is never hidden, because gpui-ce 0.2.2 has
+    /// no window hide API.
+    fn raise_window(&mut self, cx: &mut Context<Self>) {
+        self.platform.tray.record_show();
+        let _ = self.window_handle.update(cx, |_, window, _cx| {
+            window.activate_window();
+        });
+        cx.notify();
+    }
+
+    /// The per-step tray drive, run on the poll cadence
+    /// and each render: start or stop the backend to match
+    /// the setting, push labels and the unread count, keep
+    /// the platform tray state honest (enabled, genuinely
+    /// hosted, unread), and, when `drain_actions` stands,
+    /// apply the menu picks. Open raises the window, Quit
+    /// quits. Closing the window also quits: gpui-ce
+    /// 0.2.2 has no window hide API, so close-to-tray
+    /// residence is off and the icon is a launcher and a
+    /// quit switch, not a residence. Live mode only: demo
+    /// and tests never register a real tray icon.
+    fn tray_step(&mut self, cx: &mut Context<Self>, drain_actions: bool) {
+        if self.mode != ShellMode::Live {
+            return;
+        }
+        let settings = self.backend.settings();
+        let unread = self.backend.unread_badge_count();
+        let (open_label, quit_label) = self.tray_labels();
+        if settings.tray_residence && self.tray.is_none() && !cfg!(test) {
+            self.tray = Some(TrayRuntime::start(open_label.clone(), quit_label.clone(), unread));
+        }
+        if !settings.tray_residence {
+            if let Some(mut tray) = self.tray.take() {
+                tray.shutdown();
+            }
+        }
+        if let Some(tray) = &mut self.tray {
+            tray.set_labels(open_label, quit_label);
+            tray.set_unread(unread);
+        }
+        self.platform.tray.enabled = settings.tray_residence;
+        self.platform.tray.hosted = self.tray.as_ref().is_some_and(|tray| tray.hosted());
+        self.platform.tray.unread = unread;
+        if !drain_actions {
+            return;
+        }
+        let actions = self.tray.as_mut().map_or_else(Vec::new, |tray| tray.poll_actions());
+        for action in actions {
+            match action {
+                platform::TrayAction::Open => self.raise_window(cx),
+                platform::TrayAction::Quit => {
+                    self.platform.tray.quit_requested = true;
+                    cx.quit();
+                }
+            }
+        }
+    }
+
+    /// Applies a start-at-login flip, the egui contract:
+    /// write the OS entry first and persist the setting
+    /// only on success, so the stored value never claims
+    /// autostart the OS does not hold. A failed save rolls
+    /// the OS entry back; if the rollback itself fails the
+    /// switch keeps the flipped value, which is the state
+    /// the OS entry is actually in, and the notice says
+    /// so. Demo flips the switch only: no real entry is
+    /// written for demo data.
+    fn apply_autostart(&mut self, cx: &mut Context<Self>) {
+        let previous = self.settings_state.autostart;
+        let next = !previous;
+        let live = self.mode == ShellMode::Live && !cfg!(test);
+        if live {
+            if let Err(error) = desktop::sync_autostart(next) {
+                let text = i18n::tf(
+                    "notifications.autostart_change_failed",
+                    self.locale,
+                    &[("error", &error.to_string())],
+                );
+                self.toast(ToastKind::Info, text, None, cx);
+                return;
+            }
+        }
+        self.settings_state.autostart = next;
+        match self.sync_settings(cx) {
+            Ok(()) => cx.notify(),
+            Err(error) => {
+                let rollback = if live { desktop::sync_autostart(previous) } else { Ok(()) };
+                match rollback {
+                    Ok(()) => {
+                        self.settings_state.autostart = previous;
+                        let _ = self.sync_settings(cx);
+                        let text = i18n::tf(
+                            "notifications.autostart_save_failed",
+                            self.locale,
+                            &[("error", &error.to_string())],
+                        );
+                        self.toast(ToastKind::Info, text, None, cx);
+                    }
+                    Err(rollback_error) => {
+                        let text = i18n::tf(
+                            "notifications.autostart_save_failed_unrestored",
+                            self.locale,
+                            &[
+                                ("error", &error.to_string()),
+                                ("rollback_error", &rollback_error.to_string()),
+                            ],
+                        );
+                        self.toast(ToastKind::Info, text, None, cx);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Applies clicked notification popups: raise the
+    /// window and open the chat the popup named. Behind
+    /// the app gate the window raises and nothing opens:
+    /// the gate is the way in, and a click must not mark
+    /// a chat read behind it. A chat that no longer stands
+    /// raises the window only.
+    fn drain_notification_clicks(&mut self, cx: &mut Context<Self>) {
+        let clicks: Vec<u64> = self.notification_clicks.try_iter().collect();
+        for chat_id in clicks {
+            self.raise_window(cx);
+            if self.app_locked() {
+                continue;
+            }
+            let id = ChatId(u32::try_from(chat_id).unwrap_or(u32::MAX));
+            if self.model().chat(id).is_some() {
+                self.activate_chat(id, cx);
+            }
+        }
+    }
+
     /// Queue one drain's live incoming messages into the
     /// platform planner and post what the settings allow:
     /// master and category switches, per-chat mute, block,
@@ -3340,8 +3535,15 @@ impl Shell {
         let looking_at = on_screen.then(|| self.open_chat.map(|id| u64::from(id.0))).flatten();
         let settings = self.notify_settings();
         let strings = self.notification_strings();
+        let open_label = self.label("shell.tray_open", "Open whatNext").to_owned();
         for popup in self.platform.notifications.drain(settings, looking_at, strings) {
-            platform::fire_os_notification(popup.title, popup.body, popup.sound);
+            platform::fire_os_notification_for_chat(
+                popup.title,
+                popup.body,
+                popup.sound,
+                popup.chat_id,
+                open_label.clone(),
+            );
         }
     }
 
@@ -4567,7 +4769,7 @@ impl Shell {
     /// counterpart (wallpaper, renderer, audiences past
     /// last seen) stay in `settings_state` for the
     /// session.
-    fn sync_settings(&mut self, cx: &mut Context<Self>) {
+    fn sync_settings(&mut self, cx: &mut Context<Self>) -> Result<(), BackendError> {
         let state = self.settings_state;
         let mut settings = self.backend.settings();
         settings.read_receipts = state.read_receipts;
@@ -4588,6 +4790,8 @@ impl Shell {
                 crate::model::MediaAutoDownload::WifiAndMobile
             }
         };
+        settings.tray_residence = state.tray_residence;
+        settings.autostart = state.autostart;
         // App lock stands only with its verifier; the
         // verifier itself rides the backend settings
         // untouched here and persists through the live
@@ -4608,7 +4812,7 @@ impl Shell {
             // standing scheme stays rather than guessing.
             ThemeChoice::System => {}
         }
-        let _ = self.backend.update_settings(settings);
+        let result = self.backend.update_settings(settings);
         self.drain_backend_events();
         self.locale = match state.language {
             LanguageChoice::Indonesian => Locale::Id,
@@ -4620,6 +4824,7 @@ impl Shell {
             composer.set_scheme(scheme, cx);
             composer.set_enter_to_send(enter_to_send);
         });
+        result
     }
 
     /// Leave a deep door (theme, about, location) for the
@@ -4751,7 +4956,7 @@ impl Shell {
         match result {
             Ok(()) => {
                 self.settings_state.apply(SettingsAction::SetAudience { kind, audience });
-                self.sync_settings(cx);
+                let _ = self.sync_settings(cx);
                 self.drain_backend_events();
                 self.fold_privacy_records();
                 cx.notify();
@@ -5139,7 +5344,7 @@ impl Shell {
     /// enabled flag in the slot settings document; the
     /// demo backend keeps them for the session only.
     fn persist_lock(&mut self, cx: &mut Context<Self>) {
-        self.sync_settings(cx);
+        let _ = self.sync_settings(cx);
         self.drain_backend_events();
     }
 
@@ -5400,6 +5605,10 @@ impl Shell {
                 self.on_update_entry(cx);
                 return;
             }
+            SettingsAction::Toggle(SettingToggle::Autostart) => {
+                self.apply_autostart(cx);
+                return;
+            }
             SettingsAction::SendTestNotification => {
                 // The explicit test posts even with the
                 // category switches off, the egui rule: its
@@ -5638,7 +5847,7 @@ impl Shell {
             _ => {}
         }
         if self.settings_state.apply(action) {
-            self.sync_settings(cx);
+            let _ = self.sync_settings(cx);
             cx.notify();
             return;
         }
@@ -14328,6 +14537,11 @@ impl Render for Shell {
         // the platform state, then paint the mode they imply.
         let viewport = window.viewport_size();
         self.platform.on_resize(f32::from(viewport.width), f32::from(viewport.height));
+        // Keep the tray backend and the shared close state
+        // current with the standing settings, unread count
+        // and language. Picks drain on the poll cadence,
+        // never inside a render pass.
+        self.tray_step(cx, false);
         if self.toasts.tick(self.now_ms()) {
             self.toast_undo = None;
         }
@@ -14596,6 +14810,8 @@ fn settings_seed(model: &DemoModel) -> SettingsDeepState {
                 settings_deep::AutoDownload::WifiAndMobile
             }
         },
+        autostart: settings.autostart,
+        tray_residence: settings.tray_residence,
         app_lock_enabled: settings.app_lock_enabled && settings.lock_code.is_some(),
         last_seen: match settings.last_seen_privacy {
             Privacy::Everyone => settings_deep::Audience::Everyone,

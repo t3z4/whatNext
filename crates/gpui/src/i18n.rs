@@ -160,6 +160,10 @@ pub fn weekday_name(locale: Locale, weekday: u32) -> &'static str {
 /// English, the source locale, copied verbatim from
 /// `crates/app/locales/<domain>.toml`. Sorted by key.
 pub const EN: &[(&str, &str)] = &[
+    ("about_page.autostart", "Start at login"),
+    ("about_page.autostart_caption", "Launch whatNext automatically when you log in to this computer"),
+    ("about_page.tray", "Keep whatNext in the system tray"),
+    ("about_page.tray_caption", "Closing the window hides whatNext to the tray instead of quitting, while a tray host is running"),
     ("account.add_account", "Add account"),
     ("account.log_out", "Log out"),
     ("account.quit", "Quit"),
@@ -335,6 +339,9 @@ pub const EN: &[(&str, &str)] = &[
     ("notice.new_message", "New message"),
     ("notice.new_messages", "{count} new messages"),
     ("notice.new_messages_one", "1 new message"),
+    ("notifications.autostart_change_failed", "Could not change the start at login setting: {error}"),
+    ("notifications.autostart_save_failed", "Could not save the start at login setting: {error}"),
+    ("notifications.autostart_save_failed_unrestored", "Could not save the start at login setting: {error}; the start at login entry could not be restored: {rollback_error}"),
     ("notifications.calls_row", "Calls"),
     ("notifications.groups_row", "Groups"),
     ("notifications.messages_row", "Messages"),
@@ -400,6 +407,8 @@ pub const EN: &[(&str, &str)] = &[
     ("settings.panel_search", "Search"),
     ("settings.panel_shortcuts", "Keyboard shortcuts"),
     ("settings.privacy", "Privacy"),
+    ("shell.tray_open", "Open whatNext"),
+    ("shell.tray_quit", "Quit"),
     ("stickers.sticker", "Sticker"),
     ("time.month_1", "January"),
     ("time.month_10", "October"),
@@ -448,6 +457,10 @@ pub const EN: &[(&str, &str)] = &[
 /// `crates/app/locales/id/<domain>.toml`, key-identical to
 /// [`EN`]. Sorted by key.
 pub const ID: &[(&str, &str)] = &[
+    ("about_page.autostart", "Mulai saat login"),
+    ("about_page.autostart_caption", "Jalankan whatNext otomatis saat Anda masuk ke komputer ini"),
+    ("about_page.tray", "Pertahankan whatNext di system tray"),
+    ("about_page.tray_caption", "Menutup jendela menyembunyikan whatNext ke tray alih-alih keluar, selama host tray berjalan"),
     ("account.add_account", "Tambah akun"),
     ("account.log_out", "Keluar dari akun"),
     ("account.quit", "Keluar"),
@@ -623,6 +636,9 @@ pub const ID: &[(&str, &str)] = &[
     ("notice.new_message", "Pesan baru"),
     ("notice.new_messages", "{count} pesan baru"),
     ("notice.new_messages_one", "1 pesan baru"),
+    ("notifications.autostart_change_failed", "Tidak dapat mengubah pengaturan mulai saat login: {error}"),
+    ("notifications.autostart_save_failed", "Tidak dapat menyimpan pengaturan mulai saat login: {error}"),
+    ("notifications.autostart_save_failed_unrestored", "Tidak dapat menyimpan pengaturan mulai saat login: {error}; entri mulai saat login tidak dapat dipulihkan: {rollback_error}"),
     ("notifications.calls_row", "Panggilan"),
     ("notifications.groups_row", "Grup"),
     ("notifications.messages_row", "Pesan"),
@@ -688,6 +704,8 @@ pub const ID: &[(&str, &str)] = &[
     ("settings.panel_search", "Cari"),
     ("settings.panel_shortcuts", "Pintasan keyboard"),
     ("settings.privacy", "Privasi"),
+    ("shell.tray_open", "Buka whatNext"),
+    ("shell.tray_quit", "Keluar"),
     ("stickers.sticker", "Stiker"),
     ("time.month_1", "Januari"),
     ("time.month_10", "Oktober"),
