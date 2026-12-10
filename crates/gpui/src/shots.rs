@@ -1261,13 +1261,15 @@ mod driver {
                 None => Rc::new(Vec::new()),
             };
             let list_state = conversation::new_list_state(rows.len());
-            let mut settings_state = SettingsDeepState::default();
-            settings_state.page = match kind {
-                ShotKind::SettingsAccount => SettingsPage::Account,
-                ShotKind::SettingsPrivacy => SettingsPage::Privacy,
-                ShotKind::SettingsChats => SettingsPage::Chats,
-                ShotKind::SettingsNotifications => SettingsPage::Notifications,
-                _ => SettingsPage::Root,
+            let settings_state = SettingsDeepState {
+                page: match kind {
+                    ShotKind::SettingsAccount => SettingsPage::Account,
+                    ShotKind::SettingsPrivacy => SettingsPage::Privacy,
+                    ShotKind::SettingsChats => SettingsPage::Chats,
+                    ShotKind::SettingsNotifications => SettingsPage::Notifications,
+                    _ => SettingsPage::Root,
+                },
+                ..SettingsDeepState::default()
             };
             let direct_id = |name: &str| {
                 model
@@ -1460,8 +1462,8 @@ mod driver {
             // A standing query with real hits in the demo
             // data, so the search shot paints results and
             // highlights instead of the empty page.
-            let mut search_state = SearchState::new();
-            search_state.global_query = "slic".to_owned();
+            let search_state =
+                SearchState { global_query: "slic".to_owned(), ..SearchState::new() };
             let query = search_state.global_query.clone();
             let chat_hit = |chat: &crate::model::Chat| search::ChatHit {
                 chat_id: chat.id,
@@ -1704,16 +1706,30 @@ mod driver {
             subpage: info_dock::InfoSubpage,
             cx: &mut Context<Self>,
         ) -> gpui::AnyElement {
-            // The group chat carries members, media and a
-            // starred row in the demo data, so the dock
-            // paints its full anatomy.
-            let chat = self
-                .model
-                .chats()
-                .iter()
-                .find(|chat| chat.is_group())
-                .or_else(|| self.model.chats().first())
-                .expect("demo model carries chats");
+            // The group chat carries the members for the
+            // root page; the media sub-page stands on the
+            // direct chat that carries the demo photo, so
+            // both pages paint their full anatomy instead
+            // of an empty state.
+            let chat = if matches!(subpage, info_dock::InfoSubpage::Media(_)) {
+                self.model
+                    .chats()
+                    .iter()
+                    .find(|chat| {
+                        self.model
+                            .messages_for(chat.id)
+                            .iter()
+                            .any(|message| message.kind == MessageKind::Image)
+                    })
+                    .or_else(|| self.model.chats().first())
+            } else {
+                self.model
+                    .chats()
+                    .iter()
+                    .find(|chat| chat.is_group())
+                    .or_else(|| self.model.chats().first())
+            }
+            .expect("demo model carries chats");
             let messages = self.model.messages_for(chat.id);
             let counts = info_dock::MediaCounts {
                 media: messages.iter().filter(|m| m.kind == MessageKind::Image).count(),
