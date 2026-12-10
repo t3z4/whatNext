@@ -4899,7 +4899,6 @@ pub fn render_composer<T: 'static>(
     cx: &mut Context<T>,
     on_action: StatusHandler<T>,
 ) -> Div {
-    let theme = props.theme;
     let Some(composer) = &props.state.composer else {
         return div();
     };

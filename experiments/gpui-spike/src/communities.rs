@@ -1510,7 +1510,6 @@ fn community_tile(
     photo: Option<&ImageSource>,
     size: f32,
 ) -> AnyElement {
-    let colors = theme.colors;
     let radius = theme.radius.small;
     match photo {
         Some(source) => {
@@ -3983,9 +3982,11 @@ mod tests {
 
     #[test]
     fn stale_preview_never_paints_or_joins() {
-        let mut state = CommunitiesState::default();
-        state.join_link = "https://chat.whatsapp.com/new".to_owned();
-        state.join_preview_pending = Some("https://chat.whatsapp.com/old".to_owned());
+        let mut state = CommunitiesState {
+            join_link: "https://chat.whatsapp.com/new".to_owned(),
+            join_preview_pending: Some("https://chat.whatsapp.com/old".to_owned()),
+            ..CommunitiesState::default()
+        };
         state.note_join_preview(InvitePreview {
             link: "https://chat.whatsapp.com/old".to_owned(),
             title: "Old".to_owned(),
@@ -4051,8 +4052,10 @@ mod tests {
 
     #[test]
     fn caller_actions_hand_back_and_link_closes_picker() {
-        let mut state = CommunitiesState::default();
-        state.link_picker_open = true;
+        let mut state = CommunitiesState {
+            link_picker_open: true,
+            ..CommunitiesState::default()
+        };
         assert!(!state.apply(CommunitiesAction::LinkGroup("g9".to_owned())));
         assert!(!state.link_picker_open);
         for action in [

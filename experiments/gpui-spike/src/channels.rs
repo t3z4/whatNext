@@ -5890,8 +5890,10 @@ mod tests {
 
     #[test]
     fn create_guard_needs_a_name_and_sends_once() {
-        let mut state = ChannelsState::default();
-        state.page = ChannelsPage::Create;
+        let mut state = ChannelsState {
+            page: ChannelsPage::Create,
+            ..ChannelsState::default()
+        };
         assert!(state.apply(ChannelsAction::CreateSubmit));
         assert!(state.create.error.is_some(), "the refusal names itself");
         state.create.name = "  Weekend Builds  ".to_owned();
@@ -5956,8 +5958,10 @@ mod tests {
 
     #[test]
     fn admin_confirm_validates_the_target_first() {
-        let mut state = ChannelsState::default();
-        state.admin_target = "not an address".to_owned();
+        let mut state = ChannelsState {
+            admin_target: "not an address".to_owned(),
+            ..ChannelsState::default()
+        };
         assert!(state.apply(ChannelsAction::DemoteRequest));
         assert_eq!(state.sheet, Sheet::None);
         assert!(state.admin_error.is_some());
@@ -6028,8 +6032,10 @@ mod tests {
 
     #[test]
     fn report_guard_needs_a_reason_and_sends_once() {
-        let mut state = ChannelsState::default();
-        state.page = ChannelsPage::Report;
+        let mut state = ChannelsState {
+            page: ChannelsPage::Report,
+            ..ChannelsState::default()
+        };
         assert!(state.apply(ChannelsAction::ReportSubmit));
         assert!(!state.report.pending);
         assert!(state.apply(ChannelsAction::ReportPickReason(ReportReason::Spam)));

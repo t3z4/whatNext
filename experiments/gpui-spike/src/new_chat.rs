@@ -97,7 +97,7 @@ use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::model::{ChatId, MessageId};
 use crate::primitives::NavKey;
-use crate::search::{BlockedItem, HitKind, LabelChat, LoadState, StarredItem};
+use crate::search::{BlockedItem, LabelChat, LoadState, StarredItem};
 use crate::theme::{Color, Theme};
 
 // ----------------------------------------------------------------
@@ -2207,6 +2207,7 @@ fn row_text(theme: Theme, title: String, subtitle: Option<String>) -> Div {
 /// the page supplies. The picker itself carries no back
 /// chevron inside the module; the caller owns the exit and
 /// the header still paints the title seat.
+#[allow(clippy::too_many_arguments)]
 fn header<T: 'static>(
     theme: Theme,
     locale: Locale,
@@ -3658,7 +3659,7 @@ fn broadcast_lists_body<T: 'static>(
         }
         LoadState::Ready => {}
     }
-    let mut col = div().flex_1().flex().flex_col().child(action_row(
+    let col = div().flex_1().flex().flex_col().child(action_row(
         theme,
         "new-chat-broadcast-new",
         Icon::Megaphone,
@@ -3803,7 +3804,7 @@ fn labels_body<T: 'static>(
         .iter()
         .filter(|label| label.name.to_lowercase().contains(&query))
         .collect();
-    let mut col = div().flex_1().flex().flex_col().child(action_row(
+    let col = div().flex_1().flex().flex_col().child(action_row(
         theme,
         "new-chat-label-new",
         Icon::Plus,
@@ -3894,6 +3895,7 @@ fn labels_body<T: 'static>(
 
 /// One label's chats: chat rows with the remove-from-label
 /// control at the edge.
+#[allow(clippy::too_many_arguments)]
 fn label_chats_body<T: 'static>(
     theme: Theme,
     locale: Locale,
@@ -4213,7 +4215,7 @@ fn blocked_body<T: 'static>(
         .iter()
         .filter(|item| item.name.to_lowercase().contains(&query))
         .collect();
-    let mut col = div().flex_1().flex().flex_col().child(action_row(
+    let col = div().flex_1().flex().flex_col().child(action_row(
         theme,
         "new-chat-block-add",
         Icon::Block,
@@ -4813,6 +4815,7 @@ pub fn render<T: 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::search::HitKind;
 
     fn contact(id: &str, name: &str) -> Contact {
         Contact::new(id, name)
