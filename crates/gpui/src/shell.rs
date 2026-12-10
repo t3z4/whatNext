@@ -130,13 +130,12 @@
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
     anchored, deferred, div, point, prelude::*, px, App, Context, Div, Entity, FocusHandle,
-    FontWeight, ImageFormat, ImageSource, KeyDownEvent, ListState, MouseButton, Subscription, Task,
-    Window, WindowOptions,
+    FontWeight, ImageSource, KeyDownEvent, ListState, MouseButton, Subscription, Task, Window,
+    WindowOptions,
 };
 
 use crate::a11y::{self, FocusEntry, FocusGroup, FocusRegistry};
@@ -191,25 +190,83 @@ pub fn window_options() -> WindowOptions {
 }
 
 /// Encoded profile-photo bytes as a GPUI image source, or
-/// `None` when the bytes carry no format this shell can name
-/// (the avatar facade then paints the native default form,
-/// never a broken-image mark). The format is sniffed from
-/// the magic bytes because the wire carries no mime type.
+/// `None` when the bytes carry no format the avatar facade
+/// can name (the facade then paints the native default
+/// form, never a broken-image mark). The sniffing itself
+/// lives in [`crate::avatar::photo_source`], the same half
+/// of `avatar::seeded_bytes` a row prop carries; the bytes
+/// ride along so the shell can tell a changed photo from
+/// the standing one without re-sniffing every frame.
 fn photo_source(photo: Option<&PhotoBytes>) -> Option<(PhotoBytes, ImageSource)> {
     let bytes = photo?;
-    let format = if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
-        ImageFormat::Jpeg
-    } else if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        ImageFormat::Png
-    } else if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
-        ImageFormat::Webp
-    } else if bytes.starts_with(b"GIF8") {
-        ImageFormat::Gif
-    } else {
-        return None;
-    };
-    let source = ImageSource::Image(Arc::new(gpui::Image::from_bytes(format, bytes.to_vec())));
+    let source = crate::avatar::photo_source(bytes)?;
     Some((bytes.clone(), source))
+}
+
+/// One chat row's profile photo as the image source the
+/// surface props carry (`status`, `calls`, `communities`
+/// rows): the model bytes through the avatar facade's
+/// sniffing, `None` while no photo has landed so the
+/// surface paints its native default form. The tint seed
+/// stays the surface's name hash until those row types
+/// carry `chat.avatar_seed`; that half is outside the
+/// shell, and this helper does not claim it.
+fn chat_photo_source(chat: &crate::model::Chat) -> Option<ImageSource> {
+    chat.photo.as_deref().and_then(crate::avatar::photo_source)
+}
+
+/// Fold the backend's standing pairing QR payload
+/// ([`BackendPort::qr_payload`]) into the connect state
+/// machine. Returns whether anything moved, so the poll
+/// timer knows to repaint: the wire `QrCode` and
+/// `QrExpired` events produce no port event, so this
+/// comparison on the drain cadence is the only signal
+/// that a payload arrived, rotated or died.
+///
+/// The rules keep the platform gate honest: a payload is
+/// refused once linked, settled or passkey-gated (the
+/// passkey panel owns the screen and no stale code may
+/// paint behind it); in code mode the payload is stored
+/// without touching the phase, so switching back to QR
+/// paints the current code instead of a waiting slot; a
+/// payload that vanished (expired, logged out) retires
+/// the painted code back to the waiting phase rather
+/// than leaving a dead matrix scannable-looking.
+fn sync_connect_qr(state: &mut platform::ConnectState, payload: Option<String>) -> bool {
+    if !state.phase.is_pairing() || state.passkey.is_some() {
+        return false;
+    }
+    match payload {
+        Some(payload) if state.qr_payload.as_deref() != Some(payload.as_str()) => {
+            if state.pair_mode == platform::PairMode::Code {
+                state.qr_payload = Some(payload);
+                true
+            } else {
+                state.qr_received(payload)
+            }
+        }
+        Some(_) => {
+            // Stored while code mode stood; QR mode needs
+            // the waiting phase before the gate lets the
+            // standing payload paint.
+            if state.pair_mode == platform::PairMode::Qr
+                && state.phase == platform::ConnectPhase::Starting
+            {
+                state.phase = platform::ConnectPhase::WaitingQr;
+                true
+            } else {
+                false
+            }
+        }
+        None if state.qr_payload.is_some() => {
+            state.qr_payload = None;
+            if state.phase == platform::ConnectPhase::WaitingQr {
+                state.phase = platform::ConnectPhase::Starting;
+            }
+            true
+        }
+        None => false,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -894,10 +951,15 @@ impl Shell {
     fn drain_backend_events(&mut self) -> bool {
         let events = self.backend.drain_events();
         if events.is_empty() {
-            return false;
+            // The pairing QR rides no port event: a payload
+            // arriving, rotating or expiring moves nothing
+            // else, so the sync stands on this cadence too
+            // and its change is the repaint signal.
+            return self.sync_qr_payload();
         }
         let mut refresh_rows = false;
         let mut mark_open_read = false;
+        let mut roster_moved = false;
         for event in events {
             match event {
                 BackendEvent::Connected => {
@@ -910,6 +972,7 @@ impl Shell {
                     if self.mode == ShellMode::Live && self.destination == Destination::Connect {
                         self.destination = Destination::Chats;
                     }
+                    roster_moved = true;
                 }
                 BackendEvent::Disconnected => {
                     self.connection = ConnectionState::Offline;
@@ -928,8 +991,10 @@ impl Shell {
                 | BackendEvent::MessageDeleted { chat_id, .. } => {
                     refresh_rows |= Some(chat_id) == self.open_chat;
                 }
-                BackendEvent::ChatUpserted(_)
-                | BackendEvent::StatusSeen(_)
+                BackendEvent::ChatUpserted(_) => {
+                    roster_moved = true;
+                }
+                BackendEvent::StatusSeen(_)
                 | BackendEvent::ChannelUpdated(_)
                 | BackendEvent::CommunityUpdated(_) => {}
             }
@@ -940,10 +1005,38 @@ impl Shell {
             }
         }
         self.refresh_view();
+        if roster_moved {
+            self.request_list_contact_details();
+        }
         if refresh_rows {
             self.refresh_rows(RowsRefresh::Reset);
         }
+        // Linked retires the payload in the state machine
+        // above; expiry and logout retire it here. Either
+        // way the painted code never outlives the backend's.
+        let _ = self.sync_qr_payload();
         true
+    }
+
+    /// Feed the connect state machine from the backend's
+    /// standing QR payload; see [`sync_connect_qr`] for
+    /// the gate rules. Demo issues no payload, so this is
+    /// a standing no-op there.
+    fn sync_qr_payload(&mut self) -> bool {
+        let payload = self.backend.qr_payload();
+        sync_connect_qr(&mut self.platform.connect, payload)
+    }
+
+    /// Ask the backend for About and photo of the chat
+    /// list rows about to paint. Fetch-once per identity
+    /// is the adapter's mark, so asking again on every
+    /// roster move sends nothing for rows already asked;
+    /// the answers land on the rows as upserts.
+    fn request_list_contact_details(&mut self) {
+        let ids: Vec<ChatId> = self.view.visible_chats().iter().map(|chat| chat.id).collect();
+        if !ids.is_empty() {
+            let _ = self.backend.request_contact_details(&ids);
+        }
     }
 
     /// A catalog label in the shell locale, falling back to
@@ -1050,6 +1143,9 @@ impl Shell {
                 .map(|chat| chat.id)
                 .collect();
             let _ = self.backend.request_contact_details(&ids);
+        }
+        if destination == Destination::Chats {
+            self.request_list_contact_details();
         }
         self.destination = destination;
         self.mobile_page = MobilePage::Panel;
@@ -2016,16 +2112,17 @@ impl Shell {
             .statuses()
             .iter()
             .map(|update| {
-                let author_id = self
-                    .direct_chat_id(&update.author)
-                    .map(|id| id.0.to_string())
+                let author_chat =
+                    self.direct_chat_id(&update.author).and_then(|id| self.model().chat(id));
+                let author_id = author_chat
+                    .map(|chat| chat.id.0.to_string())
                     .unwrap_or_else(|| update.author.clone());
                 status::StatusItem {
                     id: update.id.0.to_string(),
                     muted: update.author_muted || self.status_muted_authors.contains(&author_id),
                     author_id,
                     author_name: update.author.clone(),
-                    author_photo: None,
+                    author_photo: author_chat.and_then(chat_photo_source),
                     kind: status::StatusKind::Text {
                         body: update.caption.clone(),
                         background_argb: None,
@@ -2047,7 +2144,7 @@ impl Shell {
             .map(|chat| status::StatusContact {
                 id: chat.id.0.to_string(),
                 name: chat.name.clone(),
-                photo: None,
+                photo: chat_photo_source(chat),
             })
             .collect();
         let emoji = emoji_entries()
@@ -2075,7 +2172,7 @@ impl Shell {
             contacts,
             audience: &self.status_audience,
             my_name: &self.model().settings.profile_name,
-            my_photo: None,
+            my_photo: self.own_photo.as_ref().map(|(_, source)| source),
             load,
             emoji,
             emoji_tabs: &[],
@@ -2623,7 +2720,7 @@ impl Shell {
                 pinned: chat.pinned,
                 archived: chat.archived,
                 member_count: None,
-                photo: None,
+                photo: chat_photo_source(chat),
             })
             .collect();
         self.backend
@@ -2763,15 +2860,10 @@ impl Shell {
                 .chats()
                 .iter()
                 .filter(|chat| chat.kind == ChatKind::Direct)
-                .map(|chat| new_chat::Contact {
-                    id: chat.id.0.to_string(),
-                    name: chat.name.clone(),
-                    phone: String::new(),
-                    username: String::new(),
-                    about: chat.about.clone().unwrap_or_default(),
-                    chat_id: Some(chat.id),
-                    saved: false,
-                    blocked: self.blocked_chats.contains(&chat.id),
+                .map(|chat| {
+                    let mut contact = new_chat::Contact::from_chat(chat);
+                    contact.blocked = self.blocked_chats.contains(&chat.id);
+                    contact
                 })
                 .collect(),
             // No own number is known, so no Message
@@ -3107,7 +3199,7 @@ impl Shell {
                 locked: self.locked_chats.contains(&chat.id),
                 group: chat.is_group(),
                 channel: false,
-                avatar: None,
+                avatar: chat_photo_source(chat),
             })
             .collect();
         let history = self
@@ -3680,6 +3772,9 @@ impl Shell {
             ConnectAction::SetPairMode(mode) => {
                 self.platform.connect.pair_mode = mode;
                 self.phone_form.picker_open = false;
+                // A payload stored while code mode stood
+                // paints as soon as QR mode returns.
+                let _ = self.sync_qr_payload();
                 cx.notify();
             }
             ConnectAction::ToggleCountryPicker => {
@@ -5536,11 +5631,13 @@ impl Shell {
         })
     }
 
-    /// The connect screen as the whole window. No QR
-    /// payload paints yet in either mode: demo has none to
-    /// issue, and live pairing events are not port
-    /// vocabulary yet, so the screen says so through its
-    /// starting phase instead of inventing a code. Back
+    /// The connect screen as the whole window. The QR
+    /// slot paints the backend's standing payload, fed
+    /// into the connect state machine by
+    /// [`Shell::sync_qr_payload`] on the drain cadence and
+    /// encoded by the connect surface itself behind its
+    /// `can_show_qr` gate; demo issues no payload, so its
+    /// slot names itself instead of inventing a code. Back
     /// returns to the chats only once linked.
     fn connect_body(&mut self, theme: Theme, cx: &mut Context<Self>) -> Div {
         let strings = self.connect_strings();
@@ -6146,6 +6243,68 @@ fn shortcut_label(action: ShortcutAction) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn qr_payload_sync_feeds_rotates_and_retires_the_connect_gate() {
+        let mut state = platform::ConnectState::default();
+        assert!(!state.can_show_qr(), "nothing issued, nothing paints");
+        assert!(!sync_connect_qr(&mut state, None), "no payload, no move");
+
+        // First issue: the gate opens on the backend payload.
+        assert!(sync_connect_qr(&mut state, Some("2@ONE".to_owned())));
+        assert!(state.can_show_qr());
+        assert_eq!(state.qr_payload.as_deref(), Some("2@ONE"));
+        // The standing payload re-read on the next drain is
+        // not a repaint.
+        assert!(!sync_connect_qr(&mut state, Some("2@ONE".to_owned())));
+
+        // Rotation replaces the painted code in place.
+        assert!(sync_connect_qr(&mut state, Some("2@TWO".to_owned())));
+        assert_eq!(state.qr_payload.as_deref(), Some("2@TWO"));
+        assert!(state.can_show_qr());
+
+        // Expiry (the backend stops handing the payload
+        // out) retires the code back to waiting; a dead
+        // matrix never stands.
+        assert!(sync_connect_qr(&mut state, None));
+        assert_eq!(state.qr_payload, None);
+        assert_eq!(state.phase, platform::ConnectPhase::Starting);
+        assert!(!state.can_show_qr());
+    }
+
+    #[test]
+    fn qr_payload_sync_respects_code_mode_passkey_and_link() {
+        // Code mode stores the rotating payload without
+        // touching the phase; returning to QR mode opens
+        // the gate on the standing payload.
+        let mut state = platform::ConnectState {
+            pair_mode: platform::PairMode::Code,
+            ..platform::ConnectState::default()
+        };
+        assert!(sync_connect_qr(&mut state, Some("2@CODE".to_owned())));
+        assert_eq!(state.phase, platform::ConnectPhase::Starting);
+        assert!(!state.can_show_qr(), "code mode never paints the QR");
+        state.pair_mode = platform::PairMode::Qr;
+        assert!(sync_connect_qr(&mut state, Some("2@CODE".to_owned())));
+        assert!(state.can_show_qr());
+
+        // The passkey gate owns the screen: a payload
+        // arriving behind it changes nothing.
+        let mut gated = platform::ConnectState::default();
+        assert!(gated.passkey_required("{}".to_owned()));
+        assert!(!sync_connect_qr(&mut gated, Some("2@LATE".to_owned())));
+        assert_eq!(gated.qr_payload, None);
+        assert!(!gated.can_show_qr());
+
+        // Linked is settled: a late payload never repaints
+        // a QR over the session.
+        let mut linked = platform::ConnectState::default();
+        assert!(sync_connect_qr(&mut linked, Some("2@ONE".to_owned())));
+        linked.linked();
+        assert!(!sync_connect_qr(&mut linked, Some("2@LATE".to_owned())));
+        assert_eq!(linked.qr_payload, None);
+        assert_eq!(linked.phase, platform::ConnectPhase::Linked);
+    }
 
     #[test]
     fn stepping_wraps_and_recovers() {

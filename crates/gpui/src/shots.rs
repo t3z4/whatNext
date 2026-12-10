@@ -1126,6 +1126,14 @@ mod driver {
         ];
     }
 
+    /// One chat row's profile photo as the image source
+    /// the surface props carry, the same mapping the
+    /// shell applies: model bytes through the avatar
+    /// facade's sniffing, `None` while no photo stands.
+    fn chat_photo_source(chat: &crate::model::Chat) -> Option<gpui::ImageSource> {
+        chat.photo.as_deref().and_then(crate::avatar::photo_source)
+    }
+
     /// Demo-clock minutes as the unix seconds the deep
     /// modules take, the same mapping the shell uses.
     fn demo_unix(minutes: i64) -> i64 {
@@ -1296,15 +1304,16 @@ mod driver {
                 .statuses()
                 .iter()
                 .map(|update| {
-                    let author_id = direct_id(&update.author)
-                        .map(|id| id.0.to_string())
+                    let author_chat = direct_id(&update.author).and_then(|id| model.chat(id));
+                    let author_id = author_chat
+                        .map(|chat| chat.id.0.to_string())
                         .unwrap_or_else(|| update.author.clone());
                     status::StatusItem {
                         id: update.id.0.to_string(),
                         muted: update.author_muted,
                         author_id,
                         author_name: update.author.clone(),
-                        author_photo: None,
+                        author_photo: author_chat.and_then(chat_photo_source),
                         kind: status::StatusKind::Text {
                             body: update.caption.clone(),
                             background_argb: None,
@@ -1325,7 +1334,7 @@ mod driver {
                 .map(|chat| status::StatusContact {
                     id: chat.id.0.to_string(),
                     name: chat.name.clone(),
-                    photo: None,
+                    photo: chat_photo_source(chat),
                 })
                 .collect();
             let status_emoji = emoji_entries()
@@ -1370,7 +1379,7 @@ mod driver {
                     pinned: chat.pinned,
                     archived: chat.archived,
                     member_count: None,
-                    photo: None,
+                    photo: chat_photo_source(chat),
                 })
                 .collect();
             let community_rows = model
@@ -1416,7 +1425,7 @@ mod driver {
                     locked: false,
                     group: chat.is_group(),
                     channel: false,
-                    avatar: None,
+                    avatar: chat_photo_source(chat),
                 })
                 .collect();
             let call_history = model
@@ -1452,16 +1461,7 @@ mod driver {
                     .chats()
                     .iter()
                     .filter(|chat| chat.kind == ChatKind::Direct)
-                    .map(|chat| new_chat::Contact {
-                        id: chat.id.0.to_string(),
-                        name: chat.name.clone(),
-                        phone: String::new(),
-                        username: String::new(),
-                        about: String::new(),
-                        chat_id: Some(chat.id),
-                        saved: false,
-                        blocked: false,
-                    })
+                    .map(new_chat::Contact::from_chat)
                     .collect(),
                 self_contact: None,
                 is_business: false,
