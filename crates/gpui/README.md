@@ -54,6 +54,23 @@ cargo run --release -p gpui-app -- --demo
 `WHATNEXT_GPUI_DEMO=1` spells the same choice, and `--live`
 stays accepted as the explicit spelling of the default.
 
+Measure presented frame cadence in a real window with the
+opt-in probe. It keeps requesting animation frames for the
+requested span, prints `frame_probe_*` lines (frames, fps,
+interval median, p95, p99, max, viewport) and exits:
+
+```sh
+WHATNEXT_GPUI_FRAME_PROBE_SECS=10 cargo run --release -p gpui-app -- --demo
+```
+
+The interval is render-start to render-start, so it covers
+element build, layout, paint, scene encoding, GPU submission
+and the wait for the next display tick. It does not name the
+adapter that painted the window: record the host adapter
+beside the numbers before calling a run GPU proof, because a
+software adapter (llvmpipe, swrast) produces honest cadence
+numbers that prove nothing about a GPU.
+
 Gate on a worker box, never the coordinator VM:
 
 ```sh
