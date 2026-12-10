@@ -175,11 +175,7 @@ fn dev_actions_search_archive_assert_and_gate() {
     assert!(!app.session.live_mode, "the debug fixture is demo mode");
     let chat_id = app.chatlist.chats[0].id;
     let archived = app
-        .dev_action(
-            &ctx,
-            "archive",
-            &serde_json::json!({"chat_id": chat_id, "archived": true}),
-        )
+        .dev_action(&ctx, "archive", &serde_json::json!({"chat_id": chat_id, "archived": true}))
         .expect("archive works in demo mode");
     assert_eq!(archived["archived"], true);
     assert!(app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().archived);
@@ -201,17 +197,9 @@ fn dev_actions_search_archive_assert_and_gate() {
     // A real linked account refuses mutations.
     app.session.live_mode = true;
     assert!(app
-        .dev_action(
-            &ctx,
-            "archive",
-            &serde_json::json!({"chat_id": chat_id, "archived": false}),
-        )
+        .dev_action(&ctx, "archive", &serde_json::json!({"chat_id": chat_id, "archived": false}),)
         .is_err());
     assert!(app
-        .dev_action(
-            &ctx,
-            "send_text",
-            &serde_json::json!({"chat_id": chat_id, "text": "hello"}),
-        )
+        .dev_action(&ctx, "send_text", &serde_json::json!({"chat_id": chat_id, "text": "hello"}),)
         .is_err());
 }
