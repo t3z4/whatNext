@@ -163,15 +163,15 @@ use backend::{
 };
 
 use crate::backend::{
-    assemble_snapshot, valid_user_jid, validate_label_name, BackendError, BackendEvent as PortEvent,
-    BackendPort, BackendResult, CommunityActionKind, ContactCard, ContactLookup, EventDraftFields,
-    InvitePreview, OutgoingMedia, OutgoingMediaKind, SearchHit,
+    assemble_snapshot, valid_user_jid, validate_label_name, BackendError,
+    BackendEvent as PortEvent, BackendPort, BackendResult, CommunityActionKind, ContactCard,
+    ContactLookup, EventDraftFields, InvitePreview, OutgoingMedia, OutgoingMediaKind, SearchHit,
 };
 use crate::model::{
     format_clock, is_meta_ai_jid, Call, CallDirection, CallId, CallKind, Channel, ChannelId,
     ChannelPoll, ChannelPollOption, ChannelPost, ChannelPostKind, ChannelRole, Chat, ChatFilter,
-    ChatId, ChatKind, Community, CommunityId, CommunityMember, CommunityOtherGroup, DemoModel, Label,
-    Message, MessageId, MessageKind, MessageStatus, PhotoBytes, Privacy, Sender, Settings,
+    ChatId, ChatKind, Community, CommunityId, CommunityMember, CommunityOtherGroup, DemoModel,
+    Label, Message, MessageId, MessageKind, MessageStatus, PhotoBytes, Privacy, Sender, Settings,
     StatusId, StatusUpdate, MAX_PINNED_CHATS,
 };
 
