@@ -249,7 +249,7 @@
 "channels.photo_unusable" = "Gambar tersebut tidak dapat digunakan: {error}"
 "channels.admin_target_hint" = "Nomor telepon atau alamat admin"
 "channels.demote_title" = "Turunkan {name} dari admin?"
-"channels.transfer_title" = "Alihkan kepemilikan saluran?"
+"channels.transfer_title" = "Alihkan kepemilikan saluran ke {name}?"
 "profile.group_info" = "Info grup"
 "profile.members" = "Peserta"
 "profile.message" = "Pesan"

@@ -69,14 +69,28 @@ pub(crate) fn update_channel_info(app: &mut App, chat_id: u64) {
     // seeded with, not the live metadata: a refresh that
     // landed while the dialog sat open must not turn an
     // untouched field into a change that reverts it.
-    let name = if name == app.panels.channel_edit_seed_name { None } else { Some(name) };
-    let description =
-        if description == app.panels.channel_edit_seed_desc { None } else { Some(description) };
-    if name.is_none() && description.is_none() {
+    let name_changed = name != app.panels.channel_edit_seed_name;
+    let desc_changed = description != app.panels.channel_edit_seed_desc;
+    if !name_changed && !desc_changed {
         return;
     }
     if let Some(jid) = app.live_jid(chat_id) {
-        app.send_backend(BackendCommand::UpdateChannelInfo { jid, name, description });
+        let dispatched = app.send_backend_outcome(BackendCommand::UpdateChannelInfo {
+            jid,
+            name: name_changed.then(|| name.clone()),
+            description: desc_changed.then(|| description.clone()),
+        });
+        if dispatched {
+            // The submitted values are the form's new
+            // baseline: without reseeding, reverting a
+            // field to its pre-save value diffed clean
+            // against the stale seed and the save sent
+            // nothing while the server kept the new
+            // value. A failed dispatch keeps the old
+            // seed, so the same save can be retried.
+            app.panels.channel_edit_seed_name = name;
+            app.panels.channel_edit_seed_desc = description;
+        }
     }
 }
 
