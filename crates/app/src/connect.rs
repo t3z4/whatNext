@@ -1456,11 +1456,7 @@ fn country_picker_row(
         ui.scroll_to_rect(row, Some(egui::Align::Center));
     }
     if resp.hovered() || highlighted {
-        ui.painter().rect_filled(
-            row,
-            CornerRadius::same(t.radius.micro),
-            rgb(t.bg_panel_alt),
-        );
+        ui.painter().rect_filled(row, CornerRadius::same(t.radius.micro), rgb(t.bg_panel_alt));
     }
     ui.painter().text(
         Pos2::new(row.left() + 8.0, row.center().y),
@@ -1483,19 +1479,11 @@ fn country_picker_row(
     // dial code: at the clamped
     // picker width the longest name
     // otherwise paints across it.
-    let name_max_w =
-        (row.right() - 16.0 - dial_w - (row.left() + 48.0)).max(0.0);
-    let name_galley = country_name_galley(
-        ui.painter(),
-        country.name,
-        name_max_w,
-        rgb(t.text_primary),
-    );
+    let name_max_w = (row.right() - 16.0 - dial_w - (row.left() + 48.0)).max(0.0);
+    let name_galley =
+        country_name_galley(ui.painter(), country.name, name_max_w, rgb(t.text_primary));
     ui.painter().galley(
-        Pos2::new(
-            row.left() + 48.0,
-            row.center().y - name_galley.size().y / 2.0,
-        ),
+        Pos2::new(row.left() + 48.0, row.center().y - name_galley.size().y / 2.0),
         name_galley,
         rgb(t.text_primary),
     );
