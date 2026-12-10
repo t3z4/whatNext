@@ -448,6 +448,13 @@ pub struct LiveBackend {
     pending_stars: BTreeMap<(String, String), bool>,
     /// The reaction counterpart of `pending_stars`.
     pending_reactions: BTreeMap<(String, String), Option<char>>,
+    /// Parked composer drafts by chat JID, the egui
+    /// `chat_drafts` map. Drafts are local app state with
+    /// no wire command; they live in the adapter cache so
+    /// the port, not the shell, owns them, and a snapshot
+    /// paints the native draft preview from the same map
+    /// the composer writes through.
+    drafts: BTreeMap<String, String>,
     statuses: BTreeMap<String, StatusEntry>,
     muted_status_authors: HashSet<String>,
     channels: BTreeMap<String, ChannelEntry>,
@@ -482,6 +489,7 @@ impl LiveBackend {
             message_meta: BTreeMap::new(),
             pending_stars: BTreeMap::new(),
             pending_reactions: BTreeMap::new(),
+            drafts: BTreeMap::new(),
             statuses: BTreeMap::new(),
             muted_status_authors: HashSet::new(),
             channels: BTreeMap::new(),
@@ -625,6 +633,7 @@ impl LiveBackend {
                 }
             }
             WireEvent::ChatDeleted { chat_jid } => {
+                self.drafts.remove(&chat_jid);
                 self.chats.remove(&chat_jid);
                 self.messages.retain(|(chat, _), _| chat != &chat_jid);
                 self.message_meta.retain(|(chat, _), _| chat != &chat_jid);
@@ -1888,6 +1897,10 @@ impl BackendPort for LiveBackend {
             },
         );
         self.messages.insert(key, message);
+        if self.drafts.remove(&jid).is_some() {
+            self.pending
+                .push(PortEvent::DraftChanged { chat_id, draft: String::new() });
+        }
         if let Some(entry) = self.chats.get_mut(&jid) {
             entry.chat.last_activity = minutes(now);
             entry.chat.unread_count = 0;
@@ -1978,6 +1991,36 @@ impl BackendPort for LiveBackend {
             message_id: id,
             reaction,
         });
+        Ok(())
+    }
+
+    fn draft(&self, chat_id: ChatId) -> BackendResult<String> {
+        let jid = self.chat_jid(chat_id)?;
+        Ok(self.drafts.get(&jid).cloned().unwrap_or_default())
+    }
+
+    fn drafts(&self) -> BTreeMap<ChatId, String> {
+        self.drafts
+            .iter()
+            .filter_map(|(jid, draft)| {
+                self.ids().chats.get(jid).map(|chat_id| (*chat_id, draft.clone()))
+            })
+            .collect()
+    }
+
+    fn set_draft(&mut self, chat_id: ChatId, draft: &str) -> BackendResult<()> {
+        self.poll();
+        let jid = self.chat_jid(chat_id)?;
+        if self.drafts.get(&jid).map_or("", String::as_str) == draft {
+            return Ok(());
+        }
+        if draft.is_empty() {
+            self.drafts.remove(&jid);
+        } else {
+            self.drafts.insert(jid, draft.to_owned());
+        }
+        self.pending
+            .push(PortEvent::DraftChanged { chat_id, draft: draft.to_owned() });
         Ok(())
     }
 
@@ -2852,6 +2895,41 @@ mod tests {
         });
         assert!(!live.messages(chat_id).unwrap()[0].starred);
         assert_eq!(live.last_error(), Some("star refused"));
+    }
+
+    #[test]
+    fn drafts_park_in_the_adapter_without_wire_commands() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        assert_eq!(live.draft(chat_id).unwrap(), "");
+        live.set_draft(chat_id, "typed but unsent").unwrap();
+        // Drafts are local state: nothing leaves on the wire.
+        assert!(cmd_rx.try_recv().is_err());
+        assert_eq!(
+            live.drain_events(),
+            vec![PortEvent::DraftChanged {
+                chat_id,
+                draft: "typed but unsent".to_owned(),
+            }]
+        );
+        assert_eq!(live.draft(chat_id).unwrap(), "typed but unsent");
+        // The snapshot paints the native draft preview.
+        let snapshot = live.snapshot();
+        assert_eq!(snapshot.draft_preview(chat_id), Some("typed but unsent"));
+        // Same value again: no event.
+        live.set_draft(chat_id, "typed but unsent").unwrap();
+        assert!(live.drain_events().is_empty());
+        // Sending clears the parked draft.
+        live.send_message(chat_id, "typed but unsent").unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SendText { .. })));
+        assert_eq!(live.draft(chat_id).unwrap(), "");
+        assert!(live
+            .drain_events()
+            .contains(&PortEvent::DraftChanged { chat_id, draft: String::new() }));
+        assert_eq!(live.draft(ChatId(99)), Err(BackendError::UnknownChat(ChatId(99))));
+        assert_eq!(
+            live.set_draft(ChatId(99), "ghost"),
+            Err(BackendError::UnknownChat(ChatId(99)))
+        );
     }
 
     #[test]

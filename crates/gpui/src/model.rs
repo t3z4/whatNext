@@ -698,9 +698,11 @@ impl DemoModel {
     /// Builds a model from port snapshot rows. The shell renders
     /// from this shape whichever backend stands behind the port,
     /// so a live snapshot and the demo dataset share one render
-    /// contract. Selection, filter, search and drafts start
-    /// empty: those are shell-local state the shell stamps in
-    /// after taking the snapshot, never backend data.
+    /// contract. Per-chat drafts ride along as port data, so a
+    /// snapshot's chat list paints the native draft preview
+    /// without the shell stamping anything in. Selection,
+    /// filter and search start empty: those stay shell-local
+    /// state the shell stamps in after taking the snapshot.
     #[must_use]
     #[allow(clippy::too_many_arguments)]
     pub fn from_parts(
@@ -711,6 +713,7 @@ impl DemoModel {
         communities: Vec<Community>,
         calls: Vec<Call>,
         settings: Settings,
+        drafts: BTreeMap<ChatId, String>,
         now_minutes: i64,
     ) -> Self {
         let next_message_id = messages.iter().map(|m| m.id.0).max().unwrap_or(0) + 1;
@@ -725,7 +728,7 @@ impl DemoModel {
             selected_chat: None,
             search_query: String::new(),
             filter: ChatFilter::All,
-            drafts: BTreeMap::new(),
+            drafts: drafts.into_iter().filter(|(_, draft)| !draft.is_empty()).collect(),
             now_minutes,
             next_message_id,
         }
@@ -990,6 +993,26 @@ impl DemoModel {
     #[must_use]
     pub fn draft(&self, chat_id: ChatId) -> &str {
         self.drafts.get(&chat_id).map_or("", String::as_str)
+    }
+
+    /// Every standing per-chat draft, keyed by chat. The
+    /// map only ever holds real text: an empty draft is
+    /// removed, never stored.
+    #[must_use]
+    pub fn drafts(&self) -> &BTreeMap<ChatId, String> {
+        &self.drafts
+    }
+
+    /// The draft text a chat row previews in place of the
+    /// last-message snippet, the native draft row: the
+    /// accent "Draft: " prefix is the surface's, this is
+    /// the text after it. `None` when no draft stands or
+    /// the draft is blank, the egui row-state rule, so a
+    /// whitespace-only composer never replaces a preview.
+    #[must_use]
+    pub fn draft_preview(&self, chat_id: ChatId) -> Option<&str> {
+        let draft = self.draft(chat_id);
+        (!draft.trim().is_empty()).then_some(draft)
     }
 
     /// Stores a composer draft per chat; an empty draft is removed so the

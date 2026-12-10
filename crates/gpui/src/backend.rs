@@ -54,6 +54,7 @@
 //! toggles) is stamped onto the snapshot by the shell and never
 //! pretends to be backend data.
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use crate::model::{
@@ -151,6 +152,11 @@ pub enum BackendEvent {
     ChannelUpdated(Channel),
     /// A community's unread state changed.
     CommunityUpdated(Community),
+    /// A chat's composer draft changed; an empty draft is
+    /// the cleared state (sent, or emptied by hand). The
+    /// chat list repaints its native draft preview from
+    /// this, the conversation its composer text.
+    DraftChanged { chat_id: ChatId, draft: String },
     /// Settings were replaced; theme and privacy readers re-render.
     SettingsChanged(Settings),
 }
@@ -209,6 +215,30 @@ pub trait BackendPort {
     fn send_message(&mut self, chat_id: ChatId, body: &str) -> BackendResult<MessageId>;
 
     fn delete_message(&mut self, id: MessageId) -> BackendResult<()>;
+
+    /// The standing composer draft of one chat, empty
+    /// when none stands. Drafts are port state, parked
+    /// per chat the way the egui composer parks them:
+    /// switching chats never loses typed text, and the
+    /// chat list previews a standing draft in place of
+    /// the last-message snippet. The default refuses;
+    /// both shipped backends implement the vocabulary.
+    fn draft(&self, _chat_id: ChatId) -> BackendResult<String> {
+        Err(BackendError::Unsupported("drafts"))
+    }
+
+    /// Every standing draft, keyed by chat, for snapshot
+    /// assembly. Empty drafts are never stored.
+    fn drafts(&self) -> BTreeMap<ChatId, String> {
+        BTreeMap::new()
+    }
+
+    /// Parks a composer draft for a chat; an empty draft
+    /// clears it. Setting the standing value is a no-op.
+    /// Sending a message to the chat clears its draft.
+    fn set_draft(&mut self, _chat_id: ChatId, _draft: &str) -> BackendResult<()> {
+        Err(BackendError::Unsupported("drafts"))
+    }
 
     /// Stars or unstars a message. The live adapter sends
     /// the wire `StarMessage` command exactly as the egui
@@ -387,6 +417,7 @@ pub(crate) fn assemble_snapshot<B: BackendPort + ?Sized>(
         communities,
         calls,
         backend.settings(),
+        backend.drafts(),
         now,
     )
 }
@@ -583,7 +614,11 @@ impl BackendPort for DemoBackend {
         if body.trim().is_empty() {
             return Err(BackendError::EmptyMessage);
         }
+        let had_draft = !self.model.draft(chat_id).is_empty();
         let id = self.model.send_message_to(chat_id, body).ok_or(BackendError::EmptyMessage)?;
+        if had_draft {
+            self.events.push(BackendEvent::DraftChanged { chat_id, draft: String::new() });
+        }
         self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
         Ok(id)
@@ -635,6 +670,26 @@ impl BackendPort for DemoBackend {
             message_id: id,
             reaction,
         });
+        Ok(())
+    }
+
+    fn draft(&self, chat_id: ChatId) -> BackendResult<String> {
+        self.require_chat(chat_id)?;
+        Ok(self.model.draft(chat_id).to_owned())
+    }
+
+    fn drafts(&self) -> BTreeMap<ChatId, String> {
+        self.model.drafts().clone()
+    }
+
+    fn set_draft(&mut self, chat_id: ChatId, draft: &str) -> BackendResult<()> {
+        self.require_chat(chat_id)?;
+        if self.model.draft(chat_id) == draft {
+            return Ok(());
+        }
+        self.model.set_draft(chat_id, draft);
+        self.events
+            .push(BackendEvent::DraftChanged { chat_id, draft: draft.to_owned() });
         Ok(())
     }
 
@@ -966,6 +1021,48 @@ mod tests {
         assert_eq!(
             backend.set_message_reaction(MessageId(99), None),
             Err(BackendError::UnknownMessage(MessageId(99)))
+        );
+    }
+
+    #[test]
+    fn drafts_park_per_chat_and_preview_in_the_snapshot() {
+        let mut backend = DemoBackend::demo();
+        backend.drain_events();
+        assert_eq!(backend.draft(ChatId(1)).unwrap(), "");
+        backend.set_draft(ChatId(1), "half typed").unwrap();
+        backend.set_draft(ChatId(3), "other chat").unwrap();
+        assert_eq!(
+            backend.drain_events(),
+            vec![
+                BackendEvent::DraftChanged { chat_id: ChatId(1), draft: "half typed".to_owned() },
+                BackendEvent::DraftChanged { chat_id: ChatId(3), draft: "other chat".to_owned() },
+            ]
+        );
+        assert_eq!(backend.draft(ChatId(1)).unwrap(), "half typed");
+        // Same value again: no event.
+        backend.set_draft(ChatId(1), "half typed").unwrap();
+        assert!(backend.drain_events().is_empty());
+        // The snapshot carries drafts as port data, and the
+        // row preview reads the standing text.
+        let snapshot = backend.snapshot();
+        assert_eq!(snapshot.draft_preview(ChatId(1)), Some("half typed"));
+        assert_eq!(snapshot.drafts().len(), 2);
+        // Sending clears only that chat's draft.
+        backend.send_message(ChatId(1), "half typed, finished").unwrap();
+        assert_eq!(backend.draft(ChatId(1)).unwrap(), "");
+        assert_eq!(backend.draft(ChatId(3)).unwrap(), "other chat");
+        assert!(backend
+            .drain_events()
+            .contains(&BackendEvent::DraftChanged { chat_id: ChatId(1), draft: String::new() }));
+        // Empty clears, unknown chats refuse, blank never previews.
+        backend.set_draft(ChatId(3), "").unwrap();
+        assert!(backend.drafts().is_empty());
+        backend.set_draft(ChatId(3), "   ").unwrap();
+        assert_eq!(backend.snapshot().draft_preview(ChatId(3)), None);
+        assert_eq!(backend.draft(ChatId(99)), Err(BackendError::UnknownChat(ChatId(99))));
+        assert_eq!(
+            backend.set_draft(ChatId(99), "ghost"),
+            Err(BackendError::UnknownChat(ChatId(99)))
         );
     }
 
