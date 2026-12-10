@@ -35,6 +35,9 @@
 //! | status reaction | wire `React` to the status broadcast, optimistic with rollback |
 //! | channel follow | wire `FollowChannel` / `UnfollowChannel`, optimistic with rollback |
 //! | poll / event send | wire `CreatePoll` / `CreateEvent` from the attach drafts |
+//! | media / location / contact send | wire `SendMedia` / `SendLocation` / `SendContact`, minted id and `Sending` echo live |
+//! | forward / download | wire `ForwardMessage` (dispatch only, no optimistic copy) / `DownloadMedia` answered by `MediaSaved` |
+//! | contact cards | direct chats whose address is a phone number, the egui contact picker's roster rule |
 //! | self chat | the own JID from `OwnProfile`, row filed on first open |
 //! | [`Channel`] | `LiveChannel` |
 //! | [`Community`] | core `Community` / `CommunityOverview` |
@@ -188,6 +191,12 @@ pub enum BackendEvent {
     /// optimistic half was rolled back; the message is
     /// the wire's user words for the shell's notice.
     ActionFailed(String),
+    /// A media download landed on disk (the wire
+    /// `MediaSaved`); the path is the shell's notice.
+    /// A failed download answers
+    /// [`BackendEvent::ActionFailed`] with the wire's
+    /// words instead.
+    MediaSaved { message_id: MessageId, path: String },
     /// Settings were replaced; theme and privacy readers re-render.
     SettingsChanged(Settings),
 }
@@ -199,6 +208,53 @@ pub struct SearchHit {
     pub chat_id: ChatId,
     pub chat_name: String,
     pub message: Message,
+}
+
+/// Which media one outgoing send carries, the wire
+/// `MediaKind` vocabulary plus the GIF form: a GIF send
+/// is a video with the looping playback flag, never a
+/// kind of its own on the wire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OutgoingMediaKind {
+    Photo,
+    Video,
+    /// A looping GIF-style clip (wire video, gif playback).
+    Gif,
+    Document,
+    /// An audio file, not a voice note.
+    Audio,
+    Sticker,
+}
+
+/// One media send as the composer stages it: the bytes
+/// travel with the call, the way the wire `SendMedia`
+/// carries them. An empty payload refuses before any
+/// dispatch, the backend's own up-front rule.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutgoingMedia {
+    pub kind: OutgoingMediaKind,
+    pub data: Vec<u8>,
+    pub mime: String,
+    /// Caption for photo, video and document; ignored
+    /// for sticker and audio sends.
+    pub caption: String,
+    /// File name for documents.
+    pub file_name: Option<String>,
+    /// Duration in seconds for video and GIF; 0 unknown.
+    pub seconds: u32,
+    /// View-once wrapper, photos and videos only.
+    pub view_once: bool,
+}
+
+/// One contact the contact picker may send as a card:
+/// a direct chat whose address is a phone number, named
+/// as the roster names it. The phone is the address
+/// digits, never a subtitle or About line relabelled.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContactCard {
+    pub chat_id: ChatId,
+    pub name: String,
+    pub phone: String,
 }
 
 /// The event form's standing fields, as the attach draft
@@ -319,6 +375,83 @@ pub trait BackendPort {
     /// the message in demo. The default refuses.
     fn create_event(&mut self, _chat_id: ChatId, _fields: &EventDraftFields) -> BackendResult<()> {
         Err(BackendError::Unsupported("create event"))
+    }
+
+    /// Sends one media message. The live adapter sends
+    /// the wire `SendMedia` exactly as the egui staged
+    /// and sticker sends build it (minted id, the chat's
+    /// disappearing timer, a GIF as looping video) and
+    /// files the `Sending` echo under that id; the demo
+    /// backend files the kind the model carries (photo,
+    /// video, GIF and sticker as image, document and
+    /// audio file as document, the model having no video,
+    /// sticker or audio-file kind yet) with the caption
+    /// or file name as its body. An empty payload
+    /// refuses. The default refuses.
+    fn send_media(&mut self, _chat_id: ChatId, _media: &OutgoingMedia) -> BackendResult<MessageId> {
+        Err(BackendError::Unsupported("send media"))
+    }
+
+    /// Sends a location pin. Coordinates outside the
+    /// valid ranges refuse with the egui picker's
+    /// wording. Live rides the wire `SendLocation` with
+    /// a minted id and echo; demo files a location
+    /// message named for the place. The default refuses.
+    fn send_location(
+        &mut self,
+        _chat_id: ChatId,
+        _name: &str,
+        _latitude: f64,
+        _longitude: f64,
+    ) -> BackendResult<MessageId> {
+        Err(BackendError::Unsupported("send location"))
+    }
+
+    /// The contacts the contact picker offers, in the
+    /// native alphabetical order. Only a direct chat
+    /// whose address is a phone number belongs here;
+    /// the demo roster carries no numbers and invents
+    /// none, so its list is empty, the egui demo rule.
+    fn contacts(&self) -> Vec<ContactCard> {
+        Vec::new()
+    }
+
+    /// Sends one contact card. Live rides the wire
+    /// `SendContact` with a minted id and echo; demo
+    /// files the name as the message, the model carrying
+    /// no contact kind yet. An empty name or a phone
+    /// with no digits refuses. The default refuses.
+    fn send_contact(
+        &mut self,
+        _chat_id: ChatId,
+        _name: &str,
+        _phone: &str,
+    ) -> BackendResult<MessageId> {
+        Err(BackendError::Unsupported("send contact"))
+    }
+
+    /// Forwards one message to another chat. The live
+    /// adapter dispatches the wire `ForwardMessage` and
+    /// files no optimistic copy, the egui rule: the
+    /// forwarded message appears from its own upsert,
+    /// and a synthetic copy would show it twice. The
+    /// demo backend files the copy at once. View-once
+    /// media refuses in both, in the egui wording. The
+    /// default refuses.
+    fn forward_message(&mut self, _id: MessageId, _to: ChatId) -> BackendResult<()> {
+        Err(BackendError::Unsupported("forward message"))
+    }
+
+    /// Downloads one media message to the downloads
+    /// folder. The live adapter sends the wire
+    /// `DownloadMedia`; the answer lands as
+    /// [`BackendEvent::MediaSaved`] or
+    /// [`BackendEvent::ActionFailed`]. View-once media
+    /// refuses before any dispatch. The demo backend
+    /// holds no media files and refuses in the egui
+    /// session wording. The default refuses.
+    fn download_media(&mut self, _id: MessageId) -> BackendResult<()> {
+        Err(BackendError::Unsupported("download media"))
     }
 
     /// The standing composer draft of one chat, empty
@@ -876,6 +1009,106 @@ impl BackendPort for DemoBackend {
         Ok(())
     }
 
+    fn send_media(&mut self, chat_id: ChatId, media: &OutgoingMedia) -> BackendResult<MessageId> {
+        self.require_chat(chat_id)?;
+        if media.data.is_empty() {
+            return Err(BackendError::Invalid("That attachment is empty."));
+        }
+        let (kind, body) = match media.kind {
+            OutgoingMediaKind::Photo
+            | OutgoingMediaKind::Video
+            | OutgoingMediaKind::Gif
+            | OutgoingMediaKind::Sticker => {
+                (crate::model::MessageKind::Image, media.caption.trim().to_owned())
+            }
+            OutgoingMediaKind::Document | OutgoingMediaKind::Audio => (
+                crate::model::MessageKind::Document,
+                media
+                    .file_name
+                    .clone()
+                    .filter(|name| !name.trim().is_empty())
+                    .unwrap_or_else(|| media.caption.trim().to_owned()),
+            ),
+        };
+        // The sent pixels paint the demo bubble at once,
+        // the egui demo sticker's texture carry-over;
+        // view-once stores none, the model rule.
+        let bytes: Option<crate::model::PhotoBytes> =
+            Some(std::sync::Arc::from(media.data.as_slice()));
+        let id = self
+            .model
+            .send_typed_to(chat_id, kind, &body, bytes, media.view_once)
+            .ok_or(BackendError::UnknownChat(chat_id))?;
+        self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
+        self.push_chat_upsert(chat_id);
+        Ok(id)
+    }
+
+    fn send_location(
+        &mut self,
+        chat_id: ChatId,
+        name: &str,
+        latitude: f64,
+        longitude: f64,
+    ) -> BackendResult<MessageId> {
+        self.require_chat(chat_id)?;
+        if !latitude.is_finite()
+            || !longitude.is_finite()
+            || !(-90.0..=90.0).contains(&latitude)
+            || !(-180.0..=180.0).contains(&longitude)
+        {
+            return Err(BackendError::Invalid(
+                "Latitude and longitude must be decimal numbers within range.",
+            ));
+        }
+        let id = self
+            .model
+            .send_typed_to(chat_id, crate::model::MessageKind::Location, name.trim(), None, false)
+            .ok_or(BackendError::UnknownChat(chat_id))?;
+        self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
+        self.push_chat_upsert(chat_id);
+        Ok(id)
+    }
+
+    fn send_contact(
+        &mut self,
+        chat_id: ChatId,
+        name: &str,
+        phone: &str,
+    ) -> BackendResult<MessageId> {
+        self.require_chat(chat_id)?;
+        if name.trim().is_empty() || !phone.chars().any(|ch| ch.is_ascii_digit()) {
+            return Err(BackendError::Invalid("A contact needs a name and a phone number."));
+        }
+        let id =
+            self.model.send_message_to(chat_id, name.trim()).ok_or(BackendError::EmptyMessage)?;
+        self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
+        self.push_chat_upsert(chat_id);
+        Ok(id)
+    }
+
+    fn forward_message(&mut self, id: MessageId, to: ChatId) -> BackendResult<()> {
+        let original = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
+        if original.view_once {
+            return Err(BackendError::Invalid("View-once media cannot be forwarded."));
+        }
+        self.require_chat(to)?;
+        let copy = self.model.forward_message_to(id, to).ok_or(BackendError::UnknownMessage(id))?;
+        self.events.push(BackendEvent::MessageSent { chat_id: to, message_id: copy });
+        self.push_chat_upsert(to);
+        Ok(())
+    }
+
+    fn download_media(&mut self, id: MessageId) -> BackendResult<()> {
+        let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
+        if message.view_once {
+            return Err(BackendError::Invalid("View-once media cannot be saved."));
+        }
+        // The demo session holds no media file to save,
+        // the egui demo download's own refusal.
+        Err(BackendError::Invalid("That media is not available in this session."))
+    }
+
     fn set_message_starred(&mut self, id: MessageId, starred: bool) -> BackendResult<()> {
         let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
         if message.starred == starred {
@@ -1391,6 +1624,58 @@ mod tests {
         let fields = EventDraftFields { end_wall_minutes: Some(160), ..fields };
         backend.create_event(ChatId(1), &fields).unwrap();
         assert_eq!(backend.messages(ChatId(1)).unwrap().last().unwrap().body, "Demo day");
+    }
+
+    #[test]
+    fn media_location_contact_forward_and_download() {
+        let mut backend = DemoBackend::demo();
+        backend.drain_events();
+        let photo = OutgoingMedia {
+            kind: OutgoingMediaKind::Photo,
+            data: vec![1, 2, 3],
+            mime: "image/png".to_owned(),
+            caption: "look".to_owned(),
+            file_name: Some("look.png".to_owned()),
+            seconds: 0,
+            view_once: false,
+        };
+        let id = backend.send_media(ChatId(1), &photo).unwrap();
+        let sent = backend.messages(ChatId(1)).unwrap().pop().unwrap();
+        assert_eq!(sent.id, id);
+        assert_eq!(sent.kind, crate::model::MessageKind::Image);
+        assert_eq!(sent.body, "look");
+        assert_eq!(sent.media_bytes.as_deref(), Some([1, 2, 3].as_slice()));
+        let empty = OutgoingMedia { data: Vec::new(), ..photo.clone() };
+        assert!(backend.send_media(ChatId(1), &empty).is_err());
+        // View-once stores no bytes.
+        let once = OutgoingMedia { view_once: true, ..photo };
+        backend.send_media(ChatId(1), &once).unwrap();
+        let sent = backend.messages(ChatId(1)).unwrap().pop().unwrap();
+        assert!(sent.view_once && sent.media_bytes.is_none());
+        assert!(backend.forward_message(sent.id, ChatId(3)).is_err());
+        assert!(backend.download_media(sent.id).is_err());
+
+        backend.send_location(ChatId(1), "Campus", -1.2, 116.8).unwrap();
+        let sent = backend.messages(ChatId(1)).unwrap().pop().unwrap();
+        assert_eq!(sent.kind, crate::model::MessageKind::Location);
+        assert_eq!(sent.body, "Campus");
+        assert!(backend.send_location(ChatId(1), "Nowhere", 91.0, 0.0).is_err());
+
+        // The demo roster carries no phone numbers.
+        assert!(backend.contacts().is_empty());
+        backend.send_contact(ChatId(1), "Alya", "628123456789").unwrap();
+        assert_eq!(backend.messages(ChatId(1)).unwrap().pop().unwrap().body, "Alya");
+        assert!(backend.send_contact(ChatId(1), "Alya", "no digits").is_err());
+
+        backend.forward_message(id, ChatId(3)).unwrap();
+        let copy = backend.messages(ChatId(3)).unwrap().pop().unwrap();
+        assert_eq!(copy.body, "look");
+        assert_eq!(copy.sender, Sender::Me);
+        // Demo download refuses in the session wording.
+        assert_eq!(
+            backend.download_media(id),
+            Err(BackendError::Invalid("That media is not available in this session."))
+        );
     }
 
     #[test]

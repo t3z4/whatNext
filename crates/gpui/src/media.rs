@@ -1753,6 +1753,88 @@ impl ContactState {
     }
 }
 
+/// Most chats one forward may name, the native cap the
+/// egui picker enforces with its limit notice.
+pub const FORWARD_MAX_TARGETS: usize = 5;
+
+/// One chat the forward picker offers: every chat but
+/// the one the message stands in, in chat-list order.
+#[derive(Clone)]
+pub struct ForwardTarget {
+    /// The destination chat.
+    pub chat_id: ChatId,
+    /// Display title.
+    pub name: String,
+    /// Avatar source; `None` paints the initial disc.
+    pub avatar: Option<ImageSource>,
+}
+
+impl std::fmt::Debug for ForwardTarget {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ForwardTarget")
+            .field("chat_id", &self.chat_id)
+            .field("name", &self.name)
+            .field("avatar", &self.avatar.as_ref().map(|_| "<image>"))
+            .finish()
+    }
+}
+
+/// Forward picker state: the messages being forwarded,
+/// the search query and the picked destinations in pick
+/// order. A row tap toggles the pick; only Send
+/// forwards, to every picked chat at once, the native
+/// modal's rule.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ForwardState {
+    /// Messages to forward, in selection order.
+    pub messages: Vec<MediaId>,
+    /// Search query over destination names.
+    pub query: String,
+    /// Picked destination chats, in pick order.
+    pub picked: Vec<ChatId>,
+}
+
+impl ForwardState {
+    /// A fresh picker over these messages: picks and
+    /// search from any earlier forward are dropped.
+    #[must_use]
+    pub fn new(messages: Vec<MediaId>) -> Self {
+        Self { messages, query: String::new(), picked: Vec::new() }
+    }
+
+    /// Toggle one destination. `false` when the pick
+    /// would pass [`FORWARD_MAX_TARGETS`], so the caller
+    /// can raise the native limit notice; unpicking
+    /// always stands.
+    pub fn toggle(&mut self, chat_id: ChatId) -> bool {
+        if let Some(position) = self.picked.iter().position(|picked| *picked == chat_id) {
+            self.picked.remove(position);
+            true
+        } else if self.picked.len() >= FORWARD_MAX_TARGETS {
+            false
+        } else {
+            self.picked.push(chat_id);
+            true
+        }
+    }
+
+    /// Destinations answering the query, caller order.
+    #[must_use]
+    pub fn visible<'a>(&self, targets: &'a [ForwardTarget]) -> Vec<&'a ForwardTarget> {
+        let query = self.query.trim().to_lowercase();
+        targets
+            .iter()
+            .filter(|target| query.is_empty() || target.name.to_lowercase().contains(&query))
+            .collect()
+    }
+
+    /// Whether the send button may fire.
+    #[must_use]
+    pub fn can_send(&self) -> bool {
+        !self.messages.is_empty() && !self.picked.is_empty()
+    }
+}
+
 // ----------------------------------------------------------------
 // Poll and event creation drafts
 // ----------------------------------------------------------------
@@ -1926,6 +2008,8 @@ pub enum SearchTarget {
     Location,
     /// Contact search.
     Contact,
+    /// Forward destination search.
+    Forward,
 }
 
 /// Which text field asks for focus. Editing belongs to the
@@ -1944,6 +2028,8 @@ pub enum FieldId {
     LocationName,
     /// Contact search.
     ContactSearch,
+    /// Forward destination search.
+    ForwardSearch,
     /// Poll question.
     PollQuestion,
     /// One poll option row.
@@ -2067,6 +2153,12 @@ pub enum MediaAction {
     SendContacts,
     /// Close the contact picker.
     CloseContacts,
+    /// Toggle one forward destination.
+    ToggleForwardTarget(ChatId),
+    /// Forward to every picked destination.
+    SendForward,
+    /// Close the forward picker.
+    CloseForward,
     /// Add a poll option row.
     PollAddOption,
     /// Remove a poll option row.
@@ -2233,6 +2325,19 @@ pub struct ContactProps<'a> {
     pub state: &'a ContactState,
     /// Contacts with a phone number, caller order.
     pub contacts: &'a [ContactEntry],
+    /// Panel width.
+    pub width: f32,
+}
+
+/// Forward picker frame.
+#[derive(Debug, Clone, Copy)]
+pub struct ForwardProps<'a> {
+    /// Tokens for the active scheme.
+    pub theme: Theme,
+    /// Caller-owned picker state.
+    pub state: &'a ForwardState,
+    /// Destination chats, caller order.
+    pub targets: &'a [ForwardTarget],
     /// Panel width.
     pub width: f32,
 }
@@ -5201,6 +5306,223 @@ pub fn render_contacts<T: 'static>(
     image_cache(retain_all("media-contacts")).child(panel).into_any_element()
 }
 
+/// Render the forward picker: the native "Forward
+/// message to" modal anatomy the egui picker ports: a
+/// search field, the picked chats as removable chips,
+/// the recent chats with the accent check disc on
+/// picked rows, and the send button once at least one
+/// chat is picked.
+pub fn render_forward<T: 'static>(
+    props: &ForwardProps<'_>,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> AnyElement {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let state = props.state;
+    let visible = state.visible(props.targets);
+    let chips: Vec<AnyElement> = state
+        .picked
+        .iter()
+        .filter_map(|picked| props.targets.iter().find(|target| target.chat_id == *picked))
+        .enumerate()
+        .map(|(index, target)| {
+            let chat_id = target.chat_id;
+            div()
+                .id(("media-forward-chip", index))
+                .role(Role::Button)
+                .aria_label(format!("Remove {}", target.name))
+                .px(px(theme.spacing.s3))
+                .py(px(theme.spacing.s1_5))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s2))
+                .bg(colors.chip_active.gpui())
+                .cursor_pointer()
+                .child(
+                    div()
+                        .overflow_hidden()
+                        .truncate()
+                        .text_size(px(theme.type_scale.body2))
+                        .child(target.name.clone()),
+                )
+                .child(icons::element_resting(Icon::X, icons::SIZE_BADGE, colors.text_secondary))
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, MediaAction::ToggleForwardTarget(chat_id), cx);
+                }))
+                .into_any_element()
+        })
+        .collect();
+    let body: AnyElement = if visible.is_empty() {
+        if !state.query.trim().is_empty() {
+            empty_state(
+                theme,
+                Icon::Search,
+                format!("No results for \u{201c}{}\u{201d}", state.query.trim()),
+                "Try a different search.".to_string(),
+            )
+            .into_any_element()
+        } else {
+            empty_state(
+                theme,
+                Icon::Person,
+                "No chats".to_string(),
+                "There is no other chat to forward to yet.".to_string(),
+            )
+            .into_any_element()
+        }
+    } else {
+        let rows: Vec<AnyElement> = visible
+            .iter()
+            .enumerate()
+            .map(|(index, target)| {
+                let selected = state.picked.contains(&target.chat_id);
+                let initial = target
+                    .name
+                    .chars()
+                    .next()
+                    .map(|ch| ch.to_uppercase().to_string())
+                    .unwrap_or_default();
+                let avatar: AnyElement = match &target.avatar {
+                    Some(source) => sized_image(
+                        theme,
+                        source,
+                        theme.layout.avatar_list,
+                        theme.layout.avatar_list,
+                        ObjectFit::Cover,
+                    ),
+                    None => div()
+                        .size(px(theme.layout.avatar_list))
+                        .rounded_full()
+                        .bg(colors.bg_search.gpui())
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_color(colors.text_secondary.gpui())
+                        .text_size(px(theme.type_scale.heading))
+                        .child(initial)
+                        .into_any_element(),
+                };
+                let chat_id = target.chat_id;
+                div()
+                    .id(("media-forward-row", index))
+                    .role(Role::Button)
+                    .aria_label(target.name.clone())
+                    .aria_selected(selected)
+                    .px(px(theme.spacing.s4))
+                    .py(px(theme.spacing.s2_5))
+                    .flex()
+                    .items_center()
+                    .gap(px(theme.spacing.s3))
+                    .cursor_pointer()
+                    .when(selected, |row| row.bg(colors.chip_active.gpui()))
+                    .hover(|style| style.bg(colors.bg_search.gpui()))
+                    .child(
+                        div()
+                            .size(px(theme.layout.avatar_list))
+                            .flex_none()
+                            .rounded_full()
+                            .overflow_hidden()
+                            .child(avatar),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .overflow_hidden()
+                            .truncate()
+                            .text_size(px(theme.type_scale.body))
+                            .child(target.name.clone()),
+                    )
+                    .when(selected, |row| {
+                        row.child(
+                            div()
+                                .size(px(24.0))
+                                .flex_none()
+                                .rounded_full()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .bg(colors.accent.gpui())
+                                .child(icons::element_resting(
+                                    Icon::Check,
+                                    icons::SIZE_BADGE,
+                                    colors.on_accent,
+                                )),
+                        )
+                    })
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        on_action(this, MediaAction::ToggleForwardTarget(chat_id), cx);
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+        let mut list = div().py(px(theme.spacing.s2)).flex().flex_col();
+        if state.query.trim().is_empty() {
+            list = list.child(
+                div()
+                    .px(px(theme.spacing.s4))
+                    .py(px(theme.spacing.s2))
+                    .text_size(px(theme.type_scale.caption))
+                    .text_color(colors.text_secondary.gpui())
+                    .child("Recent chats"),
+            );
+        }
+        list.children(rows).into_any_element()
+    };
+    let mut panel = surface(theme)
+        .w(px(props.width))
+        .flex()
+        .flex_col()
+        .child(panel_header(theme, "Forward message to", MediaAction::CloseForward, cx, on_action))
+        .child(div().px(px(theme.spacing.s4)).pb(px(theme.spacing.s3)).child(search_field(
+            theme,
+            "media-forward-search",
+            &state.query,
+            "Search",
+            FieldId::ForwardSearch,
+            SearchTarget::Forward,
+            cx,
+            on_action,
+        )));
+    if !chips.is_empty() {
+        panel = panel.child(
+            div()
+                .px(px(theme.spacing.s4))
+                .pb(px(theme.spacing.s3))
+                .flex()
+                .flex_wrap()
+                .gap(px(theme.spacing.s2))
+                .children(chips),
+        );
+    }
+    panel = panel.child(
+        div()
+            .id("media-forward-scroll")
+            .h(px(360.0))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .child(body),
+    );
+    if state.can_send() {
+        panel = panel.child(
+            div().px(px(theme.spacing.s4)).py(px(theme.spacing.s4)).flex().justify_end().child(
+                pill_button(
+                    theme,
+                    "media-forward-send",
+                    "Send".to_string(),
+                    true,
+                    MediaAction::SendForward,
+                    cx,
+                    on_action,
+                ),
+            ),
+        );
+    }
+    image_cache(retain_all("media-forward")).child(panel).into_any_element()
+}
+
 // ----------------------------------------------------------------
 // Poll and event render
 // ----------------------------------------------------------------
@@ -5490,6 +5812,29 @@ pub fn render_event<T: 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn forward_picker_caps_at_five_and_filters_by_name() {
+        let mut state = ForwardState::new(vec![MediaId(1), MediaId(2)]);
+        assert!(!state.can_send());
+        for id in 1..=5 {
+            assert!(state.toggle(ChatId(id)));
+        }
+        assert!(state.can_send());
+        // The sixth pick refuses; unpicking always stands.
+        assert!(!state.toggle(ChatId(6)));
+        assert_eq!(state.picked.len(), FORWARD_MAX_TARGETS);
+        assert!(state.toggle(ChatId(5)));
+        assert!(state.toggle(ChatId(6)));
+        let targets = vec![
+            ForwardTarget { chat_id: ChatId(1), name: "Alya".to_owned(), avatar: None },
+            ForwardTarget { chat_id: ChatId(2), name: "Bimo".to_owned(), avatar: None },
+        ];
+        state.query = "aly".to_owned();
+        let visible = state.visible(&targets);
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0].name, "Alya");
+    }
 
     fn item(id: u64, kind: MediaKind) -> MediaItem {
         let mut item = MediaItem::photo(id, "Alya", "Today");

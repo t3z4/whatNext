@@ -98,6 +98,11 @@ store = { path = "../store", optional = true }
 # lookups return; tzdb does not re-export it.
 tzdb = "0.6"
 tz-rs = "0.6"
+# The location picker's place search, the same pair the
+# egui app carries for its Nominatim query: ureq with
+# only the rustls stack, serde_json for the answer.
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+serde_json = "1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gpui_wgpu = { package = "gpui_ce_wgpu", version = "0.1", optional = true }

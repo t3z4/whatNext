@@ -1113,14 +1113,38 @@ impl DemoModel {
     /// Blank bodies and unknown chats are rejected without side effects.
     pub fn send_message_to(&mut self, chat_id: ChatId, body: &str) -> Option<MessageId> {
         let body = body.trim();
-        if body.is_empty() || self.chat(chat_id).is_none() {
+        if body.is_empty() {
             return None;
         }
+        self.send_typed_to(chat_id, MessageKind::Text, body, None, false)
+    }
+
+    /// Appends an outgoing message of a named kind: the
+    /// media, location and contact sends file through here
+    /// the way text files through
+    /// [`DemoModel::send_message_to`], with the same draft
+    /// clearing, read marking and unarchiving. The body is
+    /// the caption or label the kind carries; an empty body
+    /// stands for a captionless media send, so only an
+    /// unknown chat refuses. View-once bytes are never
+    /// stored, the model-wide rule.
+    pub fn send_typed_to(
+        &mut self,
+        chat_id: ChatId,
+        kind: MessageKind,
+        body: &str,
+        media_bytes: Option<PhotoBytes>,
+        view_once: bool,
+    ) -> Option<MessageId> {
+        self.chat(chat_id)?;
         let sent_at = self.tick();
         let id = MessageId(self.next_message_id);
         self.next_message_id += 1;
         let mut message = Message::outgoing(id.0, chat_id.0, body, sent_at);
+        message.kind = kind;
         message.status = MessageStatus::Sent;
+        message.view_once = view_once;
+        message.media_bytes = if view_once { None } else { media_bytes };
         self.messages.push(message);
         self.drafts.remove(&chat_id);
         if let Some(chat) = self.chat_mut(chat_id) {
@@ -1129,6 +1153,21 @@ impl DemoModel {
             chat.archived = false;
         }
         Some(id)
+    }
+
+    /// Files a forwarded copy of one message into another
+    /// chat, the demo forward: kind, body and paintable
+    /// bytes carry over, the copy is mine and sent, and
+    /// star and reaction stay behind with the original.
+    /// View-once media refuses, in demo as on the wire.
+    pub fn forward_message_to(&mut self, id: MessageId, target: ChatId) -> Option<MessageId> {
+        let original = self.message(id)?;
+        if original.view_once || self.chat(target).is_none() {
+            return None;
+        }
+        let (kind, body, bytes) =
+            (original.kind, original.body.clone(), original.media_bytes.clone());
+        self.send_typed_to(target, kind, &body, bytes, false)
     }
 
     /// Appends an incoming message. Unread grows unless the chat is open;

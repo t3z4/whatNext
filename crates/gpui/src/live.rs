@@ -153,7 +153,7 @@ use backend::{
 
 use crate::backend::{
     assemble_snapshot, BackendError, BackendEvent as PortEvent, BackendPort, BackendResult,
-    EventDraftFields, SearchHit,
+    ContactCard, EventDraftFields, OutgoingMedia, OutgoingMediaKind, SearchHit,
 };
 use crate::model::{
     format_clock, is_meta_ai_jid, Call, CallDirection, CallId, CallKind, Channel, ChannelId, Chat,
@@ -1178,6 +1178,14 @@ impl LiveBackend {
                     }
                 }
             }
+            WireEvent::MediaSaved { chat_jid, message_id, path } => {
+                let id = self.ids().message(&chat_jid, &message_id);
+                self.pending.push(PortEvent::MediaSaved { message_id: id, path });
+            }
+            WireEvent::MediaDownloadFailed { message, .. } => {
+                self.last_error = Some(message.clone());
+                self.pending.push(PortEvent::ActionFailed(message));
+            }
             // Everything else (pairing, other media fetches, group and
             // business administration, live call phases, history
             // paging) belongs to surfaces the port does not model
@@ -1858,6 +1866,72 @@ impl LiveBackend {
             self.pending.push(PortEvent::ChatUpserted(entry.chat.clone()));
         }
     }
+
+    /// Files the pending echo of one dispatched send
+    /// under its minted wire id, the arrangement every
+    /// egui live send takes: the backend upsert for the
+    /// same message replaces the echo when it lands, and
+    /// `MessageSendFailed` settles it to Failed. The
+    /// caller dispatches first, so a dead worker never
+    /// leaves an echo for a send that never left.
+    #[allow(clippy::too_many_arguments)]
+    fn file_send_echo(
+        &mut self,
+        chat_id: ChatId,
+        jid: &str,
+        wire_id: String,
+        kind: MessageKind,
+        body: String,
+        media_bytes: Option<PhotoBytes>,
+        view_once: bool,
+        is_photo: bool,
+    ) -> MessageId {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX));
+        let id = self.ids().message(jid, &wire_id);
+        let message = Message {
+            id,
+            chat_id,
+            sender: Sender::Me,
+            kind,
+            body: body.clone(),
+            sent_at: minutes(now),
+            status: MessageStatus::Sending,
+            starred: false,
+            reply_to: None,
+            reaction: None,
+            media_bytes: if view_once { None } else { media_bytes },
+            view_once,
+        };
+        let key = (jid.to_owned(), wire_id);
+        self.message_meta.insert(
+            key.clone(),
+            MessageMeta {
+                sender_jid: None,
+                from_me: true,
+                timestamp: now,
+                is_photo,
+                view_once,
+                photo_ref: None,
+                photo_fetch: PhotoFetch::Idle,
+            },
+        );
+        self.messages.insert(key, message);
+        if let Some(entry) = self.chats.get_mut(jid) {
+            entry.chat.last_activity = minutes(now);
+            entry.chat.unread_count = 0;
+            entry.chat.archived = false;
+            entry.preview = body;
+        }
+        self.pending.push(PortEvent::MessageSent { chat_id, message_id: id });
+        self.push_chat_upsert(jid);
+        id
+    }
+
+    fn ephemeral_secs(&self, jid: &str) -> u32 {
+        self.chats.get(jid).map_or(0, |entry| entry.ephemeral_secs)
+    }
 }
 
 impl BackendPort for LiveBackend {
@@ -2204,6 +2278,202 @@ impl BackendPort for LiveBackend {
             scheduled_call: false,
             extra_guests: fields.extra_guests,
         })
+    }
+
+    fn send_media(&mut self, chat_id: ChatId, media: &OutgoingMedia) -> BackendResult<MessageId> {
+        self.poll();
+        let jid = self.chat_jid(chat_id)?;
+        if media.data.is_empty() {
+            return Err(BackendError::Invalid("That attachment is empty."));
+        }
+        let (wire_kind, gif_playback, kind, body) = match media.kind {
+            OutgoingMediaKind::Photo => {
+                (MediaKind::Photo, false, MessageKind::Image, media.caption.trim().to_owned())
+            }
+            OutgoingMediaKind::Video => {
+                (MediaKind::Video, false, MessageKind::Image, media.caption.trim().to_owned())
+            }
+            OutgoingMediaKind::Gif => {
+                (MediaKind::Video, true, MessageKind::Image, media.caption.trim().to_owned())
+            }
+            OutgoingMediaKind::Sticker => {
+                (MediaKind::Sticker, false, MessageKind::Image, String::new())
+            }
+            OutgoingMediaKind::Document => (
+                MediaKind::Document,
+                false,
+                MessageKind::Document,
+                media.file_name.clone().unwrap_or_default(),
+            ),
+            OutgoingMediaKind::Audio => (
+                MediaKind::Audio,
+                false,
+                MessageKind::Document,
+                media.file_name.clone().unwrap_or_default(),
+            ),
+        };
+        let wire_id = mint_message_id();
+        self.send(WireCommand::SendMedia {
+            chat_jid: jid.clone(),
+            send_id: Some(wire_id.clone()),
+            kind: wire_kind,
+            data: media.data.clone(),
+            mime: media.mime.clone(),
+            caption: media.caption.trim().to_owned(),
+            file_name: media.file_name.clone(),
+            gif_playback,
+            seconds: media.seconds,
+            view_once: media.view_once,
+            ephemeral_secs: self.ephemeral_secs(&jid),
+        })?;
+        // The echo paints the sent pixels at once for
+        // the image kinds, the egui sticker and staged
+        // photo seeding; a document or audio file carries
+        // no preview bytes.
+        let bytes: Option<PhotoBytes> = match media.kind {
+            OutgoingMediaKind::Photo
+            | OutgoingMediaKind::Video
+            | OutgoingMediaKind::Gif
+            | OutgoingMediaKind::Sticker => Some(Arc::from(media.data.as_slice())),
+            OutgoingMediaKind::Document | OutgoingMediaKind::Audio => None,
+        };
+        Ok(self.file_send_echo(
+            chat_id,
+            &jid,
+            wire_id,
+            kind,
+            body,
+            bytes,
+            media.view_once,
+            media.kind == OutgoingMediaKind::Photo,
+        ))
+    }
+
+    fn send_location(
+        &mut self,
+        chat_id: ChatId,
+        name: &str,
+        latitude: f64,
+        longitude: f64,
+    ) -> BackendResult<MessageId> {
+        self.poll();
+        let jid = self.chat_jid(chat_id)?;
+        if !latitude.is_finite()
+            || !longitude.is_finite()
+            || !(-90.0..=90.0).contains(&latitude)
+            || !(-180.0..=180.0).contains(&longitude)
+        {
+            return Err(BackendError::Invalid(
+                "Latitude and longitude must be decimal numbers within range.",
+            ));
+        }
+        let wire_id = mint_message_id();
+        self.send(WireCommand::SendLocation {
+            chat_jid: jid.clone(),
+            send_id: Some(wire_id.clone()),
+            name: name.trim().to_owned(),
+            latitude,
+            longitude,
+            ephemeral_secs: self.ephemeral_secs(&jid),
+        })?;
+        Ok(self.file_send_echo(
+            chat_id,
+            &jid,
+            wire_id,
+            MessageKind::Location,
+            name.trim().to_owned(),
+            None,
+            false,
+            false,
+        ))
+    }
+
+    fn contacts(&self) -> Vec<ContactCard> {
+        // The egui contact picker's roster rule: direct
+        // chats whose address is a phone number, named
+        // as the roster names them, alphabetical. A LID
+        // address carries no number to send, so it never
+        // stands here.
+        let mut contacts: Vec<ContactCard> = self
+            .chats
+            .iter()
+            .filter(|(_, entry)| entry.wire_kind == LiveChatKind::Dm)
+            .filter_map(|(jid, entry)| {
+                let user = jid.strip_suffix("@s.whatsapp.net")?;
+                if user.is_empty() || !user.chars().all(|ch| ch.is_ascii_digit()) {
+                    return None;
+                }
+                Some(ContactCard {
+                    chat_id: entry.chat.id,
+                    name: entry.chat.name.clone(),
+                    phone: user.to_owned(),
+                })
+            })
+            .collect();
+        contacts.sort_by(|a, b| {
+            a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.phone.cmp(&b.phone))
+        });
+        contacts
+    }
+
+    fn send_contact(
+        &mut self,
+        chat_id: ChatId,
+        name: &str,
+        phone: &str,
+    ) -> BackendResult<MessageId> {
+        self.poll();
+        let jid = self.chat_jid(chat_id)?;
+        if name.trim().is_empty() || !phone.chars().any(|ch| ch.is_ascii_digit()) {
+            return Err(BackendError::Invalid("A contact needs a name and a phone number."));
+        }
+        let wire_id = mint_message_id();
+        self.send(WireCommand::SendContact {
+            chat_jid: jid.clone(),
+            send_id: Some(wire_id.clone()),
+            name: name.trim().to_owned(),
+            phone: phone.to_owned(),
+            ephemeral_secs: self.ephemeral_secs(&jid),
+        })?;
+        Ok(self.file_send_echo(
+            chat_id,
+            &jid,
+            wire_id,
+            MessageKind::Text,
+            name.trim().to_owned(),
+            None,
+            false,
+            false,
+        ))
+    }
+
+    fn forward_message(&mut self, id: MessageId, to: ChatId) -> BackendResult<()> {
+        self.poll();
+        let ((from_jid, message_id), _, _) = self.message_target(id)?;
+        if self.messages.get(&(from_jid.clone(), message_id.clone())).is_some_and(|m| m.view_once) {
+            return Err(BackendError::Invalid("View-once media cannot be forwarded."));
+        }
+        let to_jid = self.chat_jid(to)?;
+        // Dispatch only, no optimistic copy: the forward
+        // lands from its own upsert in the target chat.
+        self.send(WireCommand::ForwardMessage {
+            from_chat_jid: from_jid,
+            message_id,
+            to_chat_jid: to_jid,
+        })
+    }
+
+    fn download_media(&mut self, id: MessageId) -> BackendResult<()> {
+        self.poll();
+        let ((chat_jid, message_id), _, _) = self.message_target(id)?;
+        if self.messages.get(&(chat_jid.clone(), message_id.clone())).is_some_and(|m| m.view_once) {
+            return Err(BackendError::Invalid("View-once media cannot be saved."));
+        }
+        // No archived document reference rides the port
+        // model yet, so a document from before this
+        // session answers through the backend's own
+        // failure event rather than a guessed reference.
+        self.send(WireCommand::DownloadMedia { chat_jid, message_id, document_ref: None })
     }
 
     fn set_message_starred(&mut self, id: MessageId, starred: bool) -> BackendResult<()> {
@@ -3695,6 +3965,97 @@ mod tests {
             }
             other => panic!("expected create event, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn media_location_contact_forward_and_download_dispatch_exactly() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        // A GIF rides as looping video with a minted id
+        // and a Sending echo.
+        let gif = OutgoingMedia {
+            kind: OutgoingMediaKind::Gif,
+            data: vec![7, 8],
+            mime: "image/gif".to_owned(),
+            caption: String::new(),
+            file_name: Some("loop.gif".to_owned()),
+            seconds: 3,
+            view_once: false,
+        };
+        let echo = live.send_media(chat_id, &gif).unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::SendMedia {
+                chat_jid, send_id, kind, gif_playback, seconds, ..
+            }) => {
+                assert_eq!(chat_jid, DM);
+                assert!(send_id.is_some_and(|id| !id.is_empty()));
+                assert_eq!(kind, MediaKind::Video);
+                assert!(gif_playback);
+                assert_eq!(seconds, 3);
+            }
+            other => panic!("expected send media, got {other:?}"),
+        }
+        let filed = live.messages(chat_id).unwrap().pop().unwrap();
+        assert_eq!(filed.id, echo);
+        assert_eq!(filed.status, MessageStatus::Sending);
+        let empty = OutgoingMedia { data: Vec::new(), ..gif };
+        assert!(live.send_media(chat_id, &empty).is_err());
+        assert!(cmd_rx.try_recv().is_err());
+
+        live.send_location(chat_id, "Campus", -1.2, 116.8).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SendLocation { ref name, latitude, longitude, .. })
+                if name == "Campus" && latitude == -1.2 && longitude == 116.8
+        ));
+        assert!(live.send_location(chat_id, "Nowhere", 91.0, 0.0).is_err());
+        assert!(cmd_rx.try_recv().is_err());
+
+        // Contacts: the seeded DM carries its number.
+        let contacts = live.contacts();
+        assert_eq!(contacts.len(), 1);
+        assert_eq!(contacts[0].name, "Sarah Miller");
+        assert_eq!(contacts[0].phone, "10000000001");
+        live.send_contact(chat_id, &contacts[0].name, &contacts[0].phone).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SendContact { ref name, ref phone, .. })
+                if name == "Sarah Miller" && phone == "10000000001"
+        ));
+
+        // Forward and download name the seeded message
+        // by its wire identity, dispatch only.
+        let seeded_id = live.messages(chat_id).unwrap()[0].id;
+        live.forward_message(seeded_id, chat_id).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::ForwardMessage { ref from_chat_jid, ref message_id, ref to_chat_jid })
+                if from_chat_jid == DM && message_id == "m1" && to_chat_jid == DM
+        ));
+        live.download_media(seeded_id).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::DownloadMedia { ref chat_jid, ref message_id, document_ref: None })
+                if chat_jid == DM && message_id == "m1"
+        ));
+        live.apply_wire_event(WireEvent::MediaSaved {
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+            path: "/tmp/notes.pdf".to_owned(),
+        });
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::MediaSaved { message_id, path }
+                if *message_id == seeded_id && path == "/tmp/notes.pdf"
+        )));
+        live.apply_wire_event(WireEvent::MediaDownloadFailed {
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+            message: "gone".to_owned(),
+        });
+        assert!(live
+            .drain_events()
+            .iter()
+            .any(|event| matches!(event, PortEvent::ActionFailed(message) if message == "gone")));
     }
 
     #[test]
