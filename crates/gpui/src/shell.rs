@@ -1280,6 +1280,11 @@ pub struct Shell {
     poll_timer: Option<Task<()>>,
     scheme: Scheme,
     locale: Locale,
+    /// Whether the OS window is the active one, fed by
+    /// `observe_window_activation`: the notification focus
+    /// gate reads it, so a chat open in a background window
+    /// still pops up, the egui rule.
+    window_active: bool,
     platform: Platform,
     destination: Destination,
     /// Where a deep door opened from outside its panel
@@ -1564,6 +1569,9 @@ impl Shell {
             cx.subscribe(&composer, |this, composer, event, cx| {
                 this.on_composer_event(&composer, event.clone(), cx);
             }),
+            cx.observe_window_activation(window, |this, window, _cx| {
+                this.window_active = window.is_window_active();
+            }),
             cx.observe_window_bounds(window, |this, window, cx| {
                 let size = window.viewport_size();
                 let before = this.platform.mode;
@@ -1585,6 +1593,7 @@ impl Shell {
             poll_timer: None,
             scheme,
             locale: Locale::default(),
+            window_active: window.is_window_active(),
             platform: Platform::new(WindowSize::default()),
             destination: match mode {
                 ShellMode::Demo => Destination::Chats,
@@ -1853,6 +1862,11 @@ impl Shell {
         let mut refresh_rows = false;
         let mut mark_open_read = false;
         let mut roster_moved = false;
+        // Live incoming messages queue for the OS popup
+        // planner once the snapshot refreshes below, so the
+        // chat title, mute and archive flags it reads are
+        // the standing ones. History never queues.
+        let mut incoming: Vec<(crate::model::Message, bool)> = Vec::new();
         for event in events {
             match event {
                 BackendEvent::Connected => {
@@ -1878,10 +1892,13 @@ impl Shell {
                     self.fold_privacy_records();
                 }
                 BackendEvent::BroadcastChanged => {}
-                BackendEvent::MessageReceived(message) => {
+                BackendEvent::MessageReceived { message, live, mentions_me } => {
                     if Some(message.chat_id) == self.open_chat {
                         refresh_rows = true;
                         mark_open_read = true;
+                    }
+                    if live {
+                        incoming.push((message, mentions_me));
                     }
                 }
                 BackendEvent::MessageSent { chat_id, .. }
@@ -1997,14 +2014,56 @@ impl Shell {
                         .map(|chat| chat.name.clone())
                         .filter(|name| !name.trim().is_empty() && !name.contains('@'))
                         .unwrap_or_else(|| calls::s("call.unknown_caller", self.locale).to_owned());
-                    self.calls_state.note_incoming(calls::PendingIncoming {
-                        call_id,
+                    let adopted = self.calls_state.note_incoming(calls::PendingIncoming {
+                        call_id: call_id.clone(),
                         peer_id: chat_id.0.to_string(),
-                        title,
+                        title: title.clone(),
                         kind: calls::CallKind::from_video(video),
                         group,
                         started_at: self.snapshot_now_unix(),
+                    }) && self.calls_state.active.as_ref().is_some_and(|call| {
+                        call.call_id == call_id && call.phase == calls::CallPhase::Incoming
                     });
+                    // A ringing overlay in a background
+                    // window rings to an empty room: the OS
+                    // popup is the ring the user hears, gated
+                    // by the Calls switch, mute, block and
+                    // focus, the egui rule. Preview off (or a
+                    // locked chat) names nobody.
+                    if adopted {
+                        let settings = self.notify_settings();
+                        let chat = self.model().chat(chat_id);
+                        let muted = chat.is_some_and(|chat| chat.muted);
+                        let blocked = self.blocked_chats.contains(&chat_id);
+                        if platform::should_notify_call(
+                            settings,
+                            muted,
+                            blocked,
+                            self.window_active,
+                        ) {
+                            let locked = self.locked_chats.contains(&chat_id);
+                            let (summary, body) = if locked || !settings.preview {
+                                (
+                                    "whatNext".to_owned(),
+                                    calls::s("call.incoming", self.locale).to_owned(),
+                                )
+                            } else {
+                                (
+                                    title,
+                                    calls::s(
+                                        if video {
+                                            "call.incoming_video"
+                                        } else {
+                                            "call.incoming_voice"
+                                        },
+                                        self.locale,
+                                    )
+                                    .to_owned(),
+                                )
+                            };
+                            platform::fire_os_notification(summary, body, settings.sound);
+                        }
+                    }
                 }
                 BackendEvent::CallPhaseChanged { call_id, chat_id, phase, seconds, reason } => {
                     self.on_call_phase(call_id, chat_id, phase, seconds, reason);
@@ -2298,6 +2357,9 @@ impl Shell {
             }
         }
         self.refresh_view();
+        if !incoming.is_empty() {
+            self.post_message_notifications(&incoming);
+        }
         if roster_moved {
             self.request_list_contact_details();
         }
@@ -2922,6 +2984,126 @@ impl Shell {
             }
         }
         cx.notify();
+    }
+
+    // -- OS notifications ---------------------------------------------------
+
+    /// The notification settings copied out of the standing
+    /// model settings, the one construction every posting
+    /// path shares. The persisted granular switches and the
+    /// master switch all ride here, so a popup can never
+    /// read a stale copy.
+    fn notify_settings(&self) -> platform::NotifySettings {
+        let settings = &self.model().settings;
+        platform::NotifySettings {
+            enabled: settings.notifications_enabled,
+            messages: settings.notify_messages,
+            groups: settings.notify_groups,
+            status: settings.notify_status,
+            calls: settings.notify_calls,
+            sound: settings.notification_sound,
+            preview: settings.message_preview_in_notifications,
+        }
+    }
+
+    /// The localized planner lines for the shell locale,
+    /// the egui notice wording whole.
+    fn notification_strings(&self) -> platform::NotificationStrings<'static> {
+        match self.locale {
+            Locale::Id => platform::NotificationStrings {
+                new_message: "Pesan baru",
+                group_sender: |sender, title| format!("{sender} di {title}"),
+                count_summary: |count| {
+                    if count == 1 {
+                        "1 pesan baru".to_owned()
+                    } else {
+                        format!("{count} pesan baru")
+                    }
+                },
+                overflow_summary: |messages, chats| match (messages, chats) {
+                    (1, 1) => "1 pesan baru di 1 chat".to_owned(),
+                    (1, _) => format!("1 pesan baru di {chats} chat"),
+                    (_, 1) => format!("{messages} pesan baru di 1 chat"),
+                    _ => format!("{messages} pesan baru di {chats} chat"),
+                },
+            },
+            Locale::En => platform::NotificationStrings {
+                new_message: "New message",
+                group_sender: |sender, title| format!("{sender} in {title}"),
+                count_summary: |count| {
+                    if count == 1 {
+                        "1 new message".to_owned()
+                    } else {
+                        format!("{count} new messages")
+                    }
+                },
+                overflow_summary: |messages, chats| match (messages, chats) {
+                    (1, 1) => "1 new message in 1 chat".to_owned(),
+                    (1, _) => format!("1 new message in {chats} chats"),
+                    (_, 1) => format!("{messages} new messages in 1 chat"),
+                    _ => format!("{messages} new messages in {chats} chats"),
+                },
+            },
+        }
+    }
+
+    /// Queue one drain's live incoming messages into the
+    /// platform planner and post what the settings allow:
+    /// master and category switches, per-chat mute, block,
+    /// lock, archive (with the mention exception), preview
+    /// privacy, and the focused open chat all gate here or
+    /// in the planner, never after posting.
+    fn post_message_notifications(&mut self, incoming: &[(crate::model::Message, bool)]) {
+        for (message, mentions_me) in incoming {
+            let Some(chat) = self.model().chat(message.chat_id) else {
+                continue;
+            };
+            let sender = match &message.sender {
+                Sender::Other(name) if !name.contains('@') => Some(name.clone()),
+                _ => None,
+            };
+            // A view-once caption never reaches a popup,
+            // whatever the preview switch says: the queued
+            // body is the placeholder, the egui rule.
+            let body = if message.view_once {
+                core::model::VIEW_ONCE_PREVIEW.to_owned()
+            } else {
+                message.preview()
+            };
+            self.platform.notifications.queue(platform::NotifyRequest {
+                chat_id: u64::from(message.chat_id.0),
+                title: chat.name.clone(),
+                kind: match chat.kind {
+                    ChatKind::Direct | ChatKind::Broadcast => platform::NotifyChatKind::Direct,
+                    ChatKind::Group => platform::NotifyChatKind::Group,
+                    ChatKind::Channel => platform::NotifyChatKind::Channel,
+                },
+                muted: chat.muted,
+                blocked: self.blocked_chats.contains(&message.chat_id),
+                sender,
+                body,
+                locked: self.locked_chats.contains(&message.chat_id),
+                archived: chat.archived,
+                mentions_me: *mentions_me,
+            });
+        }
+        let conversation_open = self.open_chat.is_some()
+            && (!self.platform.mode.is_single_pane()
+                || self.mobile_page == MobilePage::Conversation);
+        let on_screen = platform::conversation_on_screen(
+            self.window_active,
+            self.destination == Destination::Chats,
+            conversation_open,
+            false,
+        );
+        let looking_at = on_screen
+            .then(|| self.open_chat.map(|id| u64::from(id.0)))
+            .flatten();
+        let settings = self.notify_settings();
+        let strings = self.notification_strings();
+        for popup in self.platform.notifications.drain(settings, looking_at, strings) {
+            platform::fire_os_notification(popup.title, popup.body, popup.sound);
+        }
     }
 
     // -- toast ------------------------------------------------------------
@@ -4157,6 +4339,22 @@ impl Shell {
                 self.on_update_entry(cx);
                 return;
             }
+            SettingsAction::SendTestNotification => {
+                // The explicit test posts even with the
+                // category switches off, the egui rule: its
+                // job is proving the OS lets whatNext post at
+                // all. The sound switch still rides.
+                platform::fire_os_notification(
+                    "whatNext".to_owned(),
+                    self.label(
+                        "notifications.test_body",
+                        "This is a test notification from whatNext.",
+                    )
+                    .to_owned(),
+                    self.notify_settings().sound,
+                );
+                return;
+            }
             SettingsAction::ArchiveAllChats => {
                 self.confirm_all_chats(AllChats::Archive, cx);
                 return;
@@ -4237,7 +4435,6 @@ impl Shell {
             SettingsAction::PickWallpaperPhoto => "Wallpaper photo picker",
             SettingsAction::BackUpNow => "Chat backup",
             SettingsAction::ExportChat => "Export chat",
-            SettingsAction::SendTestNotification => "Test notification",
             SettingsAction::ManageStorage => "Manage storage",
             SettingsAction::EditGradientStop { .. } => "Gradient stop editing",
             SettingsAction::ChangeAppLockCode => "Change app lock code",

@@ -167,8 +167,12 @@ pub enum BackendEvent {
     /// A chat appeared or any of its rendered fields changed: flags,
     /// unread count, preview activity, archive or mute state.
     ChatUpserted(Chat),
-    /// An incoming message landed in a chat.
-    MessageReceived(Message),
+    /// An incoming message landed in a chat. `live` is
+    /// false for history (first-sync or offline catch-up
+    /// stamped before this connection came up), which must
+    /// never raise an OS notification; `mentions_me` is the
+    /// wire's mentioned JIDs against the account's own.
+    MessageReceived { message: Message, live: bool, mentions_me: bool },
     /// An outgoing message was accepted. The matching
     /// [`BackendEvent::ChatUpserted`] carries the new preview state.
     MessageSent { chat_id: ChatId, message_id: MessageId },
@@ -3080,7 +3084,14 @@ impl DemoBackend {
         let id =
             self.model.receive_message(chat_id, sender, body).ok_or(BackendError::EmptyMessage)?;
         if let Some(message) = self.model.last_message(chat_id) {
-            self.events.push(BackendEvent::MessageReceived(message.clone()));
+            self.events.push(BackendEvent::MessageReceived {
+                message: message.clone(),
+                // The demo clock is scripted, so a simulated
+                // arrival is live by construction, the egui
+                // fake-backend exemption.
+                live: true,
+                mentions_me: false,
+            });
         }
         self.push_chat_upsert(chat_id);
         Ok(id)
@@ -5392,7 +5403,8 @@ mod tests {
         assert_eq!(backend.chat(ChatId(3)).unwrap().unread_count, 1);
         let events = backend.drain_events();
         match &events[0] {
-            BackendEvent::MessageReceived(message) => {
+            BackendEvent::MessageReceived { message, live, mentions_me } => {
+                assert!(live && !mentions_me, "a simulated arrival is live");
                 assert_eq!(message.id, id);
                 assert_eq!(message.body, "Ping.");
             }

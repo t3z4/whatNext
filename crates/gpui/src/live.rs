@@ -818,6 +818,11 @@ pub struct LiveBackend {
     events_rx: Receiver<WireEvent>,
     pending: Vec<PortEvent>,
     connected: bool,
+    /// Unix second the current connection came up, for the
+    /// notification history gate: a message stamped before
+    /// it is catch-up, not news. `None` while disconnected,
+    /// when nothing is live.
+    connected_at: Option<i64>,
     account: Option<String>,
     own_jid: String,
     own_lid: String,
@@ -1029,6 +1034,7 @@ impl LiveBackend {
             events_rx: channels.events,
             pending: Vec::new(),
             connected: false,
+            connected_at: None,
             account: None,
             own_jid: String::new(),
             own_lid: String::new(),
@@ -1248,22 +1254,26 @@ impl LiveBackend {
         match event {
             WireEvent::Connected { account } => {
                 self.connected = true;
+                self.connected_at = Some(now_unix_seconds());
                 self.qr = None;
                 self.account = Some(account);
                 self.pending.push(PortEvent::Connected);
             }
             WireEvent::LoggedOut => {
                 self.connected = false;
+                self.connected_at = None;
                 self.qr = None;
                 self.pending.push(PortEvent::Disconnected);
             }
             WireEvent::ConnectionLost { reason } => {
                 self.connected = false;
+                self.connected_at = None;
                 self.last_error = Some(reason);
                 self.pending.push(PortEvent::Disconnected);
             }
             WireEvent::Crashed { summary, restarted } => {
                 self.connected = false;
+                self.connected_at = None;
                 self.last_error = Some(summary);
                 if !restarted {
                     self.pending.push(PortEvent::Disconnected);
@@ -3474,7 +3484,19 @@ impl LiveBackend {
         );
         self.messages.insert(key, message.clone());
         if is_new && !live.from_me {
-            self.pending.push(PortEvent::MessageReceived(message));
+            // The notification history gate, decided here
+            // where the wire stamp and the connect stamp
+            // both stand in seconds: catch-up never pops up.
+            let live_now = !crate::platform::is_history(live.timestamp, self.connected_at);
+            let mentions_me = live.mentions.iter().any(|jid| {
+                (!self.own_jid.is_empty() && jid == &self.own_jid)
+                    || (!self.own_lid.is_empty() && jid == &self.own_lid)
+            });
+            self.pending.push(PortEvent::MessageReceived {
+                message,
+                live: live_now,
+                mentions_me,
+            });
         }
         if let Some(entry) = self.chats.get_mut(&live.chat_jid) {
             let activity = minutes(live.timestamp);
@@ -9041,7 +9063,12 @@ mod tests {
 
         let events = live.drain_events();
         assert_eq!(events[0], PortEvent::Connected);
-        assert!(events.iter().any(|e| matches!(e, PortEvent::MessageReceived(_))));
+        // The fixture message is stamped long before this
+        // connection came up: history, never a popup.
+        assert!(events.iter().any(|e| matches!(
+            e,
+            PortEvent::MessageReceived { live: false, .. }
+        )));
         assert!(live.drain_events().is_empty());
     }
 
