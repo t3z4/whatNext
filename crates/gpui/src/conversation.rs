@@ -1218,6 +1218,8 @@ fn meta_line(theme: Theme, message: &Message, locale: Locale, overlay: bool) -> 
 /// has no ticks; the failed disc beside the bubble carries it.
 fn tick_icon(status: MessageStatus, theme: Theme) -> (Option<Icon>, crate::theme::Color) {
     match status {
+        // The native clock while the send is pending.
+        MessageStatus::Sending => (Some(Icon::Schedule), theme.colors.text_faint),
         MessageStatus::Sent => (Some(Icon::Done), theme.colors.text_faint),
         MessageStatus::Delivered => (Some(Icon::DoneAll), theme.colors.text_faint),
         MessageStatus::Read => (Some(Icon::DoneAll), theme.colors.tick_read),

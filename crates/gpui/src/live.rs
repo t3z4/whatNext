@@ -657,7 +657,7 @@ impl LiveBackend {
             WireEvent::MessageSent { chat_jid, message_id, .. } => {
                 let id = self.ids().message(&chat_jid, &message_id);
                 if let Some(message) = self.messages.get_mut(&(chat_jid.clone(), message_id)) {
-                    if message.status == MessageStatus::Failed {
+                    if matches!(message.status, MessageStatus::Sending | MessageStatus::Failed) {
                         message.status = MessageStatus::Sent;
                     }
                 }
@@ -1534,26 +1534,24 @@ impl LiveBackend {
 }
 
 fn status_rank(status: MessageStatus) -> u8 {
+    // Core `Delivery::rank`: sending and failed share
+    // the floor, receipts only move a message forward.
     match status {
-        MessageStatus::Failed => 0,
+        MessageStatus::Sending | MessageStatus::Failed => 0,
         MessageStatus::Sent => 1,
         MessageStatus::Delivered => 2,
         MessageStatus::Read => 3,
     }
 }
 
-/// Wire delivery to port status. The model has no sending rung
-/// (core `Delivery` does), so a pending echo reads as sent until
-/// its failure or receipt lands; `None` means the wire stated no
-/// delivery, which for an outgoing message is the sent state and
-/// for an incoming one the delivered state, matching the demo
-/// model's incoming convention.
+/// Wire delivery to port status. `None` means the wire
+/// stated no delivery, which for an outgoing message is
+/// the sent state and for an incoming one the delivered
+/// state, matching the demo model's incoming convention.
 fn delivery_status(delivery: Option<DeliveryState>, from_me: bool) -> MessageStatus {
     // Through core's Delivery, the presentation vocabulary the
-    // egui app renders, so the two apps agree on every rung.
-    // The one loss is at the last step: the port model has no
-    // sending rung, so a pending echo reads as sent until its
-    // failure or receipt lands.
+    // egui app renders, so the two apps agree on every rung,
+    // the sending rung included.
     let delivery = match delivery {
         Some(DeliveryState::Sending) => core::model::Delivery::Sending,
         Some(DeliveryState::Failed) => core::model::Delivery::Failed,
@@ -1564,7 +1562,8 @@ fn delivery_status(delivery: Option<DeliveryState>, from_me: bool) -> MessageSta
         None => core::model::Delivery::Delivered,
     };
     match delivery {
-        core::model::Delivery::Sending | core::model::Delivery::Sent => MessageStatus::Sent,
+        core::model::Delivery::Sending => MessageStatus::Sending,
+        core::model::Delivery::Sent => MessageStatus::Sent,
         core::model::Delivery::Failed => MessageStatus::Failed,
         core::model::Delivery::Delivered => MessageStatus::Delivered,
         core::model::Delivery::Read => MessageStatus::Read,
@@ -1913,7 +1912,10 @@ impl BackendPort for LiveBackend {
             kind: MessageKind::Text,
             body: body.to_owned(),
             sent_at: minutes(now),
-            status: MessageStatus::Sent,
+            // The pending echo: sending until the wire
+            // `MessageSent` or a receipt confirms it, the
+            // native clock rung.
+            status: MessageStatus::Sending,
             starred: false,
             reply_to: None,
             reaction: None,
@@ -3133,6 +3135,48 @@ mod tests {
         // The rail badge excludes the channel (its own
         // badge counts it) and keeps the broadcast list.
         assert_eq!(live.unread_badge_count(), 1);
+    }
+
+    #[test]
+    fn sending_rung_holds_until_the_wire_confirms() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        // A wire echo still in flight reads Sending, the
+        // core Delivery rung, never a premature Sent.
+        let mut pending =
+            LiveMessage::text("pending", DM, None, "in flight", 1_700_000_400, true);
+        pending.delivery = Some(DeliveryState::Sending);
+        live.apply_wire_event(WireEvent::MessageUpsert(pending));
+        let status_of = |live: &LiveBackend, body: &str| {
+            live.messages(chat_id)
+                .unwrap()
+                .into_iter()
+                .find(|message| message.body == body)
+                .unwrap()
+                .status
+        };
+        assert_eq!(status_of(&live, "in flight"), MessageStatus::Sending);
+        // The sent receipt moves it one rung forward.
+        live.apply_wire_event(WireEvent::Receipt {
+            chat_jid: DM.to_owned(),
+            message_ids: vec!["pending".to_owned()],
+            kind: ReceiptKind::Sent,
+            at: 1_700_000_500,
+            actor: None,
+        });
+        assert_eq!(status_of(&live, "in flight"), MessageStatus::Sent);
+
+        // A port send echoes as Sending until MessageSent.
+        let id = live.send_message(chat_id, "echo").unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SendText { .. })));
+        assert_eq!(status_of(&live, "echo"), MessageStatus::Sending);
+        let wire_id = live.ids().message_wire[&id].1.clone();
+        live.apply_wire_event(WireEvent::MessageSent {
+            chat_jid: DM.to_owned(),
+            message_id: wire_id,
+            echo_id: None,
+            link_preview: None,
+        });
+        assert_eq!(status_of(&live, "echo"), MessageStatus::Sent);
     }
 
     #[test]

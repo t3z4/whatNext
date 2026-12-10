@@ -26,7 +26,7 @@
 //! | port type | real counterpart |
 //! |---|---|
 //! | [`Chat`] | `LiveChat` / core `Chat` (JID becomes [`ChatId`], title, unread, pinned, muted, archived, favorite carry over) |
-//! | [`Message`] | `LiveMessage` / core `Message` (`MessageStatus` is core `Delivery` without `Sending`) |
+//! | [`Message`] | `LiveMessage` / core `Message` (`MessageStatus` is core `Delivery` whole, `Sending` rung included) |
 //! | [`StatusUpdate`] | `LiveStatus` |
 //! | [`Channel`] | `LiveChannel` |
 //! | [`Community`] | core `Community` / `CommunityOverview` |

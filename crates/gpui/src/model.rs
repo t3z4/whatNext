@@ -183,8 +183,13 @@ pub enum Sender {
     Other(String),
 }
 
+/// Delivery rung of an outgoing message, core
+/// `Delivery` whole. `Sending` is the pending echo
+/// before the server confirms: surfaces paint the
+/// native clock there, never a sent tick.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MessageStatus {
+    Sending,
     Sent,
     Delivered,
     Read,
