@@ -1841,7 +1841,14 @@ fn empty_state<T: 'static>(
     }
     if let Some((label, action)) = action {
         col = col.child(
-            pressable(theme, "search-empty-action", a11y::button(label.clone()), action, cx, on_action)
+            pressable(
+                theme,
+                "search-empty-action",
+                a11y::button(label.clone()),
+                action,
+                cx,
+                on_action,
+            )
                 .px(px(theme.spacing.s4))
                 .py(px(theme.spacing.s2))
                 .rounded(px(theme.radius.button_medium))
@@ -2365,7 +2372,13 @@ fn recent_body<T: 'static>(
             on_action,
         );
     }
-    let mut body = div().flex_1().overflow_y_scroll().flex().flex_col().pb(px(theme.spacing.s4));
+    let mut body = div()
+        .id("search-recent-scroll")
+        .flex_1()
+        .overflow_y_scroll()
+        .flex()
+        .flex_col()
+        .pb(px(theme.spacing.s4));
     if !state.recent.is_empty() {
         body = body.child(section_title(theme, strings.recent_searches, 0));
         let rows: Vec<AnyElement> = state
@@ -2457,7 +2470,7 @@ fn recent_body<T: 'static>(
             .collect();
         body = body.children(rows);
     }
-    body
+    div().flex_1().flex().flex_col().child(body)
 }
 
 /// The global page body under the pill and chips: recent
@@ -2485,7 +2498,13 @@ fn global_body<T: 'static>(
     if chats.is_empty() && messages.is_empty() {
         return no_match_state(theme, locale, cx, on_action);
     }
-    let mut body = div().flex_1().overflow_y_scroll().flex().flex_col().pb(px(theme.spacing.s4));
+    let mut body = div()
+        .id("search-global-scroll")
+        .flex_1()
+        .overflow_y_scroll()
+        .flex()
+        .flex_col()
+        .pb(px(theme.spacing.s4));
     if !chats.is_empty() {
         body = body.child(section_title(theme, strings.section_chats, 0));
         let size = chats.len();
@@ -2532,7 +2551,7 @@ fn global_body<T: 'static>(
             .collect();
         body = body.children(rows);
     }
-    body
+    div().flex_1().flex().flex_col().child(body)
 }
 
 // ----------------------------------------------------------------
@@ -2705,13 +2724,16 @@ fn starred_body<T: 'static>(
             card.into_any_element()
         })
         .collect();
-    div()
-        .flex_1()
-        .overflow_y_scroll()
-        .flex()
-        .flex_col()
-        .py(px(theme.spacing.s2))
-        .children(rows)
+    div().flex_1().flex().flex_col().child(
+        div()
+            .id("search-starred-scroll")
+            .flex_1()
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .py(px(theme.spacing.s2))
+            .children(rows),
+    )
 }
 
 /// Labels: the new-label row, then one row per label, its
@@ -2875,7 +2897,16 @@ fn labels_body<T: 'static>(
         ))
         .into_any_element()
     }));
-    div().flex_1().overflow_y_scroll().flex().flex_col().pb(px(theme.spacing.s4)).children(rows)
+    div().flex_1().flex().flex_col().child(
+        div()
+            .id("search-labels-scroll")
+            .flex_1()
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .pb(px(theme.spacing.s4))
+            .children(rows),
+    )
 }
 
 /// The chats under one label: chat rows with the remove
@@ -2957,7 +2988,16 @@ fn label_chats_body<T: 'static>(
                 .into_any_element()
         })
         .collect();
-    div().flex_1().overflow_y_scroll().flex().flex_col().pb(px(theme.spacing.s4)).children(rows)
+    div().flex_1().flex().flex_col().child(
+        div()
+            .id("search-label-chats-scroll")
+            .flex_1()
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .pb(px(theme.spacing.s4))
+            .children(rows),
+    )
 }
 
 /// Blocked contacts: the block-a-contact row, then one row
@@ -3091,7 +3131,16 @@ fn blocked_body<T: 'static>(
         )
         .into_any_element()
     }));
-    div().flex_1().overflow_y_scroll().flex().flex_col().pb(px(theme.spacing.s4)).children(rows)
+    div().flex_1().flex().flex_col().child(
+        div()
+            .id("search-blocked-scroll")
+            .flex_1()
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .pb(px(theme.spacing.s4))
+            .children(rows),
+    )
 }
 
 /// Archived in depth: the explainer the chat list stands
@@ -3213,6 +3262,7 @@ fn archived_body<T: 'static>(
     );
     body = body.child(
         div()
+            .id("search-archived-scroll")
             .flex_1()
             .overflow_y_scroll()
             .flex()
@@ -3712,4 +3762,400 @@ pub fn render<T: 'static>(
         panel = panel.child(confirm_overlay(theme, locale, &strings, confirm, cx, on_action));
     }
     panel
+}
+
+// ----------------------------------------------------------------
+// Tests
+// ----------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme::Scheme;
+
+    fn chat_hit(id: u32, name: &str) -> ChatHit {
+        ChatHit::new(ChatId(id), name, "preview")
+    }
+
+    fn message_hit(id: u64, snippet: &str) -> MessageHit {
+        MessageHit::new(ChatId(1), MessageId(id), "Alya", snippet)
+    }
+
+    #[test]
+    fn match_ranges_fold_case_and_skip_blanks() {
+        assert_eq!(match_ranges("Studio studio STUDIO", "studio"), vec![0..6, 7..13, 14..20]);
+        assert!(match_ranges("anything", "  ").is_empty());
+        assert!(match_ranges("", "x").is_empty());
+        // Non-overlapping: the second match starts past the first.
+        assert_eq!(match_ranges("aaaa", "aa"), vec![0..2, 2..4]);
+        assert!(contains_folded("Keluarga", "KELU"));
+        assert!(!contains_folded("Keluarga", "studio"));
+        assert!(contains_folded("Keluarga", ""));
+    }
+
+    #[test]
+    fn match_ranges_map_folds_back_to_original_bytes() {
+        // The dotted capital I folds to two chars; the range
+        // still covers the one original char.
+        let text = "İstanbul";
+        let ranges = match_ranges(text, "i");
+        assert_eq!(ranges, vec![0..2]);
+        assert_eq!(&text[ranges[0].clone()], "İ");
+        // Multi-byte text before the match keeps offsets true.
+        let text = "héllo studio";
+        assert_eq!(match_ranges(text, "STUDIO"), vec![7..13]);
+    }
+
+    #[test]
+    fn highlight_segments_round_trip() {
+        let segments = highlight_segments("the studio slice", "studio");
+        assert_eq!(
+            segments,
+            vec![
+                ("the ".to_owned(), false),
+                ("studio".to_owned(), true),
+                (" slice".to_owned(), false),
+            ]
+        );
+        let joined: String = segments.iter().map(|(s, _)| s.as_str()).collect();
+        assert_eq!(joined, "the studio slice");
+        assert_eq!(highlight_segments("plain", "absent"), vec![("plain".to_owned(), false)]);
+        assert!(highlight_segments("", "x").is_empty());
+    }
+
+    #[test]
+    fn snippet_windows_around_the_first_match() {
+        let text = format!("{}needle{}", "a".repeat(80), "b".repeat(80));
+        let segments = snippet_segments(&text, "needle", 30);
+        assert_eq!(segments.first(), Some(&("…".to_owned(), false)));
+        assert_eq!(segments.last(), Some(&("…".to_owned(), false)));
+        assert!(segments.iter().any(|(s, m)| *m && s == "needle"));
+        let painted: usize = segments.iter().map(|(s, _)| s.chars().count()).sum();
+        assert!(painted <= 32, "window plus two ellipses, got {painted}");
+        // Short text paints whole, no ellipses.
+        let short = snippet_segments("a needle here", "needle", 96);
+        assert!(!short.iter().any(|(s, _)| s == "…"));
+        // No match windows from the start.
+        let head = snippet_segments(&text, "absent", 10);
+        assert_eq!(head.first().map(|(s, _)| s.as_str()), Some("aaaaaaaaaa"));
+    }
+
+    #[test]
+    fn recent_searches_dedupe_cap_and_forget() {
+        let mut state = SearchState::new();
+        state.push_recent("  studio ");
+        state.push_recent("rail");
+        state.push_recent("STUDIO");
+        assert_eq!(state.recent, vec!["STUDIO".to_owned(), "rail".to_owned()]);
+        state.push_recent("   ");
+        assert_eq!(state.recent.len(), 2);
+        for i in 0..20 {
+            state.push_recent(&format!("term {i}"));
+        }
+        assert_eq!(state.recent.len(), MAX_RECENT_SEARCHES);
+        assert_eq!(state.recent[0], "term 19");
+        state.remove_recent("term 19");
+        assert_eq!(state.recent[0], "term 18");
+        assert!(state.apply(&SearchAction::AskClearRecent));
+        assert_eq!(state.confirm, Some(Confirm::ClearRecent));
+        assert!(state.apply(&SearchAction::Confirm));
+        assert!(state.recent.is_empty());
+        assert!(state.confirm.is_none());
+    }
+
+    #[test]
+    fn run_recent_sets_the_query_and_refreshes_order() {
+        let mut state = SearchState::new();
+        state.push_recent("studio");
+        state.push_recent("rail");
+        assert!(state.apply(&SearchAction::RunRecent("studio".to_owned())));
+        assert_eq!(state.global_query, "studio");
+        assert_eq!(state.recent[0], "studio");
+    }
+
+    #[test]
+    fn filters_narrow_chats_and_messages_by_chat_flags() {
+        let mut unread = chat_hit(1, "Alya");
+        unread.unread_count = 2;
+        let mut group = chat_hit(2, "Studio");
+        group.group = true;
+        group.archived = true;
+        let mut favorite = chat_hit(3, "Bimo");
+        favorite.favorite = true;
+        let mut photo = message_hit(1, "the slice");
+        photo.kind = HitKind::Photo;
+        photo.chat_group = true;
+        photo.date_label = "10 Dec 2026".to_owned();
+        let mut link = message_hit(2, "see the slice");
+        link.kind = HitKind::Link;
+        link.chat_unread_count = 1;
+        let props = SearchProps {
+            chat_hits: vec![unread, group, favorite],
+            message_hits: vec![photo, link],
+            ..SearchProps::default()
+        };
+        let mut state = SearchState::new();
+        // Archived chats stay in global results.
+        assert_eq!(state.visible_chat_hits(&props).len(), 3);
+        state.filter = SearchFilter::Unread;
+        assert_eq!(state.visible_chat_hits(&props).len(), 1);
+        assert_eq!(state.visible_message_hits(&props).len(), 1);
+        state.filter = SearchFilter::Groups;
+        assert_eq!(state.visible_chat_hits(&props)[0].name, "Studio");
+        state.filter = SearchFilter::All;
+        state.kind_filter = KindFilter::Media;
+        assert_eq!(state.visible_message_hits(&props).len(), 1);
+        state.kind_filter = KindFilter::All;
+        state.date_filter = Some("10 Dec 2026".to_owned());
+        assert_eq!(state.visible_message_hits(&props).len(), 1);
+        assert!(state.apply(&SearchAction::ClearDateFilter));
+        assert_eq!(state.visible_message_hits(&props).len(), 2);
+        // Kind narrowing never hides a chat name match.
+        state.kind_filter = KindFilter::Links;
+        assert_eq!(state.visible_chat_hits(&props).len(), 3);
+    }
+
+    #[test]
+    fn page_queries_are_kept_per_page() {
+        let mut state = SearchState::new();
+        state.set_page_query("global term");
+        assert!(state.apply(&SearchAction::OpenPage(SearchPage::Starred)));
+        state.set_page_query("starred term");
+        assert!(state.apply(&SearchAction::OpenPage(SearchPage::Global)));
+        assert_eq!(state.page_query(), "global term");
+        assert!(state.apply(&SearchAction::ClearSearch));
+        assert_eq!(state.page_query(), "");
+        assert_eq!(state.starred_query, "starred term");
+    }
+
+    #[test]
+    fn back_settles_only_inside_the_module() {
+        let mut state = SearchState::new();
+        assert!(!state.apply(&SearchAction::Back), "global exit is the caller's");
+        state.page = SearchPage::LabelChats("l1".to_owned());
+        assert!(state.apply(&SearchAction::Back));
+        assert_eq!(state.page, SearchPage::Labels);
+        assert!(!state.apply(&SearchAction::Back));
+    }
+
+    #[test]
+    fn in_chat_steps_wrap_and_count() {
+        let mut search = InChatState::default();
+        search.open(ChatId(1));
+        assert_eq!(search.counter_label(Locale::En), "");
+        search.set_query("slice");
+        assert_eq!(search.counter_label(Locale::En), "No results");
+        assert_eq!(search.counter_label(Locale::Id), "Tidak ada hasil");
+        assert!(!search.can_step());
+        assert_eq!(search.step_next(), None);
+        search.set_matches(vec![MessageId(1), MessageId(2), MessageId(3)]);
+        // Lands on the newest first.
+        assert_eq!(search.current_match(), Some(MessageId(3)));
+        assert_eq!(search.counter_label(Locale::En), "3/3");
+        // Next wraps to the oldest, previous wraps back.
+        assert_eq!(search.step_next(), Some(MessageId(1)));
+        assert_eq!(search.counter_label(Locale::En), "1/3");
+        assert_eq!(search.step_previous(), Some(MessageId(3)));
+        assert_eq!(search.step_previous(), Some(MessageId(2)));
+        assert!(search.jump_to(MessageId(1)));
+        assert!(!search.jump_to(MessageId(99)));
+        // A query change drops stale matches at once.
+        search.set_query("other");
+        assert!(search.matches.is_empty());
+        assert_eq!(search.current_match(), None);
+        search.close();
+        assert!(!search.open);
+        assert!(search.query.is_empty());
+    }
+
+    #[test]
+    fn in_chat_actions_settle_index_but_hand_back_scrolling() {
+        let mut state = SearchState::new();
+        state.in_chat.open(ChatId(1));
+        state.in_chat.set_query("slice");
+        state.in_chat.set_matches(vec![MessageId(1), MessageId(2)]);
+        assert!(!state.apply(&SearchAction::InChatPrevious));
+        assert_eq!(state.in_chat.current_match(), Some(MessageId(1)));
+        assert!(!state.apply(&SearchAction::InChatNext));
+        assert_eq!(state.in_chat.current_match(), Some(MessageId(2)));
+        assert!(state.apply(&SearchAction::ClearInChatSearch));
+        assert!(state.in_chat.query.is_empty());
+        assert!(state.apply(&SearchAction::CloseInChatSearch));
+        assert!(!state.in_chat.open);
+    }
+
+    #[test]
+    fn archived_selection_ticks_and_bulk_asks() {
+        let mut state = SearchState::new();
+        state.page = SearchPage::Archived;
+        assert!(state.apply(&SearchAction::StartArchivedSelection));
+        assert!(state.apply(&SearchAction::AskUnarchiveSelected));
+        assert!(state.confirm.is_none(), "nothing ticked, nothing to ask");
+        assert!(state.apply(&SearchAction::ToggleArchivedSelected(ChatId(6))));
+        assert!(state.apply(&SearchAction::ToggleArchivedSelected(ChatId(7))));
+        assert!(state.apply(&SearchAction::ToggleArchivedSelected(ChatId(6))));
+        assert_eq!(state.archived_selected, vec![ChatId(7)]);
+        assert!(state.apply(&SearchAction::AskUnarchiveSelected));
+        assert_eq!(state.confirm, Some(Confirm::UnarchiveSelected { count: 1 }));
+        // Confirming hands the unarchive to the caller and
+        // closes the dialog; cancelling keeps the ticks.
+        assert!(state.apply(&SearchAction::CancelConfirm));
+        assert_eq!(state.archived_selected, vec![ChatId(7)]);
+        assert!(state.apply(&SearchAction::AskUnarchiveSelected));
+        assert!(!state.apply(&SearchAction::Confirm));
+        assert!(state.confirm.is_none());
+        // Leaving the page drops selection mode.
+        assert!(state.apply(&SearchAction::OpenPage(SearchPage::Global)));
+        assert!(!state.archived_selecting);
+        assert!(state.archived_selected.is_empty());
+    }
+
+    #[test]
+    fn confirmations_name_their_step_and_hand_it_back() {
+        let mut state = SearchState::new();
+        assert!(state.apply(&SearchAction::AskUnblock {
+            id: "c1".to_owned(),
+            name: "Bimo".to_owned(),
+        }));
+        assert_eq!(
+            state.confirm,
+            Some(Confirm::Unblock { id: "c1".to_owned(), name: "Bimo".to_owned() })
+        );
+        assert!(!state.apply(&SearchAction::Confirm), "unblock is the caller's");
+        assert!(state.apply(&SearchAction::AskDeleteLabel {
+            id: "l1".to_owned(),
+            name: "Work".to_owned(),
+        }));
+        assert!(state.apply(&SearchAction::CancelConfirm));
+        assert!(state.confirm.is_none());
+    }
+
+    #[test]
+    fn caller_owned_actions_refuse_without_moving_state() {
+        let mut state = SearchState::new();
+        state.global_query = "studio".to_owned();
+        for action in [
+            SearchAction::FocusSearch,
+            SearchAction::OpenChat(ChatId(1)),
+            SearchAction::OpenMessage { chat_id: ChatId(1), message_id: MessageId(2) },
+            SearchAction::Unstar { chat_id: ChatId(1), message_id: MessageId(2) },
+            SearchAction::NewLabel,
+            SearchAction::EditLabel("l1".to_owned()),
+            SearchAction::RemoveFromLabel { label_id: "l1".to_owned(), chat_id: ChatId(1) },
+            SearchAction::BlockContact,
+            SearchAction::Unarchive(ChatId(6)),
+            SearchAction::OpenDateFilter,
+            SearchAction::Retry,
+        ] {
+            assert!(!state.apply(&action), "{action:?} must hand back");
+        }
+        assert_eq!(state.global_query, "studio");
+        assert_eq!(state.page, SearchPage::Global);
+    }
+
+    #[test]
+    fn destination_filters_narrow_their_rows() {
+        let props = SearchProps {
+            starred: vec![
+                StarredItem {
+                    chat_id: ChatId(1),
+                    message_id: MessageId(1),
+                    chat_name: "Alya".to_owned(),
+                    sender_label: None,
+                    body: "Rail 64, list 440".to_owned(),
+                    date_label: "Today".to_owned(),
+                    kind: HitKind::Text,
+                    outgoing: true,
+                },
+                StarredItem {
+                    chat_id: ChatId(2),
+                    message_id: MessageId(2),
+                    chat_name: "Studio".to_owned(),
+                    sender_label: Some("Bimo".to_owned()),
+                    body: "menu primitive".to_owned(),
+                    date_label: "Today".to_owned(),
+                    kind: HitKind::Text,
+                    outgoing: false,
+                },
+            ],
+            labels: vec![
+                Label { id: "l1".into(), name: "Work".into(), color: 0, chat_count: 2 },
+                Label { id: "l2".into(), name: "Family".into(), color: 1, chat_count: 1 },
+            ],
+            blocked: vec![BlockedItem {
+                id: "c1".into(),
+                name: "Bimo".into(),
+                detail: Some("+62 812".into()),
+            }],
+            archived: vec![ArchivedItem {
+                chat_id: ChatId(6),
+                name: "Dimas".into(),
+                preview: "studio".into(),
+                time_label: "Yesterday".into(),
+                unread_count: 0,
+                muted: false,
+                pinned: false,
+                group: false,
+            }],
+            ..SearchProps::default()
+        };
+        let mut state = SearchState::new();
+        state.starred_query = "rail".to_owned();
+        assert_eq!(state.visible_starred(&props).len(), 1);
+        state.starred_query = "studio".to_owned();
+        assert_eq!(state.visible_starred(&props).len(), 1, "chat name matches too");
+        state.labels_query = "wor".to_owned();
+        assert_eq!(state.visible_labels(&props)[0].id, "l1");
+        state.blocked_query = "812".to_owned();
+        assert_eq!(state.visible_blocked(&props).len(), 1, "detail line matches");
+        state.archived_query = "dim".to_owned();
+        assert_eq!(state.visible_archived(&props).len(), 1);
+        state.archived_query = "absent".to_owned();
+        assert!(state.visible_archived(&props).is_empty());
+        assert_eq!(
+            props.open_label(&SearchPage::LabelChats("l2".to_owned())).map(|l| l.name.as_str()),
+            Some("Family")
+        );
+        assert!(props.open_label(&SearchPage::Global).is_none());
+    }
+
+    #[test]
+    fn strings_and_kinds_localize() {
+        let en = Strings::for_locale(Locale::En);
+        let id = Strings::for_locale(Locale::Id);
+        assert_eq!(en.starred_empty, "Nothing starred yet");
+        assert_eq!(id.starred_empty, "Belum ada yang dibintangi");
+        assert_eq!(HitKind::Photo.label(Locale::En, &en), Some("Photo"));
+        assert_eq!(HitKind::Voice.label(Locale::Id, &id), Some("Pesan suara"));
+        assert_eq!(HitKind::Text.label(Locale::En, &en), None);
+        assert!(HitKind::Text.icon().is_none());
+        assert_eq!(HitKind::Photo.icon(), Some(Icon::Image));
+        assert_eq!(SearchFilter::Groups.chat_filter(), ChatFilter::Groups);
+        assert_eq!(i18n::t(SearchFilter::Unread.label_key(), Locale::Id), "Belum dibaca");
+    }
+
+    #[test]
+    fn a11y_nodes_for_the_family_validate() {
+        for node in [
+            a11y::search_input("Search or start new chat", "studio", "Search or start new chat"),
+            a11y::toggle_button("Unread 2", true),
+            a11y::list_item("Alya, 2 unread", false, 1, 3),
+            a11y::button("Previous match"),
+            a11y::status("3/12"),
+            a11y::alert_dialog("Delete label?"),
+            a11y::heading("Chats", 2),
+        ] {
+            assert!(node.validate().is_empty(), "{:?}", node.validate());
+        }
+    }
+
+    #[test]
+    fn geometry_and_schemes_stay_on_the_native_ladder() {
+        assert_eq!(WIDTH, Theme::dark().layout.chat_list);
+        assert_eq!(ROW_H, 72.0);
+        assert_eq!(Theme::for_scheme(Scheme::Light).layout.search_pill, 40.0);
+        // The highlight wash is the theme selection token in
+        // both schemes, never a raw color.
+        assert_ne!(Theme::dark().colors.selection, Theme::light().colors.selection);
+    }
 }

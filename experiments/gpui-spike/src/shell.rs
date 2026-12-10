@@ -121,7 +121,7 @@ use crate::model::{
     ChatFilter, ChatId, ChatKind, DemoModel, MessageId, MessageKind, Privacy, Sender,
 };
 use crate::platform::{
-    self, DrawerPlacement, IssueFilter, LayoutMode, PairMode, Platform, ShortcutAction,
+    self, DrawerPlacement, IssueFilter, LayoutMode, Platform, ShortcutAction,
     ShortcutDecision, ShortcutGate, WindowPlacement, WindowSize, CONTEXT_CALL,
     CONTEXT_WORKSPACE,
 };
@@ -704,7 +704,14 @@ impl Shell {
     fn go(&mut self, destination: Destination, cx: &mut Context<Self>) {
         self.destination = destination;
         self.mobile_page = MobilePage::Panel;
-        self.text_target = TextTarget::None;
+        // The settings root search paints a query but has
+        // no focus action; the shell edits it while the
+        // settings panel stands and the root holds focus.
+        self.text_target = if destination == Destination::Surface(Surface::Settings) {
+            TextTarget::SettingsSearch
+        } else {
+            TextTarget::None
+        };
         self.close_menu();
         self.account_open = false;
         self.attach_state.close();
@@ -1617,15 +1624,19 @@ impl Shell {
                 self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
                 cx.notify();
             }
-            MediaAction::ViewerPrevious | MediaAction::ViewerNext => {
+            MediaAction::ViewerPrevious => {
                 let items = self.media_items();
                 let viewable = self.gallery_state.viewable_ids(&items);
                 if let Some(viewer) = &mut self.gallery_state.viewer {
-                    if action == MediaAction::ViewerPrevious {
-                        viewer.previous(&viewable);
-                    } else {
-                        viewer.next(&viewable);
-                    }
+                    viewer.previous(&viewable);
+                }
+                cx.notify();
+            }
+            MediaAction::ViewerNext => {
+                let items = self.media_items();
+                let viewable = self.gallery_state.viewable_ids(&items);
+                if let Some(viewer) = &mut self.gallery_state.viewer {
+                    viewer.next(&viewable);
                 }
                 cx.notify();
             }
@@ -2185,7 +2196,8 @@ impl Shell {
                 self.go(Destination::Surface(Surface::Settings), cx)
             }
             ShortcutAction::ProfileAbout => {
-                self.go(Destination::Surface(Surface::Settings), cx)
+                self.settings_state.page = settings_deep::SettingsPage::Account;
+                self.go(Destination::Surface(Surface::Settings), cx);
             }
             ShortcutAction::ChatInfo => self.toggle_drawer(cx),
             ShortcutAction::AttachOptions => self.attach_requested(cx),
@@ -2560,7 +2572,6 @@ impl Shell {
                 if self.scheme.is_dark() { "Light theme" } else { "Dark theme" },
                 "\u{25d0}",
                 self.scheme.is_dark(),
-                cx,
                 cx,
                 |shell, cx| shell.toggle_scheme(cx),
             ))
@@ -3160,7 +3171,7 @@ impl Shell {
                     theme,
                     &title,
                     &body,
-                    "Cancel",
+                    self.label("common.cancel", "Cancel"),
                     &confirm_label,
                     danger,
                     cx,
@@ -3268,53 +3279,325 @@ impl Shell {
         if !self.emoji_open || self.open_chat.is_none() {
             return None;
         }
-        const EMOJI: &[&str] = &[
-            "\u{1f600}", "\u{1f602}", "\u{1f923}", "\u{1f60a}", "\u{1f60d}", "\u{1f618}",
-            "\u{1f60e}", "\u{1f914}", "\u{1f622}", "\u{1f62d}", "\u{1f621}", "\u{1f64f}",
-            "\u{1f44d}", "\u{1f44e}", "\u{1f44f}", "\u{1f525}", "\u{2764}", "\u{1f389}",
-            "\u{1f440}", "\u{1f4af}", "\u{2705}", "\u{274c}", "\u{2b50}", "\u{1f319}",
-        ];
-        let cells: Vec<_> = EMOJI
-            .iter()
-            .enumerate()
-            .map(|(index, emoji)| {
-                let emoji = *emoji;
-                div()
-                    .id(("shell-emoji", index))
-                    .size(px(40.0))
-                    .rounded(px(theme.radius.small))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_size(px(22.0))
-                    .cursor_pointer()
-                    .hover(move |style| style.bg(theme.colors.bg_search.gpui()))
-                    .child(emoji)
-                    .on_click(cx.listener(move |shell, _event, window, cx| {
-                        shell.composer.update(cx, |composer, cx| {
-                            composer.insert_emoji(emoji, window, cx);
-                        });
-                    }))
-            })
-            .collect();
+        let emojis = emoji_entries();
+        let props = media::PickerProps::new(theme, &self.picker_state, &emojis, &[], &[]);
         Some(
             deferred(
                 div()
                     .absolute()
                     .right(px(theme.spacing.s4))
                     .bottom(px(88.0))
-                    .child(
-                        primitives::surface(theme)
-                            .w(px(352.0))
-                            .p(px(theme.spacing.s3))
-                            .flex()
-                            .flex_wrap()
-                            .children(cells),
-                    ),
+                    .child(media::render_picker(&props, cx, Self::on_media_action)),
             )
             .with_priority(1)
             .into_any_element(),
         )
+    }
+
+    fn attach_overlay(
+        &mut self,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        if !self.attach_state.open {
+            return None;
+        }
+        let props = media::AttachProps {
+            theme,
+            state: &self.attach_state,
+            disabled: &[],
+        };
+        Some(
+            deferred(
+                div()
+                    .absolute()
+                    .left(px(theme.spacing.s4))
+                    .bottom(px(88.0))
+                    .child(media::render_attach(&props, cx, Self::on_media_action)),
+            )
+            .with_priority(2)
+            .into_any_element(),
+        )
+    }
+
+    /// Location, contact, poll and event pickers over the
+    /// conversation, in the dialog layer. Contacts resolve
+    /// from the backend's direct chats; places stay empty
+    /// until a place search backend exists.
+    fn media_overlay(
+        &mut self,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        let overlay = self.media_overlay?;
+        let width = 440.0_f32.min((self.platform.window.width - 32.0).max(280.0));
+        let body: gpui::AnyElement = match overlay {
+            MediaOverlay::Location => {
+                let props = media::LocationProps {
+                    theme,
+                    state: &self.location_state,
+                    places: &[],
+                    map: None,
+                    width,
+                };
+                media::render_location(&props, cx, Self::on_media_action)
+            }
+            MediaOverlay::Contacts => {
+                let contacts: Vec<media::ContactEntry> = self
+                    .model()
+                    .chats()
+                    .iter()
+                    .filter(|chat| chat.kind == ChatKind::Direct)
+                    .map(|chat| media::ContactEntry {
+                        id: u64::from(chat.id.0),
+                        name: chat.name.clone(),
+                        subtitle: chat.subtitle.clone(),
+                        avatar: None,
+                    })
+                    .collect();
+                let props = media::ContactProps {
+                    theme,
+                    state: &self.contact_state,
+                    contacts: &contacts,
+                    width,
+                };
+                media::render_contacts(&props, cx, Self::on_media_action)
+            }
+            MediaOverlay::Poll => {
+                let props = media::PollProps {
+                    theme,
+                    draft: &self.poll_draft,
+                    focused: self.media_focused,
+                    width,
+                };
+                media::render_poll(&props, cx, Self::on_media_action).into_any_element()
+            }
+            MediaOverlay::Event => {
+                let props = media::EventProps {
+                    theme,
+                    draft: &self.event_draft,
+                    focused: self.media_focused,
+                    width,
+                };
+                media::render_event(&props, cx, Self::on_media_action).into_any_element()
+            }
+        };
+        Some(
+            deferred(
+                div()
+                    .absolute()
+                    .top(px(0.0))
+                    .left(px(0.0))
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(theme.colors.modal_backdrop.gpui())
+                    .child(body),
+            )
+            .with_priority(3)
+            .into_any_element(),
+        )
+    }
+
+    fn account_overlay(
+        &mut self,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        if !self.account_open {
+            return None;
+        }
+        let strings = self.connect_strings();
+        let settings = &self.model().settings;
+        let current = connect::AccountSlotView {
+            id: "demo".to_owned(),
+            label: settings.profile_name.clone(),
+            subtitle: connect::phase_label(&self.platform.connect.phase, &strings),
+            initial: settings
+                .profile_name
+                .chars()
+                .next()
+                .unwrap_or('Y')
+                .to_string(),
+            unread: self.backend.unread_badge_count(),
+        };
+        let view = connect::AccountSwitcherView {
+            current: &current,
+            others: &[],
+            can_log_out: false,
+            demo_active: true,
+            app_lock_enabled: self.settings_state.app_lock_enabled,
+            window_width: self.platform.window.width,
+            window_height: self.platform.window.height,
+        };
+        Some(
+            deferred(
+                div()
+                    .absolute()
+                    .left(px(theme.layout.rail + theme.spacing.s2))
+                    .bottom(px(theme.spacing.s3))
+                    .child(connect::account_switcher(
+                        theme,
+                        &view,
+                        &strings,
+                        cx,
+                        Self::on_connect_action,
+                    )),
+            )
+            .with_priority(2)
+            .into_any_element(),
+        )
+    }
+
+    fn bug_overlay(
+        &mut self,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        if !self.bug_open {
+            return None;
+        }
+        let strings = self.connect_strings();
+        let query = self.bug_query.trim().to_lowercase();
+        let visible: Vec<usize> = self
+            .platform
+            .bugs
+            .visible_indices(self.bug_filter)
+            .into_iter()
+            .filter(|index| {
+                query.is_empty()
+                    || self
+                        .platform
+                        .bugs
+                        .entries()
+                        .get(*index)
+                        .is_some_and(|entry| entry.message.to_lowercase().contains(&query))
+            })
+            .collect();
+        let view = connect::BugCenterView {
+            log: &self.platform.bugs,
+            filter: self.bug_filter,
+            query: &self.bug_query,
+            visible: &visible,
+            expanded: self.bug_expanded,
+            width: 560.0_f32.min((self.platform.window.width - 32.0).max(280.0)),
+            height: 520.0_f32.min((self.platform.window.height - 32.0).max(280.0)),
+        };
+        Some(
+            deferred(
+                div()
+                    .absolute()
+                    .top(px(0.0))
+                    .left(px(0.0))
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(theme.colors.modal_backdrop.gpui())
+                    .child(connect::bug_center(
+                        theme,
+                        &view,
+                        &strings,
+                        cx,
+                        Self::on_connect_action,
+                    )),
+            )
+            .with_priority(3)
+            .into_any_element(),
+        )
+    }
+
+    /// Update dialog and toast, painted only while the
+    /// platform update machine stands in a phase that owns
+    /// them. No updater runs in this shell yet, so the
+    /// machine rests idle and both stay silent.
+    fn update_overlay(
+        &mut self,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        let strings = self.connect_strings();
+        let view = connect::UpdateView {
+            state: &self.platform.update,
+            current_version: env!("CARGO_PKG_VERSION"),
+            notes: None,
+            staged_installer: false,
+            system_package: false,
+            dialog_open: true,
+        };
+        if let Some(dialog) =
+            connect::update_dialog(theme, &view, &strings, cx, Self::on_connect_action)
+        {
+            return Some(
+                deferred(
+                    div()
+                        .absolute()
+                        .top(px(0.0))
+                        .left(px(0.0))
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(theme.colors.modal_backdrop.gpui())
+                        .child(dialog),
+                )
+                .with_priority(3)
+                .into_any_element(),
+            );
+        }
+        connect::update_toast(theme, &view, &strings, cx, Self::on_connect_action).map(
+            |toast| {
+                deferred(
+                    div()
+                        .absolute()
+                        .left(px(0.0))
+                        .bottom(px(0.0))
+                        .w_full()
+                        .child(toast),
+                )
+                .with_priority(4)
+                .into_any_element()
+            },
+        )
+    }
+
+    /// The connect screen as the whole window. Demo mode:
+    /// no QR payload exists to paint, and Back returns to
+    /// the chats because the demo session stands linked.
+    fn connect_body(&mut self, theme: Theme, cx: &mut Context<Self>) -> Div {
+        let strings = self.connect_strings();
+        let view = connect::ConnectView {
+            state: &self.platform.connect,
+            qr: None,
+            phone: &self.phone_form,
+            ceremony: &self.ceremony,
+            start_error: None,
+            demo: true,
+            can_go_back: true,
+            window_width: self.platform.window.width,
+        };
+        connect::connect_screen(theme, &view, &strings, cx, Self::on_connect_action)
+    }
+
+    /// Rebuild the focus registry from what stands open:
+    /// rail destinations, the panel, conversation and
+    /// composer, then whichever overlay traps traversal.
+    fn rebuild_focus_registry(&mut self) {
+        let mut registry = FocusRegistry::new();
+        for entry in focus_entries(
+            self.destination,
+            self.locale,
+            self.dialog.is_some(),
+            self.menu.is_some(),
+            self.bug_open || self.media_overlay.is_some(),
+            self.attach_state.open,
+            self.account_open,
+            self.platform.drawer_open,
+        ) {
+            let _ = registry.register(entry);
+        }
+        self.focus_registry = registry;
     }
 
     fn toast_overlay(
@@ -3348,6 +3631,13 @@ impl Render for Shell {
         if self.toasts.tick(self.now_ms()) {
             self.toast_undo = None;
         }
+        self.drain_backend_events();
+        if let Some(glyph) = self.pending_emoji.take() {
+            self.composer.update(cx, |composer, cx| {
+                composer.insert_emoji(&glyph, window, cx);
+            });
+        }
+        self.rebuild_focus_registry();
         match std::mem::take(&mut self.pending_focus) {
             PendingFocus::None => {}
             PendingFocus::Shell => window.focus(&self.focus_handle, cx),
@@ -3359,7 +3649,10 @@ impl Render for Shell {
 
         let theme = self.theme();
         let mode = self.platform.mode;
-        let body = match mode {
+        let body = if self.destination == Destination::Connect {
+            div().size_full().child(self.connect_body(theme, cx))
+        } else {
+            match mode {
             LayoutMode::TwoPane => {
                 let panel_width = platform::list_panel_width(self.platform.window.width);
                 div()
@@ -3384,6 +3677,7 @@ impl Render for Shell {
                 } else {
                     column
                 }
+            }
             }
         };
 
@@ -3478,6 +3772,21 @@ impl Render for Shell {
         if let Some(overlay) = self.emoji_overlay(theme, cx) {
             root = root.child(overlay);
         }
+        if let Some(overlay) = self.attach_overlay(theme, cx) {
+            root = root.child(overlay);
+        }
+        if let Some(overlay) = self.account_overlay(theme, cx) {
+            root = root.child(overlay);
+        }
+        if let Some(overlay) = self.media_overlay(theme, cx) {
+            root = root.child(overlay);
+        }
+        if let Some(overlay) = self.bug_overlay(theme, cx) {
+            root = root.child(overlay);
+        }
+        if let Some(overlay) = self.update_overlay(theme, cx) {
+            root = root.child(overlay);
+        }
         if let Some(overlay) = self.menu_overlay(theme, cx) {
             root = root.child(overlay);
         }
@@ -3524,6 +3833,139 @@ fn scheme_of(theme: crate::model::Theme) -> Scheme {
         crate::model::Theme::Dark => Scheme::Dark,
         crate::model::Theme::Light => Scheme::Light,
     }
+}
+
+/// The nav stop id for a destination, when the rail paints
+/// one. Connect stands whole-window and has no rail stop.
+fn nav_id(destination: Destination) -> Option<&'static str> {
+    match destination {
+        Destination::Surface(Surface::Settings) => Some("nav-settings"),
+        Destination::Connect => None,
+        other => NAV_ITEMS
+            .iter()
+            .find(|item| item.destination == other)
+            .map(|item| item.id),
+    }
+}
+
+/// Focus stops for one frame, in registry order: rail
+/// destinations, the standing panel, conversation and
+/// composer, the drawer, then the open overlay. A dialog
+/// stop traps traversal inside the registry itself.
+#[allow(clippy::too_many_arguments)]
+fn focus_entries(
+    destination: Destination,
+    locale: Locale,
+    dialog_open: bool,
+    menu_open: bool,
+    modal_overlay_open: bool,
+    attach_open: bool,
+    account_open: bool,
+    drawer_open: bool,
+) -> Vec<FocusEntry> {
+    let mut entries: Vec<FocusEntry> = NAV_ITEMS
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            FocusEntry::new(item.id, item.label(locale), FocusGroup::Rail, index as i32)
+        })
+        .collect();
+    entries.push(FocusEntry::new(
+        "nav-settings",
+        i18n::try_t("nav.settings", locale).unwrap_or("Settings"),
+        FocusGroup::Rail,
+        NAV_ITEMS.len() as i32,
+    ));
+    entries.push(FocusEntry::new(
+        "nav-profile",
+        i18n::try_t("settings.panel_profile", locale).unwrap_or("Profile"),
+        FocusGroup::Rail,
+        NAV_ITEMS.len() as i32 + 1,
+    ));
+    let (panel_id, panel_label, panel_group) = match destination {
+        Destination::Chats => ("chat-list", "Chats", FocusGroup::ChatList),
+        Destination::Business => ("business-panel", "Business tools", FocusGroup::Settings),
+        Destination::Surface(Surface::Settings) => {
+            ("settings-panel", "Settings", FocusGroup::Settings)
+        }
+        Destination::Surface(Surface::Media) => ("media-gallery", "Media", FocusGroup::ChatList),
+        Destination::Surface(_) => ("surface-panel", "Panel", FocusGroup::ChatList),
+        Destination::Connect => ("connect-screen", "Connect", FocusGroup::ChatList),
+    };
+    entries.push(FocusEntry::new(panel_id, panel_label, panel_group, 0));
+    entries.push(FocusEntry::new(
+        "conversation",
+        "Conversation",
+        FocusGroup::Conversation,
+        0,
+    ));
+    entries.push(FocusEntry::new("composer", "Message", FocusGroup::Composer, 0));
+    if drawer_open {
+        entries.push(FocusEntry::new("info-drawer", "Chat info", FocusGroup::Drawer, 0));
+    }
+    if menu_open {
+        entries.push(FocusEntry::new("shell-menu", "Menu", FocusGroup::Menu, 0));
+    }
+    if attach_open {
+        entries.push(FocusEntry::new("media-attach", "Attach", FocusGroup::Menu, 1));
+    }
+    if account_open {
+        entries.push(FocusEntry::new(
+            "account-switcher",
+            "Account",
+            FocusGroup::Menu,
+            2,
+        ));
+    }
+    if modal_overlay_open {
+        entries.push(FocusEntry::new("media-picker", "Picker", FocusGroup::Dialog, 0));
+    }
+    if dialog_open {
+        entries.push(FocusEntry::new("shell-dialog", "Dialog", FocusGroup::Dialog, 1));
+    }
+    entries
+}
+
+/// The emoji the picker offers: the shell's standing set,
+/// filed under Smileys & People and marked recent so the
+/// picker's first category is never empty. Sticker packs
+/// and local GIFs stay empty until a device source exists.
+fn emoji_entries() -> Vec<media::EmojiEntry> {
+    const EMOJI: &[(&str, &str)] = &[
+        ("\u{1f600}", "grinning face"),
+        ("\u{1f602}", "face with tears of joy"),
+        ("\u{1f923}", "rolling on the floor laughing"),
+        ("\u{1f60a}", "smiling face with smiling eyes"),
+        ("\u{1f60d}", "smiling face with heart eyes"),
+        ("\u{1f618}", "face blowing a kiss"),
+        ("\u{1f60e}", "smiling face with sunglasses"),
+        ("\u{1f914}", "thinking face"),
+        ("\u{1f622}", "crying face"),
+        ("\u{1f62d}", "loudly crying face"),
+        ("\u{1f621}", "enraged face"),
+        ("\u{1f64f}", "folded hands"),
+        ("\u{1f44d}", "thumbs up"),
+        ("\u{1f44e}", "thumbs down"),
+        ("\u{1f44f}", "clapping hands"),
+        ("\u{1f525}", "fire"),
+        ("\u{2764}", "red heart"),
+        ("\u{1f389}", "party popper"),
+        ("\u{1f440}", "eyes"),
+        ("\u{1f4af}", "hundred points"),
+        ("\u{2705}", "check mark button"),
+        ("\u{274c}", "cross mark"),
+        ("\u{2b50}", "star"),
+        ("\u{1f319}", "crescent moon"),
+    ];
+    EMOJI
+        .iter()
+        .map(|(glyph, name)| media::EmojiEntry {
+            glyph: (*glyph).to_owned(),
+            name: (*name).to_owned(),
+            category: media::EmojiCategory::SmileysPeople,
+            recent: true,
+        })
+        .collect()
 }
 
 /// The chat `delta` steps from `current` in the visible
@@ -3620,11 +4062,64 @@ mod tests {
     }
 
     #[test]
+    fn nav_labels_resolve_through_the_catalog() {
+        let chats = NAV_ITEMS[0];
+        assert_eq!(chats.label(Locale::En), "Chats");
+        assert_ne!(chats.label(Locale::Id), "Chats");
+        // A destination without a catalog key keeps its
+        // source wording instead of painting the key.
+        let business = NAV_ITEMS
+            .iter()
+            .find(|item| item.destination == Destination::Business)
+            .expect("business nav item");
+        assert_eq!(business.label(Locale::Id), "Business tools");
+        assert_eq!(nav_id(Destination::Business), Some("nav-business"));
+        assert_eq!(nav_id(Destination::Connect), None);
+    }
+
+    #[test]
+    fn focus_registry_traps_on_dialog_and_walks_the_rail() {
+        let mut registry = FocusRegistry::new();
+        for entry in focus_entries(
+            Destination::Chats,
+            Locale::En,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+        ) {
+            registry.register(entry).expect("valid focus entry");
+        }
+        assert_eq!(registry.first().map(|e| e.id.as_str()), Some("nav-chats"));
+        assert_eq!(
+            registry.next(Some("nav-chats")).map(|e| e.id.as_str()),
+            Some("nav-status")
+        );
+        let mut trapped = FocusRegistry::new();
+        for entry in focus_entries(
+            Destination::Chats,
+            Locale::En,
+            true,
+            false,
+            false,
+            false,
+            false,
+            false,
+        ) {
+            trapped.register(entry).expect("valid focus entry");
+        }
+        assert!(trapped.is_trapped());
+        assert_eq!(trapped.ordered_ids(), ["shell-dialog"]);
+    }
+
+    #[test]
     fn bottom_bar_is_the_native_five() {
         let bottom: Vec<&str> = NAV_ITEMS
             .iter()
             .filter(|item| item.bottom_bar)
-            .map(|item| item.label)
+            .map(|item| item.label(Locale::En))
             .collect();
         assert_eq!(bottom, ["Chats", "Status", "Communities", "Calls"]);
     }

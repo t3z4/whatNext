@@ -245,6 +245,9 @@ pub const EN: &[(&str, &str)] = &[
     ("call.video", "Video"),
     ("call.waiting_for_host", "Waiting for the host to let you in\u{2026}"),
     ("call.waiting_room", "Waiting room"),
+    ("calls.clear_history", "Delete call history?"),
+    ("calls.clear_history_body", "This peer's calls will be removed from your call history."),
+    ("calls.history_detail", "Call info"),
     ("calls.no_match", "No calls match this filter."),
     ("calls.picker_empty", "No contacts match this search."),
     ("chats.checking_number", "Checking the number..."),
@@ -257,6 +260,8 @@ pub const EN: &[(&str, &str)] = &[
     ("empty.calls_dial", "Call a number"),
     ("empty.calls_link", "New call link"),
     ("empty.calls_start", "Start a call"),
+    ("notice.retry", "Retry"),
+    ("profile.message", "Message"),
 ];
 
 /// Indonesian copies from `crates/app/locales/id/`, the
@@ -308,6 +313,9 @@ pub const ID: &[(&str, &str)] = &[
     ("call.video", "Video"),
     ("call.waiting_for_host", "Menunggu penyelenggara mengizinkan Anda masuk\u{2026}"),
     ("call.waiting_room", "Ruang tunggu"),
+    ("calls.clear_history", "Hapus riwayat panggilan?"),
+    ("calls.clear_history_body", "Panggilan dari kontak ini akan dihapus dari riwayat panggilan Anda."),
+    ("calls.history_detail", "Info panggilan"),
     ("calls.no_match", "Tidak ada panggilan yang cocok dengan filter ini."),
     ("calls.picker_empty", "Tidak ada kontak yang cocok dengan pencarian ini."),
     ("chats.checking_number", "Memeriksa nomor..."),
@@ -320,6 +328,8 @@ pub const ID: &[(&str, &str)] = &[
     ("empty.calls_dial", "Telepon nomor"),
     ("empty.calls_link", "Tautan panggilan baru"),
     ("empty.calls_start", "Mulai panggilan"),
+    ("notice.retry", "Coba lagi"),
+    ("profile.message", "Pesan"),
 ];
 
 // ----------------------------------------------------------------
@@ -2645,7 +2655,7 @@ fn avatar(theme: Theme, name: &str, photo: Option<&ImageSource>, size: f32) -> A
                         .text_color(colors.text_secondary.gpui())
                         .text_size(px(size * 0.38))
                         .font_weight(FontWeight::MEDIUM)
-                        .child(fallback_name)
+                        .child(fallback_name.clone())
                         .into_any_element()
                 })
                 .into_any_element()
@@ -2936,8 +2946,8 @@ fn radio_row<T: 'static>(
 
 /// A dialog sheet over the panel: scrim, centered card at
 /// the dialog radius, title row with the close control.
-/// Backdrop tap closes; the card itself eats its taps by
-/// standing above the scrim in the same tree.
+/// The X closes; Escape and backdrop dismissal are the
+/// shell's, through the same CloseSheet action.
 fn sheet<T: 'static>(
     theme: Theme,
     locale: Locale,
@@ -3049,4 +3059,3451 @@ fn loading_rows(theme: Theme, count: usize) -> Div {
                         .child(div().h(px(10.0)).w(px(90.0)).rounded(px(5.0)).bg(colors.bg_tile.gpui())),
                 )
         }))
+}
+
+// ----------------------------------------------------------------
+// Panel render
+// ----------------------------------------------------------------
+
+/// The Calls panel: header, search, the open page, the
+/// encryption footer, and whichever sheet stands above.
+/// The caller places it as the left panel (440pt) or the
+/// portrait pane; the stage is [`render_overlay`].
+pub fn render<T: 'static>(
+    props: &CallsProps<'_>,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let body: AnyElement = match &props.state.page {
+        CallsPage::List => list_body(props, cx, on_action).into_any_element(),
+        CallsPage::FavoritesAll => favorites_page(props, cx, on_action).into_any_element(),
+        CallsPage::HistoryDetail { peer_id } => {
+            history_detail(props, peer_id, cx, on_action).into_any_element()
+        }
+    };
+    let mut panel = div()
+        .relative()
+        .w(px(WIDTH))
+        .h_full()
+        .flex()
+        .flex_col()
+        .bg(theme.colors.bg_panel.gpui())
+        .text_color(theme.colors.text_primary.gpui())
+        .child(panel_header(props, cx, on_action))
+        .child(
+            div()
+                .id("calls-scroll")
+                .flex_1()
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .pb(px(theme.spacing.s6))
+                .child(body),
+        );
+    if props.e2ee_footer && !props.portrait {
+        panel = panel.child(e2ee_footer(props));
+    }
+    if let Some(sheet) = render_sheet(props, cx, on_action) {
+        panel = panel.child(sheet);
+    }
+    panel
+}
+
+/// Panel header. Wide: title, kebab, green new-call
+/// circle, search pill under. Portrait: big title, search
+/// icon and New call pill at the right, the pill unfolding
+/// under while search stands open, then the chip strip.
+/// Detail and favorites pages swap in a back arrow and
+/// their own title, the native drill.
+fn panel_header<T: 'static>(
+    props: &CallsProps<'_>,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let locale = props.locale;
+    let state = props.state;
+    let (title, back) = match &state.page {
+        CallsPage::List => (s("nav.calls", locale).to_owned(), false),
+        CallsPage::FavoritesAll => (s("calls.favorites", locale).to_owned(), true),
+        CallsPage::HistoryDetail { peer_id } => {
+            let name = props
+                .contact(peer_id)
+                .map(|c| c.name.clone())
+                .or_else(|| {
+                    props
+                        .history
+                        .iter()
+                        .find(|e| &e.peer_id == peer_id)
+                        .and_then(|e| e.peer_name.clone())
+                })
+                .unwrap_or_else(|| s("call.unknown_caller", locale).to_owned());
+            (name, true)
+        }
+    };
+    let mut row = div()
+        .px(px(theme.spacing.s4))
+        .pt(px(theme.spacing.s4))
+        .pb(px(theme.spacing.s2))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s2));
+    if back {
+        row = row.child(icon_button(
+            theme,
+            "calls-back",
+            Icon::ArrowBack,
+            s("common.back", locale).to_owned(),
+            colors.text_primary,
+            CallsAction::Back,
+            cx,
+            on_action,
+        ));
+    }
+    row = row.child(
+        div()
+            .flex_1()
+            .overflow_hidden()
+            .truncate()
+            .text_size(px(theme.type_scale.heading))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(colors.text_primary.gpui())
+            .child(title),
+    );
+    if matches!(state.page, CallsPage::List) {
+        if props.portrait {
+            row = row
+                .child(icon_button(
+                    theme,
+                    "calls-search-toggle",
+                    Icon::Search,
+                    s("calls.search_hint", locale).to_owned(),
+                    colors.text_primary,
+                    CallsAction::ToggleSearch,
+                    cx,
+                    on_action,
+                ))
+                .child(pill_button(
+                    theme,
+                    "calls-new-call",
+                    s("calls.new_call", locale).to_owned(),
+                    true,
+                    true,
+                    CallsAction::OpenNewCallPicker,
+                    cx,
+                    on_action,
+                ));
+        } else {
+            row = row
+                .child(icon_button(
+                    theme,
+                    "calls-kebab",
+                    Icon::MoreVert,
+                    s("conversation.more_options", locale).to_owned(),
+                    colors.text_secondary,
+                    CallsAction::OpenKebab,
+                    cx,
+                    on_action,
+                ))
+                .child(new_call_circle(props, cx, on_action));
+        }
+    }
+    let mut header = div().flex().flex_col().child(row);
+    if matches!(state.page, CallsPage::List) && (!props.portrait || state.search_open) {
+        header = header.child(
+            div()
+                .px(px(theme.spacing.s4))
+                .pb(px(theme.spacing.s2))
+                .child(search_field(
+                    theme,
+                    locale,
+                    "calls-search",
+                    &state.search,
+                    s("calls.search_hint", locale),
+                    Field::PanelSearch,
+                    state.focused,
+                    cx,
+                    on_action,
+                )),
+        );
+    }
+    if props.portrait && matches!(state.page, CallsPage::List) {
+        header = header.child(
+            div()
+                .px(px(theme.spacing.s4))
+                .pb(px(theme.spacing.s2))
+                .flex()
+                .gap(px(theme.spacing.s2))
+                .children(CallFilter::ALL.into_iter().enumerate().map(|(i, filter)| {
+                    filter_chip(theme, locale, filter, state.filter == filter, i + 1, cx, on_action)
+                })),
+        );
+    }
+    header
+}
+
+/// The full green circle for a new call, AddCall glyph on
+/// the accent fill.
+fn new_call_circle<T: 'static>(
+    props: &CallsProps<'_>,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Stateful<Div> {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let label = s("calls.new_call", props.locale).to_owned();
+    let node = a11y::button(label);
+    let circle = div()
+        .id("calls-new-call")
+        .size(px(40.0))
+        .flex_none()
+        .rounded_full()
+        .bg(colors.accent.gpui())
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .child(icons::element(Icon::AddCall, icons::SIZE_MENU, colors.on_accent, true))
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, CallsAction::OpenNewCallPicker, cx);
+        }));
+    node.apply(circle)
+}
+
+/// The encryption line at the panel foot, calls variant:
+/// lock glyph, prefix, then the encrypted phrase in the
+/// accent, the native footer construction.
+fn e2ee_footer(props: &CallsProps<'_>) -> Div {
+    let theme = props.theme;
+    let colors = theme.colors;
+    div()
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s3))
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(theme.spacing.s1_5))
+        .child(icons::element(Icon::Lock, icons::SIZE_BADGE, colors.text_faint, false))
+        .child(
+            div()
+                .text_size(px(theme.type_scale.caption))
+                .text_color(colors.text_faint.gpui())
+                .child(s("e2ee.calls_prefix", props.locale).to_owned()),
+        )
+        .child(
+            div()
+                .text_size(px(theme.type_scale.caption))
+                .text_color(colors.accent.gpui())
+                .child(s("e2ee.phrase", props.locale).to_owned()),
+        )
+}
+
+/// The list page: Favorites over Recent, with the load
+/// states in their precedence. Content on screen wins over
+/// a later failure; loading never paints the empty text;
+/// an empty log paints the empty state and its tiles; a
+/// search or filter with no rows paints the no-match
+/// state, and the favorites still stand above it in
+/// portrait, where they ride outside Recent's states.
+fn list_body<T: 'static>(
+    props: &CallsProps<'_>,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let locale = props.locale;
+    let state = props.state;
+    let favorites = if state.filter == CallFilter::Missed {
+        Vec::new()
+    } else {
+        favorite_contacts(props.contacts, &state.search)
+    };
+    let rows = visible_rows(props.history, props.contacts, state.filter, &state.search);
+    let mut body = div().flex().flex_col();
+    if !favorites.is_empty() && (!props.history.is_empty() || props.portrait) {
+        body = body.child(favorites_section(props, &favorites, cx, on_action));
+    }
+    if props.history.is_empty() {
+        return match props.history_load {
+            LoadState::Loading => body.child(loading_rows(theme, 6)),
+            LoadState::Failed(message) => {
+                body.child(failed_state(props, message, cx, on_action))
+            }
+            LoadState::Ready => body.child(empty_state(props, cx, on_action)),
+        };
+    }
+    if rows.is_empty() {
+        return body.child(no_match_state(props));
+    }
+    body = body.child(section_header(theme, locale, s("calls.recent", locale), false, cx, on_action));
+    let total = rows.len();
+    body.children(rows.into_iter().enumerate().map(|(i, row)| {
+        history_row(props, &row, i + 1, total, cx, on_action)
+    }))
+}
+
+/// Favorites section: header with See all, three rows.
+fn favorites_section<T: 'static>(
+    props: &CallsProps<'_>,
+    favorites: &[&Contact],
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let total = favorites.len().min(FAVORITES_COLLAPSED);
+    div()
+        .flex()
+        .flex_col()
+        .child(section_header(
+            theme,
+            props.locale,
+            s("calls.favorites", props.locale),
+            true,
+            cx,
+            on_action,
+        ))
+        .children(
+            favorites
+                .iter()
+                .take(FAVORITES_COLLAPSED)
+                .enumerate()
+                .map(|(i, contact)| favorite_row(props, contact, i + 1, total, cx, on_action)),
+        )
+}
+
+/// The full Favorites page: every favorite row, same
+/// actions as the section.
+fn favorites_page<T: 'static>(
+    props: &CallsProps<'_>,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Div {
+    let favorites = favorite_contacts(props.contacts, &props.state.search);
+    if favorites.is_empty() {
+        return no_match_state(props);
+    }
+    let total = favorites.len();
+    div().flex().flex_col().children(
+        favorites
+            .into_iter()
+            .enumerate()
+            .map(|(i, contact)| favorite_row(props, contact, i + 1, total, cx, on_action)),
+    )
+}
+
+/// One favorite row: avatar, name, video and voice discs
+/// at the trailing edge (voice alone without a camera).
+/// The row body opens the chat; the discs start real
+/// calls.
+fn favorite_row<T: 'static>(
+    props: &CallsProps<'_>,
+    contact: &Contact,
+    position: usize,
+    total: usize,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Stateful<Div> {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let node = a11y::list_item(contact.name.clone(), false, position, total);
+    let peer_id = contact.id.clone();
+    let mut row = div()
+        .id(("calls-favorite", position))
+        .h(px(ROW_H))
+        .px(px(theme.spacing.s4))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .cursor_pointer()
+        .hover(|style| style.bg(colors.bg_search.gpui()))
+        .child(avatar(theme, &contact.name, contact.avatar.as_ref(), 49.0))
+        .child(
+            div()
+                .flex_1()
+                .overflow_hidden()
+                .truncate()
+                .text_size(px(15.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(colors.text_primary.gpui())
+                .child(contact.name.clone()),
+        );
+    if props.offers_video() {
+        row = row.child(call_disc_button(
+            props,
+            ("calls-favorite-video", position),
+            CallKind::Video,
+            &contact.name,
+            CallsAction::StartCall { peer_id: peer_id.clone(), kind: CallKind::Video },
+            cx,
+            on_action,
+        ));
+    }
+    row = row
+        .child(call_disc_button(
+            props,
+            ("calls-favorite-voice", position),
+            CallKind::Voice,
+            &contact.name,
+            CallsAction::StartCall { peer_id: peer_id.clone(), kind: CallKind::Voice },
+            cx,
+            on_action,
+        ))
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, CallsAction::OpenChat(peer_id.clone()), cx);
+        }));
+    node.apply(row)
+}
+
+/// A trailing voice or video disc on a list row, named
+/// "Voice call, Name" for assistive tech.
+#[allow(clippy::too_many_arguments)]
+fn call_disc_button<T: 'static>(
+    props: &CallsProps<'_>,
+    id: impl Into<gpui::ElementId>,
+    kind: CallKind,
+    name: &str,
+    action: CallsAction,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Stateful<Div> {
+    icon_button(
+        props.theme,
+        id,
+        kind.icon(),
+        format!("{}, {}", s(kind.label_key(), props.locale), name),
+        props.theme.colors.text_secondary,
+        action,
+        cx,
+        on_action,
+    )
+}
+
+/// One Recent row: avatar, name with the grouped count in
+/// the secondary color, direction glyph with day, time and
+/// duration under it (a missed call: the red Missed label,
+/// then the date), call-back disc at the trailing edge in
+/// the entry's kind, and the info target that opens the
+/// history detail. The row body calls back, the egui
+/// click rule; the detail is its own target so the two
+/// never fight.
+fn history_row<T: 'static>(
+    props: &CallsProps<'_>,
+    row: &GroupedRow,
+    position: usize,
+    total: usize,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Stateful<Div> {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let locale = props.locale;
+    let entry = &row.entry;
+    let contact = props.contact(&entry.peer_id);
+    let name = contact
+        .map(|c| c.name.clone())
+        .unwrap_or_else(|| entry.display_name(locale).to_owned());
+    let subtitle = if entry.missed {
+        format!(
+            "{} \u{00b7} {}",
+            s("calls.missed", locale),
+            date_label(entry.started_at, props.tz_offset_minutes)
+        )
+    } else {
+        day_time_line(entry, props.now_unix, props.tz_offset_minutes, locale)
+    };
+    let node = a11y::list_item(
+        format!("{}{}, {}", name, row.count_suffix(), subtitle),
+        false,
+        position,
+        total,
+    );
+    let glyph_color = if entry.missed { colors.danger } else { colors.accent };
+    let subtitle_el: AnyElement = if entry.missed {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(theme.spacing.s1))
+            .child(
+                div()
+                    .text_size(px(theme.type_scale.caption))
+                    .text_color(colors.danger.gpui())
+                    .child(s("calls.missed", locale).to_owned()),
+            )
+            .child(
+                div()
+                    .text_size(px(theme.type_scale.caption))
+                    .text_color(colors.text_secondary.gpui())
+                    .child(format!(
+                        "\u{00b7} {}",
+                        date_label(entry.started_at, props.tz_offset_minutes)
+                    )),
+            )
+            .into_any_element()
+    } else {
+        div()
+            .overflow_hidden()
+            .truncate()
+            .text_size(px(theme.type_scale.caption))
+            .text_color(colors.text_secondary.gpui())
+            .child(subtitle)
+            .into_any_element()
+    };
+    let peer_id = entry.peer_id.clone();
+    let kind = entry.kind;
+    let element = div()
+        .id(("calls-recent", position))
+        .h(px(ROW_H))
+        .px(px(theme.spacing.s4))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .cursor_pointer()
+        .hover(|style| style.bg(colors.bg_search.gpui()))
+        .child(avatar(
+            theme,
+            &name,
+            contact.and_then(|c| c.avatar.as_ref()),
+            49.0,
+        ))
+        .child(
+            div()
+                .flex_1()
+                .overflow_hidden()
+                .flex()
+                .flex_col()
+                .gap(px(theme.spacing.half))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .child(
+                            div()
+                                .overflow_hidden()
+                                .truncate()
+                                .text_size(px(15.0))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(colors.text_primary.gpui())
+                                .child(name.clone()),
+                        )
+                        .when(row.count > 1, |line| {
+                            line.child(
+                                div()
+                                    .flex_none()
+                                    .text_size(px(15.0))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(colors.text_secondary.gpui())
+                                    .child(row.count_suffix()),
+                            )
+                        }),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(theme.spacing.s1_5))
+                        .child(icons::element(
+                            entry.direction_icon(),
+                            icons::SIZE_ROW,
+                            glyph_color,
+                            false,
+                        ))
+                        .child(subtitle_el),
+                ),
+        )
+        .child(icon_button(
+            theme,
+            ("calls-recent-info", position),
+            Icon::Info,
+            format!("{}, {}", s("calls.history_detail", locale), name),
+            colors.text_faint,
+            CallsAction::OpenHistoryDetail(peer_id.clone()),
+            cx,
+            on_action,
+        ))
+        .child(icon_button(
+            theme,
+            ("calls-recent-back", position),
+            kind.icon(),
+            format!("{}, {}", s("calls.call_back", locale), name),
+            colors.text_secondary,
+            CallsAction::StartCall { peer_id: peer_id.clone(), kind },
+            cx,
+            on_action,
+        ))
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, CallsAction::StartCall { peer_id: peer_id.clone(), kind }, cx);
+        }));
+    node.apply(element)
+}
+
+/// Empty log: the call glyph disc, title, hint, and the
+/// three action tiles (Start a call, New call link, Call
+/// a number) in the measured arrangement, shrinking as one
+/// piece in a narrower pane.
+fn empty_state<T: 'static>(
+    props: &CallsProps<'_>,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let locale = props.locale;
+    let tile = tile_edge(props.width);
+    div()
+        .px(px(theme.spacing.s6))
+        .pt(px(theme.spacing.s6))
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .child(
+            div()
+                .size(px(72.0))
+                .rounded_full()
+                .bg(colors.bg_tile.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icons::element(Icon::Phone, icons::SIZE_DISPLAY, colors.accent, false)),
+        )
+        .child(
+            div()
+                .text_size(px(theme.type_scale.heading))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(colors.text_primary.gpui())
+                .child(s("calls.empty", locale).to_owned()),
+        )
+        .child(
+            div()
+                .text_size(px(theme.type_scale.body2))
+                .line_height(px(theme.type_scale.leading_body2))
+                .text_color(colors.text_secondary.gpui())
+                .child(s("calls.empty_hint", locale).to_owned()),
+        )
+        .child(
+            div()
+                .pt(px(theme.spacing.s4))
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(theme.spacing.s5))
+                .child(
+                    div()
+                        .flex()
+                        .gap(px((tile * 0.75).max(16.0)))
+                        .child(action_tile(
+                            props,
+                            "calls-tile-start",
+                            Icon::VideoCall,
+                            s("empty.calls_start", locale),
+                            tile,
+                            CallsAction::OpenNewCallPicker,
+                            cx,
+                            on_action,
+                        ))
+                        .child(action_tile(
+                            props,
+                            "calls-tile-link",
+                            Icon::Link,
+                            s("empty.calls_link", locale),
+                            tile,
+                            CallsAction::OpenLinkCreate,
+                            cx,
+                            on_action,
+                        )),
+                )
+                .child(action_tile(
+                    props,
+                    "calls-tile-dial",
+                    Icon::Dialpad,
+                    s("empty.calls_dial", locale),
+                    tile,
+                    CallsAction::OpenDialpad,
+                    cx,
+                    on_action,
+                )),
+        )
+}
+
+/// One empty-state action tile: glyph disc over its label.
+#[allow(clippy::too_many_arguments)]
+fn action_tile<T: 'static>(
+    props: &CallsProps<'_>,
+    id: &'static str,
+    icon: Icon,
+    label: &str,
+    tile: f32,
+    action: CallsAction,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Stateful<Div> {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let node = a11y::button(label.to_owned());
+    let element = div()
+        .id(id)
+        .w(px(tile.max(72.0)))
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(theme.spacing.s2))
+        .cursor_pointer()
+        .child(
+            div()
+                .size(px((tile * 0.55).max(48.0)))
+                .rounded_full()
+                .bg(colors.bg_tile.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icons::element(icon, icons::SIZE_LARGE, colors.accent, false)),
+        )
+        .child(
+            div()
+                .text_size(px(theme.type_scale.body2))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(colors.text_primary.gpui())
+                .child(label.to_owned()),
+        )
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, action.clone(), cx);
+        }));
+    node.apply(element)
+}
+
+/// Search or filter matched nothing: the search glyph,
+/// the no-match title and its caption. Never the empty-log
+/// text; the log is not empty, the filter is.
+fn no_match_state(props: &CallsProps<'_>) -> Div {
+    let theme = props.theme;
+    let colors = theme.colors;
+    div()
+        .px(px(theme.spacing.s6))
+        .pt(px(theme.spacing.s6))
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .child(
+            div()
+                .size(px(72.0))
+                .rounded_full()
+                .bg(colors.bg_tile.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icons::element(Icon::Search, icons::SIZE_DISPLAY, colors.text_faint, false)),
+        )
+        .child(
+            div()
+                .text_size(px(theme.type_scale.body))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(colors.text_primary.gpui())
+                .child(s("calls.no_match", props.locale).to_owned()),
+        )
+        .child(
+            div()
+                .text_size(px(theme.type_scale.body2))
+                .text_color(colors.text_secondary.gpui())
+                .child(s("chats.no_match_caption", props.locale).to_owned()),
+        )
+}
+
+/// The history fetch failed with nothing to show: the
+/// failure in user words, with its retry.
+fn failed_state<T: 'static>(
+    props: &CallsProps<'_>,
+    message: &str,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let colors = theme.colors;
+    div()
+        .px(px(theme.spacing.s6))
+        .pt(px(theme.spacing.s6))
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .child(icons::element(Icon::Info, icons::SIZE_DISPLAY, colors.danger, false))
+        .child(
+            div()
+                .text_size(px(theme.type_scale.body2))
+                .line_height(px(theme.type_scale.leading_body2))
+                .text_color(colors.text_secondary.gpui())
+                .child(message.to_owned()),
+        )
+        .child(pill_button(
+            theme,
+            "calls-retry-history",
+            s("notice.retry", props.locale).to_owned(),
+            true,
+            false,
+            CallsAction::RetryHistory,
+            cx,
+            on_action,
+        ))
+}
+
+/// One peer's history detail: identity block, voice /
+/// video / message actions, then that peer's entries
+/// newest first and ungrouped, each with its direction,
+/// day, time and duration, and the clear-history door at
+/// the foot. The native phone call-info anatomy; see the
+/// module note for its UNVERIFIED standing.
+fn history_detail<T: 'static>(
+    props: &CallsProps<'_>,
+    peer_id: &str,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let locale = props.locale;
+    let contact = props.contact(peer_id);
+    let entries = peer_entries(props.history, peer_id);
+    let name = contact
+        .map(|c| c.name.clone())
+        .or_else(|| entries.first().and_then(|e| e.peer_name.clone()))
+        .unwrap_or_else(|| s("call.unknown_caller", locale).to_owned());
+    let address = contact
+        .and_then(|c| c.address.clone())
+        .or_else(|| entries.first().and_then(|e| e.address.clone()));
+    let mut body = div()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .px(px(theme.spacing.s6))
+                .pt(px(theme.spacing.s5))
+                .pb(px(theme.spacing.s4))
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(theme.spacing.s2))
+                .child(avatar(theme, &name, contact.and_then(|c| c.avatar.as_ref()), 80.0))
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.heading))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(colors.text_primary.gpui())
+                        .child(name.clone()),
+                )
+                .when_some(address, |col, address| {
+                    col.child(
+                        div()
+                            .text_size(px(theme.type_scale.body2))
+                            .text_color(colors.text_secondary.gpui())
+                            .child(address),
+                    )
+                }),
+        )
+        .child(detail_actions(props, peer_id, cx, on_action));
+    if entries.is_empty() {
+        return body.child(no_match_state(props));
+    }
+    body = body.child(section_header(
+        theme,
+        locale,
+        s("calls.recent", locale),
+        false,
+        cx,
+        on_action,
+    ));
+    let total = entries.len();
+    body = body.children(entries.into_iter().enumerate().map(|(i, entry)| {
+        detail_entry_row(props, entry, i + 1, total, cx, on_action)
+    }));
+    body.child(
+        div()
+            .px(px(theme.spacing.s4))
+            .pt(px(theme.spacing.s5))
+            .flex()
+            .justify_center()
+            .child(pill_button(
+                theme,
+                "calls-clear-peer-history",
+                s("common.delete", locale).to_owned(),
+                true,
+                false,
+                CallsAction::AskClearPeerHistory,
+                cx,
+                on_action,
+            )),
+    )
+}
+
+/// The detail page's action row: voice, video (while a
+/// camera can open), message. Discs with labels under,
+/// the native identity-action construction.
+fn detail_actions<T: 'static>(
+    props: &CallsProps<'_>,
+    peer_id: &str,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Div {
+    let mut row = div()
+        .px(px(props.theme.spacing.s6))
+        .pb(px(props.theme.spacing.s2))
+        .flex()
+        .justify_center()
+        .gap(px(props.theme.spacing.s6))
+        .child(detail_action(
+            props,
+            "calls-detail-voice",
+            Icon::Phone,
+            s("calls.voice", props.locale),
+            CallsAction::StartCall { peer_id: peer_id.to_owned(), kind: CallKind::Voice },
+            cx,
+            on_action,
+        ));
+    if props.offers_video() {
+        row = row.child(detail_action(
+            props,
+            "calls-detail-video",
+            Icon::Video,
+            s("calls.video", props.locale),
+            CallsAction::StartCall { peer_id: peer_id.to_owned(), kind: CallKind::Video },
+            cx,
+            on_action,
+        ));
+    }
+    row.child(detail_action(
+        props,
+        "calls-detail-message",
+        Icon::Chat,
+        s("profile.message", props.locale),
+        CallsAction::OpenChat(peer_id.to_owned()),
+        cx,
+        on_action,
+    ))
+}
+
+/// One labeled action disc on the detail page.
+#[allow(clippy::too_many_arguments)]
+fn detail_action<T: 'static>(
+    props: &CallsProps<'_>,
+    id: &'static str,
+    icon: Icon,
+    label: &str,
+    action: CallsAction,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Stateful<Div> {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let node = a11y::button(label.to_owned());
+    let element = div()
+        .id(id)
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(theme.spacing.s1_5))
+        .cursor_pointer()
+        .child(
+            div()
+                .size(px(48.0))
+                .rounded_full()
+                .bg(colors.bg_tile.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icons::element(icon, icons::SIZE_MENU, colors.accent, false)),
+        )
+        .child(
+            div()
+                .text_size(px(theme.type_scale.caption))
+                .text_color(colors.text_secondary.gpui())
+                .child(label.to_owned()),
+        )
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, action.clone(), cx);
+        }));
+    node.apply(element)
+}
+
+/// One ungrouped entry on the detail page: direction
+/// glyph, kind and outcome line, day and time at the
+/// right. Tapping calls back in the entry's kind.
+fn detail_entry_row<T: 'static>(
+    props: &CallsProps<'_>,
+    entry: &HistoryEntry,
+    position: usize,
+    total: usize,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Stateful<Div> {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let locale = props.locale;
+    let kind_label = s(entry.kind.label_key(), locale);
+    let outcome = if entry.missed {
+        s("calls.missed", locale).to_owned()
+    } else if entry.duration_secs > 0 {
+        format_duration_label(entry.duration_secs)
+    } else {
+        String::new()
+    };
+    let title = if outcome.is_empty() {
+        kind_label.to_owned()
+    } else {
+        format!("{kind_label} \u{00b7} {outcome}")
+    };
+    let when = format!(
+        "{}, {}",
+        relative_day(entry.started_at, props.now_unix, props.tz_offset_minutes, locale),
+        time_label(entry.started_at, props.tz_offset_minutes)
+    );
+    let node = a11y::list_item(format!("{title}, {when}"), false, position, total);
+    let peer_id = entry.peer_id.clone();
+    let kind = entry.kind;
+    let element = div()
+        .id(("calls-detail-entry", position))
+        .min_h(px(56.0))
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s2))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .cursor_pointer()
+        .hover(|style| style.bg(colors.bg_search.gpui()))
+        .child(icons::element(
+            entry.direction_icon(),
+            icons::SIZE_MENU,
+            if entry.missed { colors.danger } else { colors.accent },
+            false,
+        ))
+        .child(
+            div()
+                .flex_1()
+                .overflow_hidden()
+                .truncate()
+                .text_size(px(15.0))
+                .text_color(if entry.missed { colors.danger } else { colors.text_primary }.gpui())
+                .child(title),
+        )
+        .child(
+            div()
+                .flex_none()
+                .text_size(px(theme.type_scale.caption))
+                .text_color(colors.text_secondary.gpui())
+                .child(when),
+        )
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, CallsAction::StartCall { peer_id: peer_id.clone(), kind }, cx);
+        }));
+    node.apply(element)
+}
+
+// ----------------------------------------------------------------
+// Sheets: kebab, picker, dialpad, links, invite
+// ----------------------------------------------------------------
+
+/// Whichever sheet stands above the panel, if any. The
+/// invite picker rides the stage instead and renders from
+/// [`render_overlay`]; it is listed here too so a caller
+/// that renders only the panel still shows it.
+fn render_sheet<T: 'static>(
+    props: &CallsProps<'_>,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Option<Div> {
+    match props.state.sheet {
+        Sheet::None => None,
+        Sheet::Kebab => Some(kebab_sheet(props, cx, on_action)),
+        Sheet::NewCallPicker => Some(picker_sheet(props, cx, on_action)),
+        Sheet::Dialpad => Some(dialpad_sheet(props, cx, on_action)),
+        Sheet::LinkCreate => Some(link_create_sheet(props, cx, on_action)),
+        Sheet::LinkJoin => Some(link_join_sheet(props, cx, on_action)),
+        Sheet::LinkSend { .. } => Some(link_send_sheet(props, cx, on_action)),
+        Sheet::InvitePicker => Some(invite_sheet(props, cx, on_action)),
+        Sheet::ClearPeerHistory => Some(clear_history_sheet(props, cx, on_action)),
+    }
+}
+
+/// One menu row: glyph, label, whole row tappable.
+#[allow(clippy::too_many_arguments)]
+fn menu_row<T: 'static>(
+    props: &CallsProps<'_>,
+    id: &'static str,
+    icon: Icon,
+    label: String,
+    danger: bool,
+    action: CallsAction,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Stateful<Div> {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let node = a11y::menu_item(label.clone(), false);
+    let ink = if danger { colors.danger } else { colors.text_primary };
+    let row = div()
+        .id(id)
+        .min_h(px(48.0))
+        .px(px(theme.spacing.s3))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .rounded(px(theme.radius.micro))
+        .cursor_pointer()
+        .hover(|style| style.bg(colors.bg_search.gpui()))
+        .child(icons::element(icon, icons::SIZE_MENU, ink, false))
+        .child(
+            div()
+                .flex_1()
+                .text_size(px(theme.type_scale.body))
+                .text_color(ink.gpui())
+                .child(label),
+        )
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, action.clone(), cx);
+        }));
+    node.apply(row)
+}
+
+/// The header kebab: the two call-link doors, plus the
+/// dialpad door the empty-state tile also carries, so a
+/// non-empty log can still call a number. No New call
+/// row; the green circle beside the kebab is that door
+/// already. The rows show in demo mode too; choosing one
+/// there is refused by the caller with the live-mode
+/// notice.
+fn kebab_sheet<T: 'static>(
+    props: &CallsProps<'_>,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let locale = props.locale;
+    let body = div()
+        .flex()
+        .flex_col()
+        .child(menu_row(
+            props,
+            "calls-kebab-create",
+            Icon::Link,
+            s("call.create_link", locale).to_owned(),
+            false,
+            CallsAction::OpenLinkCreate,
+            cx,
+            on_action,
+        ))
+        .child(menu_row(
+            props,
+            "calls-kebab-join",
+            Icon::AddCall,
+            s("call.join_link", locale).to_owned(),
+            false,
+            CallsAction::OpenLinkJoin,
+            cx,
+            on_action,
+        ))
+        .child(menu_row(
+            props,
+            "calls-kebab-dial",
+            Icon::Dialpad,
+            s("empty.calls_dial", locale).to_owned(),
+            false,
+            CallsAction::OpenDialpad,
+            cx,
+            on_action,
+        ));
+    sheet(theme, locale, s("conversation.more_options", locale).to_owned(), body.into_any_element(), cx, on_action)
+}
+
+/// The new-call picker: search, then contacts. A row tap
+/// selects and nothing else; the trailing voice and video
+/// discs start the call; Enter on the selection dials
+/// voice (the caller's key handling reports PickerEnter).
+fn picker_sheet<T: 'static>(
+    props: &CallsProps<'_>,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let locale = props.locale;
+    let state = props.state;
+    let targets = picker_targets(props.contacts, &state.picker_search);
+    let mut body = div()
+        .flex()
+        .flex_col()
+        .gap(px(theme.spacing.s2))
+        .child(search_field(
+            theme,
+            locale,
+            "calls-picker-search",
+            &state.picker_search,
+            s("calls.search_hint", locale),
+            Field::PickerSearch,
+            state.focused,
+            cx,
+            on_action,
+        ));
+    if targets.is_empty() {
+        body = body.child(
+            div()
+                .py(px(theme.spacing.s5))
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(theme.spacing.s2))
+                .child(icons::element(Icon::Phone, icons::SIZE_LARGE, theme.colors.text_faint, false))
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.body2))
+                        .text_color(theme.colors.text_secondary.gpui())
+                        .child(s("calls.picker_empty", locale).to_owned()),
+                ),
+        );
+    } else {
+        let total = targets.len();
+        body = body.children(targets.into_iter().enumerate().map(|(i, contact)| {
+            picker_row(props, contact, i + 1, total, cx, on_action)
+        }));
+    }
+    sheet(theme, locale, s("calls.new_call", locale).to_owned(), body.into_any_element(), cx, on_action)
+}
+
+/// One picker row: avatar, name, trailing discs. Selected
+/// rests in the accent wash.
+fn picker_row<T: 'static>(
+    props: &CallsProps<'_>,
+    contact: &Contact,
+    position: usize,
+    total: usize,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Stateful<Div> {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let selected = props.state.picker_selected.as_deref() == Some(contact.id.as_str());
+    let node = a11y::list_box_option(contact.name.clone(), selected, selected, position, total);
+    let peer_id = contact.id.clone();
+    let mut row = div()
+        .id(("calls-picker-row", position))
+        .h(px(PICKER_ROW_H))
+        .px(px(theme.spacing.s2))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .rounded(px(theme.radius.micro))
+        .cursor_pointer()
+        .when(selected, |row| row.bg(colors.chip_active.gpui()))
+        .hover(|style| style.bg(colors.bg_search.gpui()))
+        .child(avatar(theme, &contact.name, contact.avatar.as_ref(), 28.0))
+        .child(
+            div()
+                .flex_1()
+                .overflow_hidden()
+                .truncate()
+                .text_size(px(theme.type_scale.body2))
+                .text_color(colors.text_primary.gpui())
+                .child(contact.name.clone()),
+        );
+    row = row.child(call_disc_button(
+        props,
+        ("calls-picker-voice", position),
+        CallKind::Voice,
+        &contact.name,
+        CallsAction::StartCall { peer_id: peer_id.clone(), kind: CallKind::Voice },
+        cx,
+        on_action,
+    ));
+    if props.offers_video() {
+        row = row.child(call_disc_button(
+            props,
+            ("calls-picker-video", position),
+            CallKind::Video,
+            &contact.name,
+            CallsAction::StartCall { peer_id: peer_id.clone(), kind: CallKind::Video },
+            cx,
+            on_action,
+        ));
+    }
+    let row = row.on_click(cx.listener(move |this, _event, _window, cx| {
+        on_action(this, CallsAction::SelectPickerContact(peer_id.clone()), cx);
+    }));
+    node.apply(row)
+}
+
+/// The dialpad keys in native order: digit with its letter
+/// group, then plus, zero, backspace.
+const DIAL_KEYS: [(&str, &str); 12] = [
+    ("1", ""),
+    ("2", "ABC"),
+    ("3", "DEF"),
+    ("4", "GHI"),
+    ("5", "JKL"),
+    ("6", "MNO"),
+    ("7", "PQRS"),
+    ("8", "TUV"),
+    ("9", "WXYZ"),
+    ("+", ""),
+    ("0", ""),
+    ("<", ""),
+];
+
+/// The call-a-number dialog: the shared dialpad
+/// construction. Number field with the accent outline,
+/// the subtitle, the lookup's reserved state slot so
+/// checking, not-found and error lines never shift the
+/// keys, the keypad, and the call confirm resting
+/// disabled until the number may submit.
+fn dialpad_sheet<T: 'static>(
+    props: &CallsProps<'_>,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let locale = props.locale;
+    let dial = &props.state.dial;
+    let state_line: AnyElement = if dial.checking.is_some() {
+        div()
+            .text_size(px(theme.type_scale.caption))
+            .text_color(colors.text_secondary.gpui())
+            .child(s("chats.checking_number", locale).to_owned())
+            .into_any_element()
+    } else if let Some(line) = dial.not_found_line(locale) {
+        div()
+            .text_size(px(theme.type_scale.caption))
+            .text_color(colors.text_secondary.gpui())
+            .child(line)
+            .into_any_element()
+    } else if let Some(error) = &dial.error {
+        div()
+            .text_size(px(theme.type_scale.caption))
+            .text_color(colors.danger.gpui())
+            .child(error.clone())
+            .into_any_element()
+    } else {
+        div().into_any_element()
+    };
+    let body = div()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .min_h(px(48.0))
+                .px(px(theme.spacing.s3))
+                .flex()
+                .items_center()
+                .rounded(px(theme.radius.small))
+                .border_1()
+                .border_color(colors.accent.gpui())
+                .child(
+                    div()
+                        .flex_1()
+                        .overflow_hidden()
+                        .truncate()
+                        .text_size(px(theme.type_scale.body))
+                        .text_color(
+                            if dial.number.is_empty() {
+                                colors.text_secondary
+                            } else {
+                                colors.text_primary
+                            }
+                            .gpui(),
+                        )
+                        .child(if dial.number.is_empty() {
+                            s("chats.phone_number", locale).to_owned()
+                        } else {
+                            dial.number.clone()
+                        }),
+                ),
+        )
+        .child(
+            div()
+                .pt(px(theme.spacing.s2))
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.body2))
+                        .text_color(colors.text_secondary.gpui())
+                        .child(s("chats.enter_phone_start", locale).to_owned()),
+                ),
+        )
+        .child(
+            div()
+                .h(px(20.0))
+                .pt(px(theme.spacing.s1))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(state_line),
+        )
+        .child(dialpad_keys(props, cx, on_action))
+        .child(
+            div()
+                .pt(px(theme.spacing.s4))
+                .flex()
+                .justify_center()
+                .child(pill_button(
+                    theme,
+                    "calls-dial-submit",
+                    s("calls.voice", locale).to_owned(),
+                    dial.can_submit(),
+                    true,
+                    CallsAction::DialSubmit,
+                    cx,
+                    on_action,
+                )),
+        );
+    sheet(theme, locale, s("empty.calls_dial", locale).to_owned(), body.into_any_element(), cx, on_action)
+}
+
+/// The keypad: three columns, digits carrying their letter
+/// groups. Keys are buttons; the number they build lives
+/// in [`DialState`].
+fn dialpad_keys<T: 'static>(
+    props: &CallsProps<'_>,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    div()
+        .pt(px(theme.spacing.s2))
+        .flex()
+        .flex_col()
+        .gap(px(theme.spacing.s1))
+        .children(DIAL_KEYS.chunks(3).enumerate().map(|(row_i, keys)| {
+            div().flex().children(keys.iter().enumerate().map(|(col_i, (main, sub))| {
+                dial_key(props, row_i * 3 + col_i, main, sub, cx, on_action)
+            }))
+        }))
+}
+
+/// One dialpad key.
+fn dial_key<T: 'static>(
+    props: &CallsProps<'_>,
+    index: usize,
+    main: &'static str,
+    sub: &'static str,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Stateful<Div> {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let label = if main == "<" {
+        s("common.delete", props.locale).to_owned()
+    } else {
+        main.to_owned()
+    };
+    let node = a11y::button(label);
+    let content: AnyElement = if main == "<" {
+        icons::element(Icon::Backspace, 26.0, colors.text_primary, false)
+    } else {
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .child(
+                div()
+                    .text_size(px(theme.type_scale.headline1))
+                    .line_height(px(theme.type_scale.leading_title))
+                    .text_color(colors.text_primary.gpui())
+                    .child(main),
+            )
+            .when(!sub.is_empty(), |col| {
+                col.child(
+                    div()
+                        .text_size(px(10.0))
+                        .text_color(colors.text_secondary.gpui())
+                        .child(sub),
+                )
+            })
+            .into_any_element()
+    };
+    let key = div()
+        .id(("calls-dial-key", index))
+        .flex_1()
+        .h(px(64.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(theme.radius.micro))
+        .cursor_pointer()
+        .hover(|style| style.bg(colors.bg_search.gpui()))
+        .child(content)
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, CallsAction::DialKey(main), cx);
+        }));
+    node.apply(key)
+}
+
+/// The create call-link dialog. Before creation: the kind
+/// radios (video at rest), the approval switch, the create
+/// button resting while a create stands in flight. After:
+/// the kind line, the URL, the anyone-with-the-link note,
+/// copy and send-via-WhatsApp.
+fn link_create_sheet<T: 'static>(
+    props: &CallsProps<'_>,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let locale = props.locale;
+    let state = props.state;
+    let body: AnyElement = match &state.link_created {
+        Some(created) => div()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .text_size(px(theme.type_scale.caption))
+                    .text_color(colors.text_secondary.gpui())
+                    .child(
+                        s(
+                            if created.kind.is_video() {
+                                "call.link_kind_video"
+                            } else {
+                                "call.link_kind_audio"
+                            },
+                            locale,
+                        )
+                        .to_owned(),
+                    ),
+            )
+            .child(
+                div()
+                    .pt(px(theme.spacing.s2))
+                    .text_size(px(15.0))
+                    .text_color(colors.text_primary.gpui())
+                    .child(created.url.clone()),
+            )
+            .child(
+                div()
+                    .pt(px(theme.spacing.s2))
+                    .text_size(px(theme.type_scale.caption))
+                    .line_height(px(theme.type_scale.leading_caption))
+                    .text_color(colors.text_secondary.gpui())
+                    .child(s("call.link_created_note", locale).to_owned()),
+            )
+            .child(
+                div()
+                    .pt(px(theme.spacing.s6))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(pill_button(
+                        theme,
+                        "calls-link-copy",
+                        s("call.copy_link", locale).to_owned(),
+                        true,
+                        false,
+                        CallsAction::CopyLink(created.url.clone()),
+                        cx,
+                        on_action,
+                    ))
+                    .child(pill_button(
+                        theme,
+                        "calls-link-send-open",
+                        s("call.send_link_via_whatsapp", locale).to_owned(),
+                        true,
+                        true,
+                        CallsAction::OpenLinkSend { url: created.url.clone(), from_join: false },
+                        cx,
+                        on_action,
+                    )),
+            )
+            .into_any_element(),
+        None => {
+            let mut col = div()
+                .flex()
+                .flex_col()
+                .child(radio_row(
+                    theme,
+                    "calls-link-kind-video",
+                    s("call.link_kind_video", locale).to_owned(),
+                    state.link_create_kind == CallKind::Video,
+                    1,
+                    2,
+                    CallsAction::SetLinkKind(CallKind::Video),
+                    cx,
+                    on_action,
+                ))
+                .child(radio_row(
+                    theme,
+                    "calls-link-kind-audio",
+                    s("call.link_kind_audio", locale).to_owned(),
+                    state.link_create_kind == CallKind::Voice,
+                    2,
+                    2,
+                    CallsAction::SetLinkKind(CallKind::Voice),
+                    cx,
+                    on_action,
+                ))
+                .child(toggle_row(
+                    theme,
+                    "calls-link-approval",
+                    s("call.require_approval", locale).to_owned(),
+                    None,
+                    state.link_create_approval,
+                    CallsAction::ToggleLinkApproval,
+                    cx,
+                    on_action,
+                ));
+            if let Some(error) = &state.link_error {
+                col = col.child(error_line(theme, locale, error));
+            }
+            col.child(
+                div()
+                    .pt(px(theme.spacing.s5))
+                    .flex()
+                    .justify_end()
+                    .child(pill_button(
+                        theme,
+                        "calls-link-create",
+                        s("call.create_link", locale).to_owned(),
+                        !state.link_busy,
+                        true,
+                        CallsAction::CreateLink,
+                        cx,
+                        on_action,
+                    )),
+            )
+            .into_any_element()
+        }
+    };
+    sheet(theme, locale, s("call.create_link", locale).to_owned(), body, cx, on_action)
+}
+
+/// The join with a link dialog: the paste field, then as
+/// the preview lands, the creator, the kind, the waiting
+/// note when the host must admit, and Share / Join. A
+/// resolving line stands while the backend checks; an
+/// error paints inside the dialog under the field.
+fn link_join_sheet<T: 'static>(
+    props: &CallsProps<'_>,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let locale = props.locale;
+    let state = props.state;
+    let mut body = div()
+        .flex()
+        .flex_col()
+        .child(link_field(props, cx, on_action));
+    if state.link_busy {
+        body = body.child(
+            div()
+                .pt(px(theme.spacing.s3))
+                .text_size(px(theme.type_scale.body2))
+                .text_color(colors.text_secondary.gpui())
+                .child(s("call.link_resolving", locale).to_owned()),
+        );
+    }
+    if let Some(error) = &state.link_error {
+        body = body.child(error_line(theme, locale, error));
+    }
+    if let Some(preview) = state.standing_preview() {
+        body = body
+            .child(
+                div()
+                    .pt(px(theme.spacing.s4))
+                    .flex()
+                    .items_center()
+                    .gap(px(theme.spacing.s3))
+                    .child(avatar(theme, &preview.creator, None, 49.0))
+                    .child(
+                        div()
+                            .flex_1()
+                            .flex()
+                            .flex_col()
+                            .gap(px(theme.spacing.half))
+                            .child(
+                                div()
+                                    .text_size(px(15.0))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(colors.text_primary.gpui())
+                                    .child(preview.creator.clone()),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(theme.spacing.s1_5))
+                                    .child(icons::element(
+                                        if preview.kind.is_video() {
+                                            Icon::Videocam
+                                        } else {
+                                            Icon::Phone
+                                        },
+                                        icons::SIZE_ROW,
+                                        colors.text_secondary,
+                                        false,
+                                    ))
+                                    .child(
+                                        div()
+                                            .text_size(px(theme.type_scale.caption))
+                                            .text_color(colors.text_secondary.gpui())
+                                            .child(
+                                                s(
+                                                    if preview.kind.is_video() {
+                                                        "call.link_kind_video"
+                                                    } else {
+                                                        "call.link_kind_audio"
+                                                    },
+                                                    locale,
+                                                )
+                                                .to_owned(),
+                                            ),
+                                    ),
+                            ),
+                    ),
+            )
+            .when(preview.waiting_room, |col| {
+                col.child(
+                    div()
+                        .pt(px(theme.spacing.s2))
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(colors.text_secondary.gpui())
+                        .child(s("call.link_waiting_note", locale).to_owned()),
+                )
+            })
+            .child(
+                div()
+                    .pt(px(theme.spacing.s5))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(pill_button(
+                        theme,
+                        "calls-link-share",
+                        s("call.share_link", locale).to_owned(),
+                        true,
+                        false,
+                        CallsAction::ShareLink(preview.url.clone()),
+                        cx,
+                        on_action,
+                    ))
+                    .child(pill_button(
+                        theme,
+                        "calls-link-join",
+                        s("call.join_call", locale).to_owned(),
+                        !props.call_in_progress(),
+                        true,
+                        CallsAction::JoinLink,
+                        cx,
+                        on_action,
+                    )),
+            );
+    }
+    sheet(theme, locale, s("call.join_link", locale).to_owned(), body.into_any_element(), cx, on_action)
+}
+
+impl<'a> CallsProps<'a> {
+    /// Whether a call already holds the stage, for the join
+    /// button's rest state.
+    #[must_use]
+    pub fn call_in_progress(&self) -> bool {
+        self.state.call_in_progress()
+    }
+}
+
+/// The join dialog's link field: link glyph, the pasted
+/// text or its hint, clear while text stands. Editing is
+/// the caller's; a settled edit reports PreviewLink.
+fn link_field<T: 'static>(
+    props: &CallsProps<'_>,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Stateful<Div> {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let locale = props.locale;
+    let state = props.state;
+    let empty = state.link_input.is_empty();
+    let node = a11y::text_input(
+        s("call.link_paste_hint", locale).to_owned(),
+        state.link_input.clone(),
+        s("call.link_paste_hint", locale).to_owned(),
+    );
+    let mut row = div()
+        .id("calls-link-input")
+        .min_h(px(48.0))
+        .px(px(theme.spacing.s3))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .rounded(px(theme.radius.small))
+        .bg(colors.bg_search.gpui())
+        .border_1()
+        .border_color(
+            if state.focused == Some(Field::LinkInput) {
+                colors.accent
+            } else {
+                colors.bg_search
+            }
+            .gpui(),
+        )
+        .cursor_pointer()
+        .child(icons::element(Icon::Link, icons::SIZE_MENU, colors.text_secondary, false))
+        .child(
+            div()
+                .flex_1()
+                .overflow_hidden()
+                .truncate()
+                .text_size(px(theme.type_scale.body2))
+                .text_color(if empty { colors.text_secondary } else { colors.text_primary }.gpui())
+                .child(if empty {
+                    s("call.link_paste_hint", locale).to_owned()
+                } else {
+                    state.link_input.clone()
+                }),
+        )
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, CallsAction::FocusField(Field::LinkInput), cx);
+        }));
+    if !empty {
+        let clear_node = a11y::button(s("search.clear", locale).to_owned());
+        let clear = div()
+            .id("calls-link-input-clear")
+            .size(px(40.0))
+            .flex_none()
+            .rounded_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .hover(|style| style.bg(colors.bg_tile.gpui()))
+            .child(icons::element(Icon::X, icons::SIZE_ROW, colors.text_secondary, false))
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                on_action(this, CallsAction::ClearSearch(Field::LinkInput), cx);
+            }));
+        row = row.child(clear_node.apply(clear));
+    }
+    node.apply(row)
+}
+
+/// The send-link destination picker: search, then chats.
+/// Choosing one sends the link there as a text message;
+/// closing from the join dialog returns to it.
+fn link_send_sheet<T: 'static>(
+    props: &CallsProps<'_>,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let locale = props.locale;
+    let state = props.state;
+    let targets = picker_targets(props.contacts, &state.link_send_search);
+    let mut body = div()
+        .flex()
+        .flex_col()
+        .gap(px(theme.spacing.s2))
+        .child(
+            div()
+                .overflow_hidden()
+                .truncate()
+                .text_size(px(theme.type_scale.caption))
+                .text_color(theme.colors.text_secondary.gpui())
+                .child(state.link_send_url.clone()),
+        )
+        .child(search_field(
+            theme,
+            locale,
+            "calls-link-send-search",
+            &state.link_send_search,
+            s("calls.search_hint", locale),
+            Field::LinkSendSearch,
+            state.focused,
+            cx,
+            on_action,
+        ));
+    if targets.is_empty() {
+        body = body.child(
+            div()
+                .py(px(theme.spacing.s5))
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.body2))
+                        .text_color(theme.colors.text_secondary.gpui())
+                        .child(s("calls.picker_empty", locale).to_owned()),
+                ),
+        );
+    } else {
+        let total = targets.len();
+        body = body.children(targets.into_iter().enumerate().map(|(i, contact)| {
+            contact_pick_row(
+                props,
+                contact,
+                i + 1,
+                total,
+                CallsAction::SendLinkTo(contact.id.clone()),
+                cx,
+                on_action,
+            )
+        }));
+    }
+    sheet(
+        theme,
+        locale,
+        s("call.send_link_via_whatsapp", locale).to_owned(),
+        body.into_any_element(),
+        cx,
+        on_action,
+    )
+}
+
+/// The in-call add-people picker: search, then contacts
+/// not already in the call. Everyone here already paints
+/// the everyone-here line instead of an empty list.
+fn invite_sheet<T: 'static>(
+    props: &CallsProps<'_>,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let locale = props.locale;
+    let state = props.state;
+    let in_call: std::collections::HashSet<&str> = state
+        .active
+        .as_ref()
+        .map(|call| call.participants.iter().map(|p| p.id.as_str()).collect())
+        .unwrap_or_default();
+    let targets: Vec<&Contact> = picker_targets(props.contacts, &state.invite_search)
+        .into_iter()
+        .filter(|c| !in_call.contains(c.id.as_str()))
+        .collect();
+    let mut body = div()
+        .flex()
+        .flex_col()
+        .gap(px(theme.spacing.s2))
+        .child(search_field(
+            theme,
+            locale,
+            "calls-invite-search",
+            &state.invite_search,
+            s("calls.search_hint", locale),
+            Field::InviteSearch,
+            state.focused,
+            cx,
+            on_action,
+        ));
+    if targets.is_empty() {
+        body = body.child(
+            div()
+                .py(px(theme.spacing.s5))
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.body2))
+                        .text_color(theme.colors.text_secondary.gpui())
+                        .child(
+                            s(
+                                if state.invite_search.trim().is_empty() {
+                                    "call.everyone_here"
+                                } else {
+                                    "calls.picker_empty"
+                                },
+                                locale,
+                            )
+                            .to_owned(),
+                        ),
+                ),
+        );
+    } else {
+        let total = targets.len();
+        body = body.children(targets.into_iter().enumerate().map(|(i, contact)| {
+            contact_pick_row(
+                props,
+                contact,
+                i + 1,
+                total,
+                CallsAction::InviteParticipant(contact.id.clone()),
+                cx,
+                on_action,
+            )
+        }));
+    }
+    sheet(theme, locale, s("call.add_people", locale).to_owned(), body.into_any_element(), cx, on_action)
+}
+
+/// One plain contact row for the send and invite pickers:
+/// avatar, name, subtitle when the caller has one.
+fn contact_pick_row<T: 'static>(
+    props: &CallsProps<'_>,
+    contact: &Contact,
+    position: usize,
+    total: usize,
+    action: CallsAction,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Stateful<Div> {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let node = a11y::list_item(contact.name.clone(), false, position, total);
+    let row = div()
+        .id(("calls-pick-row", position))
+        .min_h(px(56.0))
+        .px(px(theme.spacing.s2))
+        .py(px(theme.spacing.s1))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .rounded(px(theme.radius.micro))
+        .cursor_pointer()
+        .hover(|style| style.bg(colors.bg_search.gpui()))
+        .child(avatar(theme, &contact.name, contact.avatar.as_ref(), 40.0))
+        .child(
+            div()
+                .flex_1()
+                .overflow_hidden()
+                .flex()
+                .flex_col()
+                .gap(px(theme.spacing.half))
+                .child(
+                    div()
+                        .overflow_hidden()
+                        .truncate()
+                        .text_size(px(15.0))
+                        .text_color(colors.text_primary.gpui())
+                        .child(contact.name.clone()),
+                )
+                .when_some(contact.subtitle.clone(), |col, subtitle| {
+                    col.child(
+                        div()
+                            .overflow_hidden()
+                            .truncate()
+                            .text_size(px(theme.type_scale.caption))
+                            .text_color(colors.text_secondary.gpui())
+                            .child(subtitle),
+                    )
+                }),
+        )
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, action.clone(), cx);
+        }));
+    node.apply(row)
+}
+
+/// Confirm clearing one peer's history. The delete itself
+/// is the caller's; this sheet only asks, in the danger
+/// voice, with Cancel beside it.
+fn clear_history_sheet<T: 'static>(
+    props: &CallsProps<'_>,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let locale = props.locale;
+    let peer_id = match &props.state.page {
+        CallsPage::HistoryDetail { peer_id } => peer_id.clone(),
+        _ => String::new(),
+    };
+    let body = div()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .text_size(px(theme.type_scale.dialog_body))
+                .line_height(px(theme.type_scale.leading_body))
+                .text_color(theme.colors.text_secondary.gpui())
+                .child(s("calls.clear_history_body", locale).to_owned()),
+        )
+        .child(
+            div()
+                .pt(px(theme.spacing.s5))
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(pill_button(
+                    theme,
+                    "calls-clear-cancel",
+                    s("common.cancel", locale).to_owned(),
+                    true,
+                    false,
+                    CallsAction::CloseSheet,
+                    cx,
+                    on_action,
+                ))
+                .child(pill_button(
+                    theme,
+                    "calls-clear-confirm",
+                    s("common.delete", locale).to_owned(),
+                    !peer_id.is_empty(),
+                    true,
+                    CallsAction::ClearPeerHistory(peer_id),
+                    cx,
+                    on_action,
+                )),
+        );
+    sheet(theme, locale, s("calls.clear_history", locale).to_owned(), body.into_any_element(), cx, on_action)
+}
+
+// ----------------------------------------------------------------
+// The call stage
+// ----------------------------------------------------------------
+
+/// The full-window call stage, above the shell while a
+/// call stands: identity, video grid or stage frame,
+/// roster and waiting room, reactions, control discs. A
+/// call that ends leaves no summary card; `None` once no
+/// call stands, and the caller paints the shell alone.
+/// The invite sheet rides above the stage when open.
+pub fn render_overlay<T: 'static>(
+    props: &CallsProps<'_>,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Option<Div> {
+    let call = props.state.active.as_ref()?;
+    if call.phase == CallPhase::Ended {
+        return None;
+    }
+    let theme = props.theme;
+    let colors = theme.colors;
+    let mut stage = div()
+        .relative()
+        .size_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .bg(colors.bg_app.gpui())
+        .text_color(colors.text_primary.gpui())
+        .child(stage_identity(props, call))
+        .child(stage_video(props, call, cx, on_action))
+        .child(stage_sections(props, call, cx, on_action))
+        .child(stage_reactions(props, call, cx, on_action))
+        .child(stage_discs(props, call, cx, on_action));
+    if props.state.sheet == Sheet::InvitePicker {
+        stage = stage.child(invite_sheet(props, cx, on_action));
+    }
+    Some(stage)
+}
+
+/// Identity block: stage avatar, title, status line, and
+/// the video note when the backend gave one. On a video
+/// call the grid carries the faces and this block shrinks
+/// to title and status above it, the native arrangement.
+fn stage_identity(props: &CallsProps<'_>, call: &ActiveCall) -> Div {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let contact = props.contact(&call.peer_id);
+    let mut block = div()
+        .pt(px(24.0))
+        .px(px(theme.spacing.s6))
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(theme.spacing.s1));
+    if !call.stage_on() {
+        block = block.child(avatar(
+            theme,
+            &call.title,
+            contact.and_then(|c| c.avatar.as_ref()),
+            STAGE_AVATAR,
+        ));
+    }
+    block = block
+        .child(
+            div()
+                .pt(px(theme.spacing.s2))
+                .text_size(px(theme.type_scale.title))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(colors.text_primary.gpui())
+                .child(call.title.clone()),
+        )
+        .child(
+            div()
+                .text_size(px(theme.type_scale.body))
+                .text_color(colors.text_secondary.gpui())
+                .child(call.status_line(props.locale)),
+        );
+    if let Some(note) = &call.video_note {
+        block = block.child(
+            div()
+                .pt(px(theme.spacing.s1))
+                .text_size(px(theme.type_scale.caption))
+                .text_color(colors.warning.gpui())
+                .child(note.clone()),
+        );
+    }
+    block
+}
+
+/// The video area. Group and link calls paint the grid;
+/// a 1:1 call paints the stage frame with the local
+/// preview in its corner and the caption chip on its
+/// bottom edge. No video in play paints nothing: the
+/// identity block is the stage.
+fn stage_video<T: 'static>(
+    props: &CallsProps<'_>,
+    call: &ActiveCall,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    if !call.stage_on() {
+        return div();
+    }
+    let mut area = div()
+        .flex_1()
+        .w_full()
+        .max_w(px(STAGE_MAX_WIDTH))
+        .px(px(theme.spacing.s6))
+        .py(px(theme.spacing.s4))
+        .flex()
+        .flex_col();
+    if call.shape.group && call.participants.len() > 1 {
+        area = area.child(video_grid(props, call, cx, on_action));
+    } else {
+        area = area.child(stage_frame(props, call));
+    }
+    if let Some(caption) = call.stage_caption(props.locale) {
+        area = area.child(
+            div()
+                .pt(px(theme.spacing.s2))
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .px(px(theme.spacing.s3))
+                        .py(px(theme.spacing.s1))
+                        .rounded_full()
+                        .bg(theme.colors.bg_tile.gpui())
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(theme.colors.text_primary.gpui())
+                        .child(caption),
+                ),
+        );
+    }
+    area
+}
+
+/// The 1:1 stage frame: remote video when a frame stands,
+/// else the peer's avatar tile at stage size, with the
+/// local preview pinned to the corner while my camera
+/// sends. Frames letterbox; nothing crops or stretches.
+fn stage_frame(props: &CallsProps<'_>, call: &ActiveCall) -> Div {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let contact = props.contact(&call.peer_id);
+    let main: AnyElement = match &call.stage_frame {
+        Some(source) => frame_image(theme, source.clone(), theme.radius.sheet),
+        None => div()
+            .size_full()
+            .rounded(px(theme.radius.sheet))
+            .bg(colors.bg_tile.gpui())
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(avatar(
+                theme,
+                &call.title,
+                contact.and_then(|c| c.avatar.as_ref()),
+                STAGE_AVATAR,
+            ))
+            .into_any_element(),
+    };
+    let mut frame = div()
+        .relative()
+        .flex_1()
+        .w_full()
+        .rounded(px(theme.radius.sheet))
+        .overflow_hidden()
+        .bg(colors.bg_tile.gpui())
+        .child(main);
+    if call.camera_on {
+        let preview: AnyElement = match &call.preview {
+            Some(source) => frame_image(theme, source.clone(), theme.radius.panel),
+            None => div()
+                .size_full()
+                .rounded(px(theme.radius.panel))
+                .bg(colors.bg_tile_alt.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icons::element(Icon::Videocam, icons::SIZE_LARGE, colors.text_faint, false))
+                .into_any_element(),
+        };
+        frame = frame.child(
+            div()
+                .absolute()
+                .right(px(theme.spacing.s4))
+                .bottom(px(theme.spacing.s4))
+                .w(px(144.0))
+                .h(px(192.0))
+                .rounded(px(theme.radius.panel))
+                .overflow_hidden()
+                .border_1()
+                .border_color(colors.hairline.gpui())
+                .child(preview),
+        );
+    }
+    frame
+}
+
+/// One decoded frame filling its box, cover-cropped by the
+/// image element the way a camera tile crops; the stage
+/// letterbox rule lives in [`fit_stage`] for callers that
+/// size the box from the frame's aspect.
+fn frame_image(theme: Theme, source: ImageSource, radius: f32) -> AnyElement {
+    let loading = theme;
+    img(source)
+        .size_full()
+        .rounded(px(radius))
+        .object_fit(ObjectFit::Cover)
+        .with_loading(move || {
+            div()
+                .size_full()
+                .rounded(px(radius))
+                .bg(loading.colors.bg_tile.gpui())
+                .into_any_element()
+        })
+        .with_fallback(move || {
+            div()
+                .size_full()
+                .rounded(px(radius))
+                .bg(theme.colors.bg_tile.gpui())
+                .into_any_element()
+        })
+        .into_any_element()
+}
+
+/// The group video grid: near-square tiles, the overflow
+/// tile counting the faces past [`GRID_TILES`]. A tile tap
+/// pins that participant to the stage.
+fn video_grid<T: 'static>(
+    props: &CallsProps<'_>,
+    call: &ActiveCall,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let (painted, overflow) = grid_split(call.participants.len());
+    let (cols, _rows) = grid_shape(painted + usize::from(overflow > 0));
+    let mut grid = div().flex_1().flex().flex_col().gap(px(theme.spacing.s2));
+    let mut index = 0;
+    while index < painted {
+        let mut row = div().flex_1().flex().gap(px(theme.spacing.s2));
+        for _ in 0..cols {
+            if index < painted {
+                row = row.child(participant_tile(
+                    props,
+                    &call.participants[index],
+                    index + 1,
+                    call.participants.len(),
+                    cx,
+                    on_action,
+                ));
+                index += 1;
+            } else if overflow > 0 {
+                row = row.child(overflow_tile(props, overflow));
+                index += 1;
+            } else {
+                row = row.child(div().flex_1());
+            }
+        }
+        grid = grid.child(row);
+    }
+    grid
+}
+
+/// One grid tile: frame or avatar, name chip, mute, hand,
+/// sharing and reaction marks. Marks paint only while
+/// true; a quiet tile is a face and a name.
+fn participant_tile<T: 'static>(
+    props: &CallsProps<'_>,
+    participant: &Participant,
+    position: usize,
+    total: usize,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Stateful<Div> {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let node = a11y::list_item(participant.name.clone(), false, position, total);
+    let face: AnyElement = match &participant.frame {
+        Some(source) => frame_image(theme, source.clone(), theme.radius.panel),
+        None => div()
+            .size_full()
+            .rounded(px(theme.radius.panel))
+            .bg(colors.bg_tile.gpui())
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(avatar(theme, &participant.name, participant.avatar.as_ref(), 64.0))
+            .into_any_element(),
+    };
+    let mut marks = div().flex().items_center().gap(px(theme.spacing.s1));
+    if participant.muted {
+        marks = marks.child(icons::element(Icon::MicOff, icons::SIZE_ROW, colors.danger, false));
+    }
+    if participant.hand_raised {
+        marks = marks.child(icons::element(Icon::BackHand, icons::SIZE_ROW, colors.warning, false));
+    }
+    if participant.sharing {
+        marks = marks.child(icons::element(Icon::ScreenShare, icons::SIZE_ROW, colors.accent, false));
+    }
+    if let Some(reaction) = &participant.reaction {
+        marks = marks.child(
+            div()
+                .text_size(px(theme.type_scale.body))
+                .child(reaction.clone()),
+        );
+    }
+    let participant_id = participant.id.clone();
+    let tile = div()
+        .id(("calls-tile", position))
+        .relative()
+        .flex_1()
+        .rounded(px(theme.radius.panel))
+        .overflow_hidden()
+        .bg(colors.bg_tile.gpui())
+        .cursor_pointer()
+        .child(face)
+        .child(
+            div()
+                .absolute()
+                .left(px(theme.spacing.s2))
+                .bottom(px(theme.spacing.s2))
+                .px(px(theme.spacing.s2))
+                .py(px(theme.spacing.half))
+                .rounded_full()
+                .bg(colors.modal_backdrop.gpui())
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s1_5))
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(Color::opaque(0xff_ff_ff).gpui())
+                        .child(participant.name.clone()),
+                )
+                .child(marks),
+        )
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, CallsAction::PinStageParticipant(participant_id.clone()), cx);
+        }));
+    node.apply(tile)
+}
+
+/// The overflow tile: how many faces the grid folded away.
+fn overflow_tile(props: &CallsProps<'_>, overflow: usize) -> Div {
+    let theme = props.theme;
+    let colors = theme.colors;
+    div()
+        .flex_1()
+        .rounded(px(theme.radius.panel))
+        .bg(colors.bg_tile_alt.gpui())
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            div()
+                .text_size(px(theme.type_scale.heading))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(colors.text_primary.gpui())
+                .child(format!("+{overflow}")),
+        )
+}
+
+/// Roster and waiting room under the stage, scrolling in
+/// the height the window leaves so the discs stay on
+/// screen. Neither paints while incoming or ended.
+fn stage_sections<T: 'static>(
+    props: &CallsProps<'_>,
+    call: &ActiveCall,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let mut sections = div()
+        .id("calls-stage-sections")
+        .w_full()
+        .max_w(px(STAGE_MAX_WIDTH))
+        .px(px(theme.spacing.s6))
+        .overflow_y_scroll()
+        .flex()
+        .flex_col();
+    if call.shape.group
+        && !call.participants.is_empty()
+        && !matches!(call.phase, CallPhase::Incoming | CallPhase::Ended)
+        && !call.stage_on()
+    {
+        sections = sections.child(roster(props, call));
+    }
+    if call.phase != CallPhase::Ended {
+        if let Some(waiting) = &call.waiting {
+            if waiting.is_admin {
+                sections = sections.child(waiting_room(props, call, waiting, cx, on_action));
+            }
+        }
+    }
+    sections
+}
+
+/// The roster: one row per participant up to
+/// [`ROSTER_SHOWN`], then the more line. Avatar, name,
+/// connection word while not connected, and the live
+/// marks at the right.
+fn roster(props: &CallsProps<'_>, call: &ActiveCall) -> Div {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let shown = call.participants.len().min(ROSTER_SHOWN);
+    let mut list = div()
+        .pt(px(theme.spacing.s4))
+        .flex()
+        .flex_col()
+        .children(call.participants.iter().take(shown).enumerate().map(|(i, participant)| {
+            let mut marks = div().flex().items_center().gap(px(theme.spacing.s2));
+            if participant.sharing {
+                marks = marks.child(icons::element(Icon::ScreenShare, icons::SIZE_ROW, colors.accent, false));
+            }
+            if participant.hand_raised {
+                marks = marks.child(icons::element(Icon::BackHand, icons::SIZE_ROW, colors.warning, false));
+            }
+            if participant.muted {
+                marks = marks.child(icons::element(Icon::MicOff, icons::SIZE_ROW, colors.danger, false));
+            }
+            if let Some(reaction) = &participant.reaction {
+                marks = marks.child(div().text_size(px(theme.type_scale.body)).child(reaction.clone()));
+            }
+            div()
+                .id(("calls-roster", i))
+                .min_h(px(36.0))
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s3))
+                .child(avatar(theme, &participant.name, participant.avatar.as_ref(), 28.0))
+                .child(
+                    div()
+                        .flex_1()
+                        .overflow_hidden()
+                        .flex()
+                        .items_center()
+                        .gap(px(theme.spacing.s2))
+                        .child(
+                            div()
+                                .overflow_hidden()
+                                .truncate()
+                                .text_size(px(15.0))
+                                .text_color(colors.text_primary.gpui())
+                                .child(participant.name.clone()),
+                        )
+                        .when(participant.state != "connected", |line| {
+                            line.child(
+                                div()
+                                    .flex_none()
+                                    .text_size(px(theme.type_scale.caption))
+                                    .text_color(colors.text_faint.gpui())
+                                    .child(participant.state.clone()),
+                            )
+                        }),
+                )
+                .child(marks)
+        }));
+    if call.participants.len() > shown {
+        list = list.child(
+            div()
+                .pt(px(theme.spacing.s1))
+                .text_size(px(theme.type_scale.caption))
+                .text_color(colors.text_secondary.gpui())
+                .child(format!(
+                    "+{} {}",
+                    call.participants.len() - shown,
+                    s("call.more_people", props.locale)
+                )),
+        );
+    }
+    list
+}
+
+/// The waiting room, host side: heading, one row per
+/// waiting user with Admit and Deny resting while their
+/// send stands unsettled, and the approval switch.
+fn waiting_room<T: 'static>(
+    props: &CallsProps<'_>,
+    call: &ActiveCall,
+    waiting: &WaitingRoom,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let locale = props.locale;
+    let mut section = div().pt(px(theme.spacing.s4)).flex().flex_col();
+    if !waiting.users.is_empty() {
+        section = section.child(
+            div()
+                .pb(px(theme.spacing.s2))
+                .text_size(px(15.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(colors.text_primary.gpui())
+                .child(s("call.waiting_room", locale).to_owned()),
+        );
+        section = section.children(waiting.users.iter().enumerate().map(|(i, user)| {
+            let pending = call.waiting_pending(&user.id);
+            div()
+                .id(("calls-waiting", i))
+                .min_h(px(44.0))
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s3))
+                .child(avatar(theme, &user.name, None, 32.0))
+                .child(
+                    div()
+                        .flex_1()
+                        .overflow_hidden()
+                        .truncate()
+                        .text_size(px(15.0))
+                        .text_color(colors.text_primary.gpui())
+                        .child(user.name.clone()),
+                )
+                .child(pill_button(
+                    theme,
+                    ("calls-waiting-deny", i),
+                    s("call.deny", locale).to_owned(),
+                    !pending,
+                    false,
+                    CallsAction::DenyWaiting(user.id.clone()),
+                    cx,
+                    on_action,
+                ))
+                .child(pill_button(
+                    theme,
+                    ("calls-waiting-admit", i),
+                    s("call.admit", locale).to_owned(),
+                    !pending,
+                    true,
+                    CallsAction::AdmitWaiting(user.id.clone()),
+                    cx,
+                    on_action,
+                ))
+        }));
+    }
+    section.child(toggle_row(
+        theme,
+        "calls-waiting-approval",
+        s("call.require_approval", locale).to_owned(),
+        None,
+        waiting.approval_required,
+        CallsAction::ToggleApproval(!waiting.approval_required),
+        cx,
+        on_action,
+    ))
+}
+
+/// The reaction row, Active only: six discs, mine ringed
+/// in the accent. Tapping mine again clears it.
+fn stage_reactions<T: 'static>(
+    props: &CallsProps<'_>,
+    call: &ActiveCall,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let colors = theme.colors;
+    if call.phase != CallPhase::Active {
+        return div();
+    }
+    div()
+        .pt(px(theme.spacing.s4))
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(theme.spacing.s1))
+        .children(REACTIONS.into_iter().enumerate().map(|(i, emoji)| {
+            let mine = call.my_reaction.as_deref() == Some(emoji);
+            let node = a11y::toggle_button(emoji.to_owned(), mine);
+            let disc = div()
+                .id(("calls-reaction", i))
+                .size(px(40.0))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .when(mine, |disc| {
+                    disc.bg(colors.bg_tile_alt.gpui())
+                        .border_1()
+                        .border_color(colors.accent.gpui())
+                })
+                .hover(|style| style.bg(colors.bg_tile.gpui()))
+                .child(div().text_size(px(theme.type_scale.heading)).child(emoji))
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, CallsAction::SendReaction(emoji.to_owned()), cx);
+                }));
+            node.apply(disc)
+        }))
+}
+
+/// One control disc before rendering.
+struct Disc {
+    id: &'static str,
+    icon: Icon,
+    label: String,
+    bg: Color,
+    ink: Color,
+    pressed: Option<bool>,
+    action: CallsAction,
+}
+
+/// The disc rows. Incoming: decline and accept. Otherwise
+/// mute, speaker, camera while a camera can open, end;
+/// group calls add the hand and add-people row under.
+/// Every disc performs a real action against the current
+/// state; a control the state cannot perform is not drawn.
+fn stage_discs<T: 'static>(
+    props: &CallsProps<'_>,
+    call: &ActiveCall,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let locale = props.locale;
+    let pending = call.action_pending;
+    let mut rows = div()
+        .px(px(theme.spacing.s6))
+        .pt(px(theme.spacing.s5))
+        .pb(px(40.0))
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(theme.spacing.s2));
+    if call.phase == CallPhase::Incoming {
+        let discs = vec![
+            Disc {
+                id: "calls-decline",
+                icon: Icon::CallEnd,
+                label: s("call.decline", locale).to_owned(),
+                bg: colors.danger,
+                ink: colors.on_danger,
+                pressed: None,
+                action: CallsAction::DeclineCall,
+            },
+            Disc {
+                id: "calls-accept",
+                icon: if call.kind.is_video() { Icon::Videocam } else { Icon::Phone },
+                label: s("call.accept", locale).to_owned(),
+                bg: colors.accent,
+                ink: colors.on_accent,
+                pressed: None,
+                action: CallsAction::AcceptCall,
+            },
+        ];
+        return rows.child(disc_row(props, discs, pending, cx, on_action));
+    }
+    let mut discs = vec![
+        Disc {
+            id: "calls-mute",
+            icon: if call.muted { Icon::MicOff } else { Icon::Mic },
+            label: s(if call.muted { "common.unmute" } else { "common.mute" }, locale).to_owned(),
+            bg: if call.muted { colors.danger } else { colors.bg_panel_alt },
+            ink: if call.muted { colors.on_danger } else { colors.text_primary },
+            pressed: Some(call.muted),
+            action: CallsAction::ToggleControl(ControlKind::Mute),
+        },
+        Disc {
+            id: "calls-speaker",
+            icon: if call.speaker { Icon::VolumeUp } else { Icon::VolumeOff },
+            label: s("call.speaker", locale).to_owned(),
+            bg: if call.speaker { colors.accent } else { colors.bg_panel_alt },
+            ink: if call.speaker { colors.on_accent } else { colors.text_primary },
+            pressed: Some(call.speaker),
+            action: CallsAction::ToggleControl(ControlKind::Speaker),
+        },
+    ];
+    if props.camera_available {
+        discs.push(Disc {
+            id: "calls-camera",
+            icon: if call.camera_on { Icon::Videocam } else { Icon::VideocamOff },
+            label: s("call.video", locale).to_owned(),
+            bg: if call.camera_on { colors.accent } else { colors.bg_panel_alt },
+            ink: if call.camera_on { colors.on_accent } else { colors.text_primary },
+            pressed: Some(call.camera_on),
+            action: CallsAction::ToggleControl(ControlKind::Camera),
+        });
+    }
+    discs.push(Disc {
+        id: "calls-end",
+        icon: Icon::CallEnd,
+        label: s("call.end", locale).to_owned(),
+        bg: colors.danger,
+        ink: colors.on_danger,
+        pressed: None,
+        action: CallsAction::EndCall,
+    });
+    rows = rows.child(disc_row(props, discs, pending, cx, on_action));
+    if call.shape.group && matches!(call.phase, CallPhase::Connecting | CallPhase::Active) {
+        let group_discs = vec![
+            Disc {
+                id: "calls-hand",
+                icon: Icon::BackHand,
+                label: s(
+                    if call.hand_raised { "call.lower_hand" } else { "call.raise_hand" },
+                    locale,
+                )
+                .to_owned(),
+                bg: if call.hand_raised { colors.accent } else { colors.bg_panel_alt },
+                ink: if call.hand_raised { colors.on_accent } else { colors.text_primary },
+                pressed: Some(call.hand_raised),
+                action: CallsAction::ToggleControl(ControlKind::Hand),
+            },
+            Disc {
+                id: "calls-invite",
+                icon: Icon::GroupAdd,
+                label: s("call.add_people", locale).to_owned(),
+                bg: colors.bg_panel_alt,
+                ink: colors.text_primary,
+                pressed: None,
+                action: CallsAction::OpenInvitePicker,
+            },
+        ];
+        rows = rows.child(disc_row(props, group_discs, pending, cx, on_action));
+    }
+    rows
+}
+
+/// One row of unlabeled discs. Pending dims the row and
+/// eats its taps; the label lives in the a11y node and
+/// the tooltip the shell hangs off it.
+fn disc_row<T: 'static>(
+    props: &CallsProps<'_>,
+    discs: Vec<Disc>,
+    pending: bool,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(theme.spacing.s5))
+        .children(discs.into_iter().map(|disc| control_disc(props, disc, pending, cx, on_action)))
+}
+
+/// One control disc: 56pt, filled glyph while pressed,
+/// toggle state announced where the disc toggles.
+fn control_disc<T: 'static>(
+    props: &CallsProps<'_>,
+    disc: Disc,
+    pending: bool,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Stateful<Div> {
+    let node = match disc.pressed {
+        Some(pressed) => a11y::toggle_button(disc.label.clone(), pressed),
+        None => a11y::button(disc.label.clone()),
+    }
+    .with_disabled(pending);
+    let action = disc.action.clone();
+    // Pending dims toward the stage ground, the egui
+    // 55-percent disc, without an opacity builder.
+    let bg = if pending {
+        disc.bg.mix(props.theme.colors.bg_app, 0.45)
+    } else {
+        disc.bg
+    };
+    let mut element = div()
+        .id(disc.id)
+        .size(px(DISC))
+        .flex_none()
+        .rounded_full()
+        .bg(bg.gpui())
+        .flex()
+        .items_center()
+        .justify_center()
+        .shadow_lg()
+        .child(icons::element(
+            disc.icon,
+            icons::SIZE_TAB,
+            disc.ink,
+            disc.pressed.unwrap_or(false),
+        ));
+    if !pending {
+        element = element.cursor_pointer().on_click(cx.listener(
+            move |this, _event, _window, cx| {
+                on_action(this, action.clone(), cx);
+            },
+        ));
+    }
+    node.apply(element)
+}
+
+// ----------------------------------------------------------------
+// Tests
+// ----------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(
+        id: &str,
+        peer: &str,
+        kind: CallKind,
+        direction: Direction,
+        missed: bool,
+        started_at: i64,
+        duration_secs: u32,
+    ) -> HistoryEntry {
+        HistoryEntry {
+            id: id.to_owned(),
+            peer_id: peer.to_owned(),
+            peer_name: Some(format!("Peer {peer}")),
+            address: None,
+            kind,
+            direction,
+            missed,
+            started_at,
+            duration_secs,
+            group: false,
+        }
+    }
+
+    fn contact(id: &str, name: &str) -> Contact {
+        Contact {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            address: None,
+            subtitle: None,
+            favorite: false,
+            locked: false,
+            group: false,
+            channel: false,
+            avatar: None,
+        }
+    }
+
+    #[test]
+    fn string_tables_are_sorted_paired_and_not_in_the_core_subset() {
+        let en: Vec<&str> = EN.iter().map(|(k, _)| *k).collect();
+        let id: Vec<&str> = ID.iter().map(|(k, _)| *k).collect();
+        assert_eq!(en, id, "the two tables carry the same keys");
+        let mut sorted = en.clone();
+        sorted.sort_unstable();
+        assert_eq!(en, sorted, "binary search needs sorted keys");
+        for key in &en {
+            assert!(
+                i18n::try_t(key, Locale::En).is_none(),
+                "{key} now lives in the core subset; delete the local copy"
+            );
+            assert_ne!(s(key, Locale::En), *key);
+            assert_ne!(s(key, Locale::Id), *key);
+        }
+        // Core keys still resolve through the subset.
+        assert_eq!(s("calls.favorites", Locale::Id), "Favorit");
+        assert_eq!(s("call.accept", Locale::En), "Accept");
+        assert_eq!(s("no.such.key", Locale::En), "no.such.key");
+    }
+
+    #[test]
+    fn durations_read_like_the_reference() {
+        assert_eq!(format_duration_label(0), "0 s");
+        assert_eq!(format_duration_label(45), "45 s");
+        assert_eq!(format_duration_label(120), "2 min");
+        assert_eq!(format_duration_label(131), "2 min 11 s");
+        assert_eq!(format_duration_label(3900), "1 h 5 min");
+        assert_eq!(format_clock(0), "0:00");
+        assert_eq!(format_clock(65), "1:05");
+        assert_eq!(format_clock(3661), "1:01:01");
+    }
+
+    #[test]
+    fn dates_land_on_the_local_day_grid() {
+        // 2026-10-24 18:47 in Makassar (UTC+8).
+        let unix = 1_792_838_820;
+        assert_eq!(date_label(unix, 480), "24/10/2026");
+        assert_eq!(time_label(unix, 480), "18:47");
+        assert_eq!(date_label(unix, 0), "24/10/2026");
+        assert_eq!(time_label(unix, 0), "10:47");
+        assert_eq!(civil_from_days(0), (1970, 1, 1));
+        assert_eq!(relative_day(unix, unix, 480, Locale::En), "Today");
+        assert_eq!(relative_day(unix - 86_400, unix, 480, Locale::Id), "Kemarin");
+        // Three days back inside the week: 2026-10-21 was a
+        // Wednesday.
+        let weekday = relative_day(unix - 3 * 86_400, unix, 480, Locale::En);
+        assert_eq!(weekday, i18n::weekday_name(Locale::En, 3));
+        assert_eq!(relative_day(unix - 30 * 86_400, unix, 480, Locale::En), "24/09/2026");
+    }
+
+    #[test]
+    fn grouping_folds_only_consecutive_same_calls() {
+        let history = vec![
+            entry("1", "a", CallKind::Voice, Direction::Incoming, false, 300, 131),
+            entry("2", "a", CallKind::Voice, Direction::Incoming, false, 200, 89),
+            // Kind differs: never folds, different call-back.
+            entry("3", "a", CallKind::Video, Direction::Incoming, false, 100, 45),
+            entry("4", "b", CallKind::Voice, Direction::Incoming, true, 90, 0),
+            // Same peer as the run, separated by b: separate.
+            entry("5", "a", CallKind::Voice, Direction::Incoming, false, 80, 25),
+        ];
+        let rows = group_calls(&history);
+        assert_eq!(rows.len(), 4);
+        assert_eq!(rows[0].count, 2);
+        assert_eq!(rows[0].count_suffix(), " (2)");
+        assert_eq!(rows[0].entry.id, "1", "status and date are the newest entry's");
+        assert_eq!(rows[1].count, 1);
+        assert_eq!(rows[1].count_suffix(), "");
+        assert_eq!(missed_count(&history), 1);
+        assert_eq!(peer_entries(&history, "a").len(), 4);
+    }
+
+    #[test]
+    fn search_matches_name_username_and_phone_digits() {
+        assert!(search_matches("Alya Prameswari", None, "alya"));
+        assert!(search_matches("Alya Prameswari", None, "@alya"));
+        assert!(search_matches("Alya", Some("+62 812-3456"), "8123456"));
+        assert!(search_matches("+62 812 3456", None, "+62 812"));
+        assert!(!search_matches("Alya", Some("+62 812"), "62"), "two digits never match by number");
+        assert!(!search_matches("Alya", None, "bima"));
+        assert!(search_matches("Alya", None, "  "));
+    }
+
+    #[test]
+    fn favorites_and_picker_follow_the_roster_rules() {
+        let mut fav = contact("1", "Alya");
+        fav.favorite = true;
+        let mut locked = contact("2", "Bima");
+        locked.favorite = true;
+        locked.locked = true;
+        let mut channel = contact("3", "News");
+        channel.favorite = true;
+        channel.channel = true;
+        let plain = contact("4", "Citra");
+        let contacts = vec![fav, locked, channel, plain];
+        let favorites: Vec<&str> =
+            favorite_contacts(&contacts, "").iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(favorites, ["1"]);
+        let targets: Vec<&str> =
+            picker_targets(&contacts, "").iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(targets, ["1", "2", "4"], "channels have no call");
+    }
+
+    #[test]
+    fn visible_rows_filter_search_and_keep_dropped_peers() {
+        let mut dropped = entry("9", "gone", CallKind::Voice, Direction::Incoming, true, 50, 0);
+        dropped.peer_name = Some("Dropped Peer".to_owned());
+        let history = vec![
+            entry("1", "a", CallKind::Voice, Direction::Incoming, false, 300, 10),
+            dropped,
+        ];
+        let contacts = vec![contact("a", "Peer a")];
+        assert_eq!(visible_rows(&history, &contacts, CallFilter::All, "").len(), 2);
+        let missed = visible_rows(&history, &contacts, CallFilter::Missed, "");
+        assert_eq!(missed.len(), 1);
+        assert_eq!(missed[0].entry.peer_id, "gone");
+        // The dropped peer still matches on its own name.
+        assert_eq!(visible_rows(&history, &contacts, CallFilter::All, "dropped").len(), 1);
+        assert!(visible_rows(&history, &contacts, CallFilter::All, "zzz").is_empty());
+    }
+
+    #[test]
+    fn grid_shape_and_split_cover_the_table() {
+        assert_eq!(grid_shape(0), (0, 0));
+        assert_eq!(grid_shape(1), (1, 1));
+        assert_eq!(grid_shape(2), (2, 1));
+        assert_eq!(grid_shape(4), (2, 2));
+        assert_eq!(grid_shape(6), (3, 2));
+        assert_eq!(grid_shape(9), (3, 3));
+        assert_eq!(grid_shape(12), (4, 3));
+        assert_eq!(grid_split(5), (5, 0));
+        assert_eq!(grid_split(12), (12, 0));
+        assert_eq!(grid_split(20), (11, 9));
+        assert_eq!(fit_stage(1280.0, 720.0, 800.0, 600.0), (800.0, 450.0));
+        assert_eq!(fit_stage(0.0, 720.0, 800.0, 600.0), (0.0, 0.0));
+        assert_eq!(fit_stage(f32::NAN, 720.0, 800.0, 600.0), (0.0, 0.0));
+        assert_eq!(tile_edge(440.0), TILE);
+        assert!(tile_edge(200.0) < TILE);
+        assert_eq!(tile_edge(0.0), 0.0);
+    }
+
+    #[test]
+    fn link_shape_and_creator_name_never_paint_a_raw_address() {
+        assert!(link_shaped("https://call.whatsapp.com/video/abc123"));
+        assert!(link_shaped("  https://call.whatsapp.com/voice/abc123  "));
+        assert!(!link_shaped("https://example.com/video/abc"));
+        assert!(!link_shaped("call.whatsapp.com/video/abc"));
+        assert!(!link_shaped("https://call.whatsapp.com/"));
+        assert!(!link_shaped("https://call.whatsapp.com/video/a b"));
+        assert_eq!(link_creator_name(Some("Alya"), Locale::En), "Alya");
+        assert_eq!(link_creator_name(Some("62812@s.whatsapp.net"), Locale::En), "Unknown");
+        assert_eq!(link_creator_name(None, Locale::Id), "Tidak dikenal");
+    }
+
+    #[test]
+    fn dialpad_rules_lead_plus_ceiling_and_submit_range() {
+        let mut dial = DialState::default();
+        dial.press("+");
+        dial.press("+");
+        for digit in ["6", "2", "8", "1", "2", "3", "4"] {
+            dial.press(digit);
+        }
+        assert_eq!(dial.number, "+6281234");
+        assert!(dial.can_submit());
+        dial.press("<");
+        assert_eq!(dial.number, "+628123");
+        assert!(!dial.can_submit(), "six digits cannot submit");
+        dial.press("x");
+        assert_eq!(dial.number, "+628123", "non-keys are eaten");
+        for _ in 0..20 {
+            dial.press("9");
+        }
+        assert_eq!(dial.digit_count(), MAX_PHONE_DIGITS);
+        dial.checking = Some(dial.number.clone());
+        assert!(!dial.can_submit(), "no second lookup in flight");
+    }
+
+    #[test]
+    fn dial_outcomes_stay_distinct_and_stale_answers_drop() {
+        let mut state = CallsState::new();
+        assert!(state.apply(CallsAction::OpenDialpad));
+        for digit in ["6", "2", "8", "1", "2", "3", "4", "5"] {
+            assert!(state.apply(CallsAction::DialKey(digit)));
+        }
+        assert!(!state.apply(CallsAction::DialSubmit), "the caller looks it up");
+        assert_eq!(state.dial.checking.as_deref(), Some("62812345"));
+        assert!(state.apply(CallsAction::DialSubmit), "guard eats the double tap");
+        state.note_dial_not_found("999");
+        assert!(state.dial.checking.is_some(), "stale answer dropped");
+        state.note_dial_not_found("62812345");
+        assert!(state.dial.checking.is_none());
+        assert_eq!(
+            state.dial.not_found_line(Locale::En).as_deref(),
+            Some("62812345 is not on WhatsApp.")
+        );
+        // Editing clears the outcome: it was another number.
+        assert!(state.apply(CallsAction::DialKey("6")));
+        assert!(state.dial.not_found.is_none());
+        state.note_dial_failed("Network error".to_owned());
+        assert_eq!(state.dial.error.as_deref(), Some("Network error"));
+        assert!(state.dial.not_found.is_none(), "failure is never not-found");
+    }
+
+    #[test]
+    fn apply_settles_local_taps_and_hands_back_the_rest() {
+        let mut state = CallsState::new();
+        assert_eq!(state.link_create_kind, CallKind::Video, "egui default");
+        assert!(state.apply(CallsAction::SeeAllFavorites));
+        assert_eq!(state.page, CallsPage::FavoritesAll);
+        assert!(state.apply(CallsAction::Back));
+        assert_eq!(state.page, CallsPage::List);
+        assert!(!state.apply(CallsAction::Back), "no back at the list: the shell's");
+        assert!(state.apply(CallsAction::SetFilter(CallFilter::Missed)));
+        assert!(state.apply(CallsAction::OpenHistoryDetail("a".to_owned())));
+        assert!(state.apply(CallsAction::AskClearPeerHistory));
+        assert_eq!(state.sheet, Sheet::ClearPeerHistory);
+        assert!(!state.apply(CallsAction::ClearPeerHistory("a".to_owned())));
+        assert_eq!(state.page, CallsPage::List);
+        assert_eq!(state.sheet, Sheet::None);
+        // The caller's work returns false, untouched.
+        assert!(!state.apply(CallsAction::StartCall {
+            peer_id: "a".to_owned(),
+            kind: CallKind::Voice,
+        }));
+        assert!(!state.apply(CallsAction::RetryHistory));
+        assert!(!state.apply(CallsAction::OpenChat("a".to_owned())));
+    }
+
+    #[test]
+    fn picker_selection_selects_and_enter_is_the_callers() {
+        let mut state = CallsState::new();
+        assert!(state.apply(CallsAction::OpenNewCallPicker));
+        assert_eq!(state.sheet, Sheet::NewCallPicker);
+        assert!(state.apply(CallsAction::SelectPickerContact("a".to_owned())));
+        assert_eq!(state.picker_selected.as_deref(), Some("a"));
+        assert!(!state.apply(CallsAction::PickerEnter), "Enter dials voice in the caller");
+        assert!(state.apply(CallsAction::CloseSheet));
+        assert!(state.picker_selected.is_none(), "closing clears the selection");
+    }
+
+    #[test]
+    fn link_create_guards_and_approval_rides_to_the_join() {
+        let mut state = CallsState::new();
+        assert!(state.apply(CallsAction::OpenLinkCreate));
+        assert!(state.apply(CallsAction::SetLinkKind(CallKind::Voice)));
+        assert!(state.apply(CallsAction::ToggleLinkApproval));
+        assert!(!state.apply(CallsAction::CreateLink), "the caller creates");
+        assert!(state.link_busy);
+        assert!(state.apply(CallsAction::CreateLink), "guard eats the double tap");
+        state.note_link_created(CreatedLink {
+            url: "https://call.whatsapp.com/voice/abc".to_owned(),
+            kind: CallKind::Voice,
+            approval: true,
+        });
+        assert!(!state.link_busy);
+        assert!(state.apply(CallsAction::CreateLink), "already created");
+        assert_eq!(
+            state.join_approval_for("https://call.whatsapp.com/voice/abc"),
+            Some(true)
+        );
+        assert_eq!(state.join_approval_for("https://call.whatsapp.com/voice/other"), None);
+    }
+
+    #[test]
+    fn link_join_preview_dedupes_and_orphans_on_edit() {
+        let mut state = CallsState::new();
+        assert!(state.apply(CallsAction::OpenLinkJoin));
+        assert!(state.apply(CallsAction::PreviewLink), "empty settles here");
+        assert_eq!(state.link_error.as_deref(), Some("call.link_error_empty"));
+        state.link_input = "https://call.whatsapp.com/video/abc".to_owned();
+        assert!(!state.apply(CallsAction::PreviewLink), "the caller previews");
+        assert!(state.link_busy);
+        assert!(state.apply(CallsAction::PreviewLink), "same text, no repeat dispatch");
+        state.note_link_preview(LinkPreview {
+            url: "https://call.whatsapp.com/video/abc".to_owned(),
+            creator: "Alya".to_owned(),
+            kind: CallKind::Video,
+            waiting_room: true,
+        });
+        assert!(state.standing_preview().is_some());
+        state.link_input = "https://call.whatsapp.com/video/xyz".to_owned();
+        assert!(state.standing_preview().is_none(), "edited past the attempt: orphaned");
+        // Send picker from join returns to join on close.
+        assert!(state.apply(CallsAction::OpenLinkSend {
+            url: "https://call.whatsapp.com/video/abc".to_owned(),
+            from_join: true,
+        }));
+        assert!(state.apply(CallsAction::CloseSheet));
+        assert_eq!(state.sheet, Sheet::LinkJoin);
+    }
+
+    fn incoming(id: &str) -> PendingIncoming {
+        PendingIncoming {
+            call_id: id.to_owned(),
+            peer_id: "a".to_owned(),
+            title: "Alya".to_owned(),
+            kind: CallKind::Voice,
+            group: false,
+            started_at: 100,
+        }
+    }
+
+    #[test]
+    fn incoming_queues_behind_a_live_call_and_presents_after() {
+        let mut state = CallsState::new();
+        assert!(state.note_incoming(incoming("1")));
+        assert_eq!(state.active.as_ref().map(|c| c.phase), Some(CallPhase::Incoming));
+        assert!(state.note_incoming(incoming("2")), "first waiter kept");
+        assert!(!state.note_incoming(incoming("3")), "later offers drop");
+        // Decline is guarded against the double tap.
+        assert!(!state.apply(CallsAction::DeclineCall), "the caller declines");
+        assert!(state.apply(CallsAction::DeclineCall), "pending eats the second tap");
+        let ended = state.note_phase(CallPhase::Ended).expect("ended call returns");
+        assert_eq!(ended.outcome(), CallOutcome::Declined);
+        assert_eq!(
+            state.active.as_ref().map(|c| c.call_id.as_str()),
+            Some("2"),
+            "the waiter presents when the stage clears"
+        );
+        assert!(state.pending_incoming.is_none());
+    }
+
+    #[test]
+    fn outcomes_and_history_records_follow_the_answer_flags() {
+        // Missed: rang, nobody answered.
+        let mut state = CallsState::new();
+        state.note_incoming(incoming("1"));
+        let ended = state.note_phase(CallPhase::Ended).unwrap();
+        assert_eq!(ended.outcome(), CallOutcome::Missed);
+        let record = ended.history_record(999).unwrap();
+        assert!(record.missed);
+        assert_eq!(record.duration_secs, 0, "never connected, no talk time");
+        // Answered elsewhere is not missed.
+        let mut state = CallsState::new();
+        state.note_incoming(incoming("1"));
+        let ended = state.note_ended_elsewhere().unwrap();
+        assert_eq!(ended.outcome(), CallOutcome::AnsweredElsewhere);
+        assert!(!ended.history_record(0).unwrap().missed);
+        // Connected keeps the backend's seconds.
+        let mut state = CallsState::new();
+        let call = ActiveCall::fresh(
+            "9",
+            "a",
+            "Alya",
+            CallKind::Video,
+            CallShape { outgoing: true, group: false, link: false },
+            100,
+        );
+        assert_eq!(call.phase, CallPhase::Ringing);
+        assert!(state.note_outgoing(call));
+        assert!(!state.note_outgoing(ActiveCall::fresh(
+            "10",
+            "b",
+            "Bima",
+            CallKind::Voice,
+            CallShape { outgoing: true, group: false, link: false },
+            100,
+        )), "one call at a time");
+        state.note_phase(CallPhase::Active);
+        state.tick();
+        state.tick();
+        assert_eq!(state.active.as_ref().map(|c| c.seconds), Some(2));
+        let ended = state.note_phase(CallPhase::Ended).unwrap();
+        assert_eq!(ended.outcome(), CallOutcome::Connected);
+        assert_eq!(ended.history_record(42).unwrap().duration_secs, 42);
+        // A link join starts Connecting and leaves no record.
+        let link = ActiveCall::fresh(
+            "11",
+            "",
+            "Call link",
+            CallKind::Video,
+            CallShape { outgoing: true, group: true, link: true },
+            100,
+        );
+        assert_eq!(link.phase, CallPhase::Connecting);
+        assert_eq!(link.status_line(Locale::En), "Waiting for the host to let you in\u{2026}");
+        assert!(link.history_record(10).is_none());
+    }
+
+    #[test]
+    fn optimistic_controls_flip_queue_and_roll_back_in_order() {
+        let mut state = CallsState::new();
+        let mut call = ActiveCall::fresh(
+            "1",
+            "a",
+            "Alya",
+            CallKind::Voice,
+            CallShape { outgoing: true, group: true, link: false },
+            100,
+        );
+        call.phase = CallPhase::Active;
+        call.connected = true;
+        state.active = Some(call);
+        // Two mute flips settle the display, send in caller.
+        assert!(!state.apply(CallsAction::ToggleControl(ControlKind::Mute)));
+        assert!(state.active.as_ref().unwrap().muted);
+        assert!(!state.apply(CallsAction::ToggleControl(ControlKind::Mute)));
+        assert!(!state.active.as_ref().unwrap().muted);
+        let call = state.active.as_mut().unwrap();
+        assert_eq!(call.pending_controls(), [ControlKind::Mute]);
+        // First failure drops: a newer send still decides.
+        assert_eq!(call.fail_control(ControlKind::Mute), Some(FailOutcome::Dropped));
+        assert!(!call.muted, "display untouched while a newer send stands");
+        // Second failure is the last: restore the original.
+        assert_eq!(call.fail_control(ControlKind::Mute), Some(FailOutcome::Restore(false)));
+        assert!(call.pending_controls().is_empty());
+        // A settled send drops its backup quietly.
+        assert!(!state.apply(CallsAction::ToggleControl(ControlKind::Speaker)));
+        let call = state.active.as_mut().unwrap();
+        assert!(call.speaker);
+        call.settle_control(ControlKind::Speaker);
+        assert!(call.pending_controls().is_empty());
+        assert_eq!(call.fail_control(ControlKind::Speaker), None);
+        // Reactions toggle off by tapping the standing one.
+        assert!(!state.apply(CallsAction::SendReaction(REACTIONS[0].to_owned())));
+        assert_eq!(
+            state.active.as_ref().unwrap().my_reaction.as_deref(),
+            Some(REACTIONS[0])
+        );
+        assert!(!state.apply(CallsAction::SendReaction(REACTIONS[0].to_owned())));
+        assert!(state.active.as_ref().unwrap().my_reaction.is_none());
+    }
+
+    #[test]
+    fn controls_refuse_phases_that_cannot_perform_them() {
+        let mut state = CallsState::new();
+        state.note_incoming(incoming("1"));
+        assert!(
+            state.apply(CallsAction::ToggleControl(ControlKind::Mute)),
+            "incoming has no mute disc; the tap is eaten"
+        );
+        assert!(state.apply(CallsAction::SendReaction(REACTIONS[0].to_owned())));
+        assert!(!state.apply(CallsAction::AcceptCall));
+        assert!(state.apply(CallsAction::EndCall), "pending accept eats end");
+    }
+
+    #[test]
+    fn roster_and_waiting_snapshots_settle_their_sends() {
+        let mut call = ActiveCall::fresh(
+            "1",
+            "g",
+            "Group",
+            CallKind::Video,
+            CallShape { outgoing: true, group: true, link: false },
+            100,
+        );
+        call.phase = CallPhase::Active;
+        let mut alya = Participant::new("a", "Alya");
+        alya.reaction = Some(REACTIONS[1].to_owned());
+        call.participants = vec![alya];
+        call.note_invite_send("b");
+        call.stage_participant = Some("gone".to_owned());
+        call.apply_roster(vec![Participant::new("a", "Alya"), Participant::new("b", "Bima")]);
+        assert_eq!(
+            call.participants[0].reaction.as_deref(),
+            Some(REACTIONS[1]),
+            "reactions survive snapshots by id"
+        );
+        assert!(call.pending_controls().is_empty(), "invite settled by the roster");
+        assert!(call.stage_participant.is_none(), "pin clears when its participant left");
+        // Waiting room: approval settles on the sent value,
+        // waiting sends settle when the user leaves the list.
+        call.note_approval_send(true);
+        call.note_waiting_send("w1");
+        call.apply_waiting(WaitingRoom {
+            is_admin: true,
+            approval_required: true,
+            users: vec![WaitingUser { id: "w1".to_owned(), name: "Wulan".to_owned() }],
+        });
+        assert_eq!(call.pending_controls(), [ControlKind::WaitingAdmit]);
+        assert!(call.waiting_pending("w1"));
+        call.apply_waiting(WaitingRoom {
+            is_admin: true,
+            approval_required: true,
+            users: Vec::new(),
+        });
+        assert!(call.pending_controls().is_empty());
+    }
+
+    #[test]
+    fn stage_holder_prefers_sharing_then_pin_then_video() {
+        let mut call = ActiveCall::fresh(
+            "1",
+            "g",
+            "Group",
+            CallKind::Video,
+            CallShape { outgoing: true, group: true, link: false },
+            100,
+        );
+        call.phase = CallPhase::Active;
+        let mut me = Participant::new("me", "You");
+        me.is_self = true;
+        let mut video = Participant::new("v", "Vina");
+        video.video_on = true;
+        let plain = Participant::new("p", "Putra");
+        call.participants = vec![me, plain, video];
+        assert_eq!(call.stage_holder().map(|p| p.id.as_str()), Some("v"));
+        call.stage_participant = Some("p".to_owned());
+        assert_eq!(call.stage_holder().map(|p| p.id.as_str()), Some("p"));
+        call.participants[1].sharing = true;
+        assert_eq!(call.stage_holder().map(|p| p.id.as_str()), Some("p"));
+        assert_eq!(
+            call.stage_caption(Locale::En).as_deref(),
+            Some("Putra is sharing their screen")
+        );
+        assert!(call.stage_on());
+        call.phase = CallPhase::Incoming;
+        assert!(!call.stage_on(), "the incoming prompt is identity and discs");
+    }
+
+    #[test]
+    fn a11y_nodes_for_discs_chips_and_rows_validate_clean() {
+        for node in [
+            a11y::toggle_button("Mute", true),
+            a11y::button("End call"),
+            a11y::tab("Missed", true, 2, 2),
+            a11y::radio("Video call link", true, 1, 2),
+            a11y::switch("Require approval to join", false),
+            a11y::list_item("Alya (2), Yesterday, 18:47", false, 1, 5),
+            a11y::dialog("New call"),
+            a11y::search_input("Search", "", "Search"),
+        ] {
+            assert!(node.validate().is_empty(), "{node:?}");
+        }
+    }
 }
