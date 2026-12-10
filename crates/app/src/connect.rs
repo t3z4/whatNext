@@ -820,13 +820,20 @@ impl App {
                 }
                 let _frame = crate::theme::popup_frame(t).show(ui, |ui| {
                     ui.set_width(size.x - 24.0);
-                    crate::widgets::text_field(
+                    let search_resp = crate::widgets::text_field(
                         ui,
                         t,
                         &mut self.session.country_search,
                         &crate::i18n::t("connect.search_country"),
                         size.x - 48.0,
                     );
+                    // The picker is a combobox: opening it
+                    // lands keyboard focus in the search
+                    // field, so typing, arrows and Enter work
+                    // without a first click into the field.
+                    if !was_open && !exiting {
+                        search_resp.request_focus();
+                    }
                     ui.add_space(SP_2);
                     // Only the visible rows are built
                     // (show_rows): building all ~225 rows
@@ -838,6 +845,49 @@ impl App {
                         .iter()
                         .filter(|c| crate::countries::matches(c, &self.session.country_search))
                         .collect();
+                    // Keyboard highlight over the filtered
+                    // rows: resets to the first match when
+                    // the query changes, arrows move it, and
+                    // Enter picks it, the combobox contract
+                    // the pointer-only list lacked.
+                    let hl_id = egui::Id::unique("country_picker_highlight");
+                    let hl_query_id = egui::Id::unique("country_picker_highlight_query");
+                    let mut highlight = ui.ctx().data(|d| d.get_temp::<usize>(hl_id)).unwrap_or(0);
+                    let hl_query = ui
+                        .ctx()
+                        .data(|d| d.get_temp::<String>(hl_query_id))
+                        .unwrap_or_default();
+                    if hl_query != self.session.country_search || !was_open {
+                        highlight = 0;
+                    }
+                    let mut highlight_moved = false;
+                    if !exiting && search_resp.has_focus() {
+                        let (down, up, enter) = ui.ctx().input(|i| {
+                            (
+                                i.key_pressed(egui::Key::ArrowDown),
+                                i.key_pressed(egui::Key::ArrowUp),
+                                i.key_pressed(egui::Key::Enter),
+                            )
+                        });
+                        if down {
+                            highlight = combobox_highlight(highlight, filtered.len(), 1);
+                            highlight_moved = true;
+                        }
+                        if up {
+                            highlight = combobox_highlight(highlight, filtered.len(), -1);
+                            highlight_moved = true;
+                        }
+                        if enter {
+                            chosen = filtered.get(highlight).copied();
+                        }
+                    }
+                    if highlight >= filtered.len() {
+                        highlight = filtered.len().saturating_sub(1);
+                    }
+                    ui.ctx().data_mut(|d| {
+                        d.insert_temp(hl_id, highlight);
+                        d.insert_temp(hl_query_id, self.session.country_search.clone());
+                    });
                     crate::widgets::show_scroll_rows(
                         ui,
                         "country_list",
@@ -845,13 +895,25 @@ impl App {
                         38.0,
                         filtered.len(),
                         |ui, range| {
-                            for &country in &filtered[range] {
+                            for (offset, &country) in filtered[range.clone()].iter().enumerate() {
+                                let row_index = range.start + offset;
                                 let (row, resp) = ui.allocate_exact_size(
                                     Vec2::new(size.x - 24.0, 38.0),
                                     Sense::click(),
                                 );
                                 let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-                                if resp.hovered() {
+                                resp.widget_info(|| {
+                                    egui::WidgetInfo::selected(
+                                        egui::Role::Button,
+                                        true,
+                                        row_index == highlight,
+                                        format!("{} +{}", country.name, country.dial),
+                                    )
+                                });
+                                if highlight_moved && row_index == highlight {
+                                    ui.scroll_to_rect(row, Some(egui::Align::Center));
+                                }
+                                if resp.hovered() || row_index == highlight {
                                     ui.painter().rect_filled(
                                         row,
                                         CornerRadius::same(t.radius.micro),
@@ -1395,6 +1457,18 @@ fn country_name_galley(
     job.wrap.max_rows = 1;
     job.wrap.overflow_character = Some('…');
     painter.layout_job(job)
+}
+
+/// The combobox highlight after one arrow step: moves by
+/// `delta` inside `len` rows and clamps at both ends (no
+/// wrap, so holding Down rests on the last match instead
+/// of jumping back to the first). An empty list rests at 0.
+fn combobox_highlight(current: usize, len: usize, delta: i32) -> usize {
+    if len == 0 {
+        return 0;
+    }
+    let next = current as i64 + i64::from(delta);
+    next.clamp(0, len as i64 - 1) as usize
 }
 
 fn country_picker_rect(

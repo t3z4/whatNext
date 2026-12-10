@@ -8,6 +8,10 @@ versioning.
 
 ### Changed
 
+- The country picker is a keyboard combobox: opening it
+  focuses the search field, arrow keys move the
+  highlighted match, and Enter picks it
+
 - The Custom Theme radius scale slider wears the
   native track and thumb anatomy
 - The frame failure surface retries from the shared
