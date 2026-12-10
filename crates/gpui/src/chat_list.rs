@@ -201,7 +201,7 @@ fn header<T: 'static>(
             ))
             .child(title);
     }
-    row.child(div().flex_1().child(title))
+    row.child(div().flex_1().min_w(px(0.0)).child(title))
         .child(icon_disc(
             theme,
             "chat-list-menu",
@@ -289,6 +289,7 @@ fn search_pill<T: 'static>(
                 .child(
                     div()
                         .flex_1()
+                        .min_w(px(0.0))
                         .overflow_hidden()
                         .truncate()
                         .text_size(px(theme.type_scale.dialog_body))
@@ -439,6 +440,7 @@ fn archived_entry<T: 'static>(
                 .child(
                     div()
                         .flex_1()
+                        .min_w(px(0.0))
                         .overflow_hidden()
                         .truncate()
                         .text_size(px(theme.type_scale.body))
@@ -562,7 +564,7 @@ fn row_list<T: 'static>(
     on_action: ChatListHandler<T>,
 ) -> Div {
     let count = rows.len();
-    div().flex_1().pt(px(theme.spacing.s1)).child(
+    div().flex_1().min_w(px(0.0)).w_full().pt(px(theme.spacing.s1)).child(
         uniform_list(
             "chat-list-rows",
             count,
@@ -604,6 +606,15 @@ fn chat_row<T: 'static>(
     .apply(
         div()
             .id(("chat-list-row", id.0 as usize))
+            // Full panel width with a shrinkable text column:
+            // without both, the row shrink-wraps to its longest
+            // line, the preview runs past the right edge on a
+            // narrow panel and the trailing time and badge are
+            // pushed out with it (batch 9 media lane finding).
+            // min_w(0) lets name and preview truncate instead,
+            // the same rule the communities overview rows use.
+            .w_full()
+            .min_w(px(0.0))
             .h(px(ROW_H))
             .flex()
             .items_center()
@@ -614,6 +625,7 @@ fn chat_row<T: 'static>(
             .child(
                 div()
                     .flex_1()
+                    .min_w(px(0.0))
                     .overflow_hidden()
                     .pr(px(theme.spacing.s1_5))
                     .flex()
@@ -673,6 +685,7 @@ fn title_line(theme: Theme, row: &RowData) -> Div {
         .child(
             div()
                 .flex_1()
+                .min_w(px(0.0))
                 .overflow_hidden()
                 .truncate()
                 .text_size(px(theme.type_scale.body))
@@ -727,6 +740,7 @@ fn snippet_line(theme: Theme, row: &RowData, locale: Locale) -> Div {
 fn preview_text(theme: Theme, text: String) -> Div {
     div()
         .flex_1()
+        .min_w(px(0.0))
         .overflow_hidden()
         .truncate()
         .text_size(px(theme.type_scale.body2))
@@ -865,6 +879,8 @@ fn empty_state<T: 'static>(
         )
         .child(
             div()
+                .max_w_full()
+                .text_center()
                 .text_size(px(theme.type_scale.body))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(colors.text_primary.gpui())
@@ -873,6 +889,8 @@ fn empty_state<T: 'static>(
     if let Some(caption) = caption {
         column = column.child(
             div()
+                .max_w_full()
+                .text_center()
                 .text_size(px(theme.type_scale.body2))
                 .text_color(colors.text_secondary.gpui())
                 .child(caption),

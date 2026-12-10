@@ -572,6 +572,7 @@ fn encryption_card(theme: Theme) -> Div {
     let colors = theme.colors;
     div()
         .max_w(px(560.0))
+        .min_w(px(0.0))
         .px(px(theme.spacing.s4))
         .py(px(theme.spacing.s2_5))
         .rounded(px(theme.radius.micro))
@@ -587,11 +588,14 @@ fn encryption_card(theme: Theme) -> Div {
         .line_height(px(theme.type_scale.leading_caption))
         .child(icons::element_resting(Icon::Lock, icons::SIZE_ROW, colors.system_text))
         // No core i18n key for the encryption notice yet.
-        .child(
+        // The text column shrinks and wraps inside the card;
+        // as a bare flex child its min-content pushed the
+        // sentence past the stream edge.
+        .child(div().flex_1().min_w(px(0.0)).child(
             "Messages and calls are end-to-end encrypted. Only people \
              in this chat can read, listen to, or share them. Click \
              to learn more.",
-        )
+        ))
 }
 
 /// Typing indicator: an incoming bubble carrying three dots.

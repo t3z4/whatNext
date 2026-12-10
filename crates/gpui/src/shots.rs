@@ -1648,7 +1648,12 @@ mod driver {
             let rows = Rc::clone(&self.rows);
             let list_state = self.list_state.clone();
             let chat = self.model.visible_chats().into_iter().next();
+            // The conversation surface paints 1000 pt wide;
+            // feed that width so the stream margin follows
+            // the settled pane rule instead of the
+            // unknown-width fallback (batch 8 critic).
             Conversation::new(self.theme, chat, rows, list_state)
+                .with_pane_width(1000.0)
                 .render(cx, ignore_conversation)
                 .into_any_element()
         }
@@ -1711,36 +1716,26 @@ mod driver {
             subpage: info_dock::InfoSubpage,
             cx: &mut Context<Self>,
         ) -> gpui::AnyElement {
-            // The group chat carries the members for the
-            // root page; the media sub-page stands on the
-            // direct chat that carries the demo photo, so
-            // both pages paint their full anatomy instead
-            // of an empty state.
-            let chat = if matches!(subpage, info_dock::InfoSubpage::Media(_)) {
-                self.model
-                    .chats()
-                    .iter()
-                    .find(|chat| {
-                        self.model
-                            .messages_for(chat.id)
-                            .iter()
-                            .any(|message| message.kind == MessageKind::Image)
-                    })
-                    .or_else(|| self.model.chats().first())
-            } else {
-                self.model
-                    .chats()
-                    .iter()
-                    .find(|chat| chat.is_group())
-                    .or_else(|| self.model.chats().first())
-            }
-            .expect("demo model carries chats");
+            // Root and media sub-page stand on the same
+            // chat, the direct chat that carries the demo
+            // photo, counted from the same messages: the
+            // root entry row and the gallery behind it then
+            // agree instead of the root printing 0 over a
+            // one-item sub-page (batch 9 finding).
+            let chat = self
+                .model
+                .chats()
+                .iter()
+                .find(|chat| {
+                    self.model
+                        .messages_for(chat.id)
+                        .iter()
+                        .any(|message| message.kind == MessageKind::Image)
+                })
+                .or_else(|| self.model.chats().first())
+                .expect("demo model carries chats");
             let messages = self.model.messages_for(chat.id);
-            let counts = info_dock::MediaCounts {
-                media: messages.iter().filter(|m| m.kind == MessageKind::Image).count(),
-                links: messages.iter().filter(|m| m.body.contains("http")).count(),
-                docs: messages.iter().filter(|m| m.kind == MessageKind::Document).count(),
-            };
+            let counts = info_dock::MediaCounts::from_messages(messages.iter().copied());
             let gallery_owned: Vec<(String, String)> = messages
                 .iter()
                 .filter(|message| message.kind == MessageKind::Image)
