@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use gpui::{prelude::*, App, QuitMode};
-use gpui_app::{live::LiveBackend, r#virtual, shell};
+use gpui_app::{emoji_font, live::LiveBackend, r#virtual, shell};
 
 /// Resident set size of this process from `/proc`, Linux
 /// only; `None` elsewhere rather than a made-up zero.
@@ -192,6 +192,13 @@ fn main() {
     }
     gpui_platform::application().with_quit_mode(QuitMode::LastWindowClosed).run(
         move |cx: &mut App| {
+            // Before the window opens and any text lays
+            // out: a fallback shaped first can enter
+            // GPUI's layout cache, and there is no epoch
+            // hook to invalidate it later (see
+            // emoji_font). Synchronous and never fatal;
+            // the outcome is in the log either way.
+            emoji_font::register(cx);
             shell::register(cx);
             cx.open_window(shell::window_options(), move |window, cx| {
                 cx.new(|cx| {
