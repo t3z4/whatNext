@@ -2106,42 +2106,65 @@ fn pill_button<T: 'static>(
     node.apply(button)
 }
 
-/// A full-width outline button with an icon, the native
-/// portrait section's construction: a hairline ring, the
-/// icon and label in the accent, centred as a group.
-fn outline_button<T: 'static>(
+/// The create channel door as a plain row, the native
+/// construction: a plus disc in the avatar seat so the
+/// label lines up with the channel names above it, no
+/// outline pill and no chevron.
+fn create_row<T: 'static>(
     theme: Theme,
-    id: &'static str,
-    icon: Icon,
-    label: String,
-    action: ChannelsAction,
+    locale: Locale,
     cx: &mut Context<T>,
     on_action: ChannelsHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
+    let label = s("channels.create_action", locale).to_owned();
     let node = a11y::button(label.clone());
-    let button = div()
-        .id(id)
-        .mx(px(theme.spacing.s4))
-        .h(px(42.0))
-        .rounded(px(theme.radius.button_medium))
-        .border_1()
-        .border_color(colors.border.gpui())
+    let row = div()
+        .id("channels-create-row")
+        .min_h(px(ROW_MIN_H))
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s2_5))
         .flex()
         .items_center()
-        .justify_center()
-        .gap(px(theme.spacing.s2))
-        .text_size(px(theme.type_scale.body2))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(colors.accent.gpui())
+        .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
-        .child(icons::element(icon, icons::SIZE_MENU, colors.accent, false))
-        .child(label)
+        .child(
+            div()
+                .w(px(theme.layout.avatar_list))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    div()
+                        .size(px(40.0))
+                        .rounded_full()
+                        .bg(colors.bg_tile.gpui())
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(icons::element(
+                            Icon::Plus,
+                            icons::SIZE_MENU,
+                            colors.text_primary,
+                            false,
+                        )),
+                ),
+        )
+        .child(
+            div()
+                .flex_1()
+                .overflow_hidden()
+                .truncate()
+                .text_size(px(theme.type_scale.body))
+                .text_color(colors.text_primary.gpui())
+                .child(label),
+        )
         .on_click(cx.listener(move |this, _event, _window, cx| {
-            on_action(this, action.clone(), cx);
+            on_action(this, ChannelsAction::OpenPage(ChannelsPage::Create), cx);
         }));
-    node.apply(button)
+    node.apply(row)
 }
 
 /// Avatar: the caller's photo when fetched, else initials
@@ -2989,7 +3012,7 @@ fn followed_row<T: 'static>(
 /// The Channels panel body: the search pill directly
 /// below the header, the account's own rows filtered by
 /// title, then the Find channels door and, while no
-/// search stands, the create outline button. An account
+/// search stands, the plain create row. An account
 /// with no channels gets the composed empty state; a
 /// search matching none of its own says so plainly and
 /// the answer is never a directory suggestion in its
@@ -3082,15 +3105,7 @@ fn followed_body<T: 'static>(
         on_action,
     ));
     if query_empty {
-        body = body.child(div().pt(px(theme.spacing.s4)).child(outline_button(
-            theme,
-            "channels-create-outline",
-            Icon::Plus,
-            s("channels.create_action", locale).to_owned(),
-            ChannelsAction::OpenPage(ChannelsPage::Create),
-            cx,
-            on_action,
-        )));
+        body = body.child(create_row(theme, locale, cx, on_action));
     }
     body
 }

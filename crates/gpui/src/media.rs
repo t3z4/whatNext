@@ -1156,19 +1156,21 @@ impl EmojiCategory {
         }
     }
 
-    /// Category glyph for the selector row.
+    /// Category mark for the selector row, the native
+    /// category vocabulary as vector icons: clock, smiley,
+    /// paw, food, ball, car, bulb, symbols and flag.
     #[must_use]
-    pub const fn glyph(self) -> &'static str {
+    pub const fn icon(self) -> Icon {
         match self {
-            Self::Recent => "\u{25f7}",
-            Self::SmileysPeople => "\u{263a}",
-            Self::AnimalsNature => "\u{273f}",
-            Self::FoodDrink => "\u{2615}",
-            Self::Activity => "\u{26bd}",
-            Self::TravelPlaces => "\u{2708}",
-            Self::Objects => "\u{25a3}",
-            Self::Symbols => "\u{2764}",
-            Self::Flags => "\u{2691}",
+            Self::Recent => Icon::History,
+            Self::SmileysPeople => Icon::Smile,
+            Self::AnimalsNature => Icon::Pets,
+            Self::FoodDrink => Icon::Fastfood,
+            Self::Activity => Icon::SportsSoccer,
+            Self::TravelPlaces => Icon::DirectionsCar,
+            Self::Objects => Icon::Lightbulb,
+            Self::Symbols => Icon::EmojiSymbols,
+            Self::Flags => Icon::Flag,
         }
     }
 }
@@ -2153,7 +2155,7 @@ fn icon_button<T: 'static>(
 fn seek_button<T: 'static>(
     theme: Theme,
     id: &'static str,
-    glyph: &'static str,
+    icon: Icon,
     label: &'static str,
     action: MediaAction,
     cx: &mut Context<T>,
@@ -2169,11 +2171,9 @@ fn seek_button<T: 'static>(
         .flex()
         .items_center()
         .justify_center()
-        .text_color(ON_SCRIM.gpui())
-        .text_size(px(theme.type_scale.heading))
         .cursor_pointer()
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-        .child(glyph)
+        .child(icons::element_resting(icon, icons::SIZE_MENU, ON_SCRIM))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, action.clone(), cx);
         }))
@@ -3576,7 +3576,7 @@ fn viewer_transport<T: 'static>(
         .child(seek_button(
             theme,
             "media-viewer-seek-back",
-            "\u{21ba}",
+            Icon::Replay10,
             "Back 10 seconds",
             MediaAction::ViewerSeekBy(-10),
             cx,
@@ -3618,7 +3618,7 @@ fn viewer_transport<T: 'static>(
         .child(seek_button(
             theme,
             "media-viewer-seek-forward",
-            "\u{21bb}",
+            Icon::Forward10,
             "Forward 10 seconds",
             MediaAction::ViewerSeekBy(10),
             cx,
@@ -3985,11 +3985,15 @@ fn emoji_body<T: 'static>(
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_color(if active { colors.accent } else { colors.text_secondary }.gpui())
                 .when(active, |disc| disc.bg(colors.chip_active.gpui()))
                 .cursor_pointer()
                 .hover(|style| style.bg(colors.bg_search.gpui()))
-                .child(category.glyph())
+                .child(icons::element(
+                    category.icon(),
+                    icons::SIZE_MENU,
+                    if active { colors.accent } else { colors.text_secondary },
+                    active,
+                ))
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, MediaAction::SelectEmojiCategory(category), cx);
                 }))

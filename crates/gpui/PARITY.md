@@ -626,3 +626,58 @@ Main and staging are never touched. PR #624 stays draft.
     panel edges. Still UNVERIFIED: GPU-window
     compositing and frame time, and a per-contact About
     source.
+- Batch 10 channels and composer lane (branch
+  `fix/gpui-channels-composer-batch10`): the batch 8 critic
+  channels gap and the batch 9 recorded glyph gaps on the
+  emoji category selector and the viewer ten-second seek
+  pair.
+  - Channels: the create channel door is a plain row in
+    the native construction (plus disc in the avatar seat,
+    label aligned with the channel names, no outline pill,
+    no chevron). The search glyph and the trailing row
+    marks (verified, mute bell, more-vert) already paint
+    as vector paths and stand confirmed in the capture;
+    no non-ASCII glyph placeholders remain in
+    `channels.rs`.
+  - Composer: the emoji, attach and primary send or mic
+    buttons paint vector icons through the facade instead
+    of text glyphs (selected fills, resting outlines).
+    The attach menu rows already paint vector icons from
+    batch 9 and stand confirmed in the capture.
+  - Emoji picker: the category selector paints vector
+    icons (history, smile, pets, fastfood, sports soccer,
+    directions car, lightbulb, emoji symbols, flag). The
+    skin tone row stays emoji content by design; it
+    renders where a color emoji font stands behind the
+    capture and stays a font gap where none does.
+  - Media viewer: the ten-second seek pair paints the
+    Material replay-10 and forward-10 vector icons
+    instead of arrow glyphs. The captured viewer item is
+    a photo, so the transport row does not stand in the
+    shot; the seek outlines stand proven by the facade
+    path tests and a contact sheet of the new outlines,
+    and their in-viewer placement stays UNVERIFIED until
+    a video item stands in the capture.
+  - Facade: ten Material Symbols Rounded outlines added
+    (history, pets, fastfood, sports_soccer,
+    directions_car, lightbulb, emoji_symbols, flag,
+    replay_10, forward_10), extracted mechanically from
+    the official variable font at the same pinned axes
+    the subset fonts use, codepoints read from its
+    shipped `.codepoints` file; nothing traced or drawn
+    by hand. The facade now carries 128 icons (ten WDS,
+    118 Material, 78 with a distinct filled outline).
+    The ten new codepoints are not in the bundled subset
+    fonts yet, so the egui shell cannot paint them as
+    glyph text until the subset grows; the GPUI paths
+    carry the same provenance either way.
+  - Gate on the worker box: fmt clean, 381 tests passed,
+    clippy clean with and without `headless-shots`, 381
+    tests with `headless-shots` (1 ignored capture).
+    Headless capture re-ran all 48 shots painted, zero
+    black and zero translucent pixels, zero missing
+    tiles; channels paths 12 glyphs 174, composer emoji
+    21/401, composer attach 19/421, media viewer 10/44,
+    in light and dark. Still UNVERIFIED: GPU-window
+    compositing and frame time, the seek pair in a video
+    transport row, and a live QR payload on connect.
