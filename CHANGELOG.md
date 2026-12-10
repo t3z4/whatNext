@@ -10,6 +10,8 @@ versioning.
 
 - Help and About links read as native accent actions
   at the row title size, without the toolkit underline
+- The channel, list and about emoji popups answer the
+  pointer like the composer emoji grid
 - The business hours editor picks each day mode from
   the native menu and edits times in the shared field
 - The event form steppers and calendar wear the native
