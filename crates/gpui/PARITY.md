@@ -4222,3 +4222,31 @@ Main and staging are never touched. PR #624 stays draft.
   UNVERIFIED: the Indonesian deep settings paint on a
   real desktop GPU window; the headless CPU raster
   proves layout, tokens and text, not GPU compositing.
+- Batch 25 windows check lane (branch
+  `chore/gpui-wincheck25`, base `8f8747d`): the
+  integrated tree check the batch 23 integration could
+  not rerun, re-proven on the tree as it stands after
+  the batch 24 macOS tray port rewrote the tray cfg
+  gates. On its own lane box (folk-upstash-wincheck25,
+  balanced-tetra-04659, created for this lane because
+  the batch 23 box was busy with another lane; cloned
+  at `8f8747d`, real mingw-w64 from apt with windres
+  rather than the zig cc wrappers, rustc stable
+  1.100.1 through the repo toolchain file, `-j 2`),
+  `cargo check -p gpui-app --target
+  x86_64-pc-windows-gnu` exits 0 in three
+  configurations: default (2m 14s), `headless-shots`
+  (17.42s), and `whatsapp`, the shipping feature with
+  the archive and protocol stack (5m 34s). The only
+  warnings in any of the three are the two manifest
+  warnings for `camera` and `macos-url` missing
+  `[lints]` to inherit `[workspace.lints]`, both
+  deliberate and documented in their manifests: those
+  crates hold the unsafe surface the workspace lints
+  forbid. No unused, dead-code or cfg warnings stand,
+  so no code fix was needed and this entry is the
+  whole change. Still UNVERIFIED: every Windows
+  runtime path. No Windows machine ran this build, so
+  the tray icon, the Run-key autostart, the protocol
+  keys and the camera capture remain compile-proven
+  only, not behavior-proven.
