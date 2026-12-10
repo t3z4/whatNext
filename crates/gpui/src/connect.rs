@@ -761,11 +761,12 @@ pub type ConnectHandler<T> = fn(&mut T, ConnectAction, &mut Context<T>);
 // View values the caller snapshots per frame
 // ----------------------------------------------------------------
 
-/// A QR module matrix, row-major, `width` modules a side. The
-/// caller encodes the payload (the platform state holds the
-/// payload string; encoding is a backend concern) and hands
-/// the matrix over only while [`ConnectState::can_show_qr`]
-/// holds, so a stale payload can never paint.
+/// A QR module matrix, row-major, `width` modules a side.
+/// The caller may hand a pre-encoded matrix over only while
+/// [`ConnectState::can_show_qr`] holds; when it hands none,
+/// the slot encodes the platform state's standing payload
+/// itself through [`qr_matrix_for_payload`], so a stale
+/// payload can never paint either way.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QrMatrix {
     /// Modules a side.
@@ -795,6 +796,15 @@ impl QrMatrix {
         self.width > 0 && self.modules.len() == self.width * self.width
     }
 
+    /// The backend encoder's matrix, converted: the
+    /// backend crate owns QR encoding (`backend::qr_matrix`,
+    /// the `qrcode` crate already in the workspace), so the
+    /// surface adds no encoder dependency of its own.
+    #[must_use]
+    pub fn from_backend(matrix: backend::QrMatrix) -> Self {
+        Self { width: matrix.size, modules: matrix.modules }
+    }
+
     /// One row as horizontal dark runs `(start, length)`, so
     /// the painter emits a handful of rects per row instead of
     /// one element per module.
@@ -821,6 +831,16 @@ impl QrMatrix {
         }
         runs
     }
+}
+
+/// Encode one pairing payload into the paintable matrix,
+/// through the backend crate's encoder. `None` when the
+/// payload does not fit a QR code, which real pairing
+/// payloads always do; the slot then keeps its waiting
+/// words instead of painting a broken code.
+#[must_use]
+pub fn qr_matrix_for_payload(payload: &str) -> Option<QrMatrix> {
+    backend::qr_matrix(payload).ok().map(QrMatrix::from_backend)
 }
 
 /// One country in the picker.
@@ -1725,6 +1745,14 @@ fn qr_main<T: 'static>(
     if view.state.can_show_qr() {
         if let Some(matrix) = view.qr.filter(|matrix| matrix.is_valid()) {
             return qr_slot(pal, matrix, QR_SLOT);
+        }
+        // No pre-encoded matrix handed over: encode the
+        // standing payload the gate just approved. The
+        // payload is the server-issued string the live
+        // adapter cached from the wire QrCode event, never
+        // a demo or stale code (can_show_qr is the gate).
+        if let Some(matrix) = view.state.qr_payload.as_deref().and_then(qr_matrix_for_payload) {
+            return qr_slot(pal, &matrix, QR_SLOT);
         }
     }
     let slot = div()
@@ -3865,6 +3893,20 @@ mod tests {
         assert_eq!(matrix.row_runs(9), Vec::<(usize, usize)>::new());
         assert!(QrMatrix::from_rows(&["##", "#"]).is_none());
         assert!(QrMatrix::from_rows(&[]).is_none());
+    }
+
+    #[test]
+    fn qr_payload_encodes_through_the_backend_encoder() {
+        // A pairing-shaped payload encodes to a real,
+        // paintable matrix with finder patterns, the same
+        // matrix the backend encoder produces.
+        let payload = "2@FAKE0PAYLOAD,AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+        let matrix = qr_matrix_for_payload(payload).expect("encodes");
+        assert!(matrix.is_valid());
+        assert!(matrix.width >= 21);
+        assert!(matrix.modules[0], "finder pattern starts dark");
+        assert_eq!(matrix, QrMatrix::from_backend(backend::qr_matrix(payload).unwrap()));
+        assert!(qr_matrix_for_payload(&"x".repeat(10_000)).is_none());
     }
 
     #[test]

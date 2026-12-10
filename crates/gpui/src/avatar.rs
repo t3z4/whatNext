@@ -23,10 +23,12 @@
 //!
 //! The tint pairs live in [`crate::theme`]. Which slot an
 //! identity lands in is UNVERIFIED against native (the egui
-//! table says the same): [`seed_for`] is a stable name hash so
-//! one identity keeps one hue across surfaces and sessions
-//! until the model carries the backend `avatar_seed`, at which
-//! point callers pass it to [`seeded`] and the hash retires.
+//! table says the same): the model now carries
+//! `avatar_seed` (derived from the JID by the live adapter,
+//! the egui derivation, since the wire carries no seed), and
+//! callers whose row has it pass it to [`seeded`].
+//! [`seed_for`] stays only for surfaces whose row type has
+//! no seed yet.
 //!
 //! Photo states follow the egui three-state rule as far as
 //! the GPUI model can express it: a photo source paints the
@@ -35,7 +37,11 @@
 //! a failed load or no source paints the default form, which
 //! is only honest for an identity known to have no picture.
 
-use gpui::{div, img, prelude::*, px, AnyElement, FontWeight, ImageSource, ObjectFit};
+use std::sync::Arc;
+
+use gpui::{
+    div, img, prelude::*, px, AnyElement, FontWeight, Image, ImageFormat, ImageSource, ObjectFit,
+};
 
 use crate::icons::{self, Icon};
 use crate::theme::{AvatarPair, Theme};
@@ -158,6 +164,45 @@ pub fn seeded(
     }
 }
 
+/// An [`ImageSource`] for encoded profile photo bytes, the
+/// shape the backend delivers (`AvatarBytes`, JPEG as
+/// served; the demo photo is PNG). The format is sniffed
+/// from the magic bytes, never assumed from the caller;
+/// bytes no known format claims return `None` and the
+/// caller paints the default form, the same honesty a
+/// failed decode gets from the facade's fallback.
+#[must_use]
+pub fn photo_source(bytes: &[u8]) -> Option<ImageSource> {
+    let format = if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        ImageFormat::Jpeg
+    } else if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]) {
+        ImageFormat::Png
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        ImageFormat::Webp
+    } else if bytes.starts_with(b"GIF8") {
+        ImageFormat::Gif
+    } else {
+        return None;
+    };
+    Some(ImageSource::Image(Arc::new(Image::from_bytes(format, bytes.to_vec()))))
+}
+
+/// [`seeded`] for a row whose photo is encoded bytes, the
+/// model shape (`Chat.photo`): sniff, then paint through
+/// the one facade.
+#[must_use]
+pub fn seeded_bytes(
+    theme: Theme,
+    name: &str,
+    kind: AvatarKind,
+    photo: Option<&[u8]>,
+    size: f32,
+    seed: u8,
+) -> AnyElement {
+    let source = photo.and_then(photo_source);
+    seeded(theme, name, kind, source.as_ref(), size, seed)
+}
+
 /// The photo-less form: the kind's mark on its disc (or the
 /// community rounded square). Glyph proportions are the egui
 /// painter's: silhouette and channel span 0.67 of the disc,
@@ -231,6 +276,18 @@ mod tests {
     fn seed_is_stable_per_identity() {
         assert_eq!(seed_for("Alya Prameswari"), seed_for(" alya prameswari "));
         assert_ne!(seed_for("Alya"), seed_for("Bima"));
+    }
+
+    #[test]
+    fn photo_source_sniffs_the_encoded_format() {
+        // The demo PNG and a JPEG header both claim a
+        // source; unknown or empty bytes claim none, so
+        // the default form paints instead of a broken img.
+        assert!(photo_source(crate::model::DEMO_PHOTO_PNG).is_some());
+        assert!(photo_source(&[0xff, 0xd8, 0xff, 0xe0, 0, 0]).is_some());
+        assert!(photo_source(b"RIFF\x00\x00\x00\x00WEBP").is_some());
+        assert!(photo_source(b"not an image").is_none());
+        assert!(photo_source(&[]).is_none());
     }
 
     #[test]

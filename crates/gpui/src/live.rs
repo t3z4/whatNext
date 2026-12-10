@@ -27,6 +27,15 @@
 //!   from its roster chat row, a community's unread count is the
 //!   sum of its subgroup chats, and a call's peer name is the chat
 //!   title when the roster knows it, else the raw JID.
+//! * Identity details are fetched per shown row, never in
+//!   bulk: `request_contact_details` sends the wire
+//!   `FetchContactAbout` and `FetchAvatar` once per direct
+//!   chat, and the answers (`ContactAbout`, `ContactInfo`,
+//!   `AvatarBytes`, `AvatarMissing`, `AvatarUnavailable`,
+//!   `AvatarChanged`) land on the row's `about` and `photo`.
+//!   The pairing `QrCode` payload is cached with its expiry
+//!   for the connect surface; `QrExpired`, link and logout
+//!   retire it, so a dead code never paints as scannable.
 //! * Fields the port model cannot carry are dropped at this
 //!   boundary and listed in `PARITY.md`: media references and
 //!   thumbnails, poll and event payloads beyond a text label,
@@ -144,6 +153,21 @@ fn minutes(unix_seconds: i64) -> i64 {
     unix_seconds.div_euclid(60)
 }
 
+/// The avatar tint seed for one wire identity. The wire
+/// carries no seed (`LiveChat` has no such field); the
+/// core model's `avatar_seed` is derived in the egui app
+/// as `jid_id(jid) % 251` over an FNV-1a hash of the JID,
+/// and this is that same derivation, so both apps tint
+/// one identity with one hue. Whether native assigns the
+/// same slot stays UNVERIFIED, as the egui table records.
+fn avatar_seed(jid: &str) -> u8 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in jid.bytes() {
+        hash = (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    (hash % 251) as u8
+}
+
 struct ChatEntry {
     chat: Chat,
     /// Last-message preview text from the roster row. The port
@@ -159,6 +183,23 @@ struct ChatEntry {
     /// one arrives. The roster row carries no presence.
     presence: String,
     typing: bool,
+    /// About fetch state: requested or answered. The answer
+    /// itself is `chat.about`; an empty answer (unset or
+    /// privacy-refused, indistinguishable on the wire)
+    /// still counts as answered, so the row is not re-asked
+    /// every paint.
+    about_asked: bool,
+    /// Avatar fetch state, the egui funnel's marks: asked
+    /// (in flight or answered with bytes), or missing (the
+    /// negative answer stands for the session; a transport
+    /// failure clears `avatar_asked` so a later shown row
+    /// retries, caller-driven, never a per-paint storm).
+    avatar_asked: bool,
+    avatar_missing: bool,
+    /// The picture's server id from the last answer, the
+    /// change token a `ContactInfo` picture id compares
+    /// against before the cached bytes are trusted.
+    picture_id: Option<String>,
 }
 
 impl ChatEntry {
@@ -314,6 +355,8 @@ pub struct LiveBackend {
     calls: BTreeMap<String, Call>,
     call_peers: BTreeMap<String, String>,
     settings: Settings,
+    /// The standing pairing QR payload and when it dies.
+    qr: Option<(String, std::time::Instant)>,
     privacy: BTreeMap<String, String>,
     search: Option<ArchiveSearch>,
 }
@@ -344,6 +387,7 @@ impl LiveBackend {
             calls: BTreeMap::new(),
             call_peers: BTreeMap::new(),
             settings: Settings::default(),
+            qr: None,
             privacy: BTreeMap::new(),
             search: None,
         }
@@ -427,11 +471,13 @@ impl LiveBackend {
         match event {
             WireEvent::Connected { account } => {
                 self.connected = true;
+                self.qr = None;
                 self.account = Some(account);
                 self.pending.push(PortEvent::Connected);
             }
             WireEvent::LoggedOut => {
                 self.connected = false;
+                self.qr = None;
                 self.pending.push(PortEvent::Disconnected);
             }
             WireEvent::ConnectionLost { reason } => {
@@ -638,6 +684,83 @@ impl LiveBackend {
                     started_at: at,
                 });
             }
+            WireEvent::QrCode { payload, valid_for } => {
+                self.qr = Some((payload, std::time::Instant::now() + valid_for));
+            }
+            WireEvent::QrExpired => {
+                self.qr = None;
+            }
+            WireEvent::ContactAbout { chat_jid, about } => {
+                self.apply_about(&chat_jid, &about);
+            }
+            WireEvent::ContactInfo { chat_jid, info } => {
+                if let Some(info) = info {
+                    if let Some(about) = info.about.as_deref() {
+                        self.apply_about(&chat_jid, about);
+                    } else if let Some(entry) = self.chats.get_mut(&chat_jid) {
+                        entry.about_asked = true;
+                    }
+                    // A picture id that moved past the cached
+                    // bytes retires them; the next shown row
+                    // refetches. No id at all claims nothing.
+                    if let Some(entry) = self.chats.get_mut(&chat_jid) {
+                        if info.picture_id.is_some()
+                            && entry.picture_id.is_some()
+                            && entry.picture_id != info.picture_id
+                        {
+                            entry.chat.photo = None;
+                            entry.avatar_asked = false;
+                            entry.avatar_missing = false;
+                            entry.picture_id = info.picture_id;
+                        }
+                    }
+                } else if let Some(entry) = self.chats.get_mut(&chat_jid) {
+                    entry.about_asked = true;
+                }
+            }
+            WireEvent::ContactInfoFailed { chat_jid, message } => {
+                // Nothing is known; release the mark so a
+                // later shown row may ask again.
+                if let Some(entry) = self.chats.get_mut(&chat_jid) {
+                    entry.about_asked = false;
+                }
+                self.last_error = Some(message);
+            }
+            WireEvent::AvatarBytes { jid, picture_id, bytes } => {
+                if let Some(entry) = self.chats.get_mut(&jid) {
+                    entry.chat.photo = Some(Arc::from(bytes));
+                    entry.picture_id = picture_id;
+                    entry.avatar_asked = true;
+                    entry.avatar_missing = false;
+                    let snapshot = entry.chat.clone();
+                    self.pending.push(PortEvent::ChatUpserted(snapshot));
+                }
+            }
+            WireEvent::AvatarMissing { jid } => {
+                if let Some(entry) = self.chats.get_mut(&jid) {
+                    entry.chat.photo = None;
+                    entry.avatar_asked = true;
+                    entry.avatar_missing = true;
+                    let snapshot = entry.chat.clone();
+                    self.pending.push(PortEvent::ChatUpserted(snapshot));
+                }
+            }
+            WireEvent::AvatarUnavailable { jid } => {
+                // Retryable, never cached as a negative.
+                if let Some(entry) = self.chats.get_mut(&jid) {
+                    entry.avatar_asked = false;
+                }
+            }
+            WireEvent::AvatarChanged { jid } => {
+                if let Some(entry) = self.chats.get_mut(&jid) {
+                    entry.chat.photo = None;
+                    entry.picture_id = None;
+                    entry.avatar_asked = false;
+                    entry.avatar_missing = false;
+                    let snapshot = entry.chat.clone();
+                    self.pending.push(PortEvent::ChatUpserted(snapshot));
+                }
+            }
             WireEvent::OwnProfile(profile) => {
                 self.own_jid = profile.jid;
                 self.own_lid = profile.lid;
@@ -645,6 +768,7 @@ impl LiveBackend {
                     self.settings.profile_name = profile.name;
                 }
                 self.settings.about = profile.about;
+                self.settings.own_photo = profile.photo.map(Arc::from);
                 let snapshot = self.settings.clone();
                 self.pending.push(PortEvent::SettingsChanged(snapshot));
             }
@@ -658,6 +782,20 @@ impl LiveBackend {
             // host draining the channel itself sees them before
             // feeding the rest through here.
             _ => {}
+        }
+    }
+
+    /// One About answer onto its row: trimmed, empty reads
+    /// as no About (unset, privacy-refused and failed are
+    /// one answer on the wire), and the row counts as
+    /// answered either way.
+    fn apply_about(&mut self, chat_jid: &str, about: &str) {
+        if let Some(entry) = self.chats.get_mut(chat_jid) {
+            let about = about.trim();
+            entry.chat.about = if about.is_empty() { None } else { Some(about.to_owned()) };
+            entry.about_asked = true;
+            let snapshot = entry.chat.clone();
+            self.pending.push(PortEvent::ChatUpserted(snapshot));
         }
     }
 
@@ -680,6 +818,15 @@ impl LiveBackend {
         let favorite = previous.is_some_and(|entry| entry.chat.favorite);
         let presence = previous.map_or_else(String::new, |entry| entry.presence.clone());
         let typing = previous.is_some_and(|entry| entry.typing);
+        // Identity details the roster row does not carry
+        // survive its upserts: About, photo and their fetch
+        // marks belong to the identity, not the roster row.
+        let about = previous.and_then(|entry| entry.chat.about.clone());
+        let photo = previous.and_then(|entry| entry.chat.photo.clone());
+        let about_asked = previous.is_some_and(|entry| entry.about_asked);
+        let avatar_asked = previous.is_some_and(|entry| entry.avatar_asked);
+        let avatar_missing = previous.is_some_and(|entry| entry.avatar_missing);
+        let picture_id = previous.and_then(|entry| entry.picture_id.clone());
         let mut entry = ChatEntry {
             chat: Chat {
                 id,
@@ -693,6 +840,9 @@ impl LiveBackend {
                     ChatKind::Direct
                 },
                 subtitle: String::new(),
+                about,
+                avatar_seed: avatar_seed(&live.jid),
+                photo,
                 unread_count: live.unread,
                 pinned: live.pinned,
                 archived: live.archived,
@@ -707,6 +857,10 @@ impl LiveBackend {
             ephemeral_secs: live.ephemeral_secs,
             presence,
             typing,
+            about_asked,
+            avatar_asked,
+            avatar_missing,
+            picture_id,
         };
         entry.refresh_subtitle();
         let snapshot = entry.chat.clone();
@@ -730,6 +884,9 @@ impl LiveBackend {
                     name: live.chat_jid.clone(),
                     kind: ChatKind::Direct,
                     subtitle: String::new(),
+                    about: None,
+                    avatar_seed: avatar_seed(&live.chat_jid),
+                    photo: None,
                     unread_count: 0,
                     pinned: false,
                     archived: false,
@@ -744,6 +901,10 @@ impl LiveBackend {
                 ephemeral_secs: 0,
                 presence: String::new(),
                 typing: false,
+                about_asked: false,
+                avatar_asked: false,
+                avatar_missing: false,
+                picture_id: None,
             };
             self.chats.insert(live.chat_jid.clone(), entry);
         }
@@ -1655,6 +1816,60 @@ impl BackendPort for LiveBackend {
         Ok(())
     }
 
+    fn request_contact_details(&mut self, ids: &[ChatId]) -> BackendResult<()> {
+        self.poll();
+        for id in ids {
+            let Ok(jid) = self.chat_jid(*id) else { continue };
+            // Mark first, send second, release the mark when
+            // the command never left: a dead channel must
+            // not strand the fetch-once mark for the session.
+            let (ask_about, ask_avatar, community) = {
+                let Some(entry) = self.chats.get_mut(&jid) else { continue };
+                // About is a direct-chat fact; the photo
+                // funnel serves groups and communities too,
+                // keyed by the same JID (a community parent
+                // is flagged so the backend reads the
+                // Community target).
+                let ask_about = entry.wire_kind == LiveChatKind::Dm && !entry.about_asked;
+                let ask_avatar = !entry.avatar_asked && !entry.avatar_missing;
+                if ask_about {
+                    entry.about_asked = true;
+                }
+                if ask_avatar {
+                    entry.avatar_asked = true;
+                }
+                (ask_about, ask_avatar, entry.is_parent)
+            };
+            if ask_about
+                && self.send(WireCommand::FetchContactAbout { chat_jid: jid.clone() }).is_err()
+            {
+                if let Some(entry) = self.chats.get_mut(&jid) {
+                    entry.about_asked = false;
+                    entry.avatar_asked = false;
+                }
+                return Err(BackendError::Unavailable("backend worker is gone".to_owned()));
+            }
+            if ask_avatar
+                && self.send(WireCommand::FetchAvatar { jid: jid.clone(), community }).is_err()
+            {
+                if let Some(entry) = self.chats.get_mut(&jid) {
+                    entry.avatar_asked = false;
+                }
+                return Err(BackendError::Unavailable("backend worker is gone".to_owned()));
+            }
+        }
+        Ok(())
+    }
+
+    fn qr_payload(&self) -> Option<String> {
+        // An expired payload is dead even if no QrExpired
+        // landed yet: never hand out a code past its window.
+        self.qr
+            .as_ref()
+            .filter(|(_, deadline)| std::time::Instant::now() < *deadline)
+            .map(|(payload, _)| payload.clone())
+    }
+
     fn drain_events(&mut self) -> Vec<PortEvent> {
         self.poll();
         std::mem::take(&mut self.pending)
@@ -1735,6 +1950,117 @@ mod tests {
         let chat_id = live.chats(ChatFilter::All, "")[0].id;
         live.drain_events();
         (live, cmd_rx, chat_id)
+    }
+
+    #[test]
+    fn contact_details_fetch_once_and_answers_land_on_the_row() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        // Seed is the egui JID derivation, stable per identity.
+        assert_eq!(live.chat(chat_id).unwrap().avatar_seed, avatar_seed(DM));
+        assert!(live.chat(chat_id).unwrap().about.is_none());
+        live.request_contact_details(&[chat_id]).unwrap();
+        let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert_eq!(sent.len(), 2, "one About fetch and one avatar fetch: {sent:?}");
+        assert!(matches!(&sent[0], WireCommand::FetchContactAbout { chat_jid } if chat_jid == DM));
+        assert!(
+            matches!(&sent[1], WireCommand::FetchAvatar { jid, community: false } if jid == DM)
+        );
+        // Fetch-once: a second shown-row ask sends nothing.
+        live.request_contact_details(&[chat_id]).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 0);
+        live.apply_wire_event(WireEvent::ContactAbout {
+            chat_jid: DM.to_owned(),
+            about: "  Available (test contact)  ".to_owned(),
+        });
+        live.apply_wire_event(WireEvent::AvatarBytes {
+            jid: DM.to_owned(),
+            picture_id: Some("pic-1".to_owned()),
+            bytes: vec![0xff, 0xd8, 0xff, 1, 2, 3],
+        });
+        let chat = live.chat(chat_id).unwrap();
+        assert_eq!(chat.about.as_deref(), Some("Available (test contact)"));
+        assert_eq!(chat.photo.as_deref(), Some(&[0xff, 0xd8, 0xff, 1, 2, 3][..]));
+        // A roster upsert keeps the identity details.
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_400,
+        )));
+        let chat = live.chat(chat_id).unwrap();
+        assert_eq!(chat.about.as_deref(), Some("Available (test contact)"));
+        assert!(chat.photo.is_some());
+        // AvatarChanged retires the bytes and the marks, so
+        // the next shown row refetches the photo only.
+        live.apply_wire_event(WireEvent::AvatarChanged { jid: DM.to_owned() });
+        assert!(live.chat(chat_id).unwrap().photo.is_none());
+        live.request_contact_details(&[chat_id]).unwrap();
+        let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert_eq!(sent.len(), 1);
+        assert!(matches!(&sent[0], WireCommand::FetchAvatar { .. }));
+        // A missing answer is a session negative; an
+        // unavailable answer is retryable.
+        live.apply_wire_event(WireEvent::AvatarMissing { jid: DM.to_owned() });
+        live.request_contact_details(&[chat_id]).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 0);
+    }
+
+    #[test]
+    fn empty_about_and_unavailable_avatar_stay_honest() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        live.request_contact_details(&[chat_id]).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 2);
+        live.apply_wire_event(WireEvent::ContactAbout {
+            chat_jid: DM.to_owned(),
+            about: String::new(),
+        });
+        // Empty is an answer (unset or privacy), not a
+        // presence line relabelled as About.
+        let chat = live.chat(chat_id).unwrap();
+        assert!(chat.about.is_none());
+        live.apply_wire_event(WireEvent::AvatarUnavailable { jid: DM.to_owned() });
+        live.request_contact_details(&[chat_id]).unwrap();
+        let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert_eq!(sent.len(), 1, "only the avatar retries: {sent:?}");
+        assert!(matches!(&sent[0], WireCommand::FetchAvatar { .. }));
+    }
+
+    #[test]
+    fn qr_payload_is_cached_until_expiry_or_link() {
+        let (mut live, _cmd_rx, _chat_id) = seeded();
+        assert_eq!(live.qr_payload(), None);
+        live.apply_wire_event(WireEvent::QrCode {
+            payload: "2@FAKEPAYLOAD".to_owned(),
+            valid_for: std::time::Duration::from_secs(60),
+        });
+        assert_eq!(live.qr_payload().as_deref(), Some("2@FAKEPAYLOAD"));
+        live.apply_wire_event(WireEvent::QrExpired);
+        assert_eq!(live.qr_payload(), None);
+        live.apply_wire_event(WireEvent::QrCode {
+            payload: "2@DEAD".to_owned(),
+            valid_for: std::time::Duration::ZERO,
+        });
+        assert_eq!(live.qr_payload(), None, "past its window is dead");
+        live.apply_wire_event(WireEvent::QrCode {
+            payload: "2@LIVE".to_owned(),
+            valid_for: std::time::Duration::from_secs(60),
+        });
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        assert_eq!(live.qr_payload(), None, "link retires the payload");
+    }
+
+    #[test]
+    fn own_profile_photo_lands_in_settings() {
+        let (mut live, _cmd_rx, _chat_id) = seeded();
+        live.apply_wire_event(WireEvent::OwnProfile(backend::OwnProfile {
+            name: "Me".to_owned(),
+            jid: "10000000000@s.whatsapp.net".to_owned(),
+            lid: String::new(),
+            about: "Hey".to_owned(),
+            username: None,
+            photo: Some(vec![0xff, 0xd8, 0xff, 9]),
+        }));
+        assert_eq!(live.settings().own_photo.as_deref(), Some(&[0xff, 0xd8, 0xff, 9][..]));
     }
 
     #[test]

@@ -10,11 +10,28 @@
 //! previews, and tests fully deterministic.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 pub const MAX_PINNED_CHATS: usize = 3;
 const MINUTES_PER_DAY: i64 = 24 * 60;
 /// Day 3 of the demo epoch, 18:42.
 const DEMO_NOW_MINUTES: i64 = 3 * MINUTES_PER_DAY + 18 * 60 + 42;
+
+/// Demo-only profile photo (a generated 48x48 PNG, not a
+/// real person's picture) so the demo dataset exercises
+/// the same encoded-bytes photo path live `AvatarBytes`
+/// answers take. Never used outside the demo dataset.
+pub const DEMO_PHOTO_PNG: &[u8] = &[
+    137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 48, 0, 0, 0, 48, 8, 6,
+    0, 0, 0, 87, 2, 249, 135, 0, 0, 0, 136, 73, 68, 65, 84, 120, 156, 237, 215, 177, 17, 128, 32,
+    20, 4, 81, 106, 160, 3, 59, 50, 38, 181, 49, 75, 49, 180, 28, 59, 144, 18, 16, 254, 141, 135,
+    206, 6, 23, 10, 251, 50, 76, 185, 172, 247, 151, 151, 220, 1, 0, 220, 1, 0, 220, 1, 0, 220, 1,
+    0, 220, 1, 0, 212, 7, 94, 231, 222, 220, 180, 128, 39, 241, 106, 132, 4, 208, 19, 174, 134, 0,
+    136, 196, 43, 16, 33, 128, 34, 62, 138, 0, 0, 0, 0, 0, 0, 0, 134, 63, 86, 33, 34, 247, 243, 22,
+    250, 5, 96, 4, 162, 186, 147, 63, 50, 247, 0, 184, 215, 5, 88, 142, 237, 181, 1, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 48, 63, 160, 2, 123, 2, 86, 19, 214, 225, 31, 188, 0, 0, 0, 0, 73, 69, 78, 68,
+    174, 66, 96, 130,
+];
 
 // ---------------------------------------------------------------------------
 // Identifiers
@@ -51,6 +68,19 @@ pub struct Chat {
     pub kind: ChatKind,
     /// Presence line for direct chats, member summary for groups.
     pub subtitle: String,
+    /// The contact's About (text status), when a backend
+    /// answer carried one. `None` means unknown or unset:
+    /// presence in `subtitle` is never relabelled as About.
+    pub about: Option<String>,
+    /// Avatar tint seed, the core model's `avatar_seed`
+    /// space (0..251). The wire `LiveChat` carries no seed;
+    /// the live adapter derives it from the JID exactly as
+    /// the egui app does, and the demo data seeds by id.
+    pub avatar_seed: u8,
+    /// Encoded profile photo bytes (JPEG as served), when
+    /// the backend delivered a picture. Shared, so snapshot
+    /// clones never copy the bytes.
+    pub photo: Option<Arc<[u8]>>,
     pub unread_count: u32,
     pub pinned: bool,
     pub archived: bool,
@@ -67,6 +97,9 @@ impl Chat {
             name: name.to_owned(),
             kind,
             subtitle: subtitle.to_owned(),
+            about: None,
+            avatar_seed: ((id.wrapping_mul(53)) % 251) as u8,
+            photo: None,
             unread_count: 0,
             pinned: false,
             archived: false,
@@ -278,6 +311,9 @@ pub enum Privacy {
 pub struct Settings {
     pub profile_name: String,
     pub about: String,
+    /// The own account's encoded profile photo bytes, when
+    /// the backend read one back (`OwnProfile.photo`).
+    pub own_photo: Option<Arc<[u8]>>,
     pub theme: Theme,
     pub notifications_enabled: bool,
     pub message_preview_in_notifications: bool,
@@ -292,6 +328,7 @@ impl Default for Settings {
         Self {
             profile_name: "You".to_owned(),
             about: "Hey there! I am using whatNext.".to_owned(),
+            own_photo: None,
             theme: Theme::Dark,
             notifications_enabled: true,
             message_preview_in_notifications: true,
@@ -338,6 +375,12 @@ impl DemoModel {
         let at = |days: i64, hour: i64, minute: i64| days * day + hour * 60 + minute;
 
         let mut alya = Chat::new(1, "Alya Prameswari", ChatKind::Direct, "online", at(3, 18, 40));
+        // Demo About lines and one demo photo, labelled as
+        // demo data: they stand in the same fields the live
+        // adapter fills from ContactAbout and AvatarBytes,
+        // so surfaces paint demo and live through one path.
+        alya.about = Some("Slicing interfaces, one panel at a time.".to_owned());
+        alya.photo = Some(Arc::from(DEMO_PHOTO_PNG));
         alya.pinned = true;
         alya.favorite = true;
         alya.unread_count = 2;
@@ -354,9 +397,11 @@ impl DemoModel {
             "last seen today at 16:12",
             at(3, 16, 12),
         );
+        bimo.about = Some("Trail run on Sunday, siapa ikut?".to_owned());
         bimo.favorite = true;
 
         let mut citra = Chat::new(4, "Citra Lestari", ChatKind::Direct, "online", at(3, 9, 31));
+        citra.about = Some("New sketchbook, same studio.".to_owned());
         citra.unread_count = 1;
 
         let mut family =

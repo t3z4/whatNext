@@ -31,7 +31,10 @@
 //! | [`Channel`] | `LiveChannel` |
 //! | [`Community`] | core `Community` / `CommunityOverview` |
 //! | [`Call`] | `CallRecord` / core `CallEntry` (missed is a flag there, a direction here) |
-//! | [`Settings`] | own profile plus privacy commands |
+//! | [`Settings`] | own profile (name, About, photo bytes) plus privacy commands |
+//! | `Chat.about` / `Chat.photo` | `FetchContactAbout` / `FetchAvatar` answers (`ContactAbout`, `AvatarBytes`) |
+//! | `Chat.avatar_seed` | derived from the JID, the egui derivation; the wire carries no seed |
+//! | pairing QR | wire `QrCode` payload, encoded by `backend::qr_matrix` |
 //! | [`SearchHit`] | store `SearchHit` |
 //!
 //! Two deliberate differences from the real boundary. First, reads are
@@ -231,6 +234,33 @@ pub trait BackendPort {
     /// is a no-op; the live adapter sends its connect command.
     fn connect(&mut self) -> BackendResult<()> {
         Ok(())
+    }
+
+    /// Asks the backend for the About line and profile
+    /// photo of the named direct chats, the rows a picker
+    /// or list is about to paint. Fetch-once per identity:
+    /// an answered or in-flight chat is skipped, and the
+    /// answers land on the chat rows themselves (`about`,
+    /// `photo`) with a [`BackendEvent::ChatUpserted`]. The
+    /// demo backend carries its demo About and photo in
+    /// the model already, so the default is a no-op; the
+    /// live adapter sends `FetchContactAbout` and
+    /// `FetchAvatar` per chat, never a bulk roster fetch
+    /// (the egui picker's rule: only rows actually shown
+    /// are asked about).
+    fn request_contact_details(&mut self, _ids: &[ChatId]) -> BackendResult<()> {
+        Ok(())
+    }
+
+    /// The current pairing QR payload, while one stands
+    /// unexpired and unscanned. The demo backend issues
+    /// none and says so; the live adapter caches the
+    /// wire `QrCode` payload until it expires, links, or
+    /// logs out. The connect surface encodes it through
+    /// `backend::qr_matrix`, the encoder the backend
+    /// crate already owns.
+    fn qr_payload(&self) -> Option<String> {
+        None
     }
 
     /// Asks for the channel and community lists after linking.

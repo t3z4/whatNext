@@ -16,11 +16,15 @@
 //! New contact, New broadcast list, then Message yourself when
 //! the caller knows the own identity) over the contacts in
 //! alphabetical sections, the About line as the row's second
-//! line whenever the caller supplies one. The demo and live
-//! roster models carry no per-contact About yet (their chat
-//! subtitle is presence, not About), so those rows honestly
-//! stand name-only until a real About source lands; presence
-//! is never relabelled as About to fill the line. A query that reads as a phone number or an
+//! line whenever the caller supplies one. The source is
+//! real now: the model chat carries `about` (the live
+//! adapter fills it from `FetchContactAbout` answers, the
+//! demo dataset carries labelled demo lines), and
+//! [`Contact::from_chat`] is the one mapping a caller
+//! builds picker rows with, so the About line paints from
+//! backend data and presence is never relabelled as About
+//! to fill it. A row whose About has not been fetched yet
+//! stands name-only until the answer lands. A query that reads as a phone number or an
 //! `@username` earns the native lookup row instead of a dead
 //! end, and the lookup outcomes stay distinct in the state: in
 //! flight, a definitive not-on-WhatsApp answer, a username key
@@ -310,6 +314,27 @@ impl Contact {
             about: String::new(),
             chat_id: None,
             saved: true,
+            blocked: false,
+        }
+    }
+
+    /// The picker row for one roster direct chat: name and
+    /// About from the model chat (the About the backend
+    /// answered, empty until fetched), keyed by the chat
+    /// id until the caller stamps the wire identity. This
+    /// is the mapping the shell builds its contacts with;
+    /// hand-built literals that blank the About are the
+    /// batch 10 debt this replaces.
+    #[must_use]
+    pub fn from_chat(chat: &crate::model::Chat) -> Self {
+        Self {
+            id: chat.id.0.to_string(),
+            name: chat.name.clone(),
+            phone: String::new(),
+            username: String::new(),
+            about: chat.about.clone().unwrap_or_default(),
+            chat_id: Some(chat.id),
+            saved: false,
             blocked: false,
         }
     }
@@ -4471,6 +4496,19 @@ mod tests {
 
     /// Sections file alphabetically case-folded, `#` last,
     /// and a blocked contact is never offered.
+    #[test]
+    fn from_chat_carries_the_backend_about_line() {
+        let model = crate::model::DemoModel::demo();
+        let alya = model.chat(crate::model::ChatId(1)).unwrap();
+        let contact = Contact::from_chat(alya);
+        assert_eq!(contact.name, "Alya Prameswari");
+        assert_eq!(contact.about, "Slicing interfaces, one panel at a time.");
+        assert_eq!(contact.chat_id, Some(crate::model::ChatId(1)));
+        // A chat with no About answer stands name-only.
+        let dimas = model.chat(crate::model::ChatId(6)).unwrap();
+        assert_eq!(Contact::from_chat(dimas).about, "");
+    }
+
     #[test]
     fn sections_order_and_hide_blocked() {
         let mut blocked = contact("3", "Bella");
