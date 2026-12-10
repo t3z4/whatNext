@@ -1025,9 +1025,6 @@ pub struct SettingsDeepState {
     pub page: SettingsPage,
     /// Account: security notifications switch.
     pub security_notifications: bool,
-    /// Account: two-step verification standing state, read
-    /// back from the account by the caller.
-    pub two_step_enabled: bool,
     /// Privacy: last seen audience.
     pub last_seen: Audience,
     /// Privacy: online audience (its own group on the
@@ -1152,7 +1149,6 @@ impl Default for SettingsDeepState {
         Self {
             page: SettingsPage::Root,
             security_notifications: false,
-            two_step_enabled: false,
             last_seen: Audience::Everyone,
             online: OnlineAudience::Everyone,
             profile_photo: Audience::Everyone,
@@ -2670,7 +2666,9 @@ fn account_body<T: 'static>(
             "settings-account-two-step",
             Icon::Key,
             "Two-step verification",
-            if state.two_step_enabled { "On" } else { "Off" }.to_string(),
+            // No backend read-back carries the standing
+            // state, so the row never claims On or Off.
+            "Add an extra layer of security".to_string(),
             SettingsAction::TwoStepVerification,
             cx,
             on_action,

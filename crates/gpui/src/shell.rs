@@ -5864,22 +5864,43 @@ impl Shell {
             return;
         }
         // Everything `apply` leaves to the caller and the
-        // shell cannot run yet says so, by name.
-        let what = match action {
-            SettingsAction::ChangeNumber => "Change number",
-            SettingsAction::TwoStepVerification => "Two-step verification",
-            SettingsAction::RequestAccountInfo => "Account info report",
-            SettingsAction::DeleteAccount => "Delete account",
-            SettingsAction::PickWallpaperPhoto => "Wallpaper photo picker",
-            SettingsAction::BackUpNow => "Chat backup",
-            SettingsAction::ExportChat => "Export chat",
+        // shell cannot run yet says so, with the specific
+        // reason. The account rows have no command in the
+        // backend contract at all: WhatsApp keeps them on
+        // the primary phone, so the toast points there
+        // instead of promising a linked-device flow.
+        let reason = match action {
+            SettingsAction::ChangeNumber => {
+                "Changing your number is not available in whatNext yet. \
+                 Use WhatsApp on your phone to change your number."
+            }
+            SettingsAction::TwoStepVerification => {
+                "Two-step verification cannot be managed in whatNext yet. \
+                 Use WhatsApp on your phone to turn it on or change your PIN."
+            }
+            SettingsAction::RequestAccountInfo => {
+                "Requesting account info is not available in whatNext yet. \
+                 Use WhatsApp on your phone to request your account report."
+            }
+            SettingsAction::DeleteAccount => {
+                "Deleting your account is not available in whatNext yet. \
+                 Use WhatsApp on your phone if you want to delete your account."
+            }
+            SettingsAction::BackUpNow => {
+                "Chat backup is not available in whatNext yet. \
+                 Your chats stay in the encrypted archive on this device."
+            }
+            SettingsAction::ExportChat => {
+                "Exporting a chat is not available in whatNext yet."
+            }
             SettingsAction::ClearVideoCache
             | SettingsAction::ClearDownloads
-            | SettingsAction::ClearChatMedia(_) => "Manage storage",
-            SettingsAction::EditGradientStop { .. } => "Gradient stop editing",
-            _ => "Settings action",
+            | SettingsAction::ClearChatMedia(_) => {
+                "Manage storage is not available without a linked account's folders."
+            }
+            _ => "That settings action is not available in this build yet.",
         };
-        self.unavailable(what, cx);
+        self.toast(ToastKind::Info, reason.to_owned(), None, cx);
     }
 
     /// Blocked chat ids in the order the settings page
