@@ -592,19 +592,19 @@ jobs:
           ref: refs/heads/main
 
       - name: Download Linux artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: whatNext-linux-x86_64
           path: artifacts/linux
 
       - name: Download Windows artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: whatNext-windows-x86_64-setup
           path: artifacts/windows
 
       - name: Download macOS artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: whatNext-macos-arm64
           path: artifacts/macos
