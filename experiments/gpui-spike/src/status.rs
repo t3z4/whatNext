@@ -440,7 +440,7 @@ pub enum MediaFetch {
 /// caller's image (a video's poster) with the caption band
 /// over the stage foot; anything else reads as its typed
 /// kind label.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone)]
 pub enum StatusKind {
     /// A text status: body, wire background, protocol font.
     Text {
@@ -537,7 +537,7 @@ pub struct StatusViewer {
 
 /// One status, mine or a contact's. The caller owns the
 /// feed; this module groups, orders and paints it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone)]
 pub struct StatusItem {
     /// Protocol message id, unique in the feed.
     pub id: String,
@@ -606,7 +606,7 @@ impl StatusItem {
 
 /// One contact the audience picker offers: DM partners plus
 /// saved contacts, the Settings editor's set.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone)]
 pub struct StatusContact {
     /// Identity the audience list stores.
     pub id: String,
@@ -780,7 +780,7 @@ pub enum FeedLoad {
 
 /// A file staged in the composer: name, size line and
 /// decoded preview, caller-supplied after its pick.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone)]
 pub struct StagedMedia {
     /// File name for the chip.
     pub name: String,
@@ -1418,7 +1418,7 @@ pub enum ViewerTick {
 
 /// The composer overlay's state: the stage (text or staged
 /// media), its draft, tools and sheets.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Clone, Default)]
 pub struct ComposerState {
     /// Staged photo or video; `None` is the text stage.
     pub staged: Option<StagedMedia>,
@@ -1455,7 +1455,7 @@ impl ComposerState {
 /// menus, the muted section, the picker, and the two
 /// overlays. Feed, contacts and the audience record stay
 /// with the caller and arrive per frame in [`StatusProps`].
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Clone, Default)]
 pub struct StatusState {
     /// Panel page.
     pub page: Page,
@@ -3383,7 +3383,7 @@ fn picker_chips<T: 'static>(
             );
             let node = a11y::button(label);
             let chip = div()
-                .id(("status-picker-chip", id.clone()))
+                .id(format!("status-picker-chip-{id}"))
                 .h(px(34.0))
                 .pl(px(theme.spacing.s2))
                 .pr(px(theme.spacing.s1))
@@ -3483,7 +3483,7 @@ fn picker_rows<T: 'static>(
             let _ = (index, total);
             let id = contact.id.clone();
             let row = div()
-                .id(("status-picker-row", id.clone()))
+                .id(format!("status-picker-row-{id}"))
                 .h(px(PICKER_ROW_H))
                 .px(px(theme.spacing.s4))
                 .flex()
@@ -4133,7 +4133,7 @@ fn progress_segments(
     run_len: usize,
     index: usize,
     item: &StatusItem,
-) -> Div {
+) -> Stateful<Div> {
     let theme = props.theme;
     let viewer = props.state.viewer.as_ref();
     let elapsed = viewer.map_or(0.0, |viewer| viewer.elapsed_secs);

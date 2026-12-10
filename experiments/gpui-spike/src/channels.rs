@@ -455,7 +455,7 @@ impl LoadState {
 /// metadata the roster cannot say (role, follower count,
 /// verified flag, invite code), the egui panel's split
 /// joined into one record for painting.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone)]
 pub struct ChannelEntry {
     /// Stable id, the channel JID (`...@newsletter`) in
     /// live mode.
@@ -634,7 +634,7 @@ impl Poll {
 /// One channel update in the stream, caller-resolved.
 /// Reaction and poll counters arrive as live updates over
 /// the body, the backend's `LiveChannelCounters` shape.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone)]
 pub struct Post {
     /// Stable id, the server id in live mode.
     pub id: String,
@@ -680,7 +680,7 @@ impl Post {
 /// a name, and only what the caller truly carries. The
 /// sample carries names only in the egui dock; a photo
 /// paints only when the caller resolved one.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone)]
 pub struct Person {
     /// Stable id, the user JID or LID in live mode.
     pub id: String,
@@ -1287,7 +1287,7 @@ pub fn unread_total(entries: &[ChannelEntry]) -> u32 {
 /// set once the created event lands (the egui pending
 /// picture pattern). Leaving the page keeps the draft,
 /// name, description and preview alike.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Clone, Default)]
 pub struct CreateDraft {
     /// Channel name as typed.
     pub name: String,
@@ -1583,7 +1583,7 @@ pub type ChannelsHandler<T> = fn(&mut T, ChannelsAction, &mut Context<T>);
 /// posts, people) stays with the caller and is passed per
 /// frame in [`ChannelsProps`], so it can be rebuilt
 /// without stale copies.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct ChannelsState {
     /// The open page.
     pub page: ChannelsPage,
@@ -1919,7 +1919,7 @@ impl ChannelsState {
 /// Everything one frame of the channels surfaces paints.
 /// Every list is the caller's; an empty list renders its
 /// empty state, never invented channels or posts.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct ChannelsProps<'a> {
     /// Tokens for the active scheme.
     pub theme: Theme,
@@ -3950,7 +3950,7 @@ fn post_media<T: 'static>(
     );
     let post_id = post.id.clone();
     let tile = div()
-        .id(("channels-post-media", post.id.clone()))
+        .id(format!("channels-post-media-{post_id}"))
         .w_full()
         .h(px(240.0))
         .rounded(px(theme.radius.small))

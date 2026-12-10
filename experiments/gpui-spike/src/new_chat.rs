@@ -2341,7 +2341,7 @@ fn search_pill<T: 'static>(
 }
 
 /// An alphabetical or named section header.
-fn section_header(theme: Theme, label: String) -> Div {
+fn section_header(theme: Theme, label: String) -> Stateful<Div> {
     a11y::heading(label.clone(), 2).apply(
         div()
             .id(("new-chat-section", label.bytes().fold(0usize, |acc, b| acc * 31 + b as usize)))
@@ -2358,7 +2358,7 @@ fn section_header(theme: Theme, label: String) -> Div {
 /// The inline notice line (cap refusals, lookup outcomes,
 /// form errors): danger ink for failures, secondary for
 /// standing information.
-fn notice_line(theme: Theme, text: String, danger: bool) -> Div {
+fn notice_line(theme: Theme, text: String, danger: bool) -> Stateful<Div> {
     let ink = if danger {
         theme.colors.danger
     } else {
@@ -2894,7 +2894,7 @@ fn contact_list<T: 'static>(
             position += 1;
         }
     }
-    list
+    div().flex_1().flex().flex_col().child(list)
 }
 
 /// The picker body: action rows, the lookup block, then
@@ -3161,6 +3161,7 @@ fn group_info_body<T: 'static>(
         colors.text_primary
     };
     let mut col = div()
+        .id("new-chat-group-info-scroll")
         .flex_1()
         .overflow_y_scroll()
         .flex()
@@ -3244,7 +3245,7 @@ fn group_info_body<T: 'static>(
         ));
     }
     let _ = locale;
-    col
+    div().flex_1().flex().flex_col().child(col)
 }
 
 // ----------------------------------------------------------------
@@ -3332,6 +3333,7 @@ fn contact_form_body<T: 'static>(
     );
     let dial_label = country.map_or_else(String::new, |c| format!("+{}", c.dial));
     let mut col = div()
+        .id("new-chat-contact-form-scroll")
         .flex_1()
         .overflow_y_scroll()
         .flex()
@@ -3509,7 +3511,7 @@ fn contact_form_body<T: 'static>(
         }
     }
     let _ = locale;
-    col
+    div().flex_1().flex().flex_col().child(col)
 }
 
 /// The switch track and thumb, the native geometry: a
@@ -3605,7 +3607,7 @@ fn country_body<T: 'static>(
             .child(check_seat(theme, selected)),
         );
     }
-    list
+    div().flex_1().flex().flex_col().child(list)
 }
 
 // ----------------------------------------------------------------
@@ -3984,7 +3986,7 @@ fn label_chats_body<T: 'static>(
         list = list.child(row);
     }
     let _ = locale;
-    list
+    div().flex_1().flex().flex_col().child(list)
 }
 
 /// The label editor body: the name field with the standing
@@ -4003,6 +4005,7 @@ fn label_editor_body<T: 'static>(
     let colors = theme.colors;
     let draft = &state.label_draft;
     let mut col = div()
+        .id("new-chat-label-editor-scroll")
         .flex_1()
         .overflow_y_scroll()
         .flex()
@@ -4063,7 +4066,7 @@ fn label_editor_body<T: 'static>(
         );
     }
     let _ = locale;
-    col.child(swatches)
+    div().flex_1().flex().flex_col().child(col.child(swatches))
 }
 
 // ----------------------------------------------------------------
@@ -4183,7 +4186,7 @@ fn starred_body<T: 'static>(
         ));
         list = list.child(row);
     }
-    list
+    div().flex_1().flex().flex_col().child(list)
 }
 
 /// The blocked body: the block-a-contact row first, then

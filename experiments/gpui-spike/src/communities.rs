@@ -1288,7 +1288,7 @@ impl CommunitiesState {
 /// Everything one frame of the Communities surfaces
 /// paints. Every list is the caller's; an empty list
 /// renders its empty state, never invented communities.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct CommunitiesProps<'a> {
     /// Tokens for the active scheme.
     pub theme: Theme,
@@ -1311,6 +1311,21 @@ pub struct CommunitiesProps<'a> {
     /// The create page's picked photo, once the caller
     /// decoded it; `None` keeps the camera disc.
     pub create_photo: Option<&'a ImageSource>,
+}
+
+impl std::fmt::Debug for CommunitiesProps<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CommunitiesProps")
+            .field("theme", &self.theme)
+            .field("locale", &self.locale)
+            .field("state", &self.state)
+            .field("communities", &self.communities)
+            .field("load", &self.load)
+            .field("own_addresses", &self.own_addresses)
+            .field("live_mode", &self.live_mode)
+            .field("create_photo", &self.create_photo.map(|_| "<image>"))
+            .finish()
+    }
 }
 
 impl<'a> CommunitiesProps<'a> {
