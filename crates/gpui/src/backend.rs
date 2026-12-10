@@ -44,6 +44,8 @@
 //! | poll / event send | wire `CreatePoll` / `CreateEvent` from the attach drafts |
 //! | media / location / contact send | wire `SendMedia` / `SendLocation` / `SendContact`, minted id and `Sending` echo live |
 //! | forward / download | wire `ForwardMessage` (dispatch only, no optimistic copy) / `DownloadMedia` answered by `MediaSaved` |
+//! | voice note send / recording state / played / fetch | wire `SendMedia` voice kind, `SetRecording`, `MarkAsPlayed`, `FetchVoice` answered by `VoiceBytes` |
+//! | message edit | wire `EditMessage` (channel posts `EditChannelUpdate`), optimistic with `EditMessageFailed` rollback |
 //! | contact cards | direct chats whose address is a phone number, the egui contact picker's roster rule |
 //! | self chat | the own JID from `OwnProfile`, row filed on first open |
 //! | [`Label`] | `LiveLabel` plus chat associations (`LabelEdited`, `ChatLabelChanged`) |
@@ -285,6 +287,20 @@ pub enum BackendEvent {
     /// [`BackendEvent::ActionFailed`] with the wire's
     /// words instead.
     MediaSaved { message_id: MessageId, path: String },
+    /// A message's body was edited, by this shell's
+    /// write confirmed back from the wire
+    /// (`MessageEdited`) or by the sender on another
+    /// device. A refused edit answers
+    /// [`BackendEvent::ActionFailed`] after the
+    /// optimistic body rolls back.
+    MessageEdited { chat_id: ChatId, message_id: MessageId },
+    /// A voice fetch for playback finished (the wire
+    /// `VoiceBytes`); the decrypted bytes travel in
+    /// memory only, never to disk.
+    VoiceBytes { message_id: MessageId, bytes: Vec<u8> },
+    /// A voice fetch for playback failed (the wire
+    /// `VoiceFetchFailed`), in user words.
+    VoiceFetchFailed { message_id: MessageId, message: String },
     /// Settings were replaced; theme and privacy readers re-render.
     SettingsChanged(Settings),
     /// The label set or one association changed, by this
@@ -746,6 +762,10 @@ pub enum OutgoingMediaKind {
     /// An audio file, not a voice note.
     Audio,
     Sticker,
+    /// A recorded voice note (push-to-talk): wire
+    /// voice kind, `audio/ogg; codecs=opus`, no caption
+    /// and no file name, the egui recording send.
+    Voice,
 }
 
 /// One media send as the composer stages it: the bytes
@@ -762,10 +782,17 @@ pub struct OutgoingMedia {
     pub caption: String,
     /// File name for documents.
     pub file_name: Option<String>,
-    /// Duration in seconds for video and GIF; 0 unknown.
+    /// Duration in seconds for video, GIF and voice
+    /// notes; 0 unknown.
     pub seconds: u32,
     /// View-once wrapper, photos and videos only.
     pub view_once: bool,
+    /// The recording's measured waveform bars for a
+    /// voice note, filed on the echo bubble; the wire
+    /// send carries the bytes and length only, the
+    /// receiving clients read their waveform from the
+    /// note itself.
+    pub waveform: Option<Vec<u8>>,
 }
 
 /// One contact the contact picker may send as a card:
@@ -1231,6 +1258,54 @@ pub trait BackendPort {
     /// session wording. The default refuses.
     fn download_media(&mut self, _id: MessageId) -> BackendResult<()> {
         Err(BackendError::Unsupported("download media"))
+    }
+
+    /// Edits one of my own text messages. The live
+    /// adapter dispatches the wire `EditMessage` first
+    /// (a channel post edits through
+    /// `EditChannelUpdate`, the egui two-contract rule)
+    /// and applies the new body optimistically with the
+    /// edited mark; an `EditMessageFailed` restores the
+    /// previous body and mark and answers
+    /// [`BackendEvent::ActionFailed`]. The demo backend
+    /// applies at once. An empty replacement refuses.
+    /// The default refuses.
+    fn edit_message(&mut self, _id: MessageId, _new_body: &str) -> BackendResult<()> {
+        Err(BackendError::Unsupported("message editing"))
+    }
+
+    /// States or pauses the recording chat state for
+    /// one chat while a voice note is being recorded,
+    /// the wire `SetRecording` lifecycle: recording on
+    /// start and resume, paused on pause, send and
+    /// cancel. Fire-and-forget, like typing. The demo
+    /// backend accepts and states nothing. The default
+    /// refuses.
+    fn set_recording(&mut self, _chat_id: ChatId, _recording: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("voice messages"))
+    }
+
+    /// Records an incoming voice note as played here
+    /// and dispatches the played receipt, the wire
+    /// `MarkAsPlayed` (a group note names its author).
+    /// Playback actually starting is the one dispatch
+    /// point; own notes earn no receipt and only the
+    /// local record stands. The demo backend takes the
+    /// local record. The default refuses.
+    fn mark_voice_played(&mut self, _id: MessageId) -> BackendResult<()> {
+        Err(BackendError::Unsupported("voice messages"))
+    }
+
+    /// Fetches a voice note's bytes for playback, the
+    /// wire `FetchVoice` with the archived reference
+    /// the adapter kept beside the message. The answer
+    /// lands as [`BackendEvent::VoiceBytes`] or
+    /// [`BackendEvent::VoiceFetchFailed`]; view-once
+    /// notes refuse before any dispatch. The demo
+    /// backend holds no note bytes and refuses in the
+    /// egui test-mode wording. The default refuses.
+    fn fetch_voice(&mut self, _id: MessageId) -> BackendResult<()> {
+        Err(BackendError::Unsupported("voice messages"))
     }
 
     /// The standing composer draft of one chat, empty
@@ -2905,6 +2980,20 @@ impl BackendPort for DemoBackend {
         if media.data.is_empty() {
             return Err(BackendError::Invalid("That attachment is empty."));
         }
+        if media.kind == OutgoingMediaKind::Voice {
+            // The demo voice bubble with the recorded
+            // length and waveform, the egui demo send;
+            // the bytes themselves are not stored, a
+            // note is not a photo.
+            let waveform = media.waveform.clone().map(std::sync::Arc::from);
+            let id = self
+                .model
+                .send_voice_to(chat_id, media.seconds, waveform)
+                .ok_or(BackendError::UnknownChat(chat_id))?;
+            self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
+            self.push_chat_upsert(chat_id);
+            return Ok(id);
+        }
         let (kind, body) = match media.kind {
             OutgoingMediaKind::Photo
             | OutgoingMediaKind::Video
@@ -2912,6 +3001,7 @@ impl BackendPort for DemoBackend {
             | OutgoingMediaKind::Sticker => {
                 (crate::model::MessageKind::Image, media.caption.trim().to_owned())
             }
+            OutgoingMediaKind::Voice => unreachable!("voice sends file above"),
             OutgoingMediaKind::Document | OutgoingMediaKind::Audio => (
                 crate::model::MessageKind::Document,
                 media
@@ -2998,6 +3088,50 @@ impl BackendPort for DemoBackend {
         // The demo session holds no media file to save,
         // the egui demo download's own refusal.
         Err(BackendError::Invalid("That media is not available in this session."))
+    }
+
+    fn edit_message(&mut self, id: MessageId, new_body: &str) -> BackendResult<()> {
+        let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
+        if new_body.trim().is_empty() {
+            return Err(BackendError::EmptyMessage);
+        }
+        let chat_id = message.chat_id;
+        self.model.edit_message(id, new_body.trim());
+        self.events.push(BackendEvent::MessageEdited { chat_id, message_id: id });
+        self.push_chat_upsert(chat_id);
+        Ok(())
+    }
+
+    fn set_recording(&mut self, chat_id: ChatId, _recording: bool) -> BackendResult<()> {
+        // No peer stands behind the demo roster, so the
+        // recording state has nowhere to go; accepting
+        // keeps the composer's lifecycle whole.
+        self.require_chat(chat_id)?;
+        Ok(())
+    }
+
+    fn mark_voice_played(&mut self, id: MessageId) -> BackendResult<()> {
+        if self.model.message(id).is_none() {
+            return Err(BackendError::UnknownMessage(id));
+        }
+        self.model.mark_voice_played(id);
+        Ok(())
+    }
+
+    fn fetch_voice(&mut self, id: MessageId) -> BackendResult<()> {
+        let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
+        if message.view_once {
+            return Err(BackendError::Invalid(
+                "View once voice message. For your privacy, it opens only on your phone.",
+            ));
+        }
+        // Demo notes are scripted fixtures with no audio
+        // behind them; that is said plainly instead of
+        // animating a playhead over nothing, the egui
+        // demo rule. A note recorded in this session
+        // plays from the shell's own byte cache and
+        // never reaches this fetch.
+        Err(BackendError::Invalid("Voice messages cannot be played in test mode."))
     }
 
     fn set_message_starred(&mut self, id: MessageId, starred: bool) -> BackendResult<()> {
@@ -4492,6 +4626,84 @@ mod tests {
     }
 
     #[test]
+    fn voice_send_edit_recording_and_played() {
+        let mut backend = DemoBackend::demo();
+        backend.drain_events();
+        // A recorded note files the voice bubble with
+        // its length and waveform, no stored bytes.
+        let note = OutgoingMedia {
+            kind: OutgoingMediaKind::Voice,
+            data: vec![1, 2, 3],
+            mime: "audio/ogg; codecs=opus".to_owned(),
+            caption: String::new(),
+            file_name: None,
+            seconds: 7,
+            view_once: false,
+            waveform: Some(vec![10, 50, 100]),
+        };
+        let id = backend.send_media(ChatId(1), &note).unwrap();
+        let sent = backend.messages(ChatId(1)).unwrap().pop().unwrap();
+        assert_eq!(sent.id, id);
+        assert_eq!(sent.kind, crate::model::MessageKind::Voice);
+        assert_eq!(sent.voice_secs, 7);
+        assert_eq!(sent.voice_waveform.as_deref(), Some([10, 50, 100].as_slice()));
+        assert!(sent.media_bytes.is_none());
+        assert_eq!(sent.preview(), "Voice message: 0:07");
+        // Recording state accepts; the demo fetch
+        // refuses in the test-mode wording.
+        backend.set_recording(ChatId(1), true).unwrap();
+        backend.set_recording(ChatId(1), false).unwrap();
+        assert!(backend.set_recording(ChatId(999), true).is_err());
+        assert_eq!(
+            backend.fetch_voice(id),
+            Err(BackendError::Invalid("Voice messages cannot be played in test mode."))
+        );
+        // The incoming demo note takes the played
+        // record.
+        let incoming = backend
+            .messages(ChatId(4))
+            .unwrap()
+            .into_iter()
+            .find(|message| message.kind == crate::model::MessageKind::Voice)
+            .unwrap();
+        assert!(!incoming.voice_played);
+        backend.mark_voice_played(incoming.id).unwrap();
+        assert!(
+            backend
+                .messages(ChatId(4))
+                .unwrap()
+                .into_iter()
+                .find(|message| message.id == incoming.id)
+                .unwrap()
+                .voice_played
+        );
+        // Editing applies the body and the mark, and
+        // answers the edited event.
+        let own = backend
+            .messages(ChatId(1))
+            .unwrap()
+            .into_iter()
+            .find(|message| {
+                message.is_outgoing() && message.kind == crate::model::MessageKind::Text
+            })
+            .unwrap();
+        backend.drain_events();
+        backend.edit_message(own.id, "edited body").unwrap();
+        let edited = backend
+            .messages(ChatId(1))
+            .unwrap()
+            .into_iter()
+            .find(|message| message.id == own.id)
+            .unwrap();
+        assert_eq!(edited.body, "edited body");
+        assert!(edited.edited);
+        assert!(backend
+            .drain_events()
+            .contains(&BackendEvent::MessageEdited { chat_id: ChatId(1), message_id: own.id }));
+        assert_eq!(backend.edit_message(own.id, "  "), Err(BackendError::EmptyMessage));
+    }
+
+    #[test]
     fn media_location_contact_forward_and_download() {
         let mut backend = DemoBackend::demo();
         backend.drain_events();
@@ -4503,6 +4715,7 @@ mod tests {
             file_name: Some("look.png".to_owned()),
             seconds: 0,
             view_once: false,
+            waveform: None,
         };
         let id = backend.send_media(ChatId(1), &photo).unwrap();
         let sent = backend.messages(ChatId(1)).unwrap().pop().unwrap();

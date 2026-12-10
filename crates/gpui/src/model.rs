@@ -234,6 +234,23 @@ pub struct Message {
     /// fetched, or painted from this model; surfaces show
     /// the labelled tile only.
     pub view_once: bool,
+    /// The sender edited this message; the bubble meta
+    /// carries the native edited mark beside the time.
+    pub edited: bool,
+    /// Voice-note length in whole seconds; 0 when the
+    /// wire stated none. Only meaningful for
+    /// [`MessageKind::Voice`].
+    pub voice_secs: u32,
+    /// Voice-note waveform preview bytes as the wire
+    /// carried them (one level per bar), or the levels a
+    /// local recording measured. `None` paints flat bars;
+    /// a waveform is never invented for a note that
+    /// carried none.
+    pub voice_waveform: Option<Arc<[u8]>>,
+    /// An incoming voice note already played in this
+    /// client: the unplayed dot leaves and the waveform
+    /// fills, the egui played record.
+    pub voice_played: bool,
 }
 
 impl Message {
@@ -251,6 +268,10 @@ impl Message {
             reaction: None,
             media_bytes: None,
             view_once: false,
+            edited: false,
+            voice_secs: 0,
+            voice_waveform: None,
+            voice_played: false,
         }
     }
 
@@ -288,11 +309,24 @@ impl Message {
         match self.kind {
             MessageKind::Text => self.body.clone(),
             MessageKind::Image => labelled("Photo", &self.body),
-            MessageKind::Voice => labelled("Voice message", &self.body),
+            MessageKind::Voice => {
+                if self.voice_secs > 0 {
+                    labelled("Voice message", &voice_duration_label(self.voice_secs))
+                } else {
+                    labelled("Voice message", &self.body)
+                }
+            }
             MessageKind::Document => labelled("Document", &self.body),
             MessageKind::Location => labelled("Location", &self.body),
         }
     }
+}
+
+/// A voice note's length the way the bubble states it:
+/// minutes, then two-digit seconds.
+#[must_use]
+pub fn voice_duration_label(secs: u32) -> String {
+    format!("{}:{:02}", secs / 60, secs % 60)
 }
 
 fn labelled(label: &str, body: &str) -> String {
@@ -616,6 +650,8 @@ pub struct ChannelPost {
     pub my_reaction: Option<String>,
     pub poll: Option<ChannelPoll>,
     pub views: Option<u64>,
+    /// The post was edited after posting.
+    pub edited: bool,
 }
 
 /// One member of a community's parent group, as the
@@ -919,8 +955,9 @@ impl DemoModel {
         // demo tile, drawer gallery, and media gallery
         // paint through the one live path.
         photo.media_bytes = Some(Arc::from(DEMO_PHOTO_PNG));
-        let mut voice = Message::incoming(9, 4, "Citra Lestari", "0:42", at(3, 9, 31));
+        let mut voice = Message::incoming(9, 4, "Citra Lestari", "", at(3, 9, 31));
         voice.kind = MessageKind::Voice;
+        voice.voice_secs = 42;
         let mut starred =
             Message::outgoing(2, 1, "Rail 64, list 440, bubble radius 8.", at(3, 18, 35));
         starred.starred = true;
@@ -1647,9 +1684,19 @@ impl DemoModel {
         if original.view_once || self.chat(target).is_none() {
             return None;
         }
-        let (kind, body, bytes) =
-            (original.kind, original.body.clone(), original.media_bytes.clone());
-        self.send_typed_to(target, kind, &body, bytes, false)
+        let (kind, body, bytes, secs, waveform) = (
+            original.kind,
+            original.body.clone(),
+            original.media_bytes.clone(),
+            original.voice_secs,
+            original.voice_waveform.clone(),
+        );
+        let id = self.send_typed_to(target, kind, &body, bytes, false)?;
+        if let Some(copy) = self.messages.iter_mut().find(|m| m.id == id) {
+            copy.voice_secs = secs;
+            copy.voice_waveform = waveform;
+        }
+        Some(id)
     }
 
     /// Appends an incoming message. Unread grows unless the chat is open;
@@ -1736,6 +1783,48 @@ impl DemoModel {
             }
             None => false,
         }
+    }
+
+    /// Applies an edit to one message: the new body and
+    /// the edited mark land together, the egui local
+    /// apply. `false` for an unknown id.
+    pub fn edit_message(&mut self, id: MessageId, new_body: &str) -> bool {
+        match self.messages.iter_mut().find(|m| m.id == id) {
+            Some(message) => {
+                message.body = new_body.to_owned();
+                message.edited = true;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Records an incoming voice note as played here.
+    /// `false` for an unknown id.
+    pub fn mark_voice_played(&mut self, id: MessageId) -> bool {
+        match self.messages.iter_mut().find(|m| m.id == id) {
+            Some(message) => {
+                message.voice_played = true;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Files an outgoing voice note with the length and
+    /// waveform the recording measured, the demo send.
+    pub fn send_voice_to(
+        &mut self,
+        chat_id: ChatId,
+        secs: u32,
+        waveform: Option<Arc<[u8]>>,
+    ) -> Option<MessageId> {
+        let id = self.send_typed_to(chat_id, MessageKind::Voice, "", None, false)?;
+        if let Some(message) = self.messages.iter_mut().find(|m| m.id == id) {
+            message.voice_secs = secs;
+            message.voice_waveform = waveform;
+        }
+        Some(id)
     }
 
     /// Deletes a message and recomputes the chat's activity from what
@@ -2054,6 +2143,7 @@ impl DemoModel {
             my_reaction: None,
             poll: None,
             views: None,
+            edited: false,
         }]
     }
 

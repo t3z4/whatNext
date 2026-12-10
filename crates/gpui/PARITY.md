@@ -2315,3 +2315,55 @@ Main and staging are never touched. PR #624 stays draft.
   persistence across a real relaunch, the Meta AI
   header and the offer dialog in a real GPU window,
   and GPU-window compositing.
+
+- Batch 18 voice lane (voice messages and message
+  editing wired): the mic press starts a real cpal
+  capture through the new `voice` module (the egui
+  recorder ported: 48 kHz mono conversion, pause
+  clock, five-minute cap, Ogg/Opus encode at 48 kbps,
+  28-bar waveform), hold to record and release to
+  send, slide up to lock hands-free, slide left to
+  cancel, a plain click locks, and the locked bar
+  carries the red dot, timer, level waveform, pause
+  and resume, trash cancel and the send disc, the
+  egui bar anatomy. `SetRecording` states the take
+  and follows pause, ending before the note sends as
+  `SendMedia` voice kind with the opus MIME, empty
+  caption, no file name, seconds and waveform. The
+  voice bubble plays through the ported player
+  (decode honors pre-skip and final granule, the
+  playhead is output consumption, never a timed
+  estimate), fetching bytes over `FetchVoice` when
+  they are not held, dispatching `MarkAsPlayed` only
+  once playback actually starts, own notes earning no
+  receipt, the unplayed dot standing until played,
+  and the per-message speed pill cycling 1x, 1.5x
+  and 2x while a session stands, with the speed
+  shortcuts stepping the wanted note clamped at both
+  ends. Message editing arms from the menu or the
+  edit-last shortcut for own settled text inside the
+  fifteen-minute native window, the composer taking
+  the body under an "Editing message" bar, dispatch
+  first and optimistic apply with the edited marker
+  in the meta line, `EditMessageFailed` restoring the
+  previous body and mark, channel updates editing
+  through `EditChannelUpdate`. Copy error details
+  copies the named entry or the whole bug log bundle
+  instead of refusing. Demo records and plays its own
+  takes locally and refuses fixture playback in the
+  egui test-mode words. Still honestly unavailable:
+  view-once voice fetch (refused, never fetched),
+  bug bundle export to a file, and waveform seek.
+  Gate on the lane box (folk-upstash-voice18,
+  golden-ghost-60065, created after folk-upstash-143
+  refused to resume twice, cloned at `f166361`, patch
+  sha256 verified before applying, formatted files and
+  Cargo.lock synced back hash-identical): fmt clean,
+  clippy `--all-targets -D warnings` clean with and
+  without `headless-shots`, 496 tests passed in both
+  configurations (1 ignored capture with the
+  feature). Still UNVERIFIED: real microphone and
+  speaker devices, the hold and slide gestures and
+  nested play-disc clicks in a real GPU window, and
+  every new live wire path against a real linked
+  account (no QR scan in this lane).

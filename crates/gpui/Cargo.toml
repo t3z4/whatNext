@@ -108,6 +108,15 @@ tz-rs = "0.6"
 # only the rustls stack, serde_json for the answer.
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 serde_json = "1"
+# Voice notes, the same audio stack and versions the egui
+# app carries: cpal for the microphone and speaker streams,
+# ogg and opus for the Ogg/Opus note container and codec.
+cpal = "0.18"
+ogg = "0.9"
+opus = "0.4.0"
+# Bundled libopus: the voice-note codec builds its own C
+# sources so no platform needs a system opus package.
+opusic-sys = { version = "0.7", features = ["bundled"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gpui_wgpu = { package = "gpui_ce_wgpu", version = "0.1", optional = true }
