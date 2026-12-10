@@ -165,9 +165,15 @@ pub type BackendResult<T> = Result<T, BackendError>;
 pub enum BackendEvent {
     /// The account is linked and data may be read.
     Connected,
-    /// The session ended (logout or transport loss); reads may keep
-    /// serving the last snapshot, sends will fail as unavailable.
+    /// The transport dropped; the backend reconnects on
+    /// its own and the link stands. Reads may keep
+    /// serving the last snapshot, sends will fail as
+    /// unavailable until it returns.
     Disconnected,
+    /// The session ended logged out, by this shell's
+    /// confirmed log out or from the phone: the device
+    /// is unlinked and pairing starts over.
+    LoggedOut,
     /// A chat appeared or any of its rendered fields changed: flags,
     /// unread count, preview activity, archive or mute state.
     ChatUpserted(Chat),
@@ -2815,6 +2821,29 @@ pub trait BackendPort {
     /// is a no-op; the live adapter sends its connect command.
     fn connect(&mut self) -> BackendResult<()> {
         Ok(())
+    }
+
+    /// Whether the account menu may offer Log out: a
+    /// linked session stands (connected now, or
+    /// temporarily disconnected with the link still
+    /// held) and no log out is already in flight. The
+    /// demo backend has no session to unlink and never
+    /// offers it; its row is Exit demo instead.
+    fn can_log_out(&self) -> bool {
+        false
+    }
+
+    /// Logs the linked device out after the shell's
+    /// confirmation: the live adapter sends the wire
+    /// `Disconnect` exactly once, latched, so a repeat
+    /// call sends nothing; a dispatch that never left
+    /// leaves the latch unspent and the session linked,
+    /// so the log out can be re-issued. The backend
+    /// unlinks the device and deletes its sign-in data
+    /// when the run ends, answering
+    /// [`BackendEvent::LoggedOut`]. The default refuses.
+    fn log_out(&mut self) -> BackendResult<()> {
+        Err(BackendError::Unsupported("log out"))
     }
 
     /// Asks the backend for the About line and profile

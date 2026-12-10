@@ -3450,3 +3450,86 @@ Main and staging are never touched. PR #624 stays draft.
   decoder stack waits on extraction for both
   shells), the account rows whose backend commands
   do not stand yet, and GPU-window compositing.
+- Batch 23 account backend lane (branch
+  `feat/gpui-account23-backend`, base `5174e18`):
+  the four account rows batch 22 left honestly
+  unavailable were re-audited one level deeper,
+  against the pinned whatsapp-rust source itself
+  (rev `f326af669b36263a23ecbf682ab64580098b1faa`,
+  read on the lane box), not only against the
+  backend contract. The verdict is the same for
+  all four, now with the library evidence behind
+  it: no API stands to wire, so no
+  `BackendCommand` was invented and the rows keep
+  their specific batch 22 refusal with the
+  primary-phone guidance, in demo exactly as
+  live, since the shell answers before any backend
+  dispatch. Two-step verification: the library
+  carries no enable, disable, change PIN or
+  recovery email surface; its only two-step code
+  is the primary registration challenge, the
+  `2fa_required`, `security_code` and
+  `two_factor_required` response hints in
+  `wacore/src/mobile/registration_wire/response.rs`
+  and `submit_pin` answering an existing PIN to
+  the `/security` registration endpoint, which
+  proves a PIN during a fresh primary login and
+  manages nothing on a linked device. Change
+  number: the only `change_number` in the tree is
+  the group stanza in `wacore/src/stanza/groups.rs`
+  and its notification parse, subgroup suggestion
+  ownership moving to a new owner; no own-number
+  migration exists. Request account info: no
+  account report or GDPR request stands anywhere;
+  the mex account operations are account linking
+  certs, a payment account resolve and an account
+  nonce, and the report code is spam and channel
+  reporting. Delete account: no delete, remove or
+  close account call exists in the client,
+  features or mex operations, whose delete
+  mutations cover newsletters and business
+  customer profiles only. The feature surface in
+  `src/features/mod.rs` and the iq modules under
+  `wacore/src/iq/` carry no account module at
+  all, and `src/features/profile.rs` stops at
+  status text, push name and profile picture.
+  WhatsApp keeps all four on the primary phone,
+  which is what the rows already say; wiring any
+  of them waits on the library growing the call,
+  and the destructive ones would still need the
+  native confirmation before any dispatch.
+  The account surface that could be wired honestly
+  was: log out, the seam batch 22 left ready. The
+  account menu now offers Log out exactly when the
+  port says a linked session stands (connected, or
+  lost with the link still held, the egui rule; the
+  demo keeps Exit demo and never offers it), behind
+  the native confirmation worded as the egui shell
+  words it ("Log out?" / "Do you want to log out?",
+  accent primary rather than danger, Indonesian
+  beside it, i18n tables at 297 keys each). Confirm
+  dispatches the wire `Disconnect` exactly once
+  through the live adapter's latch, a dispatch that
+  never left leaving the session linked and the log
+  out re-issuable; the connect screen names the
+  in-flight Logging out state, and the backend's
+  `LoggedOut` answer, now its own port event apart
+  from a transport drop, settles the teardown:
+  forwarded links for the old account discarded
+  unread from the slot inbox, the shell queue
+  cleared, `platform.on_logout()` across the
+  machines, and the connect gate standing again. A
+  phone-side unlink lands through the same event
+  and the same teardown. No live session was
+  touched proving it; the latch, the refusal while
+  pairing, the lost-but-linked offer and the event
+  split stand on unit tests.
+  One seam stays honestly open behind it: the shell
+  holds the one backend spawn it launched with, so
+  pairing again after a log out waits on a shell
+  session respawn with the old account's mirrors
+  reset whole, the egui end-of-session teardown;
+  until that lane, the logged-out screen names the
+  state instead of painting a QR slot no payload
+  will fill, and relinking starts from a fresh
+  launch.

@@ -946,6 +946,11 @@ pub struct LiveBackend {
     /// when nothing is live.
     connected_at: Option<i64>,
     account: Option<String>,
+    /// A confirmed log out was dispatched and not yet
+    /// settled by its `LoggedOut`: the latch that keeps
+    /// the wire `Disconnect` exactly once, the egui
+    /// session rule.
+    logout_requested: bool,
     own_jid: String,
     own_lid: String,
     last_error: Option<String>,
@@ -1178,6 +1183,7 @@ impl LiveBackend {
             connected: false,
             connected_at: None,
             account: None,
+            logout_requested: false,
             own_jid: String::new(),
             own_lid: String::new(),
             last_error: None,
@@ -1387,6 +1393,31 @@ impl LiveBackend {
         self.send(WireCommand::ConnectQr)
     }
 
+    /// Whether Log out may be offered: this device is
+    /// linked (an account stands, connected now or
+    /// temporarily disconnected with the link still
+    /// held) and no log out is already in flight. A
+    /// session still pairing has nothing to unlink.
+    #[must_use]
+    pub fn can_log_out(&self) -> bool {
+        self.account.is_some() && !self.logout_requested
+    }
+
+    /// Dispatches the confirmed log out: the wire
+    /// `Disconnect` exactly once. The latch is spent
+    /// only once the command left, so a dead channel
+    /// leaves the session linked and the log out
+    /// re-issuable instead of stranded.
+    pub fn log_out(&mut self) -> BackendResult<()> {
+        self.poll();
+        if !self.can_log_out() {
+            return Err(BackendError::Unavailable("no linked session to log out".to_owned()));
+        }
+        self.send(WireCommand::Disconnect)?;
+        self.logout_requested = true;
+        Ok(())
+    }
+
     /// Asks the wire for the channel and community lists and
     /// a fresh own-profile read (name, About, photo). The
     /// answers arrive as events and fill the cache; call after
@@ -1452,6 +1483,7 @@ impl LiveBackend {
         match event {
             WireEvent::Connected { account } => {
                 self.connected = true;
+                self.logout_requested = false;
                 self.connected_at = Some(now_unix_seconds());
                 self.qr = None;
                 self.account = Some(account);
@@ -1460,9 +1492,11 @@ impl LiveBackend {
             WireEvent::LoggedOut => {
                 self.connected = false;
                 self.connected_at = None;
+                self.account = None;
+                self.logout_requested = false;
                 self.qr = None;
                 self.fail_pending_own_profile("Saving your profile failed: you were logged out.");
-                self.pending.push(PortEvent::Disconnected);
+                self.pending.push(PortEvent::LoggedOut);
             }
             WireEvent::ConnectionLost { reason } => {
                 self.connected = false;
@@ -8714,6 +8748,14 @@ impl BackendPort for LiveBackend {
         LiveBackend::connect(self)
     }
 
+    fn can_log_out(&self) -> bool {
+        LiveBackend::can_log_out(self)
+    }
+
+    fn log_out(&mut self) -> BackendResult<()> {
+        LiveBackend::log_out(self)
+    }
+
     fn request_lists(&mut self) -> BackendResult<()> {
         LiveBackend::request_lists(self)
     }
@@ -9762,6 +9804,38 @@ mod tests {
         });
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         assert_eq!(live.qr_payload(), None, "link retires the payload");
+    }
+
+    #[test]
+    fn log_out_dispatches_disconnect_exactly_once() {
+        let (mut live, cmd_rx) = manual();
+        // Still pairing: nothing to unlink, nothing sent.
+        assert!(!live.can_log_out());
+        assert!(live.log_out().is_err());
+        assert!(cmd_rx.try_recv().is_err(), "refusal sends nothing");
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        let _ = live.drain_events();
+        assert!(live.can_log_out());
+        live.log_out().expect("linked log out dispatches");
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::Disconnect)));
+        // Latched: a repeat confirm sends nothing again.
+        assert!(!live.can_log_out());
+        assert!(live.log_out().is_err());
+        assert!(cmd_rx.try_recv().is_err(), "exactly one Disconnect");
+        // The backend answer settles it as its own port
+        // event, apart from a transport drop, and the
+        // account stands down.
+        live.apply_wire_event(WireEvent::LoggedOut);
+        assert_eq!(live.drain_events(), vec![PortEvent::LoggedOut]);
+        assert_eq!(live.account(), None);
+        assert!(!live.can_log_out());
+        // A transport drop keeps the link, so Log out
+        // stands offered again after relinking and losing
+        // the connection, the egui Lost rule.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ConnectionLost { reason: "down".to_owned() });
+        let _ = live.drain_events();
+        assert!(live.can_log_out(), "lost but linked can log out");
     }
 
     #[test]

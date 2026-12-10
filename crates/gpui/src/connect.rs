@@ -1778,7 +1778,7 @@ fn qr_main<T: 'static>(
             );
     }
     match &view.state.phase {
-        ConnectPhase::Starting | ConnectPhase::WaitingQr | ConnectPhase::LoggedOut => slot
+        ConnectPhase::Starting | ConnectPhase::WaitingQr => slot
             .child(
                 div()
                     .size(px(QR_SLOT - 56.0))
