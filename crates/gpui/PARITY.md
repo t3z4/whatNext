@@ -2098,3 +2098,22 @@ Main and staging are never touched. PR #624 stays draft.
   new live wire path against a real linked account
   (no QR scan in this lane), the picture picker in a
   real GPU window, and GPU-window compositing.
+
+- Batch 17 integration (merge-in of the calls,
+  business, status and channels lanes onto the batch
+  16 integration head): union resolutions where the
+  lanes' port vocabulary, imports, event arms,
+  destination hooks and parity entries met, the
+  business settlement variants filed inside the port
+  event enum, both attach picks (status media and
+  picture) standing side by side, and the merge
+  imports formatted. Gate on the integration box
+  (folk-upstash-138, alive-monkfish-57554, reset to
+  the lane base, patch sha256 verified identical
+  before applying): fmt clean, clippy `--all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 487 tests passed in both
+  configurations (1 ignored capture with the
+  feature). Still UNVERIFIED: every batch 17 live
+  wire path against a real linked account (no QR
+  scan in this batch) and GPU-window compositing.
