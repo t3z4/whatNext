@@ -866,9 +866,7 @@ impl ProfileEditorState {
     #[must_use]
     pub fn validation_error(&self, field: ProfileField) -> Option<&'static str> {
         match field {
-            ProfileField::Name if self.name.trim().is_empty() => {
-                Some("Your name cannot be empty.")
-            }
+            ProfileField::Name if self.name.trim().is_empty() => Some("Your name cannot be empty."),
             ProfileField::About if self.about.chars().count() > ABOUT_MAX_CHARS => {
                 Some("About is limited to 50 characters.")
             }
@@ -2403,7 +2401,9 @@ fn profile_body<T: 'static>(
             cx,
             on_action,
         ));
-        children.push(prose(theme, "Username editing is not available in whatNext yet.").into_any_element());
+        children.push(
+            prose(theme, "Username editing is not available in whatNext yet.").into_any_element(),
+        );
     }
     if let Some(phone) = props.phone.filter(|phone| !phone.trim().is_empty()) {
         children.push(section_label(theme, "Phone").into_any_element());
@@ -2619,9 +2619,8 @@ fn profile_field_section<T: 'static>(
             ProfileField::Name => None,
             ProfileField::About => Some(Icon::Smile),
         };
-        section = section.child(profile_value_row(
-            props, field, leading, value, muted, saving, cx, on_action,
-        ));
+        section = section
+            .child(profile_value_row(props, field, leading, value, muted, saving, cx, on_action));
         if field == ProfileField::About {
             section = section.child(prose(theme, "Until I change it"));
         }
@@ -2673,19 +2672,15 @@ fn profile_value_row<T: 'static>(
                 )
                 .child(value),
         )
-        .child(icons::element_resting(
-            Icon::Edit,
-            icons::SIZE_ROW,
-            theme.colors.text_secondary,
-        ));
+        .child(icons::element_resting(Icon::Edit, icons::SIZE_ROW, theme.colors.text_secondary));
     let row = if saving {
         row
     } else {
-        row.cursor_pointer()
-            .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-            .on_click(cx.listener(move |this, _event, _window, cx| {
+        row.cursor_pointer().hover(|style| style.bg(theme.colors.bg_search.gpui())).on_click(
+            cx.listener(move |this, _event, _window, cx| {
                 on_action(this, SettingsAction::EditProfileField(field), cx);
-            }))
+            }),
+        )
     };
     row.into_any_element()
 }
@@ -2712,11 +2707,7 @@ fn profile_readout_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .rounded(px(theme.radius.small))
         .when_some(leading, |row, icon| {
-            row.child(icons::element_resting(
-                icon,
-                icons::SIZE_MENU,
-                theme.colors.text_secondary,
-            ))
+            row.child(icons::element_resting(icon, icons::SIZE_MENU, theme.colors.text_secondary))
         })
         .child(
             div()
@@ -2727,11 +2718,7 @@ fn profile_readout_row<T: 'static>(
                 .text_size(px(theme.type_scale.body))
                 .child(value),
         )
-        .child(icons::element_resting(
-            trailing,
-            icons::SIZE_ROW,
-            theme.colors.text_secondary,
-        ));
+        .child(icons::element_resting(trailing, icons::SIZE_ROW, theme.colors.text_secondary));
     let row = match action {
         Some(action) => row
             .cursor_pointer()
@@ -2770,12 +2757,11 @@ fn profile_icon_button<T: 'static>(
             if enabled { theme.colors.accent } else { theme.colors.text_faint },
         ));
     let button = if enabled {
-        button
-            .cursor_pointer()
-            .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-            .on_click(cx.listener(move |this, _event, _window, cx| {
+        button.cursor_pointer().hover(|style| style.bg(theme.colors.bg_search.gpui())).on_click(
+            cx.listener(move |this, _event, _window, cx| {
                 on_action(this, action, cx);
-            }))
+            }),
+        )
     } else {
         button
     };
@@ -5199,10 +5185,7 @@ mod tests {
         assert_eq!(editor.validation_error(ProfileField::Name), None);
         assert_eq!(editor.validation_error(ProfileField::About), None);
         editor.name = "   ".to_owned();
-        assert_eq!(
-            editor.validation_error(ProfileField::Name),
-            Some("Your name cannot be empty.")
-        );
+        assert_eq!(editor.validation_error(ProfileField::Name), Some("Your name cannot be empty."));
         editor.about = "x".repeat(ABOUT_MAX_CHARS);
         assert_eq!(editor.validation_error(ProfileField::About), None);
         editor.about.push('x');

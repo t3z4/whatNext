@@ -837,10 +837,7 @@ impl PendingOwnProfile {
     fn confirmed_by(&self, profile: &backend::OwnProfile) -> bool {
         self.name.as_ref().is_none_or(|name| name == &profile.name)
             && self.about.as_ref().is_none_or(|about| about == &profile.about)
-            && self
-                .photo
-                .as_ref()
-                .is_none_or(|photo| photo.is_some() == profile.photo.is_some())
+            && self.photo.as_ref().is_none_or(|photo| photo.is_some() == profile.photo.is_some())
     }
 }
 
@@ -2750,10 +2747,8 @@ impl LiveBackend {
                 self.settings.username = profile.username;
                 self.settings.own_photo = profile.photo.map(Arc::from);
                 if settled {
-                    self.pending.push(PortEvent::OwnProfileSaveSettled {
-                        success: true,
-                        message: None,
-                    });
+                    self.pending
+                        .push(PortEvent::OwnProfileSaveSettled { success: true, message: None });
                 }
                 let snapshot = self.settings.clone();
                 self.pending.push(PortEvent::SettingsChanged(snapshot));
@@ -11933,10 +11928,7 @@ mod tests {
         assert_eq!(live.settings().about, "Hey there");
         live.apply_wire_event(profile("Rifan", "Building whatNext"));
         let events = live.drain_events();
-        assert!(events.contains(&PortEvent::OwnProfileSaveSettled {
-            success: true,
-            message: None,
-        }));
+        assert!(events.contains(&PortEvent::OwnProfileSaveSettled { success: true, message: None }));
         assert_eq!(live.settings().about, "Building whatNext");
 
         // The editor-open refresh asks the wire.

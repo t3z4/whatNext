@@ -1853,14 +1853,12 @@ impl Shell {
             } else {
                 // The draft stays whole for a retry; only
                 // the refusal is new.
-                self.profile_editor.failed = Some(
-                    message.unwrap_or_else(|| "Saving your profile failed.".to_owned()),
-                );
+                self.profile_editor.failed =
+                    Some(message.unwrap_or_else(|| "Saving your profile failed.".to_owned()));
             }
         } else if !success && !was_business_name {
-            self.pending_notices.push(
-                message.unwrap_or_else(|| "Saving your profile failed.".to_owned()),
-            );
+            self.pending_notices
+                .push(message.unwrap_or_else(|| "Saving your profile failed.".to_owned()));
         }
     }
 
@@ -1936,8 +1934,7 @@ impl Shell {
                         && self.profile_editor.editing.is_none()
                         && !self.profile_editor.saving
                     {
-                        self.profile_editor
-                            .seed(&settings.profile_name, &settings.about);
+                        self.profile_editor.seed(&settings.profile_name, &settings.about);
                     }
                 }
                 BackendEvent::OwnProfileSaveSettled { success, message } => {
@@ -4204,11 +4201,7 @@ impl Shell {
     /// it (the demo settles at once, in the drain below);
     /// a refusal at dispatch or from the backend keeps the
     /// draft whole and speaks in place.
-    fn save_profile_field(
-        &mut self,
-        field: settings_deep::ProfileField,
-        cx: &mut Context<Self>,
-    ) {
+    fn save_profile_field(&mut self, field: settings_deep::ProfileField, cx: &mut Context<Self>) {
         if self.profile_editor.saving {
             return;
         }
@@ -11103,9 +11096,7 @@ impl Shell {
                     edit(&mut self.profile_editor.about);
                     // The native counter caps the About as
                     // it is typed, counted in chars.
-                    if self.profile_editor.about.chars().count()
-                        > settings_deep::ABOUT_MAX_CHARS
-                    {
+                    if self.profile_editor.about.chars().count() > settings_deep::ABOUT_MAX_CHARS {
                         self.profile_editor.about = self
                             .profile_editor
                             .about

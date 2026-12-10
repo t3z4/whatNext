@@ -4807,10 +4807,7 @@ impl BackendPort for DemoBackend {
         if profile_changed {
             // No account stands behind the demo data, so
             // the local apply is the settlement.
-            self.events.push(BackendEvent::OwnProfileSaveSettled {
-                success: true,
-                message: None,
-            });
+            self.events.push(BackendEvent::OwnProfileSaveSettled { success: true, message: None });
         }
         Ok(())
     }
@@ -6003,10 +6000,8 @@ mod tests {
         backend.update_settings(settings).unwrap();
         assert_eq!(backend.settings().theme, Theme::Light);
         match &backend.drain_events()[..] {
-            [
-                BackendEvent::SettingsChanged(changed),
-                BackendEvent::OwnProfileSaveSettled { success: true, message: None },
-            ] => {
+            [BackendEvent::SettingsChanged(changed), BackendEvent::OwnProfileSaveSettled { success: true, message: None }] =>
+            {
                 assert_eq!(changed.profile_name, "Rifan");
             }
             other => panic!("expected settings and settled events, got {other:?}"),
