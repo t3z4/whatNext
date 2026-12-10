@@ -1,0 +1,4486 @@
+//! Deep settings: every page under the settings panel, sliced
+//! in the WhatsApp native anatomy, with whatNext's own settings
+//! kept in their own section exactly as the settled egui shell
+//! rules them (owner, 9 Dec 2026).
+//!
+//! Two families share this module and never mix. The WhatsApp
+//! family mirrors the native client: Account, Privacy (last seen
+//! and online, profile photo, About, status, read receipts,
+//! groups, calls, blocked contacts, locked chats, the default
+//! disappearing timer), Chats (theme, wallpaper, font size,
+//! backup, chat history), Notifications, Storage and data,
+//! Keyboard shortcuts, and Help and feedback. The whatNext
+//! family sits under its own root section label and touches no
+//! WhatsApp account state: Advanced (language, renderer, render
+//! scale, frame rate cap, animations, media quality, cache size,
+//! debug logging), Custom theme (accent, gradient, the corner
+//! radius slider), and App lock setup. Wording, row order and
+//! option sets port the egui pages (`crates/app/src/settings/`)
+//! and their English locale strings; where the native client
+//! has a page the egui shell folded elsewhere (Account, Storage,
+//! wallpaper, font size, backup, history), the native page is
+//! sliced and the caller routes its rows to the real surface.
+//!
+//! Stateless, like `primitives` and `info_dock`: the caller
+//! entity owns [`SettingsDeepState`] plus the loaded account
+//! data in [`SettingsDeepProps`], and receives one
+//! [`SettingsAction`] per tap through a plain function pointer
+//! wired with `Context::listener`. [`SettingsDeepState::apply`]
+//! is the pure transition for the actions this module can
+//! settle itself (navigation, toggles, pickers, the radius
+//! slider, PIN entry length); it returns `false` for the
+//! actions only the caller can run (editing the profile,
+//! deleting the account, opening a help page, exporting a
+//! chat, unblocking a contact), so nothing here silently
+//! swallows a tap. The PIN itself is never held: state counts
+//! entered digits only, and persisting or checking a code stays
+//! with the caller.
+//!
+//! No invented data: names, phone, blocked and locked rows,
+//! storage figures and the version string arrive from the
+//! caller, and an unloaded value renders the native empty or
+//! pending line instead of a fabricated one. Glyphs stand in
+//! for the WDS SVG icons until the asset pipeline lands, the
+//! same stand-in `surfaces` uses. Light and dark paint through
+//! the one [`Theme`] token set; the custom-theme accent values
+//! port `AccentChoice::rgb` from core, green resolving to the
+//! scheme's own native accent untouched.
+
+use gpui::{div, prelude::*, px, AnyElement, Context, Div, FontWeight};
+
+use crate::model::Privacy;
+use crate::primitives::{slider, SliderState};
+use crate::theme::{Color, Theme};
+
+/// Panel width in points: the native list width the settings
+/// panel replaces (`Layout::chat_list`). The caller places the
+/// panel as the left column or, in single-pane mode, full
+/// width; this module never positions itself.
+pub const WIDTH: f32 = 440.0;
+/// Root menu row height (egui `settings_panel_row`).
+pub const PANEL_ROW_H: f32 = 56.0;
+/// Minimum page row height; two-line rows grow past it.
+pub const ROW_MIN_H: f32 = 52.0;
+/// Corner radius slider floor, step and ceiling (egui custom
+/// theme: 0.25 to 2.0 in 0.05 steps, 1.0 is native).
+pub const RADIUS_MIN: f32 = 0.25;
+/// Radius slider snap step.
+pub const RADIUS_STEP: f32 = 0.05;
+/// Corner radius slider ceiling.
+pub const RADIUS_MAX: f32 = 2.0;
+/// Shortest app lock PIN the setup accepts (egui app lock).
+pub const PIN_MIN_DIGITS: usize = 4;
+/// Longest PIN entry the keypad counts before ignoring taps.
+pub const PIN_MAX_DIGITS: usize = 8;
+
+// ----------------------------------------------------------------
+// Pages
+// ----------------------------------------------------------------
+
+/// Which settings page stands open. `Root` is the panel menu;
+/// every other variant is a page the caller shows in the
+/// content area (or, single-pane, in place of the panel), and
+/// [`SettingsPage::parent`] is where its header back arrow
+/// steps. The caller owns the current value inside
+/// [`SettingsDeepState`]; rows only ask for a change through
+/// [`SettingsAction::OpenPage`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum SettingsPage {
+    /// The settings panel menu itself.
+    #[default]
+    Root,
+    /// Account: profile identity, security, account actions.
+    Account,
+    /// Privacy list.
+    Privacy,
+    /// One audience picker drilled inside Privacy.
+    PrivacyAudience(AudienceKind),
+    /// Blocked contacts list.
+    BlockedContacts,
+    /// Locked chats list.
+    LockedChats,
+    /// Default disappearing-messages timer picker.
+    DefaultTimer,
+    /// Chats list.
+    Chats,
+    /// Theme picker (system, light, dark) with preview.
+    ThemePicker,
+    /// Chat wallpaper picker.
+    Wallpaper,
+    /// Font size picker with preview.
+    FontSize,
+    /// Chat backup page.
+    Backup,
+    /// Chat history page (archive, export, clear, delete).
+    ChatHistory,
+    /// Notifications page.
+    Notifications,
+    /// Storage and data page.
+    Storage,
+    /// Keyboard shortcuts table.
+    Shortcuts,
+    /// Help and feedback page.
+    Help,
+    /// whatNext Advanced page. Not a WhatsApp setting.
+    Advanced,
+    /// whatNext Custom theme page. Not a WhatsApp setting.
+    CustomTheme,
+    /// whatNext App lock setup. Not a WhatsApp setting.
+    AppLockSetup,
+}
+
+impl SettingsPage {
+    /// Header title, the native page names.
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Root => "Settings",
+            Self::Account => "Account",
+            Self::Privacy => "Privacy",
+            Self::PrivacyAudience(kind) => kind.title(),
+            Self::BlockedContacts => "Blocked contacts",
+            Self::LockedChats => "Locked chats",
+            Self::DefaultTimer => "Default message timer",
+            Self::Chats => "Chats",
+            Self::ThemePicker => "Theme",
+            Self::Wallpaper => "Chat wallpaper",
+            Self::FontSize => "Font size",
+            Self::Backup => "Chat backup",
+            Self::ChatHistory => "Chat history",
+            Self::Notifications => "Notifications",
+            Self::Storage => "Storage and data",
+            Self::Shortcuts => "Keyboard shortcuts",
+            Self::Help => "Help and feedback",
+            Self::Advanced => "Advanced",
+            Self::CustomTheme => "Custom theme",
+            Self::AppLockSetup => "App lock",
+        }
+    }
+
+    /// Where the header back arrow leads; `None` at the root,
+    /// whose header carries no back control. Audience, blocked,
+    /// locked and timer pages drill inside Privacy, and the
+    /// Chats sub-pages drill inside Chats, the native steps.
+    #[must_use]
+    pub const fn parent(self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::PrivacyAudience(_)
+            | Self::BlockedContacts
+            | Self::LockedChats
+            | Self::DefaultTimer => Some(Self::Privacy),
+            Self::ThemePicker
+            | Self::Wallpaper
+            | Self::FontSize
+            | Self::Backup
+            | Self::ChatHistory => Some(Self::Chats),
+            _ => Some(Self::Root),
+        }
+    }
+
+    /// Whether the page belongs to whatNext itself rather than
+    /// to the WhatsApp account. The root menu groups these
+    /// under their own section label, and nothing on them may
+    /// read as a WhatsApp setting.
+    #[must_use]
+    pub const fn is_whatnext(self) -> bool {
+        matches!(self, Self::Advanced | Self::CustomTheme | Self::AppLockSetup)
+    }
+}
+
+// ----------------------------------------------------------------
+// Privacy vocabulary
+// ----------------------------------------------------------------
+
+/// One personal-information audience row on the Privacy page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AudienceKind {
+    /// Last seen and online (two radio groups on one page).
+    LastSeen,
+    /// Profile photo.
+    ProfilePhoto,
+    /// About text.
+    About,
+    /// Status updates.
+    Status,
+    /// Who can add me to groups.
+    Groups,
+    /// Who can call me.
+    Calls,
+}
+
+impl AudienceKind {
+    /// Row and page title.
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::LastSeen => "Last seen and online",
+            Self::ProfilePhoto => "Profile photo",
+            Self::About => "About",
+            Self::Status => "Status",
+            Self::Groups => "Groups",
+            Self::Calls => "Calls",
+        }
+    }
+
+    /// The audiences the native picker offers for this row.
+    /// Status is contacts-based with list audiences and no
+    /// Everyone or Nobody; groups drop Nobody; the rest carry
+    /// the full set.
+    #[must_use]
+    pub const fn options(self) -> &'static [Audience] {
+        match self {
+            Self::Status => &[
+                Audience::MyContacts,
+                Audience::MyContactsExcept,
+                Audience::OnlyShareWith,
+                Audience::CloseFriends,
+            ],
+            Self::Groups => &[Audience::Everyone, Audience::MyContacts, Audience::MyContactsExcept],
+            Self::Calls => &[Audience::Everyone, Audience::MyContacts],
+            Self::LastSeen | Self::ProfilePhoto | Self::About => &[
+                Audience::Everyone,
+                Audience::MyContacts,
+                Audience::MyContactsExcept,
+                Audience::Nobody,
+            ],
+        }
+    }
+}
+
+/// Who an audience row admits. The list audiences
+/// (`MyContactsExcept`, `OnlyShareWith`, `CloseFriends`) carry
+/// their member list with the caller; this module only names
+/// the choice and reports the tap that opens the picker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Audience {
+    /// Everyone.
+    #[default]
+    Everyone,
+    /// My contacts.
+    MyContacts,
+    /// My contacts except a caller-held list.
+    MyContactsExcept,
+    /// Only share with a caller-held list (status).
+    OnlyShareWith,
+    /// Close friends list (status).
+    CloseFriends,
+    /// Nobody.
+    Nobody,
+}
+
+impl Audience {
+    /// Picker label, the native wording.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Everyone => "Everyone",
+            Self::MyContacts => "My contacts",
+            Self::MyContactsExcept => "My contacts except...",
+            Self::OnlyShareWith => "Only share with...",
+            Self::CloseFriends => "Close friends",
+            Self::Nobody => "Nobody",
+        }
+    }
+
+    /// Whether picking this audience needs the caller's
+    /// contact list picker before it can stand.
+    #[must_use]
+    pub const fn needs_list(self) -> bool {
+        matches!(self, Self::MyContactsExcept | Self::OnlyShareWith | Self::CloseFriends)
+    }
+
+    /// The demo model's coarser privacy value, for callers
+    /// still wired to `model::Settings`. List audiences read
+    /// as contacts there; the list itself never folds into
+    /// the model.
+    #[must_use]
+    pub const fn to_model(self) -> Privacy {
+        match self {
+            Self::Everyone => Privacy::Everyone,
+            Self::Nobody => Privacy::Nobody,
+            Self::MyContacts
+            | Self::MyContactsExcept
+            | Self::OnlyShareWith
+            | Self::CloseFriends => Privacy::MyContacts,
+        }
+    }
+}
+
+/// Who can see when I am online, the second radio group on
+/// the last seen page. Native offers exactly these two.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum OnlineAudience {
+    /// Everyone.
+    #[default]
+    Everyone,
+    /// Whoever the last seen audience admits.
+    SameAsLastSeen,
+}
+
+impl OnlineAudience {
+    /// Both choices in picker order.
+    pub const ALL: [Self; 2] = [Self::Everyone, Self::SameAsLastSeen];
+
+    /// Picker label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Everyone => "Everyone",
+            Self::SameAsLastSeen => "Same as last seen",
+        }
+    }
+}
+
+/// Default disappearing-messages timer for new chats, the
+/// native four-step set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum TimerChoice {
+    /// Timer off.
+    #[default]
+    Off,
+    /// 24 hours.
+    Hours24,
+    /// 7 days.
+    Days7,
+    /// 90 days.
+    Days90,
+}
+
+impl TimerChoice {
+    /// All durations in native order.
+    pub const ALL: [Self; 4] = [Self::Off, Self::Hours24, Self::Days7, Self::Days90];
+
+    /// Row label, also the value under the Privacy row.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::Hours24 => "24 hours",
+            Self::Days7 => "7 days",
+            Self::Days90 => "90 days",
+        }
+    }
+}
+
+// ----------------------------------------------------------------
+// Chats vocabulary
+// ----------------------------------------------------------------
+
+/// Theme choice. `System` resolves through the OS preference
+/// in the caller, the same contract as `Scheme`: this module
+/// paints whichever scheme the caller hands it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum ThemeChoice {
+    /// Follow the system appearance.
+    #[default]
+    System,
+    /// Light.
+    Light,
+    /// Dark.
+    Dark,
+}
+
+impl ThemeChoice {
+    /// All choices in native picker order.
+    pub const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
+
+    /// Picker label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::System => "System default",
+            Self::Light => "Light",
+            Self::Dark => "Dark",
+        }
+    }
+}
+
+/// Chat wallpaper choice. Swatches derive from the active
+/// scheme's tokens, so the picker cannot drift from the chat
+/// ground it previews; a photo wallpaper is the caller's
+/// file picker, reported as its own action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum WallpaperChoice {
+    /// The native chat ground, doodle included when on.
+    #[default]
+    Default,
+    /// Flat panel tone.
+    SolidPanel,
+    /// Flat raised tone.
+    SolidRaised,
+    /// Accent-washed ground.
+    AccentWash,
+    /// Outgoing-bubble ground.
+    BubbleWash,
+}
+
+impl WallpaperChoice {
+    /// All choices in picker order.
+    pub const ALL: [Self; 5] =
+        [Self::Default, Self::SolidPanel, Self::SolidRaised, Self::AccentWash, Self::BubbleWash];
+
+    /// Picker label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Default => "Default",
+            Self::SolidPanel => "Solid",
+            Self::SolidRaised => "Solid raised",
+            Self::AccentWash => "Accent tint",
+            Self::BubbleWash => "Chat tint",
+        }
+    }
+
+    /// The ground this choice paints under `theme`.
+    #[must_use]
+    pub fn ground(self, theme: Theme) -> Color {
+        let colors = theme.colors;
+        match self {
+            Self::Default => colors.bg_chat,
+            Self::SolidPanel => colors.bg_panel,
+            Self::SolidRaised => colors.bg_panel_alt,
+            Self::AccentWash => colors.bg_chat.mix(colors.accent, 0.16),
+            Self::BubbleWash => colors.bg_chat.mix(colors.bubble_out, 0.45),
+        }
+    }
+}
+
+/// Message font size, the native three steps. The point sizes
+/// scale the preview; the caller applies the same step to the
+/// conversation type ladder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum FontSizeChoice {
+    /// Small.
+    Small,
+    /// Medium, the native default.
+    #[default]
+    Medium,
+    /// Large.
+    Large,
+}
+
+impl FontSizeChoice {
+    /// All steps in picker order.
+    pub const ALL: [Self; 3] = [Self::Small, Self::Medium, Self::Large];
+
+    /// Picker label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Small => "Small",
+            Self::Medium => "Medium",
+            Self::Large => "Large",
+        }
+    }
+
+    /// Preview body size in points for this step.
+    #[must_use]
+    pub const fn points(self) -> f32 {
+        match self {
+            Self::Small => 14.0,
+            Self::Medium => 16.0,
+            Self::Large => 18.0,
+        }
+    }
+}
+
+/// Chat backup cadence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum BackupFrequency {
+    /// Never back up automatically.
+    #[default]
+    Never,
+    /// Daily.
+    Daily,
+    /// Weekly.
+    Weekly,
+    /// Monthly.
+    Monthly,
+}
+
+impl BackupFrequency {
+    /// All cadences in picker order.
+    pub const ALL: [Self; 4] = [Self::Never, Self::Daily, Self::Weekly, Self::Monthly];
+
+    /// Picker label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Never => "Never",
+            Self::Daily => "Daily",
+            Self::Weekly => "Weekly",
+            Self::Monthly => "Monthly",
+        }
+    }
+}
+
+/// When media downloads itself (Storage and data).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum AutoDownload {
+    /// Never download automatically.
+    Never,
+    /// On Wi-Fi only.
+    #[default]
+    Wifi,
+    /// On Wi-Fi and mobile data.
+    WifiAndMobile,
+}
+
+impl AutoDownload {
+    /// All choices in picker order.
+    pub const ALL: [Self; 3] = [Self::Never, Self::Wifi, Self::WifiAndMobile];
+
+    /// Segment label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Never => "Never",
+            Self::Wifi => "Wi-Fi",
+            Self::WifiAndMobile => "Wi-Fi + mobile",
+        }
+    }
+}
+
+/// Which media kind an auto-download row governs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MediaKind {
+    /// Photos.
+    Photos,
+    /// Audio.
+    Audio,
+    /// Videos.
+    Videos,
+    /// Documents.
+    Documents,
+}
+
+impl MediaKind {
+    /// Row label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Photos => "Photos",
+            Self::Audio => "Audio",
+            Self::Videos => "Videos",
+            Self::Documents => "Documents",
+        }
+    }
+}
+
+// ----------------------------------------------------------------
+// whatNext vocabulary
+// ----------------------------------------------------------------
+
+/// App language (Advanced). `System` follows the OS locale.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum LanguageChoice {
+    /// System default.
+    #[default]
+    System,
+    /// English.
+    English,
+    /// Bahasa Indonesia.
+    Indonesian,
+}
+
+impl LanguageChoice {
+    /// All choices in picker order.
+    pub const ALL: [Self; 3] = [Self::System, Self::English, Self::Indonesian];
+
+    /// Segment label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::System => "System default",
+            Self::English => "English",
+            Self::Indonesian => "Bahasa Indonesia",
+        }
+    }
+}
+
+/// Renderer (Advanced). Applies when whatNext restarts, which
+/// the page caption says; the caller owns the restart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum RendererChoice {
+    /// OpenGL (glow).
+    #[default]
+    OpenGl,
+    /// Wgpu: Vulkan, Metal or DirectX 12.
+    Wgpu,
+}
+
+impl RendererChoice {
+    /// All choices in picker order.
+    pub const ALL: [Self; 2] = [Self::OpenGl, Self::Wgpu];
+
+    /// Segment label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::OpenGl => "OpenGL",
+            Self::Wgpu => "Wgpu",
+        }
+    }
+}
+
+/// Custom theme accent, porting core `AccentChoice`. Green is
+/// the native accent itself, untouched in both schemes; the
+/// other four carry a dark and a light step each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum AccentChoice {
+    /// The native WhatsApp green.
+    #[default]
+    Green,
+    /// Blue.
+    Blue,
+    /// Purple.
+    Purple,
+    /// Orange.
+    Orange,
+    /// Pink.
+    Pink,
+}
+
+impl AccentChoice {
+    /// All five, in settings order.
+    pub const ALL: [Self; 5] = [Self::Green, Self::Blue, Self::Purple, Self::Orange, Self::Pink];
+
+    /// Swatch label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Green => "Green",
+            Self::Blue => "Blue",
+            Self::Purple => "Purple",
+            Self::Orange => "Orange",
+            Self::Pink => "Pink",
+        }
+    }
+
+    /// The accent value under `theme` (core `AccentChoice::rgb`).
+    #[must_use]
+    pub fn color(self, theme: Theme) -> Color {
+        let dark = theme.is_dark();
+        let hex = match (self, dark) {
+            (Self::Green, _) => return theme.colors.accent,
+            (Self::Blue, true) => 0x3d_9bf5,
+            (Self::Blue, false) => 0x0b_6ec9,
+            (Self::Purple, true) => 0xa8_7ef0,
+            (Self::Purple, false) => 0x6d_3fc9,
+            (Self::Orange, true) => 0xf5_8c3d,
+            (Self::Orange, false) => 0xc9_5a0b,
+            (Self::Pink, true) => 0xf0_5e9e,
+            (Self::Pink, false) => 0xc2_185b,
+        };
+        Color::opaque(hex)
+    }
+}
+
+/// Where app lock setup stands. The caller persists the code
+/// itself; this stage only drives which prompt paints.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum AppLockStage {
+    /// No setup in flight: the page shows the standing state.
+    #[default]
+    Idle,
+    /// Choosing a new code.
+    Create,
+    /// Re-entering the new code to confirm it.
+    Confirm,
+    /// Entering the standing code to turn app lock off.
+    Disable,
+}
+
+impl AppLockStage {
+    /// Prompt title for the stage.
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Idle => "App lock",
+            Self::Create => "Create a lock code",
+            Self::Confirm => "Enter the PIN again to confirm",
+            Self::Disable => "Turn off app lock",
+        }
+    }
+}
+
+/// Every switch row across the pages, named once so the
+/// caller matches one enum instead of twenty action variants.
+/// The label each row paints lives with its page; this is the
+/// identity the toggle reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SettingToggle {
+    /// Account: security notifications.
+    SecurityNotifications,
+    /// Privacy: read receipts.
+    ReadReceipts,
+    /// Privacy advanced: disable link previews.
+    DisableLinkPreviews,
+    /// Chats: chat doodle background.
+    ChatDoodle,
+    /// Chats: Enter to send.
+    EnterToSend,
+    /// Chats: replace text with emoji.
+    ReplaceEmoticons,
+    /// Chats: autoplay animated images.
+    AnimatedAutoplay,
+    /// Chats: spell check.
+    SpellCheck,
+    /// Chats history: keep chats archived.
+    KeepChatsArchived,
+    /// Backup: include videos.
+    BackupIncludeVideos,
+    /// Backup: end-to-end encrypted backup.
+    BackupEncrypted,
+    /// Notifications: show notifications (master).
+    ShowNotifications,
+    /// Notifications: messages.
+    NotifyMessages,
+    /// Notifications: groups.
+    NotifyGroups,
+    /// Notifications: status.
+    NotifyStatus,
+    /// Notifications: calls.
+    NotifyCalls,
+    /// Notifications: notification sound.
+    NotificationSound,
+    /// Notifications: show preview.
+    NotificationPreview,
+    /// Notifications: outgoing message sound.
+    OutgoingSound,
+    /// Advanced: animations.
+    Animations,
+    /// Advanced: debug logging.
+    DebugLogging,
+    /// Custom theme: use custom theme.
+    CustomThemeEnabled,
+    /// Custom theme: gradient accent.
+    GradientEnabled,
+    /// App lock: standing on/off switch.
+    AppLockEnabled,
+}
+
+// ----------------------------------------------------------------
+// State
+// ----------------------------------------------------------------
+
+/// Everything the deep settings pages paint that the caller
+/// owns as values. Copy on purpose: the caller entity keeps
+/// one, hands `&state` to [`render`] each frame, and folds
+/// taps back through [`SettingsDeepState::apply`] (or its own
+/// match for the actions `apply` leaves to it). Loaded account
+/// data (names, lists, usage) is not state and rides in
+/// [`SettingsDeepProps`] instead.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SettingsDeepState {
+    /// The page standing open.
+    pub page: SettingsPage,
+    /// Account: security notifications switch.
+    pub security_notifications: bool,
+    /// Account: two-step verification standing state, read
+    /// back from the account by the caller.
+    pub two_step_enabled: bool,
+    /// Privacy: last seen audience.
+    pub last_seen: Audience,
+    /// Privacy: online audience (its own group on the
+    /// last seen page).
+    pub online: OnlineAudience,
+    /// Privacy: profile photo audience.
+    pub profile_photo: Audience,
+    /// Privacy: About audience.
+    pub about_audience: Audience,
+    /// Privacy: status audience.
+    pub status_audience: Audience,
+    /// Privacy: groups audience.
+    pub groups_audience: Audience,
+    /// Privacy: calls audience.
+    pub calls_audience: Audience,
+    /// Privacy: read receipts switch.
+    pub read_receipts: bool,
+    /// Privacy advanced: disable link previews switch.
+    pub disable_link_previews: bool,
+    /// Privacy: default disappearing timer.
+    pub default_timer: TimerChoice,
+    /// Chats: theme choice.
+    pub theme_choice: ThemeChoice,
+    /// Chats: wallpaper choice.
+    pub wallpaper: WallpaperChoice,
+    /// Chats: doodle background switch.
+    pub chat_doodle: bool,
+    /// Chats: font size step.
+    pub font_size: FontSizeChoice,
+    /// Chats: Enter to send switch.
+    pub enter_to_send: bool,
+    /// Chats: replace text with emoji switch.
+    pub replace_emoticons: bool,
+    /// Chats: autoplay animated images switch.
+    pub animated_autoplay: bool,
+    /// Chats: spell check switch.
+    pub spell_check: bool,
+    /// Chats history: keep chats archived switch.
+    pub keep_chats_archived: bool,
+    /// Backup: cadence.
+    pub backup_frequency: BackupFrequency,
+    /// Backup: include videos switch.
+    pub backup_include_videos: bool,
+    /// Backup: end-to-end encrypted backup switch.
+    pub backup_encrypted: bool,
+    /// Notifications: master switch.
+    pub show_notifications: bool,
+    /// Notifications: messages switch.
+    pub notify_messages: bool,
+    /// Notifications: groups switch.
+    pub notify_groups: bool,
+    /// Notifications: status switch.
+    pub notify_status: bool,
+    /// Notifications: calls switch.
+    pub notify_calls: bool,
+    /// Notifications: sound switch.
+    pub notification_sound: bool,
+    /// Notifications: preview switch.
+    pub notification_preview: bool,
+    /// Notifications: outgoing sound switch.
+    pub outgoing_sound: bool,
+    /// Storage: auto-download for photos.
+    pub download_photos: AutoDownload,
+    /// Storage: auto-download for audio.
+    pub download_audio: AutoDownload,
+    /// Storage: auto-download for videos.
+    pub download_videos: AutoDownload,
+    /// Storage: auto-download for documents.
+    pub download_documents: AutoDownload,
+    /// Advanced: app language.
+    pub language: LanguageChoice,
+    /// Advanced: renderer.
+    pub renderer: RendererChoice,
+    /// Advanced: render scale percent (75..=150), the
+    /// resolution the interface paints at.
+    pub render_scale: u32,
+    /// Advanced: frame rate cap, 0 is unlimited.
+    pub frame_cap: u32,
+    /// Advanced: animations switch.
+    pub animations: bool,
+    /// Advanced: debug logging switch.
+    pub debug_logging: bool,
+    /// Advanced: media quality ceiling in pixels.
+    pub media_quality_px: u32,
+    /// Advanced: cache size percent.
+    pub cache_scale: u32,
+    /// Custom theme: opt-in switch. Off paints native exactly.
+    pub custom_theme_enabled: bool,
+    /// Custom theme: accent choice.
+    pub accent: AccentChoice,
+    /// Custom theme: gradient accent switch.
+    pub gradient_enabled: bool,
+    /// Custom theme: gradient first stop (`0xRRGGBB`).
+    pub gradient_from: u32,
+    /// Custom theme: gradient second stop (`0xRRGGBB`).
+    pub gradient_to: u32,
+    /// Custom theme: corner radius scale slider state.
+    pub radius_slider: SliderState,
+    /// App lock: standing on/off state.
+    pub app_lock_enabled: bool,
+    /// App lock: setup stage.
+    pub app_lock_stage: AppLockStage,
+    /// App lock: digits entered in the standing prompt. The
+    /// digits themselves are never stored here.
+    pub pin_len: usize,
+    /// App lock: password prompt instead of the PIN keypad.
+    pub pin_use_password: bool,
+}
+
+impl Default for SettingsDeepState {
+    fn default() -> Self {
+        Self {
+            page: SettingsPage::Root,
+            security_notifications: false,
+            two_step_enabled: false,
+            last_seen: Audience::Everyone,
+            online: OnlineAudience::Everyone,
+            profile_photo: Audience::Everyone,
+            about_audience: Audience::Everyone,
+            status_audience: Audience::MyContacts,
+            groups_audience: Audience::Everyone,
+            calls_audience: Audience::Everyone,
+            read_receipts: true,
+            disable_link_previews: false,
+            default_timer: TimerChoice::Off,
+            theme_choice: ThemeChoice::System,
+            wallpaper: WallpaperChoice::Default,
+            chat_doodle: true,
+            font_size: FontSizeChoice::Medium,
+            enter_to_send: true,
+            replace_emoticons: true,
+            animated_autoplay: true,
+            spell_check: true,
+            keep_chats_archived: false,
+            backup_frequency: BackupFrequency::Never,
+            backup_include_videos: false,
+            backup_encrypted: false,
+            show_notifications: true,
+            notify_messages: true,
+            notify_groups: true,
+            notify_status: false,
+            notify_calls: true,
+            notification_sound: true,
+            notification_preview: true,
+            outgoing_sound: false,
+            download_photos: AutoDownload::Wifi,
+            download_audio: AutoDownload::Wifi,
+            download_videos: AutoDownload::Never,
+            download_documents: AutoDownload::Wifi,
+            language: LanguageChoice::System,
+            renderer: RendererChoice::OpenGl,
+            render_scale: 100,
+            frame_cap: 0,
+            animations: true,
+            debug_logging: false,
+            media_quality_px: 1024,
+            cache_scale: 100,
+            custom_theme_enabled: false,
+            accent: AccentChoice::Green,
+            gradient_enabled: false,
+            // The egui gradient defaults, seeded when the
+            // gradient first turns on.
+            gradient_from: 0x7c_3aed,
+            gradient_to: 0xdb_2777,
+            radius_slider: SliderState::new(RADIUS_MIN, RADIUS_MAX, RADIUS_STEP, 1.0),
+            app_lock_enabled: false,
+            app_lock_stage: AppLockStage::Idle,
+            pin_len: 0,
+            pin_use_password: false,
+        }
+    }
+}
+
+impl SettingsDeepState {
+    /// The standing audience for a kind, for the Privacy row
+    /// value and the picker check.
+    #[must_use]
+    pub const fn audience(&self, kind: AudienceKind) -> Audience {
+        match kind {
+            AudienceKind::LastSeen => self.last_seen,
+            AudienceKind::ProfilePhoto => self.profile_photo,
+            AudienceKind::About => self.about_audience,
+            AudienceKind::Status => self.status_audience,
+            AudienceKind::Groups => self.groups_audience,
+            AudienceKind::Calls => self.calls_audience,
+        }
+    }
+
+    /// The standing switch value for a toggle identity.
+    #[must_use]
+    pub const fn toggle_value(&self, toggle: SettingToggle) -> bool {
+        match toggle {
+            SettingToggle::SecurityNotifications => self.security_notifications,
+            SettingToggle::ReadReceipts => self.read_receipts,
+            SettingToggle::DisableLinkPreviews => self.disable_link_previews,
+            SettingToggle::ChatDoodle => self.chat_doodle,
+            SettingToggle::EnterToSend => self.enter_to_send,
+            SettingToggle::ReplaceEmoticons => self.replace_emoticons,
+            SettingToggle::AnimatedAutoplay => self.animated_autoplay,
+            SettingToggle::SpellCheck => self.spell_check,
+            SettingToggle::KeepChatsArchived => self.keep_chats_archived,
+            SettingToggle::BackupIncludeVideos => self.backup_include_videos,
+            SettingToggle::BackupEncrypted => self.backup_encrypted,
+            SettingToggle::ShowNotifications => self.show_notifications,
+            SettingToggle::NotifyMessages => self.notify_messages,
+            SettingToggle::NotifyGroups => self.notify_groups,
+            SettingToggle::NotifyStatus => self.notify_status,
+            SettingToggle::NotifyCalls => self.notify_calls,
+            SettingToggle::NotificationSound => self.notification_sound,
+            SettingToggle::NotificationPreview => self.notification_preview,
+            SettingToggle::OutgoingSound => self.outgoing_sound,
+            SettingToggle::Animations => self.animations,
+            SettingToggle::DebugLogging => self.debug_logging,
+            SettingToggle::CustomThemeEnabled => self.custom_theme_enabled,
+            SettingToggle::GradientEnabled => self.gradient_enabled,
+            SettingToggle::AppLockEnabled => self.app_lock_enabled,
+        }
+    }
+
+    fn flip(&mut self, toggle: SettingToggle) {
+        let slot = match toggle {
+            SettingToggle::SecurityNotifications => &mut self.security_notifications,
+            SettingToggle::ReadReceipts => &mut self.read_receipts,
+            SettingToggle::DisableLinkPreviews => &mut self.disable_link_previews,
+            SettingToggle::ChatDoodle => &mut self.chat_doodle,
+            SettingToggle::EnterToSend => &mut self.enter_to_send,
+            SettingToggle::ReplaceEmoticons => &mut self.replace_emoticons,
+            SettingToggle::AnimatedAutoplay => &mut self.animated_autoplay,
+            SettingToggle::SpellCheck => &mut self.spell_check,
+            SettingToggle::KeepChatsArchived => &mut self.keep_chats_archived,
+            SettingToggle::BackupIncludeVideos => &mut self.backup_include_videos,
+            SettingToggle::BackupEncrypted => &mut self.backup_encrypted,
+            SettingToggle::ShowNotifications => &mut self.show_notifications,
+            SettingToggle::NotifyMessages => &mut self.notify_messages,
+            SettingToggle::NotifyGroups => &mut self.notify_groups,
+            SettingToggle::NotifyStatus => &mut self.notify_status,
+            SettingToggle::NotifyCalls => &mut self.notify_calls,
+            SettingToggle::NotificationSound => &mut self.notification_sound,
+            SettingToggle::NotificationPreview => &mut self.notification_preview,
+            SettingToggle::OutgoingSound => &mut self.outgoing_sound,
+            SettingToggle::Animations => &mut self.animations,
+            SettingToggle::DebugLogging => &mut self.debug_logging,
+            SettingToggle::CustomThemeEnabled => &mut self.custom_theme_enabled,
+            SettingToggle::GradientEnabled => &mut self.gradient_enabled,
+            SettingToggle::AppLockEnabled => &mut self.app_lock_enabled,
+        };
+        *slot = !*slot;
+    }
+
+    /// The standing auto-download choice for a media kind.
+    #[must_use]
+    pub const fn auto_download(&self, kind: MediaKind) -> AutoDownload {
+        match kind {
+            MediaKind::Photos => self.download_photos,
+            MediaKind::Audio => self.download_audio,
+            MediaKind::Videos => self.download_videos,
+            MediaKind::Documents => self.download_documents,
+        }
+    }
+
+    /// Fold one tap into the state. Returns `true` when the
+    /// action settled here (navigation, a toggle, a picker, a
+    /// slider step, PIN entry); `false` hands the action back
+    /// to the caller, which owns the account, the filesystem
+    /// and the browser. Two cases deserve care:
+    ///
+    /// * A list audience pick settles the choice but the
+    ///   caller still opens its contact list picker; check
+    ///   [`Audience::needs_list`] on the action.
+    /// * The app lock switch never flips directly: turning it
+    ///   on starts the create prompt and turning it off starts
+    ///   the disable prompt, and only a completed prompt (the
+    ///   caller having verified the code) changes the standing
+    ///   state. `apply` advances the stage; the caller decides
+    ///   whether a confirm or disable entry was right and may
+    ///   reset the stage instead of letting it complete.
+    pub fn apply(&mut self, action: SettingsAction) -> bool {
+        match action {
+            SettingsAction::OpenPage(page) => {
+                self.page = page;
+                if page != SettingsPage::AppLockSetup {
+                    self.app_lock_stage = AppLockStage::Idle;
+                    self.pin_len = 0;
+                }
+                true
+            }
+            SettingsAction::Back => {
+                if let Some(parent) = self.page.parent() {
+                    self.page = parent;
+                    self.app_lock_stage = AppLockStage::Idle;
+                    self.pin_len = 0;
+                    true
+                } else {
+                    false
+                }
+            }
+            SettingsAction::Toggle(SettingToggle::AppLockEnabled) => {
+                self.app_lock_stage = if self.app_lock_enabled {
+                    AppLockStage::Disable
+                } else {
+                    AppLockStage::Create
+                };
+                self.pin_len = 0;
+                true
+            }
+            SettingsAction::Toggle(toggle) => {
+                self.flip(toggle);
+                true
+            }
+            SettingsAction::SetAudience { kind, audience } => {
+                match kind {
+                    AudienceKind::LastSeen => self.last_seen = audience,
+                    AudienceKind::ProfilePhoto => self.profile_photo = audience,
+                    AudienceKind::About => self.about_audience = audience,
+                    AudienceKind::Status => self.status_audience = audience,
+                    AudienceKind::Groups => self.groups_audience = audience,
+                    AudienceKind::Calls => self.calls_audience = audience,
+                }
+                true
+            }
+            SettingsAction::SetOnlineAudience(audience) => {
+                self.online = audience;
+                true
+            }
+            SettingsAction::SetDefaultTimer(timer) => {
+                self.default_timer = timer;
+                true
+            }
+            SettingsAction::SetThemeChoice(choice) => {
+                self.theme_choice = choice;
+                true
+            }
+            SettingsAction::SetWallpaper(choice) => {
+                self.wallpaper = choice;
+                true
+            }
+            SettingsAction::SetFontSize(choice) => {
+                self.font_size = choice;
+                true
+            }
+            SettingsAction::SetBackupFrequency(choice) => {
+                self.backup_frequency = choice;
+                true
+            }
+            SettingsAction::SetAutoDownload { kind, choice } => {
+                match kind {
+                    MediaKind::Photos => self.download_photos = choice,
+                    MediaKind::Audio => self.download_audio = choice,
+                    MediaKind::Videos => self.download_videos = choice,
+                    MediaKind::Documents => self.download_documents = choice,
+                }
+                true
+            }
+            SettingsAction::SetLanguage(choice) => {
+                self.language = choice;
+                true
+            }
+            SettingsAction::SetRenderer(choice) => {
+                self.renderer = choice;
+                true
+            }
+            SettingsAction::SetRenderScale(percent) => {
+                self.render_scale = percent.clamp(75, 150);
+                true
+            }
+            SettingsAction::SetFrameCap(fps) => {
+                self.frame_cap = fps;
+                true
+            }
+            SettingsAction::SetMediaQuality(px) => {
+                self.media_quality_px = px;
+                true
+            }
+            SettingsAction::SetCacheScale(percent) => {
+                self.cache_scale = percent.clamp(50, 400);
+                true
+            }
+            SettingsAction::SetAccent(accent) => {
+                self.accent = accent;
+                self.gradient_enabled = false;
+                true
+            }
+            SettingsAction::RadiusStep(steps) => {
+                self.radius_slider.step_by(steps);
+                true
+            }
+            SettingsAction::RadiusPreset(scale_x100) => {
+                self.radius_slider.set_value(scale_x100 as f32 / 100.0);
+                true
+            }
+            SettingsAction::ResetCustomTheme => {
+                self.custom_theme_enabled = false;
+                self.accent = AccentChoice::Green;
+                self.gradient_enabled = false;
+                self.radius_slider.set_value(1.0);
+                true
+            }
+            SettingsAction::PinDigit(_) => {
+                if self.app_lock_stage != AppLockStage::Idle && self.pin_len < PIN_MAX_DIGITS {
+                    self.pin_len += 1;
+                }
+                true
+            }
+            SettingsAction::PinDelete => {
+                self.pin_len = self.pin_len.saturating_sub(1);
+                true
+            }
+            SettingsAction::PinContinue => {
+                if self.pin_len < PIN_MIN_DIGITS {
+                    return true;
+                }
+                match self.app_lock_stage {
+                    AppLockStage::Create => {
+                        self.app_lock_stage = AppLockStage::Confirm;
+                        self.pin_len = 0;
+                    }
+                    AppLockStage::Confirm => {
+                        self.app_lock_enabled = true;
+                        self.app_lock_stage = AppLockStage::Idle;
+                        self.pin_len = 0;
+                    }
+                    AppLockStage::Disable => {
+                        self.app_lock_enabled = false;
+                        self.app_lock_stage = AppLockStage::Idle;
+                        self.pin_len = 0;
+                    }
+                    AppLockStage::Idle => {}
+                }
+                true
+            }
+            SettingsAction::CancelAppLockSetup => {
+                self.app_lock_stage = AppLockStage::Idle;
+                self.pin_len = 0;
+                true
+            }
+            SettingsAction::TogglePinPassword => {
+                self.pin_use_password = !self.pin_use_password;
+                self.pin_len = 0;
+                true
+            }
+            // Caller-owned effects: account edits, destructive
+            // confirmations, external pages, file and list
+            // pickers, and anything that leaves this panel.
+            SettingsAction::ClearSearch
+            | SettingsAction::EditProfile
+            | SettingsAction::EditAbout
+            | SettingsAction::ChangeNumber
+            | SettingsAction::TwoStepVerification
+            | SettingsAction::RequestAccountInfo
+            | SettingsAction::DeleteAccount
+            | SettingsAction::BlockContact
+            | SettingsAction::UnblockContact(_)
+            | SettingsAction::OpenLockedChat(_)
+            | SettingsAction::PickWallpaperPhoto
+            | SettingsAction::BackUpNow
+            | SettingsAction::ExportChat
+            | SettingsAction::ArchiveAllChats
+            | SettingsAction::ClearAllChats
+            | SettingsAction::DeleteAllChats
+            | SettingsAction::SendTestNotification
+            | SettingsAction::ManageStorage
+            | SettingsAction::OpenHelpCenter
+            | SettingsAction::ContactUs
+            | SettingsAction::OpenPrivacyPolicy
+            | SettingsAction::OpenTerms
+            | SettingsAction::OpenReleases
+            | SettingsAction::ReportBug
+            | SettingsAction::CheckForUpdates
+            | SettingsAction::EditGradientStop { .. }
+            | SettingsAction::LockNow
+            | SettingsAction::ChangeAppLockCode => false,
+        }
+    }
+}
+
+// ----------------------------------------------------------------
+// Actions
+// ----------------------------------------------------------------
+
+/// Everything a deep settings page can ask the caller to do.
+/// Confirmations for the destructive tail (delete account,
+/// clear or delete all chats) are the caller's dialogs; the
+/// page only reports the tap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsAction {
+    /// Drill into a page (root rows and sub-page rows).
+    OpenPage(SettingsPage),
+    /// Header back arrow: step to the page's parent.
+    Back,
+    /// Root search clear control. The query text itself is
+    /// caller-owned input, like the composer draft.
+    ClearSearch,
+    /// A switch row flipped.
+    Toggle(SettingToggle),
+    /// Account: profile row (name and photo editor).
+    EditProfile,
+    /// Account: About row.
+    EditAbout,
+    /// Account: change number.
+    ChangeNumber,
+    /// Account: two-step verification setup.
+    TwoStepVerification,
+    /// Account: request account info report.
+    RequestAccountInfo,
+    /// Account: delete account (danger).
+    DeleteAccount,
+    /// An audience was picked for a privacy row. List
+    /// audiences still need the caller's contact picker.
+    SetAudience {
+        /// The privacy row.
+        kind: AudienceKind,
+        /// The picked audience.
+        audience: Audience,
+    },
+    /// The online audience was picked (last seen page).
+    SetOnlineAudience(OnlineAudience),
+    /// Blocked page: block a contact (picker).
+    BlockContact,
+    /// Blocked page: unblock the row at this index into the
+    /// caller's blocked slice.
+    UnblockContact(usize),
+    /// Locked chats page: open the row at this index into
+    /// the caller's locked slice (authentication is the
+    /// caller's).
+    OpenLockedChat(usize),
+    /// Default disappearing timer picked.
+    SetDefaultTimer(TimerChoice),
+    /// Theme choice picked.
+    SetThemeChoice(ThemeChoice),
+    /// Wallpaper choice picked.
+    SetWallpaper(WallpaperChoice),
+    /// Wallpaper page: choose a photo (file picker).
+    PickWallpaperPhoto,
+    /// Font size step picked.
+    SetFontSize(FontSizeChoice),
+    /// Backup cadence picked.
+    SetBackupFrequency(BackupFrequency),
+    /// Backup page: back up now.
+    BackUpNow,
+    /// Chat history: export a chat.
+    ExportChat,
+    /// Chat history: archive all chats.
+    ArchiveAllChats,
+    /// Chat history: clear all chats (danger).
+    ClearAllChats,
+    /// Chat history: delete all chats (danger).
+    DeleteAllChats,
+    /// Notifications: send a test notification.
+    SendTestNotification,
+    /// Storage: manage storage (largest chats surface).
+    ManageStorage,
+    /// An auto-download choice was picked.
+    SetAutoDownload {
+        /// The media kind.
+        kind: MediaKind,
+        /// The picked choice.
+        choice: AutoDownload,
+    },
+    /// Help: WhatsApp Help Center (external).
+    OpenHelpCenter,
+    /// Help: contact us.
+    ContactUs,
+    /// Help: WhatsApp Privacy Policy (external).
+    OpenPrivacyPolicy,
+    /// Help: terms (external).
+    OpenTerms,
+    /// Help: whatNext releases (external).
+    OpenReleases,
+    /// Help: report a bug.
+    ReportBug,
+    /// Help: check for updates.
+    CheckForUpdates,
+    /// Advanced: language picked.
+    SetLanguage(LanguageChoice),
+    /// Advanced: renderer picked (applies on restart).
+    SetRenderer(RendererChoice),
+    /// Advanced: render scale percent picked.
+    SetRenderScale(u32),
+    /// Advanced: frame rate cap picked, 0 is unlimited.
+    SetFrameCap(u32),
+    /// Advanced: media quality ceiling picked, in pixels.
+    SetMediaQuality(u32),
+    /// Advanced: cache size percent picked.
+    SetCacheScale(u32),
+    /// Custom theme: accent swatch picked. Clears the
+    /// gradient, the egui rule.
+    SetAccent(AccentChoice),
+    /// Custom theme: edit a gradient stop hex value. The
+    /// text field is the caller's; `from` picks the stop.
+    EditGradientStop {
+        /// True for the first stop, false for the second.
+        from: bool,
+    },
+    /// Custom theme: radius slider stepped (keyboard and the
+    /// step controls; drag fractions enter through
+    /// `SliderState::set_fraction` on the caller's state).
+    RadiusStep(i32),
+    /// Custom theme: radius preset picked, scale times 100
+    /// (50 sharp, 100 native, 150 soft, 200 round).
+    RadiusPreset(u32),
+    /// Custom theme: reset to native.
+    ResetCustomTheme,
+    /// App lock keypad digit. The digit value is reported so
+    /// the caller can build the code; state only counts it.
+    PinDigit(u8),
+    /// App lock keypad delete.
+    PinDelete,
+    /// App lock prompt continue.
+    PinContinue,
+    /// App lock: switch between PIN and password prompts.
+    TogglePinPassword,
+    /// App lock: lock whatNext now.
+    LockNow,
+    /// App lock: change the standing code.
+    ChangeAppLockCode,
+    /// App lock: abandon the standing prompt, back to the
+    /// page's idle state.
+    CancelAppLockSetup,
+}
+
+/// Callback into the caller entity, one action per tap. A
+/// plain function pointer, like `primitives::PickHandler`, so
+/// the pages stay stateless and ownership stays in one place.
+pub type SettingsHandler<T> = fn(&mut T, SettingsAction, &mut Context<T>);
+
+// ----------------------------------------------------------------
+// Props
+// ----------------------------------------------------------------
+
+/// One person row the caller resolved (blocked contacts,
+/// locked chats). Empty subtitle hides the second line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PersonRow<'a> {
+    /// Display name.
+    pub name: &'a str,
+    /// About or phone line under the name.
+    pub subtitle: &'a str,
+}
+
+/// Storage figures the caller measured. This module formats
+/// and proportions them; it never invents a byte count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct StorageUsage {
+    /// Chat database and message store bytes.
+    pub chats_bytes: u64,
+    /// Downloaded media bytes.
+    pub media_bytes: u64,
+    /// Everything else whatNext holds on disk.
+    pub other_bytes: u64,
+}
+
+impl StorageUsage {
+    /// Total bytes across the three buckets.
+    #[must_use]
+    pub const fn total(self) -> u64 {
+        self.chats_bytes + self.media_bytes + self.other_bytes
+    }
+
+    /// Bucket shares of the total as `(chats, media, other)`
+    /// fractions for the usage bar. An empty store reads as
+    /// three zeroes, never a divide by zero.
+    #[must_use]
+    pub fn shares(self) -> (f32, f32, f32) {
+        let total = self.total();
+        if total == 0 {
+            return (0.0, 0.0, 0.0);
+        }
+        let share = |bytes: u64| bytes as f32 / total as f32;
+        (share(self.chats_bytes), share(self.media_bytes), share(self.other_bytes))
+    }
+}
+
+/// Format a byte count the settings way: whole bytes, then
+/// one decimal through KB, MB and GB (binary steps, the
+/// storage page's own arithmetic).
+#[must_use]
+pub fn format_bytes(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{bytes} B")
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
+/// Everything one frame of deep settings paints. Build with
+/// [`SettingsDeepProps::new`] and set the fields the caller
+/// has loaded; unloaded data stays at its empty default and
+/// renders as the native empty or pending line.
+#[derive(Debug, Clone, Copy)]
+pub struct SettingsDeepProps<'a> {
+    /// Tokens for the active scheme; light and dark paint
+    /// through the same code.
+    pub theme: Theme,
+    /// The caller-owned values.
+    pub state: &'a SettingsDeepState,
+    /// Own profile name. Empty prints the generic profile
+    /// line, never an invented name.
+    pub profile_name: &'a str,
+    /// Own About text; empty hides the line.
+    pub about: &'a str,
+    /// Own phone number as the account reports it; `None`
+    /// prints the pending line.
+    pub phone: Option<&'a str>,
+    /// Blocked contacts, caller order.
+    pub blocked: &'a [PersonRow<'a>],
+    /// Locked chats, caller order.
+    pub locked_chats: &'a [PersonRow<'a>],
+    /// Measured storage; `None` prints the pending line.
+    pub storage: Option<StorageUsage>,
+    /// Last backup line the caller formatted (for example a
+    /// date); `None` prints that no backup stands yet.
+    pub last_backup: Option<&'a str>,
+    /// App version for the Help page; `None` hides the row
+    /// value instead of printing a fabricated version.
+    pub version: Option<&'a str>,
+    /// Root panel search query, caller-owned input. Filters
+    /// the panel rows only, the native behaviour.
+    pub search_query: &'a str,
+    /// A newer release waits: the update dot on the Help row.
+    pub update_available: bool,
+}
+
+impl<'a> SettingsDeepProps<'a> {
+    /// Root panel for `state` with nothing else loaded yet.
+    #[must_use]
+    pub fn new(theme: Theme, state: &'a SettingsDeepState) -> Self {
+        Self {
+            theme,
+            state,
+            profile_name: "",
+            about: "",
+            phone: None,
+            blocked: &[],
+            locked_chats: &[],
+            storage: None,
+            last_backup: None,
+            version: None,
+            search_query: "",
+            update_available: false,
+        }
+    }
+}
+
+// ----------------------------------------------------------------
+// Keyboard shortcuts table
+// ----------------------------------------------------------------
+
+/// Which block of the shortcuts page a row belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShortcutSection {
+    /// The main list.
+    Main,
+    /// The Calls block under its own heading.
+    Calls,
+}
+
+/// One shortcut row: label and chord in display form, one key
+/// cap per `+`-separated part. The table ports the egui
+/// shell's bound set (`crates/app/src/shortcuts.rs`), so what
+/// the page lists is exactly what the app answers; native
+/// chords with no backed action stay absent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShortcutRow {
+    /// Action label.
+    pub label: &'static str,
+    /// Chord as printed, for example `Ctrl+Alt+N`.
+    pub chord: &'static str,
+    /// Page section.
+    pub section: ShortcutSection,
+}
+
+/// The shortcut table in the reference dialog's order.
+pub const SHORTCUTS: &[ShortcutRow] = &[
+    ShortcutRow {
+        label: "Mark as unread",
+        chord: "Ctrl+Alt+Shift+U",
+        section: ShortcutSection::Main,
+    },
+    ShortcutRow { label: "Mute", chord: "Ctrl+Alt+Shift+M", section: ShortcutSection::Main },
+    ShortcutRow {
+        label: "Archive chat",
+        chord: "Ctrl+Alt+Shift+E",
+        section: ShortcutSection::Main,
+    },
+    ShortcutRow { label: "Pin chat", chord: "Ctrl+Alt+Shift+P", section: ShortcutSection::Main },
+    ShortcutRow { label: "Search", chord: "Ctrl+Alt+/", section: ShortcutSection::Main },
+    ShortcutRow { label: "Search chat", chord: "Ctrl+Shift+F", section: ShortcutSection::Main },
+    ShortcutRow { label: "New chat", chord: "Ctrl+Alt+N", section: ShortcutSection::Main },
+    ShortcutRow { label: "Next chat", chord: "Ctrl+Alt+Shift+]", section: ShortcutSection::Main },
+    ShortcutRow {
+        label: "Previous chat",
+        chord: "Ctrl+Alt+Shift+[",
+        section: ShortcutSection::Main,
+    },
+    ShortcutRow { label: "Close chat", chord: "Escape", section: ShortcutSection::Main },
+    ShortcutRow { label: "New group", chord: "Ctrl+Alt+Shift+N", section: ShortcutSection::Main },
+    ShortcutRow { label: "Profile and About", chord: "Ctrl+Alt+P", section: ShortcutSection::Main },
+    ShortcutRow { label: "Increase voice speed", chord: "Shift+.", section: ShortcutSection::Main },
+    ShortcutRow { label: "Decrease voice speed", chord: "Shift+,", section: ShortcutSection::Main },
+    ShortcutRow { label: "Settings", chord: "Ctrl+Alt+,", section: ShortcutSection::Main },
+    ShortcutRow { label: "Emoji panel", chord: "Ctrl+Alt+E", section: ShortcutSection::Main },
+    ShortcutRow { label: "Sticker panel", chord: "Ctrl+Alt+S", section: ShortcutSection::Main },
+    ShortcutRow { label: "Open chat info", chord: "Alt+I", section: ShortcutSection::Main },
+    ShortcutRow { label: "Block chat", chord: "Ctrl+Shift+B", section: ShortcutSection::Main },
+    ShortcutRow {
+        label: "Open attachment options",
+        chord: "Alt+A",
+        section: ShortcutSection::Main,
+    },
+    ShortcutRow { label: "Send PTT", chord: "Ctrl+Enter", section: ShortcutSection::Main },
+    ShortcutRow {
+        label: "Edit last message",
+        chord: "Ctrl+ArrowUp",
+        section: ShortcutSection::Main,
+    },
+    ShortcutRow { label: "Toggle camera", chord: "Ctrl+Alt+V", section: ShortcutSection::Calls },
+    ShortcutRow { label: "Toggle mute", chord: "Ctrl+Alt+M", section: ShortcutSection::Calls },
+    ShortcutRow { label: "Raise hand", chord: "Ctrl+Alt+H", section: ShortcutSection::Calls },
+    ShortcutRow { label: "End call", chord: "Ctrl+Alt+W", section: ShortcutSection::Calls },
+];
+
+// ----------------------------------------------------------------
+// Render
+// ----------------------------------------------------------------
+
+/// Render the standing page as a 440 pt panel: header, then
+/// the scrolling page body. The caller places it as the left
+/// panel (root) or the content column (a page); this module
+/// never positions itself absolutely and never opens a popup,
+/// sub-pages drill in place through [`SettingsPage::parent`].
+pub fn render<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let body: AnyElement = match props.state.page {
+        SettingsPage::Root => root_body(props, cx, on_action).into_any_element(),
+        SettingsPage::Account => account_body(props, cx, on_action).into_any_element(),
+        SettingsPage::Privacy => privacy_body(props, cx, on_action).into_any_element(),
+        SettingsPage::PrivacyAudience(kind) => {
+            audience_body(props, kind, cx, on_action).into_any_element()
+        }
+        SettingsPage::BlockedContacts => blocked_body(props, cx, on_action).into_any_element(),
+        SettingsPage::LockedChats => locked_body(props, cx, on_action).into_any_element(),
+        SettingsPage::DefaultTimer => timer_body(props, cx, on_action).into_any_element(),
+        SettingsPage::Chats => chats_body(props, cx, on_action).into_any_element(),
+        SettingsPage::ThemePicker => theme_body(props, cx, on_action).into_any_element(),
+        SettingsPage::Wallpaper => wallpaper_body(props, cx, on_action).into_any_element(),
+        SettingsPage::FontSize => font_size_body(props, cx, on_action).into_any_element(),
+        SettingsPage::Backup => backup_body(props, cx, on_action).into_any_element(),
+        SettingsPage::ChatHistory => history_body(props, cx, on_action).into_any_element(),
+        SettingsPage::Notifications => notifications_body(props, cx, on_action).into_any_element(),
+        SettingsPage::Storage => storage_body(props, cx, on_action).into_any_element(),
+        SettingsPage::Shortcuts => shortcuts_body(props).into_any_element(),
+        SettingsPage::Help => help_body(props, cx, on_action).into_any_element(),
+        SettingsPage::Advanced => advanced_body(props, cx, on_action).into_any_element(),
+        SettingsPage::CustomTheme => custom_theme_body(props, cx, on_action).into_any_element(),
+        SettingsPage::AppLockSetup => app_lock_body(props, cx, on_action).into_any_element(),
+    };
+    div()
+        .w(px(WIDTH))
+        .h_full()
+        .flex()
+        .flex_col()
+        .bg(theme.colors.bg_panel.gpui())
+        .text_color(theme.colors.text_primary.gpui())
+        .child(header(props, cx, on_action))
+        .child(
+            div()
+                .id("settings-deep-scroll")
+                .flex_1()
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .pb(px(theme.spacing.s6))
+                .child(body),
+        )
+}
+
+/// Page header: back arrow left of the title on drilled
+/// pages, bare title at the root, the native settings header.
+fn header<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let page = props.state.page;
+    div()
+        .h(px(theme.layout.header))
+        .px(px(theme.spacing.s4))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .when(page.parent().is_some(), |bar| {
+            bar.child(
+                div()
+                    .id("settings-deep-back")
+                    .size(px(theme.layout.hit_target_min))
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_color(theme.colors.text_primary.gpui())
+                    .text_size(px(theme.type_scale.heading))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+                    .child("\u{2190}")
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        on_action(this, SettingsAction::Back, cx);
+                    })),
+            )
+        })
+        .child(
+            div()
+                .text_size(px(theme.type_scale.heading))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(page.title()),
+        )
+}
+
+/// One root menu entry before search filtering.
+struct RootEntry {
+    page: SettingsPage,
+    glyph: &'static str,
+    title: &'static str,
+    subtitle: &'static str,
+}
+
+/// The WhatsApp root rows in native order.
+const ROOT_WHATSAPP: &[RootEntry] = &[
+    RootEntry {
+        page: SettingsPage::Account,
+        glyph: "\u{26bf}",
+        title: "Account",
+        subtitle: "Security notifications, account info",
+    },
+    RootEntry {
+        page: SettingsPage::Privacy,
+        glyph: "\u{25c9}",
+        title: "Privacy",
+        subtitle: "Blocked contacts, disappearing messages",
+    },
+    RootEntry {
+        page: SettingsPage::Chats,
+        glyph: "\u{25a4}",
+        title: "Chats",
+        subtitle: "Theme, wallpaper, chat settings",
+    },
+    RootEntry {
+        page: SettingsPage::Notifications,
+        glyph: "\u{266a}",
+        title: "Notifications",
+        subtitle: "Messages, groups, sounds",
+    },
+    RootEntry {
+        page: SettingsPage::Storage,
+        glyph: "\u{25a6}",
+        title: "Storage and data",
+        subtitle: "Network usage, auto-download",
+    },
+    RootEntry {
+        page: SettingsPage::Shortcuts,
+        glyph: "\u{2318}",
+        title: "Keyboard shortcuts",
+        subtitle: "Quick actions",
+    },
+    RootEntry {
+        page: SettingsPage::Help,
+        glyph: "?",
+        title: "Help and feedback",
+        subtitle: "Help Center, contact us, Privacy Policy",
+    },
+];
+
+/// The whatNext root rows, under their own section label so
+/// they never read as WhatsApp settings.
+const ROOT_WHATNEXT: &[RootEntry] = &[
+    RootEntry {
+        page: SettingsPage::Advanced,
+        glyph: "\u{2699}",
+        title: "Advanced",
+        subtitle: "Renderer, quality, performance",
+    },
+    RootEntry {
+        page: SettingsPage::CustomTheme,
+        glyph: "\u{25d0}",
+        title: "Custom theme",
+        subtitle: "Accent, gradient, radius",
+    },
+    RootEntry {
+        page: SettingsPage::AppLockSetup,
+        glyph: "\u{26bf}",
+        title: "App lock",
+        subtitle: "Require a code to open whatNext",
+    },
+];
+
+/// Whether a root entry survives the panel search: every
+/// whitespace token of the query appears in its title or
+/// subtitle. The whole of settings search, the native rule.
+fn root_entry_matches(entry: &RootEntry, query: &str) -> bool {
+    let haystack = format!("{} {}", entry.title, entry.subtitle).to_lowercase();
+    query.split_whitespace().all(|token| haystack.contains(&token.to_lowercase()))
+}
+
+fn root_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let query = props.search_query;
+    let mut children: Vec<AnyElement> = vec![search_field(props, cx, on_action).into_any_element()];
+    if query.is_empty() {
+        children.push(profile_block(props, cx, on_action).into_any_element());
+        children.push(divider(theme).into_any_element());
+    }
+    let whatsapp: Vec<&RootEntry> =
+        ROOT_WHATSAPP.iter().filter(|entry| root_entry_matches(entry, query)).collect();
+    let whatnext: Vec<&RootEntry> =
+        ROOT_WHATNEXT.iter().filter(|entry| root_entry_matches(entry, query)).collect();
+    for entry in &whatsapp {
+        children.push(root_row(props, entry, cx, on_action));
+    }
+    if !whatnext.is_empty() {
+        children.push(section_label(theme, "whatNext").into_any_element());
+        for entry in &whatnext {
+            children.push(root_row(props, entry, cx, on_action));
+        }
+    }
+    if whatsapp.is_empty() && whatnext.is_empty() {
+        children.push(empty_state(theme, "No settings match your search.", "").into_any_element());
+    }
+    div().flex().flex_col().children(children)
+}
+
+/// The panel search field. The text is caller-owned input;
+/// the field paints the query or the native placeholder and
+/// reports the clear tap.
+fn search_field<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let query = props.search_query;
+    div().px(px(theme.spacing.s4)).pb(px(theme.spacing.s3)).child(
+        div()
+            .h(px(theme.layout.search_pill))
+            .rounded(px(theme.radius.small))
+            .px(px(theme.spacing.s4))
+            .flex()
+            .items_center()
+            .gap(px(theme.spacing.s3))
+            .bg(theme.colors.bg_search.gpui())
+            .child(
+                div()
+                    .text_color(theme.colors.text_secondary.gpui())
+                    .text_size(px(theme.type_scale.body))
+                    .child("\u{2315}"),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .overflow_hidden()
+                    .truncate()
+                    .text_color(
+                        if query.is_empty() {
+                            theme.colors.text_secondary
+                        } else {
+                            theme.colors.text_primary
+                        }
+                        .gpui(),
+                    )
+                    .text_size(px(theme.type_scale.dialog_body))
+                    .child(if query.is_empty() { "Search" } else { query }.to_string()),
+            )
+            .when(!query.is_empty(), |field| {
+                field.child(
+                    div()
+                        .id("settings-deep-search-clear")
+                        .size(px(theme.layout.hit_target_min))
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_color(theme.colors.text_secondary.gpui())
+                        .cursor_pointer()
+                        .child("\u{00d7}")
+                        .on_click(cx.listener(move |this, _event, _window, cx| {
+                            on_action(this, SettingsAction::ClearSearch, cx);
+                        })),
+                )
+            }),
+    )
+}
+
+/// Own identity at the panel top: avatar disc, name, About.
+/// Tapping opens the profile editor in the caller.
+fn profile_block<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let initial = props
+        .profile_name
+        .chars()
+        .next()
+        .map(|ch| ch.to_uppercase().to_string())
+        .unwrap_or_else(|| "Y".to_string());
+    let name =
+        if props.profile_name.is_empty() { "Profile" } else { props.profile_name }.to_string();
+    let subtitle = if props.about.is_empty() {
+        "Name, profile photo, username".to_string()
+    } else {
+        props.about.to_string()
+    };
+    div()
+        .id("settings-deep-profile")
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s4))
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s3))
+        .cursor_pointer()
+        .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+        .child(avatar_disc(theme, &initial, 56.0))
+        .child(text_block(theme, name, subtitle))
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, SettingsAction::EditProfile, cx);
+        }))
+}
+
+/// One 56 pt root menu row: icon, title and subtitle on the
+/// native two-line rhythm, update dot on Help while a release
+/// waits.
+fn root_row<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    entry: &RootEntry,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> AnyElement {
+    let theme = props.theme;
+    let page = entry.page;
+    let id = match page {
+        SettingsPage::Account => "settings-root-account",
+        SettingsPage::Privacy => "settings-root-privacy",
+        SettingsPage::Chats => "settings-root-chats",
+        SettingsPage::Notifications => "settings-root-notifications",
+        SettingsPage::Storage => "settings-root-storage",
+        SettingsPage::Shortcuts => "settings-root-shortcuts",
+        SettingsPage::Help => "settings-root-help",
+        SettingsPage::Advanced => "settings-root-advanced",
+        SettingsPage::CustomTheme => "settings-root-custom-theme",
+        SettingsPage::AppLockSetup => "settings-root-app-lock",
+        _ => "settings-root-row",
+    };
+    div()
+        .id(id)
+        .h(px(PANEL_ROW_H))
+        .px(px(theme.spacing.s4))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s4))
+        .rounded(px(theme.radius.small))
+        .cursor_pointer()
+        .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+        .child(icon_glyph(theme, entry.glyph))
+        .child(text_block(theme, entry.title.to_string(), entry.subtitle.to_string()))
+        .when(page == SettingsPage::Help && props.update_available, |row| {
+            row.child(div().size(px(8.0)).rounded_full().bg(theme.colors.accent.gpui()))
+        })
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, SettingsAction::OpenPage(page), cx);
+        }))
+        .into_any_element()
+}
+
+// ----------------------------------------------------------------
+// Account
+// ----------------------------------------------------------------
+
+fn account_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let state = props.state;
+    let name =
+        if props.profile_name.is_empty() { "Profile" } else { props.profile_name }.to_string();
+    let initial = props
+        .profile_name
+        .chars()
+        .next()
+        .map(|ch| ch.to_uppercase().to_string())
+        .unwrap_or_else(|| "Y".to_string());
+    let phone = props.phone.unwrap_or("Phone number unavailable").to_string();
+    let about =
+        if props.about.is_empty() { "Add About".to_string() } else { props.about.to_string() };
+    let children: Vec<AnyElement> = vec![
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(theme.spacing.s2))
+            .px(px(theme.spacing.s4))
+            .py(px(theme.spacing.s4))
+            .child(avatar_disc(theme, &initial, 96.0))
+            .child(
+                div()
+                    .pt(px(theme.spacing.s2))
+                    .text_size(px(theme.type_scale.heading))
+                    .child(name.clone()),
+            )
+            .child(
+                div()
+                    .text_color(theme.colors.text_secondary.gpui())
+                    .text_size(px(theme.type_scale.body2))
+                    .child(phone.clone()),
+            )
+            .into_any_element(),
+        section_label(theme, "Profile").into_any_element(),
+        nav_row(
+            props,
+            "settings-account-name",
+            "\u{25c9}",
+            "Name",
+            name,
+            SettingsAction::EditProfile,
+            cx,
+            on_action,
+        ),
+        nav_row(
+            props,
+            "settings-account-about",
+            "\u{2139}",
+            "About",
+            about,
+            SettingsAction::EditAbout,
+            cx,
+            on_action,
+        ),
+        nav_row(
+            props,
+            "settings-account-phone",
+            "\u{260e}",
+            "Phone number",
+            phone,
+            SettingsAction::ChangeNumber,
+            cx,
+            on_action,
+        ),
+        section_label(theme, "Security").into_any_element(),
+        switch_row(
+            props,
+            "settings-account-security-notifications",
+            "Security notifications",
+            "Get notified when a contact's security code changes",
+            SettingToggle::SecurityNotifications,
+            cx,
+            on_action,
+        ),
+        nav_row(
+            props,
+            "settings-account-two-step",
+            "\u{26bf}",
+            "Two-step verification",
+            if state.two_step_enabled { "On" } else { "Off" }.to_string(),
+            SettingsAction::TwoStepVerification,
+            cx,
+            on_action,
+        ),
+        section_label(theme, "Account").into_any_element(),
+        nav_row(
+            props,
+            "settings-account-change-number",
+            "\u{21c4}",
+            "Change number",
+            "Move your account to a new phone number".to_string(),
+            SettingsAction::ChangeNumber,
+            cx,
+            on_action,
+        ),
+        nav_row(
+            props,
+            "settings-account-request-info",
+            "\u{25a4}",
+            "Request account info",
+            "Create a report of your account information".to_string(),
+            SettingsAction::RequestAccountInfo,
+            cx,
+            on_action,
+        ),
+        divider(theme).into_any_element(),
+        danger_row(
+            props,
+            "settings-account-delete",
+            "Delete my account",
+            SettingsAction::DeleteAccount,
+            cx,
+            on_action,
+        ),
+    ];
+    div().flex().flex_col().children(children)
+}
+
+// ----------------------------------------------------------------
+// Privacy
+// ----------------------------------------------------------------
+
+fn privacy_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let state = props.state;
+    let audience_row = |kind: AudienceKind, id: &'static str, value: String| {
+        nav_row(
+            props,
+            id,
+            "\u{25c9}",
+            kind.title(),
+            value,
+            SettingsAction::OpenPage(SettingsPage::PrivacyAudience(kind)),
+            cx,
+            on_action,
+        )
+    };
+    let blocked_value = if props.blocked.is_empty() {
+        "None".to_string()
+    } else {
+        format!("{} blocked", props.blocked.len())
+    };
+    let locked_value = if props.locked_chats.is_empty() {
+        "None".to_string()
+    } else {
+        format!("{} locked", props.locked_chats.len())
+    };
+    div().flex().flex_col().children(vec![
+        section_label(theme, "Who can see my personal information").into_any_element(),
+        audience_row(
+            AudienceKind::LastSeen,
+            "settings-privacy-last-seen",
+            format!("{}, {}", state.last_seen.label(), state.online.label()),
+        ),
+        audience_row(
+            AudienceKind::ProfilePhoto,
+            "settings-privacy-profile-photo",
+            state.profile_photo.label().to_string(),
+        ),
+        audience_row(
+            AudienceKind::About,
+            "settings-privacy-about",
+            state.about_audience.label().to_string(),
+        ),
+        audience_row(
+            AudienceKind::Status,
+            "settings-privacy-status",
+            state.status_audience.label().to_string(),
+        ),
+        switch_row(
+            props,
+            "settings-privacy-read-receipts",
+            "Read receipts",
+            "If you turn this off, you won't send or receive read receipts. \
+             Read receipts are always sent for group chats.",
+            SettingToggle::ReadReceipts,
+            cx,
+            on_action,
+        ),
+        section_label(theme, "Disappearing messages").into_any_element(),
+        nav_row(
+            props,
+            "settings-privacy-default-timer",
+            "\u{25f7}",
+            "Default message timer",
+            state.default_timer.label().to_string(),
+            SettingsAction::OpenPage(SettingsPage::DefaultTimer),
+            cx,
+            on_action,
+        ),
+        divider(theme).into_any_element(),
+        audience_row(
+            AudienceKind::Groups,
+            "settings-privacy-groups",
+            state.groups_audience.label().to_string(),
+        ),
+        audience_row(
+            AudienceKind::Calls,
+            "settings-privacy-calls",
+            state.calls_audience.label().to_string(),
+        ),
+        nav_row(
+            props,
+            "settings-privacy-blocked",
+            "\u{2298}",
+            "Blocked contacts",
+            blocked_value,
+            SettingsAction::OpenPage(SettingsPage::BlockedContacts),
+            cx,
+            on_action,
+        ),
+        nav_row(
+            props,
+            "settings-privacy-locked",
+            "\u{26bf}",
+            "Locked chats",
+            locked_value,
+            SettingsAction::OpenPage(SettingsPage::LockedChats),
+            cx,
+            on_action,
+        ),
+        section_label(theme, "Advanced").into_any_element(),
+        switch_row(
+            props,
+            "settings-privacy-link-previews",
+            "Disable link previews",
+            "To help protect your IP address, previews for links you share \
+             in chats will no longer be generated.",
+            SettingToggle::DisableLinkPreviews,
+            cx,
+            on_action,
+        ),
+        prose(
+            theme,
+            "App lock is a whatNext setting, separate from your WhatsApp \
+             settings. It lives under Advanced on the settings panel.",
+        )
+        .into_any_element(),
+    ])
+}
+
+/// One audience picker. Last seen carries its second group
+/// (who can see when I am online) and the native footnote;
+/// status carries its own footnote.
+fn audience_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    kind: AudienceKind,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let state = props.state;
+    let mut children: Vec<AnyElement> = Vec::new();
+    if kind == AudienceKind::LastSeen {
+        children.push(section_label(theme, "Who can see my last seen").into_any_element());
+    } else if kind == AudienceKind::Status {
+        children.push(prose(theme, "Audience who can see my status").into_any_element());
+    }
+    for (index, audience) in kind.options().iter().enumerate() {
+        let audience = *audience;
+        children.push(radio_row(
+            props,
+            ("settings-audience", index),
+            audience.label(),
+            "",
+            state.audience(kind) == audience,
+            SettingsAction::SetAudience { kind, audience },
+            cx,
+            on_action,
+        ));
+    }
+    if kind == AudienceKind::LastSeen {
+        children.push(section_label(theme, "Who can see when I'm online").into_any_element());
+        for (index, online) in OnlineAudience::ALL.iter().enumerate() {
+            let online = *online;
+            children.push(radio_row(
+                props,
+                ("settings-online", index),
+                online.label(),
+                "",
+                state.online == online,
+                SettingsAction::SetOnlineAudience(online),
+                cx,
+                on_action,
+            ));
+        }
+        children.push(
+            prose(
+                theme,
+                "If you don't share your last seen or online status, you \
+                 won't be able to see other people's last seen or online status.",
+            )
+            .into_any_element(),
+        );
+    }
+    if kind == AudienceKind::Status {
+        children.push(
+            prose(theme, "Privacy changes won't affect statuses you've already shared.")
+                .into_any_element(),
+        );
+    }
+    if kind.options().iter().any(|audience| audience.needs_list()) {
+        children.push(
+            prose(
+                theme,
+                "People on this list are excluded, even though they are \
+                 contacts. Changes are sent to WhatsApp immediately.",
+            )
+            .into_any_element(),
+        );
+    }
+    div().flex().flex_col().children(children)
+}
+
+fn blocked_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let mut children: Vec<AnyElement> = vec![nav_row(
+        props,
+        "settings-blocked-add",
+        "\u{ff0b}",
+        "Block a contact",
+        String::new(),
+        SettingsAction::BlockContact,
+        cx,
+        on_action,
+    )];
+    if props.blocked.is_empty() {
+        children.push(
+            empty_state(
+                theme,
+                "No blocked contacts",
+                "When you block someone, they will appear here.",
+            )
+            .into_any_element(),
+        );
+    } else {
+        children.push(divider(theme).into_any_element());
+        for (index, person) in props.blocked.iter().enumerate() {
+            children.push(person_row(
+                props,
+                ("settings-blocked", index),
+                person,
+                "Unblock",
+                SettingsAction::UnblockContact(index),
+                cx,
+                on_action,
+            ));
+        }
+    }
+    div().flex().flex_col().children(children)
+}
+
+fn locked_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let mut children: Vec<AnyElement> = vec![prose(
+        theme,
+        "Locked chats stay hidden behind your lock code and move out of \
+         the chat list. Opening one asks for the code first.",
+    )
+    .into_any_element()];
+    if props.locked_chats.is_empty() {
+        children.push(
+            empty_state(theme, "No locked chats", "Chats you lock will appear here.")
+                .into_any_element(),
+        );
+    } else {
+        for (index, person) in props.locked_chats.iter().enumerate() {
+            children.push(person_row(
+                props,
+                ("settings-locked", index),
+                person,
+                "Open",
+                SettingsAction::OpenLockedChat(index),
+                cx,
+                on_action,
+            ));
+        }
+    }
+    div().flex().flex_col().children(children)
+}
+
+fn timer_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let mut children: Vec<AnyElement> = vec![prose(
+        theme,
+        "New chats start with this disappearing-messages timer. Chats \
+         you already have keep their own setting.",
+    )
+    .into_any_element()];
+    for (index, timer) in TimerChoice::ALL.iter().enumerate() {
+        let timer = *timer;
+        children.push(radio_row(
+            props,
+            ("settings-timer", index),
+            timer.label(),
+            "",
+            props.state.default_timer == timer,
+            SettingsAction::SetDefaultTimer(timer),
+            cx,
+            on_action,
+        ));
+    }
+    div().flex().flex_col().children(children)
+}
+
+// ----------------------------------------------------------------
+// Chats
+// ----------------------------------------------------------------
+
+fn chats_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let state = props.state;
+    div().flex().flex_col().children(vec![
+        section_label(theme, "Display").into_any_element(),
+        nav_row(
+            props,
+            "settings-chats-theme",
+            "\u{25d0}",
+            "Theme",
+            state.theme_choice.label().to_string(),
+            SettingsAction::OpenPage(SettingsPage::ThemePicker),
+            cx,
+            on_action,
+        ),
+        nav_row(
+            props,
+            "settings-chats-wallpaper",
+            "\u{25a3}",
+            "Chat wallpaper",
+            state.wallpaper.label().to_string(),
+            SettingsAction::OpenPage(SettingsPage::Wallpaper),
+            cx,
+            on_action,
+        ),
+        nav_row(
+            props,
+            "settings-chats-font-size",
+            "A",
+            "Font size",
+            state.font_size.label().to_string(),
+            SettingsAction::OpenPage(SettingsPage::FontSize),
+            cx,
+            on_action,
+        ),
+        switch_row(
+            props,
+            "settings-chats-doodle",
+            "Chat doodle background",
+            "A faint doodle pattern behind the messages in every chat.",
+            SettingToggle::ChatDoodle,
+            cx,
+            on_action,
+        ),
+        section_label(theme, "Chat settings").into_any_element(),
+        switch_row(
+            props,
+            "settings-chats-enter",
+            "Enter to send",
+            "The Enter key will send your message",
+            SettingToggle::EnterToSend,
+            cx,
+            on_action,
+        ),
+        switch_row(
+            props,
+            "settings-chats-emoticons",
+            "Replace text with emoji",
+            "Emoji will replace certain text as you type",
+            SettingToggle::ReplaceEmoticons,
+            cx,
+            on_action,
+        ),
+        switch_row(
+            props,
+            "settings-chats-autoplay",
+            "Autoplay animated images",
+            "Make emoji and GIFs move automatically",
+            SettingToggle::AnimatedAutoplay,
+            cx,
+            on_action,
+        ),
+        switch_row(
+            props,
+            "settings-chats-spell",
+            "Spell check",
+            "Check spelling as you type",
+            SettingToggle::SpellCheck,
+            cx,
+            on_action,
+        ),
+        section_label(theme, "Backup and history").into_any_element(),
+        nav_row(
+            props,
+            "settings-chats-backup",
+            "\u{21bb}",
+            "Chat backup",
+            state.backup_frequency.label().to_string(),
+            SettingsAction::OpenPage(SettingsPage::Backup),
+            cx,
+            on_action,
+        ),
+        nav_row(
+            props,
+            "settings-chats-history",
+            "\u{25a4}",
+            "Chat history",
+            "Archive, export or delete chats".to_string(),
+            SettingsAction::OpenPage(SettingsPage::ChatHistory),
+            cx,
+            on_action,
+        ),
+    ])
+}
+
+/// Two-bubble preview on a ground, shared by the theme,
+/// wallpaper, font size and custom theme pages. The accent
+/// paints the outgoing bubble's check and the send disc, so a
+/// custom accent previews where it will actually sit.
+fn chat_preview(theme: Theme, ground: Color, accent: Color, font_points: f32) -> Div {
+    let colors = theme.colors;
+    let bubble = |text: &'static str, outgoing: bool| {
+        div().flex().w_full().when(outgoing, |row| row.justify_end()).child(
+            div()
+                .max_w(px(320.0))
+                .px(px(theme.spacing.s3))
+                .py(px(theme.spacing.s2))
+                .rounded(px(theme.radius.bubble))
+                .bg(if outgoing { colors.bubble_out } else { colors.bubble_in }.gpui())
+                .text_color(colors.text_primary.gpui())
+                .text_size(px(font_points))
+                .line_height(px(font_points * 1.4))
+                .child(text),
+        )
+    };
+    div()
+        .mx(px(theme.spacing.s4))
+        .my(px(theme.spacing.s3))
+        .rounded(px(theme.radius.panel))
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s4))
+        .flex()
+        .flex_col()
+        .gap(px(theme.spacing.s2))
+        .bg(ground.gpui())
+        .child(bubble("How does this look?", false))
+        .child(bubble("Exactly like native.", true))
+        .child(
+            div().flex().justify_end().child(
+                div()
+                    .size(px(40.0))
+                    .rounded_full()
+                    .bg(accent.gpui())
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_color(colors.on_accent.gpui())
+                    .text_size(px(theme.type_scale.body))
+                    .child("\u{27a4}"),
+            ),
+        )
+}
+
+fn theme_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let mut children: Vec<AnyElement> = vec![
+        chat_preview(theme, theme.colors.bg_chat, theme.colors.accent, 14.0).into_any_element(),
+        section_label(theme, "Theme").into_any_element(),
+    ];
+    for (index, choice) in ThemeChoice::ALL.iter().enumerate() {
+        let choice = *choice;
+        children.push(radio_row(
+            props,
+            ("settings-theme", index),
+            choice.label(),
+            "",
+            props.state.theme_choice == choice,
+            SettingsAction::SetThemeChoice(choice),
+            cx,
+            on_action,
+        ));
+    }
+    children.push(divider(theme).into_any_element());
+    children.push(nav_row(
+        props,
+        "settings-theme-wallpaper",
+        "\u{25a3}",
+        "Chat wallpaper",
+        props.state.wallpaper.label().to_string(),
+        SettingsAction::OpenPage(SettingsPage::Wallpaper),
+        cx,
+        on_action,
+    ));
+    children.push(
+        prose(
+            theme,
+            "Custom colors live in Custom theme under the whatNext section \
+             of the settings panel, separate from the native theme.",
+        )
+        .into_any_element(),
+    );
+    div().flex().flex_col().children(children)
+}
+
+fn wallpaper_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let state = props.state;
+    let mut children: Vec<AnyElement> =
+        vec![chat_preview(theme, state.wallpaper.ground(theme), theme.colors.accent, 14.0)
+            .into_any_element()];
+    // Swatch grid: one tile per choice, check on the standing
+    // one, label under each tile.
+    let tiles: Vec<AnyElement> = WallpaperChoice::ALL
+        .iter()
+        .enumerate()
+        .map(|(index, choice)| {
+            let choice = *choice;
+            let selected = state.wallpaper == choice;
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(theme.spacing.s1_5))
+                .child(
+                    div()
+                        .id(("settings-wallpaper", index))
+                        .w(px(72.0))
+                        .h(px(96.0))
+                        .rounded(px(theme.radius.small))
+                        .bg(choice.ground(theme).gpui())
+                        .border_1()
+                        .border_color(
+                            if selected { theme.colors.accent } else { theme.colors.border }.gpui(),
+                        )
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_color(theme.colors.accent.gpui())
+                        .text_size(px(theme.type_scale.heading))
+                        .cursor_pointer()
+                        .when(selected, |tile| tile.child("\u{2713}"))
+                        .on_click(cx.listener(move |this, _event, _window, cx| {
+                            on_action(this, SettingsAction::SetWallpaper(choice), cx);
+                        })),
+                )
+                .child(
+                    div()
+                        .text_color(theme.colors.text_secondary.gpui())
+                        .text_size(px(theme.type_scale.caption))
+                        .child(choice.label()),
+                )
+                .into_any_element()
+        })
+        .collect();
+    children.push(
+        div()
+            .px(px(theme.spacing.s4))
+            .py(px(theme.spacing.s3))
+            .flex()
+            .gap(px(theme.spacing.s3))
+            .children(tiles)
+            .into_any_element(),
+    );
+    children.push(switch_row(
+        props,
+        "settings-wallpaper-doodle",
+        "WhatsApp doodle",
+        "A faint doodle pattern behind the messages in every chat.",
+        SettingToggle::ChatDoodle,
+        cx,
+        on_action,
+    ));
+    children.push(nav_row(
+        props,
+        "settings-wallpaper-photo",
+        "\u{25a3}",
+        "Choose a photo",
+        "Set a photo as the wallpaper for chats".to_string(),
+        SettingsAction::PickWallpaperPhoto,
+        cx,
+        on_action,
+    ));
+    div().flex().flex_col().children(children)
+}
+
+fn font_size_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let mut children: Vec<AnyElement> = vec![chat_preview(
+        theme,
+        theme.colors.bg_chat,
+        theme.colors.accent,
+        props.state.font_size.points(),
+    )
+    .into_any_element()];
+    for (index, choice) in FontSizeChoice::ALL.iter().enumerate() {
+        let choice = *choice;
+        children.push(radio_row(
+            props,
+            ("settings-font-size", index),
+            choice.label(),
+            "",
+            props.state.font_size == choice,
+            SettingsAction::SetFontSize(choice),
+            cx,
+            on_action,
+        ));
+    }
+    div().flex().flex_col().children(children)
+}
+
+fn backup_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let state = props.state;
+    let last = props
+        .last_backup
+        .map(|line| format!("Last backup: {line}"))
+        .unwrap_or_else(|| "No backup yet".to_string());
+    let mut children: Vec<AnyElement> = vec![
+        prose(
+            theme,
+            "Back up your chats so you can restore them on a new device. \
+             Media included in a backup counts against your storage.",
+        )
+        .into_any_element(),
+        nav_row(
+            props,
+            "settings-backup-now",
+            "\u{21bb}",
+            "Back up now",
+            last,
+            SettingsAction::BackUpNow,
+            cx,
+            on_action,
+        ),
+        section_label(theme, "Back up to").into_any_element(),
+    ];
+    for (index, frequency) in BackupFrequency::ALL.iter().enumerate() {
+        let frequency = *frequency;
+        children.push(radio_row(
+            props,
+            ("settings-backup-frequency", index),
+            frequency.label(),
+            "",
+            state.backup_frequency == frequency,
+            SettingsAction::SetBackupFrequency(frequency),
+            cx,
+            on_action,
+        ));
+    }
+    children.push(divider(theme).into_any_element());
+    children.push(switch_row(
+        props,
+        "settings-backup-videos",
+        "Include videos",
+        "Videos make backups larger and slower",
+        SettingToggle::BackupIncludeVideos,
+        cx,
+        on_action,
+    ));
+    children.push(switch_row(
+        props,
+        "settings-backup-encrypted",
+        "End-to-end encrypted backup",
+        "Protect your backup with a password or 64-digit key",
+        SettingToggle::BackupEncrypted,
+        cx,
+        on_action,
+    ));
+    div().flex().flex_col().children(children)
+}
+
+fn history_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    div().flex().flex_col().children(vec![
+        switch_row(
+            props,
+            "settings-history-keep-archived",
+            "Keep chats archived",
+            "Archived chats stay archived when new messages arrive",
+            SettingToggle::KeepChatsArchived,
+            cx,
+            on_action,
+        ),
+        divider(theme).into_any_element(),
+        nav_row(
+            props,
+            "settings-history-archive-all",
+            "\u{25a4}",
+            "Archive all chats",
+            String::new(),
+            SettingsAction::ArchiveAllChats,
+            cx,
+            on_action,
+        ),
+        nav_row(
+            props,
+            "settings-history-export",
+            "\u{21e9}",
+            "Export chat",
+            "Send a copy of a chat history".to_string(),
+            SettingsAction::ExportChat,
+            cx,
+            on_action,
+        ),
+        divider(theme).into_any_element(),
+        danger_row(
+            props,
+            "settings-history-clear-all",
+            "Clear all chats",
+            SettingsAction::ClearAllChats,
+            cx,
+            on_action,
+        ),
+        danger_row(
+            props,
+            "settings-history-delete-all",
+            "Delete all chats",
+            SettingsAction::DeleteAllChats,
+            cx,
+            on_action,
+        ),
+    ])
+}
+
+// ----------------------------------------------------------------
+// Notifications
+// ----------------------------------------------------------------
+
+fn notifications_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    div().flex().flex_col().children(vec![
+        switch_row(
+            props,
+            "settings-notifications-master",
+            "Show notifications",
+            "Get notified about new messages, groups, status and calls",
+            SettingToggle::ShowNotifications,
+            cx,
+            on_action,
+        ),
+        section_label(theme, "Notify me about").into_any_element(),
+        switch_row(
+            props,
+            "settings-notifications-messages",
+            "Messages",
+            "Get notified about new messages",
+            SettingToggle::NotifyMessages,
+            cx,
+            on_action,
+        ),
+        switch_row(
+            props,
+            "settings-notifications-groups",
+            "Groups",
+            "Including @mentions and replies",
+            SettingToggle::NotifyGroups,
+            cx,
+            on_action,
+        ),
+        switch_row(
+            props,
+            "settings-notifications-status",
+            "Status",
+            "Get notified when contacts post a status",
+            SettingToggle::NotifyStatus,
+            cx,
+            on_action,
+        ),
+        switch_row(
+            props,
+            "settings-notifications-calls",
+            "Calls",
+            "Get notified about incoming calls",
+            SettingToggle::NotifyCalls,
+            cx,
+            on_action,
+        ),
+        section_label(theme, "Sound and preview").into_any_element(),
+        switch_row(
+            props,
+            "settings-notifications-sound",
+            "Notification sound",
+            "Play a sound for every notification category",
+            SettingToggle::NotificationSound,
+            cx,
+            on_action,
+        ),
+        switch_row(
+            props,
+            "settings-notifications-preview",
+            "Show preview",
+            "Show message text in notifications",
+            SettingToggle::NotificationPreview,
+            cx,
+            on_action,
+        ),
+        switch_row(
+            props,
+            "settings-notifications-outgoing",
+            "Play sound for outgoing messages",
+            "Play a short sound when your message is sent",
+            SettingToggle::OutgoingSound,
+            cx,
+            on_action,
+        ),
+        divider(theme).into_any_element(),
+        nav_row(
+            props,
+            "settings-notifications-test",
+            "\u{266a}",
+            "Send a test notification",
+            String::new(),
+            SettingsAction::SendTestNotification,
+            cx,
+            on_action,
+        ),
+        prose(
+            theme,
+            "If notifications do not appear, check that whatNext is allowed \
+             to send notifications in your device settings.",
+        )
+        .into_any_element(),
+    ])
+}
+
+// ----------------------------------------------------------------
+// Storage and data
+// ----------------------------------------------------------------
+
+fn storage_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let state = props.state;
+    let mut children: Vec<AnyElement> = Vec::new();
+    match props.storage {
+        Some(usage) => {
+            let (chats, media, other) = usage.shares();
+            let bar_width = WIDTH - theme.spacing.s4 * 2.0;
+            let segment = |share: f32, color: Color| {
+                div()
+                    .w(px(bar_width * share))
+                    .h(px(8.0))
+                    .rounded(px(theme.radius.hairline))
+                    .bg(color.gpui())
+            };
+            children.push(section_label(theme, "Storage used").into_any_element());
+            children.push(
+                div()
+                    .px(px(theme.spacing.s4))
+                    .flex()
+                    .flex_col()
+                    .gap(px(theme.spacing.s3))
+                    .child(
+                        div()
+                            .text_size(px(theme.type_scale.heading))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(format_bytes(usage.total())),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(theme.spacing.half))
+                            .child(segment(chats, theme.colors.accent))
+                            .child(segment(media, theme.colors.tick_read))
+                            .child(segment(other, theme.colors.text_faint)),
+                    )
+                    .into_any_element(),
+            );
+            for (label, bytes) in [
+                ("Chats", usage.chats_bytes),
+                ("Media", usage.media_bytes),
+                ("Other", usage.other_bytes),
+            ] {
+                children.push(value_row(theme, label, format_bytes(bytes)));
+            }
+            children.push(nav_row(
+                props,
+                "settings-storage-manage",
+                "\u{25a6}",
+                "Manage storage",
+                "Review and delete large items".to_string(),
+                SettingsAction::ManageStorage,
+                cx,
+                on_action,
+            ));
+        }
+        None => {
+            children.push(
+                empty_state(
+                    theme,
+                    "Storage usage unavailable",
+                    "whatNext has not measured its storage yet.",
+                )
+                .into_any_element(),
+            );
+        }
+    }
+    children.push(section_label(theme, "Media auto-download").into_any_element());
+    children.push(
+        prose(theme, "Choose when media downloads itself. Voice messages are always downloaded.")
+            .into_any_element(),
+    );
+    for kind in [MediaKind::Photos, MediaKind::Audio, MediaKind::Videos, MediaKind::Documents] {
+        let options: Vec<(&'static str, bool, SettingsAction)> = AutoDownload::ALL
+            .iter()
+            .map(|choice| {
+                (
+                    choice.label(),
+                    state.auto_download(kind) == *choice,
+                    SettingsAction::SetAutoDownload { kind, choice: *choice },
+                )
+            })
+            .collect();
+        let id_prefix = match kind {
+            MediaKind::Photos => "settings-download-photos",
+            MediaKind::Audio => "settings-download-audio",
+            MediaKind::Videos => "settings-download-videos",
+            MediaKind::Documents => "settings-download-documents",
+        };
+        children.push(segmented(props, id_prefix, kind.label(), &options, cx, on_action));
+    }
+    div().flex().flex_col().children(children)
+}
+
+// ----------------------------------------------------------------
+// Keyboard shortcuts
+// ----------------------------------------------------------------
+
+fn shortcuts_body(props: &SettingsDeepProps<'_>) -> Div {
+    let theme = props.theme;
+    let mut children: Vec<AnyElement> = Vec::new();
+    for section in [ShortcutSection::Main, ShortcutSection::Calls] {
+        if section == ShortcutSection::Calls {
+            children.push(section_label(theme, "Calls").into_any_element());
+        }
+        for row in SHORTCUTS.iter().filter(|row| row.section == section) {
+            let caps: Vec<AnyElement> = row
+                .chord
+                .split('+')
+                .map(|cap| {
+                    div()
+                        .px(px(theme.spacing.s2))
+                        .py(px(theme.spacing.half))
+                        .rounded(px(theme.radius.tiny))
+                        .bg(theme.colors.bg_search.gpui())
+                        .border_1()
+                        .border_color(theme.colors.border.gpui())
+                        .text_color(theme.colors.text_secondary.gpui())
+                        .text_size(px(theme.type_scale.caption))
+                        .child(cap.to_string())
+                        .into_any_element()
+                })
+                .collect();
+            children.push(
+                div()
+                    .min_h(px(44.0))
+                    .px(px(theme.spacing.s4))
+                    .py(px(theme.spacing.s1_5))
+                    .flex()
+                    .items_center()
+                    .gap(px(theme.spacing.s3))
+                    .child(div().flex_1().text_size(px(theme.type_scale.body)).child(row.label))
+                    .child(div().flex().gap(px(theme.spacing.s1)).children(caps))
+                    .into_any_element(),
+            );
+        }
+    }
+    div().flex().flex_col().children(children)
+}
+
+// ----------------------------------------------------------------
+// Help and feedback
+// ----------------------------------------------------------------
+
+fn help_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let version = props.version.unwrap_or("").to_string();
+    div().flex().flex_col().children(vec![
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(theme.spacing.s2))
+            .px(px(theme.spacing.s4))
+            .py(px(theme.spacing.s5))
+            .child(avatar_disc(theme, "W", 72.0))
+            .child(
+                div()
+                    .pt(px(theme.spacing.s2))
+                    .text_size(px(theme.type_scale.heading))
+                    .child("whatNext"),
+            )
+            .child(
+                div()
+                    .text_color(theme.colors.text_secondary.gpui())
+                    .text_size(px(theme.type_scale.body2))
+                    .child("An unofficial WhatsApp client for desktop, written in Rust."),
+            )
+            .into_any_element(),
+        section_label(theme, "The whatNext project").into_any_element(),
+        nav_row(
+            props,
+            "settings-help-about",
+            "\u{2139}",
+            "About",
+            version,
+            SettingsAction::CheckForUpdates,
+            cx,
+            on_action,
+        ),
+        nav_row(
+            props,
+            "settings-help-updates",
+            "\u{21bb}",
+            "Check for updates",
+            if props.update_available {
+                "A new version is available.".to_string()
+            } else {
+                String::new()
+            },
+            SettingsAction::CheckForUpdates,
+            cx,
+            on_action,
+        ),
+        nav_row(
+            props,
+            "settings-help-releases",
+            "\u{25a4}",
+            "Releases",
+            String::new(),
+            SettingsAction::OpenReleases,
+            cx,
+            on_action,
+        ),
+        nav_row(
+            props,
+            "settings-help-report",
+            "\u{2691}",
+            "Report a bug",
+            String::new(),
+            SettingsAction::ReportBug,
+            cx,
+            on_action,
+        ),
+        section_label(theme, "WhatsApp help").into_any_element(),
+        prose(
+            theme,
+            "WhatsApp's and Meta's own pages. They cover the WhatsApp \
+             service and your WhatsApp account, not this app.",
+        )
+        .into_any_element(),
+        nav_row(
+            props,
+            "settings-help-center",
+            "?",
+            "Help Center",
+            String::new(),
+            SettingsAction::OpenHelpCenter,
+            cx,
+            on_action,
+        ),
+        nav_row(
+            props,
+            "settings-help-contact",
+            "\u{2709}",
+            "Contact us",
+            String::new(),
+            SettingsAction::ContactUs,
+            cx,
+            on_action,
+        ),
+        nav_row(
+            props,
+            "settings-help-privacy-policy",
+            "\u{25a4}",
+            "Privacy Policy",
+            String::new(),
+            SettingsAction::OpenPrivacyPolicy,
+            cx,
+            on_action,
+        ),
+        nav_row(
+            props,
+            "settings-help-terms",
+            "\u{25a4}",
+            "Terms and privacy policy",
+            String::new(),
+            SettingsAction::OpenTerms,
+            cx,
+            on_action,
+        ),
+        prose(
+            theme,
+            "whatNext is an unofficial client. It is not affiliated with, \
+             endorsed by, or sponsored by WhatsApp LLC or Meta Platforms, Inc.",
+        )
+        .into_any_element(),
+    ])
+}
+
+// ----------------------------------------------------------------
+// Advanced (whatNext)
+// ----------------------------------------------------------------
+
+fn advanced_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let state = props.state;
+    let percent = |value: u32| -> &'static str {
+        match value {
+            50 => "50%",
+            75 => "75%",
+            90 => "90%",
+            100 => "100%",
+            110 => "110%",
+            125 => "125%",
+            150 => "150%",
+            200 => "200%",
+            400 => "400%",
+            _ => "",
+        }
+    };
+    let language: Vec<(&'static str, bool, SettingsAction)> = LanguageChoice::ALL
+        .iter()
+        .map(|choice| {
+            (choice.label(), state.language == *choice, SettingsAction::SetLanguage(*choice))
+        })
+        .collect();
+    let renderer: Vec<(&'static str, bool, SettingsAction)> = RendererChoice::ALL
+        .iter()
+        .map(|choice| {
+            (choice.label(), state.renderer == *choice, SettingsAction::SetRenderer(*choice))
+        })
+        .collect();
+    let scale: Vec<(&'static str, bool, SettingsAction)> = [75, 90, 100, 110, 125, 150]
+        .iter()
+        .map(|value| {
+            (percent(*value), state.render_scale == *value, SettingsAction::SetRenderScale(*value))
+        })
+        .collect();
+    let frame: Vec<(&'static str, bool, SettingsAction)> = [0, 30, 60, 120]
+        .iter()
+        .map(|value| {
+            let label = match value {
+                0 => "Unlimited",
+                30 => "30 fps",
+                60 => "60 fps",
+                _ => "120 fps",
+            };
+            (label, state.frame_cap == *value, SettingsAction::SetFrameCap(*value))
+        })
+        .collect();
+    let media: Vec<(&'static str, bool, SettingsAction)> =
+        [(512, "Low (512 px)"), (1024, "Standard (1024 px)"), (2048, "High (2048 px)")]
+            .iter()
+            .map(|(value, label)| {
+                (*label, state.media_quality_px == *value, SettingsAction::SetMediaQuality(*value))
+            })
+            .collect();
+    let cache: Vec<(&'static str, bool, SettingsAction)> = [50, 100, 200, 400]
+        .iter()
+        .map(|value| {
+            (percent(*value), state.cache_scale == *value, SettingsAction::SetCacheScale(*value))
+        })
+        .collect();
+    div().flex().flex_col().children(vec![
+        prose(theme, "These settings belong to whatNext itself, not to your WhatsApp account.")
+            .into_any_element(),
+        segmented(props, "settings-advanced-language", "App language", &language, cx, on_action),
+        segmented(props, "settings-advanced-renderer", "Renderer", &renderer, cx, on_action),
+        prose(theme, "Wgpu uses Vulkan, Metal or DirectX 12. Applies when whatNext restarts.")
+            .into_any_element(),
+        segmented(props, "settings-advanced-scale", "Render scale", &scale, cx, on_action),
+        prose(theme, "The resolution the interface paints at, relative to your display.")
+            .into_any_element(),
+        segmented(props, "settings-advanced-frame", "Frame rate cap", &frame, cx, on_action),
+        section_label(theme, "Behavior").into_any_element(),
+        switch_row(
+            props,
+            "settings-advanced-animations",
+            "Animations",
+            "Interface motion and transitions",
+            SettingToggle::Animations,
+            cx,
+            on_action,
+        ),
+        switch_row(
+            props,
+            "settings-advanced-debug",
+            "Debug logging",
+            "Verbose local logs for bug reports. Applies when whatNext restarts.",
+            SettingToggle::DebugLogging,
+            cx,
+            on_action,
+        ),
+        segmented(props, "settings-advanced-media", "Media quality", &media, cx, on_action),
+        segmented(props, "settings-advanced-cache", "Cache size", &cache, cx, on_action),
+        section_label(theme, "Custom theme").into_any_element(),
+        nav_row(
+            props,
+            "settings-advanced-custom-theme",
+            "\u{25d0}",
+            "Custom theme",
+            "Accent, gradient, radius".to_string(),
+            SettingsAction::OpenPage(SettingsPage::CustomTheme),
+            cx,
+            on_action,
+        ),
+        section_label(theme, "App lock").into_any_element(),
+        nav_row(
+            props,
+            "settings-advanced-app-lock",
+            "\u{26bf}",
+            "App lock",
+            if state.app_lock_enabled { "On" } else { "Off" }.to_string(),
+            SettingsAction::OpenPage(SettingsPage::AppLockSetup),
+            cx,
+            on_action,
+        ),
+    ])
+}
+
+// ----------------------------------------------------------------
+// Custom theme (whatNext)
+// ----------------------------------------------------------------
+
+fn custom_theme_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let state = props.state;
+    let accent = if state.gradient_enabled {
+        Color::opaque(state.gradient_from)
+    } else {
+        state.accent.color(theme)
+    };
+    let mut children: Vec<AnyElement> = vec![
+        switch_row(
+            props,
+            "settings-custom-enable",
+            "Use custom theme",
+            "Off keeps the exact WhatsApp native colors and corners",
+            SettingToggle::CustomThemeEnabled,
+            cx,
+            on_action,
+        ),
+        section_label(theme, "Preview").into_any_element(),
+        chat_preview(theme, theme.colors.bg_chat, accent, 14.0).into_any_element(),
+        section_label(theme, "Accent").into_any_element(),
+    ];
+    // Accent swatches: five flat choices; picking one clears
+    // the gradient, the egui rule.
+    let swatches: Vec<AnyElement> = AccentChoice::ALL
+        .iter()
+        .enumerate()
+        .map(|(index, choice)| {
+            let choice = *choice;
+            let selected = !state.gradient_enabled && state.accent == choice;
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(theme.spacing.s1_5))
+                .child(
+                    div()
+                        .id(("settings-accent", index))
+                        .size(px(44.0))
+                        .rounded_full()
+                        .bg(choice.color(theme).gpui())
+                        .border_1()
+                        .border_color(
+                            if selected { theme.colors.text_primary } else { theme.colors.border }
+                                .gpui(),
+                        )
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_color(theme.colors.on_accent.gpui())
+                        .cursor_pointer()
+                        .when(selected, |disc| disc.child("\u{2713}"))
+                        .on_click(cx.listener(move |this, _event, _window, cx| {
+                            on_action(this, SettingsAction::SetAccent(choice), cx);
+                        })),
+                )
+                .child(
+                    div()
+                        .text_color(theme.colors.text_secondary.gpui())
+                        .text_size(px(theme.type_scale.caption))
+                        .child(choice.label()),
+                )
+                .into_any_element()
+        })
+        .collect();
+    children.push(
+        div()
+            .px(px(theme.spacing.s4))
+            .py(px(theme.spacing.s2))
+            .flex()
+            .gap(px(theme.spacing.s4))
+            .children(swatches)
+            .into_any_element(),
+    );
+    children.push(switch_row(
+        props,
+        "settings-custom-gradient",
+        "Gradient accent",
+        "Blend two colors across accent surfaces",
+        SettingToggle::GradientEnabled,
+        cx,
+        on_action,
+    ));
+    if state.gradient_enabled {
+        for (from, hex) in [(true, state.gradient_from), (false, state.gradient_to)] {
+            children.push(
+                div()
+                    .id(if from { "settings-gradient-from" } else { "settings-gradient-to" })
+                    .min_h(px(ROW_MIN_H))
+                    .px(px(theme.spacing.s4))
+                    .py(px(theme.spacing.s1_5))
+                    .flex()
+                    .items_center()
+                    .gap(px(theme.spacing.s3))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+                    .child(
+                        div()
+                            .size(px(28.0))
+                            .rounded(px(theme.radius.micro))
+                            .bg(Color::opaque(hex).gpui())
+                            .border_1()
+                            .border_color(theme.colors.border.gpui()),
+                    )
+                    .child(text_block(
+                        theme,
+                        if from { "From" } else { "To" }.to_string(),
+                        format!("#{hex:06X}"),
+                    ))
+                    .child(chevron(theme))
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        on_action(this, SettingsAction::EditGradientStop { from }, cx);
+                    }))
+                    .into_any_element(),
+            );
+        }
+    }
+    children.push(section_label(theme, "Corner radius").into_any_element());
+    let presets: Vec<(&'static str, bool, SettingsAction)> =
+        [("Sharp", 50), ("Native", 100), ("Soft", 150), ("Round", 200)]
+            .iter()
+            .map(|(label, scale_x100)| {
+                let selected =
+                    (state.radius_slider.value * 100.0).round() as i32 == *scale_x100 as i32;
+                (*label, selected, SettingsAction::RadiusPreset(*scale_x100))
+            })
+            .collect();
+    children.push(segmented(
+        props,
+        "settings-custom-radius-preset",
+        "Scale",
+        &presets,
+        cx,
+        on_action,
+    ));
+    // The radius slider in the native anatomy, through the
+    // shared primitive. Drag fractions enter through
+    // SliderState::set_fraction once the shell reports track
+    // bounds; the step controls and keyboard steps report
+    // RadiusStep, so the value is reachable either way.
+    let step_button = |id: &'static str, glyph: &'static str, steps: i32| {
+        div()
+            .id(id)
+            .size(px(theme.layout.hit_target_min))
+            .rounded_full()
+            .bg(theme.colors.bg_search.gpui())
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_color(theme.colors.text_primary.gpui())
+            .text_size(px(theme.type_scale.body))
+            .cursor_pointer()
+            .child(glyph)
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                on_action(this, SettingsAction::RadiusStep(steps), cx);
+            }))
+            .into_any_element()
+    };
+    children.push(
+        div()
+            .px(px(theme.spacing.s4))
+            .py(px(theme.spacing.s2))
+            .flex()
+            .flex_col()
+            .gap(px(theme.spacing.s1))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(div().text_size(px(theme.type_scale.body)).child("Scale"))
+                    .child(
+                        div()
+                            .text_color(theme.colors.text_secondary.gpui())
+                            .text_size(px(theme.type_scale.body2))
+                            .child(format!("{:.2}", state.radius_slider.value)),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(theme.spacing.s2))
+                    .child(step_button("settings-radius-down", "\u{2212}", -1))
+                    .child(slider(theme, &state.radius_slider, WIDTH - 112.0))
+                    .child(step_button("settings-radius-up", "\u{ff0b}", 1)),
+            )
+            .into_any_element(),
+    );
+    children.push(divider(theme).into_any_element());
+    children.push(nav_row(
+        props,
+        "settings-custom-reset",
+        "\u{21bb}",
+        "Reset to native",
+        "Exact WhatsApp native colors and corners".to_string(),
+        SettingsAction::ResetCustomTheme,
+        cx,
+        on_action,
+    ));
+    div().flex().flex_col().children(children)
+}
+
+// ----------------------------------------------------------------
+// App lock setup (whatNext)
+// ----------------------------------------------------------------
+
+fn app_lock_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let state = props.state;
+    if state.app_lock_stage == AppLockStage::Idle {
+        let mut children: Vec<AnyElement> = vec![
+            switch_row(
+                props,
+                "settings-app-lock-enable",
+                "App lock",
+                "Ask for the local lock code when whatNext starts. The code \
+                 gates this window on this device only; it does not encrypt \
+                 your chats.",
+                SettingToggle::AppLockEnabled,
+                cx,
+                on_action,
+            ),
+            prose(theme, "Forgot it? Log out from your phone's linked devices to remove it.")
+                .into_any_element(),
+        ];
+        if state.app_lock_enabled {
+            children.push(divider(theme).into_any_element());
+            children.push(nav_row(
+                props,
+                "settings-app-lock-now",
+                "\u{26bf}",
+                "Lock whatNext",
+                "Show the lock screen now".to_string(),
+                SettingsAction::LockNow,
+                cx,
+                on_action,
+            ));
+            children.push(nav_row(
+                props,
+                "settings-app-lock-change",
+                "\u{270e}",
+                "Change lock code",
+                String::new(),
+                SettingsAction::ChangeAppLockCode,
+                cx,
+                on_action,
+            ));
+        }
+        return div().flex().flex_col().children(children);
+    }
+    // Setup prompt: dots for the entered length (the digits
+    // themselves never reach this module's state), keypad or
+    // the password note, then Continue.
+    let stage = state.app_lock_stage;
+    let prompt = if state.pin_use_password {
+        match stage {
+            AppLockStage::Create => "Choose a password",
+            AppLockStage::Confirm => "Enter the password again to confirm",
+            _ => "Enter your password",
+        }
+    } else {
+        match stage {
+            AppLockStage::Create => "Choose a PIN of at least 4 digits",
+            AppLockStage::Confirm => "Enter the PIN again to confirm",
+            _ => "Enter your PIN",
+        }
+    };
+    let dot_count = state.pin_len.max(PIN_MIN_DIGITS);
+    let dots: Vec<AnyElement> = (0..dot_count)
+        .map(|index| {
+            div()
+                .size(px(14.0))
+                .rounded_full()
+                .bg(if index < state.pin_len {
+                    theme.colors.accent
+                } else {
+                    theme.colors.bg_search
+                }
+                .gpui())
+                .border_1()
+                .border_color(theme.colors.border.gpui())
+                .into_any_element()
+        })
+        .collect();
+    let mut children: Vec<AnyElement> = vec![div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s5))
+        .child(
+            div()
+                .size(px(72.0))
+                .rounded_full()
+                .bg(theme.colors.bg_search.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(theme.colors.accent.gpui())
+                .text_size(px(theme.type_scale.large_title))
+                .child("\u{26bf}"),
+        )
+        .child(div().text_size(px(theme.type_scale.dialog_title)).child(stage.title()))
+        .child(
+            div()
+                .text_color(theme.colors.text_secondary.gpui())
+                .text_size(px(theme.type_scale.body2))
+                .child(prompt),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s3))
+                .py(px(theme.spacing.s3))
+                .children(dots),
+        )
+        .into_any_element()];
+    if state.pin_use_password {
+        children.push(
+            prose(
+                theme,
+                "Type the password in the field the shell focuses; this page \
+                 only counts its length.",
+            )
+            .into_any_element(),
+        );
+    } else {
+        children.push(keypad(props, cx, on_action).into_any_element());
+    }
+    let ready = state.pin_len >= PIN_MIN_DIGITS;
+    children.push(
+        div()
+            .px(px(theme.spacing.s4))
+            .py(px(theme.spacing.s3))
+            .flex()
+            .flex_col()
+            .gap(px(theme.spacing.s2))
+            .child(
+                div()
+                    .id("settings-app-lock-continue")
+                    .h(px(44.0))
+                    .rounded(px(theme.radius.button_medium))
+                    .bg(if ready { theme.colors.accent } else { theme.colors.bg_search }.gpui())
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_color(
+                        if ready { theme.colors.on_accent } else { theme.colors.text_faint }.gpui(),
+                    )
+                    .text_size(px(theme.type_scale.body))
+                    .when(ready, |button| button.cursor_pointer())
+                    .child(if stage == AppLockStage::Disable { "Turn off" } else { "Continue" })
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        on_action(this, SettingsAction::PinContinue, cx);
+                    })),
+            )
+            .into_any_element(),
+    );
+    children.push(nav_row(
+        props,
+        "settings-app-lock-password-toggle",
+        "\u{25a4}",
+        if state.pin_use_password { "Use PIN instead" } else { "Use password instead" },
+        String::new(),
+        SettingsAction::TogglePinPassword,
+        cx,
+        on_action,
+    ));
+    children.push(nav_row(
+        props,
+        "settings-app-lock-cancel",
+        "\u{00d7}",
+        "Cancel",
+        String::new(),
+        SettingsAction::CancelAppLockSetup,
+        cx,
+        on_action,
+    ));
+    div().flex().flex_col().children(children)
+}
+
+/// PIN keypad: 1 to 9, blank, 0, delete. Digits report their
+/// value so the caller can build the code; state counts only.
+fn keypad<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let rows: [[Option<u8>; 3]; 4] = [
+        [Some(1), Some(2), Some(3)],
+        [Some(4), Some(5), Some(6)],
+        [Some(7), Some(8), Some(9)],
+        [None, Some(0), None],
+    ];
+    let mut children: Vec<AnyElement> = Vec::new();
+    for (row_index, row) in rows.iter().enumerate() {
+        let mut cells: Vec<AnyElement> = Vec::new();
+        for (col_index, key) in row.iter().enumerate() {
+            let index = row_index * 3 + col_index;
+            if row_index == 3 && col_index == 2 {
+                cells.push(
+                    div()
+                        .id(("settings-keypad", index))
+                        .size(px(64.0))
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_color(theme.colors.text_primary.gpui())
+                        .text_size(px(theme.type_scale.heading))
+                        .cursor_pointer()
+                        .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+                        .child("\u{232b}")
+                        .on_click(cx.listener(move |this, _event, _window, cx| {
+                            on_action(this, SettingsAction::PinDelete, cx);
+                        }))
+                        .into_any_element(),
+                );
+            } else if let Some(digit) = key {
+                let digit = *digit;
+                cells.push(
+                    div()
+                        .id(("settings-keypad", index))
+                        .size(px(64.0))
+                        .rounded_full()
+                        .bg(theme.colors.bg_search.gpui())
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_color(theme.colors.text_primary.gpui())
+                        .text_size(px(theme.type_scale.heading))
+                        .cursor_pointer()
+                        .child(digit.to_string())
+                        .on_click(cx.listener(move |this, _event, _window, cx| {
+                            on_action(this, SettingsAction::PinDigit(digit), cx);
+                        }))
+                        .into_any_element(),
+                );
+            } else {
+                cells.push(div().size(px(64.0)).into_any_element());
+            }
+        }
+        children.push(
+            div()
+                .flex()
+                .justify_center()
+                .gap(px(theme.spacing.s5))
+                .children(cells)
+                .into_any_element(),
+        );
+    }
+    div().flex().flex_col().gap(px(theme.spacing.s3)).py(px(theme.spacing.s2)).children(children)
+}
+
+// ----------------------------------------------------------------
+// Row grammar
+// ----------------------------------------------------------------
+
+/// Element id for a row: singletons carry a stable name,
+/// repeated rows an index suffix, so ids stay unique per page.
+#[derive(Debug, Clone, Copy)]
+enum RowId {
+    Named(&'static str),
+    Indexed(&'static str, usize),
+}
+
+impl From<&'static str> for RowId {
+    fn from(id: &'static str) -> Self {
+        Self::Named(id)
+    }
+}
+
+impl From<(&'static str, usize)> for RowId {
+    fn from((id, index): (&'static str, usize)) -> Self {
+        Self::Indexed(id, index)
+    }
+}
+
+/// What rides a row's right edge.
+enum Trailing {
+    Chevron,
+    Switch(bool),
+    Radio(bool),
+    None,
+}
+
+/// One settings row: optional icon glyph, title and subtitle
+/// stacked, trailing control, whole row the click target with
+/// the native hover wash. Flat on the page, no card fill, the
+/// reference presentation the egui shell settled.
+#[allow(clippy::too_many_arguments)]
+fn row<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    id: RowId,
+    glyph: Option<&'static str>,
+    title: String,
+    subtitle: String,
+    trailing: Trailing,
+    danger: bool,
+    action: SettingsAction,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> AnyElement {
+    let theme = props.theme;
+    let ink = if danger { theme.colors.danger } else { theme.colors.text_primary };
+    let mut el = div()
+        .min_h(px(ROW_MIN_H))
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s1_5))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .cursor_pointer()
+        .hover(|style| style.bg(theme.colors.bg_search.gpui()));
+    if let Some(glyph) = glyph {
+        el = el.child(icon_glyph(theme, glyph));
+    }
+    el = el.child(
+        div()
+            .flex_1()
+            .flex()
+            .flex_col()
+            .gap(px(theme.spacing.half))
+            .child(
+                div()
+                    .text_color(ink.gpui())
+                    .text_size(px(theme.type_scale.body))
+                    .line_height(px(theme.type_scale.leading_body))
+                    .child(title),
+            )
+            .when(!subtitle.is_empty(), |block| {
+                block.child(
+                    div()
+                        .text_color(theme.colors.text_secondary.gpui())
+                        .text_size(px(theme.type_scale.body2))
+                        .line_height(px(theme.type_scale.leading_body2))
+                        .child(subtitle),
+                )
+            }),
+    );
+    el = match trailing {
+        Trailing::Chevron => el.child(chevron(theme)),
+        Trailing::Switch(on) => el.child(switch(theme, on)),
+        Trailing::Radio(selected) => el.child(radio(theme, selected)),
+        Trailing::None => el,
+    };
+    match id {
+        RowId::Named(name) => el
+            .id(name)
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                on_action(this, action, cx);
+            }))
+            .into_any_element(),
+        RowId::Indexed(name, index) => el
+            .id((name, index))
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                on_action(this, action, cx);
+            }))
+            .into_any_element(),
+    }
+}
+
+/// Chevron row onto a sub-page or caller surface, current
+/// value stacked under the title, the native nav grammar.
+#[allow(clippy::too_many_arguments)]
+fn nav_row<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    id: &'static str,
+    glyph: &'static str,
+    title: &'static str,
+    value: String,
+    action: SettingsAction,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> AnyElement {
+    row(
+        props,
+        id.into(),
+        Some(glyph),
+        title.to_string(),
+        value,
+        Trailing::Chevron,
+        false,
+        action,
+        cx,
+        on_action,
+    )
+}
+
+/// Switch row: the whole row toggles, the switch rides the
+/// shared right edge.
+#[allow(clippy::too_many_arguments)]
+fn switch_row<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    id: &'static str,
+    title: &'static str,
+    subtitle: &'static str,
+    toggle: SettingToggle,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> AnyElement {
+    row(
+        props,
+        id.into(),
+        None,
+        title.to_string(),
+        subtitle.to_string(),
+        Trailing::Switch(props.state.toggle_value(toggle)),
+        false,
+        SettingsAction::Toggle(toggle),
+        cx,
+        on_action,
+    )
+}
+
+/// Radio picker row: ring at the right edge, accent-filled
+/// when standing.
+#[allow(clippy::too_many_arguments)]
+fn radio_row<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    id: (&'static str, usize),
+    label: &'static str,
+    subtitle: &'static str,
+    selected: bool,
+    action: SettingsAction,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> AnyElement {
+    row(
+        props,
+        id.into(),
+        None,
+        label.to_string(),
+        subtitle.to_string(),
+        Trailing::Radio(selected),
+        false,
+        action,
+        cx,
+        on_action,
+    )
+}
+
+/// Destructive tail row in danger ink, no trailing control.
+fn danger_row<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    id: &'static str,
+    title: &'static str,
+    action: SettingsAction,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> AnyElement {
+    row(
+        props,
+        id.into(),
+        None,
+        title.to_string(),
+        String::new(),
+        Trailing::None,
+        true,
+        action,
+        cx,
+        on_action,
+    )
+}
+
+/// Person row (blocked, locked): avatar disc, name and
+/// subtitle, one quiet action label at the right edge.
+#[allow(clippy::too_many_arguments)]
+fn person_row<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    id: (&'static str, usize),
+    person: &PersonRow<'_>,
+    action_label: &'static str,
+    action: SettingsAction,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> AnyElement {
+    let theme = props.theme;
+    let initial =
+        person.name.chars().next().map(|ch| ch.to_uppercase().to_string()).unwrap_or_default();
+    div()
+        .id(id)
+        .min_h(px(ROW_MIN_H))
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s1_5))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .cursor_pointer()
+        .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+        .child(avatar_disc(theme, &initial, 40.0))
+        .child(text_block(theme, person.name.to_string(), person.subtitle.to_string()))
+        .child(
+            div()
+                .text_color(theme.colors.accent.gpui())
+                .text_size(px(theme.type_scale.body2))
+                .child(action_label),
+        )
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, action, cx);
+        }))
+        .into_any_element()
+}
+
+/// A choice group: label with the standing value read out at
+/// its right edge, then one segmented track (recessed rail,
+/// selected seat in the chip tone), the Advanced page's own
+/// whatNext craft, reused for auto-download rows.
+fn segmented<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    id_prefix: &'static str,
+    label: &'static str,
+    options: &[(&'static str, bool, SettingsAction)],
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> AnyElement {
+    let theme = props.theme;
+    let current =
+        options.iter().find(|(_, selected, _)| *selected).map(|(label, _, _)| *label).unwrap_or("");
+    let segments: Vec<AnyElement> = options
+        .iter()
+        .enumerate()
+        .map(|(index, (label, selected, action))| {
+            let selected = *selected;
+            let action = *action;
+            div()
+                .id((id_prefix, index))
+                .flex_1()
+                .h(px(32.0))
+                .rounded(px(theme.radius.micro))
+                .when(selected, |segment| segment.bg(theme.colors.chip_active.gpui()))
+                .flex()
+                .items_center()
+                .justify_center()
+                .px(px(theme.spacing.s1))
+                .overflow_hidden()
+                .text_color(
+                    if selected { theme.colors.accent } else { theme.colors.text_secondary }.gpui(),
+                )
+                .text_size(px(theme.type_scale.caption))
+                .cursor_pointer()
+                .child(div().overflow_hidden().truncate().child(*label))
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, action, cx);
+                }))
+                .into_any_element()
+        })
+        .collect();
+    div()
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s2))
+        .flex()
+        .flex_col()
+        .gap(px(theme.spacing.s2))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(div().text_size(px(theme.type_scale.body)).child(label))
+                .child(
+                    div()
+                        .text_color(theme.colors.text_secondary.gpui())
+                        .text_size(px(theme.type_scale.body2))
+                        .child(current),
+                ),
+        )
+        .child(
+            div()
+                .rounded(px(theme.radius.small))
+                .bg(theme.colors.bg_search.gpui())
+                .p(px(theme.spacing.half))
+                .flex()
+                .gap(px(theme.spacing.half))
+                .children(segments),
+        )
+        .into_any_element()
+}
+
+/// Read-only label and value line (storage buckets).
+fn value_row(theme: Theme, label: &'static str, value: String) -> AnyElement {
+    div()
+        .min_h(px(44.0))
+        .px(px(theme.spacing.s4))
+        .flex()
+        .items_center()
+        .justify_between()
+        .child(div().text_size(px(theme.type_scale.body)).child(label))
+        .child(
+            div()
+                .text_color(theme.colors.text_secondary.gpui())
+                .text_size(px(theme.type_scale.body2))
+                .child(value),
+        )
+        .into_any_element()
+}
+
+/// Section header above a group: semibold at the body2 step
+/// in the secondary tone, the native settings section line.
+fn section_label(theme: Theme, label: &'static str) -> Div {
+    div()
+        .px(px(theme.spacing.s4))
+        .pt(px(theme.spacing.s5))
+        .pb(px(theme.spacing.s2))
+        .text_color(theme.colors.text_secondary.gpui())
+        .text_size(px(theme.type_scale.body2))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(label)
+}
+
+/// Body prose at the page inset, secondary ink.
+fn prose(theme: Theme, text: &str) -> Div {
+    div()
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s2))
+        .text_color(theme.colors.text_secondary.gpui())
+        .text_size(px(theme.type_scale.body2))
+        .line_height(px(theme.type_scale.leading_body2))
+        .child(text.to_string())
+}
+
+/// Hairline at the page inset between row groups.
+fn divider(theme: Theme) -> Div {
+    div()
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s2))
+        .child(div().h(px(1.0)).w_full().bg(theme.colors.border.gpui()))
+}
+
+/// Empty state: title and caption centred, native wording
+/// supplied by the page.
+fn empty_state(theme: Theme, title: &'static str, caption: &'static str) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(theme.spacing.s2))
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s6))
+        .child(
+            div()
+                .text_color(theme.colors.text_primary.gpui())
+                .text_size(px(theme.type_scale.body))
+                .child(title),
+        )
+        .when(!caption.is_empty(), |block| {
+            block.child(
+                div()
+                    .text_color(theme.colors.text_secondary.gpui())
+                    .text_size(px(theme.type_scale.body2))
+                    .child(caption),
+            )
+        })
+}
+
+/// Title over subtitle, the two-line row rhythm.
+fn text_block(theme: Theme, title: String, subtitle: String) -> Div {
+    div()
+        .flex_1()
+        .flex()
+        .flex_col()
+        .gap(px(theme.spacing.half))
+        .child(
+            div()
+                .text_size(px(theme.type_scale.body))
+                .line_height(px(theme.type_scale.leading_body))
+                .overflow_hidden()
+                .truncate()
+                .child(title),
+        )
+        .when(!subtitle.is_empty(), |block| {
+            block.child(
+                div()
+                    .text_color(theme.colors.text_secondary.gpui())
+                    .text_size(px(theme.type_scale.body2))
+                    .line_height(px(theme.type_scale.leading_body2))
+                    .overflow_hidden()
+                    .truncate()
+                    .child(subtitle),
+            )
+        })
+}
+
+/// Icon glyph on the shared axis, secondary ink. Stands in
+/// for the WDS SVG until the asset pipeline lands.
+fn icon_glyph(theme: Theme, glyph: &'static str) -> Div {
+    div()
+        .w(px(24.0))
+        .flex()
+        .justify_center()
+        .text_color(theme.colors.text_secondary.gpui())
+        .text_size(px(theme.type_scale.body))
+        .child(glyph)
+}
+
+/// Initial avatar disc on the search rung.
+fn avatar_disc(theme: Theme, initial: &str, size: f32) -> Div {
+    div()
+        .size(px(size))
+        .rounded_full()
+        .bg(theme.colors.bg_search.gpui())
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_color(theme.colors.text_secondary.gpui())
+        .text_size(px(size * 0.4))
+        .child(initial.to_string())
+}
+
+fn chevron(theme: Theme) -> Div {
+    div()
+        .text_color(theme.colors.text_faint.gpui())
+        .text_size(px(theme.type_scale.heading))
+        .child("\u{203a}")
+}
+
+/// The native switch: accent track when on, search-rung
+/// track when off, knob riding the active end.
+fn switch(theme: Theme, on: bool) -> Div {
+    div()
+        .w(px(40.0))
+        .h(px(22.0))
+        .rounded_full()
+        .px(px(theme.spacing.half))
+        .flex()
+        .items_center()
+        .when(on, |track| track.justify_end())
+        .bg(if on { theme.colors.accent } else { theme.colors.bg_search }.gpui())
+        .child(
+            div().size(px(18.0)).rounded_full().bg(if on {
+                theme.colors.on_accent
+            } else {
+                theme.colors.text_secondary
+            }
+            .gpui()),
+        )
+}
+
+/// Radio ring, accent-filled with an on-accent dot when
+/// standing.
+fn radio(theme: Theme, selected: bool) -> Div {
+    div()
+        .size(px(20.0))
+        .rounded_full()
+        .border_1()
+        .border_color(if selected { theme.colors.accent } else { theme.colors.text_faint }.gpui())
+        .bg(if selected { theme.colors.accent } else { theme.colors.bg_panel }.gpui())
+        .flex()
+        .items_center()
+        .justify_center()
+        .when(selected, |ring| {
+            ring.child(div().size(px(8.0)).rounded_full().bg(theme.colors.on_accent.gpui()))
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme::Scheme;
+
+    #[test]
+    fn pages_drill_and_whatnext_stays_separate() {
+        assert_eq!(SettingsPage::Root.parent(), None);
+        assert_eq!(
+            SettingsPage::PrivacyAudience(AudienceKind::Status).parent(),
+            Some(SettingsPage::Privacy)
+        );
+        assert_eq!(SettingsPage::Wallpaper.parent(), Some(SettingsPage::Chats));
+        assert_eq!(SettingsPage::Account.parent(), Some(SettingsPage::Root));
+        for page in [SettingsPage::Advanced, SettingsPage::CustomTheme, SettingsPage::AppLockSetup]
+        {
+            assert!(page.is_whatnext(), "{page:?} is a whatNext page");
+        }
+        for page in [SettingsPage::Account, SettingsPage::Privacy, SettingsPage::Chats] {
+            assert!(!page.is_whatnext(), "{page:?} is a WhatsApp page");
+        }
+        // Root rows never mix the families.
+        assert!(ROOT_WHATSAPP.iter().all(|entry| !entry.page.is_whatnext()));
+        assert!(ROOT_WHATNEXT.iter().all(|entry| entry.page.is_whatnext()));
+    }
+
+    #[test]
+    fn audience_options_follow_the_native_pickers() {
+        assert!(!AudienceKind::Status.options().contains(&Audience::Everyone));
+        assert!(!AudienceKind::Status.options().contains(&Audience::Nobody));
+        assert!(!AudienceKind::Groups.options().contains(&Audience::Nobody));
+        assert!(AudienceKind::LastSeen.options().contains(&Audience::Nobody));
+        assert!(Audience::MyContactsExcept.needs_list());
+        assert!(!Audience::Everyone.needs_list());
+        assert_eq!(Audience::Nobody.to_model(), Privacy::Nobody);
+        assert_eq!(Audience::OnlyShareWith.to_model(), Privacy::MyContacts);
+    }
+
+    #[test]
+    fn apply_settles_local_actions_and_hands_back_the_rest() {
+        let mut state = SettingsDeepState::default();
+        assert!(state.apply(SettingsAction::OpenPage(SettingsPage::Privacy)));
+        assert_eq!(state.page, SettingsPage::Privacy);
+        assert!(state.apply(SettingsAction::Back));
+        assert_eq!(state.page, SettingsPage::Root);
+        assert!(!state.apply(SettingsAction::Back), "root has nowhere to step back to");
+        assert!(state.apply(SettingsAction::Toggle(SettingToggle::ReadReceipts)));
+        assert!(!state.read_receipts);
+        assert!(state.apply(SettingsAction::SetAudience {
+            kind: AudienceKind::Status,
+            audience: Audience::OnlyShareWith,
+        }));
+        assert_eq!(state.status_audience, Audience::OnlyShareWith);
+        assert!(!state.apply(SettingsAction::DeleteAccount));
+        assert!(!state.apply(SettingsAction::UnblockContact(0)));
+        assert!(!state.apply(SettingsAction::OpenHelpCenter));
+    }
+
+    #[test]
+    fn radius_slider_steps_presets_and_reset() {
+        let mut state = SettingsDeepState::default();
+        assert_eq!(state.radius_slider.value, 1.0);
+        assert!(state.apply(SettingsAction::RadiusStep(1)));
+        assert!((state.radius_slider.value - 1.05).abs() < 0.001);
+        assert!(state.apply(SettingsAction::RadiusPreset(200)));
+        assert_eq!(state.radius_slider.value, RADIUS_MAX);
+        assert!(state.apply(SettingsAction::RadiusStep(1)));
+        assert_eq!(state.radius_slider.value, RADIUS_MAX, "clamped at the ceiling");
+        state.custom_theme_enabled = true;
+        state.accent = AccentChoice::Pink;
+        assert!(state.apply(SettingsAction::ResetCustomTheme));
+        assert!(!state.custom_theme_enabled);
+        assert_eq!(state.accent, AccentChoice::Green);
+        assert_eq!(state.radius_slider.value, 1.0);
+    }
+
+    #[test]
+    fn accent_pick_clears_the_gradient() {
+        let mut state = SettingsDeepState::default();
+        state.gradient_enabled = true;
+        assert!(state.apply(SettingsAction::SetAccent(AccentChoice::Blue)));
+        assert_eq!(state.accent, AccentChoice::Blue);
+        assert!(!state.gradient_enabled);
+        // Green is the scheme accent untouched, both schemes.
+        for scheme in [Scheme::Dark, Scheme::Light] {
+            let theme = Theme::for_scheme(scheme);
+            assert_eq!(AccentChoice::Green.color(theme), theme.colors.accent);
+            assert_ne!(AccentChoice::Blue.color(theme), theme.colors.accent);
+        }
+    }
+
+    #[test]
+    fn app_lock_setup_counts_digits_and_never_flips_directly() {
+        let mut state = SettingsDeepState::default();
+        assert!(state.apply(SettingsAction::Toggle(SettingToggle::AppLockEnabled)));
+        assert!(!state.app_lock_enabled, "the switch starts setup, it does not flip");
+        assert_eq!(state.app_lock_stage, AppLockStage::Create);
+        for digit in [1, 2, 3] {
+            assert!(state.apply(SettingsAction::PinDigit(digit)));
+        }
+        assert!(state.apply(SettingsAction::PinContinue));
+        assert_eq!(state.app_lock_stage, AppLockStage::Create, "too short to continue");
+        assert!(state.apply(SettingsAction::PinDigit(4)));
+        assert!(state.apply(SettingsAction::PinContinue));
+        assert_eq!(state.app_lock_stage, AppLockStage::Confirm);
+        assert_eq!(state.pin_len, 0);
+        for digit in [1, 2, 3, 4] {
+            state.apply(SettingsAction::PinDigit(digit));
+        }
+        assert!(state.apply(SettingsAction::PinContinue));
+        assert!(state.app_lock_enabled);
+        assert_eq!(state.app_lock_stage, AppLockStage::Idle);
+        // Turning off goes through its own prompt.
+        assert!(state.apply(SettingsAction::Toggle(SettingToggle::AppLockEnabled)));
+        assert_eq!(state.app_lock_stage, AppLockStage::Disable);
+        assert!(state.app_lock_enabled);
+        assert!(state.apply(SettingsAction::CancelAppLockSetup));
+        assert_eq!(state.app_lock_stage, AppLockStage::Idle);
+        assert!(state.app_lock_enabled, "cancel keeps the standing state");
+    }
+
+    #[test]
+    fn storage_math_and_byte_formatting() {
+        let usage = StorageUsage { chats_bytes: 512, media_bytes: 1536, other_bytes: 0 };
+        assert_eq!(usage.total(), 2048);
+        let (chats, media, other) = usage.shares();
+        assert!((chats - 0.25).abs() < 0.001);
+        assert!((media - 0.75).abs() < 0.001);
+        assert_eq!(other, 0.0);
+        assert_eq!(StorageUsage::default().shares(), (0.0, 0.0, 0.0));
+        assert_eq!(format_bytes(0), "0 B");
+        assert_eq!(format_bytes(1023), "1023 B");
+        assert_eq!(format_bytes(1536), "1.5 KB");
+        assert_eq!(format_bytes(5 * 1024 * 1024), "5.0 MB");
+    }
+
+    #[test]
+    fn root_search_filters_panel_rows_only() {
+        let privacy = &ROOT_WHATSAPP[1];
+        assert!(root_entry_matches(privacy, ""));
+        assert!(root_entry_matches(privacy, "privacy blocked"));
+        assert!(!root_entry_matches(privacy, "privacy wallpaper"));
+        assert!(!root_entry_matches(privacy, "renderer"));
+        assert!(root_entry_matches(&ROOT_WHATNEXT[0], "renderer"));
+    }
+
+    #[test]
+    fn shortcut_table_lists_bound_chords() {
+        assert_eq!(SHORTCUTS.len(), 26);
+        assert!(SHORTCUTS.iter().all(|row| !row.chord.is_empty()));
+        assert_eq!(SHORTCUTS.iter().filter(|row| row.section == ShortcutSection::Calls).count(), 4);
+        // No duplicate chords: one chord, one action.
+        let mut chords: Vec<&str> = SHORTCUTS.iter().map(|row| row.chord).collect();
+        chords.sort_unstable();
+        chords.dedup();
+        assert_eq!(chords.len(), SHORTCUTS.len());
+    }
+}
