@@ -4455,3 +4455,72 @@ Main and staging are never touched. PR #624 stays draft.
   before it reaches the adapter, which drops receipts
   for messages it does not hold yet, the same rule
   its delivery ticks already stand on.
+
+- Batch 27 local-settlement lane (branch
+  `feat/gpui-localsettle27`, base `d69cd59`): the
+  shell-local fake settlements of the batch 27 surface
+  map (A6 and A7) replaced with wire settlement, egui
+  patterns throughout. Block and unblock dispatch the
+  JID-generic `BlockContact` first, flip `Chat.blocked`
+  optimistically with no success toast, roll back on
+  `BlockFailed`, and seed wholesale from the connect
+  `Blocklist`; the set persists in the slot settings
+  document so a relaunch paints the last confirmed
+  state before the seed lands, and the seed still
+  wins. The disappearing timer pick dispatches
+  `SetDisappearingTimer`, applies optimistically, rolls
+  back on `DisappearingTimerFailed`, and adopts remote
+  `DisappearingChanged` into the same field the roster
+  row seeds. Channel reaction dispatches
+  `ReactToChannelUpdate` on the post server id with
+  the egui tally accounting, refuses honestly while no
+  server id stands, and rolls back on
+  `ChannelReactionFailed`; follower mute dispatches
+  `SetChannelFollowerMuted` with its answer pair;
+  channel favorite rides the roster chat row favorite
+  `ChatAction` seeded by `FavoritesSync` and rolled
+  back on its `ChatActionFailed`; channel block rides
+  the same `BlockContact` and `Blocklist` as contacts.
+  No shell-local set remains for any of these: the
+  shell reads the port snapshot and channel rows.
+  Sticker favorites split the egui way: the synced
+  filehash set is adopted from
+  `StickerFavoriteChanged`, persisted in the slot
+  document, and exposed read-only through the port
+  (the contract carries no favorite write in either
+  shell), while device-local pack favorites persist
+  beside it and never claim to sync. Outgoing typing
+  sends `SetTyping` only on an actual change
+  (composing while the draft is non-empty, paused on
+  send, clear and chat switch, the old chat paused
+  first), own presence sends `SetOwnPresence` from
+  the foreground state gated by the fetched `online`
+  privacy value with the egui no-withdrawal rule, and
+  the presence subscription holds exactly the open
+  direct chat, armed only once the command left.
+  Gate once on the lane box (folk-upstash-localsettle27,
+  proud-boxer-80526, created for this lane, cloned at
+  `d69cd59`, patch sha256
+  `00cf692d27ca27bace900d452c267ec37456d0db25c6ed0745b18a33dcc4dd8a`
+  verified identical local and box, dev packages
+  including dbus, fontconfig, cmake and xcb
+  installed): fmt clean, clippy `--all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 596 tests passed in both
+  configurations (6 new: block and timer dispatch,
+  seed and rollback; channel reaction, follower mute,
+  favorite and block settlement; typing, presence and
+  subscription change-only sends; sticker favorite
+  sync adoption; blocked and sticker sets surviving a
+  relaunch through the slot document; the demo port
+  settlements), box paused after. Still UNVERIFIED:
+  every wire path here against a real linked account
+  (no QR scan in this lane), peers actually seeing
+  typing and presence from this client, the synced
+  sticker-favorite tiles painting in the picker (the
+  set is adopted and persisted, the picker still
+  paints local packs only, so a synced favorite with
+  no local file has no tile yet), and foreground
+  presence semantics on a real window, where window
+  activation stands in for the egui focused-and-visible
+  check.

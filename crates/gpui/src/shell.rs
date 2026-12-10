@@ -1705,13 +1705,10 @@ pub struct Shell {
     /// hand, the conversation stage's rule.
     gif_tile_retired: Vec<Arc<RenderImage>>,
     channels_state: ChannelsState,
-    /// Channel standings the port cannot write yet, by
-    /// channel id, folded into the props mapping.
-    channels_favorites: HashSet<String>,
-    channels_follower_muted: HashSet<String>,
-    channels_blocked: HashSet<String>,
-    /// My reaction per channel post id.
-    channel_reactions: HashMap<String, String>,
+    /// The chat a composing state was last sent for, so
+    /// typing starts and stops on actual changes only,
+    /// the egui discipline; the port dedupes by JID too.
+    typing_sent_for: Option<ChatId>,
     communities_state: CommunitiesState,
     new_chat_state: NewChatState,
     search_state: SearchState,
@@ -1765,12 +1762,13 @@ pub struct Shell {
     next_staged_id: u64,
     /// Sticker packs read from this device when the
     /// picker opens, with the file behind each sticker
-    /// id. Favorites and recents are this session's
-    /// picks: the wire carries no favorite write, so
-    /// they never pretend to sync.
+    /// id. Pack favorites are device-local port state,
+    /// persisted in the slot document; the synced
+    /// favorite set is adopted by the port and never
+    /// written from here, the egui rule. Recents are
+    /// this session's sends.
     sticker_packs: Vec<media::StickerPack>,
     sticker_files: HashMap<u64, PathBuf>,
-    sticker_favorites: HashSet<u64>,
     sticker_recents: Vec<u64>,
     /// GIFs on this device, scanned from
     /// `plugin-state/gifs` when the picker opens or its
@@ -1848,8 +1846,6 @@ pub struct Shell {
     /// A member removal waiting on its confirm dialog:
     /// group, member address, member name.
     group_remove_member: Option<(ChatId, String, String)>,
-    disappearing: HashMap<ChatId, Disappearing>,
-    blocked_chats: HashSet<ChatId>,
     /// The standing lock gate (app or folder), when one
     /// holds. While the app gate holds the shell paints
     /// nothing else and the backend poll halts, the egui
@@ -2022,6 +2018,7 @@ impl Shell {
             }),
             cx.observe_window_activation(window, |this, window, _cx| {
                 this.window_active = window.is_window_active();
+                this.sync_presence();
             }),
             cx.observe_window_bounds(window, |this, window, cx| {
                 let size = window.viewport_size();
@@ -2104,10 +2101,7 @@ impl Shell {
             gif_tile_retired: Vec::new(),
             status_video_timer: None,
             channels_state: ChannelsState::default(),
-            channels_favorites: HashSet::new(),
-            channels_follower_muted: HashSet::new(),
-            channels_blocked: HashSet::new(),
-            channel_reactions: HashMap::new(),
+            typing_sent_for: None,
             communities_state: CommunitiesState::default(),
             new_chat_state: NewChatState::new(),
             search_state: SearchState::new(),
@@ -2139,7 +2133,6 @@ impl Shell {
             next_staged_id: 1,
             sticker_packs: Vec::new(),
             sticker_files: HashMap::new(),
-            sticker_favorites: HashSet::new(),
             sticker_recents: Vec::new(),
             gif_items: Vec::new(),
             gif_files: HashMap::new(),
@@ -2185,8 +2178,6 @@ impl Shell {
             group_label_open: false,
             group_label_pending: false,
             group_remove_member: None,
-            disappearing: HashMap::new(),
-            blocked_chats: HashSet::new(),
             gate,
             pending_locked_chat: None,
             folder_unlocked: false,
@@ -2292,6 +2283,7 @@ impl Shell {
                         return true;
                     }
                     let drained = shell.drain_backend_events();
+                    shell.sync_presence();
                     shell.apply_pending_fullscreen_exit(cx);
                     if drained {
                         cx.notify();
@@ -2587,10 +2579,7 @@ impl Shell {
         self.drop_status_video();
         self.status_video_timer = None;
         self.channels_state = ChannelsState::default();
-        self.channels_favorites.clear();
-        self.channels_follower_muted.clear();
-        self.channels_blocked.clear();
-        self.channel_reactions.clear();
+        self.typing_sent_for = None;
         self.communities_state = CommunitiesState::default();
         self.new_chat_state = NewChatState::new();
         self.search_state = SearchState::new();
@@ -2625,7 +2614,6 @@ impl Shell {
         self.next_staged_id = 1;
         self.sticker_packs.clear();
         self.sticker_files.clear();
-        self.sticker_favorites.clear();
         self.sticker_recents.clear();
         self.gif_items.clear();
         self.gif_files.clear();
@@ -2654,8 +2642,6 @@ impl Shell {
         self.group_label_open = false;
         self.group_label_pending = false;
         self.group_remove_member = None;
-        self.disappearing.clear();
-        self.blocked_chats.clear();
         // The lock went with the logout; no gate stands
         // over the fresh link.
         self.gate = None;
@@ -2936,7 +2922,7 @@ impl Shell {
                         let settings = self.notify_settings();
                         let chat = self.model().chat(chat_id);
                         let muted = chat.is_some_and(|chat| chat.muted);
-                        let blocked = self.blocked_chats.contains(&chat_id);
+                        let blocked = chat.is_some_and(|chat| chat.blocked);
                         if platform::should_notify_call(
                             settings,
                             muted,
@@ -3310,6 +3296,9 @@ impl Shell {
                 | BackendEvent::StatusChanged(_)
                 | BackendEvent::ChannelUpdated(_)
                 | BackendEvent::CommunityUpdated(_) => {}
+                BackendEvent::StickerFavoritesChanged => {
+                    self.refresh_sticker_marks();
+                }
                 BackendEvent::LabelsChanged => {
                     if matches!(
                         self.pending_business_save,
@@ -3710,6 +3699,54 @@ impl Shell {
         }
     }
 
+    /// States or pauses the composing chat state, only
+    /// on an actual change: composing while the draft
+    /// is non-empty, paused on send, clear and chat
+    /// switch, the egui discipline. A failed dispatch
+    /// leaves the marker unarmed so the next edit
+    /// re-earns it.
+    fn sync_typing(&mut self, typing: bool) {
+        if self.mode != ShellMode::Live {
+            return;
+        }
+        if typing {
+            let Some(id) = self.open_chat else { return };
+            if self.typing_sent_for == Some(id) {
+                return;
+            }
+            if let Some(old) = self.typing_sent_for.take() {
+                let _ = self.backend.set_typing(old, false);
+            }
+            if self.backend.set_typing(id, true).is_ok() {
+                self.typing_sent_for = Some(id);
+            }
+        } else if let Some(old) = self.typing_sent_for.take() {
+            let _ = self.backend.set_typing(old, false);
+        }
+    }
+
+    /// Publishes own presence and moves the presence
+    /// subscription to the open chat, the egui
+    /// reconciliation: available only in the foreground
+    /// while the fetched `online` privacy value allows
+    /// being seen online (an unfetched value is not
+    /// permission), and exactly one direct chat watched.
+    /// The port dedupes, so the poll cadence may call
+    /// this every tick.
+    fn sync_presence(&mut self) {
+        if self.mode != ShellMode::Live {
+            return;
+        }
+        let privacy_allows = self
+            .backend
+            .privacy_records()
+            .iter()
+            .find(|record| record.category == PrivacyCategory::Online)
+            .is_some_and(|record| record.value != "none");
+        let _ = self.backend.set_own_presence(self.window_active && privacy_allows);
+        let _ = self.backend.set_presence_watch(self.open_chat);
+    }
+
     // -- navigation -------------------------------------------------------
 
     fn go(&mut self, destination: Destination, cx: &mut Context<Self>) {
@@ -3915,11 +3952,13 @@ impl Shell {
             self.cancel_recording(cx);
         }
         self.editing = None;
+        self.sync_typing(false);
         self.save_draft(cx);
         if self.view.chat(id).is_none() {
             return;
         }
         self.open_chat = Some(id);
+        self.sync_presence();
         // Opening marks read through the port, the native
         // tap transition; the drain rebuilds the snapshot
         // with the selection stamped in.
@@ -3947,8 +3986,10 @@ impl Shell {
             self.cancel_recording(cx);
         }
         self.editing = None;
+        self.sync_typing(false);
         self.save_draft(cx);
         self.open_chat = None;
+        self.sync_presence();
         self.platform.drawer_open = false;
         self.mobile_page = MobilePage::Panel;
         self.emoji_open = false;
@@ -4471,7 +4512,7 @@ impl Shell {
                     ChatKind::Channel => platform::NotifyChatKind::Channel,
                 },
                 muted: chat.muted,
-                blocked: self.blocked_chats.contains(&message.chat_id),
+                blocked: chat.blocked,
                 sender,
                 body,
                 locked: chat.locked,
@@ -4522,7 +4563,8 @@ impl Shell {
                 .iter()
                 .find(|contact| contact.id == post.author_address)
                 .and_then(|contact| contact.chat_id);
-            let blocked = author_chat.is_some_and(|id| self.blocked_chats.contains(&id));
+            let blocked =
+                author_chat.and_then(|id| self.model().chat(id)).is_some_and(|chat| chat.blocked);
             if !platform::should_notify_status(settings, post.own, post.author_muted, blocked) {
                 continue;
             }
@@ -4995,11 +5037,17 @@ impl Shell {
                 }
             }
             ConfirmAction::BlockChat(id) => {
-                if self.blocked_chats.insert(id) {
-                    self.toast(ToastKind::Info, "Contact blocked", None, cx);
-                } else {
-                    self.blocked_chats.remove(&id);
-                    self.toast(ToastKind::Info, "Contact unblocked", None, cx);
+                // The flip is the feedback, the egui rule:
+                // no success toast speaks for a write the
+                // server has not agreed to, and a failure
+                // rolls the row back with its own notice.
+                let blocked = self.model().chat(id).is_some_and(|chat| chat.blocked);
+                match self.backend.set_blocked(id, !blocked) {
+                    Ok(()) => {
+                        self.drain_backend_events();
+                        cx.notify();
+                    }
+                    Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
                 }
             }
             ConfirmAction::ClearChat(id) => {
@@ -5411,8 +5459,15 @@ impl Shell {
             }
             InfoAction::SetDisappearing(value) => {
                 if let Some(id) = self.open_chat {
-                    self.disappearing.insert(id, value);
-                    self.drawer_subpage = InfoSubpage::Root;
+                    match self.backend.set_disappearing_timer(id, value.secs()) {
+                        Ok(()) => {
+                            self.drain_backend_events();
+                            self.drawer_subpage = InfoSubpage::Root;
+                        }
+                        Err(error) => {
+                            self.toast(ToastKind::Info, error.to_string(), None, cx);
+                        }
+                    }
                     cx.notify();
                 }
             }
@@ -6640,7 +6695,14 @@ impl Shell {
             }
             SettingsAction::UnblockContact(index) => {
                 if let Some(id) = self.blocked_ids().get(index).copied() {
-                    self.blocked_chats.remove(&id);
+                    match self.backend.set_blocked(id, false) {
+                        Ok(()) => {
+                            self.drain_backend_events();
+                        }
+                        Err(error) => {
+                            self.toast(ToastKind::Info, error.to_string(), None, cx);
+                        }
+                    }
                 }
                 cx.notify();
                 return;
@@ -6980,7 +7042,8 @@ impl Shell {
     /// lists them, so an index action resolves to the row
     /// the user tapped.
     fn blocked_ids(&self) -> Vec<ChatId> {
-        let mut ids: Vec<ChatId> = self.blocked_chats.iter().copied().collect();
+        let mut ids: Vec<ChatId> =
+            self.model().chats().iter().filter(|chat| chat.blocked).map(|chat| chat.id).collect();
         ids.sort_by_key(|id| id.0);
         ids
     }
@@ -8022,7 +8085,8 @@ impl Shell {
 
     fn unblock_chat_id(&mut self, id: &str) {
         if let Some(chat_id) = parse_chat_id(id) {
-            self.blocked_chats.remove(&chat_id);
+            let _ = self.backend.set_blocked(chat_id, false);
+            self.drain_backend_events();
         }
     }
 
@@ -8919,10 +8983,9 @@ impl Shell {
                         ChannelRole::Owner => channels::Role::Owner,
                     },
                     muted: channel.muted,
-                    follower_muted: channel.follower_muted
-                        || self.channels_follower_muted.contains(&id),
-                    favorite: self.channels_favorites.contains(&id),
-                    blocked: self.channels_blocked.contains(&id),
+                    follower_muted: channel.follower_muted,
+                    favorite: channel.favorite,
+                    blocked: channel.blocked,
                     id,
                     name: channel.name.clone(),
                     description: channel.description.clone(),
@@ -8953,11 +9016,7 @@ impl Shell {
             .channel_posts(ChannelId(raw))
             .into_iter()
             .map(|post| {
-                let my_reaction = self
-                    .channel_reactions
-                    .get(&post.id)
-                    .cloned()
-                    .or_else(|| post.my_reaction.clone());
+                let my_reaction = post.my_reaction.clone();
                 let mut reactions = post.reactions.clone();
                 if reactions.is_empty() {
                     if let Some(emoji) = &my_reaction {
@@ -9182,24 +9241,26 @@ impl Shell {
                 }
                 cx.notify();
             }
-            ChannelsAction::SetFollowerMuted(muted) => {
-                if let Some(id) = self.channels_state.open_id.clone() {
-                    if muted {
-                        self.channels_follower_muted.insert(id);
-                    } else {
-                        self.channels_follower_muted.remove(&id);
-                    }
+            ChannelsAction::SetFollowerMuted(muted) => match self.open_channel_id() {
+                Some(id) => {
+                    let result = self.backend.set_channel_follower_muted(id, muted);
+                    self.settle_channel_write(result, cx);
                 }
-                cx.notify();
-            }
-            ChannelsAction::ToggleFavorite => {
-                if let Some(id) = self.channels_state.open_id.clone() {
-                    if !self.channels_favorites.remove(&id) {
-                        self.channels_favorites.insert(id);
-                    }
+                None => cx.notify(),
+            },
+            ChannelsAction::ToggleFavorite => match self.open_channel_id() {
+                Some(id) => {
+                    let favorite = self
+                        .backend
+                        .channels()
+                        .iter()
+                        .find(|channel| channel.id == id)
+                        .is_some_and(|channel| channel.favorite);
+                    let result = self.backend.set_channel_favorite(id, !favorite);
+                    self.settle_channel_write(result, cx);
                 }
-                cx.notify();
-            }
+                None => cx.notify(),
+            },
             ChannelsAction::ConfirmAccept(confirm) => match confirm {
                 channels::Confirm::Unfollow { id, .. } => {
                     if let Ok(raw) = id.parse::<u32>() {
@@ -9209,12 +9270,22 @@ impl Shell {
                     cx.notify();
                 }
                 channels::Confirm::Block { id, .. } => {
-                    self.channels_blocked.insert(id);
-                    cx.notify();
+                    match id.parse::<u32>().ok().map(ChannelId) {
+                        Some(channel_id) => {
+                            let result = self.backend.set_channel_blocked(channel_id, true);
+                            self.settle_channel_write(result, cx);
+                        }
+                        None => cx.notify(),
+                    }
                 }
                 channels::Confirm::Unblock { id, .. } => {
-                    self.channels_blocked.remove(&id);
-                    cx.notify();
+                    match id.parse::<u32>().ok().map(ChannelId) {
+                        Some(channel_id) => {
+                            let result = self.backend.set_channel_blocked(channel_id, false);
+                            self.settle_channel_write(result, cx);
+                        }
+                        None => cx.notify(),
+                    }
                 }
                 channels::Confirm::RemovePicture { .. } => match self.open_channel_id() {
                     Some(id) => {
@@ -9301,14 +9372,24 @@ impl Shell {
                 );
                 cx.notify();
             }
-            ChannelsAction::React { post_id, emoji } => {
-                if self.channel_reactions.get(&post_id) == Some(&emoji) {
-                    self.channel_reactions.remove(&post_id);
-                } else {
-                    self.channel_reactions.insert(post_id, emoji);
+            ChannelsAction::React { post_id, emoji } => match self.open_channel_id() {
+                Some(id) => {
+                    let standing = self
+                        .backend
+                        .channel_posts(id)
+                        .into_iter()
+                        .find(|post| post.id == post_id)
+                        .and_then(|post| post.my_reaction);
+                    let next = if standing.as_deref() == Some(emoji.as_str()) {
+                        ""
+                    } else {
+                        emoji.as_str()
+                    };
+                    let result = self.backend.set_channel_reaction(id, &post_id, next);
+                    self.settle_channel_write(result, cx);
                 }
-                cx.notify();
-            }
+                None => cx.notify(),
+            },
             ChannelsAction::CopyInvite(url) => {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(url));
                 self.toast(ToastKind::Info, "Invite link copied", None, cx);
@@ -9923,7 +10004,7 @@ impl Shell {
                 .filter(|chat| chat.kind == ChatKind::Direct)
                 .map(|chat| {
                     let mut contact = new_chat::Contact::from_chat(chat);
-                    contact.blocked = self.blocked_chats.contains(&chat.id);
+                    contact.blocked = chat.blocked;
                     contact
                 })
                 .collect(),
@@ -10005,7 +10086,14 @@ impl Shell {
             NewChatAction::Confirm => match confirm {
                 Some(new_chat::Confirm::Block { id, .. }) => {
                     if let Some(chat_id) = parse_chat_id(&id) {
-                        self.blocked_chats.insert(chat_id);
+                        match self.backend.set_blocked(chat_id, true) {
+                            Ok(()) => {
+                                self.drain_backend_events();
+                            }
+                            Err(error) => {
+                                self.toast(ToastKind::Info, error.to_string(), None, cx);
+                            }
+                        }
                     }
                     cx.notify();
                 }
@@ -11449,10 +11537,16 @@ impl Shell {
             }
             MediaAction::PickSticker(id) => self.send_sticker(id, cx),
             MediaAction::ToggleStickerFavorite(id) => {
-                if !self.sticker_favorites.remove(&id) {
-                    self.sticker_favorites.insert(id);
+                let favorite = self.backend.local_sticker_favorites().contains(&id);
+                match self.backend.set_local_sticker_favorite(id, !favorite) {
+                    Ok(()) => {
+                        self.drain_backend_events();
+                        self.refresh_sticker_marks();
+                    }
+                    Err(error) => {
+                        self.toast(ToastKind::Info, error.to_string(), None, cx);
+                    }
                 }
-                self.refresh_sticker_marks();
                 cx.notify();
             }
             MediaAction::PickGif(id) => self.send_local_gif(id, cx),
@@ -12043,7 +12137,7 @@ impl Shell {
                             path,
                             crate::asset_cache::ImageClass::Sticker,
                         )),
-                        favorite: self.sticker_favorites.contains(&id),
+                        favorite: self.backend.local_sticker_favorites().contains(&id),
                         recent: self.sticker_recents.contains(&id),
                     });
                 }
@@ -12060,9 +12154,10 @@ impl Shell {
     }
 
     fn refresh_sticker_marks(&mut self) {
+        let favorites = self.backend.local_sticker_favorites();
         for pack in &mut self.sticker_packs {
             for sticker in &mut pack.stickers {
-                sticker.favorite = self.sticker_favorites.contains(&sticker.id);
+                sticker.favorite = favorites.contains(&sticker.id);
                 sticker.recent = self.sticker_recents.contains(&sticker.id);
             }
         }
@@ -12351,11 +12446,8 @@ impl Shell {
                         // holds its last frame. Replaced
                         // frames evict inside the pump, the
                         // FrameSlot rule.
-                        let changed = if loop_gif {
-                            stage.pump_loop(autoplay, cx)
-                        } else {
-                            stage.pump(cx)
-                        };
+                        let changed =
+                            if loop_gif { stage.pump_loop(autoplay, cx) } else { stage.pump(cx) };
                         if changed || stage.transport().playing {
                             cx.notify();
                         }
@@ -12400,12 +12492,9 @@ impl Shell {
     fn gif_tile_surface_visible_now(&self) -> bool {
         let conversation_painted = self.open_chat.is_some()
             && match self.platform.mode {
-                LayoutMode::TwoPane => {
-                    self.destination != Destination::Surface(Surface::Status)
-                }
+                LayoutMode::TwoPane => self.destination != Destination::Surface(Surface::Status),
                 LayoutMode::SinglePane | LayoutMode::Portrait => {
-                    self.mobile_page == MobilePage::Conversation
-                        && !self.platform.drawer_open
+                    self.mobile_page == MobilePage::Conversation && !self.platform.drawer_open
                 }
             };
         let overlay_covering = self.gallery_state.viewer.is_some()
@@ -13641,6 +13730,7 @@ impl Shell {
     }
 
     fn cancel_edit(&mut self, cx: &mut Context<Self>) {
+        self.sync_typing(false);
         if self.editing.take().is_some() {
             self.composer.update(cx, |composer, cx| composer.set_text("", cx));
             if let Some(id) = self.open_chat {
@@ -13675,6 +13765,7 @@ impl Shell {
     ) {
         match event {
             ComposerEvent::Send(text) => {
+                self.sync_typing(false);
                 if let Some(editing) = self.editing.take() {
                     // The composer submit takes the edit
                     // first, the egui target rule.
@@ -13744,6 +13835,7 @@ impl Shell {
                 if let Some(id) = self.open_chat {
                     let text = composer.read(cx).text().to_owned();
                     self.set_draft(id, &text);
+                    self.sync_typing(!text.trim().is_empty());
                 }
                 cx.notify();
             }
@@ -15908,9 +16000,9 @@ impl Shell {
                 reported_error: info.reported_error.as_deref(),
             });
         }
-        props.disappearing = self.disappearing.get(&chat.id).copied().unwrap_or_default();
+        props.disappearing = Disappearing::from_secs(chat.disappearing_secs);
         props.locked = chat.locked;
-        props.blocked = self.blocked_chats.contains(&chat.id);
+        props.blocked = chat.blocked;
         Some(info_dock::render(&props, cx, Self::on_info_action))
     }
 
