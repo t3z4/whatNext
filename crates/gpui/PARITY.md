@@ -4100,3 +4100,15 @@ Main and staging are never touched. PR #624 stays draft.
   demo route does not animate the tile either),
   and GIF looping inside the opened viewer, which
   still stands on the transport.
+  Gate on the lane box (novel-wolf-75013, resumed;
+  clone reset to `d05654a`, patch gzip sha256
+  `03ee1c7740fa04113746a0f6f5fe2e2e95a7bad0c15fcd59c012e2228cda9e68`
+  identical local and box): fmt clean, clippy
+  `--all-targets -D warnings` clean for gpui-app
+  with and without `headless-shots`, gpui-app 572
+  tests passed in both configurations (568 before,
+  4 new; 1 ignored capture with the feature, 2
+  ignored doc tests), and the headless capture
+  wrote 68 shots exit 0 on the pre-format tree,
+  whose only later change was formatting and one
+  test array literal.
