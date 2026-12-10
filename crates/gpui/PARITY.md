@@ -4455,3 +4455,88 @@ Main and staging are never touched. PR #624 stays draft.
   before it reaches the adapter, which drops receipts
   for messages it does not hold yet, the same rule
   its delivery ticks already stand on.
+
+- Batch 27 info drawer i18n lane (branch
+  `feat/gpui-infodock-i18n27`, base `d69cd59`): the
+  right info drawer, the largest unlocalized surface
+  in the batch 27 audit, now paints through the core
+  catalog in both locales. `InfoDockProps` carries
+  the locale (the shell drawer hunk feeds
+  `self.locale`, the shots feed theirs), and every
+  painted literal in `info_dock.rs` resolves by key:
+  root titles per kind (direct, group, channel,
+  broadcast), every drill-in sub-page title inside
+  the dock (media, starred, notifications,
+  disappearing, encryption, chat lock, group
+  settings, invite link, add participant, member
+  requests, reported messages, never a popup), the
+  contact and group root rows, the business section
+  with its open/closed row and the week's hours
+  (weekday names and mode words localized at the
+  `business` seam, `text_in`/`open_status_in`/
+  `name_in`, the English wrappers unchanged for the
+  business surface), gallery tabs and empty states,
+  member rows and the label editor, and every
+  group-settings, invite, request and reported
+  string, empty, loading and failure states
+  included. Named strings go through `tf`
+  (block/unblock/report by name, member count, see
+  all, reported by). Accessible names ride the same
+  keys: the header close/back control, the action
+  circles, the icon-only member controls (search,
+  make/remove admin, remove by name) and every row
+  (button, or switch on toggle rows) carry role and
+  aria label in the drawer locale. The shell-fed
+  drawer strings localize too: the starred sender
+  and member self row read the catalog "You", an
+  unnamed member the catalog "Unknown", and member
+  search matches the localized self name beside the
+  English one. The core tables grow 595 to 680
+  key-identical entries: 72 keys copied verbatim
+  from the egui locale catalogs and 13 authored
+  where egui carries no string (broadcast title,
+  business and reported loading lines, members,
+  group-settings, starred and no-contacts empty
+  states, the admin badge, and the encryption and
+  chat-lock prose), English keeping the drawer
+  paint word for word so the English anatomy and
+  shots do not move, Indonesian in WhatsApp's own
+  wording. Eight keys the calls, channels and
+  communities local tables carried now live only
+  in core (their lookups already resolve core
+  first, values identical), so no key stands in
+  two tables. Drawer anatomy is untouched: still
+  the 408 pt push column that wraps the
+  conversation narrower, sub-pages drilling inside
+  it. The headless capture grows 88 to 94 shots:
+  the drawer root, media sub-page and group root
+  repaint in Indonesian in both schemes at the
+  English framing, and the capture test asserts
+  their pixels differ from the English pair. A
+  seam test paints the drawer strings for every
+  main state (root titles per kind, all sub-page
+  titles, gallery tabs and empty states,
+  disappearing durations, the contact and group
+  root rows, named templates) in Indonesian
+  against English. Gate once on the lane box
+  (folk-upstash-infodock27, flexible-polecat-12890,
+  created for this lane, cloned at `d69cd59`, patch
+  applied with the tree diff sha256 identical local
+  and box, dev packages including dbus, cmake and
+  xcb installed): fmt clean, clippy `--all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 591 tests passed in both
+  configurations (1 new drawer-localization test;
+  1 ignored capture with the feature, 2 ignored
+  doc tests in both), the 94-shot capture green
+  with the Indonesian drawer pairs differing from
+  English, box paused after. Still UNVERIFIED:
+  Indonesian drawer paint in a real GPU window
+  against a linked account (no QR scan in this
+  lane), backend and caller error lines that feed
+  the drawer as data (business profile and
+  reported-messages failures arrive as strings and
+  paint verbatim in both locales), and the
+  business surface's own hours paint, which still
+  calls the English wrappers until its locale lane
+  lands.

@@ -55,6 +55,7 @@ use gpui::{
     Stateful, StyledImage,
 };
 
+use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::theme::{Color, Theme};
 
@@ -675,6 +676,13 @@ impl Weekday {
         }
     }
 
+    /// The display name in `locale`, through the core
+    /// catalog's weekday table.
+    #[must_use]
+    pub fn name_in(self, locale: Locale) -> &'static str {
+        i18n::weekday_name(locale, self.order() as u32)
+    }
+
     /// From the wire day name (`sun` to `sat`, full names
     /// accepted too); `None` for a name this client cannot
     /// name, which surfaces skip rather than relabel.
@@ -768,9 +776,17 @@ impl HoursMode {
     /// egui `day_hours_text`.
     #[must_use]
     pub fn text(&self) -> String {
+        self.text_in(Locale::En)
+    }
+
+    /// [`Self::text`] in `locale`: the mode word through
+    /// the core catalog, the interval and an unknown mode
+    /// verbatim in every locale.
+    #[must_use]
+    pub fn text_in(&self, locale: Locale) -> String {
         match self {
-            Self::Open24h => "Open 24 hours".to_owned(),
-            Self::AppointmentOnly => "Appointment only".to_owned(),
+            Self::Open24h => i18n::t("business.open_24h", locale).to_owned(),
+            Self::AppointmentOnly => i18n::t("business.appointment_only", locale).to_owned(),
             Self::Specific { .. } => match self.valid_interval() {
                 Some((open, close)) => {
                     format!("{} - {}", format_minutes(open), format_minutes(close))
@@ -778,9 +794,9 @@ impl HoursMode {
                 // Stated as specific hours but carrying no
                 // usable interval: name the mode, never
                 // invent a 24 hour day for it.
-                None => "Specific hours".to_owned(),
+                None => i18n::t("business.day_specific", locale).to_owned(),
             },
-            Self::Closed => "Closed".to_owned(),
+            Self::Closed => i18n::t("business.closed", locale).to_owned(),
             Self::Unknown(mode) => mode.clone(),
         }
     }
@@ -861,6 +877,17 @@ impl BusinessProfile {
     /// `open_status`, overnight spill included.
     #[must_use]
     pub fn open_status(&self, today: Weekday, minute: u32) -> Option<(bool, String)> {
+        self.open_status_in(today, minute, Locale::En)
+    }
+
+    /// [`Self::open_status`] with the summary in `locale`.
+    #[must_use]
+    pub fn open_status_in(
+        &self,
+        today: Weekday,
+        minute: u32,
+        locale: Locale,
+    ) -> Option<(bool, String)> {
         if self.hours.is_empty() {
             return None;
         }
@@ -870,7 +897,7 @@ impl BusinessProfile {
             .iter()
             .all(|day| self.hours.iter().any(|d| d.day == *day && d.mode == HoursMode::Open24h))
         {
-            return Some((true, "Open 24 hours".to_owned()));
+            return Some((true, i18n::t("business.open_24h", locale).to_owned()));
         }
         let todays: Vec<&DayHours> = self.hours.iter().filter(|d| d.day == today).collect();
         let mut open_entry: Option<&DayHours> = None;
@@ -900,10 +927,10 @@ impl BusinessProfile {
             });
         }
         if let Some(entry) = open_entry {
-            return Some((true, entry.mode.text()));
+            return Some((true, entry.mode.text_in(locale)));
         }
         if todays.is_empty() {
-            return Some((false, "Closed".to_owned()));
+            return Some((false, i18n::t("business.closed", locale).to_owned()));
         }
         // Closed now: the summary names today's most specific
         // stated form, so a duplicate closed row cannot hide
@@ -917,7 +944,7 @@ impl BusinessProfile {
             HoursMode::Unknown(_) => 5,
         };
         let summary = todays.iter().min_by_key(|day| rank(day)).expect("today stated");
-        Some((false, summary.mode.text()))
+        Some((false, summary.mode.text_in(locale)))
     }
 }
 
@@ -5441,6 +5468,16 @@ mod tests {
             profile.open_status(Weekday::Friday, 0),
             Some((true, "Open 24 hours".to_owned()))
         );
+        // The same standings in Indonesian, for the info
+        // drawer business section.
+        assert_eq!(
+            profile.open_status_in(Weekday::Friday, 0, Locale::Id),
+            Some((true, "Buka 24 jam".to_owned()))
+        );
+        assert_eq!(HoursMode::Closed.text_in(Locale::Id), "Tutup");
+        assert_eq!(HoursMode::AppointmentOnly.text_in(Locale::Id), "Hanya dengan janji temu");
+        assert_eq!(Weekday::Monday.name_in(Locale::Id), "Senin");
+        assert_eq!(Weekday::Monday.name_in(Locale::En), "Monday");
     }
 
     #[test]

@@ -12351,11 +12351,8 @@ impl Shell {
                         // holds its last frame. Replaced
                         // frames evict inside the pump, the
                         // FrameSlot rule.
-                        let changed = if loop_gif {
-                            stage.pump_loop(autoplay, cx)
-                        } else {
-                            stage.pump(cx)
-                        };
+                        let changed =
+                            if loop_gif { stage.pump_loop(autoplay, cx) } else { stage.pump(cx) };
                         if changed || stage.transport().playing {
                             cx.notify();
                         }
@@ -12400,12 +12397,9 @@ impl Shell {
     fn gif_tile_surface_visible_now(&self) -> bool {
         let conversation_painted = self.open_chat.is_some()
             && match self.platform.mode {
-                LayoutMode::TwoPane => {
-                    self.destination != Destination::Surface(Surface::Status)
-                }
+                LayoutMode::TwoPane => self.destination != Destination::Surface(Surface::Status),
                 LayoutMode::SinglePane | LayoutMode::Portrait => {
-                    self.mobile_page == MobilePage::Conversation
-                        && !self.platform.drawer_open
+                    self.mobile_page == MobilePage::Conversation && !self.platform.drawer_open
                 }
             };
         let overlay_covering = self.gallery_state.viewer.is_some()
@@ -15752,7 +15746,7 @@ impl Shell {
             .rev()
             .map(|message| {
                 let sender = match &message.sender {
-                    Sender::Me => "You".to_owned(),
+                    Sender::Me => i18n::t("profile.you", self.locale).to_owned(),
                     Sender::Other(name) => name.clone(),
                 };
                 (sender, crate::model::format_clock(message.sent_at), message.preview())
@@ -15766,7 +15760,7 @@ impl Shell {
         // never the subtitle: admin badges, labels and
         // the self row are the backend's facts. The
         // search filters name, member label and the
-        // self row's "You", and the painted list caps
+        // self row's localized "You", and the painted list caps
         // at the egui 200 until See all lifts it; each
         // row keeps its full-list index for its actions.
         let group_info = if chat.is_group() { self.backend.group_info(chat.id) } else { None };
@@ -15784,13 +15778,17 @@ impl Shell {
                                 .member_label
                                 .as_deref()
                                 .is_some_and(|label| label.to_lowercase().contains(&query))
-                            || (member.is_self && "you".contains(&query))
+                            || (member.is_self
+                                && (i18n::t("profile.you", self.locale)
+                                    .to_lowercase()
+                                    .contains(&query)
+                                    || "you".contains(&query)))
                     })
                     .map(|(index, member)| {
                         let name = if member.is_self {
-                            "You".to_owned()
+                            i18n::t("profile.you", self.locale).to_owned()
                         } else if member.label.is_empty() {
-                            "Unknown".to_owned()
+                            i18n::t("call.unknown", self.locale).to_owned()
                         } else {
                             member.label.clone()
                         };
@@ -15857,6 +15855,7 @@ impl Shell {
         let business_profile =
             (chat.kind == ChatKind::Direct).then(|| self.chat_business_profile_load(chat.id));
         let mut props = InfoDockProps::new(theme, chat);
+        props.locale = self.locale;
         props.business =
             business_profile.as_ref().map(|profile| crate::info_dock::BusinessSection {
                 profile,
