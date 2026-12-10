@@ -81,9 +81,14 @@ pub type ArchiveSearch = Arc<dyn Fn(&str, usize) -> Vec<ArchiveHit> + Send + Syn
 /// same once it owns the store handle.
 #[cfg(feature = "archive")]
 #[must_use]
-pub fn store_search(store: Arc<store::Store>) -> ArchiveSearch {
+pub fn store_search(store: Arc<std::sync::Mutex<store::Store>>) -> ArchiveSearch {
+    // The store wraps one rusqlite connection and is not Sync,
+    // so the host shares it behind a mutex, the same shape the
+    // egui app keeps its archive handle in.
     Arc::new(move |query, limit| {
         store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .search_messages(query, limit)
             .map(|hits| {
                 hits.into_iter()
@@ -2258,9 +2263,11 @@ mod tests {
     #[cfg(feature = "archive")]
     #[test]
     fn search_reads_a_real_in_memory_store() {
-        let store = Arc::new(store::Store::open_in_memory().unwrap());
-        store.upsert_chat(&live_chat(DM, "Sarah Miller", LiveChatKind::Dm, 1_700_000_300)).unwrap();
+        let store = Arc::new(std::sync::Mutex::new(store::Store::open_in_memory().unwrap()));
+        store.lock().unwrap().upsert_chat(&live_chat(DM, "Sarah Miller", LiveChatKind::Dm, 1_700_000_300)).unwrap();
         store
+            .lock()
+            .unwrap()
             .upsert_message(
                 &LiveMessage::text(
                     "m1",
