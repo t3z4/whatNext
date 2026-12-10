@@ -137,9 +137,10 @@ use crate::backend::{
     SearchHit,
 };
 use crate::model::{
-    format_clock, Call, CallDirection, CallId, CallKind, Channel, ChannelId, Chat, ChatFilter,
-    ChatId, ChatKind, Community, CommunityId, DemoModel, Message, MessageId, MessageKind,
-    MessageStatus, Privacy, Sender, Settings, StatusId, StatusUpdate, MAX_PINNED_CHATS,
+    format_clock, is_meta_ai_jid, Call, CallDirection, CallId, CallKind, Channel, ChannelId, Chat,
+    ChatFilter, ChatId, ChatKind, Community, CommunityId, DemoModel, Message, MessageId,
+    MessageKind, MessageStatus, Privacy, Sender, Settings, StatusId, StatusUpdate,
+    MAX_PINNED_CHATS,
 };
 
 /// The broadcast address statuses arrive under. It is never a
@@ -896,6 +897,10 @@ impl LiveBackend {
                 about,
                 avatar_seed: avatar_seed(&live.jid),
                 photo,
+                // The Meta AI flag comes from the address
+                // alone (bot server or classic assistant
+                // number), never the display name.
+                meta_ai: is_meta_ai_jid(&live.jid),
                 unread_count: live.unread,
                 pinned: live.pinned,
                 archived: live.archived,
@@ -940,6 +945,7 @@ impl LiveBackend {
                     about: None,
                     avatar_seed: avatar_seed(&live.chat_jid),
                     photo: None,
+                    meta_ai: is_meta_ai_jid(&live.chat_jid),
                     unread_count: 0,
                     pinned: false,
                     archived: false,
@@ -2080,6 +2086,25 @@ mod tests {
         let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
         assert_eq!(sent.len(), 1, "only the avatar retries: {sent:?}");
         assert!(matches!(&sent[0], WireCommand::FetchAvatar { .. }));
+    }
+
+    #[test]
+    fn meta_ai_flag_comes_from_the_address_not_the_name() {
+        let (mut live, _cmd_rx) = manual();
+        live.upsert_chat(live_chat("867051314767696@bot", "Renamed Bot", LiveChatKind::Dm, 10));
+        live.upsert_chat(live_chat(
+            crate::model::META_AI_CLASSIC_JID,
+            "Meta AI",
+            LiveChatKind::Dm,
+            10,
+        ));
+        // A contact merely named "Meta AI" on a
+        // phone-number address is not the bot.
+        live.upsert_chat(live_chat(DM, "Meta AI", LiveChatKind::Dm, 10));
+        let chats = live.chats(ChatFilter::All, "");
+        let flagged: Vec<&str> =
+            chats.iter().filter(|chat| chat.meta_ai).map(|chat| chat.name.as_str()).collect();
+        assert_eq!(flagged, vec!["Meta AI", "Renamed Bot"]);
     }
 
     #[test]

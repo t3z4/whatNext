@@ -1165,3 +1165,46 @@ Main and staging are never touched. PR #624 stays draft.
     gallery, viewer, drawer, status and avatars); and
     the Meta AI model flag or rail stop so the gradient
     flower is proven in pixels instead of guessed.
+- Batch 12 Meta AI gradient lane (branch
+  `feat/gpui-meta-ai-gradient`, base `b32ceca`): the model
+  flag the batch 11 ledger left open now stands.
+  `Chat.meta_ai` is set from the chat address alone in the
+  live adapter (`model::is_meta_ai_jid`: a `@bot` address
+  or the classic assistant number, the egui `is_bot_chat`
+  rule; a contact merely named "Meta AI" stays unflagged,
+  unit-tested both ways), and the demo dataset carries
+  one labelled Meta AI fixture with the flag set and no
+  canned reply or invented preview. The chat-list row and
+  the conversation header paint the WDS flower in its
+  measured gradient through `AvatarKind::for_chat` (the
+  egui dispatch order: flag, group, person; a delivered
+  photo still wins), with the row and header now passing
+  the model's photo bytes and avatar seed into the facade
+  instead of an empty photo slot. The shell rail stop is
+  not in this lane (shell ownership, avoided on purpose):
+  `icons::element_meta_ai` stands ready for it and
+  `RAIL_ICONS` already lists the stop, but no rail flower
+  paints until the shell lane lands its destination, so
+  rail pixels stay UNVERIFIED. Gate on the lane box
+  (folk-upstash-metaaigrad12, known-husky-03733): fmt
+  clean on the touched files, 405 tests passed with and
+  without `headless-shots` (1 ignored capture), clippy
+  clean with and without `headless-shots` under
+  `-D warnings`, and the capture re-ran all 48 shots
+  painted, zero missing tiles and zero skipped
+  backgrounds. Flower pixels measured in the captures:
+  the chat-list and shell dark shots carry 1,312
+  ramp-coloured pixels in the Meta AI row avatar (device
+  bbox 56x55 at x 200..255 in the shell shot), mean
+  colour (199, 123, 243) in the top third against
+  (142, 103, 244) in the bottom third, the measured
+  pink-purple to blue-purple direction; the light shot
+  carries the same cluster. The header flower measured
+  the same way in a box-only probe capture (the shot
+  composition pointed at the flagged chat, not committed):
+  808 ramp pixels, device bbox 46x46 in the 40 pt header
+  disc, top mean (195, 123, 238) against bottom
+  (141, 104, 238), in both schemes. Still UNVERIFIED: the rail
+  stop pixels (shell lane), GPU-window compositing, and
+  a live bot chat end to end (no live pairing in this
+  lane).

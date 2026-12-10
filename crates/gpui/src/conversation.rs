@@ -539,23 +539,20 @@ fn header<T: 'static>(
         .child(div().flex().items_center().gap(px(theme.spacing.s1)).children(buttons))
 }
 
-/// Header avatar through the shared facade: the chat's
-/// model photo bytes when the backend delivered a picture,
-/// else one initial letter in the identity tint pair for a
-/// named person, the silhouette for a bare number, the
-/// group glyph for a group. No presence dot: WhatsApp shows
-/// online state as the subtitle text only, never as a badge
-/// on the avatar.
+/// Header avatar through the shared facade: a delivered
+/// profile photo as itself, otherwise one initial letter
+/// in the identity tint pair for a named person, the
+/// silhouette for a bare number, the group glyph for a
+/// group, and the WDS flower in its measured gradient for
+/// the Meta AI bot (the model's `meta_ai` flag, never the
+/// display name). No presence dot: WhatsApp shows online
+/// state as the subtitle text only, never as a badge on
+/// the avatar.
 fn avatar(theme: Theme, chat: &Chat) -> gpui::AnyElement {
-    let kind = if chat.is_group() {
-        crate::avatar::AvatarKind::Group
-    } else {
-        crate::avatar::AvatarKind::Person
-    };
     crate::avatar::seeded_bytes(
         theme,
         &chat.name,
-        kind,
+        crate::avatar::AvatarKind::for_chat(chat),
         chat.photo.as_deref(),
         theme.layout.avatar_header,
         chat.avatar_seed,

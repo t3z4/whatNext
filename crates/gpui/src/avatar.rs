@@ -20,13 +20,14 @@
 //! * the signed-in account paints the silhouette in the
 //!   neutral gray pair, with no hue;
 //! * Meta AI paints the WDS flower in its measured gradient
-//!   ([`crate::icons::element_meta_ai`]) on the neutral disc.
-//!   No surface paints it yet: the GPUI chat model carries
-//!   no Meta AI flag (the egui model drives its row and
-//!   header from `chat.meta_ai`) and the shell rail carries
-//!   no Meta AI stop, so there is no honest caller for
-//!   [`AvatarKind::MetaAi`] until one of those lands; the
-//!   kind is never guessed from a display name.
+//!   ([`crate::icons::element_meta_ai`]) on the neutral disc,
+//!   driven by the model's `meta_ai` flag the way the egui
+//!   row and header read `chat.meta_ai`: the live adapter
+//!   sets it from the bot address alone and the demo
+//!   dataset carries one labelled fixture, so the kind is
+//!   never guessed from a display name. The shell rail
+//!   stop is the shell lane's; it paints the same flower
+//!   through [`crate::icons::element_meta_ai`].
 //!
 //! The tint pairs live in [`crate::theme`]. Which slot an
 //! identity lands in is UNVERIFIED against native (the egui
@@ -75,6 +76,23 @@ pub enum AvatarKind {
 }
 
 impl AvatarKind {
+    /// The kind a chat row or header paints, from the
+    /// chat's own facts in the egui dispatch order
+    /// (`paint_chat_avatar_photo_as`): the Meta AI flag
+    /// first, then group, then the direct person form. A
+    /// delivered photo still wins over every default form
+    /// in [`seeded`], the flower included.
+    #[must_use]
+    pub fn for_chat(chat: &crate::model::Chat) -> Self {
+        if chat.meta_ai {
+            Self::MetaAi
+        } else if chat.is_group() {
+            Self::Group
+        } else {
+            Self::Person
+        }
+    }
+
     /// The corner radius at `size`: a disc for every kind
     /// except the community rounded square (egui corner is
     /// 22 percent of the tile width).
@@ -295,6 +313,17 @@ mod tests {
         assert!(photo_source(b"RIFF\x00\x00\x00\x00WEBP").is_some());
         assert!(photo_source(b"not an image").is_none());
         assert!(photo_source(&[]).is_none());
+    }
+
+    #[test]
+    fn for_chat_reads_the_flag_before_the_group_kind() {
+        let model = crate::model::DemoModel::demo();
+        let kind_of = |id: u32| AvatarKind::for_chat(model.chat(crate::model::ChatId(id)).unwrap());
+        // The labelled demo Meta AI fixture, a demo group
+        // and a direct chat, in the egui dispatch order.
+        assert_eq!(kind_of(8), AvatarKind::MetaAi);
+        assert_eq!(kind_of(2), AvatarKind::Group);
+        assert_eq!(kind_of(1), AvatarKind::Person);
     }
 
     #[test]
