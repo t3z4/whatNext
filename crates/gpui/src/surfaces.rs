@@ -13,10 +13,11 @@
 //! [`render`] keeps painting every variant so no caller breaks while
 //! doors move over, but a surface whose route is not
 //! [`DeepRoute::GenericOnly`] is painted here only until its door
-//! calls the deep entry instead. The one generic-only surface is
-//! [`Surface::Lock`]: it is the unlock screen, its rotary PIN dial
-//! is not sliced yet, and the app lock setup page in deep settings
-//! is a different page that must not stand in for it.
+//! calls the deep entry instead. [`Surface::Lock`] is the
+//! unlock screen: its rotary PIN dial stands in
+//! [`crate::app_lock`], and the app lock setup page in deep
+//! settings is a different page that must not stand in
+//! for it.
 //!
 //! Colors come from [`crate::theme::Theme`] tokens, glyphs from the
 //! [`crate::icons`] facade (filled when selected, outline at rest), and
@@ -68,9 +69,16 @@ pub enum DeepRoute {
     /// routes to with real state. The generic body here is
     /// unreachable from a correct door.
     ShellDeep,
-    /// No deep page stands yet; the generic slicing in this
-    /// module is the page, honestly. Today that is only the
-    /// unlock screen, whose rotary PIN dial is unsliced.
+    /// The unlock screen, painted through
+    /// `app_lock::render_gate` from the caller's standing
+    /// `GateState`. It takes the whole window, never the
+    /// panel, and the generic body here is only the
+    /// stateless stand-in.
+    AppLock,
+    /// No deep page stands yet; the generic slicing in
+    /// this module is the page, honestly. No surface
+    /// stands here today; a new one must name its route
+    /// or admit this.
     GenericOnly,
 }
 
@@ -208,13 +216,14 @@ impl Surface {
     /// Two entries deserve their reasons. `About` routes
     /// to the deep Help page because the native client has
     /// no standalone about page; the version and project
-    /// rows stand on Help. `Lock` stays generic-only on
-    /// purpose: it is the unlock screen a locked window
-    /// shows, while `SettingsPage::AppLockSetup` arms and
-    /// changes the code, so routing lock-now to setup
-    /// would paint the enable switch where the code prompt
-    /// belongs. Setup is reached from inside settings, the
-    /// native door, never from the lock surface.
+    /// rows stand on Help. `Lock` routes to the app lock
+    /// gate on purpose: it is the unlock screen a locked
+    /// window shows, while `SettingsPage::AppLockSetup`
+    /// arms and changes the code, so routing lock-now to
+    /// setup would paint the enable switch where the code
+    /// prompt belongs. Setup is reached from inside
+    /// settings, the native door, never from the lock
+    /// surface.
     #[must_use]
     pub const fn deep_route(self) -> DeepRoute {
         match self {
@@ -229,7 +238,7 @@ impl Surface {
             Self::Theme => DeepRoute::Settings(SettingsPage::ThemePicker),
             Self::About => DeepRoute::Settings(SettingsPage::Help),
             Self::Location => DeepRoute::LocationPicker,
-            Self::Lock => DeepRoute::GenericOnly,
+            Self::Lock => DeepRoute::AppLock,
         }
     }
 }
@@ -240,8 +249,8 @@ impl Surface {
 ///
 /// Generic stand-in: this paints every variant so a caller that
 /// still routes here keeps compiling, but only a
-/// [`DeepRoute::GenericOnly`] surface (today [`Surface::Lock`])
-/// is honestly this module's page. For every other surface the
+/// [`DeepRoute::GenericOnly`] surface (none today) is
+/// honestly this module's page. For every other surface the
 /// body below is stateless and tapless where the deep page is
 /// neither, and the door belongs on the entry
 /// [`Surface::deep_route`] names. This function cannot delegate
@@ -520,7 +529,6 @@ fn lock(theme: Theme) -> Div {
             )
             .child(div().flex().items_center().gap_3().py_3().children(dots)),
         keypad(theme),
-        row(theme, &Row::icon(Icon::Shield, "Use fingerprint", "Unlock with biometrics")),
     ])
 }
 
@@ -1087,7 +1095,7 @@ mod tests {
             (Surface::Calls, DeepRoute::ShellDeep),
             (Surface::Settings, DeepRoute::Settings(SettingsPage::Root)),
             (Surface::Theme, DeepRoute::Settings(SettingsPage::ThemePicker)),
-            (Surface::Lock, DeepRoute::GenericOnly),
+            (Surface::Lock, DeepRoute::AppLock),
             (Surface::Location, DeepRoute::LocationPicker),
             (Surface::Media, DeepRoute::ShellDeep),
             (Surface::Search, DeepRoute::ShellDeep),
@@ -1098,14 +1106,14 @@ mod tests {
         for (surface, route) in expected {
             assert_eq!(surface.deep_route(), route, "{surface:?}");
         }
-        // Exactly one surface is still honestly generic, and
-        // it is the unlock screen: app lock setup is a
-        // different page and no surface routes to it.
+        // No surface is still honestly generic, and app
+        // lock setup is a different page from the unlock
+        // screen: no surface routes to it.
         let generic: Vec<Surface> = Surface::ALL
             .into_iter()
             .filter(|surface| surface.deep_route() == DeepRoute::GenericOnly)
             .collect();
-        assert_eq!(generic, [Surface::Lock]);
+        assert!(generic.is_empty(), "{generic:?}");
         for surface in Surface::ALL {
             assert_ne!(
                 surface.deep_route(),
