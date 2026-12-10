@@ -55,6 +55,7 @@ use gpui::{
 };
 
 use crate::app_lock::{self, LockAction};
+use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::model::{format_clock, Privacy};
 use crate::primitives::{slider, SliderState};
@@ -80,6 +81,17 @@ pub const RADIUS_MAX: f32 = 2.0;
 pub const PIN_MIN_DIGITS: usize = 4;
 /// Longest PIN entry the dial counts before ignoring taps.
 pub const PIN_MAX_DIGITS: usize = crate::app_lock::MAX_PIN_LEN;
+
+/// One deep-settings string in `locale`: the i18n catalog
+/// first, then the source-locale wording the paint carried
+/// before the catalog grew the key, the shell's
+/// `label(key, fallback)` pattern. Every user-facing literal
+/// on these pages resolves through here, so a missing key
+/// degrades to the exact English paint, never a raw key.
+#[must_use]
+pub fn label(key: &'static str, fallback: &'static str, locale: Locale) -> &'static str {
+    i18n::try_t(key, locale).unwrap_or(fallback)
+}
 
 // ----------------------------------------------------------------
 // Pages
@@ -178,6 +190,35 @@ impl SettingsPage {
         }
     }
 
+    /// Catalog key for [`SettingsPage::title`].
+    #[must_use]
+    pub const fn title_key(self) -> &'static str {
+        match self {
+            Self::Root => "nav.settings",
+            Self::Account => "nav.account",
+            Self::Profile => "settings.panel_profile",
+            Self::Privacy => "settings.panel_privacy",
+            Self::PrivacyAudience(kind) | Self::PrivacyContacts(kind) => kind.title_key(),
+            Self::BlockedContacts => "privacy.blocked",
+            Self::LockedChats => "privacy.locked_chats",
+            Self::DefaultTimer => "privacy.default_timer",
+            Self::Chats => "settings.chats",
+            Self::ThemePicker => "appearance.theme",
+            Self::Wallpaper => "chats_page.wallpaper",
+            Self::FontSize => "chats_page.font_size",
+            Self::Backup => "chats_page.backup",
+            Self::ChatHistory => "chats_page.history",
+            Self::Notifications => "settings.notifications",
+            Self::Storage => "settings.storage_data",
+            Self::ManageStorage => "settings.manage_storage",
+            Self::Shortcuts => "settings.panel_shortcuts",
+            Self::Help => "settings.panel_help",
+            Self::Advanced => "settings.panel_advanced",
+            Self::CustomTheme => "custom_theme.title",
+            Self::AppLockSetup => "app_lock.title",
+        }
+    }
+
     /// Where the header back arrow leads; `None` at the root,
     /// whose header carries no back control. Audience, blocked,
     /// locked and timer pages drill inside Privacy, and the
@@ -243,6 +284,19 @@ impl AudienceKind {
             Self::Status => "Status",
             Self::Groups => "Groups",
             Self::Calls => "Calls",
+        }
+    }
+
+    /// Catalog key for [`AudienceKind::title`].
+    #[must_use]
+    pub const fn title_key(self) -> &'static str {
+        match self {
+            Self::LastSeen => "privacy.last_seen",
+            Self::ProfilePhoto => "privacy.profile_photo",
+            Self::About => "privacy.about_row",
+            Self::Status => "privacy.status_row",
+            Self::Groups => "privacy.groups_row",
+            Self::Calls => "privacy.calls_row",
         }
     }
 
@@ -319,6 +373,19 @@ impl Audience {
         }
     }
 
+    /// Catalog key for [`Audience::label`].
+    #[must_use]
+    pub const fn label_key(self) -> &'static str {
+        match self {
+            Self::Everyone => "profile.everyone",
+            Self::MyContacts => "privacy.status_contacts",
+            Self::MyContactsExcept => "privacy.contacts_except",
+            Self::OnlyShareWith => "privacy.only_share_with",
+            Self::CloseFriends => "privacy.status_close_friends",
+            Self::Nobody => "privacy.nobody",
+        }
+    }
+
     /// Whether picking this audience needs the caller's
     /// contact list picker before it can stand.
     #[must_use]
@@ -366,6 +433,15 @@ impl OnlineAudience {
             Self::SameAsLastSeen => "Same as last seen",
         }
     }
+
+    /// Catalog key for [`OnlineAudience::label`].
+    #[must_use]
+    pub const fn label_key(self) -> &'static str {
+        match self {
+            Self::Everyone => "profile.everyone",
+            Self::SameAsLastSeen => "privacy.same_as_last_seen",
+        }
+    }
 }
 
 /// Default disappearing-messages timer for new chats, the
@@ -395,6 +471,17 @@ impl TimerChoice {
             Self::Hours24 => "24 hours",
             Self::Days7 => "7 days",
             Self::Days90 => "90 days",
+        }
+    }
+
+    /// Catalog key for [`TimerChoice::label`].
+    #[must_use]
+    pub const fn label_key(self) -> &'static str {
+        match self {
+            Self::Off => "profile.off",
+            Self::Hours24 => "profile.duration_24h",
+            Self::Days7 => "profile.duration_7d",
+            Self::Days90 => "profile.duration_90d",
         }
     }
 }
@@ -879,27 +966,29 @@ pub enum SettingToggle {
 /// chars like its counter (the egui About dialog's cap).
 pub const ABOUT_MAX_CHARS: usize = 50;
 
-/// The About dialog's duration choices, in seconds; `None`
+/// The About dialog's duration choices, in seconds with
+/// their catalog key and source label; `None`
 /// is "until I change it", the native last choice (the
 /// egui dialog's table whole).
-pub const ABOUT_DURATIONS: [(Option<u64>, &str); 6] = [
-    (Some(3_600), "1 hour"),
-    (Some(14_400), "4 hours"),
-    (Some(28_800), "8 hours"),
-    (Some(86_400), "1 day"),
-    (Some(604_800), "1 week"),
-    (None, "Until I change it"),
+pub const ABOUT_DURATIONS: [(Option<u64>, &str, &str); 6] = [
+    (Some(3_600), "profile.my_about_dur_1h", "1 hour"),
+    (Some(14_400), "profile.my_about_dur_4h", "4 hours"),
+    (Some(28_800), "profile.my_about_dur_8h", "8 hours"),
+    (Some(86_400), "profile.my_about_dur_1d", "1 day"),
+    (Some(604_800), "profile.my_about_dur_1w", "1 week"),
+    (None, "profile.my_about_duration", "Until I change it"),
 ];
 
-/// The native preset thoughts: emoji plus label, the egui
+/// The native preset thoughts: emoji, catalog key and
+/// source label, the egui
 /// dialog's table whole. A pick writes both into the
 /// dialog draft; nothing saves until the confirm check.
-pub const ABOUT_PRESETS: [(&str, &str); 5] = [
-    ("\u{1f7e2}", "Available to chat"),
-    ("\u{23f0}", "Slow to respond"),
-    ("\u{1f973}", "Hanging with friends"),
-    ("\u{2708}\u{fe0f}", "Traveling"),
-    ("\u{1f525}", "Exciting!"),
+pub const ABOUT_PRESETS: [(&str, &str, &str); 5] = [
+    ("\u{1f7e2}", "profile.my_about_preset_available", "Available to chat"),
+    ("\u{23f0}", "profile.my_about_preset_slow", "Slow to respond"),
+    ("\u{1f973}", "profile.my_about_preset_friends", "Hanging with friends"),
+    ("\u{2708}\u{fe0f}", "profile.my_about_preset_traveling", "Traveling"),
+    ("\u{1f525}", "profile.my_about_preset_exciting", "Exciting!"),
 ];
 
 /// The duration subline under the About row and inside
@@ -907,16 +996,15 @@ pub const ABOUT_PRESETS: [(&str, &str); 5] = [
 /// in the native form ("Until Thursday at 12:15") from
 /// the caller's snapshot minute, the egui line whole.
 #[must_use]
-pub fn about_duration_line(expiry_secs: Option<u64>, now_minutes: i64) -> String {
+pub fn about_duration_line(expiry_secs: Option<u64>, now_minutes: i64, locale: Locale) -> String {
     match expiry_secs {
-        None => "Until I change it".to_owned(),
+        None => label("profile.my_about_duration", "Until I change it", locale).to_owned(),
         Some(secs) => {
             let until = now_minutes + i64::try_from(secs / 60).unwrap_or(i64::MAX);
-            const WEEKDAYS: [&str; 7] =
-                ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-            let weekday = WEEKDAYS
-                [usize::try_from((until.div_euclid(24 * 60) + 4).rem_euclid(7)).unwrap_or(0)];
-            format!("Until {weekday} at {}", format_clock(until))
+            let weekday = u32::try_from((until.div_euclid(24 * 60) + 4).rem_euclid(7)).unwrap_or(0);
+            label("profile.my_about_until", "Until {weekday} at {time}", locale)
+                .replace("{weekday}", i18n::weekday_name(locale, weekday))
+                .replace("{time}", &format_clock(until))
         }
     }
 }
@@ -1031,15 +1119,17 @@ impl ProfileEditorState {
         }
     }
 
-    /// Why this field's draft cannot save yet, in user
-    /// words; `None` when it can. WhatsApp requires a
+    /// Why this field's draft cannot save yet, as a catalog
+    /// key and its source wording; `None` when it can. WhatsApp requires a
     /// name, and the About caps at the native counter.
     #[must_use]
-    pub fn validation_error(&self, field: ProfileField) -> Option<&'static str> {
+    pub fn validation_error(&self, field: ProfileField) -> Option<(&'static str, &'static str)> {
         match field {
-            ProfileField::Name if self.name.trim().is_empty() => Some("Your name cannot be empty."),
+            ProfileField::Name if self.name.trim().is_empty() => {
+                Some(("profile.my_name_empty", "Your name cannot be empty."))
+            }
             ProfileField::About if self.about.chars().count() > ABOUT_MAX_CHARS => {
-                Some("About is limited to 50 characters.")
+                Some(("profile.my_about_too_long", "About is limited to 50 characters."))
             }
             _ => None,
         }
@@ -1056,8 +1146,9 @@ pub struct GradientEditorState {
     pub from: bool,
     /// The hex draft as typed (`#RRGGBB`).
     pub draft: String,
-    /// Why the last save refused, painted under the field.
-    pub error: Option<&'static str>,
+    /// Why the last save refused, as a catalog key and its
+    /// source wording, painted under the field.
+    pub error: Option<(&'static str, &'static str)>,
 }
 
 impl GradientEditorState {
@@ -1084,6 +1175,163 @@ pub fn parse_hex_stop(text: &str) -> Option<u32> {
         return None;
     }
     u32::from_str_radix(digits, 16).ok()
+}
+
+// Catalog keys for the remaining picker vocabularies, each
+// paired with the `label` fallback beside its enum above.
+impl ThemeChoice {
+    /// Catalog key for [`ThemeChoice::label`].
+    #[must_use]
+    pub const fn label_key(self) -> &'static str {
+        match self {
+            Self::System => "chats_page.theme_system_default",
+            Self::Light => "appearance.theme_light",
+            Self::Dark => "appearance.theme_dark",
+        }
+    }
+}
+
+impl WallpaperChoice {
+    /// Catalog key for [`WallpaperChoice::label`].
+    #[must_use]
+    pub const fn label_key(self) -> &'static str {
+        match self {
+            Self::Default => "chats_page.wallpaper_default",
+            Self::SolidPanel => "chats_page.wallpaper_solid",
+            Self::SolidRaised => "chats_page.wallpaper_solid_raised",
+            Self::AccentWash => "chats_page.wallpaper_accent_tint",
+            Self::BubbleWash => "chats_page.wallpaper_chat_tint",
+            Self::Photo => "message.photo",
+        }
+    }
+}
+
+impl FontSizeChoice {
+    /// Catalog key for [`FontSizeChoice::label`].
+    #[must_use]
+    pub const fn label_key(self) -> &'static str {
+        match self {
+            Self::Small => "chats_page.font_small",
+            Self::Medium => "chats_page.font_medium",
+            Self::Large => "chats_page.font_large",
+        }
+    }
+}
+
+impl BackupFrequency {
+    /// Catalog key for [`BackupFrequency::label`].
+    #[must_use]
+    pub const fn label_key(self) -> &'static str {
+        match self {
+            Self::Never => "settings.never",
+            Self::Daily => "chats_page.backup_daily",
+            Self::Weekly => "chats_page.backup_weekly",
+            Self::Monthly => "chats_page.backup_monthly",
+        }
+    }
+}
+
+impl AutoDownload {
+    /// Catalog key for [`AutoDownload::label`].
+    #[must_use]
+    pub const fn label_key(self) -> &'static str {
+        match self {
+            Self::Never => "settings.never",
+            Self::Wifi => "settings.download_wifi",
+            Self::WifiAndMobile => "settings.download_wifi_mobile",
+        }
+    }
+}
+
+impl MediaKind {
+    /// Catalog key for [`MediaKind::label`].
+    #[must_use]
+    pub const fn label_key(self) -> &'static str {
+        match self {
+            Self::Photos => "settings.media_photos",
+            Self::Audio => "attach.audio",
+            Self::Videos => "settings.media_videos",
+            Self::Documents => "settings.media_documents",
+        }
+    }
+}
+
+impl LanguageChoice {
+    /// Catalog key for [`LanguageChoice::label`]. The system
+    /// choice resolves through the catalog like every other
+    /// label; the two named languages paint their own names
+    /// in both locales, as the catalogs record them.
+    #[must_use]
+    pub const fn label_key(self) -> &'static str {
+        match self {
+            Self::System => "chats_page.theme_system_default",
+            Self::English => "advanced_page.language_en",
+            Self::Indonesian => "advanced_page.language_id",
+        }
+    }
+}
+
+impl RendererChoice {
+    /// Catalog key for [`RendererChoice::label`].
+    #[must_use]
+    pub const fn label_key(self) -> &'static str {
+        match self {
+            Self::OpenGl => "advanced_page.renderer_glow",
+            Self::Wgpu => "advanced_page.renderer_wgpu_short",
+        }
+    }
+}
+
+impl AccentChoice {
+    /// Catalog key for [`AccentChoice::label`].
+    #[must_use]
+    pub const fn label_key(self) -> &'static str {
+        match self {
+            Self::Green => "custom_theme.accent_green",
+            Self::Blue => "custom_theme.accent_blue",
+            Self::Purple => "custom_theme.accent_purple",
+            Self::Orange => "custom_theme.accent_orange",
+            Self::Pink => "custom_theme.accent_pink",
+        }
+    }
+}
+
+impl AppLockError {
+    /// Catalog key for [`AppLockError::message`].
+    #[must_use]
+    pub const fn message_key(self) -> &'static str {
+        match self {
+            Self::WrongCode => "locked.wrong_code",
+            Self::Mismatch => "app_lock.mismatch",
+            Self::TooShort => "app_lock.pin_too_short",
+            Self::Unavailable => "app_lock.save_failed",
+        }
+    }
+}
+
+impl AppLockStage {
+    /// Catalog key for [`AppLockStage::title`].
+    #[must_use]
+    pub const fn title_key(self) -> &'static str {
+        match self {
+            Self::Idle => "app_lock.title",
+            Self::Create => "app_lock.create_title",
+            Self::Confirm => "app_lock.confirm_pin",
+            Self::Disable => "app_lock.disable_title",
+            Self::VerifyCurrent => "app_lock.change_title",
+        }
+    }
+}
+
+impl ProfileField {
+    /// Catalog key for [`ProfileField::label`].
+    #[must_use]
+    pub const fn label_key(self) -> &'static str {
+        match self {
+            Self::Name => "profile.my_name",
+            Self::About => "privacy.about_row",
+        }
+    }
 }
 
 // ----------------------------------------------------------------
@@ -1963,6 +2211,10 @@ pub struct SettingsDeepProps<'a> {
     /// Tokens for the active scheme; light and dark paint
     /// through the same code.
     pub theme: Theme,
+    /// Interface locale every label on these pages resolves
+    /// in; the caller sets its standing locale, the default
+    /// paints the source wording.
+    pub locale: Locale,
     /// The caller-owned values.
     pub state: &'a SettingsDeepState,
     /// Own profile name. Empty prints the generic profile
@@ -2043,6 +2295,7 @@ impl<'a> SettingsDeepProps<'a> {
     pub fn new(theme: Theme, state: &'a SettingsDeepState) -> Self {
         Self {
             theme,
+            locale: Locale::default(),
             state,
             profile_name: "",
             about: "",
@@ -2085,16 +2338,24 @@ fn manage_storage_body<T: 'static>(
     let mut children: Vec<AnyElement> = Vec::new();
     match props.storage {
         Some(usage) => {
-            children.push(section_label(theme, "Free up space").into_any_element());
+            children.push(
+                section_label(
+                    theme,
+                    label("settings.free_up_space", "Free up space", props.locale),
+                )
+                .into_any_element(),
+            );
             children.push(nav_row(
                 props,
                 "settings-storage-clear-cache",
                 Icon::Database,
-                "Clear cached videos",
-                format!(
-                    "{}; videos download again when played",
-                    format_bytes(usage.video_cache_bytes)
-                ),
+                label("settings.clear_cached_videos", "Clear cached videos", props.locale),
+                label(
+                    "settings.cached_videos_caption",
+                    "{size}; videos download again when played",
+                    props.locale,
+                )
+                .replace("{size}", &format_bytes(usage.video_cache_bytes)),
                 SettingsAction::ClearVideoCache,
                 cx,
                 on_action,
@@ -2103,19 +2364,27 @@ fn manage_storage_body<T: 'static>(
                 props,
                 "settings-storage-clear-downloads",
                 Icon::Document,
-                "Clear downloads",
-                format!("{}; files you saved", format_bytes(usage.downloads_bytes)),
+                label("settings.clear_downloads", "Clear downloads", props.locale),
+                label("settings.downloads_caption", "{size}; files you saved", props.locale)
+                    .replace("{size}", &format_bytes(usage.downloads_bytes)),
                 SettingsAction::ClearDownloads,
                 cx,
                 on_action,
             ));
-            children.push(section_label(theme, "Chats").into_any_element());
+            children.push(
+                section_label(theme, label("settings.chats", "Chats", props.locale))
+                    .into_any_element(),
+            );
             if props.manage_rows.is_empty() {
                 children.push(
                     empty_state(
                         theme,
-                        "No downloaded media",
-                        "Media you save or play will appear here by chat.",
+                        label("settings.no_downloaded_media", "No downloaded media", props.locale),
+                        label(
+                            "settings.no_downloaded_media_caption",
+                            "Media you save or play will appear here by chat.",
+                            props.locale,
+                        ),
                     )
                     .into_any_element(),
                 );
@@ -2125,7 +2394,7 @@ fn manage_storage_body<T: 'static>(
                     props,
                     ("settings-storage-chat", index),
                     &PersonRow { name: row.name, subtitle: row.subtitle },
-                    "Clear",
+                    label("app_lock.clear", "Clear", props.locale),
                     SettingsAction::ClearChatMedia(index),
                     cx,
                     on_action,
@@ -2134,8 +2403,7 @@ fn manage_storage_body<T: 'static>(
             children.push(
                 prose(
                     theme,
-                    "Clearing a chat here removes its saved downloads and cached videos only. \
-                     The messages stay; clear or delete the chat itself from Chat history.",
+                    label("settings.clear_chat_note", "Clearing a chat here removes its saved downloads and cached videos only. The messages stay; clear or delete the chat itself from Chat history.", props.locale),
                 )
                 .into_any_element(),
             );
@@ -2144,8 +2412,16 @@ fn manage_storage_body<T: 'static>(
             children.push(
                 empty_state(
                     theme,
-                    "Storage usage unavailable",
-                    "whatNext has not measured its storage yet.",
+                    label(
+                        "settings.storage_unavailable",
+                        "Storage usage unavailable",
+                        props.locale,
+                    ),
+                    label(
+                        "settings.storage_unmeasured",
+                        "whatNext has not measured its storage yet.",
+                        props.locale,
+                    ),
                 )
                 .into_any_element(),
             );
@@ -2174,7 +2450,9 @@ pub enum ShortcutSection {
 /// chords with no backed action stay absent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ShortcutRow {
-    /// Action label.
+    /// Catalog key for the action label.
+    pub label_key: &'static str,
+    /// Action label, the source wording.
     pub label: &'static str,
     /// Chord as printed, for example `Ctrl+Alt+N`.
     pub chord: &'static str,
@@ -2185,51 +2463,161 @@ pub struct ShortcutRow {
 /// The shortcut table in the reference dialog's order.
 pub const SHORTCUTS: &[ShortcutRow] = &[
     ShortcutRow {
+        label_key: "shortcuts.mark_unread",
         label: "Mark as unread",
         chord: "Ctrl+Alt+Shift+U",
         section: ShortcutSection::Main,
     },
-    ShortcutRow { label: "Mute", chord: "Ctrl+Alt+Shift+M", section: ShortcutSection::Main },
     ShortcutRow {
+        label_key: "shortcuts.mute",
+        label: "Mute",
+        chord: "Ctrl+Alt+Shift+M",
+        section: ShortcutSection::Main,
+    },
+    ShortcutRow {
+        label_key: "shortcuts.archive",
         label: "Archive chat",
         chord: "Ctrl+Alt+Shift+E",
         section: ShortcutSection::Main,
     },
-    ShortcutRow { label: "Pin chat", chord: "Ctrl+Alt+Shift+P", section: ShortcutSection::Main },
-    ShortcutRow { label: "Search", chord: "Ctrl+Alt+/", section: ShortcutSection::Main },
-    ShortcutRow { label: "Search chat", chord: "Ctrl+Shift+F", section: ShortcutSection::Main },
-    ShortcutRow { label: "New chat", chord: "Ctrl+Alt+N", section: ShortcutSection::Main },
-    ShortcutRow { label: "Next chat", chord: "Ctrl+Alt+Shift+]", section: ShortcutSection::Main },
     ShortcutRow {
+        label_key: "shortcuts.pin",
+        label: "Pin chat",
+        chord: "Ctrl+Alt+Shift+P",
+        section: ShortcutSection::Main,
+    },
+    ShortcutRow {
+        label_key: "settings.panel_search",
+        label: "Search",
+        chord: "Ctrl+Alt+/",
+        section: ShortcutSection::Main,
+    },
+    ShortcutRow {
+        label_key: "shortcuts.search_chat",
+        label: "Search chat",
+        chord: "Ctrl+Shift+F",
+        section: ShortcutSection::Main,
+    },
+    ShortcutRow {
+        label_key: "shortcuts.new_chat",
+        label: "New chat",
+        chord: "Ctrl+Alt+N",
+        section: ShortcutSection::Main,
+    },
+    ShortcutRow {
+        label_key: "shortcuts.next_chat",
+        label: "Next chat",
+        chord: "Ctrl+Alt+Shift+]",
+        section: ShortcutSection::Main,
+    },
+    ShortcutRow {
+        label_key: "shortcuts.prev_chat",
         label: "Previous chat",
         chord: "Ctrl+Alt+Shift+[",
         section: ShortcutSection::Main,
     },
-    ShortcutRow { label: "Close chat", chord: "Escape", section: ShortcutSection::Main },
-    ShortcutRow { label: "New group", chord: "Ctrl+Alt+Shift+N", section: ShortcutSection::Main },
-    ShortcutRow { label: "Profile and About", chord: "Ctrl+Alt+P", section: ShortcutSection::Main },
-    ShortcutRow { label: "Increase voice speed", chord: "Shift+.", section: ShortcutSection::Main },
-    ShortcutRow { label: "Decrease voice speed", chord: "Shift+,", section: ShortcutSection::Main },
-    ShortcutRow { label: "Settings", chord: "Ctrl+Alt+,", section: ShortcutSection::Main },
-    ShortcutRow { label: "Emoji panel", chord: "Ctrl+Alt+E", section: ShortcutSection::Main },
-    ShortcutRow { label: "Sticker panel", chord: "Ctrl+Alt+S", section: ShortcutSection::Main },
-    ShortcutRow { label: "Open chat info", chord: "Alt+I", section: ShortcutSection::Main },
-    ShortcutRow { label: "Block chat", chord: "Ctrl+Shift+B", section: ShortcutSection::Main },
     ShortcutRow {
+        label_key: "shortcuts.close_chat",
+        label: "Close chat",
+        chord: "Escape",
+        section: ShortcutSection::Main,
+    },
+    ShortcutRow {
+        label_key: "shortcuts.new_group",
+        label: "New group",
+        chord: "Ctrl+Alt+Shift+N",
+        section: ShortcutSection::Main,
+    },
+    ShortcutRow {
+        label_key: "shortcuts.profile_about",
+        label: "Profile and About",
+        chord: "Ctrl+Alt+P",
+        section: ShortcutSection::Main,
+    },
+    ShortcutRow {
+        label_key: "shortcuts.voice_speed_up",
+        label: "Increase voice speed",
+        chord: "Shift+.",
+        section: ShortcutSection::Main,
+    },
+    ShortcutRow {
+        label_key: "shortcuts.voice_speed_down",
+        label: "Decrease voice speed",
+        chord: "Shift+,",
+        section: ShortcutSection::Main,
+    },
+    ShortcutRow {
+        label_key: "nav.settings",
+        label: "Settings",
+        chord: "Ctrl+Alt+,",
+        section: ShortcutSection::Main,
+    },
+    ShortcutRow {
+        label_key: "shortcuts.emoji_panel",
+        label: "Emoji panel",
+        chord: "Ctrl+Alt+E",
+        section: ShortcutSection::Main,
+    },
+    ShortcutRow {
+        label_key: "shortcuts.sticker_panel",
+        label: "Sticker panel",
+        chord: "Ctrl+Alt+S",
+        section: ShortcutSection::Main,
+    },
+    ShortcutRow {
+        label_key: "shortcuts.chat_info",
+        label: "Open chat info",
+        chord: "Alt+I",
+        section: ShortcutSection::Main,
+    },
+    ShortcutRow {
+        label_key: "shortcuts.block",
+        label: "Block chat",
+        chord: "Ctrl+Shift+B",
+        section: ShortcutSection::Main,
+    },
+    ShortcutRow {
+        label_key: "shortcuts.attach_options",
         label: "Open attachment options",
         chord: "Alt+A",
         section: ShortcutSection::Main,
     },
-    ShortcutRow { label: "Send PTT", chord: "Ctrl+Enter", section: ShortcutSection::Main },
     ShortcutRow {
+        label_key: "shortcuts.send_ptt",
+        label: "Send PTT",
+        chord: "Ctrl+Enter",
+        section: ShortcutSection::Main,
+    },
+    ShortcutRow {
+        label_key: "shortcuts.edit_last",
         label: "Edit last message",
         chord: "Ctrl+ArrowUp",
         section: ShortcutSection::Main,
     },
-    ShortcutRow { label: "Toggle camera", chord: "Ctrl+Alt+V", section: ShortcutSection::Calls },
-    ShortcutRow { label: "Toggle mute", chord: "Ctrl+Alt+M", section: ShortcutSection::Calls },
-    ShortcutRow { label: "Raise hand", chord: "Ctrl+Alt+H", section: ShortcutSection::Calls },
-    ShortcutRow { label: "End call", chord: "Ctrl+Alt+W", section: ShortcutSection::Calls },
+    ShortcutRow {
+        label_key: "shortcuts.call_camera",
+        label: "Toggle camera",
+        chord: "Ctrl+Alt+V",
+        section: ShortcutSection::Calls,
+    },
+    ShortcutRow {
+        label_key: "shortcuts.call_mute",
+        label: "Toggle mute",
+        chord: "Ctrl+Alt+M",
+        section: ShortcutSection::Calls,
+    },
+    ShortcutRow {
+        label_key: "shortcuts.call_hand",
+        label: "Raise hand",
+        chord: "Ctrl+Alt+H",
+        section: ShortcutSection::Calls,
+    },
+    ShortcutRow {
+        label_key: "shortcuts.call_end",
+        label: "End call",
+        chord: "Ctrl+Alt+W",
+        section: ShortcutSection::Calls,
+    },
 ];
 
 // ----------------------------------------------------------------
@@ -2399,7 +2787,7 @@ fn header<T: 'static>(
                 .truncate()
                 .text_size(px(theme.type_scale.heading))
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(page.title()),
+                .child(label(page.title_key(), page.title(), props.locale)),
         )
 }
 
@@ -2407,7 +2795,9 @@ fn header<T: 'static>(
 struct RootEntry {
     page: SettingsPage,
     icon: Icon,
+    title_key: &'static str,
     title: &'static str,
+    subtitle_key: &'static str,
     subtitle: &'static str,
 }
 
@@ -2416,43 +2806,57 @@ const ROOT_WHATSAPP: &[RootEntry] = &[
     RootEntry {
         page: SettingsPage::Account,
         icon: Icon::Key,
+        title_key: "nav.account",
         title: "Account",
+        subtitle_key: "settings.panel_account_sub",
         subtitle: "Security notifications, account info",
     },
     RootEntry {
         page: SettingsPage::Privacy,
         icon: Icon::Lock,
+        title_key: "settings.panel_privacy",
         title: "Privacy",
+        subtitle_key: "settings.panel_privacy_sub",
         subtitle: "Blocked contacts, disappearing messages",
     },
     RootEntry {
         page: SettingsPage::Chats,
         icon: Icon::ChatLines,
+        title_key: "settings.chats",
         title: "Chats",
+        subtitle_key: "settings.panel_chats_sub_wallpaper",
         subtitle: "Theme, wallpaper, chat settings",
     },
     RootEntry {
         page: SettingsPage::Notifications,
         icon: Icon::Bell,
+        title_key: "settings.notifications",
         title: "Notifications",
+        subtitle_key: "settings.panel_notifications_sub",
         subtitle: "Messages, groups, sounds",
     },
     RootEntry {
         page: SettingsPage::Storage,
         icon: Icon::Database,
+        title_key: "settings.storage_data",
         title: "Storage and data",
+        subtitle_key: "settings.panel_storage_sub",
         subtitle: "Network usage, auto-download",
     },
     RootEntry {
         page: SettingsPage::Shortcuts,
         icon: Icon::Keyboard,
+        title_key: "settings.panel_shortcuts",
         title: "Keyboard shortcuts",
+        subtitle_key: "settings.panel_shortcuts_sub",
         subtitle: "Quick actions",
     },
     RootEntry {
         page: SettingsPage::Help,
         icon: Icon::Help,
+        title_key: "settings.panel_help",
         title: "Help and feedback",
+        subtitle_key: "settings.panel_help_sub",
         subtitle: "Help Center, contact us, Privacy Policy",
     },
 ];
@@ -2463,19 +2867,25 @@ const ROOT_WHATNEXT: &[RootEntry] = &[
     RootEntry {
         page: SettingsPage::Advanced,
         icon: Icon::Settings,
+        title_key: "settings.panel_advanced",
         title: "Advanced",
+        subtitle_key: "settings.panel_advanced_sub",
         subtitle: "Renderer, quality, performance",
     },
     RootEntry {
         page: SettingsPage::CustomTheme,
         icon: Icon::Contrast,
+        title_key: "custom_theme.title",
         title: "Custom theme",
+        subtitle_key: "custom_theme.panel_sub",
         subtitle: "Accent, gradient, radius",
     },
     RootEntry {
         page: SettingsPage::AppLockSetup,
         icon: Icon::Lock,
+        title_key: "app_lock.title",
         title: "App lock",
+        subtitle_key: "app_lock.panel_sub",
         subtitle: "Require a code to open whatNext",
     },
 ];
@@ -2483,8 +2893,15 @@ const ROOT_WHATNEXT: &[RootEntry] = &[
 /// Whether a root entry survives the panel search: every
 /// whitespace token of the query appears in its title or
 /// subtitle. The whole of settings search, the native rule.
-fn root_entry_matches(entry: &RootEntry, query: &str) -> bool {
-    let haystack = format!("{} {}", entry.title, entry.subtitle).to_lowercase();
+fn root_entry_matches(entry: &RootEntry, query: &str, locale: Locale) -> bool {
+    let haystack = format!(
+        "{} {} {} {}",
+        entry.title,
+        entry.subtitle,
+        label(entry.title_key, entry.title, locale),
+        label(entry.subtitle_key, entry.subtitle, locale)
+    )
+    .to_lowercase();
     query.split_whitespace().all(|token| haystack.contains(&token.to_lowercase()))
 }
 
@@ -2500,10 +2917,14 @@ fn root_body<T: 'static>(
         children.push(profile_block(props, cx, on_action).into_any_element());
         children.push(divider(theme).into_any_element());
     }
-    let whatsapp: Vec<&RootEntry> =
-        ROOT_WHATSAPP.iter().filter(|entry| root_entry_matches(entry, query)).collect();
-    let whatnext: Vec<&RootEntry> =
-        ROOT_WHATNEXT.iter().filter(|entry| root_entry_matches(entry, query)).collect();
+    let whatsapp: Vec<&RootEntry> = ROOT_WHATSAPP
+        .iter()
+        .filter(|entry| root_entry_matches(entry, query, props.locale))
+        .collect();
+    let whatnext: Vec<&RootEntry> = ROOT_WHATNEXT
+        .iter()
+        .filter(|entry| root_entry_matches(entry, query, props.locale))
+        .collect();
     for entry in &whatsapp {
         children.push(root_row(props, entry, cx, on_action));
     }
@@ -2514,7 +2935,14 @@ fn root_body<T: 'static>(
         }
     }
     if whatsapp.is_empty() && whatnext.is_empty() {
-        children.push(empty_state(theme, "No settings match your search.", "").into_any_element());
+        children.push(
+            empty_state(
+                theme,
+                label("settings.no_match", "No settings match your search.", props.locale),
+                "",
+            )
+            .into_any_element(),
+        );
     }
     div().flex().flex_col().children(children)
 }
@@ -2554,7 +2982,14 @@ fn search_field<T: 'static>(
                         .gpui(),
                     )
                     .text_size(px(theme.type_scale.dialog_body))
-                    .child(if query.is_empty() { "Search" } else { query }.to_string()),
+                    .child(
+                        if query.is_empty() {
+                            label("settings.panel_search", "Search", props.locale)
+                        } else {
+                            query
+                        }
+                        .to_string(),
+                    ),
             )
             .when(!query.is_empty(), |field| {
                 field.child(
@@ -2598,10 +3033,15 @@ fn profile_block<T: 'static>(
     on_action: SettingsHandler<T>,
 ) -> Stateful<Div> {
     let theme = props.theme;
-    let name =
-        if props.profile_name.is_empty() { "Profile" } else { props.profile_name }.to_string();
+    let name = if props.profile_name.is_empty() {
+        label("settings.panel_profile", "Profile", props.locale)
+    } else {
+        props.profile_name
+    }
+    .to_string();
     let subtitle = if props.about.is_empty() {
-        "Name, profile photo, username".to_string()
+        label("settings.panel_profile_sub", "Name, profile photo, username", props.locale)
+            .to_string()
     } else {
         about_with_emoji(props)
     };
@@ -2663,7 +3103,11 @@ fn root_row<T: 'static>(
         .cursor_pointer()
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
         .child(icon_seat(theme, entry.icon.into()))
-        .child(text_block(theme, entry.title.to_string(), entry.subtitle.to_string()))
+        .child(text_block(
+            theme,
+            label(entry.title_key, entry.title, props.locale).to_string(),
+            label(entry.subtitle_key, entry.subtitle, props.locale).to_string(),
+        ))
         .when(page == SettingsPage::Help && props.update_available, |row| {
             row.child(div().size(px(8.0)).rounded_full().bg(theme.colors.accent.gpui()))
         })
@@ -2683,11 +3127,21 @@ fn account_body<T: 'static>(
     on_action: SettingsHandler<T>,
 ) -> Div {
     let theme = props.theme;
-    let name =
-        if props.profile_name.is_empty() { "Profile" } else { props.profile_name }.to_string();
-    let phone = props.phone.unwrap_or("Phone number unavailable").to_string();
-    let about =
-        if props.about.is_empty() { "Add About".to_string() } else { about_with_emoji(props) };
+    let name = if props.profile_name.is_empty() {
+        label("settings.panel_profile", "Profile", props.locale)
+    } else {
+        props.profile_name
+    }
+    .to_string();
+    let phone = props
+        .phone
+        .unwrap_or(label("profile.my_phone_unavailable", "Phone number unavailable", props.locale))
+        .to_string();
+    let about = if props.about.is_empty() {
+        label("profile.my_about_add", "Add About", props.locale).to_string()
+    } else {
+        about_with_emoji(props)
+    };
     let children: Vec<AnyElement> = vec![
         div()
             .flex()
@@ -2717,12 +3171,13 @@ fn account_body<T: 'static>(
                     .child(phone.clone()),
             )
             .into_any_element(),
-        section_label(theme, "Profile").into_any_element(),
+        section_label(theme, label("settings.panel_profile", "Profile", props.locale))
+            .into_any_element(),
         nav_row(
             props,
             "settings-account-name",
             Icon::Person,
-            "Name",
+            label("profile.my_name", "Name", props.locale),
             name,
             SettingsAction::EditProfile,
             cx,
@@ -2732,7 +3187,7 @@ fn account_body<T: 'static>(
             props,
             "settings-account-about",
             Icon::Info,
-            "About",
+            label("privacy.about_row", "About", props.locale),
             about,
             SettingsAction::EditAbout,
             cx,
@@ -2742,18 +3197,23 @@ fn account_body<T: 'static>(
             props,
             "settings-account-phone",
             Icon::Phone,
-            "Phone number",
+            label("chats.phone_number", "Phone number", props.locale),
             phone,
             SettingsAction::ChangeNumber,
             cx,
             on_action,
         ),
-        section_label(theme, "Security").into_any_element(),
+        section_label(theme, label("settings.account_security", "Security", props.locale))
+            .into_any_element(),
         switch_row(
             props,
             "settings-account-security-notifications",
-            "Security notifications",
-            "Get notified when a contact's security code changes",
+            label("settings.security_notifications", "Security notifications", props.locale),
+            label(
+                "settings.security_notifications_caption",
+                "Get notified when a contact's security code changes",
+                props.locale,
+            ),
             SettingToggle::SecurityNotifications,
             cx,
             on_action,
@@ -2762,21 +3222,27 @@ fn account_body<T: 'static>(
             props,
             "settings-account-two-step",
             Icon::Key,
-            "Two-step verification",
+            label("settings.two_step", "Two-step verification", props.locale),
             // No backend read-back carries the standing
             // state, so the row never claims On or Off.
-            "Add an extra layer of security".to_string(),
+            label("settings.two_step_caption", "Add an extra layer of security", props.locale)
+                .to_string(),
             SettingsAction::TwoStepVerification,
             cx,
             on_action,
         ),
-        section_label(theme, "Account").into_any_element(),
+        section_label(theme, label("nav.account", "Account", props.locale)).into_any_element(),
         nav_row(
             props,
             "settings-account-change-number",
             Icon::SwapHoriz,
-            "Change number",
-            "Move your account to a new phone number".to_string(),
+            label("settings.change_number", "Change number", props.locale),
+            label(
+                "settings.change_number_caption",
+                "Move your account to a new phone number",
+                props.locale,
+            )
+            .to_string(),
             SettingsAction::ChangeNumber,
             cx,
             on_action,
@@ -2785,8 +3251,13 @@ fn account_body<T: 'static>(
             props,
             "settings-account-request-info",
             Icon::Document,
-            "Request account info",
-            "Create a report of your account information".to_string(),
+            label("settings.request_account_info", "Request account info", props.locale),
+            label(
+                "settings.request_account_info_caption",
+                "Create a report of your account information",
+                props.locale,
+            )
+            .to_string(),
             SettingsAction::RequestAccountInfo,
             cx,
             on_action,
@@ -2795,7 +3266,7 @@ fn account_body<T: 'static>(
         danger_row(
             props,
             "settings-account-delete",
-            "Delete my account",
+            label("settings.delete_account", "Delete my account", props.locale),
             SettingsAction::DeleteAccount,
             cx,
             on_action,
@@ -2833,7 +3304,10 @@ fn profile_body<T: 'static>(
     children.push(profile_field_section(props, ProfileField::About, cx, on_action));
     children.push(profile_field_section(props, ProfileField::Name, cx, on_action));
     if let Some(username) = props.username.filter(|name| !name.trim().is_empty()) {
-        children.push(section_label(theme, "Reserved username").into_any_element());
+        children.push(
+            section_label(theme, label("profile.my_username", "Reserved username", props.locale))
+                .into_any_element(),
+        );
         children.push(profile_readout_row(
             theme,
             Some(Icon::AtSign),
@@ -2844,11 +3318,22 @@ fn profile_body<T: 'static>(
             on_action,
         ));
         children.push(
-            prose(theme, "Username editing is not available in whatNext yet.").into_any_element(),
+            prose(
+                theme,
+                label(
+                    "profile.my_username_unavailable",
+                    "Username editing is not available in whatNext yet.",
+                    props.locale,
+                ),
+            )
+            .into_any_element(),
         );
     }
     if let Some(phone) = props.phone.filter(|phone| !phone.trim().is_empty()) {
-        children.push(section_label(theme, "Phone").into_any_element());
+        children.push(
+            section_label(theme, label("profile.my_phone", "Phone", props.locale))
+                .into_any_element(),
+        );
         children.push(profile_readout_row(
             theme,
             Some(Icon::Phone),
@@ -2860,7 +3345,13 @@ fn profile_body<T: 'static>(
         ));
     }
     if saving {
-        children.push(prose(theme, "Saving to your account\u{2026}").into_any_element());
+        children.push(
+            prose(
+                theme,
+                label("profile.my_saving", "Saving to your account\u{2026}", props.locale),
+            )
+            .into_any_element(),
+        );
     } else if let Some(failed) = editor.and_then(|editor| editor.failed.as_deref()) {
         children.push(
             div()
@@ -2946,12 +3437,17 @@ fn profile_field_section<T: 'static>(
     let editor = props.profile_editor;
     let editing = editor.is_some_and(|editor| editor.editing == Some(field));
     let saving = editor.is_some_and(|editor| editor.saving);
-    let mut section = div().flex().flex_col().child(section_label(theme, field.label()));
+    let mut section = div()
+        .flex()
+        .flex_col()
+        .child(section_label(theme, label(field.label_key(), field.label(), props.locale)));
     if editing {
         let draft = editor.map_or("", |editor| editor.draft(field));
         let placeholder = match field {
-            ProfileField::Name => "Your name",
-            ProfileField::About => "Share a thought",
+            ProfileField::Name => label("profile.my_name_placeholder", "Your name", props.locale),
+            ProfileField::About => {
+                label("profile.my_about_prompt", "Share a thought", props.locale)
+            }
         };
         let shown = if draft.is_empty() { placeholder.to_owned() } else { draft.to_owned() };
         section = section.child(
@@ -2987,7 +3483,12 @@ fn profile_field_section<T: 'static>(
             ),
         );
         let note = match field {
-            ProfileField::Name => "This is the name other people see for you.".to_owned(),
+            ProfileField::Name => label(
+                "profile.my_name_hint",
+                "This is the name other people see for you.",
+                props.locale,
+            )
+            .to_owned(),
             ProfileField::About => {
                 format!("{}/{ABOUT_MAX_CHARS}", draft.chars().count())
             }
@@ -3013,7 +3514,9 @@ fn profile_field_section<T: 'static>(
                             }
                             .gpui(),
                         )
-                        .child(error.map_or(note, str::to_owned)),
+                        .child(error.map_or(note, |(key, fallback)| {
+                            label(key, fallback, props.locale).to_owned()
+                        })),
                 )
                 .child(profile_icon_button(
                     theme,
@@ -3044,14 +3547,21 @@ fn profile_field_section<T: 'static>(
         let (value, muted) = match field {
             ProfileField::Name => {
                 if props.profile_name.trim().is_empty() {
-                    ("Your name".to_owned(), true)
+                    (
+                        label("profile.my_name_placeholder", "Your name", props.locale).to_owned(),
+                        true,
+                    )
                 } else {
                     (props.profile_name.to_owned(), false)
                 }
             }
             ProfileField::About => {
                 if props.about.trim().is_empty() {
-                    ("Share a thought".to_owned(), true)
+                    (
+                        label("profile.my_about_prompt", "Share a thought", props.locale)
+                            .to_owned(),
+                        true,
+                    )
                 } else {
                     (about_with_emoji(props), false)
                 }
@@ -3258,7 +3768,7 @@ pub fn render_about_dialog<T: 'static>(
                 div()
                     .text_size(px(theme.type_scale.heading))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("About"),
+                    .child(label("privacy.about_row", "About", props.locale)),
             )
             .into_any_element(),
     );
@@ -3267,7 +3777,7 @@ pub fn render_about_dialog<T: 'static>(
     let emoji_button = div()
         .id("settings-about-dialog-emoji")
         .role(gpui::Role::Button)
-        .aria_label("Share a thought")
+        .aria_label(label("profile.my_about_prompt", "Share a thought", props.locale))
         .size(px(48.0))
         .flex_none()
         .rounded(px(theme.radius.small))
@@ -3286,7 +3796,11 @@ pub fn render_about_dialog<T: 'static>(
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, SettingsAction::ToggleAboutEmojiPicker, cx);
         }));
-    let shown = if draft.is_empty() { "Share a thought".to_owned() } else { draft.clone() };
+    let shown = if draft.is_empty() {
+        label("profile.my_about_prompt", "Share a thought", props.locale).to_owned()
+    } else {
+        draft.clone()
+    };
     children.push(
         div()
             .flex()
@@ -3376,8 +3890,16 @@ pub fn render_about_dialog<T: 'static>(
     // yet means the audience is unknown, not a guessed
     // one, the egui rule.
     let visibility = match props.about_visibility {
-        Some(audience) => format!("Visible in chats for: {audience}"),
-        None => "Visible in chats for: \u{2026}".to_owned(),
+        Some(audience) => {
+            label("profile.my_about_visibility", "Visible in chats for: {audience}", props.locale)
+                .replace("{audience}", audience)
+        }
+        None => label(
+            "profile.my_about_visibility_unknown",
+            "Visible in chats for: \u{2026}",
+            props.locale,
+        )
+        .to_owned(),
     };
     children.push(
         div()
@@ -3410,10 +3932,11 @@ pub fn render_about_dialog<T: 'static>(
             .into_any_element(),
     );
     // Duration dropdown.
-    let duration_label = ABOUT_DURATIONS
-        .iter()
-        .find(|(secs, _)| *secs == dialog.expiry_secs)
-        .map_or("Until I change it", |(_, label)| *label);
+    let duration_label =
+        ABOUT_DURATIONS.iter().find(|(secs, _, _)| *secs == dialog.expiry_secs).map_or(
+            label("profile.my_about_duration", "Until I change it", props.locale),
+            |(_, key, fallback)| label(key, fallback, props.locale),
+        );
     children.push(
         div()
             .flex()
@@ -3448,7 +3971,11 @@ pub fn render_about_dialog<T: 'static>(
                                 div()
                                     .text_size(px(theme.type_scale.caption))
                                     .text_color(colors.text_secondary.gpui())
-                                    .child("Duration"),
+                                    .child(label(
+                                        "profile.my_about_duration_label",
+                                        "Duration",
+                                        props.locale,
+                                    )),
                             )
                             .child(
                                 div().text_size(px(theme.type_scale.body)).child(duration_label),
@@ -3466,13 +3993,14 @@ pub fn render_about_dialog<T: 'static>(
             .into_any_element(),
     );
     if dialog.duration_open {
-        for (index, (secs, label)) in ABOUT_DURATIONS.into_iter().enumerate() {
+        for (index, (secs, key, fallback)) in ABOUT_DURATIONS.into_iter().enumerate() {
+            let text = label(key, fallback, props.locale);
             let selected = secs == dialog.expiry_secs;
             children.push(
                 div()
                     .id(("settings-about-duration", index))
                     .role(gpui::Role::Button)
-                    .aria_label(label)
+                    .aria_label(text)
                     .min_h(px(40.0))
                     .pl(px(52.0))
                     .flex()
@@ -3482,7 +4010,7 @@ pub fn render_about_dialog<T: 'static>(
                     .cursor_pointer()
                     .hover(|style| style.bg(colors.bg_search.gpui()))
                     .text_size(px(theme.type_scale.body))
-                    .child(label)
+                    .child(text)
                     .on_click(cx.listener(move |this, _event, _window, cx| {
                         on_action(this, SettingsAction::PickAboutDuration(secs), cx);
                     }))
@@ -3499,12 +4027,13 @@ pub fn render_about_dialog<T: 'static>(
             .into_any_element(),
     );
     children.push(divider(theme).into_any_element());
-    for (index, (glyph, label)) in ABOUT_PRESETS.iter().enumerate() {
+    for (index, (glyph, key, fallback)) in ABOUT_PRESETS.iter().enumerate() {
+        let text = label(key, fallback, props.locale);
         children.push(
             div()
                 .id(("settings-about-preset", index))
                 .role(gpui::Role::Button)
-                .aria_label(*label)
+                .aria_label(text)
                 .min_h(px(48.0))
                 .flex()
                 .items_center()
@@ -3521,7 +4050,7 @@ pub fn render_about_dialog<T: 'static>(
                         .text_size(px(20.0))
                         .child((*glyph).to_owned()),
                 )
-                .child(div().text_size(px(theme.type_scale.body)).child(*label))
+                .child(div().text_size(px(theme.type_scale.body)).child(text))
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, SettingsAction::PickAboutPreset(index), cx);
                 }))
@@ -3546,7 +4075,7 @@ pub fn render_about_dialog<T: 'static>(
                 div()
                     .id("settings-about-dialog-confirm")
                     .role(gpui::Role::Button)
-                    .aria_label("Save")
+                    .aria_label(label("common.save", "Save", props.locale))
                     .size(px(52.0))
                     .rounded_full()
                     .bg(colors.accent.gpui())
@@ -3564,7 +4093,7 @@ pub fn render_about_dialog<T: 'static>(
     let card = div()
         .id("settings-about-dialog")
         .role(gpui::Role::Dialog)
-        .aria_label("About")
+        .aria_label(label("privacy.about_row", "About", props.locale))
         .w(px(width))
         .max_h(px(720.0))
         .rounded(px(theme.radius.dialog))
@@ -3622,7 +4151,7 @@ fn privacy_body<T: 'static>(
                 props,
                 id,
                 kind.icon(),
-                kind.title(),
+                label(kind.title_key(), kind.title(), props.locale),
                 value,
                 SettingsAction::OpenPage(SettingsPage::PrivacyAudience(kind)),
                 cx,
@@ -3630,58 +4159,59 @@ fn privacy_body<T: 'static>(
             )
         };
     let blocked_value = if props.blocked.is_empty() {
-        "None".to_string()
+        label("privacy.blocked_none_value", "None", props.locale).to_string()
     } else {
-        format!("{} blocked", props.blocked.len())
+        label("privacy.blocked_count", "{count} blocked", props.locale)
+            .replace("{count}", &props.blocked.len().to_string())
     };
     let locked_value = if props.locked_chats.is_empty() {
-        "None".to_string()
+        label("privacy.blocked_none_value", "None", props.locale).to_string()
     } else {
-        format!("{} locked", props.locked_chats.len())
+        label("privacy.locked_count", "{count} locked", props.locale)
+            .replace("{count}", &props.locked_chats.len().to_string())
     };
     div().flex().flex_col().children(vec![
-        section_label(theme, "Who can see my personal information").into_any_element(),
+        section_label(theme, label("privacy.who_can_see", "Who can see my personal information", props.locale)).into_any_element(),
         audience_row(
             AudienceKind::LastSeen,
             "settings-privacy-last-seen",
-            format!("{}, {}", state.last_seen.label(), state.online.label()),
+            format!("{}, {}", label(state.last_seen.label_key(), state.last_seen.label(), props.locale), label(state.online.label_key(), state.online.label(), props.locale)),
             cx,
         ),
         audience_row(
             AudienceKind::ProfilePhoto,
             "settings-privacy-profile-photo",
-            state.profile_photo.label().to_string(),
+            label(state.profile_photo.label_key(), state.profile_photo.label(), props.locale).to_string(),
             cx,
         ),
         audience_row(
             AudienceKind::About,
             "settings-privacy-about",
-            state.about_audience.label().to_string(),
+            label(state.about_audience.label_key(), state.about_audience.label(), props.locale).to_string(),
             cx,
         ),
         audience_row(
             AudienceKind::Status,
             "settings-privacy-status",
-            state.status_audience.label().to_string(),
+            label(state.status_audience.label_key(), state.status_audience.label(), props.locale).to_string(),
             cx,
         ),
         switch_row(
             props,
             "settings-privacy-read-receipts",
-            "Read receipts",
-            "If you turn this off, you won't send or receive read receipts. \
-             Read receipts are always sent for group chats.",
+            label("privacy.read_receipts", "Read receipts", props.locale),
+            label("privacy.read_receipts_caption", "If you turn this off, you won't send or receive read receipts. Read receipts are always sent for group chats.", props.locale),
             SettingToggle::ReadReceipts,
             cx,
             on_action,
         ),
-        section_label(theme, "Disappearing messages").into_any_element(),
+        section_label(theme, label("privacy.disappearing_group", "Disappearing messages", props.locale)).into_any_element(),
         nav_row(
             props,
             "settings-privacy-default-timer",
             Icon::Timer,
-            "Default message timer",
-            state.default_timer.label().to_string(),
+            label("privacy.default_timer", "Default message timer", props.locale),
+            label(state.default_timer.label_key(), state.default_timer.label(), props.locale).to_string(),
             SettingsAction::OpenPage(SettingsPage::DefaultTimer),
             cx,
             on_action,
@@ -3690,20 +4220,20 @@ fn privacy_body<T: 'static>(
         audience_row(
             AudienceKind::Groups,
             "settings-privacy-groups",
-            state.groups_audience.label().to_string(),
+            label(state.groups_audience.label_key(), state.groups_audience.label(), props.locale).to_string(),
             cx,
         ),
         audience_row(
             AudienceKind::Calls,
             "settings-privacy-calls",
-            state.calls_audience.label().to_string(),
+            label(state.calls_audience.label_key(), state.calls_audience.label(), props.locale).to_string(),
             cx,
         ),
         nav_row(
             props,
             "settings-privacy-blocked",
             Icon::Block,
-            "Blocked contacts",
+            label("privacy.blocked", "Blocked contacts", props.locale),
             blocked_value,
             SettingsAction::OpenPage(SettingsPage::BlockedContacts),
             cx,
@@ -3713,27 +4243,25 @@ fn privacy_body<T: 'static>(
             props,
             "settings-privacy-locked",
             Icon::Lock,
-            "Locked chats",
+            label("privacy.locked_chats", "Locked chats", props.locale),
             locked_value,
             SettingsAction::OpenPage(SettingsPage::LockedChats),
             cx,
             on_action,
         ),
-        section_label(theme, "Advanced").into_any_element(),
+        section_label(theme, label("settings.panel_advanced", "Advanced", props.locale)).into_any_element(),
         switch_row(
             props,
             "settings-privacy-link-previews",
-            "Disable link previews",
-            "To help protect your IP address, previews for links you share \
-             in chats will no longer be generated.",
+            label("privacy.disable_link_previews", "Disable link previews", props.locale),
+            label("privacy.disable_link_previews_desc", "To help protect your IP address, previews for links you share in chats will no longer be generated.", props.locale),
             SettingToggle::DisableLinkPreviews,
             cx,
             on_action,
         ),
         prose(
             theme,
-            "App lock is a whatNext setting, separate from your WhatsApp \
-             settings. It lives under Advanced on the settings panel.",
+            label("app_lock.privacy_pointer_deep", "App lock is a whatNext setting, separate from your WhatsApp settings. It lives under Advanced on the settings panel.", props.locale),
         )
         .into_any_element(),
     ])
@@ -3752,16 +4280,32 @@ fn audience_body<T: 'static>(
     let state = props.state;
     let mut children: Vec<AnyElement> = Vec::new();
     if kind == AudienceKind::LastSeen {
-        children.push(section_label(theme, "Who can see my last seen").into_any_element());
+        children.push(
+            section_label(
+                theme,
+                label("privacy.last_seen_group", "Who can see my last seen", props.locale),
+            )
+            .into_any_element(),
+        );
     } else if kind == AudienceKind::Status {
-        children.push(prose(theme, "Audience who can see my status").into_any_element());
+        children.push(
+            prose(
+                theme,
+                label(
+                    "privacy.status_privacy_caption",
+                    "Audience who can see my status",
+                    props.locale,
+                ),
+            )
+            .into_any_element(),
+        );
     }
     for (index, audience) in kind.options().iter().enumerate() {
         let audience = *audience;
         children.push(radio_row(
             props,
             ("settings-audience", index),
-            audience.label(),
+            label(audience.label_key(), audience.label(), props.locale),
             "",
             state.audience(kind) == audience,
             SettingsAction::SetAudience { kind, audience },
@@ -3770,13 +4314,19 @@ fn audience_body<T: 'static>(
         ));
     }
     if kind == AudienceKind::LastSeen {
-        children.push(section_label(theme, "Who can see when I'm online").into_any_element());
+        children.push(
+            section_label(
+                theme,
+                label("privacy.online_group", "Who can see when I'm online", props.locale),
+            )
+            .into_any_element(),
+        );
         for (index, online) in OnlineAudience::ALL.iter().enumerate() {
             let online = *online;
             children.push(radio_row(
                 props,
                 ("settings-online", index),
-                online.label(),
+                label(online.label_key(), online.label(), props.locale),
                 "",
                 state.online == online,
                 SettingsAction::SetOnlineAudience(online),
@@ -3787,24 +4337,29 @@ fn audience_body<T: 'static>(
         children.push(
             prose(
                 theme,
-                "If you don't share your last seen or online status, you \
-                 won't be able to see other people's last seen or online status.",
+                label("privacy.last_seen_footnote", "If you don't share your last seen or online status, you won't be able to see other people's last seen or online status.", props.locale),
             )
             .into_any_element(),
         );
     }
     if kind == AudienceKind::Status {
         children.push(
-            prose(theme, "Privacy changes won't affect statuses you've already shared.")
-                .into_any_element(),
+            prose(
+                theme,
+                label(
+                    "privacy.status_privacy_footnote",
+                    "Privacy changes won't affect statuses you've already shared.",
+                    props.locale,
+                ),
+            )
+            .into_any_element(),
         );
     }
     if kind.options().iter().any(|audience| audience.needs_list()) {
         children.push(
             prose(
                 theme,
-                "People on this list are excluded, even though they are \
-                 contacts. Changes are sent to WhatsApp immediately.",
+                label("privacy.exceptions_caption", "People on this list are excluded, even though they are contacts. Changes are sent to WhatsApp immediately.", props.locale),
             )
             .into_any_element(),
         );
@@ -3827,21 +4382,29 @@ fn privacy_contacts_body<T: 'static>(
     let theme = props.theme;
     let caption = match (kind, props.state.audience(kind)) {
         (AudienceKind::Status, Audience::OnlyShareWith) => {
-            "Only the people you pick here can see your status updates."
+            label("privacy.only_share_caption", "Only the people you pick here can see your status updates.", props.locale)
         }
         (AudienceKind::Status, Audience::CloseFriends) => {
-            "Only your close friends can see status updates you share with them."
+            label("privacy.close_friends_caption", "Only your close friends can see status updates you share with them.", props.locale)
         }
         (AudienceKind::Status, _) => {
-            "People on this list will not see your status updates."
+            label("privacy.except_caption", "People on this list will not see your status updates.", props.locale)
         }
-        _ => "People on this list are excluded, even though they are contacts. Changes are sent to WhatsApp immediately.",
+        _ => label("privacy.exceptions_caption", "People on this list are excluded, even though they are contacts. Changes are sent to WhatsApp immediately.", props.locale),
     };
     let mut children: Vec<AnyElement> = vec![prose(theme, caption).into_any_element()];
     if props.privacy_contacts.is_empty() {
         children.push(
-            empty_state(theme, "No contacts yet", "Contacts you can pick will appear here.")
-                .into_any_element(),
+            empty_state(
+                theme,
+                label("updates.privacy_none", "No contacts yet", props.locale),
+                label(
+                    "privacy.no_contacts_caption",
+                    "Contacts you can pick will appear here.",
+                    props.locale,
+                ),
+            )
+            .into_any_element(),
         );
         return div().flex().flex_col().children(children);
     }
@@ -3886,7 +4449,7 @@ fn blocked_body<T: 'static>(
         props,
         "settings-blocked-add",
         Icon::Plus,
-        "Block a contact",
+        label("privacy.block_contact", "Block a contact", props.locale),
         String::new(),
         SettingsAction::BlockContact,
         cx,
@@ -3896,8 +4459,12 @@ fn blocked_body<T: 'static>(
         children.push(
             empty_state(
                 theme,
-                "No blocked contacts",
-                "When you block someone, they will appear here.",
+                label("privacy.blocked_none", "No blocked contacts", props.locale),
+                label(
+                    "privacy.blocked_none_caption",
+                    "When you block someone, they will appear here.",
+                    props.locale,
+                ),
             )
             .into_any_element(),
         );
@@ -3908,7 +4475,7 @@ fn blocked_body<T: 'static>(
                 props,
                 ("settings-blocked", index),
                 person,
-                "Unblock",
+                label("common.unblock", "Unblock", props.locale),
                 SettingsAction::UnblockContact(index),
                 cx,
                 on_action,
@@ -3926,14 +4493,21 @@ fn locked_body<T: 'static>(
     let theme = props.theme;
     let mut children: Vec<AnyElement> = vec![prose(
         theme,
-        "Locked chats stay hidden behind your lock code and move out of \
-         the chat list. Opening one asks for the code first.",
+        label("privacy.locked_caption", "Locked chats stay hidden behind your lock code and move out of the chat list. Opening one asks for the code first.", props.locale),
     )
     .into_any_element()];
     if props.locked_chats.is_empty() {
         children.push(
-            empty_state(theme, "No locked chats", "Chats you lock will appear here.")
-                .into_any_element(),
+            empty_state(
+                theme,
+                label("privacy.locked_none", "No locked chats", props.locale),
+                label(
+                    "privacy.locked_none_caption",
+                    "Chats you lock will appear here.",
+                    props.locale,
+                ),
+            )
+            .into_any_element(),
         );
     } else {
         for (index, person) in props.locked_chats.iter().enumerate() {
@@ -3941,7 +4515,7 @@ fn locked_body<T: 'static>(
                 props,
                 ("settings-locked", index),
                 person,
-                "Open",
+                label("common.open", "Open", props.locale),
                 SettingsAction::OpenLockedChat(index),
                 cx,
                 on_action,
@@ -3959,8 +4533,7 @@ fn timer_body<T: 'static>(
     let theme = props.theme;
     let mut children: Vec<AnyElement> = vec![prose(
         theme,
-        "New chats start with this disappearing-messages timer. Chats \
-         you already have keep their own setting.",
+        label("privacy.default_timer_caption", "New chats start with this disappearing-messages timer. Chats you already have keep their own setting.", props.locale),
     )
     .into_any_element()];
     for (index, timer) in TimerChoice::ALL.iter().enumerate() {
@@ -3968,7 +4541,7 @@ fn timer_body<T: 'static>(
         children.push(radio_row(
             props,
             ("settings-timer", index),
-            timer.label(),
+            label(timer.label_key(), timer.label(), props.locale),
             "",
             props.state.default_timer == timer,
             SettingsAction::SetDefaultTimer(timer),
@@ -3991,13 +4564,15 @@ fn chats_body<T: 'static>(
     let theme = props.theme;
     let state = props.state;
     div().flex().flex_col().children(vec![
-        section_label(theme, "Display").into_any_element(),
+        section_label(theme, label("chats_page.display", "Display", props.locale))
+            .into_any_element(),
         nav_row(
             props,
             "settings-chats-theme",
             Icon::Contrast,
-            "Theme",
-            state.theme_choice.label().to_string(),
+            label("appearance.theme", "Theme", props.locale),
+            label(state.theme_choice.label_key(), state.theme_choice.label(), props.locale)
+                .to_string(),
             SettingsAction::OpenPage(SettingsPage::ThemePicker),
             cx,
             on_action,
@@ -4006,8 +4581,8 @@ fn chats_body<T: 'static>(
             props,
             "settings-chats-wallpaper",
             Icon::Image,
-            "Chat wallpaper",
-            state.wallpaper.label().to_string(),
+            label("chats_page.wallpaper", "Chat wallpaper", props.locale),
+            label(state.wallpaper.label_key(), state.wallpaper.label(), props.locale).to_string(),
             SettingsAction::OpenPage(SettingsPage::Wallpaper),
             cx,
             on_action,
@@ -4016,8 +4591,8 @@ fn chats_body<T: 'static>(
             props,
             "settings-chats-font-size",
             "A",
-            "Font size",
-            state.font_size.label().to_string(),
+            label("chats_page.font_size", "Font size", props.locale),
+            label(state.font_size.label_key(), state.font_size.label(), props.locale).to_string(),
             SettingsAction::OpenPage(SettingsPage::FontSize),
             cx,
             on_action,
@@ -4025,18 +4600,27 @@ fn chats_body<T: 'static>(
         switch_row(
             props,
             "settings-chats-doodle",
-            "Chat doodle background",
-            "A faint doodle pattern behind the messages in every chat.",
+            label("appearance.doodle", "Chat doodle background", props.locale),
+            label(
+                "appearance.doodle_caption",
+                "A faint doodle pattern behind the messages in every chat.",
+                props.locale,
+            ),
             SettingToggle::ChatDoodle,
             cx,
             on_action,
         ),
-        section_label(theme, "Chat settings").into_any_element(),
+        section_label(theme, label("chats_page.chat_settings", "Chat settings", props.locale))
+            .into_any_element(),
         switch_row(
             props,
             "settings-chats-enter",
-            "Enter to send",
-            "The Enter key will send your message",
+            label("chats_page.enter_sends", "Enter to send", props.locale),
+            label(
+                "chats_page.enter_sends_caption",
+                "The Enter key will send your message",
+                props.locale,
+            ),
             SettingToggle::EnterToSend,
             cx,
             on_action,
@@ -4044,8 +4628,12 @@ fn chats_body<T: 'static>(
         switch_row(
             props,
             "settings-chats-emoticons",
-            "Replace text with emoji",
-            "Emoji will replace certain text as you type",
+            label("chats_page.replace_emoticons", "Replace text with emoji", props.locale),
+            label(
+                "chats_page.replace_emoticons_caption",
+                "Emoji will replace certain text as you type",
+                props.locale,
+            ),
             SettingToggle::ReplaceEmoticons,
             cx,
             on_action,
@@ -4053,8 +4641,12 @@ fn chats_body<T: 'static>(
         switch_row(
             props,
             "settings-chats-autoplay",
-            "Autoplay animated images",
-            "Make emoji and GIFs move automatically",
+            label("chats_page.animated_autoplay", "Autoplay animated images", props.locale),
+            label(
+                "chats_page.animated_autoplay_caption",
+                "Make emoji and GIFs move automatically",
+                props.locale,
+            ),
             SettingToggle::AnimatedAutoplay,
             cx,
             on_action,
@@ -4062,19 +4654,24 @@ fn chats_body<T: 'static>(
         switch_row(
             props,
             "settings-chats-spell",
-            "Spell check",
-            "Check spelling as you type",
+            label("chats_page.spell_check", "Spell check", props.locale),
+            label("chats_page.spell_check_caption", "Check spelling as you type", props.locale),
             SettingToggle::SpellCheck,
             cx,
             on_action,
         ),
-        section_label(theme, "Backup and history").into_any_element(),
+        section_label(
+            theme,
+            label("chats_page.backup_history", "Backup and history", props.locale),
+        )
+        .into_any_element(),
         nav_row(
             props,
             "settings-chats-backup",
             Icon::Update,
-            "Chat backup",
-            state.backup_frequency.label().to_string(),
+            label("chats_page.backup", "Chat backup", props.locale),
+            label(state.backup_frequency.label_key(), state.backup_frequency.label(), props.locale)
+                .to_string(),
             SettingsAction::OpenPage(SettingsPage::Backup),
             cx,
             on_action,
@@ -4083,8 +4680,9 @@ fn chats_body<T: 'static>(
             props,
             "settings-chats-history",
             Icon::Archive,
-            "Chat history",
-            "Archive, export or delete chats".to_string(),
+            label("chats_page.history", "Chat history", props.locale),
+            label("chats_page.history_caption", "Archive, export or delete chats", props.locale)
+                .to_string(),
             SettingsAction::OpenPage(SettingsPage::ChatHistory),
             cx,
             on_action,
@@ -4096,7 +4694,13 @@ fn chats_body<T: 'static>(
 /// wallpaper, font size and custom theme pages. The accent
 /// paints the outgoing bubble's check and the send disc, so a
 /// custom accent previews where it will actually sit.
-fn chat_preview(theme: Theme, ground: Color, accent: Color, font_points: f32) -> Div {
+fn chat_preview(
+    theme: Theme,
+    ground: Color,
+    accent: Color,
+    font_points: f32,
+    locale: Locale,
+) -> Div {
     let colors = theme.colors;
     let bubble = |text: &'static str, outgoing: bool| {
         div().flex().w_full().when(outgoing, |row| row.justify_end()).child(
@@ -4123,8 +4727,8 @@ fn chat_preview(theme: Theme, ground: Color, accent: Color, font_points: f32) ->
         .flex_col()
         .gap(px(theme.spacing.s2))
         .bg(ground.gpui())
-        .child(bubble("How does this look?", false))
-        .child(bubble("Exactly like native.", true))
+        .child(bubble(label("chats_page.preview_question", "How does this look?", locale), false))
+        .child(bubble(label("chats_page.preview_answer", "Exactly like native.", locale), true))
         .child(
             div().flex().justify_end().child(
                 div()
@@ -4146,15 +4750,16 @@ fn theme_body<T: 'static>(
 ) -> Div {
     let theme = props.theme;
     let mut children: Vec<AnyElement> = vec![
-        chat_preview(theme, theme.colors.bg_chat, theme.colors.accent, 14.0).into_any_element(),
-        section_label(theme, "Theme").into_any_element(),
+        chat_preview(theme, theme.colors.bg_chat, theme.colors.accent, 14.0, props.locale)
+            .into_any_element(),
+        section_label(theme, label("appearance.theme", "Theme", props.locale)).into_any_element(),
     ];
     for (index, choice) in ThemeChoice::ALL.iter().enumerate() {
         let choice = *choice;
         children.push(radio_row(
             props,
             ("settings-theme", index),
-            choice.label(),
+            label(choice.label_key(), choice.label(), props.locale),
             "",
             props.state.theme_choice == choice,
             SettingsAction::SetThemeChoice(choice),
@@ -4167,8 +4772,9 @@ fn theme_body<T: 'static>(
         props,
         "settings-theme-wallpaper",
         Icon::Image,
-        "Chat wallpaper",
-        props.state.wallpaper.label().to_string(),
+        label("chats_page.wallpaper", "Chat wallpaper", props.locale),
+        label(props.state.wallpaper.label_key(), props.state.wallpaper.label(), props.locale)
+            .to_string(),
         SettingsAction::OpenPage(SettingsPage::Wallpaper),
         cx,
         on_action,
@@ -4176,8 +4782,7 @@ fn theme_body<T: 'static>(
     children.push(
         prose(
             theme,
-            "Custom colors live in Custom theme under the whatNext section \
-             of the settings panel, separate from the native theme.",
+            label("appearance.custom_colors_note", "Custom colors live in Custom theme under the whatNext section of the settings panel, separate from the native theme.", props.locale),
         )
         .into_any_element(),
     );
@@ -4201,10 +4806,22 @@ fn wallpaper_body<T: 'static>(
         Some(source) => div()
             .relative()
             .child(img(source).absolute().inset_0().size_full().object_fit(ObjectFit::Cover))
-            .child(chat_preview(theme, Color::with_alpha(0, 0), theme.colors.accent, 14.0))
+            .child(chat_preview(
+                theme,
+                Color::with_alpha(0, 0),
+                theme.colors.accent,
+                14.0,
+                props.locale,
+            ))
             .into_any_element(),
-        None => chat_preview(theme, state.wallpaper.ground(theme), theme.colors.accent, 14.0)
-            .into_any_element(),
+        None => chat_preview(
+            theme,
+            state.wallpaper.ground(theme),
+            theme.colors.accent,
+            14.0,
+            props.locale,
+        )
+        .into_any_element(),
     };
     let mut children: Vec<AnyElement> = vec![preview];
     // Swatch grid: one tile per choice, check on the standing
@@ -4252,7 +4869,7 @@ fn wallpaper_body<T: 'static>(
                     div()
                         .text_color(theme.colors.text_secondary.gpui())
                         .text_size(px(theme.type_scale.caption))
-                        .child(choice.label()),
+                        .child(label(choice.label_key(), choice.label(), props.locale)),
                 )
                 .into_any_element()
         })
@@ -4269,8 +4886,12 @@ fn wallpaper_body<T: 'static>(
     children.push(switch_row(
         props,
         "settings-wallpaper-doodle",
-        "WhatsApp doodle",
-        "A faint doodle pattern behind the messages in every chat.",
+        label("custom_theme.doodle", "WhatsApp doodle", props.locale),
+        label(
+            "appearance.doodle_caption",
+            "A faint doodle pattern behind the messages in every chat.",
+            props.locale,
+        ),
         SettingToggle::ChatDoodle,
         cx,
         on_action,
@@ -4279,11 +4900,21 @@ fn wallpaper_body<T: 'static>(
         props,
         "settings-wallpaper-photo",
         Icon::AddPhoto,
-        "Choose a photo",
+        label("chats_page.wallpaper_choose_photo", "Choose a photo", props.locale),
         if props.wallpaper_photo_standing {
-            "A photo is set as the wallpaper for chats".to_string()
+            label(
+                "chats_page.wallpaper_photo_set",
+                "A photo is set as the wallpaper for chats",
+                props.locale,
+            )
+            .to_string()
         } else {
-            "Set a photo as the wallpaper for chats".to_string()
+            label(
+                "chats_page.wallpaper_photo_caption",
+                "Set a photo as the wallpaper for chats",
+                props.locale,
+            )
+            .to_string()
         },
         SettingsAction::PickWallpaperPhoto,
         cx,
@@ -4303,6 +4934,7 @@ fn font_size_body<T: 'static>(
         theme.colors.bg_chat,
         theme.colors.accent,
         props.state.font_size.points(),
+        props.locale,
     )
     .into_any_element()];
     for (index, choice) in FontSizeChoice::ALL.iter().enumerate() {
@@ -4310,7 +4942,7 @@ fn font_size_body<T: 'static>(
         children.push(radio_row(
             props,
             ("settings-font-size", index),
-            choice.label(),
+            label(choice.label_key(), choice.label(), props.locale),
             "",
             props.state.font_size == choice,
             SettingsAction::SetFontSize(choice),
@@ -4330,39 +4962,42 @@ fn backup_body<T: 'static>(
     let state = props.state;
     let last = props
         .last_backup
-        .map(|line| format!("Last backup: {line}"))
-        .unwrap_or_else(|| "No backup yet".to_string());
+        .map(|line| {
+            label("chats_page.last_backup", "Last backup: {line}", props.locale)
+                .replace("{line}", line)
+        })
+        .unwrap_or_else(|| {
+            label("chats_page.no_backup", "No backup yet", props.locale).to_string()
+        });
     let mut children: Vec<AnyElement> = vec![
         prose(
             theme,
-            "Back up your chats so you can restore them on a new device. \
-             Media included in a backup counts against your storage.",
+            label("chats_page.backup_note", "Back up your chats so you can restore them on a new device. Media included in a backup counts against your storage.", props.locale),
         )
         .into_any_element(),
         prose(
             theme,
-            "whatNext cannot create or restore chat backups yet, so these choices do not \
-             back anything up. Your chats stay in the encrypted archive on this device.",
+            label("chats_page.backup_unavailable", "whatNext cannot create or restore chat backups yet, so these choices do not back anything up. Your chats stay in the encrypted archive on this device.", props.locale),
         )
         .into_any_element(),
         nav_row(
             props,
             "settings-backup-now",
             Icon::Update,
-            "Back up now",
+            label("chats_page.backup_now", "Back up now", props.locale),
             last,
             SettingsAction::BackUpNow,
             cx,
             on_action,
         ),
-        section_label(theme, "Back up to").into_any_element(),
+        section_label(theme, label("chats_page.backup_to", "Back up to", props.locale)).into_any_element(),
     ];
     for (index, frequency) in BackupFrequency::ALL.iter().enumerate() {
         let frequency = *frequency;
         children.push(radio_row(
             props,
             ("settings-backup-frequency", index),
-            frequency.label(),
+            label(frequency.label_key(), frequency.label(), props.locale),
             "",
             state.backup_frequency == frequency,
             SettingsAction::SetBackupFrequency(frequency),
@@ -4374,8 +5009,12 @@ fn backup_body<T: 'static>(
     children.push(switch_row(
         props,
         "settings-backup-videos",
-        "Include videos",
-        "Videos make backups larger and slower",
+        label("chats_page.backup_videos", "Include videos", props.locale),
+        label(
+            "chats_page.backup_videos_caption",
+            "Videos make backups larger and slower",
+            props.locale,
+        ),
         SettingToggle::BackupIncludeVideos,
         cx,
         on_action,
@@ -4383,8 +5022,12 @@ fn backup_body<T: 'static>(
     children.push(switch_row(
         props,
         "settings-backup-encrypted",
-        "End-to-end encrypted backup",
-        "Protect your backup with a password or 64-digit key",
+        label("chats_page.backup_encrypted", "End-to-end encrypted backup", props.locale),
+        label(
+            "chats_page.backup_encrypted_caption",
+            "Protect your backup with a password or 64-digit key",
+            props.locale,
+        ),
         SettingToggle::BackupEncrypted,
         cx,
         on_action,
@@ -4401,15 +5044,14 @@ fn history_body<T: 'static>(
     div().flex().flex_col().children(vec![
         prose(
             theme,
-            "Exporting a chat is not available in whatNext yet. Archive, clear and delete \
-             below act on every chat at once.",
+            label("chats_page.export_unavailable", "Exporting a chat is not available in whatNext yet. Archive, clear and delete below act on every chat at once.", props.locale),
         )
         .into_any_element(),
         switch_row(
             props,
             "settings-history-keep-archived",
-            "Keep chats archived",
-            "Archived chats stay archived when new messages arrive",
+            label("chats_page.keep_archived", "Keep chats archived", props.locale),
+            label("chats_page.keep_archived_caption", "Archived chats stay archived when new messages arrive", props.locale),
             SettingToggle::KeepChatsArchived,
             cx,
             on_action,
@@ -4419,7 +5061,7 @@ fn history_body<T: 'static>(
             props,
             "settings-history-archive-all",
             Icon::Archive,
-            "Archive all chats",
+            label("chats_page.archive_all", "Archive all chats", props.locale),
             String::new(),
             SettingsAction::ArchiveAllChats,
             cx,
@@ -4429,8 +5071,8 @@ fn history_body<T: 'static>(
             props,
             "settings-history-export",
             Icon::Share,
-            "Export chat",
-            "Send a copy of a chat history".to_string(),
+            label("chats_page.export_chat", "Export chat", props.locale),
+            label("chats_page.export_chat_caption", "Send a copy of a chat history", props.locale).to_string(),
             SettingsAction::ExportChat,
             cx,
             on_action,
@@ -4439,7 +5081,7 @@ fn history_body<T: 'static>(
         danger_row(
             props,
             "settings-history-clear-all",
-            "Clear all chats",
+            label("chats_page.clear_all", "Clear all chats", props.locale),
             SettingsAction::ClearAllChats,
             cx,
             on_action,
@@ -4447,7 +5089,7 @@ fn history_body<T: 'static>(
         danger_row(
             props,
             "settings-history-delete-all",
-            "Delete all chats",
+            label("chats_page.delete_all", "Delete all chats", props.locale),
             SettingsAction::DeleteAllChats,
             cx,
             on_action,
@@ -4469,18 +5111,18 @@ fn notifications_body<T: 'static>(
         switch_row(
             props,
             "settings-notifications-master",
-            "Show notifications",
-            "Get notified about new messages, groups, status and calls",
+            label("notifications.show", "Show notifications", props.locale),
+            label("notifications.show_caption", "Get notified about new messages, groups, status and calls", props.locale),
             SettingToggle::ShowNotifications,
             cx,
             on_action,
         ),
-        section_label(theme, "Notify me about").into_any_element(),
+        section_label(theme, label("notifications.notify_about", "Notify me about", props.locale)).into_any_element(),
         switch_row(
             props,
             "settings-notifications-messages",
-            "Messages",
-            "Get notified about new messages",
+            label("notifications.messages_row", "Messages", props.locale),
+            label("notifications.messages_caption", "Get notified about new messages", props.locale),
             SettingToggle::NotifyMessages,
             cx,
             on_action,
@@ -4488,8 +5130,8 @@ fn notifications_body<T: 'static>(
         switch_row(
             props,
             "settings-notifications-groups",
-            "Groups",
-            "Including @mentions and replies",
+            label("notifications.groups_row", "Groups", props.locale),
+            label("notifications.groups_caption", "Including @mentions and replies", props.locale),
             SettingToggle::NotifyGroups,
             cx,
             on_action,
@@ -4497,8 +5139,8 @@ fn notifications_body<T: 'static>(
         switch_row(
             props,
             "settings-notifications-status",
-            "Status",
-            "Get notified when contacts post a status",
+            label("notifications.status_row", "Status", props.locale),
+            label("notifications.status_caption", "Get notified when contacts post a status", props.locale),
             SettingToggle::NotifyStatus,
             cx,
             on_action,
@@ -4506,18 +5148,18 @@ fn notifications_body<T: 'static>(
         switch_row(
             props,
             "settings-notifications-calls",
-            "Calls",
-            "Get notified about incoming calls",
+            label("notifications.calls_row", "Calls", props.locale),
+            label("notifications.calls_caption", "Get notified about incoming calls", props.locale),
             SettingToggle::NotifyCalls,
             cx,
             on_action,
         ),
-        section_label(theme, "Sound and preview").into_any_element(),
+        section_label(theme, label("notifications.sound_preview", "Sound and preview", props.locale)).into_any_element(),
         switch_row(
             props,
             "settings-notifications-sound",
-            "Notification sound",
-            "Play a sound for every notification category",
+            label("notifications.sound", "Notification sound", props.locale),
+            label("notifications.sound_caption", "Play a sound for every notification category", props.locale),
             SettingToggle::NotificationSound,
             cx,
             on_action,
@@ -4525,8 +5167,8 @@ fn notifications_body<T: 'static>(
         switch_row(
             props,
             "settings-notifications-preview",
-            "Show preview",
-            "Show message text in notifications",
+            label("notifications.preview", "Show preview", props.locale),
+            label("notifications.preview_caption", "Show message text in notifications", props.locale),
             SettingToggle::NotificationPreview,
             cx,
             on_action,
@@ -4534,8 +5176,8 @@ fn notifications_body<T: 'static>(
         switch_row(
             props,
             "settings-notifications-outgoing",
-            "Play sound for outgoing messages",
-            "Play a short sound when your message is sent",
+            label("notifications.outgoing_sound", "Play sound for outgoing messages", props.locale),
+            label("notifications.outgoing_sound_caption", "Play a short sound when your message is sent", props.locale),
             SettingToggle::OutgoingSound,
             cx,
             on_action,
@@ -4545,7 +5187,7 @@ fn notifications_body<T: 'static>(
             props,
             "settings-notifications-test",
             Icon::Bell,
-            "Send a test notification",
+            label("notifications.test", "Send a test notification", props.locale),
             String::new(),
             SettingsAction::SendTestNotification,
             cx,
@@ -4553,8 +5195,7 @@ fn notifications_body<T: 'static>(
         ),
         prose(
             theme,
-            "If notifications do not appear, check that whatNext is allowed \
-             to send notifications in your device settings.",
+            label("notifications.permission_note", "If notifications do not appear, check that whatNext is allowed to send notifications in your device settings.", props.locale),
         )
         .into_any_element(),
     ])
@@ -4583,7 +5224,10 @@ fn storage_body<T: 'static>(
                     .rounded(px(theme.radius.hairline))
                     .bg(color.gpui())
             };
-            children.push(section_label(theme, "Storage used").into_any_element());
+            children.push(
+                section_label(theme, label("settings.storage_used", "Storage used", props.locale))
+                    .into_any_element(),
+            );
             children.push(
                 div()
                     .px(px(theme.spacing.s4))
@@ -4607,10 +5251,16 @@ fn storage_body<T: 'static>(
                     .into_any_element(),
             );
             for (label, bytes) in [
-                ("Chats", usage.chats_bytes),
-                ("Downloads", usage.downloads_bytes),
-                ("Cached videos", usage.video_cache_bytes),
-                ("Other", usage.other_bytes),
+                (label("settings.chats", "Chats", props.locale), usage.chats_bytes),
+                (
+                    label("settings.storage_downloads", "Downloads", props.locale),
+                    usage.downloads_bytes,
+                ),
+                (
+                    label("settings.storage_cached_videos", "Cached videos", props.locale),
+                    usage.video_cache_bytes,
+                ),
+                (label("settings.storage_other", "Other", props.locale), usage.other_bytes),
             ] {
                 children.push(value_row(theme, label, format_bytes(bytes)));
             }
@@ -4618,8 +5268,13 @@ fn storage_body<T: 'static>(
                 props,
                 "settings-storage-manage",
                 Icon::Database,
-                "Manage storage",
-                "Review and delete large items".to_string(),
+                label("settings.manage_storage", "Manage storage", props.locale),
+                label(
+                    "settings.manage_storage_caption",
+                    "Review and delete large items",
+                    props.locale,
+                )
+                .to_string(),
                 SettingsAction::OpenPage(SettingsPage::ManageStorage),
                 cx,
                 on_action,
@@ -4629,8 +5284,16 @@ fn storage_body<T: 'static>(
             children.push(
                 empty_state(
                     theme,
-                    "Storage usage unavailable",
-                    "whatNext has not measured its storage yet.",
+                    label(
+                        "settings.storage_unavailable",
+                        "Storage usage unavailable",
+                        props.locale,
+                    ),
+                    label(
+                        "settings.storage_unmeasured",
+                        "whatNext has not measured its storage yet.",
+                        props.locale,
+                    ),
                 )
                 .into_any_element(),
             );
@@ -4640,20 +5303,22 @@ fn storage_body<T: 'static>(
         children.push(
             prose(
                 theme,
-                "Chats and Other count this account on this device. Downloads and cached \
-                 videos are shared folders, so they include media saved from other accounts \
-                 on this device.",
+                label("settings.storage_note", "Chats and Other count this account on this device. Downloads and cached videos are shared folders, so they include media saved from other accounts on this device.", props.locale),
             )
             .into_any_element(),
         );
     }
-    children.push(section_label(theme, "Media auto-download").into_any_element());
+    children.push(
+        section_label(
+            theme,
+            label("settings.media_auto_download", "Media auto-download", props.locale),
+        )
+        .into_any_element(),
+    );
     children.push(
         prose(
             theme,
-            "Choose when photos download themselves. Voice messages, videos and documents \
-             download when you play or save them. This device cannot tell Wi-Fi from mobile \
-             data, so both allowing choices download.",
+            label("settings.media_auto_download_note", "Choose when photos download themselves. Voice messages, videos and documents download when you play or save them. This device cannot tell Wi-Fi from mobile data, so both allowing choices download.", props.locale),
         )
         .into_any_element(),
     );
@@ -4662,7 +5327,7 @@ fn storage_body<T: 'static>(
         .iter()
         .map(|choice| {
             (
-                choice.label(),
+                label(choice.label_key(), choice.label(), props.locale),
                 state.auto_download(kind) == *choice,
                 SettingsAction::SetAutoDownload { kind, choice: *choice },
             )
@@ -4674,7 +5339,14 @@ fn storage_body<T: 'static>(
         MediaKind::Videos => "settings-download-videos",
         MediaKind::Documents => "settings-download-documents",
     };
-    children.push(segmented(props, id_prefix, kind.label(), &options, cx, on_action));
+    children.push(segmented(
+        props,
+        id_prefix,
+        label(kind.label_key(), kind.label(), props.locale),
+        &options,
+        cx,
+        on_action,
+    ));
     div().flex().flex_col().children(children)
 }
 
@@ -4687,7 +5359,10 @@ fn shortcuts_body(props: &SettingsDeepProps<'_>) -> Div {
     let mut children: Vec<AnyElement> = Vec::new();
     for section in [ShortcutSection::Main, ShortcutSection::Calls] {
         if section == ShortcutSection::Calls {
-            children.push(section_label(theme, "Calls").into_any_element());
+            children.push(
+                section_label(theme, label("notifications.calls_row", "Calls", props.locale))
+                    .into_any_element(),
+            );
         }
         for row in SHORTCUTS.iter().filter(|row| row.section == section) {
             let caps: Vec<AnyElement> = row
@@ -4715,7 +5390,11 @@ fn shortcuts_body(props: &SettingsDeepProps<'_>) -> Div {
                     .flex()
                     .items_center()
                     .gap(px(theme.spacing.s3))
-                    .child(div().flex_1().text_size(px(theme.type_scale.body)).child(row.label))
+                    .child(div().flex_1().text_size(px(theme.type_scale.body)).child(label(
+                        row.label_key,
+                        row.label,
+                        props.locale,
+                    )))
                     .child(div().flex().gap(px(theme.spacing.s1)).children(caps))
                     .into_any_element(),
             );
@@ -4754,15 +5433,15 @@ fn help_body<T: 'static>(
                 div()
                     .text_color(theme.colors.text_secondary.gpui())
                     .text_size(px(theme.type_scale.body2))
-                    .child("An unofficial WhatsApp client for desktop, written in Rust."),
+                    .child(label("help_page.tagline", "An unofficial WhatsApp client for desktop, written in Rust.", props.locale)),
             )
             .into_any_element(),
-        section_label(theme, "The whatNext project").into_any_element(),
+        section_label(theme, label("help_page.group_project", "The whatNext project", props.locale)).into_any_element(),
         nav_row(
             props,
             "settings-help-about",
             Icon::Info,
-            "About",
+            label("privacy.about_row", "About", props.locale),
             version,
             SettingsAction::CheckForUpdates,
             cx,
@@ -4772,9 +5451,9 @@ fn help_body<T: 'static>(
             props,
             "settings-help-updates",
             Icon::Update,
-            "Check for updates",
+            label("about_page.check_updates", "Check for updates", props.locale),
             if props.update_available {
-                "A new version is available.".to_string()
+                label("about_page.status_available_generic", "A new version is available.", props.locale).to_string()
             } else {
                 String::new()
             },
@@ -4785,8 +5464,8 @@ fn help_body<T: 'static>(
         switch_row(
             props,
             "settings-help-auto-check",
-            "Automatic checks",
-            "Check for a new version once a day on launch",
+            label("about_page.auto_check", "Automatic checks", props.locale),
+            label("about_page.auto_check_caption", "Check for a new version once a day on launch", props.locale),
             SettingToggle::UpdateAutoCheck,
             cx,
             on_action,
@@ -4806,8 +5485,8 @@ fn help_body<T: 'static>(
         switch_row(
             props,
             "settings-help-autostart",
-            "Start at login",
-            "Launch whatNext automatically when you log in to this computer",
+            label("about_page.autostart", "Start at login", props.locale),
+            label("about_page.autostart_caption", "Launch whatNext automatically when you log in to this computer", props.locale),
             SettingToggle::Autostart,
             cx,
             on_action,
@@ -4815,8 +5494,8 @@ fn help_body<T: 'static>(
         switch_row(
             props,
             "settings-help-tray",
-            "Keep whatNext in the system tray",
-            "Show the tray icon with Open and Quit while whatNext runs. Closing the window still quits in this build",
+            label("about_page.tray", "Keep whatNext in the system tray", props.locale),
+            label("about_page.tray_caption_deep", "Show the tray icon with Open and Quit while whatNext runs. Closing the window still quits in this build", props.locale),
             SettingToggle::TrayResidence,
             cx,
             on_action,
@@ -4825,7 +5504,7 @@ fn help_body<T: 'static>(
             props,
             "settings-help-releases",
             Icon::Document,
-            "Releases",
+            label("help_page.releases", "Releases", props.locale),
             String::new(),
             SettingsAction::OpenReleases,
             cx,
@@ -4835,24 +5514,23 @@ fn help_body<T: 'static>(
             props,
             "settings-help-report",
             Icon::BugReport,
-            "Report a bug",
+            label("about_page.report_bug", "Report a bug", props.locale),
             String::new(),
             SettingsAction::ReportBug,
             cx,
             on_action,
         ),
-        section_label(theme, "WhatsApp help").into_any_element(),
+        section_label(theme, label("help_page.group_whatsapp", "WhatsApp help", props.locale)).into_any_element(),
         prose(
             theme,
-            "WhatsApp's and Meta's own pages. They cover the WhatsApp \
-             service and your WhatsApp account, not this app.",
+            label("help_page.whatsapp_note", "WhatsApp's and Meta's own pages. They cover the WhatsApp service and your WhatsApp account, not this app.", props.locale),
         )
         .into_any_element(),
         nav_row(
             props,
             "settings-help-center",
             "?",
-            "Help Center",
+            label("help_page.help_center", "Help Center", props.locale),
             String::new(),
             SettingsAction::OpenHelpCenter,
             cx,
@@ -4862,7 +5540,7 @@ fn help_body<T: 'static>(
             props,
             "settings-help-contact",
             Icon::Mail,
-            "Contact us",
+            label("help_page.contact_us", "Contact us", props.locale),
             String::new(),
             SettingsAction::ContactUs,
             cx,
@@ -4872,7 +5550,7 @@ fn help_body<T: 'static>(
             props,
             "settings-help-privacy-policy",
             Icon::Shield,
-            "Privacy Policy",
+            label("help_page.privacy_policy", "Privacy Policy", props.locale),
             String::new(),
             SettingsAction::OpenPrivacyPolicy,
             cx,
@@ -4882,7 +5560,7 @@ fn help_body<T: 'static>(
             props,
             "settings-help-terms",
             Icon::Document,
-            "Terms and privacy policy",
+            label("help_page.terms", "Terms and privacy policy", props.locale),
             String::new(),
             SettingsAction::OpenTerms,
             cx,
@@ -4890,8 +5568,7 @@ fn help_body<T: 'static>(
         ),
         prose(
             theme,
-            "whatNext is an unofficial client. It is not affiliated with, \
-             endorsed by, or sponsored by WhatsApp LLC or Meta Platforms, Inc.",
+            label("help_page.unofficial_note", "whatNext is an unofficial client. It is not affiliated with, endorsed by, or sponsored by WhatsApp LLC or Meta Platforms, Inc.", props.locale),
         )
         .into_any_element(),
     ])
@@ -4925,13 +5602,21 @@ fn advanced_body<T: 'static>(
     let language: Vec<(&'static str, bool, SettingsAction)> = LanguageChoice::ALL
         .iter()
         .map(|choice| {
-            (choice.label(), state.language == *choice, SettingsAction::SetLanguage(*choice))
+            (
+                label(choice.label_key(), choice.label(), props.locale),
+                state.language == *choice,
+                SettingsAction::SetLanguage(*choice),
+            )
         })
         .collect();
     let renderer: Vec<(&'static str, bool, SettingsAction)> = RendererChoice::ALL
         .iter()
         .map(|choice| {
-            (choice.label(), state.renderer == *choice, SettingsAction::SetRenderer(*choice))
+            (
+                label(choice.label_key(), choice.label(), props.locale),
+                state.renderer == *choice,
+                SettingsAction::SetRenderer(*choice),
+            )
         })
         .collect();
     let scale: Vec<(&'static str, bool, SettingsAction)> = [75, 90, 100, 110, 125, 150]
@@ -4944,7 +5629,7 @@ fn advanced_body<T: 'static>(
         .iter()
         .map(|value| {
             let label = match value {
-                0 => "Unlimited",
+                0 => label("advanced_page.frame_cap_unlimited", "Unlimited", props.locale),
                 30 => "30 fps",
                 60 => "60 fps",
                 _ => "120 fps",
@@ -4952,13 +5637,16 @@ fn advanced_body<T: 'static>(
             (label, state.frame_cap == *value, SettingsAction::SetFrameCap(*value))
         })
         .collect();
-    let media: Vec<(&'static str, bool, SettingsAction)> =
-        [(512, "Low (512 px)"), (1024, "Standard (1024 px)"), (2048, "High (2048 px)")]
-            .iter()
-            .map(|(value, label)| {
-                (*label, state.media_quality_px == *value, SettingsAction::SetMediaQuality(*value))
-            })
-            .collect();
+    let media: Vec<(&'static str, bool, SettingsAction)> = [
+        (512, label("advanced_page.media_low", "Low (512 px)", props.locale)),
+        (1024, label("advanced_page.media_standard", "Standard (1024 px)", props.locale)),
+        (2048, label("advanced_page.media_high", "High (2048 px)", props.locale)),
+    ]
+    .iter()
+    .map(|(value, label)| {
+        (*label, state.media_quality_px == *value, SettingsAction::SetMediaQuality(*value))
+    })
+    .collect();
     let cache: Vec<(&'static str, bool, SettingsAction)> = [50, 100, 200, 400]
         .iter()
         .map(|value| {
@@ -4966,22 +5654,76 @@ fn advanced_body<T: 'static>(
         })
         .collect();
     div().flex().flex_col().children(vec![
-        prose(theme, "These settings belong to whatNext itself, not to your WhatsApp account.")
+        prose(
+            theme,
+            label(
+                "advanced_page.intro",
+                "These settings belong to whatNext itself, not to your WhatsApp account.",
+                props.locale,
+            ),
+        )
+        .into_any_element(),
+        segmented(
+            props,
+            "settings-advanced-language",
+            label("advanced_page.language", "App language", props.locale),
+            &language,
+            cx,
+            on_action,
+        ),
+        segmented(
+            props,
+            "settings-advanced-renderer",
+            label("advanced_page.renderer", "Renderer", props.locale),
+            &renderer,
+            cx,
+            on_action,
+        ),
+        prose(
+            theme,
+            label(
+                "advanced_page.renderer_note",
+                "Wgpu uses Vulkan, Metal or DirectX 12. Applies when whatNext restarts.",
+                props.locale,
+            ),
+        )
+        .into_any_element(),
+        segmented(
+            props,
+            "settings-advanced-scale",
+            label("advanced_page.render_scale", "Render scale", props.locale),
+            &scale,
+            cx,
+            on_action,
+        ),
+        prose(
+            theme,
+            label(
+                "advanced_page.render_scale_caption",
+                "The resolution the interface paints at, relative to your display.",
+                props.locale,
+            ),
+        )
+        .into_any_element(),
+        segmented(
+            props,
+            "settings-advanced-frame",
+            label("advanced_page.frame_cap", "Frame rate cap", props.locale),
+            &frame,
+            cx,
+            on_action,
+        ),
+        section_label(theme, label("advanced_page.behavior", "Behavior", props.locale))
             .into_any_element(),
-        segmented(props, "settings-advanced-language", "App language", &language, cx, on_action),
-        segmented(props, "settings-advanced-renderer", "Renderer", &renderer, cx, on_action),
-        prose(theme, "Wgpu uses Vulkan, Metal or DirectX 12. Applies when whatNext restarts.")
-            .into_any_element(),
-        segmented(props, "settings-advanced-scale", "Render scale", &scale, cx, on_action),
-        prose(theme, "The resolution the interface paints at, relative to your display.")
-            .into_any_element(),
-        segmented(props, "settings-advanced-frame", "Frame rate cap", &frame, cx, on_action),
-        section_label(theme, "Behavior").into_any_element(),
         switch_row(
             props,
             "settings-advanced-animations",
-            "Animations",
-            "Interface motion and transitions",
+            label("advanced_page.animations", "Animations", props.locale),
+            label(
+                "advanced_page.animations_caption",
+                "Interface motion and transitions",
+                props.locale,
+            ),
             SettingToggle::Animations,
             cx,
             on_action,
@@ -4989,32 +5731,56 @@ fn advanced_body<T: 'static>(
         switch_row(
             props,
             "settings-advanced-debug",
-            "Debug logging",
-            "Verbose local logs for bug reports. Applies when whatNext restarts.",
+            label("advanced_page.debug", "Debug logging", props.locale),
+            label(
+                "advanced_page.debug_caption",
+                "Verbose local logs for bug reports. Applies when whatNext restarts.",
+                props.locale,
+            ),
             SettingToggle::DebugLogging,
             cx,
             on_action,
         ),
-        segmented(props, "settings-advanced-media", "Media quality", &media, cx, on_action),
-        segmented(props, "settings-advanced-cache", "Cache size", &cache, cx, on_action),
-        section_label(theme, "Custom theme").into_any_element(),
+        segmented(
+            props,
+            "settings-advanced-media",
+            label("advanced_page.media_quality", "Media quality", props.locale),
+            &media,
+            cx,
+            on_action,
+        ),
+        segmented(
+            props,
+            "settings-advanced-cache",
+            label("advanced_page.cache_size", "Cache size", props.locale),
+            &cache,
+            cx,
+            on_action,
+        ),
+        section_label(theme, label("custom_theme.title", "Custom theme", props.locale))
+            .into_any_element(),
         nav_row(
             props,
             "settings-advanced-custom-theme",
             Icon::Contrast,
-            "Custom theme",
-            "Accent, gradient, radius".to_string(),
+            label("custom_theme.title", "Custom theme", props.locale),
+            label("custom_theme.panel_sub", "Accent, gradient, radius", props.locale).to_string(),
             SettingsAction::OpenPage(SettingsPage::CustomTheme),
             cx,
             on_action,
         ),
-        section_label(theme, "App lock").into_any_element(),
+        section_label(theme, label("app_lock.title", "App lock", props.locale)).into_any_element(),
         nav_row(
             props,
             "settings-advanced-app-lock",
             Icon::Lock,
-            "App lock",
-            if state.app_lock_enabled { "On" } else { "Off" }.to_string(),
+            label("app_lock.title", "App lock", props.locale),
+            if state.app_lock_enabled {
+                label("profile.on", "On", props.locale)
+            } else {
+                label("profile.off", "Off", props.locale)
+            }
+            .to_string(),
             SettingsAction::OpenPage(SettingsPage::AppLockSetup),
             cx,
             on_action,
@@ -5101,7 +5867,14 @@ fn gradient_stop_editor<T: 'static>(
                         .child(
                             editor
                                 .error
-                                .unwrap_or("Type a hex color, for example #7C3AED.")
+                                .map_or(
+                                    label(
+                                        "custom_theme.hex_hint",
+                                        "Type a hex color, for example #7C3AED.",
+                                        props.locale,
+                                    ),
+                                    |(key, fallback)| label(key, fallback, props.locale),
+                                )
                                 .to_owned(),
                         ),
                 )
@@ -5143,15 +5916,21 @@ fn custom_theme_body<T: 'static>(
         switch_row(
             props,
             "settings-custom-enable",
-            "Use custom theme",
-            "Off keeps the exact WhatsApp native colors and corners",
+            label("custom_theme.enable", "Use custom theme", props.locale),
+            label(
+                "custom_theme.enable_sub",
+                "Off keeps the exact WhatsApp native colors and corners",
+                props.locale,
+            ),
             SettingToggle::CustomThemeEnabled,
             cx,
             on_action,
         ),
-        section_label(theme, "Preview").into_any_element(),
-        chat_preview(theme, theme.colors.bg_chat, accent, 14.0).into_any_element(),
-        section_label(theme, "Accent").into_any_element(),
+        section_label(theme, label("custom_theme.preview", "Preview", props.locale))
+            .into_any_element(),
+        chat_preview(theme, theme.colors.bg_chat, accent, 14.0, props.locale).into_any_element(),
+        section_label(theme, label("custom_theme.accent", "Accent", props.locale))
+            .into_any_element(),
     ];
     // Accent swatches: five flat choices; picking one clears
     // the gradient, the egui rule.
@@ -5197,7 +5976,7 @@ fn custom_theme_body<T: 'static>(
                     div()
                         .text_color(theme.colors.text_secondary.gpui())
                         .text_size(px(theme.type_scale.caption))
-                        .child(choice.label()),
+                        .child(label(choice.label_key(), choice.label(), props.locale)),
                 )
                 .into_any_element()
         })
@@ -5214,8 +5993,12 @@ fn custom_theme_body<T: 'static>(
     children.push(switch_row(
         props,
         "settings-custom-gradient",
-        "Gradient accent",
-        "Blend two colors across accent surfaces",
+        label("custom_theme.gradient", "Gradient accent", props.locale),
+        label(
+            "custom_theme.gradient_caption",
+            "Blend two colors across accent surfaces",
+            props.locale,
+        ),
         SettingToggle::GradientEnabled,
         cx,
         on_action,
@@ -5243,7 +6026,12 @@ fn custom_theme_body<T: 'static>(
                     )
                     .child(text_block(
                         theme,
-                        if from { "From" } else { "To" }.to_string(),
+                        if from {
+                            label("custom_theme.gradient_from", "From", props.locale)
+                        } else {
+                            label("custom_theme.gradient_to", "To", props.locale)
+                        }
+                        .to_string(),
                         format!("#{hex:06X}"),
                     ))
                     .child(chevron(theme))
@@ -5257,20 +6045,26 @@ fn custom_theme_body<T: 'static>(
             }
         }
     }
-    children.push(section_label(theme, "Corner radius").into_any_element());
-    let presets: Vec<(&'static str, bool, SettingsAction)> =
-        [("Sharp", 50), ("Native", 100), ("Soft", 150), ("Round", 200)]
-            .iter()
-            .map(|(label, scale_x100)| {
-                let selected =
-                    (state.radius_slider.value * 100.0).round() as i32 == *scale_x100 as i32;
-                (*label, selected, SettingsAction::RadiusPreset(*scale_x100))
-            })
-            .collect();
+    children.push(
+        section_label(theme, label("custom_theme.radius", "Corner radius", props.locale))
+            .into_any_element(),
+    );
+    let presets: Vec<(&'static str, bool, SettingsAction)> = [
+        (label("custom_theme.radius_sharp", "Sharp", props.locale), 50),
+        (label("custom_theme.radius_native", "Native", props.locale), 100),
+        (label("custom_theme.radius_soft", "Soft", props.locale), 150),
+        (label("custom_theme.radius_round", "Round", props.locale), 200),
+    ]
+    .iter()
+    .map(|(label, scale_x100)| {
+        let selected = (state.radius_slider.value * 100.0).round() as i32 == *scale_x100 as i32;
+        (*label, selected, SettingsAction::RadiusPreset(*scale_x100))
+    })
+    .collect();
     children.push(segmented(
         props,
         "settings-custom-radius-preset",
-        "Scale",
+        label("custom_theme.radius_scale", "Scale", props.locale),
         &presets,
         cx,
         on_action,
@@ -5308,7 +6102,11 @@ fn custom_theme_body<T: 'static>(
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(div().text_size(px(theme.type_scale.body)).child("Scale"))
+                    .child(div().text_size(px(theme.type_scale.body)).child(label(
+                        "custom_theme.radius_scale",
+                        "Scale",
+                        props.locale,
+                    )))
                     .child(
                         div()
                             .text_color(theme.colors.text_secondary.gpui())
@@ -5332,8 +6130,13 @@ fn custom_theme_body<T: 'static>(
         props,
         "settings-custom-reset",
         Icon::Update,
-        "Reset to native",
-        "Exact WhatsApp native colors and corners".to_string(),
+        label("custom_theme.reset", "Reset to native", props.locale),
+        label(
+            "custom_theme.reset_caption",
+            "Exact WhatsApp native colors and corners",
+            props.locale,
+        )
+        .to_string(),
         SettingsAction::ResetCustomTheme,
         cx,
         on_action,
@@ -5357,15 +6160,13 @@ fn app_lock_body<T: 'static>(
             switch_row(
                 props,
                 "settings-app-lock-enable",
-                "App lock",
-                "Ask for the local lock code when whatNext starts. The code \
-                 gates this window on this device only; it does not encrypt \
-                 your chats.",
+                label("app_lock.title", "App lock", props.locale),
+                label("app_lock.caption", "Ask for the local lock code when whatNext starts. The code gates this window on this device only; it does not encrypt your chats.", props.locale),
                 SettingToggle::AppLockEnabled,
                 cx,
                 on_action,
             ),
-            prose(theme, "Forgot it? Log out from your phone's linked devices to remove it.")
+            prose(theme, label("app_lock.forgot", "Forgot it? Log out from your phone's linked devices to remove it.", props.locale))
                 .into_any_element(),
         ];
         if state.app_lock_enabled {
@@ -5374,8 +6175,9 @@ fn app_lock_body<T: 'static>(
                 props,
                 "settings-app-lock-now",
                 Icon::Lock,
-                "Lock whatNext",
-                "Show the lock screen now".to_string(),
+                label("app_lock.lock_now", "Lock whatNext", props.locale),
+                label("app_lock.lock_now_sub", "Show the lock screen now", props.locale)
+                    .to_string(),
                 SettingsAction::LockNow,
                 cx,
                 on_action,
@@ -5384,7 +6186,7 @@ fn app_lock_body<T: 'static>(
                 props,
                 "settings-app-lock-change",
                 Icon::Edit,
-                "Change lock code",
+                label("app_lock.change_title", "Change lock code", props.locale),
                 String::new(),
                 SettingsAction::ChangeAppLockCode,
                 cx,
@@ -5401,20 +6203,36 @@ fn app_lock_body<T: 'static>(
     let stage = state.app_lock_stage;
     let prompt = if state.pin_use_password {
         match stage {
-            AppLockStage::Create => "Choose a password",
-            AppLockStage::Confirm => "Enter the password again to confirm",
-            AppLockStage::VerifyCurrent => "Enter your current password",
-            _ => "Enter your password",
+            AppLockStage::Create => {
+                label("app_lock.create_password", "Choose a password", props.locale)
+            }
+            AppLockStage::Confirm => label(
+                "app_lock.confirm_password",
+                "Enter the password again to confirm",
+                props.locale,
+            ),
+            AppLockStage::VerifyCurrent => {
+                label("app_lock.current_password", "Enter your current password", props.locale)
+            }
+            _ => label("app_lock.enter_password_prompt", "Enter your password", props.locale),
         }
     } else {
         match stage {
-            AppLockStage::Create => "Choose a PIN of at least 4 digits",
-            AppLockStage::Confirm => "Enter the PIN again to confirm",
-            AppLockStage::VerifyCurrent => "Enter your current PIN",
-            _ => "Enter your PIN",
+            AppLockStage::Create => {
+                label("app_lock.create_pin", "Choose a PIN of at least 4 digits", props.locale)
+            }
+            AppLockStage::Confirm => {
+                label("app_lock.confirm_pin", "Enter the PIN again to confirm", props.locale)
+            }
+            AppLockStage::VerifyCurrent => {
+                label("app_lock.current_pin", "Enter your current PIN", props.locale)
+            }
+            _ => label("app_lock.enter_pin_prompt", "Enter your PIN", props.locale),
         }
     };
-    let error_line = state.app_lock_error.map_or("", AppLockError::message);
+    let error_line = state
+        .app_lock_error
+        .map_or("", |error| label(error.message_key(), error.message(), props.locale));
     let mut column = div()
         .flex()
         .flex_col()
@@ -5422,7 +6240,11 @@ fn app_lock_body<T: 'static>(
         .gap(px(theme.spacing.s2))
         .px(px(theme.spacing.s4))
         .py(px(theme.spacing.s5))
-        .child(div().text_size(px(theme.type_scale.dialog_title)).child(stage.title()))
+        .child(div().text_size(px(theme.type_scale.dialog_title)).child(label(
+            stage.title_key(),
+            stage.title(),
+            props.locale,
+        )))
         .child(
             div()
                 .text_color(theme.colors.text_secondary.gpui())
@@ -5497,7 +6319,11 @@ fn app_lock_body<T: 'static>(
                     )
                     .text_size(px(theme.type_scale.body))
                     .when(ready, |button| button.cursor_pointer())
-                    .child(if stage == AppLockStage::Disable { "Turn off" } else { "Continue" })
+                    .child(if stage == AppLockStage::Disable {
+                        label("app_lock.disable", "Turn off", props.locale)
+                    } else {
+                        label("app_lock.continue", "Continue", props.locale)
+                    })
                     .on_click(cx.listener(move |this, _event, _window, cx| {
                         on_action(this, SettingsAction::PinContinue, cx);
                     })),
@@ -5508,7 +6334,11 @@ fn app_lock_body<T: 'static>(
         props,
         "settings-app-lock-password-toggle",
         Icon::Keyboard,
-        if state.pin_use_password { "Use PIN instead" } else { "Use password instead" },
+        if state.pin_use_password {
+            label("app_lock.use_pin", "Use PIN instead", props.locale)
+        } else {
+            label("app_lock.use_password", "Use password instead", props.locale)
+        },
         String::new(),
         SettingsAction::TogglePinPassword,
         cx,
@@ -5518,7 +6348,7 @@ fn app_lock_body<T: 'static>(
         props,
         "settings-app-lock-cancel",
         Icon::X,
-        "Cancel",
+        label("common.cancel", "Cancel", props.locale),
         String::new(),
         SettingsAction::CancelAppLockSetup,
         cx,
@@ -5556,7 +6386,7 @@ fn password_setup_field<T: 'static>(
                 .text_color(colors.text_primary.gpui())
                 .text_size(px(theme.type_scale.body))
                 .child(if props.pin_masked.is_empty() {
-                    "Password".to_owned()
+                    label("app_lock.password", "Password", props.locale).to_owned()
                 } else {
                     props.pin_masked.to_owned()
                 }),
@@ -5571,7 +6401,11 @@ fn password_setup_field<T: 'static>(
                 .text_size(px(theme.type_scale.body2))
                 .cursor_pointer()
                 .hover(|style| style.bg(colors.bg_panel_alt.gpui()))
-                .child(if props.state.pin_reveal { "Hide" } else { "Show" })
+                .child(if props.state.pin_reveal {
+                    label("updates.hide", "Hide", props.locale)
+                } else {
+                    label("updates.show", "Show", props.locale)
+                })
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, SettingsAction::TogglePinReveal, cx);
                 })),
@@ -6175,13 +7009,16 @@ mod tests {
         assert_eq!(editor.validation_error(ProfileField::Name), None);
         assert_eq!(editor.validation_error(ProfileField::About), None);
         editor.name = "   ".to_owned();
-        assert_eq!(editor.validation_error(ProfileField::Name), Some("Your name cannot be empty."));
+        assert_eq!(
+            editor.validation_error(ProfileField::Name),
+            Some(("profile.my_name_empty", "Your name cannot be empty."))
+        );
         editor.about = "x".repeat(ABOUT_MAX_CHARS);
         assert_eq!(editor.validation_error(ProfileField::About), None);
         editor.about.push('x');
         assert_eq!(
             editor.validation_error(ProfileField::About),
-            Some("About is limited to 50 characters.")
+            Some(("profile.my_about_too_long", "About is limited to 50 characters."))
         );
         // An empty About is a clear, never a refusal.
         editor.about.clear();
@@ -6199,14 +7036,21 @@ mod tests {
         assert_eq!(dialog.expiry_secs, Some(3_600));
         assert!(!dialog.emoji_open && !dialog.duration_open);
         assert_eq!(ABOUT_DURATIONS.len(), 6);
-        assert_eq!(ABOUT_DURATIONS[5], (None, "Until I change it"));
+        assert_eq!(ABOUT_DURATIONS[5], (None, "profile.my_about_duration", "Until I change it"));
         assert_eq!(ABOUT_PRESETS.len(), 5);
         // No expiry reads the native standing line; an
         // hour from a Thursday noon reads its until form.
-        assert_eq!(about_duration_line(None, 0), "Until I change it");
+        assert_eq!(about_duration_line(None, 0, Locale::En), "Until I change it");
         let thursday_noon = 12 * 60;
-        assert_eq!(about_duration_line(Some(3_600), thursday_noon), "Until Thursday at 13:00");
-        assert_eq!(about_duration_line(Some(86_400), thursday_noon), "Until Friday at 12:00");
+        assert_eq!(
+            about_duration_line(Some(3_600), thursday_noon, Locale::En),
+            "Until Thursday at 13:00"
+        );
+        assert_eq!(
+            about_duration_line(Some(86_400), thursday_noon, Locale::En),
+            "Until Friday at 12:00"
+        );
+        assert_eq!(about_duration_line(None, 0, Locale::Id), "Sampai saya ubah");
     }
 
     #[test]
@@ -6377,11 +7221,12 @@ mod tests {
     #[test]
     fn root_search_filters_panel_rows_only() {
         let privacy = &ROOT_WHATSAPP[1];
-        assert!(root_entry_matches(privacy, ""));
-        assert!(root_entry_matches(privacy, "privacy blocked"));
-        assert!(!root_entry_matches(privacy, "privacy wallpaper"));
-        assert!(!root_entry_matches(privacy, "renderer"));
-        assert!(root_entry_matches(&ROOT_WHATNEXT[0], "renderer"));
+        assert!(root_entry_matches(privacy, "", Locale::En));
+        assert!(root_entry_matches(privacy, "privacy blocked", Locale::En));
+        assert!(!root_entry_matches(privacy, "privacy wallpaper", Locale::En));
+        assert!(!root_entry_matches(privacy, "renderer", Locale::En));
+        assert!(root_entry_matches(&ROOT_WHATNEXT[0], "renderer", Locale::En));
+        assert!(root_entry_matches(privacy, "privasi diblokir", Locale::Id));
     }
 
     #[test]
