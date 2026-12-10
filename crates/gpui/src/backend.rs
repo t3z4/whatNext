@@ -149,6 +149,9 @@ pub enum BackendEvent {
     MessageReactionChanged { chat_id: ChatId, message_id: MessageId, reaction: Option<char> },
     /// A status update was marked seen.
     StatusSeen(StatusId),
+    /// My reaction on a status update changed, by this
+    /// shell's write or confirmed back from the wire.
+    StatusReactionChanged { status_id: StatusId, reaction: Option<char> },
     /// An own status update landed or changed, apart
     /// from the feed: the My status row repaints from
     /// this, the feed never carries it.
@@ -338,10 +341,34 @@ pub trait BackendPort {
     fn unseen_status_count(&self) -> usize;
     fn mark_status_seen(&mut self, id: StatusId) -> BackendResult<()>;
 
+    /// Sets or clears (`None`) my reaction on a status
+    /// update. The live adapter sends the wire `React`
+    /// addressed to the status broadcast with the author
+    /// as sender, exactly as the egui viewer builds it,
+    /// applies optimistically, and rolls back on a
+    /// broadcast `ReactionFailed`. The default refuses.
+    fn set_status_reaction(
+        &mut self,
+        _id: StatusId,
+        _reaction: Option<char>,
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("status reaction"))
+    }
+
     fn channels(&self) -> Vec<Channel>;
     fn channel_unread_count(&self) -> u32;
     fn mark_channel_read(&mut self, id: ChannelId) -> BackendResult<()>;
     fn set_channel_muted(&mut self, id: ChannelId, muted: bool) -> BackendResult<()>;
+
+    /// Follows or unfollows a channel. The live adapter
+    /// sends the wire `FollowChannel` / `UnfollowChannel`,
+    /// applies optimistically, and rolls back on the
+    /// matching failure event with an
+    /// [`BackendEvent::ActionFailed`] notice. The default
+    /// refuses.
+    fn set_channel_following(&mut self, _id: ChannelId, _following: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("channel follow"))
+    }
 
     fn communities(&self) -> Vec<Community>;
     fn mark_community_read(&mut self, id: CommunityId) -> BackendResult<()>;
@@ -808,6 +835,22 @@ impl BackendPort for DemoBackend {
         Ok(())
     }
 
+    fn set_status_reaction(&mut self, id: StatusId, reaction: Option<char>) -> BackendResult<()> {
+        let current = self
+            .model
+            .statuses()
+            .into_iter()
+            .find(|status| status.id == id)
+            .ok_or(BackendError::UnknownStatus(id))?
+            .my_reaction;
+        if current == reaction {
+            return Ok(());
+        }
+        self.model.set_status_reaction(id, reaction);
+        self.events.push(BackendEvent::StatusReactionChanged { status_id: id, reaction });
+        Ok(())
+    }
+
     fn channels(&self) -> Vec<Channel> {
         self.model.channels().to_vec()
     }
@@ -835,6 +878,21 @@ impl BackendPort for DemoBackend {
             return Ok(());
         }
         self.model.toggle_channel_muted(id);
+        self.push_channel_update(id);
+        Ok(())
+    }
+
+    fn set_channel_following(&mut self, id: ChannelId, following: bool) -> BackendResult<()> {
+        let channel = self
+            .model
+            .channels()
+            .iter()
+            .find(|channel| channel.id == id)
+            .ok_or(BackendError::UnknownChannel(id))?;
+        if channel.following == following {
+            return Ok(());
+        }
+        self.model.set_channel_following(id, following);
         self.push_channel_update(id);
         Ok(())
     }

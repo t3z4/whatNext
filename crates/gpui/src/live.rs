@@ -147,7 +147,7 @@ use std::sync::{Mutex, MutexGuard};
 use backend::{
     mint_message_id, BackendChannels, BackendCommand as WireCommand, BackendEvent as WireEvent,
     CallRecord, ChatAction, CommunityOverview, DeliveryState, LiveChannel, LiveChat, LiveChatKind,
-    LiveMessage, LiveMessageKind, LiveStatus, MediaKind, PhotoRef, ReceiptKind,
+    LiveChannelRole, LiveMessage, LiveMessageKind, LiveStatus, MediaKind, PhotoRef, ReceiptKind,
 };
 
 use crate::backend::{
@@ -460,6 +460,12 @@ pub struct LiveBackend {
     /// `LeaveGroupFailed` restores the row, the egui
     /// `pending_leave` rule.
     pending_leave: BTreeMap<String, bool>,
+    /// Pre-write status reactions awaiting settlement,
+    /// keyed by wire status id.
+    pending_status_reactions: BTreeMap<String, Option<char>>,
+    /// Pre-write channel follow standings awaiting
+    /// settlement, keyed by channel JID.
+    pending_channel_follows: BTreeMap<String, bool>,
     /// Parked composer drafts by chat JID, the egui
     /// `chat_drafts` map. Drafts are local app state with
     /// no wire command; they live in the adapter cache so
@@ -507,6 +513,8 @@ impl LiveBackend {
             pending_stars: BTreeMap::new(),
             pending_reactions: BTreeMap::new(),
             pending_leave: BTreeMap::new(),
+            pending_status_reactions: BTreeMap::new(),
+            pending_channel_follows: BTreeMap::new(),
             drafts: BTreeMap::new(),
             statuses: BTreeMap::new(),
             own_statuses: BTreeMap::new(),
@@ -736,7 +744,27 @@ impl LiveBackend {
             WireEvent::Receipt { chat_jid, message_ids, kind, .. } => {
                 self.apply_receipt(&chat_jid, &message_ids, kind);
             }
-            WireEvent::ReactionUpdate { chat_jid, message_id, emoji, .. } => {
+            WireEvent::ReactionUpdate { chat_jid, message_id, actor, emoji } => {
+                if chat_jid == STATUS_BROADCAST_JID {
+                    // A reaction addressed to the broadcast
+                    // belongs to a status. Only my own
+                    // settles the heart; other actors feed a
+                    // summary the port does not carry yet.
+                    if actor == "Me" {
+                        self.pending_status_reactions.remove(&message_id);
+                        let reaction = emoji.chars().next();
+                        if let Some(entry) = self.statuses.get_mut(&message_id) {
+                            if entry.status.my_reaction != reaction {
+                                entry.status.my_reaction = reaction;
+                                let status_id = self.ids().status(&message_id);
+                                self.pending.push(PortEvent::StatusReactionChanged {
+                                    status_id,
+                                    reaction,
+                                });
+                            }
+                        }
+                    }
+                } else {
                 let key = (chat_jid.clone(), message_id.clone());
                 self.pending_reactions.remove(&key);
                 let reaction = emoji.chars().next();
@@ -751,6 +779,7 @@ impl LiveBackend {
                             reaction,
                         });
                     }
+                }
                 }
             }
             WireEvent::StarChanged { chat_jid, message_id, starred } => {
@@ -791,6 +820,21 @@ impl LiveBackend {
                 self.last_error = Some(message);
             }
             WireEvent::ReactionFailed { chat_jid, message_id, message } => {
+                if chat_jid == STATUS_BROADCAST_JID {
+                    if let Some(confirmed) = self.pending_status_reactions.remove(&message_id) {
+                        if let Some(entry) = self.statuses.get_mut(&message_id) {
+                            if entry.status.my_reaction != confirmed {
+                                entry.status.my_reaction = confirmed;
+                                let status_id = self.ids().status(&message_id);
+                                self.pending.push(PortEvent::StatusReactionChanged {
+                                    status_id,
+                                    reaction: confirmed,
+                                });
+                            }
+                        }
+                    }
+                    self.last_error = Some(message);
+                } else {
                 let key = (chat_jid.clone(), message_id.clone());
                 if let Some(confirmed) = self.pending_reactions.remove(&key) {
                     if let Some(cached) = self.messages.get_mut(&key) {
@@ -807,6 +851,7 @@ impl LiveBackend {
                     }
                 }
                 self.last_error = Some(message);
+                }
             }
             WireEvent::MessageEdited { chat_jid, message_id, new_body } => {
                 if let Some(message) = self.messages.get_mut(&(chat_jid, message_id)) {
@@ -899,12 +944,38 @@ impl LiveBackend {
                     self.upsert_channel(channel);
                 }
             }
-            WireEvent::ChannelFollowed { channel } | WireEvent::ChannelInfoUpdated { channel } => {
+            WireEvent::ChannelFollowed { channel } => {
+                self.pending_channel_follows.remove(&channel.jid);
+                self.upsert_channel(channel);
+            }
+            WireEvent::ChannelInfoUpdated { channel } => {
                 self.upsert_channel(channel);
             }
             WireEvent::ChannelInfoFetched { info } => self.upsert_channel(info.channel),
             WireEvent::ChannelUnfollowed { jid } => {
-                self.channels.remove(&jid);
+                // The row stands as a guest so it can be
+                // followed again from the same surface;
+                // removing it would strand the refollow.
+                self.pending_channel_follows.remove(&jid);
+                if let Some(entry) = self.channels.get_mut(&jid) {
+                    entry.channel.following = false;
+                    if let Some(snapshot) = self.channel_snapshot(&jid) {
+                        self.pending.push(PortEvent::ChannelUpdated(snapshot));
+                    }
+                }
+            }
+            WireEvent::ChannelFollowFailed { jid, message }
+            | WireEvent::ChannelUnfollowFailed { jid, message } => {
+                if let Some(previous) = self.pending_channel_follows.remove(&jid) {
+                    if let Some(entry) = self.channels.get_mut(&jid) {
+                        entry.channel.following = previous;
+                        if let Some(snapshot) = self.channel_snapshot(&jid) {
+                            self.pending.push(PortEvent::ChannelUpdated(snapshot));
+                        }
+                    }
+                }
+                self.last_error = Some(message.clone());
+                self.pending.push(PortEvent::ActionFailed(message));
             }
             WireEvent::ChannelMuteSet { jid, muted } => {
                 if let Some(entry) = self.channels.get_mut(&jid) {
@@ -1445,6 +1516,12 @@ impl LiveBackend {
                 seen,
                 author_muted: !live.from_me && self.muted_status_authors.contains(&live.author_jid),
                 own: live.from_me,
+                my_reaction: self
+                    .statuses
+                    .get(&live.id)
+                    .and_then(|entry| entry.status.my_reaction)
+                    .filter(|_| self.pending_status_reactions.contains_key(&live.id))
+                    .or_else(|| live.my_reaction.as_deref().and_then(|emoji| emoji.chars().next())),
             },
             author_jid: live.author_jid,
         };
@@ -1464,6 +1541,7 @@ impl LiveBackend {
             channel: Channel {
                 id,
                 name: live.name,
+                following: live.role != LiveChannelRole::Guest,
                 followers: live.followers,
                 verified: live.verified,
                 // Unread, last post, and activity are roster
@@ -2273,6 +2351,35 @@ impl BackendPort for LiveBackend {
         Ok(())
     }
 
+    fn set_status_reaction(&mut self, id: StatusId, reaction: Option<char>) -> BackendResult<()> {
+        self.poll();
+        let wire_id = self
+            .ids()
+            .status_wire
+            .get(&id)
+            .cloned()
+            .filter(|wire_id| self.statuses.contains_key(wire_id))
+            .ok_or(BackendError::UnknownStatus(id))?;
+        if self.statuses[&wire_id].status.my_reaction == reaction {
+            return Ok(());
+        }
+        let author_jid = self.statuses[&wire_id].author_jid.clone();
+        self.send(WireCommand::React {
+            chat_jid: STATUS_BROADCAST_JID.to_owned(),
+            message_id: wire_id.clone(),
+            sender_jid: Some(author_jid),
+            from_me: false,
+            emoji: reaction.map_or_else(String::new, |emoji| emoji.to_string()),
+        })?;
+        let previous = self.statuses[&wire_id].status.my_reaction;
+        self.pending_status_reactions.entry(wire_id.clone()).or_insert(previous);
+        if let Some(entry) = self.statuses.get_mut(&wire_id) {
+            entry.status.my_reaction = reaction;
+        }
+        self.pending.push(PortEvent::StatusReactionChanged { status_id: id, reaction });
+        Ok(())
+    }
+
     fn channels(&self) -> Vec<Channel> {
         let mut channels: Vec<Channel> =
             self.channels.keys().filter_map(|jid| self.channel_snapshot(jid)).collect();
@@ -2332,6 +2439,34 @@ impl BackendPort for LiveBackend {
         self.send(WireCommand::SetChannelMuted { jid: jid.clone(), muted })?;
         if let Some(entry) = self.channels.get_mut(&jid) {
             entry.channel.muted = muted;
+        }
+        if let Some(snapshot) = self.channel_snapshot(&jid) {
+            self.pending.push(PortEvent::ChannelUpdated(snapshot));
+        }
+        Ok(())
+    }
+
+    fn set_channel_following(&mut self, id: ChannelId, following: bool) -> BackendResult<()> {
+        self.poll();
+        let jid = self
+            .ids()
+            .channel_wire
+            .get(&id)
+            .cloned()
+            .filter(|jid| self.channels.contains_key(jid))
+            .ok_or(BackendError::UnknownChannel(id))?;
+        if self.channels[&jid].channel.following == following {
+            return Ok(());
+        }
+        if following {
+            self.send(WireCommand::FollowChannel { jid: jid.clone() })?;
+        } else {
+            self.send(WireCommand::UnfollowChannel { jid: jid.clone() })?;
+        }
+        let previous = self.channels[&jid].channel.following;
+        self.pending_channel_follows.entry(jid.clone()).or_insert(previous);
+        if let Some(entry) = self.channels.get_mut(&jid) {
+            entry.channel.following = following;
         }
         if let Some(snapshot) = self.channel_snapshot(&jid) {
             self.pending.push(PortEvent::ChannelUpdated(snapshot));
@@ -3315,6 +3450,109 @@ mod tests {
             link_preview: None,
         });
         assert_eq!(status_of(&live, "echo"), MessageStatus::Sent);
+    }
+
+    #[test]
+    fn status_reaction_and_channel_follow_dispatch_exactly_and_roll_back() {
+        let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::StatusReceived {
+            status: Box::new(LiveStatus {
+                id: "st1".to_owned(),
+                author_jid: DM.to_owned(),
+                author_name: Some("Sarah Miller".to_owned()),
+                body: "studio light".to_owned(),
+                timestamp: 1_700_000_300,
+                from_me: false,
+                kind: LiveMessageKind::Text,
+                background_argb: None,
+                reactions: Vec::new(),
+                my_reaction: None,
+                photo_ref: None,
+                photo_thumbnail: None,
+                video_ref: None,
+                video_thumbnail: None,
+                poster_ref: None,
+                video_width: None,
+                video_height: None,
+            }),
+        });
+        let status_id = live.statuses()[0].id;
+        live.drain_events();
+        live.set_status_reaction(status_id, Some('\u{2764}')).unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::React { chat_jid, message_id, sender_jid, from_me, emoji }) => {
+                assert_eq!(chat_jid, STATUS_BROADCAST_JID);
+                assert_eq!(message_id, "st1");
+                assert_eq!(sender_jid.as_deref(), Some(DM));
+                assert!(!from_me);
+                assert_eq!(emoji, "\u{2764}");
+            }
+            other => panic!("expected status react, got {other:?}"),
+        }
+        assert_eq!(live.statuses()[0].my_reaction, Some('\u{2764}'));
+        live.apply_wire_event(WireEvent::ReactionFailed {
+            chat_jid: STATUS_BROADCAST_JID.to_owned(),
+            message_id: "st1".to_owned(),
+            message: "refused".to_owned(),
+        });
+        assert_eq!(live.statuses()[0].my_reaction, None, "the heart rolls back");
+
+        live.apply_wire_event(WireEvent::ChannelsListed {
+            channels: vec![LiveChannel {
+                jid: CHANNEL.to_owned(),
+                name: "City News".to_owned(),
+                description: String::new(),
+                followers: 10,
+                verified: false,
+                role: backend::LiveChannelRole::Guest,
+                muted: false,
+                follower_muted: false,
+                invite_code: None,
+                created_at: 0,
+            }],
+        });
+        let channel_id = live.channels()[0].id;
+        assert!(!live.channels()[0].following);
+        live.set_channel_following(channel_id, true).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::FollowChannel { ref jid }) if jid == CHANNEL
+        ));
+        assert!(live.channels()[0].following);
+        live.apply_wire_event(WireEvent::ChannelFollowFailed {
+            jid: CHANNEL.to_owned(),
+            message: "cannot follow".to_owned(),
+        });
+        assert!(!live.channels()[0].following, "the follow rolls back");
+        assert!(
+            live.drain_events()
+                .contains(&PortEvent::ActionFailed("cannot follow".to_owned()))
+        );
+        // Unfollow keeps the guest row standing.
+        live.set_channel_following(channel_id, true).unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FollowChannel { .. })));
+        live.apply_wire_event(WireEvent::ChannelFollowed {
+            channel: LiveChannel {
+                jid: CHANNEL.to_owned(),
+                name: "City News".to_owned(),
+                description: String::new(),
+                followers: 11,
+                verified: false,
+                role: backend::LiveChannelRole::Follower,
+                muted: false,
+                follower_muted: false,
+                invite_code: None,
+                created_at: 0,
+            },
+        });
+        live.set_channel_following(channel_id, false).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::UnfollowChannel { ref jid }) if jid == CHANNEL
+        ));
+        live.apply_wire_event(WireEvent::ChannelUnfollowed { jid: CHANNEL.to_owned() });
+        assert_eq!(live.channels().len(), 1, "the guest row stands");
+        assert!(!live.channels()[0].following);
     }
 
     #[test]

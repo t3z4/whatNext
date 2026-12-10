@@ -715,7 +715,6 @@ pub struct Shell {
     channels_favorites: HashSet<String>,
     channels_follower_muted: HashSet<String>,
     channels_blocked: HashSet<String>,
-    channels_unfollowed: HashSet<String>,
     /// My reaction per channel post id.
     channel_reactions: HashMap<String, String>,
     communities_state: CommunitiesState,
@@ -869,7 +868,6 @@ impl Shell {
             channels_favorites: HashSet::new(),
             channels_follower_muted: HashSet::new(),
             channels_blocked: HashSet::new(),
-            channels_unfollowed: HashSet::new(),
             channel_reactions: HashMap::new(),
             communities_state: CommunitiesState::default(),
             new_chat_state: NewChatState::new(),
@@ -1130,6 +1128,7 @@ impl Shell {
                 | BackendEvent::OwnStatusChanged(_)
                 | BackendEvent::OwnStatusDeleted(_)
                 | BackendEvent::StatusSeen(_)
+                | BackendEvent::StatusReactionChanged { .. }
                 | BackendEvent::ChannelUpdated(_)
                 | BackendEvent::CommunityUpdated(_) => {}
             }
@@ -2365,7 +2364,7 @@ impl Shell {
                     viewed: update.seen,
                     viewers: Vec::new(),
                     reactions: Vec::new(),
-                    my_reaction: None,
+                    my_reaction: update.my_reaction.map(|emoji| emoji.to_string()),
                 }
             })
             .collect();
@@ -2623,7 +2622,20 @@ impl Shell {
                 cx.notify();
             }
             StatusAction::RetryFeed => self.unavailable("Status refresh", cx),
-            StatusAction::ReactHeart { .. } => self.unavailable("Status reactions", cx),
+            StatusAction::ReactHeart { id, active, .. } => {
+                if let Ok(raw) = id.parse::<u32>() {
+                    let next = if active { None } else { Some('\u{2764}') };
+                    match self.backend.set_status_reaction(StatusId(raw), next) {
+                        Ok(()) => {
+                            self.drain_backend_events();
+                            cx.notify();
+                        }
+                        Err(error) => {
+                            self.toast(ToastKind::Info, error.to_string(), None, cx);
+                        }
+                    }
+                }
+            }
             _ => self.unavailable("Status action", cx),
         }
         self.ensure_status_timer(cx);
@@ -2638,10 +2650,10 @@ impl Shell {
             .map(|channel| {
                 let id = channel.id.0.to_string();
                 channels::ChannelEntry {
-                    role: if self.channels_unfollowed.contains(&id) {
-                        channels::Role::Guest
-                    } else {
+                    role: if channel.following {
                         channels::Role::Follower
+                    } else {
+                        channels::Role::Guest
                     },
                     muted: channel.muted,
                     follower_muted: self.channels_follower_muted.contains(&id),
@@ -2815,8 +2827,17 @@ impl Shell {
         match action {
             ChannelsAction::Back => self.go(Destination::Chats, cx),
             ChannelsAction::Follow(id) => {
-                self.channels_state.note_follow_failed(&id);
-                self.unavailable("Follow channel", cx);
+                let followed = id
+                    .parse::<u32>()
+                    .ok()
+                    .is_some_and(|raw| self.backend.set_channel_following(ChannelId(raw), true).is_ok());
+                if followed {
+                    self.drain_backend_events();
+                    cx.notify();
+                } else {
+                    self.channels_state.note_follow_failed(&id);
+                    self.unavailable("Follow channel", cx);
+                }
             }
             ChannelsAction::SetMuted { id, muted, .. } => {
                 if let Ok(raw) = id.parse::<u32>() {
@@ -2845,7 +2866,10 @@ impl Shell {
             }
             ChannelsAction::ConfirmAccept(confirm) => match confirm {
                 channels::Confirm::Unfollow { id, .. } => {
-                    self.channels_unfollowed.insert(id);
+                    if let Ok(raw) = id.parse::<u32>() {
+                        let _ = self.backend.set_channel_following(ChannelId(raw), false);
+                        self.drain_backend_events();
+                    }
                     cx.notify();
                 }
                 channels::Confirm::Block { id, .. } => {

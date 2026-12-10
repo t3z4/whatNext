@@ -345,12 +345,19 @@ pub struct StatusUpdate {
     /// no seen state of their own and never count toward
     /// the unseen badge.
     pub own: bool,
+    /// My reaction on this update, when one stands. The
+    /// wire `LiveStatus.my_reaction`, first glyph; the
+    /// viewer's heart paints active from it.
+    pub my_reaction: Option<char>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Channel {
     pub id: ChannelId,
     pub name: String,
+    /// Whether this account follows the channel. The wire
+    /// role whole: guest is the only unfollowed standing.
+    pub following: bool,
     pub followers: u64,
     pub verified: bool,
     pub unread_count: u32,
@@ -618,6 +625,7 @@ impl DemoModel {
                 seen: false,
                 author_muted: false,
                 own: false,
+                my_reaction: None,
             },
             StatusUpdate {
                 id: StatusId(2),
@@ -627,6 +635,7 @@ impl DemoModel {
                 seen: false,
                 author_muted: false,
                 own: false,
+                my_reaction: None,
             },
             StatusUpdate {
                 id: StatusId(3),
@@ -636,6 +645,7 @@ impl DemoModel {
                 seen: true,
                 author_muted: false,
                 own: false,
+                my_reaction: None,
             },
             StatusUpdate {
                 id: StatusId(4),
@@ -645,6 +655,7 @@ impl DemoModel {
                 seen: false,
                 author_muted: true,
                 own: false,
+                my_reaction: None,
             },
         ];
 
@@ -660,12 +671,14 @@ impl DemoModel {
             seen: true,
             author_muted: false,
             own: true,
+            my_reaction: None,
         }];
 
         let channels = vec![
             Channel {
                 id: ChannelId(1),
                 name: "whatNext Updates".to_owned(),
+                following: true,
                 followers: 12_480,
                 verified: true,
                 unread_count: 2,
@@ -676,6 +689,7 @@ impl DemoModel {
             Channel {
                 id: ChannelId(2),
                 name: "Rust Weekly".to_owned(),
+                following: true,
                 followers: 98_200,
                 verified: true,
                 unread_count: 0,
@@ -1290,6 +1304,19 @@ impl DemoModel {
     // -- channels and communities -------------------------------------------
 
     #[must_use]
+    /// Sets or clears my reaction on one feed status.
+    /// `false` for an unknown id or an own update, which
+    /// native never reacts to.
+    pub fn set_status_reaction(&mut self, id: StatusId, reaction: Option<char>) -> bool {
+        match self.statuses.iter_mut().find(|status| status.id == id) {
+            Some(status) => {
+                status.my_reaction = reaction;
+                true
+            }
+            None => false,
+        }
+    }
+
     pub fn channels(&self) -> &[Channel] {
         &self.channels
     }
@@ -1324,6 +1351,18 @@ impl DemoModel {
     }
 
     #[must_use]
+    /// Follows or unfollows one channel. `false` for an
+    /// unknown id.
+    pub fn set_channel_following(&mut self, id: ChannelId, following: bool) -> bool {
+        match self.channels.iter_mut().find(|channel| channel.id == id) {
+            Some(channel) => {
+                channel.following = following;
+                true
+            }
+            None => false,
+        }
+    }
+
     pub fn communities(&self) -> &[Community] {
         &self.communities
     }
