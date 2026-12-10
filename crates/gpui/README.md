@@ -45,7 +45,7 @@ The pinned GPUI stack ships no Linux headless renderer
 (`current_headless_renderer` is macOS-only, the Linux headless
 window draws nothing, and Xvfb paints black), so `src/shots.rs`
 implements the public `PlatformHeadlessRenderer` seam on the
-CPU and captures the core surfaces through `HeadlessAppContext`
+CPU and captures every surface through `HeadlessAppContext`
 with the real Cosmic text system:
 
 ```sh
@@ -54,8 +54,12 @@ WHATNEXT_SHOTS_DIR=evidence/gpui cargo test -p gpui-app \
   -- --ignored --nocapture
 ```
 
-That writes shell (dark, desktop and mobile) plus chat list,
-conversation, settings and status in light and dark as PNGs
+That writes 46 PNGs: shell (dark, desktop and mobile) plus 22
+module surfaces in light and dark (chat list, conversation,
+settings root and sub-pages, status, channels, communities,
+calls, new chat, search, media gallery and viewer, business,
+connect, info drawer, drawer-push composition, composer emoji
+picker and attach menu)
 (device pixels are 2x the logical size; the test window scale
 factor is fixed at 2.0), with scene and pixel statistics per
 shot in `shots-report.txt`. Approximations and the measured
