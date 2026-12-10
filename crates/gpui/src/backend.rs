@@ -3868,6 +3868,9 @@ impl BackendPort for DemoBackend {
 
     fn fetch_video(&mut self, id: MessageId) -> BackendResult<()> {
         let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
+        if message.kind != crate::model::MessageKind::Video {
+            return Err(BackendError::Invalid("That message is not a video."));
+        }
         if message.view_once {
             return Err(BackendError::Invalid(
                 "View once video. For your privacy, it opens only on your phone.",
@@ -5599,6 +5602,18 @@ mod tests {
         let after = backend.messages(ChatId(1)).unwrap();
         let after = after.iter().find(|message| message.id == photo.id).unwrap();
         assert_eq!(after.media_bytes, photo.media_bytes, "demo bytes stand");
+        // fetch_video refuses a photo by kind, and the
+        // demo video fixture by test mode, queueing
+        // nothing either way.
+        let refused = backend.fetch_video(photo.id).unwrap_err();
+        assert!(refused.to_string().contains("not a video"), "{refused}");
+        let video = messages
+            .iter()
+            .find(|message| message.kind == crate::model::MessageKind::Video)
+            .expect("demo dataset carries a video");
+        let refused = backend.fetch_video(video.id).unwrap_err();
+        assert!(refused.to_string().contains("test mode"), "{refused}");
+        assert!(backend.drain_events().is_empty());
     }
 
     #[test]

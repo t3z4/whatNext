@@ -554,6 +554,39 @@ fn sync_connect_qr(state: &mut platform::ConnectState, payload: Option<String>) 
     }
 }
 
+/// Whether the conversation video pump must stand: a
+/// stage already born pumps, and a shown video whose
+/// fetch is still in flight keeps a waiting pump so the
+/// frame presents the moment its source lands, with no
+/// navigation needed to revive it. A settled poster
+/// (ready with no source, or failed) waits for the
+/// viewer's own fetch gesture instead of spinning.
+fn conv_video_timer_wanted(stage_present: bool, fetch: Option<ModelStatusFetch>) -> bool {
+    stage_present || fetch == Some(ModelStatusFetch::Loading)
+}
+
+/// What one key asks of the open media viewer. Arrows
+/// step and then resync the player, Activate toggles
+/// the real player (or fetches the shown video), and
+/// both are consumed inside the viewer so they never
+/// fall through to a text field standing behind it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ViewerKeyAction {
+    Step,
+    TogglePlay,
+    Escape,
+    Pass,
+}
+
+fn viewer_key_action(nav: NavKey) -> ViewerKeyAction {
+    match nav {
+        NavKey::Left | NavKey::Right => ViewerKeyAction::Step,
+        NavKey::Activate => ViewerKeyAction::TogglePlay,
+        NavKey::Escape => ViewerKeyAction::Escape,
+        _ => ViewerKeyAction::Pass,
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Navigation vocabulary
 // ---------------------------------------------------------------------------
@@ -2036,6 +2069,11 @@ impl Shell {
                     if shell.drain_backend_events() {
                         cx.notify();
                     }
+                    // A video source that landed in the
+                    // drain above stands a stage with no
+                    // pump yet; the poll holds the context
+                    // the drain lacks, so it arms the timer.
+                    shell.ensure_conv_video_timer(cx);
                     true
                 })
                 .unwrap_or(false);
@@ -4820,6 +4858,10 @@ impl Shell {
                     }
                     self.platform.drawer_open = false;
                     self.go(Destination::Surface(Surface::Media), cx);
+                    // A video opened from the dock fetches
+                    // and stages like one opened from its
+                    // tile, never a poster waiting on a tap.
+                    self.sync_conv_video(cx);
                 }
             }
             InfoAction::OpenMember(index) => {
@@ -8740,7 +8782,12 @@ impl Shell {
                     self.gallery_state.open_viewer(&item).then_some(())
                 });
                 match opened {
-                    Some(()) => self.go(Destination::Surface(Surface::Media), cx),
+                    Some(()) => {
+                        self.go(Destination::Surface(Surface::Media), cx);
+                        // A channel video fetches and stages
+                        // on open, the conversation rule.
+                        self.sync_conv_video(cx);
+                    }
                     None => self.unavailable("Open post media", cx),
                 }
             }
@@ -10589,6 +10636,7 @@ impl Shell {
                 // Closing drops the player: playback
                 // pauses by removal and the worker stops.
                 self.conv_video = None;
+                self.conv_video_timer = None;
                 self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
                 cx.notify();
             }
@@ -10613,19 +10661,22 @@ impl Shell {
             MediaAction::ViewerTogglePlay => {
                 // With a player standing the disc toggles
                 // it; without one it is the fetch or retry
-                // gesture for the shown video.
-                if let Some(stage) = &mut self.conv_video {
-                    stage.apply(VideoTransportAction::TogglePlay);
-                } else if let Some(viewer) = &self.gallery_state.viewer {
-                    let id = MessageId(viewer.current.0);
-                    self.fetch_conv_video(id, cx);
-                }
-                cx.notify();
-            }
-            MediaAction::ViewerSeekBy(delta) => {
-                if let Some(stage) = &mut self.conv_video {
-                    let target = stage.transport().position_secs + f64::from(delta);
-                    stage.apply(VideoTransportAction::Seek(target.max(0.0)));
+                // gesture for the shown video. A photo
+                // standing in the viewer fetches nothing.
+                let toggled = match &mut self.conv_video {
+                    Some(stage) => {
+                        stage.apply(VideoTransportAction::TogglePlay);
+                        true
+                    }
+                    None => false,
+                };
+                if toggled {
+                    self.ensure_conv_video_timer(cx);
+                } else if self.viewer_video_fetch().is_some() {
+                    if let Some(viewer) = &self.gallery_state.viewer {
+                        let id = MessageId(viewer.current.0);
+                        self.fetch_conv_video(id, cx);
+                    }
                 }
                 cx.notify();
             }
@@ -11427,7 +11478,9 @@ impl Shell {
             self.gallery_state.open_viewer(item);
         }
         self.go(Destination::Surface(Surface::Media), cx);
-        self.fetch_conv_video(id, cx);
+        // One sync fetches a poster-standing video or
+        // stages a landed source; asking twice would
+        // toast a refusal twice in demo.
         self.sync_conv_video(cx);
         cx.notify();
     }
@@ -11517,11 +11570,30 @@ impl Shell {
         })
     }
 
+    /// The fetch state of the video the viewer shows,
+    /// or `None` when it shows anything else. View-once
+    /// video never stands in the viewer and never
+    /// counts here either.
+    fn viewer_video_fetch(&self) -> Option<ModelStatusFetch> {
+        let viewer = self.gallery_state.viewer.as_ref()?;
+        self.model()
+            .message(MessageId(viewer.current.0))
+            .filter(|message| message.kind == MessageKind::Video && !message.view_once)
+            .map(|message| message.video_fetch)
+    }
+
     /// Drive the conversation video stage on the frame
-    /// cadence while it stands; the task ends with the
-    /// stage or the viewer.
+    /// cadence while it stands, and keep a waiting pump
+    /// while the shown video's fetch is in flight: the
+    /// source lands through the backend drain, which
+    /// holds no context to arm a timer with, so the
+    /// waiting pump syncs the player itself each tick
+    /// and presents the first frame when it arrives.
+    /// The task ends with the viewer, or once the shown
+    /// item settles on its poster with no stage.
     fn ensure_conv_video_timer(&mut self, cx: &mut Context<Self>) {
-        if self.conv_video.is_none() {
+        self.sync_conv_video_player();
+        if !conv_video_timer_wanted(self.conv_video.is_some(), self.viewer_video_fetch()) {
             self.conv_video_timer = None;
             return;
         }
@@ -11532,8 +11604,19 @@ impl Shell {
             cx.background_executor().timer(Duration::from_millis(33)).await;
             let keep = this
                 .update(cx, |shell, cx| {
-                    if shell.gallery_state.viewer.is_none() || shell.conv_video.is_none() {
+                    if shell.gallery_state.viewer.is_none() {
                         shell.conv_video = None;
+                        shell.conv_video_timer = None;
+                        return false;
+                    }
+                    // A source that landed since the last
+                    // tick births its stage here; stepping
+                    // to another item drops the old one.
+                    shell.sync_conv_video_player();
+                    if !conv_video_timer_wanted(
+                        shell.conv_video.is_some(),
+                        shell.viewer_video_fetch(),
+                    ) {
                         shell.conv_video_timer = None;
                         return false;
                     }
@@ -12972,6 +13055,12 @@ impl Shell {
         {
             // Menu, viewer, then selection unwind inside
             // the gallery before the destination itself.
+            // A viewer that just closed drops its player
+            // and pump with it.
+            if self.gallery_state.viewer.is_none() {
+                self.conv_video = None;
+                self.conv_video_timer = None;
+            }
         } else if self.text_target == TextTarget::ChatSearch {
             self.text_target = TextTarget::None;
             self.search_text.clear();
@@ -13206,22 +13295,39 @@ impl Shell {
 
         if self.gallery_state.viewer.is_some() {
             if let Some(nav) = nav {
-                let items = self.media_items();
-                let viewable = self.gallery_state.viewable_ids(&items);
-                let consumed = self
-                    .gallery_state
-                    .viewer
-                    .as_mut()
-                    .is_some_and(|viewer| viewer.handle_key(nav, &viewable));
-                if consumed {
-                    cx.notify();
-                    cx.stop_propagation();
-                    return;
-                }
-                if nav == NavKey::Escape {
-                    self.escape(cx);
-                    cx.stop_propagation();
-                    return;
+                match viewer_key_action(nav) {
+                    ViewerKeyAction::Step => {
+                        let items = self.media_items();
+                        let viewable = self.gallery_state.viewable_ids(&items);
+                        if let Some(viewer) = &mut self.gallery_state.viewer {
+                            viewer.handle_key(nav, &viewable);
+                        }
+                        // Stepping resyncs the player the
+                        // click path does: the old video
+                        // stops with its stage and the new
+                        // one fetches or stages, even at the
+                        // walk's edge where nothing moved.
+                        self.sync_conv_video(cx);
+                        cx.notify();
+                        cx.stop_propagation();
+                        return;
+                    }
+                    ViewerKeyAction::TogglePlay => {
+                        // Space and Enter toggle the real
+                        // player, or fetch the shown video
+                        // standing on its poster, and are
+                        // consumed here so they never submit
+                        // a text field behind the viewer.
+                        self.on_media_action(MediaAction::ViewerTogglePlay, cx);
+                        cx.stop_propagation();
+                        return;
+                    }
+                    ViewerKeyAction::Escape => {
+                        self.escape(cx);
+                        cx.stop_propagation();
+                        return;
+                    }
+                    ViewerKeyAction::Pass => {}
                 }
             }
         }
@@ -16302,6 +16408,35 @@ mod tests {
         assert_eq!(stepped_chat(&visible, None, 1), Some(ChatId(1)));
         assert_eq!(stepped_chat(&visible, Some(ChatId(9)), 1), Some(ChatId(1)));
         assert_eq!(stepped_chat(&[], Some(ChatId(1)), 1), None);
+    }
+
+    #[test]
+    fn conv_video_pump_waits_for_an_in_flight_fetch() {
+        // The regression: a fetch started on the poster
+        // with no stage yet must keep the pump standing,
+        // or the landed source never presents a frame.
+        assert!(conv_video_timer_wanted(false, Some(ModelStatusFetch::Loading)));
+        // A born stage pumps whatever the fetch settled.
+        assert!(conv_video_timer_wanted(true, Some(ModelStatusFetch::Ready)));
+        assert!(conv_video_timer_wanted(true, None));
+        // A settled poster and a photo standing in the
+        // viewer spin no pump.
+        assert!(!conv_video_timer_wanted(false, Some(ModelStatusFetch::Ready)));
+        assert!(!conv_video_timer_wanted(false, Some(ModelStatusFetch::Failed)));
+        assert!(!conv_video_timer_wanted(false, Some(ModelStatusFetch::Idle)));
+        assert!(!conv_video_timer_wanted(false, None));
+    }
+
+    #[test]
+    fn viewer_keys_step_toggle_and_escape_inside_the_viewer() {
+        assert_eq!(viewer_key_action(NavKey::Left), ViewerKeyAction::Step);
+        assert_eq!(viewer_key_action(NavKey::Right), ViewerKeyAction::Step);
+        // Space and Enter arrive as Activate and toggle
+        // the player instead of reaching a text field.
+        assert_eq!(viewer_key_action(NavKey::Activate), ViewerKeyAction::TogglePlay);
+        assert_eq!(viewer_key_action(NavKey::Escape), ViewerKeyAction::Escape);
+        assert_eq!(viewer_key_action(NavKey::Tab), ViewerKeyAction::Pass);
+        assert_eq!(viewer_key_action(NavKey::Char('a')), ViewerKeyAction::Pass);
     }
 
     #[test]

@@ -4009,10 +4009,22 @@ impl LiveBackend {
         // view-once.
         let previous_fetch =
             self.message_meta.get(&key).map_or(PhotoFetch::Idle, |meta| meta.photo_fetch);
+        let previous_poster_fetch =
+            self.message_meta.get(&key).map_or(PhotoFetch::Idle, |meta| meta.poster_fetch);
+        // A landed poster is fetched pixels too: it
+        // survives a re-upsert whose payload carries no
+        // thumbnail, or the tile would stand on its
+        // placeholder forever with the poster fetch
+        // already settled loaded and never re-asked.
         let media_bytes = if live.view_once {
             None
-        } else if previous_fetch == PhotoFetch::Loaded {
-            self.messages.get(&key).and_then(|message| message.media_bytes.clone())
+        } else if previous_fetch == PhotoFetch::Loaded
+            || previous_poster_fetch == PhotoFetch::Loaded
+        {
+            self.messages
+                .get(&key)
+                .and_then(|message| message.media_bytes.clone())
+                .or_else(|| wire_thumbnail(&live))
         } else {
             wire_thumbnail(&live)
         };
@@ -4042,8 +4054,19 @@ impl LiveBackend {
                     (message.video_source.clone(), message.video_fetch)
                 })
         };
-        let previous_poster_fetch =
-            self.message_meta.get(&key).map_or(PhotoFetch::Idle, |meta| meta.poster_fetch);
+        // A loaded fetch with no bytes standing is not
+        // loaded at all: settle it back to idle so the
+        // next shown row asks again instead of trusting
+        // a state whose pixels are gone.
+        let settled_fetch = |fetch: PhotoFetch| {
+            if live.view_once || (fetch == PhotoFetch::Loaded && media_bytes.is_none()) {
+                PhotoFetch::Idle
+            } else {
+                fetch
+            }
+        };
+        let photo_fetch = settled_fetch(previous_fetch);
+        let poster_fetch = settled_fetch(previous_poster_fetch);
         let message = Message {
             id,
             chat_id,
@@ -4085,7 +4108,7 @@ impl LiveBackend {
                 // photo keeps none, so nothing here can
                 // fetch it later by accident.
                 photo_ref: if live.view_once { None } else { live.photo_ref.clone() },
-                photo_fetch: if live.view_once { PhotoFetch::Idle } else { previous_fetch },
+                photo_fetch,
                 is_voice: matches!(
                     live.kind,
                     LiveMessageKind::Media { media: MediaKind::Voice, .. }
@@ -4097,7 +4120,7 @@ impl LiveBackend {
                 ),
                 video_ref: if live.view_once { None } else { live.video_ref.clone() },
                 poster_ref: if live.view_once { None } else { live.poster_ref.clone() },
-                poster_fetch: if live.view_once { PhotoFetch::Idle } else { previous_poster_fetch },
+                poster_fetch,
                 server_id: live.server_id,
                 poll: match &live.kind {
                     LiveMessageKind::Poll { question, options, multiple, my_votes, .. } => {
@@ -6229,6 +6252,9 @@ impl BackendPort for LiveBackend {
         let Some(message) = self.messages.get(&key) else {
             return Err(BackendError::UnknownMessage(id));
         };
+        if message.kind != MessageKind::Video {
+            return Err(BackendError::Invalid("That message is not a video."));
+        }
         if message.view_once {
             return Err(BackendError::Invalid(
                 "View once video. For your privacy, it opens only on your phone.",
@@ -13781,6 +13807,55 @@ mod tests {
         let once =
             live.messages(chat_id).unwrap().into_iter().find(|message| message.view_once).unwrap();
         assert!(once.video_source.is_none(), "sealed source dropped");
+    }
+
+    #[test]
+    fn fetched_poster_survives_reupsert_and_non_video_fetch_refuses() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        // A video whose payload carried no thumbnail asks
+        // for its hosted poster once.
+        let video = media_message("v1", MediaKind::Video, 1_700_000_400);
+        live.apply_wire_event(WireEvent::MessageUpsert(video));
+        let message = live.messages(chat_id).unwrap().pop().unwrap();
+        assert!(message.media_bytes.is_none());
+        live.request_video_posters(&[message.id]).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 1, "one FetchVideoPoster");
+        live.apply_wire_event(WireEvent::VideoPosterBytes {
+            chat_jid: DM.to_owned(),
+            message_id: "v1".to_owned(),
+            bytes: vec![0xff, 0xd8, 7, 7],
+        });
+        let message = live.messages(chat_id).unwrap().pop().unwrap();
+        assert_eq!(message.media_bytes.as_deref(), Some(&[0xff, 0xd8, 7, 7][..]));
+        // A re-upsert with no thumbnail in its payload (a
+        // reaction or receipt landing) keeps the fetched
+        // poster instead of blanking the tile for good.
+        let mut again = media_message("v1", MediaKind::Video, 1_700_000_400);
+        again.my_reaction = Some("\u{2764}".to_owned());
+        live.apply_wire_event(WireEvent::MessageUpsert(again));
+        let message = live.messages(chat_id).unwrap().pop().unwrap();
+        assert_eq!(
+            message.media_bytes.as_deref(),
+            Some(&[0xff, 0xd8, 7, 7][..]),
+            "poster survives the re-upsert"
+        );
+        // The settled poster is not asked for again.
+        live.request_video_posters(&[message.id]).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 0);
+
+        // fetch_video on a non-video refuses before any
+        // dispatch, whatever the caller asked.
+        let photo = media_message("p1", MediaKind::Photo, 1_700_000_460);
+        live.apply_wire_event(WireEvent::MessageUpsert(photo));
+        let photo = live
+            .messages(chat_id)
+            .unwrap()
+            .into_iter()
+            .find(|message| message.kind == MessageKind::Image)
+            .unwrap();
+        let refused = live.fetch_video(photo.id).unwrap_err();
+        assert!(refused.to_string().contains("not a video"), "{refused}");
+        assert_eq!(cmd_rx.try_iter().count(), 0, "no FetchVideo dispatched");
     }
 
     #[test]

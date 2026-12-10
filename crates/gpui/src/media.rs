@@ -2148,8 +2148,6 @@ pub enum MediaAction {
     /// The stage play disc on a video with no player
     /// yet: fetch (or retry) its moving picture.
     ViewerTogglePlay,
-    /// Seek by whole seconds from the keyboard.
-    ViewerSeekBy(i32),
     /// One gesture on the real video transport bar
     /// (play or pause, seek, mute), applied to the
     /// caller's player.
