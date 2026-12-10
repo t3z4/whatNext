@@ -1,0 +1,1461 @@
+//! GPUI entity adapter for [`ComposerState`]: the platform glue the
+//! pure state module deliberately does not own.
+//!
+//! Wiring the shell still owes (not done here, this file is one
+//! module): declare `mod composer_view;`, call
+//! [`register_key_bindings`] once at startup, create the entity with
+//! `cx.new(ComposerView::new)`, subscribe to [`ComposerEvent`], feed
+//! mention candidates with [`ComposerView::set_mentions`], and keep
+//! the scheme current with [`ComposerView::set_scheme`].
+//!
+//! API basis, read before writing: docs.rs/gpui-ce (the crate
+//! `Cargo.toml` pins as `gpui = { package = "gpui-ce", version =
+//! "0.2" }`), trait `EntityInputHandler`, its worked example
+//! (`canvas` paint calling `Window::handle_input(&focus_handle,
+//! ElementInputHandler::new(bounds, view), cx)`), the keyboard
+//! guide (`actions!`, `KeyBinding::new(key, action, Some(context))`,
+//! `App::bind_keys`, `key_context` + `track_focus` + `on_action`,
+//! `secondary` modifier, key names `enter`/`backspace`/`left`),
+//! the text-input guide (typed text and IME arrive through the
+//! input handler, editing commands through key bindings; UTF-16
+//! ranges at the platform boundary), `ClipboardItem`
+//! (`new_string`, `text()`, `entries()`, `App::read_from_clipboard`
+//! / `App::write_to_clipboard`), `ClipboardEntry`
+//! (`String`/`Image`/`ExternalPaths`), `ExternalPaths(pub
+//! SmallVec<[PathBuf; 2]>)`, `StatefulInteractiveElement`
+//! (`role`, `aria_label`, `aria_description`, `aria_value`,
+//! `aria_placeholder`, `aria_selected`; all need an `id` first),
+//! `Role::{MultilineTextInput, Button, ListBox, ListBoxOption,
+//! Toolbar}`, and `Focusable::focus_handle`.
+//!
+//! UNVERIFIED against gpui-ce 0.2 specifically (checked in the
+//! latest docs and upstream-shaped examples, not compiled; no
+//! build runs on this VM, the Upstash gate decides):
+//! - `Context` dereferencing to `App` for `cx.focus_handle()`,
+//!   `cx.read_from_clipboard()`, `cx.write_to_clipboard(..)` and
+//!   `cx.propagate()` inside action handlers.
+//! - `Window::notify_text_input_changed(&FocusHandle)` and
+//!   `Window::notify_text_selection_changed(&FocusHandle)`
+//!   signatures (the docs name the methods; the argument shape
+//!   comes from an upstream example).
+//! - `cx.emit(..)` for `EventEmitter` entities.
+//! - Style builders beyond the ones `main.rs`/`primitives.rs`
+//!   already use: `bottom`, `left_0`, `top_0`, `border_b_1`,
+//!   `cursor_text`, `overflow_y_scroll`, `max_h`, `min_h`,
+//!   `min_w`, `flex_none`, `items_end`; plus `Pixels::as_f32`,
+//!   `Pixels` addition/subtraction, and the public
+//!   `Bounds { origin, size }` / `Point { x, y }` fields.
+//! - `bounds_for_range` / `character_index_for_point` geometry:
+//!   approximated from the last painted field bounds and the type
+//!   ladder, not shaped text. Candidate-window placement is rough
+//!   until a shaped-line cache lands; the ranges themselves are
+//!   exact UTF-16 forwards into `ComposerState`.
+//! - Button glyphs are text placeholders. Native parity needs the
+//!   WDS SVG paths; no icon asset exists in the spike yet.
+//! - Formatting shortcuts (`secondary-b/i`, `secondary-shift-x/m`)
+//!   are a local choice, not a measured native binding.
+
+use std::cell::RefCell;
+use std::ops::Range;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use gpui::{
+    actions, canvas, div, prelude::*, px, App, Bounds, ClipboardEntry, ClipboardItem, Context,
+    ElementInputHandler, EntityInputHandler, EventEmitter, FocusHandle, Focusable, KeyBinding,
+    Pixels, Point, Role, UTF16Selection, Window,
+};
+
+use crate::composer::{
+    Clipboard, ClipboardPayload, ComposerState, Format, PasteOutcome, TextDirection,
+};
+use crate::theme::{Scheme, Theme};
+
+/// Key context every composer binding is scoped to. The root
+/// element declares it; a mismatch here is silent, so it lives in
+/// one constant shared by registration and render.
+pub const KEY_CONTEXT: &str = "Composer";
+
+actions!(
+    composer,
+    [
+        Send,
+        NewLine,
+        Backspace,
+        Delete,
+        DeleteWordBackward,
+        DeleteWordForward,
+        Left,
+        Right,
+        Up,
+        Down,
+        SelectLeft,
+        SelectRight,
+        SelectUp,
+        SelectDown,
+        WordLeft,
+        WordRight,
+        SelectWordLeft,
+        SelectWordRight,
+        LineStart,
+        LineEnd,
+        SelectLineStart,
+        SelectLineEnd,
+        DocumentStart,
+        DocumentEnd,
+        SelectDocumentStart,
+        SelectDocumentEnd,
+        SelectAll,
+        Undo,
+        Redo,
+        Copy,
+        Cut,
+        Paste,
+        CompleteMention,
+        DismissPopup,
+        ToggleBold,
+        ToggleItalic,
+        ToggleStrikethrough,
+        ToggleMonospace,
+        ToggleFormattingToolbar
+    ]
+);
+
+/// Install the editing key bindings. Call once at startup, before
+/// opening a window; typing itself needs no binding, it arrives
+/// through `EntityInputHandler`.
+pub fn register_key_bindings(cx: &mut App) {
+    let context = Some(KEY_CONTEXT);
+    cx.bind_keys([
+        KeyBinding::new("enter", Send, context),
+        KeyBinding::new("shift-enter", NewLine, context),
+        KeyBinding::new("backspace", Backspace, context),
+        KeyBinding::new("delete", Delete, context),
+        KeyBinding::new("alt-backspace", DeleteWordBackward, context),
+        KeyBinding::new("secondary-backspace", DeleteWordBackward, context),
+        KeyBinding::new("alt-delete", DeleteWordForward, context),
+        KeyBinding::new("left", Left, context),
+        KeyBinding::new("right", Right, context),
+        KeyBinding::new("up", Up, context),
+        KeyBinding::new("down", Down, context),
+        KeyBinding::new("shift-left", SelectLeft, context),
+        KeyBinding::new("shift-right", SelectRight, context),
+        KeyBinding::new("shift-up", SelectUp, context),
+        KeyBinding::new("shift-down", SelectDown, context),
+        KeyBinding::new("alt-left", WordLeft, context),
+        KeyBinding::new("alt-right", WordRight, context),
+        KeyBinding::new("alt-shift-left", SelectWordLeft, context),
+        KeyBinding::new("alt-shift-right", SelectWordRight, context),
+        KeyBinding::new("home", LineStart, context),
+        KeyBinding::new("end", LineEnd, context),
+        KeyBinding::new("shift-home", SelectLineStart, context),
+        KeyBinding::new("shift-end", SelectLineEnd, context),
+        KeyBinding::new("secondary-left", LineStart, context),
+        KeyBinding::new("secondary-right", LineEnd, context),
+        KeyBinding::new("secondary-shift-left", SelectLineStart, context),
+        KeyBinding::new("secondary-shift-right", SelectLineEnd, context),
+        KeyBinding::new("secondary-home", DocumentStart, context),
+        KeyBinding::new("secondary-end", DocumentEnd, context),
+        KeyBinding::new("secondary-shift-home", SelectDocumentStart, context),
+        KeyBinding::new("secondary-shift-end", SelectDocumentEnd, context),
+        KeyBinding::new("secondary-a", SelectAll, context),
+        KeyBinding::new("secondary-z", Undo, context),
+        KeyBinding::new("secondary-shift-z", Redo, context),
+        KeyBinding::new("secondary-y", Redo, context),
+        KeyBinding::new("secondary-c", Copy, context),
+        KeyBinding::new("secondary-x", Cut, context),
+        KeyBinding::new("secondary-v", Paste, context),
+        KeyBinding::new("tab", CompleteMention, context),
+        KeyBinding::new("escape", DismissPopup, context),
+        KeyBinding::new("secondary-b", ToggleBold, context),
+        KeyBinding::new("secondary-i", ToggleItalic, context),
+        KeyBinding::new("secondary-shift-x", ToggleStrikethrough, context),
+        KeyBinding::new("secondary-shift-m", ToggleMonospace, context),
+        KeyBinding::new("secondary-shift-f", ToggleFormattingToolbar, context),
+    ]);
+}
+
+/// One `@mention` candidate the caller supplies. The view filters
+/// by the active query; it never invents participants.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MentionCandidate {
+    /// Display name inserted after `@`.
+    pub name: String,
+    /// Secondary line (phone, about). Empty hides the line.
+    pub detail: String,
+}
+
+impl MentionCandidate {
+    pub fn new(name: impl Into<String>, detail: impl Into<String>) -> Self {
+        Self { name: name.into(), detail: detail.into() }
+    }
+}
+
+/// What the composer asks its owner to do. Text edits also emit
+/// [`ComposerEvent::Changed`] so drafts and the mic/send switch in
+/// the shell stay current without polling.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ComposerEvent {
+    /// Enter or the send button, with the trimmed message. The
+    /// composer is already cleared when this arrives.
+    Send(String),
+    /// Attach button. The owner opens the picker and stages files.
+    AttachRequested,
+    /// Mic button, shown only while there is nothing to send.
+    MicPressed,
+    /// Emoji button toggled; the owner shows or hides its picker
+    /// and calls [`ComposerView::insert_emoji`] on a pick.
+    EmojiToggled(bool),
+    /// Files pasted from the clipboard, for attachment staging.
+    /// The text was left untouched.
+    PasteAttachments(Vec<PathBuf>),
+    /// Text, selection, or composition changed.
+    Changed,
+}
+
+/// Which primary action the round button currently is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PrimaryAction {
+    Mic,
+    Send,
+}
+
+/// Mic while the field holds nothing sendable, send otherwise.
+/// The same predicate Enter uses, so the button and the key can
+/// never disagree.
+pub fn primary_action(state: &ComposerState) -> PrimaryAction {
+    if state.can_send() {
+        PrimaryAction::Send
+    } else {
+        PrimaryAction::Mic
+    }
+}
+
+/// Whether `format` markers already wrap the selection (inside or
+/// directly outside it), mirroring `ComposerState::toggle_format`
+/// so the toolbar can show the active state it would remove.
+pub fn format_active(state: &ComposerState, format: Format) -> bool {
+    let marker = format.marker();
+    let selection = state.selection();
+    let text = state.text();
+    if selection.is_empty() {
+        return text[..selection.start].ends_with(marker)
+            && text[selection.start..].starts_with(marker);
+    }
+    let inner = &text[selection.clone()];
+    let wrapped_inside =
+        inner.len() > marker.len() * 2 && inner.starts_with(marker) && inner.ends_with(marker);
+    let wrapped_outside = text[..selection.start].ends_with(marker)
+        && text[selection.end..].starts_with(marker);
+    wrapped_inside || wrapped_outside
+}
+
+/// Candidates matching the active mention query, in caller order.
+/// Matching is a case-insensitive substring on the name; ranking
+/// is the caller's job, the popup only narrows.
+pub fn filter_mentions<'a>(
+    candidates: &'a [MentionCandidate],
+    query: &str,
+) -> Vec<&'a MentionCandidate> {
+    let query = query.to_lowercase();
+    candidates
+        .iter()
+        .filter(|candidate| candidate.name.to_lowercase().contains(&query))
+        .collect()
+}
+
+// ---------------------------------------------------------------------------
+// Clipboard adapter
+// ---------------------------------------------------------------------------
+
+/// The pure [`Clipboard`] surface over GPUI's platform clipboard,
+/// so copy/cut/paste run the exact `ComposerState` code the tests
+/// cover. Construct it per command from the handler's context.
+pub struct GpuiClipboard<'a> {
+    cx: &'a mut App,
+}
+
+impl<'a> GpuiClipboard<'a> {
+    pub fn new(cx: &'a mut App) -> Self {
+        Self { cx }
+    }
+}
+
+impl Clipboard for GpuiClipboard<'_> {
+    fn read(&mut self) -> Option<ClipboardPayload> {
+        self.cx.read_from_clipboard().and_then(|item| payload_from_item(&item))
+    }
+
+    fn write(&mut self, payload: ClipboardPayload) {
+        if let ClipboardPayload::Text(text) = payload {
+            self.cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
+        // Files are never written by the composer: copy and cut
+        // only produce text payloads.
+    }
+}
+
+/// Convert a platform clipboard item to the composer's payload.
+/// File paths win over text (a file copy also carries a text
+/// rendering of the paths, which must not land in the message).
+/// Image entries have no payload yet: image paste staging is
+/// UNVERIFIED and returns `None` rather than dropping silently
+/// into the text.
+pub fn payload_from_item(item: &ClipboardItem) -> Option<ClipboardPayload> {
+    for entry in item.entries() {
+        if let ClipboardEntry::ExternalPaths(paths) = entry {
+            let files: Vec<PathBuf> = paths.0.iter().cloned().collect();
+            if !files.is_empty() {
+                return Some(ClipboardPayload::Files(files));
+            }
+        }
+    }
+    item.text().filter(|text| !text.is_empty()).map(ClipboardPayload::Text)
+}
+
+// ---------------------------------------------------------------------------
+// Entity
+// ---------------------------------------------------------------------------
+
+/// The composer view entity. Owns the editing state, the focus
+/// handle, and the transient popup/toolbar state; the owner keeps
+/// the `Entity<ComposerView>` alive and subscribes to events.
+pub struct ComposerView {
+    state: ComposerState,
+    focus_handle: FocusHandle,
+    scheme: Scheme,
+    mentions: Vec<MentionCandidate>,
+    mention_highlight: usize,
+    /// Query the user dismissed with Escape; the popup stays shut
+    /// until the query text changes.
+    mention_dismissed: Option<String>,
+    formatting_visible: bool,
+    emoji_open: bool,
+    /// Last painted field bounds, recorded by the input canvas so
+    /// `bounds_for_range` can answer between frames.
+    field_bounds: Rc<RefCell<Option<Bounds<Pixels>>>>,
+}
+
+impl ComposerView {
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        Self::with_state(ComposerState::new(), cx)
+    }
+
+    pub fn with_state(state: ComposerState, cx: &mut Context<Self>) -> Self {
+        Self {
+            state,
+            focus_handle: cx.focus_handle(),
+            scheme: Scheme::default(),
+            mentions: Vec::new(),
+            mention_highlight: 0,
+            mention_dismissed: None,
+            formatting_visible: false,
+            emoji_open: false,
+            field_bounds: Rc::new(RefCell::new(None)),
+        }
+    }
+
+    pub fn state(&self) -> &ComposerState {
+        &self.state
+    }
+
+    pub fn text(&self) -> &str {
+        self.state.text()
+    }
+
+    /// Replace the draft outright (chat switch, draft restore).
+    pub fn set_text(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.state.set_text(text);
+        self.reset_popups();
+        self.changed(cx);
+    }
+
+    pub fn set_scheme(&mut self, scheme: Scheme, cx: &mut Context<Self>) {
+        if self.scheme != scheme {
+            self.scheme = scheme;
+            cx.notify();
+        }
+    }
+
+    /// Supply the current chat's mention candidates.
+    pub fn set_mentions(&mut self, mentions: Vec<MentionCandidate>, cx: &mut Context<Self>) {
+        self.mentions = mentions;
+        self.mention_highlight = 0;
+        cx.notify();
+    }
+
+    pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.focus_handle, cx);
+    }
+
+    /// Insert a picked emoji as its own undo step and refocus the
+    /// field, so typing continues where the picker interrupted it.
+    pub fn insert_emoji(&mut self, emoji: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.state.insert_emoji(emoji) {
+            self.after_edit(window, cx);
+        }
+        self.focus(window, cx);
+    }
+
+    pub fn formatting_visible(&self) -> bool {
+        self.formatting_visible
+    }
+
+    pub fn emoji_open(&self) -> bool {
+        self.emoji_open
+    }
+
+    // -- popup state ---------------------------------------------------------
+
+    /// Candidates for the popup right now, or empty when no
+    /// mention is being typed, it was dismissed, or nothing
+    /// matches. One predicate drives render, Enter, Tab, arrows
+    /// and Escape so they cannot disagree about "open".
+    fn mention_candidates(&self) -> Vec<&MentionCandidate> {
+        let Some(query) = self.state.mention_query() else {
+            return Vec::new();
+        };
+        if self.mention_dismissed.as_deref() == Some(query.query.as_str()) {
+            return Vec::new();
+        }
+        filter_mentions(&self.mentions, &query.query)
+    }
+
+    fn mention_open(&self) -> bool {
+        !self.mention_candidates().is_empty()
+    }
+
+    fn complete_highlighted_mention(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let candidates = self.mention_candidates();
+        let Some(candidate) = candidates.get(self.mention_highlight.min(candidates.len().saturating_sub(1))) else {
+            return false;
+        };
+        let name = candidate.name.clone();
+        if self.state.complete_mention(&name) {
+            self.mention_highlight = 0;
+            self.mention_dismissed = None;
+            self.after_edit(window, cx);
+            true
+        } else {
+            false
+        }
+    }
+
+    fn reset_popups(&mut self) {
+        self.mention_highlight = 0;
+        self.mention_dismissed = None;
+        self.formatting_visible = false;
+        self.emoji_open = false;
+    }
+
+    // -- change plumbing -------------------------------------------------------
+
+    fn changed(&mut self, cx: &mut Context<Self>) {
+        cx.emit(ComposerEvent::Changed);
+        cx.notify();
+    }
+
+    /// After an application-driven edit: keep the platform text
+    /// services in sync, then report. Platform-driven edits
+    /// (typed text, IME) skip the notify calls; the platform
+    /// already knows.
+    fn after_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.notify_text_input_changed(&self.focus_handle);
+        self.changed(cx);
+    }
+
+    fn after_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.notify_text_selection_changed(&self.focus_handle);
+        self.changed(cx);
+    }
+
+    fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.complete_highlighted_mention(window, cx) {
+            return;
+        }
+        if let Some(message) = self.state.take_message() {
+            self.reset_popups();
+            window.notify_text_input_changed(&self.focus_handle);
+            cx.emit(ComposerEvent::Send(message));
+            self.changed(cx);
+        }
+    }
+
+    fn paste_payload(
+        &mut self,
+        payload: Option<ClipboardPayload>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(payload) = payload else { return };
+        match self.state.paste(payload) {
+            PasteOutcome::Inserted => self.after_edit(window, cx),
+            PasteOutcome::Attachments(files) => {
+                cx.emit(ComposerEvent::PasteAttachments(files));
+                cx.notify();
+            }
+            PasteOutcome::Empty => {}
+        }
+    }
+
+    // -- action handlers ---------------------------------------------------------
+    //
+    // Left/right are visual: in an RTL paragraph the left arrow
+    // moves to the next logical grapheme. ComposerState movement
+    // is logical, so the mapping flips here, once.
+
+    fn move_horizontal(&mut self, visual_left: bool, extend: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let rtl = self.state.cursor_line_direction() == TextDirection::Rtl;
+        if visual_left != rtl {
+            self.state.move_left(extend);
+        } else {
+            self.state.move_right(extend);
+        }
+        self.after_selection(window, cx);
+    }
+
+    fn move_word(&mut self, visual_left: bool, extend: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let rtl = self.state.cursor_line_direction() == TextDirection::Rtl;
+        if visual_left != rtl {
+            self.state.move_word_left(extend);
+        } else {
+            self.state.move_word_right(extend);
+        }
+        self.after_selection(window, cx);
+    }
+
+    fn on_send(&mut self, _: &Send, window: &mut Window, cx: &mut Context<Self>) {
+        self.send(window, cx);
+    }
+
+    fn on_new_line(&mut self, _: &NewLine, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.insert_newline();
+        self.after_edit(window, cx);
+    }
+
+    fn on_backspace(&mut self, _: &Backspace, window: &mut Window, cx: &mut Context<Self>) {
+        if self.state.delete_backward() {
+            self.after_edit(window, cx);
+        }
+    }
+
+    fn on_delete(&mut self, _: &Delete, window: &mut Window, cx: &mut Context<Self>) {
+        if self.state.delete_forward() {
+            self.after_edit(window, cx);
+        }
+    }
+
+    fn on_delete_word_backward(&mut self, _: &DeleteWordBackward, window: &mut Window, cx: &mut Context<Self>) {
+        if self.state.delete_word_backward() {
+            self.after_edit(window, cx);
+        }
+    }
+
+    fn on_delete_word_forward(&mut self, _: &DeleteWordForward, window: &mut Window, cx: &mut Context<Self>) {
+        if self.state.delete_word_forward() {
+            self.after_edit(window, cx);
+        }
+    }
+
+    fn on_left(&mut self, _: &Left, window: &mut Window, cx: &mut Context<Self>) {
+        self.move_horizontal(true, false, window, cx);
+    }
+
+    fn on_right(&mut self, _: &Right, window: &mut Window, cx: &mut Context<Self>) {
+        self.move_horizontal(false, false, window, cx);
+    }
+
+    fn on_select_left(&mut self, _: &SelectLeft, window: &mut Window, cx: &mut Context<Self>) {
+        self.move_horizontal(true, true, window, cx);
+    }
+
+    fn on_select_right(&mut self, _: &SelectRight, window: &mut Window, cx: &mut Context<Self>) {
+        self.move_horizontal(false, true, window, cx);
+    }
+
+    fn on_up(&mut self, _: &Up, window: &mut Window, cx: &mut Context<Self>) {
+        if self.mention_open() {
+            self.mention_highlight = self.mention_highlight.saturating_sub(1);
+            cx.notify();
+        } else if self.state.move_up(false) {
+            self.after_selection(window, cx);
+        } else {
+            self.state.move_document_start(false);
+            self.after_selection(window, cx);
+        }
+    }
+
+    fn on_down(&mut self, _: &Down, window: &mut Window, cx: &mut Context<Self>) {
+        let count = self.mention_candidates().len();
+        if count > 0 {
+            self.mention_highlight = (self.mention_highlight + 1).min(count - 1);
+            cx.notify();
+        } else if self.state.move_down(false) {
+            self.after_selection(window, cx);
+        } else {
+            self.state.move_document_end(false);
+            self.after_selection(window, cx);
+        }
+    }
+
+    fn on_select_up(&mut self, _: &SelectUp, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.move_up(true);
+        self.after_selection(window, cx);
+    }
+
+    fn on_select_down(&mut self, _: &SelectDown, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.move_down(true);
+        self.after_selection(window, cx);
+    }
+
+    fn on_word_left(&mut self, _: &WordLeft, window: &mut Window, cx: &mut Context<Self>) {
+        self.move_word(true, false, window, cx);
+    }
+
+    fn on_word_right(&mut self, _: &WordRight, window: &mut Window, cx: &mut Context<Self>) {
+        self.move_word(false, false, window, cx);
+    }
+
+    fn on_select_word_left(&mut self, _: &SelectWordLeft, window: &mut Window, cx: &mut Context<Self>) {
+        self.move_word(true, true, window, cx);
+    }
+
+    fn on_select_word_right(&mut self, _: &SelectWordRight, window: &mut Window, cx: &mut Context<Self>) {
+        self.move_word(false, true, window, cx);
+    }
+
+    fn on_line_start(&mut self, _: &LineStart, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.move_line_start(false);
+        self.after_selection(window, cx);
+    }
+
+    fn on_line_end(&mut self, _: &LineEnd, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.move_line_end(false);
+        self.after_selection(window, cx);
+    }
+
+    fn on_select_line_start(&mut self, _: &SelectLineStart, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.move_line_start(true);
+        self.after_selection(window, cx);
+    }
+
+    fn on_select_line_end(&mut self, _: &SelectLineEnd, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.move_line_end(true);
+        self.after_selection(window, cx);
+    }
+
+    fn on_document_start(&mut self, _: &DocumentStart, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.move_document_start(false);
+        self.after_selection(window, cx);
+    }
+
+    fn on_document_end(&mut self, _: &DocumentEnd, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.move_document_end(false);
+        self.after_selection(window, cx);
+    }
+
+    fn on_select_document_start(&mut self, _: &SelectDocumentStart, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.move_document_start(true);
+        self.after_selection(window, cx);
+    }
+
+    fn on_select_document_end(&mut self, _: &SelectDocumentEnd, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.move_document_end(true);
+        self.after_selection(window, cx);
+    }
+
+    fn on_select_all(&mut self, _: &SelectAll, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.select_all();
+        self.after_selection(window, cx);
+    }
+
+    fn on_undo(&mut self, _: &Undo, window: &mut Window, cx: &mut Context<Self>) {
+        if self.state.undo() {
+            self.after_edit(window, cx);
+        }
+    }
+
+    fn on_redo(&mut self, _: &Redo, window: &mut Window, cx: &mut Context<Self>) {
+        if self.state.redo() {
+            self.after_edit(window, cx);
+        }
+    }
+
+    fn on_copy(&mut self, _: &Copy, _window: &mut Window, cx: &mut Context<Self>) {
+        let mut clipboard = GpuiClipboard::new(cx);
+        self.state.copy_to(&mut clipboard);
+    }
+
+    fn on_cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
+        let mut clipboard = GpuiClipboard::new(cx);
+        if self.state.cut_to(&mut clipboard) {
+            self.after_edit(window, cx);
+        }
+    }
+
+    fn on_paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
+        let mut clipboard = GpuiClipboard::new(cx);
+        let payload = clipboard.read();
+        self.paste_payload(payload, window, cx);
+    }
+
+    fn on_complete_mention(&mut self, _: &CompleteMention, window: &mut Window, cx: &mut Context<Self>) {
+        // Tab only completes while the popup is open; otherwise it
+        // propagates so focus traversal keeps working.
+        if !self.complete_highlighted_mention(window, cx) {
+            cx.propagate();
+        }
+    }
+
+    fn on_dismiss_popup(&mut self, _: &DismissPopup, _window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(query) = self.state.mention_query() {
+            if self.mention_open() {
+                self.mention_dismissed = Some(query.query);
+                cx.notify();
+                return;
+            }
+        }
+        if self.emoji_open {
+            self.emoji_open = false;
+            cx.emit(ComposerEvent::EmojiToggled(false));
+            cx.notify();
+        } else if self.formatting_visible {
+            self.formatting_visible = false;
+            cx.notify();
+        } else {
+            cx.propagate();
+        }
+    }
+
+    fn toggle_format(&mut self, format: Format, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.toggle_format(format);
+        self.after_edit(window, cx);
+        self.focus(window, cx);
+    }
+
+    fn on_toggle_bold(&mut self, _: &ToggleBold, window: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_format(Format::Bold, window, cx);
+    }
+
+    fn on_toggle_italic(&mut self, _: &ToggleItalic, window: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_format(Format::Italic, window, cx);
+    }
+
+    fn on_toggle_strikethrough(&mut self, _: &ToggleStrikethrough, window: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_format(Format::Strikethrough, window, cx);
+    }
+
+    fn on_toggle_monospace(&mut self, _: &ToggleMonospace, window: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_format(Format::Monospace, window, cx);
+    }
+
+    fn on_toggle_formatting_toolbar(
+        &mut self,
+        _: &ToggleFormattingToolbar,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.formatting_visible = !self.formatting_visible;
+        cx.notify();
+    }
+}
+
+impl EventEmitter<ComposerEvent> for ComposerView {}
+
+impl Focusable for ComposerView {
+    fn focus_handle(&self, _cx: &App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Platform text input (IME)
+// ---------------------------------------------------------------------------
+//
+// Every range crossing this boundary is UTF-16 code units, the
+// platform's unit. ComposerState's `*_utf16` facade does the
+// conversion and grapheme snapping; this impl only forwards and
+// reports the change. Only the layout answers are computed here,
+// from the last painted bounds (see the module UNVERIFIED note).
+
+impl ComposerView {
+    /// Rough caret geometry for a byte offset: line from the
+    /// newline count, column from graphemes on that line, scaled
+    /// by the type ladder. Exact once shaped lines are cached.
+    fn approximate_point(&self, byte_offset: usize, bounds: Bounds<Pixels>) -> Point<Pixels> {
+        let theme = Theme::for_scheme(self.scheme);
+        let text = self.state.text();
+        let offset = byte_offset.min(text.len());
+        let before = &text[..offset];
+        let line = before.matches('\n').count();
+        let column = before.rsplit('\n').next().map_or(0, |tail| tail.chars().count());
+        let char_width = theme.type_scale.body * 0.5;
+        Point {
+            x: bounds.origin.x + px(theme.spacing.s4 + column as f32 * char_width),
+            y: bounds.origin.y
+                + px(theme.spacing.s3 + line as f32 * theme.type_scale.leading_body),
+        }
+    }
+
+    fn byte_offset_for_point(&self, point: Point<Pixels>) -> usize {
+        let Some(bounds) = *self.field_bounds.borrow() else {
+            return self.state.cursor();
+        };
+        let theme = Theme::for_scheme(self.scheme);
+        let line_height = theme.type_scale.leading_body;
+        let char_width = theme.type_scale.body * 0.5;
+        let rel_y = (point.y - bounds.origin.y).as_f32() - theme.spacing.s3;
+        let rel_x = (point.x - bounds.origin.x).as_f32() - theme.spacing.s4;
+        let line = (rel_y / line_height).floor().max(0.0) as usize;
+        let column = (rel_x / char_width).round().max(0.0) as usize;
+        let lines = self.state.lines();
+        let line = line.min(lines.len().saturating_sub(1));
+        let mut offset: usize = lines[..line].iter().map(|l| l.len() + 1).sum();
+        offset += lines[line].char_indices().nth(column).map_or(lines[line].len(), |(i, _)| i);
+        offset
+    }
+}
+
+impl EntityInputHandler for ComposerView {
+    fn text_for_range(
+        &mut self,
+        range: Range<usize>,
+        adjusted_range: &mut Option<Range<usize>>,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<String> {
+        self.state.text_for_range_utf16(range, adjusted_range)
+    }
+
+    fn selected_text_range(
+        &mut self,
+        _ignore_disabled_input: bool,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<UTF16Selection> {
+        let selection = self.state.selected_text_range_utf16();
+        Some(UTF16Selection { range: selection.range, reversed: selection.reversed })
+    }
+
+    fn marked_text_range(
+        &self,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<Range<usize>> {
+        self.state.marked_text_range_utf16()
+    }
+
+    fn unmark_text(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.state.unmark_text();
+        self.changed(cx);
+    }
+
+    fn replace_text_in_range(
+        &mut self,
+        range: Option<Range<usize>>,
+        text: &str,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Enter arriving as typed text (some platforms) sends,
+        // matching the key binding; a pasted or composed newline
+        // inside longer text stays text.
+        if text == "\n" && range.is_none() && !self.state.is_composing() {
+            if self.complete_highlighted_mention_text_only(cx) {
+                return;
+            }
+            if let Some(message) = self.state.take_message() {
+                self.reset_popups();
+                cx.emit(ComposerEvent::Send(message));
+            }
+            self.changed(cx);
+            return;
+        }
+        self.state.replace_text_in_range_utf16(range, text);
+        self.mention_highlight = 0;
+        self.changed(cx);
+    }
+
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        range: Option<Range<usize>>,
+        new_text: &str,
+        new_selected_range: Option<Range<usize>>,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.state.replace_and_mark_text_in_range_utf16(range, new_text, new_selected_range);
+        self.changed(cx);
+    }
+
+    fn bounds_for_range(
+        &mut self,
+        range_utf16: Range<usize>,
+        element_bounds: Bounds<Pixels>,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<Bounds<Pixels>> {
+        let theme = Theme::for_scheme(self.scheme);
+        let mut adjusted = None;
+        let _ = self.state.text_for_range_utf16(range_utf16.clone(), &mut adjusted);
+        let byte_range = adjusted.unwrap_or(range_utf16);
+        // `adjusted` is UTF-16 again; convert its start through
+        // the state's own selection machinery by way of a probe:
+        // text_for_range already snapped it, and the byte offset
+        // of that many UTF-16 units is what approximate_point
+        // needs. Recompute directly from the text.
+        let start_byte = utf16_offset_to_byte(self.state.text(), byte_range.start);
+        let origin = self.approximate_point(start_byte, element_bounds);
+        Some(Bounds {
+            origin,
+            size: gpui::Size {
+                width: px(theme.type_scale.body * 0.5),
+                height: px(theme.type_scale.leading_body),
+            },
+        })
+    }
+
+    fn character_index_for_point(
+        &mut self,
+        point: Point<Pixels>,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<usize> {
+        let byte = self.byte_offset_for_point(point);
+        Some(gpui::utf8_to_utf16_offset(self.state.text(), byte))
+    }
+
+    fn paste(&mut self, item: ClipboardItem, window: &mut Window, cx: &mut Context<Self>) {
+        let payload = payload_from_item(&item);
+        self.paste_payload(payload, window, cx);
+    }
+
+    fn set_selected_text_range(
+        &mut self,
+        range_utf16: Range<usize>,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.state.set_selected_text_range_utf16(range_utf16);
+        self.changed(cx);
+    }
+
+    fn text_length_utf16(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> Option<usize> {
+        Some(self.state.text_length_utf16())
+    }
+}
+
+impl ComposerView {
+    /// Mention completion for the platform-text Enter path, which
+    /// has no `Window` to notify. Same outcome as the key path.
+    fn complete_highlighted_mention_text_only(&mut self, cx: &mut Context<Self>) -> bool {
+        let candidates = self.mention_candidates();
+        let Some(candidate) =
+            candidates.get(self.mention_highlight.min(candidates.len().saturating_sub(1)))
+        else {
+            return false;
+        };
+        let name = candidate.name.clone();
+        if self.state.complete_mention(&name) {
+            self.mention_highlight = 0;
+            self.mention_dismissed = None;
+            self.changed(cx);
+            true
+        } else {
+            false
+        }
+    }
+}
+
+/// Byte offset for a UTF-16 offset, snapping inside a surrogate
+/// pair to the character start and clamping past the end. Local
+/// copy of the state's private conversion for geometry only;
+/// editing always goes through the state's facade.
+fn utf16_offset_to_byte(text: &str, utf16_offset: usize) -> usize {
+    let mut units = 0usize;
+    for (index, ch) in text.char_indices() {
+        if units >= utf16_offset {
+            return index;
+        }
+        units += ch.len_utf16();
+        if units > utf16_offset {
+            return index;
+        }
+    }
+    text.len()
+}
+
+// ---------------------------------------------------------------------------
+// Render
+// ---------------------------------------------------------------------------
+
+impl ComposerView {
+    fn icon_button(
+        &self,
+        theme: Theme,
+        id: &'static str,
+        glyph: &'static str,
+        label: &'static str,
+        active: bool,
+    ) -> gpui::Stateful<gpui::Div> {
+        let colors = theme.colors;
+        div()
+            .id(id)
+            .role(Role::Button)
+            .aria_label(label)
+            .aria_selected(active)
+            .size(px(theme.layout.composer))
+            .flex_none()
+            .rounded_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .text_size(px(theme.type_scale.heading))
+            .text_color(if active { colors.accent.gpui() } else { colors.text_secondary.gpui() })
+            .when(active, |button| button.bg(colors.chip_active.gpui()))
+            .child(glyph)
+    }
+
+    fn formatting_toolbar(&self, theme: Theme, cx: &mut Context<Self>) -> gpui::Div {
+        let colors = theme.colors;
+        let buttons = [
+            (Format::Bold, "B", "Bold"),
+            (Format::Italic, "I", "Italic"),
+            (Format::Strikethrough, "S", "Strikethrough"),
+            (Format::Monospace, "</>", "Monospace"),
+        ];
+        div()
+            .id("composer-formatting")
+            .role(Role::Toolbar)
+            .aria_label("Formatting")
+            .flex()
+            .items_center()
+            .gap(px(theme.spacing.s1))
+            .px(px(theme.spacing.s2))
+            .py(px(theme.spacing.s1))
+            .rounded(px(theme.radius.panel))
+            .bg(colors.popup.gpui())
+            .border_1()
+            .border_color(colors.hairline.gpui())
+            .shadow_lg()
+            .children(buttons.into_iter().enumerate().map(|(index, (format, glyph, label))| {
+                let active = format_active(&self.state, format);
+                div()
+                    .id(("composer-format", index))
+                    .role(Role::Button)
+                    .aria_label(label)
+                    .aria_selected(active)
+                    .min_w(px(theme.layout.hit_target_min))
+                    .h(px(theme.layout.hit_target_min))
+                    .px(px(theme.spacing.s2))
+                    .rounded(px(theme.radius.micro))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .text_size(px(theme.type_scale.body2))
+                    .text_color(
+                        if active { colors.accent.gpui() } else { colors.text_primary.gpui() },
+                    )
+                    .when(active, |button| button.bg(colors.chip_active.gpui()))
+                    .child(glyph)
+                    .on_click(cx.listener(move |this, _event, window, cx| {
+                        this.toggle_format(format, window, cx);
+                    }))
+            }))
+    }
+
+    fn mention_popup(&self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        let candidates = self.mention_candidates();
+        if candidates.is_empty() {
+            return None;
+        }
+        let colors = theme.colors;
+        let highlight = self.mention_highlight.min(candidates.len() - 1);
+        let rows: Vec<gpui::Stateful<gpui::Div>> = candidates
+            .into_iter()
+            .enumerate()
+            .map(|(index, candidate)| {
+                let name = candidate.name.clone();
+                let detail = candidate.detail.clone();
+                div()
+                    .id(("composer-mention", index))
+                    .role(Role::ListBoxOption)
+                    .aria_label(name.clone())
+                    .aria_selected(index == highlight)
+                    .flex()
+                    .items_center()
+                    .gap(px(theme.spacing.s3))
+                    .px(px(theme.spacing.s4))
+                    .py(px(theme.spacing.s2))
+                    .rounded(px(theme.radius.micro))
+                    .cursor_pointer()
+                    .when(index == highlight, |row| row.bg(colors.menu_hover().gpui()))
+                    .child(
+                        div()
+                            .size(px(theme.layout.avatar_header))
+                            .flex_none()
+                            .rounded_full()
+                            .bg(colors.bg_search.gpui())
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_color(colors.text_primary.gpui())
+                            .child(name.chars().next().map_or_else(String::new, |c| c.to_string())),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .text_color(colors.text_primary.gpui())
+                                    .text_size(px(theme.type_scale.body))
+                                    .child(name.clone()),
+                            )
+                            .when(!detail.is_empty(), |col| {
+                                col.child(
+                                    div()
+                                        .text_color(colors.text_secondary.gpui())
+                                        .text_size(px(theme.type_scale.body2))
+                                        .child(detail),
+                                )
+                            }),
+                    )
+                    .on_click(cx.listener(move |this, _event, window, cx| {
+                        if this.state.complete_mention(&name) {
+                            this.mention_highlight = 0;
+                            this.mention_dismissed = None;
+                            this.after_edit(window, cx);
+                            this.focus(window, cx);
+                        }
+                    }))
+            })
+            .collect();
+        Some(
+            div()
+                .id("composer-mentions")
+                .role(Role::ListBox)
+                .aria_label("Mention suggestions")
+                .absolute()
+                .left_0()
+                .bottom(px(theme.layout.composer + theme.spacing.s2))
+                .w(px(theme.layout.chat_list))
+                .max_h(px(theme.layout.composer * 6.0))
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .p(px(theme.spacing.s1))
+                .rounded(px(theme.radius.panel))
+                .bg(colors.popup.gpui())
+                .border_1()
+                .border_color(colors.hairline.gpui())
+                .shadow_lg()
+                .children(rows),
+        )
+    }
+
+    /// One visual line with selection wash, marked-text underline
+    /// and caret. Segments split at every range edge inside the
+    /// line; empty segments still render so the caret has a home.
+    fn text_line(
+        &self,
+        theme: Theme,
+        line_range: Range<usize>,
+        focused: bool,
+    ) -> gpui::Div {
+        let colors = theme.colors;
+        let text = self.state.text();
+        let selection = self.state.selection();
+        let marked = self.state.marked_range();
+        let cursor = self.state.cursor();
+
+        let mut cuts = vec![line_range.start, line_range.end];
+        for edge in [selection.start, selection.end, cursor] {
+            if line_range.contains(&edge) || edge == line_range.end {
+                cuts.push(edge);
+            }
+        }
+        if let Some(marked) = &marked {
+            for edge in [marked.start, marked.end] {
+                if line_range.contains(&edge) || edge == line_range.end {
+                    cuts.push(edge);
+                }
+            }
+        }
+        cuts.sort_unstable();
+        cuts.dedup();
+
+        let mut segments: Vec<gpui::Div> = Vec::new();
+        for pair in cuts.windows(2) {
+            let (start, end) = (pair[0], pair[1]);
+            if focused && cursor == start && !self.state.has_selection() {
+                segments.push(caret(theme));
+            }
+            if start == end {
+                continue;
+            }
+            let selected = selection.start <= start && end <= selection.end && selection.start != selection.end;
+            let composing = marked
+                .as_ref()
+                .is_some_and(|range| range.start <= start && end <= range.end);
+            segments.push(
+                div()
+                    .text_color(colors.text_primary.gpui())
+                    .text_size(px(theme.type_scale.body))
+                    .when(selected, |segment| segment.bg(colors.selection.gpui()))
+                    .when(composing, |segment| {
+                        segment.border_b_1().border_color(colors.accent.gpui())
+                    })
+                    .child(text[start..end].to_owned()),
+            );
+        }
+        if focused && cursor == line_range.end && !self.state.has_selection() {
+            segments.push(caret(theme));
+        }
+        if segments.is_empty() {
+            segments.push(div().h(px(theme.type_scale.leading_body)));
+        }
+
+        let rtl = self.state.cursor_line_direction() == TextDirection::Rtl
+            && line_range.contains(&cursor);
+        div()
+            .flex()
+            .items_center()
+            .min_h(px(theme.type_scale.leading_body))
+            .when(rtl, |line| line.justify_end())
+            .children(segments)
+    }
+
+    fn field(&self, theme: Theme, window: &Window, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let colors = theme.colors;
+        let focused = window.focused(cx) == Some(self.focus_handle.clone());
+        let accessibility = self.state.accessibility();
+        let view = cx.entity();
+        let focus_handle = self.focus_handle.clone();
+        let field_bounds = Rc::clone(&self.field_bounds);
+
+        let content = if self.state.is_empty() {
+            div()
+                .flex()
+                .items_center()
+                .min_h(px(theme.type_scale.leading_body))
+                .when(focused, |row| row.child(caret(theme)))
+                .child(
+                    div()
+                        .text_color(colors.text_faint.gpui())
+                        .text_size(px(theme.type_scale.body))
+                        .child(self.state.config().placeholder.clone()),
+                )
+        } else {
+            let mut lines = Vec::new();
+            let mut offset = 0usize;
+            for line in self.state.lines() {
+                lines.push(self.text_line(theme, offset..offset + line.len(), focused));
+                offset += line.len() + 1;
+            }
+            div().flex().flex_col().children(lines)
+        };
+
+        div()
+            .id("composer-field")
+            .role(Role::MultilineTextInput)
+            .aria_label(accessibility.label)
+            .aria_value(accessibility.value)
+            .aria_description(accessibility.hint)
+            .aria_placeholder(self.state.config().placeholder.clone())
+            .relative()
+            .flex_1()
+            .min_h(px(theme.layout.composer))
+            .max_h(px(theme.layout.composer * 5.0))
+            .overflow_y_scroll()
+            .rounded(px(theme.radius.panel))
+            .bg(colors.bg_panel_alt.gpui())
+            .px(px(theme.spacing.s4))
+            .py(px(theme.spacing.s3))
+            .cursor_text()
+            .when(focused, |field| {
+                field.border_1().border_color(colors.focus_ring.gpui())
+            })
+            .child(content)
+            .child(
+                canvas(
+                    |_bounds, _window, _cx| {},
+                    move |bounds, _state, window, cx| {
+                        *field_bounds.borrow_mut() = Some(bounds);
+                        window.handle_input(
+                            &focus_handle,
+                            ElementInputHandler::new(bounds, view),
+                            cx,
+                        );
+                    },
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
+            .on_click(cx.listener(|this, _event, window, cx| {
+                this.focus(window, cx);
+            }))
+    }
+
+    fn primary_button(&self, theme: Theme, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let colors = theme.colors;
+        let send = primary_action(&self.state) == PrimaryAction::Send;
+        div()
+            .id("composer-primary")
+            .role(Role::Button)
+            .aria_label(if send { "Send message" } else { "Record voice message" })
+            .size(px(theme.layout.composer))
+            .flex_none()
+            .rounded_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .bg(colors.accent.gpui())
+            .text_color(colors.on_accent.gpui())
+            .text_size(px(theme.type_scale.heading))
+            .child(if send { "\u{27a4}" } else { "\u{1f399}" })
+            .on_click(cx.listener(move |this, _event, window, cx| {
+                if send {
+                    this.send(window, cx);
+                } else {
+                    cx.emit(ComposerEvent::MicPressed);
+                }
+            }))
+    }
+}
+
+/// The text caret: a 2 pt accent bar at line height. Blink is a
+/// shell concern (animation timer); resting state is visible.
+fn caret(theme: Theme) -> gpui::Div {
+    div()
+        .w(px(2.0))
+        .h(px(theme.type_scale.leading_body))
+        .flex_none()
+        .bg(theme.colors.accent.gpui())
+}
+
+impl Render for ComposerView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::for_scheme(self.scheme);
+        div()
+            .relative()
+            .flex()
+            .flex_col()
+            .gap(px(theme.spacing.s2))
+            .key_context(KEY_CONTEXT)
+            .track_focus(&self.focus_handle)
+            .on_action(cx.listener(Self::on_send))
+            .on_action(cx.listener(Self::on_new_line))
+            .on_action(cx.listener(Self::on_backspace))
+            .on_action(cx.listener(Self::on_delete))
+            .on_action(cx.listener(Self::on_delete_word_backward))
+            .on_action(cx.listener(Self::on_delete_word_forward))
+            .on_action(cx.listener(Self::on_left))
+            .on_action(cx.listener(Self::on_right))
+            .on_action(cx.listener(Self::on_up))
+            .on_action(cx.listener(Self::on_down))
+            .on_action(cx.listener(Self::on_select_left))
+            .on_action(cx.listener(Self::on_select_right))
+            .on_action(cx.listener(Self::on_select_up))
+            .on_action(cx.listener(Self::on_select_down))
+            .on_action(cx.listener(Self::on_word_left))
+            .on_action(cx.listener(Self::on_word_right))
+            .on_action(cx.listener(Self::on_select_word_left))
+            .on_action(cx.listener(Self::on_select_word_right))
+            .on_action(cx.listener(Self::on_line_start))
+            .on_action(cx.listener(Self::on_line_end))
+            .on_action(cx.listener(Self::on_select_line_start))
+            .on_action(cx.listener(Self::on_select_line_end))
+            .on_action(cx.listener(Self::on_document_start))
+            .on_action(cx.listener(Self::on_document_end))
+            .on_action(cx.listener(Self::on_select_document_start))
+            .on_action(cx.listener(Self::on_select_document_end))
+            .on_action(cx.listener(Self::on_select_all))
+            .on_action(cx.listener(Self::on_undo))
+            .on_action(cx.listener(Self::on_redo))
+            .on_action(cx.listener(Self::on_copy))
+            .on_action(cx.listener(Self::on_cut))
+            .on_action(cx.listener(Self::on_paste))
+            .on_action(cx.listener(Self::on_complete_mention))
+            .on_action(cx.listener(Self::on_dismiss_popup))
+            .on_action(cx.listener(Self::on_toggle_bold))
+            .on_action(cx.listener(Self::on_toggle_italic))
+            .on_action(cx.listener(Self::on_toggle_strikethrough))
+            .on_action(cx.listener(Self::on_toggle_monospace))
+            .on_action(cx.listener(Self::on_toggle_formatting_toolbar))
+            .when(self.formatting_visible, |root| {
+                root.child(self.formatting_toolbar(theme, cx))
+            })
+            .when_some(self.mention_popup(theme, cx), |root, popup| root.child(popup))
+            .child(
+                div()
+                    .flex()
+                    .items_end()
+                    .gap(px(theme.spacing.s2))
+                    .child(
+                        self.icon_button(theme, "composer-emoji", "\u{263a}", "Emoji", self.emoji_open)
+                            .on_click(cx.listener(|this, _event, _window, cx| {
+                                this.emoji_open = !this.emoji_open;
+                                cx.emit(ComposerEvent::EmojiToggled(this.emoji_open));
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        self.icon_button(theme, "composer-attach", "\u{ff0b}", "Attach", false)
+                            .on_click(cx.listener(|_this, _event, _window, cx| {
+                                cx.emit(ComposerEvent::AttachRequested);
+                            })),
+                    )
+                    .child(self.field(theme, window, cx))
+                    .child(self.primary_button(theme, cx)),
+            )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn primary_action_switches_on_sendable_text() {
+        assert_eq!(primary_action(&ComposerState::new()), PrimaryAction::Mic);
+        assert_eq!(primary_action(&ComposerState::from_text("   ")), PrimaryAction::Mic);
+        assert_eq!(primary_action(&ComposerState::from_text("hi")), PrimaryAction::Send);
+    }
+
+    #[test]
+    fn format_active_mirrors_toggle() {
+        let mut state = ComposerState::from_text("hello");
+        state.select_all();
+        assert!(!format_active(&state, Format::Bold));
+        state.toggle_format(Format::Bold);
+        assert!(format_active(&state, Format::Bold));
+        assert!(!format_active(&state, Format::Italic));
+    }
+
+    #[test]
+    fn mention_filter_is_case_insensitive_substring() {
+        let candidates = vec![
+            MentionCandidate::new("Rifan", ""),
+            MentionCandidate::new("Bella", ""),
+        ];
+        assert_eq!(filter_mentions(&candidates, "rif").len(), 1);
+        assert_eq!(filter_mentions(&candidates, "").len(), 2);
+        assert!(filter_mentions(&candidates, "zzz").is_empty());
+    }
+
+    #[test]
+    fn clipboard_text_payload_round_trips() {
+        let item = ClipboardItem::new_string("hello".to_owned());
+        assert_eq!(
+            payload_from_item(&item),
+            Some(ClipboardPayload::Text("hello".to_owned()))
+        );
+    }
+}
