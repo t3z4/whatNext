@@ -811,6 +811,7 @@ pub fn chat_row_label(name: &str, unread: u32, muted: bool, pinned: bool) -> Str
 /// A chat-list row node: name from [`chat_row_label`], preview
 /// as description, selection and position as state.
 #[must_use]
+#[allow(clippy::too_many_arguments)]
 pub fn chat_row(
     name: &str,
     preview: Option<&str>,
