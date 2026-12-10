@@ -118,6 +118,9 @@ pub struct Chat {
     pub archived: bool,
     pub muted: bool,
     pub favorite: bool,
+    /// In the locked-chats folder: hidden from every
+    /// ordinary list until the folder gate opens.
+    pub locked: bool,
     /// Minutes since the demo epoch; drives list ordering.
     pub last_activity: i64,
 }
@@ -138,6 +141,7 @@ impl Chat {
             archived: false,
             muted: false,
             favorite: false,
+            locked: false,
             last_activity,
         }
     }
@@ -351,6 +355,12 @@ pub enum ChatFilter {
 impl ChatFilter {
     #[must_use]
     pub fn matches(self, chat: &Chat) -> bool {
+        // Locked chats stand in no ordinary list, the
+        // egui folder rule; the folder itself lists them
+        // through its own gate, never a filter chip.
+        if chat.locked {
+            return false;
+        }
         match self {
             Self::All => !chat.archived,
             Self::Unread => !chat.archived && chat.unread_count > 0,
@@ -855,6 +865,17 @@ pub struct Settings {
     /// Whether the silent once-a-day update check runs
     /// on launch (egui `update_auto_check`, default on).
     pub update_auto_check: bool,
+    /// App lock standing state. Only counts with a
+    /// verifier below: enabled with no code is no gate,
+    /// the egui loader rule.
+    pub app_lock_enabled: bool,
+    /// The local lock code verifier (salted iterated
+    /// digest, `core::lockcode`): gates the window when
+    /// app lock is on and the locked-chats folder
+    /// always. The code itself is never stored; the
+    /// live adapter persists only salt and digest in
+    /// the slot settings document.
+    pub lock_code: Option<core::lockcode::LockCode>,
 }
 
 impl Default for Settings {
@@ -882,6 +903,8 @@ impl Default for Settings {
             last_seen_privacy: Privacy::Everyone,
             update_last_check: 0,
             update_auto_check: true,
+            app_lock_enabled: false,
+            lock_code: None,
         }
     }
 }
@@ -1577,6 +1600,16 @@ impl DemoModel {
         match self.chat_mut(id) {
             Some(chat) => {
                 chat.muted = muted;
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn set_locked(&mut self, id: ChatId, locked: bool) -> bool {
+        match self.chat_mut(id) {
+            Some(chat) => {
+                chat.locked = locked;
                 true
             }
             None => false,

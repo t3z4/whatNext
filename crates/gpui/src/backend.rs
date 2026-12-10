@@ -1271,6 +1271,11 @@ pub trait BackendPort {
     fn set_muted(&mut self, id: ChatId, muted: bool) -> BackendResult<()>;
     fn set_pinned(&mut self, id: ChatId, pinned: bool) -> BackendResult<()>;
     fn set_favorite(&mut self, id: ChatId, favorite: bool) -> BackendResult<()>;
+    /// Moves a chat into or out of the locked-chats
+    /// folder. The folder gate (the local lock code)
+    /// is the shell's; this only carries the flag,
+    /// synced like archive and pin on the wire.
+    fn set_locked(&mut self, id: ChatId, locked: bool) -> BackendResult<()>;
 
     /// Clears a chat's messages. The live adapter sends
     /// the wire `ClearChat` and deletes nothing locally
@@ -3400,6 +3405,15 @@ impl BackendPort for DemoBackend {
             return Ok(());
         }
         self.model.toggle_favorite(id);
+        self.push_chat_upsert(id);
+        Ok(())
+    }
+
+    fn set_locked(&mut self, id: ChatId, locked: bool) -> BackendResult<()> {
+        if self.require_chat(id)?.locked == locked {
+            return Ok(());
+        }
+        self.model.set_locked(id, locked);
         self.push_chat_upsert(id);
         Ok(())
     }
@@ -6397,6 +6411,9 @@ mod tests {
             }
             fn set_favorite(&mut self, id: ChatId, favorite: bool) -> BackendResult<()> {
                 self.0.set_favorite(id, favorite)
+            }
+            fn set_locked(&mut self, id: ChatId, locked: bool) -> BackendResult<()> {
+                self.0.set_locked(id, locked)
             }
             fn messages(&self, chat_id: ChatId) -> BackendResult<Vec<Message>> {
                 self.0.messages(chat_id)

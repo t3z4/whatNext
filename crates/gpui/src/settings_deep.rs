@@ -51,6 +51,7 @@
 
 use gpui::{div, prelude::*, px, AnyElement, Context, Div, FontWeight, Stateful};
 
+use crate::app_lock::{self, LockAction};
 use crate::icons::{self, Icon};
 use crate::model::Privacy;
 use crate::primitives::{slider, SliderState};
@@ -74,8 +75,8 @@ pub const RADIUS_STEP: f32 = 0.05;
 pub const RADIUS_MAX: f32 = 2.0;
 /// Shortest app lock PIN the setup accepts (egui app lock).
 pub const PIN_MIN_DIGITS: usize = 4;
-/// Longest PIN entry the keypad counts before ignoring taps.
-pub const PIN_MAX_DIGITS: usize = 8;
+/// Longest PIN entry the dial counts before ignoring taps.
+pub const PIN_MAX_DIGITS: usize = crate::app_lock::MAX_PIN_LEN;
 
 // ----------------------------------------------------------------
 // Pages
@@ -717,6 +718,38 @@ pub enum AppLockStage {
     Confirm,
     /// Entering the standing code to turn app lock off.
     Disable,
+    /// Entering the standing code before choosing its
+    /// replacement (change lock code).
+    VerifyCurrent,
+}
+
+/// Why the standing setup prompt refused its entry. The
+/// caller verifies and sets this; the page only paints
+/// the line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AppLockError {
+    /// The standing code did not match.
+    WrongCode,
+    /// The confirmation did not match the new code.
+    Mismatch,
+    /// The new code is shorter than the minimum.
+    TooShort,
+    /// The verifier could not be created (the OS
+    /// randomness source failed); nothing changed.
+    Unavailable,
+}
+
+impl AppLockError {
+    /// The inline line for the refusal.
+    #[must_use]
+    pub const fn message(self) -> &'static str {
+        match self {
+            Self::WrongCode => "That code does not match.",
+            Self::Mismatch => "Those codes do not match. Choose the code again.",
+            Self::TooShort => "Use at least 4 digits.",
+            Self::Unavailable => "The code could not be saved on this device. Nothing changed.",
+        }
+    }
 }
 
 impl AppLockStage {
@@ -728,6 +761,7 @@ impl AppLockStage {
             Self::Create => "Create a lock code",
             Self::Confirm => "Enter the PIN again to confirm",
             Self::Disable => "Turn off app lock",
+            Self::VerifyCurrent => "Change lock code",
         }
     }
 }
@@ -1000,8 +1034,12 @@ pub struct SettingsDeepState {
     /// App lock: digits entered in the standing prompt. The
     /// digits themselves are never stored here.
     pub pin_len: usize,
-    /// App lock: password prompt instead of the PIN keypad.
+    /// App lock: password prompt instead of the PIN dial.
     pub pin_use_password: bool,
+    /// App lock: password entry shown in plain text.
+    pub pin_reveal: bool,
+    /// App lock: why the standing prompt last refused.
+    pub app_lock_error: Option<AppLockError>,
     /// Help: automatic update checks switch.
     pub update_auto_check: bool,
 }
@@ -1066,6 +1104,8 @@ impl Default for SettingsDeepState {
             app_lock_stage: AppLockStage::Idle,
             pin_len: 0,
             pin_use_password: false,
+            pin_reveal: false,
+            app_lock_error: None,
             update_auto_check: true,
         }
     }
@@ -1324,33 +1364,38 @@ impl SettingsDeepState {
                 if self.pin_len < PIN_MIN_DIGITS {
                     return true;
                 }
-                match self.app_lock_stage {
-                    AppLockStage::Create => {
-                        self.app_lock_stage = AppLockStage::Confirm;
-                        self.pin_len = 0;
-                    }
-                    AppLockStage::Confirm => {
-                        self.app_lock_enabled = true;
-                        self.app_lock_stage = AppLockStage::Idle;
-                        self.pin_len = 0;
-                    }
-                    AppLockStage::Disable => {
-                        self.app_lock_enabled = false;
-                        self.app_lock_stage = AppLockStage::Idle;
-                        self.pin_len = 0;
-                    }
-                    AppLockStage::Idle => {}
+                // Only Create advances here. Confirm,
+                // Disable and VerifyCurrent settle with
+                // the caller, who holds the entry and the
+                // verifier: this module never flips the
+                // standing state on an unverified entry.
+                if self.app_lock_stage == AppLockStage::Create {
+                    self.app_lock_stage = AppLockStage::Confirm;
+                    self.pin_len = 0;
+                    self.app_lock_error = None;
                 }
                 true
             }
             SettingsAction::CancelAppLockSetup => {
                 self.app_lock_stage = AppLockStage::Idle;
                 self.pin_len = 0;
+                self.pin_reveal = false;
+                self.app_lock_error = None;
+                true
+            }
+            SettingsAction::PinClear => {
+                self.pin_len = 0;
+                true
+            }
+            SettingsAction::TogglePinReveal => {
+                self.pin_reveal = !self.pin_reveal;
                 true
             }
             SettingsAction::TogglePinPassword => {
                 self.pin_use_password = !self.pin_use_password;
                 self.pin_len = 0;
+                self.pin_reveal = false;
+                self.app_lock_error = None;
                 true
             }
             // Caller-owned effects: account edits, destructive
@@ -1543,11 +1588,15 @@ pub enum SettingsAction {
     RadiusPreset(u32),
     /// Custom theme: reset to native.
     ResetCustomTheme,
-    /// App lock keypad digit. The digit value is reported so
+    /// App lock dial digit. The digit value is reported so
     /// the caller can build the code; state only counts it.
     PinDigit(u8),
-    /// App lock keypad delete.
+    /// App lock dial delete.
     PinDelete,
+    /// App lock dial clear.
+    PinClear,
+    /// App lock: show or hide the password entry.
+    TogglePinReveal,
     /// App lock prompt continue.
     PinContinue,
     /// App lock: switch between PIN and password prompts.
@@ -1698,6 +1747,10 @@ pub struct SettingsDeepProps<'a> {
     pub search_query: &'a str,
     /// A newer release waits: the update dot on the Help row.
     pub update_available: bool,
+    /// The setup password entry as it paints (bullets, or
+    /// plain while revealed). The caller owns the entry;
+    /// empty outside the password prompt.
+    pub pin_masked: &'a str,
 }
 
 impl<'a> SettingsDeepProps<'a> {
@@ -1721,6 +1774,7 @@ impl<'a> SettingsDeepProps<'a> {
             version: None,
             search_query: "",
             update_available: false,
+            pin_masked: "",
         }
     }
 }
@@ -4377,61 +4431,35 @@ fn app_lock_body<T: 'static>(
         }
         return div().flex().flex_col().children(children);
     }
-    // Setup prompt: dots for the entered length (the digits
-    // themselves never reach this module's state), keypad or
-    // the password note, then Continue.
+    // Setup prompt: the rotary dial (the digits
+    // themselves never reach this module's state, only
+    // their count) or the masked password field, the
+    // reserved error line, then Continue. The caller
+    // holds the entry and settles every stage.
     let stage = state.app_lock_stage;
     let prompt = if state.pin_use_password {
         match stage {
             AppLockStage::Create => "Choose a password",
             AppLockStage::Confirm => "Enter the password again to confirm",
+            AppLockStage::VerifyCurrent => "Enter your current password",
             _ => "Enter your password",
         }
     } else {
         match stage {
             AppLockStage::Create => "Choose a PIN of at least 4 digits",
             AppLockStage::Confirm => "Enter the PIN again to confirm",
+            AppLockStage::VerifyCurrent => "Enter your current PIN",
             _ => "Enter your PIN",
         }
     };
-    let dot_count = state.pin_len.max(PIN_MIN_DIGITS);
-    let dots: Vec<AnyElement> = (0..dot_count)
-        .map(|index| {
-            div()
-                .size(px(14.0))
-                .rounded_full()
-                .bg(if index < state.pin_len {
-                    theme.colors.accent
-                } else {
-                    theme.colors.bg_search
-                }
-                .gpui())
-                .border_1()
-                .border_color(theme.colors.border.gpui())
-                .into_any_element()
-        })
-        .collect();
-    let mut children: Vec<AnyElement> = vec![div()
+    let error_line = state.app_lock_error.map_or("", AppLockError::message);
+    let mut column = div()
         .flex()
         .flex_col()
         .items_center()
-        .gap(px(theme.spacing.s3))
+        .gap(px(theme.spacing.s2))
         .px(px(theme.spacing.s4))
         .py(px(theme.spacing.s5))
-        .child(
-            div()
-                .size(px(72.0))
-                .rounded_full()
-                .bg(theme.colors.bg_search.gpui())
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(icons::element_resting(
-                    Icon::Lock,
-                    icons::SIZE_DISPLAY,
-                    theme.colors.accent,
-                )),
-        )
         .child(div().text_size(px(theme.type_scale.dialog_title)).child(stage.title()))
         .child(
             div()
@@ -4441,26 +4469,51 @@ fn app_lock_body<T: 'static>(
         )
         .child(
             div()
+                .h(px(18.0))
                 .flex()
                 .items_center()
-                .gap(px(theme.spacing.s3))
-                .py(px(theme.spacing.s3))
-                .children(dots),
-        )
-        .into_any_element()];
-    if state.pin_use_password {
-        children.push(
-            prose(
-                theme,
-                "Type the password in the field the shell focuses; this page \
-                 only counts its length.",
-            )
-            .into_any_element(),
+                .justify_center()
+                .text_color(theme.colors.danger.gpui())
+                .text_size(px(theme.type_scale.caption))
+                .child(error_line),
         );
+    // One adapter from the dial's actions to this page's:
+    // digits, delete and clear report; the rest of the
+    // dial vocabulary has no setup meaning.
+    let dial_action = move |this: &mut T, action: LockAction, cx: &mut Context<T>| {
+        let mapped = match action {
+            LockAction::Digit(digit) => Some(SettingsAction::PinDigit(digit)),
+            LockAction::Delete => Some(SettingsAction::PinDelete),
+            LockAction::Clear => Some(SettingsAction::PinClear),
+            LockAction::ToggleReveal => Some(SettingsAction::TogglePinReveal),
+            LockAction::Submit | LockAction::TogglePassword | LockAction::Cancel => None,
+        };
+        if let Some(mapped) = mapped {
+            on_action(this, mapped, cx);
+        }
+    };
+    if state.pin_use_password {
+        column = column
+            .child(
+                div()
+                    .size(px(52.0))
+                    .rounded_full()
+                    .bg(theme.colors.chip_active.gpui())
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(icons::element_resting(
+                        Icon::Lock,
+                        icons::SIZE_LARGE,
+                        theme.colors.accent,
+                    )),
+            )
+            .child(password_setup_field(props, cx, on_action));
     } else {
-        children.push(keypad(props, cx, on_action).into_any_element());
+        column = column.child(app_lock::render_dial(theme, state.pin_len, 280.0, cx, dial_action));
     }
     let ready = state.pin_len >= PIN_MIN_DIGITS;
+    let mut children: Vec<AnyElement> = vec![column.into_any_element()];
     children.push(
         div()
             .px(px(theme.spacing.s4))
@@ -4512,80 +4565,55 @@ fn app_lock_body<T: 'static>(
     div().flex().flex_col().children(children)
 }
 
-/// PIN keypad: 1 to 9, blank, 0, delete. Digits report their
-/// value so the caller can build the code; state counts only.
-fn keypad<T: 'static>(
+/// The setup password field: the caller's masked entry
+/// and the show/hide control. Typing reaches the shell's
+/// key handler; this paints only what the props carry.
+fn password_setup_field<T: 'static>(
     props: &SettingsDeepProps<'_>,
     cx: &mut Context<T>,
     on_action: SettingsHandler<T>,
 ) -> Div {
     let theme = props.theme;
-    let rows: [[Option<u8>; 3]; 4] = [
-        [Some(1), Some(2), Some(3)],
-        [Some(4), Some(5), Some(6)],
-        [Some(7), Some(8), Some(9)],
-        [None, Some(0), None],
-    ];
-    let mut children: Vec<AnyElement> = Vec::new();
-    for (row_index, row) in rows.iter().enumerate() {
-        let mut cells: Vec<AnyElement> = Vec::new();
-        for (col_index, key) in row.iter().enumerate() {
-            let index = row_index * 3 + col_index;
-            if row_index == 3 && col_index == 2 {
-                cells.push(
-                    div()
-                        .id(("settings-keypad", index))
-                        .size(px(64.0))
-                        .rounded_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .cursor_pointer()
-                        .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-                        .child(icons::element_resting(
-                            Icon::Backspace,
-                            icons::SIZE_MENU,
-                            theme.colors.text_primary,
-                        ))
-                        .on_click(cx.listener(move |this, _event, _window, cx| {
-                            on_action(this, SettingsAction::PinDelete, cx);
-                        }))
-                        .into_any_element(),
-                );
-            } else if let Some(digit) = key {
-                let digit = *digit;
-                cells.push(
-                    div()
-                        .id(("settings-keypad", index))
-                        .size(px(64.0))
-                        .rounded_full()
-                        .bg(theme.colors.bg_search.gpui())
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_color(theme.colors.text_primary.gpui())
-                        .text_size(px(theme.type_scale.heading))
-                        .cursor_pointer()
-                        .child(digit.to_string())
-                        .on_click(cx.listener(move |this, _event, _window, cx| {
-                            on_action(this, SettingsAction::PinDigit(digit), cx);
-                        }))
-                        .into_any_element(),
-                );
-            } else {
-                cells.push(div().size(px(64.0)).into_any_element());
-            }
-        }
-        children.push(
+    let colors = theme.colors;
+    div()
+        .w(px(312.0))
+        .h(px(44.0))
+        .rounded(px(theme.radius.button_medium))
+        .bg(colors.bg_search.gpui())
+        .border_1()
+        .border_color(colors.border.gpui())
+        .flex()
+        .items_center()
+        .px(px(theme.spacing.s4))
+        .gap(px(theme.spacing.s2))
+        .child(
             div()
-                .flex()
-                .justify_center()
-                .gap(px(theme.spacing.s5))
-                .children(cells)
-                .into_any_element(),
-        );
-    }
-    div().flex().flex_col().gap(px(theme.spacing.s3)).py(px(theme.spacing.s2)).children(children)
+                .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .text_color(colors.text_primary.gpui())
+                .text_size(px(theme.type_scale.body))
+                .child(if props.pin_masked.is_empty() {
+                    "Password".to_owned()
+                } else {
+                    props.pin_masked.to_owned()
+                }),
+        )
+        .child(
+            div()
+                .id("settings-app-lock-reveal")
+                .px(px(theme.spacing.s2))
+                .py(px(theme.spacing.s1))
+                .rounded(px(theme.radius.small))
+                .text_color(colors.accent.gpui())
+                .text_size(px(theme.type_scale.body2))
+                .cursor_pointer()
+                .hover(|style| style.bg(colors.bg_panel_alt.gpui()))
+                .child(if props.state.pin_reveal { "Hide" } else { "Show" })
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, SettingsAction::TogglePinReveal, cx);
+                })),
+        )
 }
 
 // ----------------------------------------------------------------
@@ -5307,9 +5335,12 @@ mod tests {
             state.apply(SettingsAction::PinDigit(digit));
         }
         assert!(state.apply(SettingsAction::PinContinue));
-        assert!(state.app_lock_enabled);
-        assert_eq!(state.app_lock_stage, AppLockStage::Idle);
-        // Turning off goes through its own prompt.
+        assert!(!state.app_lock_enabled, "confirm settles with the caller who holds the entry");
+        assert_eq!(state.app_lock_stage, AppLockStage::Confirm);
+        // The caller verified and flipped the standing
+        // state; turning off goes through its own prompt.
+        state.app_lock_enabled = true;
+        state.app_lock_stage = AppLockStage::Idle;
         assert!(state.apply(SettingsAction::Toggle(SettingToggle::AppLockEnabled)));
         assert_eq!(state.app_lock_stage, AppLockStage::Disable);
         assert!(state.app_lock_enabled);
