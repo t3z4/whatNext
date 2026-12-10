@@ -167,9 +167,7 @@ impl MediaTab {
     pub fn includes(self, message: &Message) -> bool {
         match self {
             Self::Media => message.kind == MessageKind::Image,
-            Self::Links => {
-                message.kind == MessageKind::Text && message.body.contains("http")
-            }
+            Self::Links => message.kind == MessageKind::Text && message.body.contains("http"),
             Self::Docs => message.kind == MessageKind::Document,
         }
     }
@@ -193,10 +191,7 @@ pub fn gallery_messages<'a>(messages: &[&'a Message], tab: MediaTab) -> Vec<&'a 
 /// same bytes the conversation tile paints.
 #[must_use]
 pub fn gallery_photos<'a>(messages: &[&'a Message]) -> Vec<Option<&'a [u8]>> {
-    messages
-        .iter()
-        .map(|message| message.paintable_media_bytes().map(|bytes| &bytes[..]))
-        .collect()
+    messages.iter().map(|message| message.paintable_media_bytes().map(|bytes| &bytes[..])).collect()
 }
 
 /// Disappearing-messages duration, the native four-step set.

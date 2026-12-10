@@ -1253,3 +1253,43 @@ Main and staging are never touched. PR #624 stays draft.
   one formatting hunk in `frame_probe.rs`, 404 tests passed
   (402 before, plus the 2 probe unit tests), clippy clean
   under `-D warnings`.
+
+- Batch 14 gate fix (branch `fix/gpui-gate-head-compile`,
+  base `742045a`): the batch 13 merge head reached this
+  batch red and ungated. Proven on the gate box
+  (folk-upstash-gate14, right-cub-08414): one compile
+  error, `crates/gpui/src/shell.rs:6038`, E0599, no method
+  `get_or_insert_with` on `&mut gpui::TextStyleRefinement`,
+  plus `cargo fmt --check` exit 1 with 20 diffs
+  (conversation 1, emoji_font 2, info_dock 2, live 4,
+  media 1, shell 10). The emoji lane had written the root
+  fallback assignment as if `Styled::text_style` returned
+  an `Option`. Read in the pinned gpui-ce 0.2.2 source on
+  the gate box before fixing: `Styled::text_style` returns
+  `&mut TextStyleRefinement` directly (`styled.rs:573`),
+  and the refinement carries `font_fallbacks:
+  Option<FontFallbacks>`, the same field `Styled::font`
+  writes. The shell root now assigns
+  `root.text_style().font_fallbacks =
+  Some(crate::emoji_font::font_fallbacks())`, so the emoji
+  fallback families still ride the root text style and
+  every descendant inherits them; the stale emoji_font
+  notes that called this wiring unattached now say so.
+  Formatting from `cargo fmt` on the gate box is committed
+  for shell, emoji_font, conversation and info_dock only.
+  The live (4 hunks) and media (1 hunk) formatting diffs
+  are deliberately not in this lane because other lanes
+  hold those files; the coordinator applies them at merge.
+  Gate on this lane tree on the same box (blob hashes
+  verified identical to the local lane before the run):
+  fmt `--check` exit 1 with exactly the 5 held live/media
+  diffs and nothing else, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 436 tests passed with and without
+  `headless-shots` (1 ignored capture in the headless
+  run), and the capture re-ran all 48 shots painted in
+  129.50 s, zero missing tiles, zero skipped backgrounds,
+  zero shots at `paths=0`. Still UNVERIFIED: color emoji
+  pixels in a real window (headless shots only), and the
+  held live/media formatting until the coordinator lands
+  it.

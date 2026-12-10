@@ -33,13 +33,11 @@
 //!   names tried in order when the primary family lacks a
 //!   glyph for a cluster, set on `Font::fallbacks` or
 //!   `TextStyle::font_fallbacks`. There is no
-//!   `Styled::font_fallbacks` setter in 0.2.2, so the shell
-//!   root `div` cannot attach the list through the builder
-//!   chain it uses today. [`font_fallbacks`] and
-//!   [`EMOJI_FAMILIES`] are the public wiring the shell
-//!   lane can apply where it builds a `Font` or
-//!   `TextStyle`, or through the style refinement if it
-//!   chooses to write that field directly.
+//!   `Styled::font_fallbacks` setter in 0.2.2, and
+//!   `Styled::text_style` returns `&mut
+//!   TextStyleRefinement` directly (not an `Option`), so
+//!   the shell root `div` attaches [`font_fallbacks`] by
+//!   writing that refinement field directly.
 //! * A missing face or glyph can still trigger fallback
 //!   through the platform text backend (the gpui-ce text
 //!   guide), and `TextSystem::all_font_names` reports the
@@ -80,11 +78,9 @@ pub const EMOJI_FAMILIES: &[&str] = &["Noto Color Emoji", "Segoe UI Emoji", "App
 
 /// The explicit emoji fallback list for a `Font` or
 /// `TextStyle`: [`EMOJI_FAMILIES`] in order. The shell
-/// root sets only `font_family("sans-serif")` today and
+/// root writes it into its text style refinement, since
 /// gpui-ce 0.2.2 has no `Styled::font_fallbacks` setter,
-/// so attaching this list is shell-lane wiring; until
-/// then, div text relies on the platform backend fallback
-/// described in the module note.
+/// so every descendant inherits the list.
 #[must_use]
 pub fn font_fallbacks() -> FontFallbacks {
     FontFallbacks::from_fonts(EMOJI_FAMILIES.iter().map(|family| (*family).to_owned()).collect())
@@ -209,9 +205,10 @@ fn looks_like_font(bytes: &[u8]) -> bool {
 /// because backends do not all report the name table's
 /// exact casing.
 fn already_available(known_families: &[String]) -> Option<&'static str> {
-    EMOJI_FAMILIES.iter().copied().find(|family| {
-        known_families.iter().any(|known| known.eq_ignore_ascii_case(family))
-    })
+    EMOJI_FAMILIES
+        .iter()
+        .copied()
+        .find(|family| known_families.iter().any(|known| known.eq_ignore_ascii_case(family)))
 }
 
 /// Registers the device's color emoji font with GPUI's
@@ -313,9 +310,9 @@ mod tests {
             paths.first(),
             Some(&PathBuf::from("/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf"))
         );
-        assert!(paths.contains(&PathBuf::from(
-            "/usr/share/fonts/google-noto-emoji/NotoColorEmoji.ttf"
-        )));
+        assert!(
+            paths.contains(&PathBuf::from("/usr/share/fonts/google-noto-emoji/NotoColorEmoji.ttf"))
+        );
         assert_eq!(
             paths.last(),
             Some(&PathBuf::from("/home/example/.local/share/fonts/NotoColorEmoji.ttf"))

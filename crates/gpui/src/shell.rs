@@ -4987,17 +4987,12 @@ impl Shell {
                 u64::from(count),
                 self.locale,
             )),
-            NavMarker::Dot => {
-                node.with_description(self.label("nav.badge_new", "new content"))
-            }
+            NavMarker::Dot => node.with_description(self.label("nav.badge_new", "new content")),
             NavMarker::None => node,
         };
         let disc = rail_disc(theme);
-        let hover = if active {
-            disc.mix(Color::opaque(0xff_ffff), 0.12)
-        } else {
-            colors.bg_panel_alt
-        };
+        let hover =
+            if active { disc.mix(Color::opaque(0xff_ffff), 0.12) } else { colors.bg_panel_alt };
         let ink = if active { colors.text_primary } else { colors.text_secondary };
         let glyph = if item.target == NavTarget::MetaAi {
             icons::element_meta_ai(icons::SIZE_TAB)
@@ -5013,17 +5008,13 @@ impl Shell {
             .items_center()
             .justify_center()
             .when(active, |button| button.bg(disc.gpui()))
-            .when(focused, |button| {
-                button.border_2().border_color(colors.focus_ring.gpui())
-            })
+            .when(focused, |button| button.border_2().border_color(colors.focus_ring.gpui()))
             .cursor_pointer()
             .hover(move |style| style.bg(hover.gpui()))
             .child(glyph)
             .when(matches!(marker, NavMarker::Count(_)), |button| {
                 let NavMarker::Count(count) = marker else { return button };
-                button.child(
-                    badge_disc(theme, count).absolute().top(px(-6.0)).right(px(-6.0)),
-                )
+                button.child(badge_disc(theme, count).absolute().top(px(-6.0)).right(px(-6.0)))
             })
             .when(marker == NavMarker::Dot, |button| {
                 button.child(
@@ -5070,8 +5061,7 @@ impl Shell {
                     }
                     NavMarker::None => node,
                 };
-                let ink =
-                    if active { colors.nav_selected_glyph } else { colors.text_secondary };
+                let ink = if active { colors.nav_selected_glyph } else { colors.text_secondary };
                 node.apply(div().id(item.id))
                     .flex_1()
                     .h_full()
@@ -6035,8 +6025,7 @@ impl Render for Shell {
         // `Styled::font_fallbacks` setter; the refinement
         // field is the documented path (`TextStyleRefinement`
         // in the pinned 0.2.2 docs).
-        root.text_style().get_or_insert_with(Default::default).font_fallbacks =
-            Some(crate::emoji_font::font_fallbacks());
+        root.text_style().font_fallbacks = Some(crate::emoji_font::font_fallbacks());
         let mut root = root
             .key_context(CONTEXT_WORKSPACE)
             .track_focus(&self.focus_handle)
@@ -6644,10 +6633,7 @@ mod tests {
         assert_eq!(registry.next(Some("nav-chats")).map(|e| e.id.as_str()), Some("nav-calls"));
         // The walk runs the whole painted rail: top set,
         // lower set, profile avatar last.
-        assert_eq!(
-            registry.next(Some("nav-meta-ai")).map(|e| e.id.as_str()),
-            Some("nav-update")
-        );
+        assert_eq!(registry.next(Some("nav-meta-ai")).map(|e| e.id.as_str()), Some("nav-update"));
         assert_eq!(
             registry.next(Some("nav-bug-center")).map(|e| e.id.as_str()),
             Some("nav-profile")
@@ -6812,8 +6798,7 @@ mod tests {
 
     #[test]
     fn bottom_bar_is_the_native_four() {
-        let bottom: Vec<&str> =
-            bottom_items().iter().map(|item| item.label(Locale::En)).collect();
+        let bottom: Vec<&str> = bottom_items().iter().map(|item| item.label(Locale::En)).collect();
         // The phone order, exactly four tabs; Settings is
         // not a tab and Meta AI stays on the rail.
         assert_eq!(bottom, ["Chats", "Updates", "Communities", "Calls"]);
@@ -6826,8 +6811,7 @@ mod tests {
         assert!(model.chat(bot).is_some_and(|chat| chat.meta_ai));
         // A roster with no bot chat: no id, so the click is
         // a no-op and no chat is invented.
-        let plain: Vec<_> =
-            model.chats().iter().filter(|chat| !chat.meta_ai).cloned().collect();
+        let plain: Vec<_> = model.chats().iter().filter(|chat| !chat.meta_ai).cloned().collect();
         assert_eq!(meta_ai_chat_id(&plain), None);
         assert_eq!(meta_ai_chat_id(&[]), None);
         // Selected only while the bot chat stands open on
@@ -6835,11 +6819,7 @@ mod tests {
         assert!(meta_ai_selected(Destination::Chats, Some(bot), Some(bot)));
         assert!(!meta_ai_selected(Destination::Chats, Some(ChatId(1)), Some(bot)));
         assert!(!meta_ai_selected(Destination::Chats, None, Some(bot)));
-        assert!(!meta_ai_selected(
-            Destination::Surface(Surface::Calls),
-            Some(bot),
-            Some(bot)
-        ));
+        assert!(!meta_ai_selected(Destination::Surface(Surface::Calls), Some(bot), Some(bot)));
         assert!(!meta_ai_selected(Destination::Chats, Some(bot), None));
     }
 
@@ -6873,5 +6853,4 @@ mod tests {
         assert_eq!(rail_disc(Theme::dark()).hex, 0x34_3535);
         assert_eq!(rail_disc(Theme::light()).hex, 0xef_edea);
     }
-
 }
