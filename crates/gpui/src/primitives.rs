@@ -34,6 +34,7 @@ use std::time::Duration;
 
 use gpui::{div, prelude::*, px, Context, Div};
 
+use crate::a11y::{self, A11y, Axis, NumericValue};
 use crate::theme::Theme;
 
 // ----------------------------------------------------------------
@@ -460,6 +461,14 @@ impl DialogState {
     #[must_use]
     pub fn content_width(window_width: f32) -> f32 {
         352.0_f32.min((window_width - 80.0).max(0.0))
+    }
+
+    /// The card width that content sits in: the 400 pt class,
+    /// yielding to a 16 pt margin on each side of a narrow
+    /// window instead of overflowing it.
+    #[must_use]
+    pub fn card_width(window_width: f32) -> f32 {
+        Self::content_width(window_width) + 48.0
     }
 }
 
@@ -906,6 +915,68 @@ impl ToastState {
 }
 
 // ----------------------------------------------------------------
+// Accessibility nodes
+// ----------------------------------------------------------------
+//
+// Every interactive primitive stamps its node through these
+// constructors, so role, label and state cannot be forgotten
+// at a render call site. They are pure data, validated in
+// tests without a window.
+
+/// The node for one menu row: highlighted is the active
+/// descendant, disabled and submenu state ride along, and a
+/// shortcut hint becomes the description.
+#[must_use]
+pub fn menu_item_node(item: &MenuItem, highlighted: bool) -> A11y {
+    let mut node = a11y::menu_item(item.label.clone(), highlighted).with_disabled(item.disabled);
+    if item.submenu {
+        node = node.with_expanded(false);
+    }
+    if let Some(hint) = &item.hint {
+        node = node.with_description(hint.clone());
+    }
+    node
+}
+
+/// The node for a centered dialog: a destructive confirmation
+/// is an alert dialog, anything else a plain modal dialog.
+#[must_use]
+pub fn dialog_node(title: &str, confirm_danger: bool) -> A11y {
+    if confirm_danger {
+        a11y::alert_dialog(title.to_owned())
+    } else {
+        a11y::dialog(title.to_owned())
+    }
+}
+
+/// The node for the standing toast: failures announce
+/// assertively, everything else politely.
+#[must_use]
+pub fn toast_node(toast: &Toast) -> A11y {
+    if toast.kind == ToastKind::Error {
+        a11y::alert(toast.text.clone())
+    } else {
+        a11y::status(toast.text.clone())
+    }
+}
+
+/// The node for a slider, carrying its full range so the
+/// value announces as a proportion.
+#[must_use]
+pub fn slider_node(state: &SliderState, label: &str) -> A11y {
+    a11y::slider(
+        label.to_owned(),
+        NumericValue {
+            value: f64::from(state.value),
+            min: f64::from(state.min),
+            max: f64::from(state.max),
+            step: (state.step > 0.0).then(|| f64::from(state.step)),
+        },
+        Axis::Horizontal,
+    )
+}
+
+// ----------------------------------------------------------------
 // Render helpers
 // ----------------------------------------------------------------
 
@@ -966,9 +1037,10 @@ fn menu_row<T: 'static>(
     };
     let wash = if context { colors.context_menu_hover() } else { colors.menu_hover() };
     let label_inset = if context { 52.0 } else { 38.0 };
-    let row = div()
-        .id((id_prefix, index))
-        .h(px(if context { CONTEXT_ROW_H } else { MENU_ROW_H }))
+    let row = menu_item_node(item, highlighted).apply(
+        div()
+            .id((id_prefix, index))
+            .h(px(if context { CONTEXT_ROW_H } else { MENU_ROW_H }))
         .flex()
         .items_center()
         .px(px(theme.spacing.s4))
@@ -976,8 +1048,9 @@ fn menu_row<T: 'static>(
         .rounded(px(theme.radius.micro))
         .text_color(ink.gpui())
         .text_size(px(if context { theme.type_scale.body2 } else { theme.type_scale.caption }))
-        .when(highlighted, |row| row.bg(wash.gpui()))
-        .when(item.pickable(), |row| row.cursor_pointer());
+            .when(highlighted, |row| row.bg(wash.gpui()))
+            .when(item.pickable(), |row| row.cursor_pointer()),
+    );
     let row = match &item.icon {
         Some(glyph) => row.child(
             div()
@@ -1120,8 +1193,11 @@ pub fn dialog<T: 'static>(
     let colors = theme.colors;
     let confirm_bg = if confirm_danger { colors.danger } else { colors.accent };
     let confirm_ink = if confirm_danger { colors.on_danger } else { colors.on_accent };
-    let card = div()
-        .w(px(400.0))
+    let card = dialog_node(title, confirm_danger).apply(
+        div()
+            .id("dialog-card")
+            .w_full()
+            .max_w(px(400.0))
         .p(px(theme.layout.dialog_padding))
         .flex()
         .flex_col()
@@ -1150,8 +1226,8 @@ pub fn dialog<T: 'static>(
                 .gap(px(theme.spacing.s2))
                 .pt(px(theme.spacing.s3))
                 .child(
-                    div()
-                        .id("dialog-cancel")
+                    a11y::button(cancel_label.to_owned()).apply(
+                        div().id("dialog-cancel")
                         .px(px(theme.spacing.s4))
                         .py(px(theme.spacing.s2))
                         .rounded(px(theme.radius.button_medium))
@@ -1161,13 +1237,14 @@ pub fn dialog<T: 'static>(
                         .text_size(px(theme.type_scale.body2))
                         .cursor_pointer()
                         .child(cancel_label.to_string())
-                        .on_click(cx.listener(move |this, _event, _window, cx| {
-                            on_action(this, DialogAction::Cancel, cx);
-                        })),
+                            .on_click(cx.listener(move |this, _event, _window, cx| {
+                                on_action(this, DialogAction::Cancel, cx);
+                            })),
+                    ),
                 )
                 .child(
-                    div()
-                        .id("dialog-confirm")
+                    a11y::default_button(confirm_label.to_owned()).apply(
+                        div().id("dialog-confirm")
                         .px(px(theme.spacing.s4))
                         .py(px(theme.spacing.s2))
                         .rounded(px(theme.radius.button_medium))
@@ -1176,13 +1253,16 @@ pub fn dialog<T: 'static>(
                         .text_size(px(theme.type_scale.body2))
                         .cursor_pointer()
                         .child(confirm_label.to_string())
-                        .on_click(cx.listener(move |this, _event, _window, cx| {
-                            on_action(this, DialogAction::Confirm, cx);
-                        })),
+                            .on_click(cx.listener(move |this, _event, _window, cx| {
+                                on_action(this, DialogAction::Confirm, cx);
+                            })),
+                    ),
                 ),
-        );
+        ),
+    );
     div()
         .size_full()
+        .px(px(theme.spacing.s4))
         .flex()
         .items_center()
         .justify_center()
@@ -1215,8 +1295,10 @@ pub fn combobox<T: 'static>(
             .and_then(|index| options.get(index).cloned())
             .unwrap_or_else(|| placeholder.to_string())
     };
-    let trigger = div()
-        .h(px(theme.layout.search_pill))
+    let trigger = a11y::disclosure_button(trigger_label.clone(), state.open).apply(
+        div()
+            .id((id_prefix, usize::MAX))
+            .h(px(theme.layout.search_pill))
         .px(px(theme.spacing.s4))
         .flex()
         .items_center()
@@ -1226,11 +1308,12 @@ pub fn combobox<T: 'static>(
         .text_color(colors.text_primary.gpui())
         .text_size(px(theme.type_scale.body2))
         .child(trigger_label)
-        .child(div().text_color(colors.text_faint.gpui()).child(if state.open {
-            "\u{2303}"
-        } else {
-            "\u{2304}"
-        }));
+            .child(div().text_color(colors.text_faint.gpui()).child(if state.open {
+                "\u{2303}"
+            } else {
+                "\u{2304}"
+            })),
+    );
     let mut root = div().w(px(width)).flex().flex_col().child(trigger);
     if state.open {
         let filtered = state.filtered(options);
@@ -1239,8 +1322,15 @@ pub fn combobox<T: 'static>(
             .enumerate()
             .map(|(position, &index)| {
                 let selected = state.selected == Some(index);
-                div()
-                    .id((id_prefix, index))
+                a11y::list_box_option(
+                    options[index].clone(),
+                    selected,
+                    state.highlighted == position,
+                    position + 1,
+                    filtered.len(),
+                )
+                .apply(
+                    div().id((id_prefix, index))
                     .h(px(MENU_ROW_H))
                     .px(px(theme.spacing.s4))
                     .flex()
@@ -1255,9 +1345,10 @@ pub fn combobox<T: 'static>(
                     .when(selected, |row| {
                         row.child(div().text_color(colors.accent.gpui()).child("\u{2713}"))
                     })
-                    .on_click(cx.listener(move |this, _event, _window, cx| {
-                        on_pick(this, index, cx);
-                    }))
+                        .on_click(cx.listener(move |this, _event, _window, cx| {
+                            on_pick(this, index, cx);
+                        })),
+                )
             })
             .collect();
         root = root
@@ -1271,12 +1362,20 @@ pub fn combobox<T: 'static>(
 /// Visual only: pointer fractions enter through
 /// [`SliderState::set_fraction`] once the shell reports track
 /// bounds, keyboard through [`SliderState::handle_key`].
-pub fn slider(theme: Theme, state: &SliderState, width: f32) -> Div {
+pub fn slider(
+    theme: Theme,
+    state: &SliderState,
+    id: &'static str,
+    label: &str,
+    width: f32,
+) -> gpui::Stateful<Div> {
     let colors = theme.colors;
     let track_width = (width - 20.0).max(0.0);
     let filled = track_width * state.fraction();
-    div()
-        .w(px(width))
+    slider_node(state, label).apply(
+        div()
+            .id(id)
+            .w(px(width))
         .h(px(28.0))
         .relative()
         .flex()
@@ -1308,7 +1407,8 @@ pub fn slider(theme: Theme, state: &SliderState, width: f32) -> Div {
                 .bg(colors.accent.gpui())
                 .border_1()
                 .border_color(colors.bg_panel.gpui()),
-        )
+        ),
+    )
 }
 
 /// A padded popover surface around caller content: the shared
@@ -1346,7 +1446,8 @@ pub fn toast<T: 'static>(
 ) -> Div {
     let colors = theme.colors;
     let ink = if toast.kind == ToastKind::Error { colors.danger } else { colors.text_primary };
-    let mut card = surface(theme)
+    let mut card = toast_node(toast)
+        .apply(surface(theme).id("toast"))
         .px(px(theme.spacing.s4))
         .py(px(theme.spacing.s3))
         .flex()
@@ -1359,8 +1460,7 @@ pub fn toast<T: 'static>(
     card = card.child(div().text_color(ink.gpui()).child(toast.text.clone()));
     if let Some(action) = &toast.action_label {
         card = card.child(
-            div()
-                .id("toast-action")
+            a11y::button(action.clone()).apply(div().id("toast-action"))
                 .text_color(colors.accent.gpui())
                 .cursor_pointer()
                 .child(action.clone())
@@ -1476,6 +1576,36 @@ mod tests {
         tip.leave(600);
         assert!(tip.visible_at(800), "inside the grace window");
         assert!(!tip.visible_at(801), "grace elapsed");
+    }
+
+    #[test]
+    fn primitive_nodes_carry_role_label_and_state() {
+        let mut item = MenuItem::new("Mute notifications").disabled().hint("Ctrl+M");
+        item.submenu = true;
+        let node = menu_item_node(&item, true);
+        assert_eq!(node.label.as_deref(), Some("Mute notifications"));
+        assert_eq!(node.disabled, Some(true));
+        assert_eq!(node.expanded, Some(false));
+        assert!(node.active_descendant);
+        assert!(node.validate().is_empty(), "{:?}", node.validate());
+        assert!(dialog_node("Delete chat?", true).validate().is_empty());
+        assert!(dialog_node("About", false).validate().is_empty());
+        let mut toasts = ToastState::new();
+        toasts.push(ToastKind::Error, "Failed", None, 0);
+        let node = toast_node(toasts.current().unwrap());
+        assert_eq!(node.label.as_deref(), Some("Failed"));
+        assert!(node.validate().is_empty(), "{:?}", node.validate());
+        let slider = SliderState::new(0.0, 2.0, 0.05, 1.0);
+        let node = slider_node(&slider, "Playback speed");
+        assert_eq!(node.label.as_deref(), Some("Playback speed"));
+        assert!(node.validate().is_empty(), "{:?}", node.validate());
+    }
+
+    #[test]
+    fn dialog_card_yields_on_narrow_windows() {
+        assert_eq!(DialogState::card_width(1440.0), 400.0);
+        assert_eq!(DialogState::card_width(320.0), 288.0);
+        assert_eq!(DialogState::card_width(280.0), 248.0);
     }
 
     #[test]
