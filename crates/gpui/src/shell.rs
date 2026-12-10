@@ -3590,7 +3590,19 @@ impl Shell {
                 };
                 (title, body)
             };
-            platform::fire_os_notification(title, body, settings.sound);
+            // An unlocked popup click opens the author's
+            // chat, the same click target a message popup
+            // carries; a locked popup names nobody and
+            // opens nothing, and the click drain holds the
+            // app gate either way.
+            let open_label = self.label("shell.tray_open", "Open whatNext").to_owned();
+            platform::fire_os_notification_for_chat(
+                title,
+                body,
+                settings.sound,
+                (!locked).then(|| author_chat.map(|id| u64::from(id.0))).flatten(),
+                open_label,
+            );
         }
     }
 
