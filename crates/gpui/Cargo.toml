@@ -4,7 +4,10 @@ version.workspace = true
 publish = false
 description = "whatNext GPUI application: the native WhatsApp interface rewritten on GPUI, surface by surface, behind the same backend and store contracts as the egui app."
 edition.workspace = true
-rust-version.workspace = true
+# The GPUI crate floor is 1.89, above the workspace 1.85: the
+# surface code uses integer `is_multiple_of` (stable 1.87) and the
+# GPUI dependency tree tracks a current stable toolchain.
+rust-version = "1.89"
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
