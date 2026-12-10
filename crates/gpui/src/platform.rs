@@ -1553,7 +1553,9 @@ pub fn fire_os_notification_for_chat(
 /// caps a drain at three popups, and this bound keeps a
 /// daemon that never reports closes from stacking
 /// threads without limit. Past it, popups post plainly
-/// and their clicks open nothing.
+/// and their clicks open nothing. Linux only, like the
+/// clickable form it bounds.
+#[cfg(target_os = "linux")]
 const MAX_NOTIFICATION_CLICK_WAITERS: usize = 8;
 
 /// Spawns the notification worker thread and returns its
@@ -1567,6 +1569,7 @@ fn spawn_notify_worker() -> std::sync::mpsc::SyncSender<(String, String, bool, O
     std::thread::Builder::new()
         .name("whatNext-notify".to_owned())
         .spawn(move || {
+            #[cfg(target_os = "linux")]
             let waiters = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
             while let Ok((summary, body, sound, chat_id, open_label)) = rx.recv() {
                 let mut n = notify_rust::Notification::new();

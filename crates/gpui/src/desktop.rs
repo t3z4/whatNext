@@ -2,19 +2,31 @@
 //! system tray and autostart registration, the operating
 //! system half of the decisions `platform.rs` makes.
 //!
-//! The tray is Linux only in this crate today: ksni, a
-//! pure-Rust StatusNotifierItem over D-Bus, the egui
-//! shell's backend whole (no native appindicator library).
-//! Genuinely hosted is two facts, not one: the
-//! StatusNotifier watcher accepted the item's registration
-//! AND a StatusNotifierHost is registered with that
-//! watcher to display it. A watcher with no host displays
-//! nothing, so `hosted()` reads the conjunction. Other
-//! platforms compile an honest stub: no icon is rendered
-//! and `hosted()` is always false. The egui shell's
-//! Windows and macOS tray-icon backends are not ported yet;
-//! PARITY.md records that gap rather than this module
-//! pretending otherwise.
+//! The tray backends are the egui shell's, per platform:
+//! Linux is ksni, a pure-Rust StatusNotifierItem over
+//! D-Bus (no native appindicator library), and Windows is
+//! tray-icon over Shell_NotifyIcon with its re-exported
+//! muda menu. Genuinely hosted on Linux is two facts, not
+//! one: the StatusNotifier watcher accepted the item's
+//! registration AND a StatusNotifierHost is registered
+//! with that watcher to display it. A watcher with no host
+//! displays nothing, so `hosted()` reads the conjunction.
+//! On Windows the one liveness fact is the icon's
+//! creation: Explorer displays what Shell_NotifyIcon
+//! accepted, and tray-icon re-registers the icon itself
+//! when Explorer restarts. macOS still compiles an honest
+//! stub: no icon is rendered and `hosted()` is always
+//! false; the egui macOS tray-icon backend is not ported
+//! yet, and PARITY.md records that gap rather than this
+//! module pretending otherwise.
+//!
+//! The Windows event handlers only forward picks into the
+//! action channel, with no repaint wake: the egui shell
+//! wakes its frame step because a hidden window may not
+//! run it, but this window is never hidden (see
+//! [`WINDOW_HIDE_SUPPORTED`]) and the shell's 200 ms poll
+//! timer drains the channel in Live mode regardless of
+//! input, so a pick lands within one poll tick.
 //!
 //! Close-to-tray residence is off, honestly: gpui-ce
 //! 0.2.2 exposes no window hide, show or visibility API
@@ -33,12 +45,11 @@
 //!
 //! Autostart registration mirrors the egui shell: a Linux
 //! XDG autostart entry and a macOS LaunchAgent plist are
-//! plain file writes, compare-first so a steady state
-//! costs one comparison and a moved binary repairs its
-//! entry. Windows registers through the per-user Run key
-//! in the egui shell; that registry write is not ported
-//! yet, so [`sync_autostart`] returns an honest
-//! unsupported error there and the settings switch reverts
+//! plain file writes, and Windows writes the per-user Run
+//! key, all compare-first so a steady state costs one
+//! comparison and a moved binary repairs its entry. Every
+//! other platform returns an honest unsupported error from
+//! [`sync_autostart`], and the settings switch reverts
 //! instead of claiming a registration that never landed.
 //!
 //! Deep links and desktop install ride the same split.
@@ -108,7 +119,8 @@ pub const fn genuinely_hosted(watcher_live: bool, host_registered: bool) -> bool
 }
 
 /// The running tray backend. On Linux this owns the ksni
-/// service handle and the host monitor; elsewhere it is a
+/// service handle and the host monitor, on Windows the
+/// tray-icon icon and its menu items; elsewhere it is a
 /// stub that renders nothing and never reports hosting.
 pub struct TrayRuntime {
     #[cfg(target_os = "linux")]
@@ -121,6 +133,29 @@ pub struct TrayRuntime {
     monitor_stop: Arc<AtomicBool>,
     #[cfg(target_os = "linux")]
     labels: Arc<Mutex<(String, String)>>,
+    /// The notification-area icon. Dropping it removes
+    /// the icon from the tray; it is held for exactly the
+    /// runtime's lifetime and touched only from the shell's
+    /// foreground thread, where the Win32 event loop the
+    /// crate requires already runs. `None` when creation
+    /// failed (no shell to host it): closes then behave
+    /// normally, the Windows analogue of the Linux tray
+    /// never becoming genuinely hosted.
+    #[cfg(windows)]
+    icon: Option<tray_icon::TrayIcon>,
+    /// The menu items, kept so a live language switch can
+    /// relabel them, and the labels last pushed, so an
+    /// unchanged language issues no OS call.
+    #[cfg(windows)]
+    open_item: tray_icon::menu::MenuItem,
+    #[cfg(windows)]
+    quit_item: tray_icon::menu::MenuItem,
+    #[cfg(windows)]
+    last_labels: (String, String),
+    /// The tooltip last pushed, so an unchanged count
+    /// does not re-issue the update.
+    #[cfg(windows)]
+    last_tooltip: Option<String>,
     actions: std::sync::mpsc::Receiver<TrayAction>,
     last_unread: u32,
 }
@@ -151,7 +186,48 @@ impl TrayRuntime {
             service.spawn();
             Self { handle, live, host, monitor_stop, labels, actions, last_unread: unread }
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(windows)]
+        {
+            use tray_icon::menu::{Menu, MenuItem, PredefinedMenuItem};
+
+            *WINDOWS_ACTION_SINK.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
+                Some(sender);
+            install_windows_event_handlers();
+            let open_item = MenuItem::with_id(WINDOWS_MENU_ID_OPEN, &open_label, true, None);
+            let quit_item = MenuItem::with_id(WINDOWS_MENU_ID_QUIT, &quit_label, true, None);
+            let menu = Menu::new();
+            // Menu construction failure reads as no tray:
+            // the same safe direction as every other
+            // liveness failure in the tray design.
+            let menu_built = menu.append(&open_item).is_ok()
+                && menu.append(&PredefinedMenuItem::separator()).is_ok()
+                && menu.append(&quit_item).is_ok();
+            let tooltip = tray_title(unread);
+            let icon = menu_built.then(|| {
+                let mut builder = tray_icon::TrayIconBuilder::new()
+                    .with_menu(Box::new(menu))
+                    .with_tooltip(&tooltip)
+                    .with_icon(windows_tray_icon_image()?);
+                // Left click shows the menu on Windows by
+                // default in tray-icon; the Linux behavior
+                // is click opens, menu on right click.
+                // Match Linux: a left click is Open (the
+                // handler below), the menu stays on the
+                // context click.
+                builder = builder.with_menu_on_left_click(false);
+                builder.build().ok()
+            });
+            Self {
+                icon: icon.flatten(),
+                open_item,
+                quit_item,
+                last_labels: (open_label, quit_label),
+                last_tooltip: Some(tooltip),
+                actions,
+                last_unread: unread,
+            }
+        }
+        #[cfg(not(any(target_os = "linux", windows)))]
         {
             let _ = (open_label, quit_label, sender);
             Self { actions, last_unread: unread }
@@ -166,7 +242,11 @@ impl TrayRuntime {
         {
             genuinely_hosted(self.live.load(Ordering::Relaxed), self.host.load(Ordering::Relaxed))
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(windows)]
+        {
+            self.icon.is_some()
+        }
+        #[cfg(not(any(target_os = "linux", windows)))]
         {
             false
         }
@@ -175,7 +255,8 @@ impl TrayRuntime {
     /// Pushes the unread count to the tray title when it
     /// changed, through the same title formatter the
     /// platform state carries (`whatNext (7)`, capped like
-    /// the rail badge).
+    /// the rail badge): the ksni title on Linux, the
+    /// tooltip on Windows.
     pub fn set_unread(&mut self, unread: u32) {
         if unread == self.last_unread {
             return;
@@ -183,12 +264,26 @@ impl TrayRuntime {
         self.last_unread = unread;
         #[cfg(target_os = "linux")]
         self.handle.update(|tray| tray.unread = unread);
+        #[cfg(windows)]
+        {
+            let tooltip = tray_title(unread);
+            if self.last_tooltip.as_deref() != Some(tooltip.as_str()) {
+                if let Some(icon) = &self.icon {
+                    // A failed tooltip update is cosmetic
+                    // and must never take the shell down
+                    // with it.
+                    let _ = icon.set_tooltip(Some(&tooltip));
+                }
+                self.last_tooltip = Some(tooltip);
+            }
+        }
     }
 
     /// Pushes the menu labels in the active language. The
     /// Linux menu is rebuilt by the host's own query, so it
-    /// reads the standing labels there; a language switch
-    /// reaches the tray on the next menu open.
+    /// reads the standing labels there and a language switch
+    /// reaches the tray on the next menu open; the Windows
+    /// menu items are relabeled in place.
     pub fn set_labels(&mut self, open_label: String, quit_label: String) {
         #[cfg(target_os = "linux")]
         {
@@ -197,7 +292,18 @@ impl TrayRuntime {
                 *labels = (open_label, quit_label);
             }
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(windows)]
+        {
+            if self.last_labels.0 != open_label {
+                self.open_item.set_text(&open_label);
+                self.last_labels.0 = open_label;
+            }
+            if self.last_labels.1 != quit_label {
+                self.quit_item.set_text(&quit_label);
+                self.last_labels.1 = quit_label;
+            }
+        }
+        #[cfg(not(any(target_os = "linux", windows)))]
         let _ = (open_label, quit_label);
     }
 
@@ -213,6 +319,14 @@ impl TrayRuntime {
         {
             self.monitor_stop.store(true, Ordering::Relaxed);
             self.handle.shutdown();
+        }
+        #[cfg(windows)]
+        {
+            // Dropping the TrayIcon removes it from the
+            // notification area. The sink is cleared so
+            // late events forward nowhere.
+            self.icon = None;
+            *WINDOWS_ACTION_SINK.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
         }
     }
 }
@@ -291,6 +405,99 @@ impl ksni::Tray for LinuxTrayState {
             .into(),
         ]
     }
+}
+
+/// The tray text for a given unread count, through the
+/// platform state's one formatter, so the Windows tooltip
+/// and the Linux title cannot drift apart.
+#[cfg(windows)]
+fn tray_title(unread: u32) -> String {
+    TrayState { unread, ..TrayState::default() }.title()
+}
+
+/// Menu item ids, matched against muda MenuEvent ids. The
+/// strings are internal routing keys, never displayed; the
+/// egui Windows backend's ids whole.
+#[cfg(windows)]
+const WINDOWS_MENU_ID_OPEN: &str = "whatNext.tray.open";
+#[cfg(windows)]
+const WINDOWS_MENU_ID_QUIT: &str = "whatNext.tray.quit";
+
+/// The action sender the global handlers write to.
+/// tray-icon's set_event_handler installs a process-global
+/// callback, so the current backend registers its sender
+/// here on creation and the handlers (installed once)
+/// forward to whichever backend is live. One backend
+/// exists at a time: the shell owns it.
+#[cfg(windows)]
+static WINDOWS_ACTION_SINK: std::sync::Mutex<Option<std::sync::mpsc::Sender<TrayAction>>> =
+    std::sync::Mutex::new(None);
+
+/// Installs the process-global tray-icon and muda event
+/// handlers exactly once. Each handler only forwards the
+/// action to the live backend's channel: the shell's poll
+/// timer drains it within one tick and the window is never
+/// hidden, so no repaint wake is needed (the module docs
+/// carry the reasoning).
+#[cfg(windows)]
+fn install_windows_event_handlers() {
+    use std::sync::Once;
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        tray_icon::TrayIconEvent::set_event_handler(Some(|event| {
+            use tray_icon::{MouseButton, MouseButtonState, TrayIconEvent};
+            let is_open_click = matches!(
+                event,
+                TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                } | TrayIconEvent::DoubleClick { button: MouseButton::Left, .. }
+            );
+            if is_open_click {
+                forward_windows_action(TrayAction::Open);
+            }
+        }));
+        tray_icon::menu::MenuEvent::set_event_handler(Some(std::sync::Arc::new(
+            |event: tray_icon::menu::MenuEvent| {
+                let action = if event.id() == WINDOWS_MENU_ID_OPEN {
+                    Some(TrayAction::Open)
+                } else if event.id() == WINDOWS_MENU_ID_QUIT {
+                    Some(TrayAction::Quit)
+                } else {
+                    None
+                };
+                if let Some(action) = action {
+                    forward_windows_action(action);
+                }
+            },
+        )));
+    });
+}
+
+/// Sends an action to the live Windows backend, if one is
+/// registered. Events that arrive with no backend (the
+/// setting was just turned off) are dropped: there is no
+/// tray to act from then.
+#[cfg(windows)]
+fn forward_windows_action(action: TrayAction) {
+    if let Some(sink) =
+        WINDOWS_ACTION_SINK.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref()
+    {
+        let _ = sink.send(action);
+    }
+}
+
+/// The tray icon image: the same bundled plate mark the
+/// desktop install writes, decoded through the image crate
+/// this crate already depends on, in the RGBA form
+/// tray-icon consumes.
+#[cfg(windows)]
+fn windows_tray_icon_image() -> Option<tray_icon::Icon> {
+    const BYTES: &[u8] = include_bytes!("../../../packaging/icons/whatNext-plate-256.png");
+    let image = image::load_from_memory(BYTES).ok()?.into_rgba8();
+    let (width, height) = image.dimensions();
+    tray_icon::Icon::from_rgba(image.into_raw(), width, height).ok()
 }
 
 /// How often the host monitor re-reads the watcher's host
@@ -410,7 +617,11 @@ fn host_registered(connection: &zbus::blocking::Connection) -> Option<bool> {
 /// steady state costs one comparison per launch. The
 /// write is atomic through a sibling temp file, so a
 /// crash mid-write never leaves a torn entry the desktop
-/// would try to launch.
+/// would try to launch. Only the Linux and macOS file
+/// entries and the Linux desktop install use it; the
+/// Windows Run value never touches a file, and the unit
+/// test exercises it on every platform.
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
 fn write_if_changed(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     if std::fs::read(path).is_ok_and(|current| current == bytes) {
         return Ok(());
@@ -425,6 +636,8 @@ fn write_if_changed(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()>
 
 /// Removes a file, treating an already-absent file as
 /// success: absence is the desired end state of disabling.
+/// Same gate as `write_if_changed`.
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
 fn remove_if_present(path: &std::path::Path) -> std::io::Result<()> {
     match std::fs::remove_file(path) {
         Ok(()) => Ok(()),
@@ -435,7 +648,8 @@ fn remove_if_present(path: &std::path::Path) -> std::io::Result<()> {
 
 /// Makes one file-backed autostart entry match `enabled`:
 /// the entry text for the running executable when on,
-/// absence when off.
+/// absence when off. Same gate as `write_if_changed`.
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
 fn sync_file_entry(
     path: &std::path::Path,
     enabled: bool,
@@ -469,11 +683,11 @@ fn macos_launch_agent_path() -> Option<std::path::PathBuf> {
 /// Makes the OS autostart state match `enabled` for the
 /// running executable. Compare-first and idempotent.
 /// Linux writes the XDG autostart entry, macOS the
-/// LaunchAgent plist, both the egui shell's mechanisms.
-/// Every other platform returns an unsupported error: the
-/// registration is not ported there yet, and the caller
-/// reverts the switch rather than claiming autostart the
-/// OS never recorded.
+/// LaunchAgent plist, Windows the per-user Run key, all
+/// the egui shell's mechanisms. Every other platform
+/// returns an unsupported error: the registration is not
+/// ported there yet, and the caller reverts the switch
+/// rather than claiming autostart the OS never recorded.
 pub fn sync_autostart(enabled: bool) -> std::io::Result<()> {
     #[cfg(target_os = "linux")]
     {
@@ -489,13 +703,43 @@ pub fn sync_autostart(enabled: bool) -> std::io::Result<()> {
         };
         sync_file_entry(&path, enabled, crate::platform::macos_launch_agent_plist)
     }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    #[cfg(windows)]
+    {
+        windows_sync_autostart(enabled)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {
         let _ = enabled;
         Err(std::io::Error::new(
             std::io::ErrorKind::Unsupported,
             "start at login is not available on this platform yet",
         ))
+    }
+}
+
+/// The Windows Run-key write, the egui shell's whole:
+/// enable sets the value to the quoted running executable
+/// (compare-first, so a steady state writes nothing and a
+/// moved binary repairs its value), disable deletes it,
+/// and an already-absent value is success because absence
+/// is the desired end state of disabling.
+#[cfg(windows)]
+fn windows_sync_autostart(enabled: bool) -> std::io::Result<()> {
+    use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE};
+    let hkcu = winreg::RegKey::predef(HKEY_CURRENT_USER);
+    let (run, _) = hkcu.create_subkey_with_flags(
+        r"Software\Microsoft\Windows\CurrentVersion\Run",
+        KEY_READ | KEY_WRITE,
+    )?;
+    if enabled {
+        let want = crate::platform::windows_run_value(&std::env::current_exe()?);
+        set_value_if_changed(&run, crate::platform::AUTOSTART_RUN_VALUE_NAME, &want)
+    } else {
+        match run.delete_value(crate::platform::AUTOSTART_RUN_VALUE_NAME) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error),
+        }
     }
 }
 

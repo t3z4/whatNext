@@ -3937,6 +3937,7 @@ dependencies = [
  "opusic-sys",
  "serde_json",
  "store",
+ "tray-icon",
  "tz-rs",
  "tzdb",
  "ureq",
