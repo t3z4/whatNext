@@ -197,7 +197,7 @@ impl MediaTab {
     #[must_use]
     pub fn includes(self, message: &Message) -> bool {
         match self {
-            Self::Media => message.kind == MessageKind::Image,
+            Self::Media => matches!(message.kind, MessageKind::Image | MessageKind::Video),
             Self::Links => message.kind == MessageKind::Text && message.body.contains("http"),
             Self::Docs => message.kind == MessageKind::Document,
         }

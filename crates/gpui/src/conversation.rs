@@ -125,6 +125,11 @@ pub enum ConversationAction {
     /// A voice bubble's play disc tapped: play, pause,
     /// or restart the note.
     VoicePlay(MessageId),
+    /// A video bubble's tile tapped: open the viewer
+    /// stage on it, the egui tile click. View-once
+    /// video never raises this: its sealed row has no
+    /// open action.
+    OpenVideo(MessageId),
     /// A voice bubble's speed pill tapped: cycle the
     /// per-message playback rate.
     VoiceSpeed(MessageId),
@@ -291,7 +296,7 @@ pub fn build_rows_localized(
             // upgraded them. Only the tile kinds take
             // them; view-once never does.
             photo: match message.kind {
-                MessageKind::Image | MessageKind::Location => {
+                MessageKind::Image | MessageKind::Video | MessageKind::Location => {
                     message.paintable_media_bytes().cloned()
                 }
                 _ => None,
@@ -355,6 +360,29 @@ pub fn shown_photo_ids(rows: &[ConversationRow]) -> Vec<MessageId> {
         .filter_map(|row| match row {
             ConversationRow::Message(row)
                 if row.message.kind == MessageKind::Image && !row.message.view_once =>
+            {
+                Some(row.message.id)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The video message ids a shown-row poster fetch
+/// should ask about, in stream order: every video row
+/// that is not view-once and stands on no poster yet.
+/// The adapter's fetch marks deduplicate, so the
+/// caller asks for every shown row on every rebuild,
+/// the photo contract; view-once rows are excluded
+/// here and refused again in the adapter.
+#[must_use]
+pub fn shown_video_ids(rows: &[ConversationRow]) -> Vec<MessageId> {
+    rows.iter()
+        .filter_map(|row| match row {
+            ConversationRow::Message(row)
+                if row.message.kind == MessageKind::Video
+                    && !row.message.view_once
+                    && row.photo.is_none() =>
             {
                 Some(row.message.id)
             }
@@ -992,7 +1020,8 @@ fn message_body<T: 'static>(
     match message.kind {
         MessageKind::Text => text_body(theme, &message.body),
         MessageKind::Image => media_body(theme, row, locale),
-        MessageKind::Voice => voice_body(theme, row, weak, on_action),
+        MessageKind::Video => video_body(theme, row, locale, weak, on_action),
+        MessageKind::Voice => voice_body(theme, row, locale, weak, on_action),
         MessageKind::Document => document_body(theme, message, locale),
         MessageKind::Location => location_body(theme, row, locale),
     }
@@ -1010,7 +1039,7 @@ fn text_body(theme: Theme, body: &str) -> Div {
 /// time and ticks over the image corner. With a caption the
 /// meta line returns under the caption text.
 fn meta_overlays_media(message: &Message) -> bool {
-    message.kind == MessageKind::Image && message.body.is_empty()
+    matches!(message.kind, MessageKind::Image | MessageKind::Video) && message.body.is_empty()
 }
 
 /// Photo body: the thumbnail tile, the caption under it when
@@ -1056,6 +1085,14 @@ fn media_body(theme: Theme, row: &MessageRow, locale: Locale) -> Div {
     if meta_overlays_media(message) {
         tile = tile.child(meta_overlay(theme, message, locale));
     }
+    let tile = a11y::button(i18n::t("message.video", locale).to_owned())
+        .apply(tile)
+        .on_click(move |_event, _window, app| {
+            let _ = weak_open.update(app, |this, cx| {
+                cx.stop_propagation();
+                on_action(this, ConversationAction::OpenVideo(id), cx);
+            });
+        });
     let body = div().flex().flex_col().gap(px(theme.spacing.s1)).child(tile);
     if message.body.is_empty() {
         body
@@ -1106,9 +1143,178 @@ fn meta_overlay(theme: Theme, message: &Message, locale: Locale) -> Div {
         .child(meta_line(theme, message, locale, true))
 }
 
+/// The sealed view-once row, the egui
+/// `paint_view_once_special_row` anatomy: the
+/// looks-one glyph in the accent, the standard
+/// sentence beside it, no thumbnail, no open action.
+/// A linked device is never served view-once content,
+/// so this row is the whole presentation.
+fn view_once_sealed_row(theme: Theme, sentence: &str) -> Div {
+    let colors = theme.colors;
+    div()
+        .w(px(VOICE_W))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s2_5))
+        .py(px(theme.spacing.s1))
+        .child(icons::element_resting(Icon::LooksOne, icons::SIZE_CONTROL, colors.accent))
+        .child(
+            div()
+                .flex_1()
+                .text_color(colors.text_primary.gpui())
+                .text_size(px(theme.type_scale.body))
+                .line_height(px(theme.type_scale.leading_body))
+                .child(sentence.to_owned()),
+        )
+}
+
+/// Video body: the poster tile with the centre play
+/// disc and the duration chip, the egui tile anatomy,
+/// the caption under it when one stands, and the meta
+/// overlay on the tile corner when no caption does.
+/// The poster is the wire thumbnail or the fetched
+/// hosted frame; until either resolves the tile is
+/// the labelled placeholder under the same controls,
+/// never a fake frame. A tap opens the viewer stage.
+/// View-once video is the sealed row only.
+fn video_body<T: 'static>(
+    theme: Theme,
+    row: &MessageRow,
+    locale: Locale,
+    weak: &gpui::WeakEntity<T>,
+    on_action: ConversationHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    let message = &row.message;
+    if message.view_once {
+        return view_once_sealed_row(theme, i18n::t("view_once.video", locale));
+    }
+    let content: AnyElement = match row.photo.as_deref().and_then(crate::avatar::photo_source) {
+        Some(source) => {
+            let loading = theme;
+            let fallback = theme;
+            img(source)
+                .w(px(MEDIA_W))
+                .h(px(MEDIA_H))
+                .object_fit(ObjectFit::Cover)
+                .with_loading(move || {
+                    div()
+                        .w(px(MEDIA_W))
+                        .h(px(MEDIA_H))
+                        .bg(loading.colors.bg_tile.gpui())
+                        .into_any_element()
+                })
+                .with_fallback(move || video_placeholder(fallback, locale).into_any_element())
+                .into_any_element()
+        }
+        None => video_placeholder(theme, locale).into_any_element(),
+    };
+    let id = message.id;
+    let weak_open = weak.clone();
+    let mut tile = div()
+            .id(("video-tile", id.0 as usize))
+            .relative()
+            .w(px(MEDIA_W))
+            .h(px(MEDIA_H))
+            .rounded(px(theme.radius.micro))
+            .overflow_hidden()
+            .bg(colors.bg_tile.gpui())
+            .cursor_pointer()
+            .child(content)
+            // The centre disc: a dark translucent circle
+            // with the white play glyph, the egui tile.
+            .child(
+                div()
+                    .absolute()
+                    .left(px((MEDIA_W - 48.0) / 2.0))
+                    .top(px((MEDIA_H - 48.0) / 2.0))
+                    .size(px(48.0))
+                    .rounded_full()
+                    .bg(colors.modal_backdrop.gpui())
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(icons::element_resting(
+                        Icon::Play,
+                        icons::SIZE_LARGE,
+                        crate::theme::Color::opaque(0xFF_FFFF),
+                    )),
+            );
+    // The duration chip on its dark scrim at the
+    // tile's bottom left, the egui placement; a clip
+    // whose wire stated no length wears none rather
+    // than an invented 0:00.
+    if message.video_secs > 0 {
+        tile = tile.child(
+            div()
+                .absolute()
+                .left(px(theme.spacing.s2))
+                .bottom(px(theme.spacing.s2))
+                .px(px(theme.spacing.s1_5))
+                .py(px(2.0))
+                .rounded(px(theme.radius.hairline))
+                .bg(colors.modal_backdrop.gpui())
+                .text_color(crate::theme::Color::opaque(0xFF_FFFF).gpui())
+                .text_size(px(theme.type_scale.caption))
+                .child(crate::model::voice_duration_label(message.video_secs)),
+        );
+    }
+    if message.gif_playback {
+        tile = tile.child(
+            div()
+                .absolute()
+                .left(px(theme.spacing.s2))
+                .top(px(theme.spacing.s2))
+                .px(px(theme.spacing.s1_5))
+                .py(px(2.0))
+                .rounded(px(theme.radius.hairline))
+                .bg(colors.modal_backdrop.gpui())
+                .text_color(crate::theme::Color::opaque(0xFF_FFFF).gpui())
+                .text_size(px(theme.type_scale.caption))
+                .child("GIF"),
+        );
+    }
+    if meta_overlays_media(message) {
+        tile = tile.child(meta_overlay(theme, message, locale));
+    }
+    let body = div().flex().flex_col().gap(px(theme.spacing.s1)).child(tile);
+    if message.body.is_empty() {
+        body
+    } else {
+        body.child(
+            div().w(px(MEDIA_W)).px(px(theme.spacing.half)).child(text_body(theme, &message.body)),
+        )
+    }
+}
+
+/// The labelled placeholder a video tile stands on
+/// until its poster resolves: the video mark over
+/// the plain label, the photo tile's rung.
+fn video_placeholder(theme: Theme, locale: Locale) -> Div {
+    let colors = theme.colors;
+    div()
+        .w(px(MEDIA_W))
+        .h(px(MEDIA_H))
+        .bg(colors.bg_tile.gpui())
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(theme.spacing.s2))
+        .child(icons::element_resting(Icon::Video, icons::SIZE_LARGE, colors.text_faint))
+        .child(
+            div()
+                .text_color(colors.text_secondary.gpui())
+                .text_size(px(theme.type_scale.caption))
+                .line_height(px(theme.type_scale.leading_caption))
+                .child(i18n::t("message.video", locale).to_owned()),
+        )
+}
+
 fn voice_body<T: 'static>(
     theme: Theme,
     row: &MessageRow,
+    locale: Locale,
     weak: &gpui::WeakEntity<T>,
     on_action: ConversationHandler<T>,
 ) -> Div {
@@ -1124,23 +1330,7 @@ fn voice_body<T: 'static>(
     // looks-one glyph in the accent, the sentence beside
     // it.
     if message.view_once {
-        return div()
-            .w(px(VOICE_W))
-            .flex()
-            .items_center()
-            .gap(px(theme.spacing.s2_5))
-            .py(px(theme.spacing.s1))
-            .child(icons::element_resting(Icon::LooksOne, icons::SIZE_CONTROL, colors.accent))
-            .child(
-                div()
-                    .flex_1()
-                    .text_color(colors.text_primary.gpui())
-                    .text_size(px(theme.type_scale.body))
-                    .line_height(px(theme.type_scale.leading_body))
-                    .child(
-                        "View once voice message. For your privacy, it opens only on your phone.",
-                    ),
-            );
+        return view_once_sealed_row(theme, i18n::t("view_once.voice", locale));
     }
     // The wire waveform when the note carried one, flat
     // bars when it did not: a waveform is never invented
@@ -1924,7 +2114,7 @@ mod tests {
         let mut messages: Vec<Message> =
             model.messages_for(ChatId(1)).into_iter().cloned().collect();
         for message in &mut messages {
-            if message.kind == MessageKind::Image {
+            if matches!(message.kind, MessageKind::Image | MessageKind::Video) {
                 message.view_once = true;
             }
         }
@@ -1938,6 +2128,7 @@ mod tests {
             _ => true,
         }));
         assert!(shown_photo_ids(&rows).is_empty());
+        assert!(shown_video_ids(&rows).is_empty());
         let bytes: PhotoBytes = std::sync::Arc::from(crate::model::DEMO_PHOTO_PNG);
         attach_photo_bytes(&mut rows, |_| Some(bytes.clone()));
         assert!(rows.iter().all(|row| match row {

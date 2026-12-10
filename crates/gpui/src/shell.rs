@@ -1467,6 +1467,14 @@ pub struct Shell {
     status_video: Option<VideoStage>,
     /// The video frame cadence, while a stage stands.
     status_video_timer: Option<Task<()>>,
+    /// The media viewer's video player, while a
+    /// conversation or gallery video stands on stage.
+    /// Dropping it stops the decode worker: closing or
+    /// stepping the viewer pauses by removal, the egui
+    /// viewer's close rule.
+    conv_video: Option<VideoStage>,
+    /// The conversation video frame cadence.
+    conv_video_timer: Option<Task<()>>,
     channels_state: ChannelsState,
     /// Channel standings the port cannot write yet, by
     /// channel id, folded into the props mapping.
@@ -1834,6 +1842,8 @@ impl Shell {
             status_staged: None,
             status_timer: None,
             status_video: None,
+            conv_video: None,
+            conv_video_timer: None,
             status_video_timer: None,
             channels_state: ChannelsState::default(),
             channels_favorites: HashSet::new(),
@@ -2725,6 +2735,24 @@ impl Shell {
                         self.pending_voice_start = Some((message_id, bytes));
                     }
                 }
+                BackendEvent::VideoReady { message_id } => {
+                    // The source stands on the model; a
+                    // viewer waiting on this video starts
+                    // its player from there.
+                    if self
+                        .gallery_state
+                        .viewer
+                        .as_ref()
+                        .is_some_and(|viewer| viewer.current.0 == message_id.0)
+                    {
+                        self.sync_conv_video_player();
+                    }
+                    refresh_rows |= self.open_chat.is_some();
+                }
+                BackendEvent::VideoFetchFailed { message, .. } => {
+                    self.pending_notices.push(message);
+                    refresh_rows |= self.open_chat.is_some();
+                }
                 BackendEvent::VoiceFetchFailed { message_id, message } => {
                     self.voice_fetching.remove(&message_id);
                     if self.voice_pending_seek.is_some_and(|(id, _)| id == message_id) {
@@ -3057,6 +3085,7 @@ impl Shell {
         // and no fetch leaves on its own.
         if self.settings_state.download_photos != settings_deep::AutoDownload::Never {
             let _ = self.backend.request_photo_bytes(&conversation::shown_photo_ids(&rows));
+            let _ = self.backend.request_video_posters(&conversation::shown_video_ids(&rows));
         }
         // Stamp the voice playback standing onto the
         // rows: per-message speed, the session's
@@ -4690,6 +4719,7 @@ impl Shell {
             ConversationAction::More => self.open_menu(MenuKind::ConversationMore, cx),
             ConversationAction::Message(id) => self.open_menu(MenuKind::Message(id), cx),
             ConversationAction::VoicePlay(id) => self.voice_play(id, cx),
+            ConversationAction::OpenVideo(id) => self.open_video(id, cx),
             ConversationAction::VoiceSpeed(id) => self.cycle_voice_speed(id, cx),
             ConversationAction::VoiceSeek(id, fraction) => self.voice_seek(id, fraction, cx),
             ConversationAction::ScrollToBottom => {
@@ -10445,6 +10475,9 @@ impl Shell {
             for message in messages {
                 let kind = match message.kind {
                     MessageKind::Image => media::MediaKind::Photo,
+                    MessageKind::Video => {
+                        media::MediaKind::Video { duration_secs: message.video_secs }
+                    }
                     MessageKind::Document => media::MediaKind::Document {
                         name: message.body.clone(),
                         size_bytes: 0,
@@ -10471,7 +10504,7 @@ impl Shell {
                 item.chat = Some(chat.id);
                 item.chat_name = chat.name.clone();
                 item.caption = match message.kind {
-                    MessageKind::Image => message.body.clone(),
+                    MessageKind::Image | MessageKind::Video => message.body.clone(),
                     _ => String::new(),
                 };
                 item.kind = kind;
@@ -10553,6 +10586,9 @@ impl Shell {
             MediaAction::Item { id, action } => self.on_media_item(id, action, cx),
             MediaAction::ViewerClose => {
                 self.gallery_state.close_viewer();
+                // Closing drops the player: playback
+                // pauses by removal and the worker stops.
+                self.conv_video = None;
                 self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
                 cx.notify();
             }
@@ -10562,6 +10598,7 @@ impl Shell {
                 if let Some(viewer) = &mut self.gallery_state.viewer {
                     viewer.previous(&viewable);
                 }
+                self.sync_conv_video(cx);
                 cx.notify();
             }
             MediaAction::ViewerNext => {
@@ -10570,25 +10607,31 @@ impl Shell {
                 if let Some(viewer) = &mut self.gallery_state.viewer {
                     viewer.next(&viewable);
                 }
+                self.sync_conv_video(cx);
                 cx.notify();
             }
             MediaAction::ViewerTogglePlay => {
-                if let Some(viewer) = &mut self.gallery_state.viewer {
-                    viewer.playing = !viewer.playing;
+                // With a player standing the disc toggles
+                // it; without one it is the fetch or retry
+                // gesture for the shown video.
+                if let Some(stage) = &mut self.conv_video {
+                    stage.apply(VideoTransportAction::TogglePlay);
+                } else if let Some(viewer) = &self.gallery_state.viewer {
+                    let id = MessageId(viewer.current.0);
+                    self.fetch_conv_video(id, cx);
                 }
                 cx.notify();
             }
             MediaAction::ViewerSeekBy(delta) => {
-                let items = self.media_items();
-                let duration = self
-                    .gallery_state
-                    .viewer
-                    .as_ref()
-                    .and_then(|viewer| items.iter().find(|item| item.id == viewer.current))
-                    .and_then(|item| item.kind.duration_secs())
-                    .unwrap_or(0);
-                if let Some(viewer) = &mut self.gallery_state.viewer {
-                    viewer.seek_by(delta, duration);
+                if let Some(stage) = &mut self.conv_video {
+                    let target = stage.transport().position_secs + f64::from(delta);
+                    stage.apply(VideoTransportAction::Seek(target.max(0.0)));
+                }
+                cx.notify();
+            }
+            MediaAction::ViewerTransport(action) => {
+                if let Some(stage) = &mut self.conv_video {
+                    stage.apply(action);
                 }
                 cx.notify();
             }
@@ -10629,6 +10672,7 @@ impl Shell {
                     viewer.position_secs = 0.0;
                     viewer.zoom = 1.0;
                 }
+                self.sync_conv_video(cx);
                 cx.notify();
             }
             MediaAction::Attach(kind) => self.on_attach_kind(kind, cx),
@@ -11368,6 +11412,158 @@ impl Shell {
     /// downloads, a link opens through the system
     /// opener, and view-once locates its message in the
     /// chat (its content is never painted here).
+    /// A conversation video tile tapped: the gallery
+    /// opens scoped to the chat on that video in the
+    /// viewer, and its moving picture fetch starts, the
+    /// egui tile click. View-once video never reaches
+    /// here: its sealed row raises no action, and the
+    /// fetch below would refuse it anyway.
+    fn open_video(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        let Some(message) = self.model().message(id).cloned() else {
+            return;
+        };
+        if message.view_once || message.kind != MessageKind::Video {
+            return;
+        }
+        if let Some(chat) = self.model().chat(message.chat_id) {
+            let (chat_id, name) = (chat.id, chat.name.clone());
+            self.gallery_state = GalleryState::for_chat(chat_id, name);
+        }
+        let items = self.media_items();
+        if let Some(item) = items.iter().find(|item| item.id.0 == id.0) {
+            self.gallery_state.open_viewer(item);
+        }
+        self.go(Destination::Surface(Surface::Media), cx);
+        self.fetch_conv_video(id, cx);
+        self.sync_conv_video(cx);
+        cx.notify();
+    }
+
+    /// Ask the backend for one video's moving picture,
+    /// or start from the source already on the model.
+    /// A refusal answers in the notice line, never a
+    /// fake transport.
+    fn fetch_conv_video(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        match self.backend.fetch_video(id) {
+            Ok(()) => {
+                self.drain_backend_events();
+                self.sync_conv_video_player();
+                self.ensure_conv_video_timer(cx);
+            }
+            Err(error) => {
+                self.toast(ToastKind::Info, error.to_string(), None, cx);
+            }
+        }
+    }
+
+    /// Keep the viewer's player in step with the shown
+    /// item: a video whose source landed starts paused
+    /// on its first frame, stepping away or closing
+    /// drops the stage. Also starts the fetch for a
+    /// shown video still standing on its poster.
+    fn sync_conv_video(&mut self, cx: &mut Context<Self>) {
+        self.sync_conv_video_player();
+        if self.conv_video.is_none() {
+            if let Some(viewer) = &self.gallery_state.viewer {
+                let id = MessageId(viewer.current.0);
+                if self
+                    .model()
+                    .message(id)
+                    .is_some_and(|m| m.kind == MessageKind::Video && !m.view_once)
+                {
+                    self.fetch_conv_video(id, cx);
+                }
+            }
+        }
+        self.ensure_conv_video_timer(cx);
+    }
+
+    fn sync_conv_video_player(&mut self) {
+        let Some(viewer) = &self.gallery_state.viewer else {
+            self.conv_video = None;
+            return;
+        };
+        let id = MessageId(viewer.current.0);
+        if self.conv_video.as_ref().is_some_and(|stage| stage.key() == id.0.to_string()) {
+            return;
+        }
+        let source = self.model().message(id).and_then(|message| {
+            if message.kind != MessageKind::Video || message.view_once {
+                return None;
+            }
+            message
+                .video_source
+                .clone()
+                .map(|source| (source, message.video_secs))
+        });
+        self.conv_video = source.map(|(source, seconds)| {
+            let source = match source {
+                StatusVideoSource::File(path) => video::VideoSource::File(path),
+                StatusVideoSource::Bytes(bytes) => video::VideoSource::Bytes(bytes.to_vec()),
+            };
+            VideoStage::start(id.0.to_string(), source, seconds)
+        });
+    }
+
+    /// Playback facts for the viewer props, while the
+    /// stage stands on the shown item.
+    fn conv_video_playback(&self) -> Option<status::VideoPlayback> {
+        let viewer = self.gallery_state.viewer.as_ref()?;
+        let stage = self.conv_video.as_ref()?;
+        if stage.key() != viewer.current.0.to_string() {
+            return None;
+        }
+        let transport = stage.transport();
+        Some(status::VideoPlayback {
+            frame: stage.frame(),
+            playing: transport.playing,
+            position_secs: transport.position_secs,
+            duration_secs: transport.duration_secs,
+            muted: transport.muted,
+            failed: stage
+                .failed()
+                .map(|error| video_stage::video_error_text(error, self.locale)),
+            audio_note: stage
+                .audio_note()
+                .map(|error| video_stage::video_error_text(error, self.locale)),
+        })
+    }
+
+    /// Drive the conversation video stage on the frame
+    /// cadence while it stands; the task ends with the
+    /// stage or the viewer.
+    fn ensure_conv_video_timer(&mut self, cx: &mut Context<Self>) {
+        if self.conv_video.is_none() {
+            self.conv_video_timer = None;
+            return;
+        }
+        if self.conv_video_timer.is_some() {
+            return;
+        }
+        self.conv_video_timer = Some(cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(Duration::from_millis(33)).await;
+            let keep = this
+                .update(cx, |shell, cx| {
+                    if shell.gallery_state.viewer.is_none() || shell.conv_video.is_none() {
+                        shell.conv_video = None;
+                        shell.conv_video_timer = None;
+                        return false;
+                    }
+                    if let Some(stage) = &mut shell.conv_video {
+                        let changed = stage.pump();
+                        if changed || stage.transport().playing {
+                            cx.notify();
+                        }
+                    }
+                    true
+                })
+                .unwrap_or(false);
+            if !keep {
+                break;
+            }
+        }));
+    }
+
     fn open_media_item(&mut self, id: media::MediaId, cx: &mut Context<Self>) {
         let items = self.media_items();
         let Some(item) = items.iter().find(|item| item.id == id).cloned() else {
@@ -11379,6 +11575,7 @@ impl Shell {
                 if self.gallery_state.open_viewer(&item) {
                     self.focus_return = self.focus_stop.clone();
                     self.focus_stop = Some("media-viewer".to_owned());
+                    self.sync_conv_video(cx);
                     cx.notify();
                 } else {
                     self.toast(ToastKind::Info, "That media is no longer available", None, cx);
@@ -14111,8 +14308,11 @@ impl Shell {
             Destination::Surface(Surface::Settings) => self.settings_element(theme, None, cx),
             Destination::Surface(Surface::Media) => {
                 let items = self.media_items();
+                let playback = self.conv_video_playback();
                 let mut props = media::GalleryProps::new(theme, &self.gallery_state, &items);
                 props.width = width.unwrap_or(440.0);
+                props.playback = playback.as_ref();
+                props.locale = self.locale;
                 media::render_gallery(&props, cx, Self::on_media_action)
             }
             Destination::Surface(Surface::Status) => self.status_element(theme, cx),
@@ -15685,6 +15885,7 @@ fn member_fallback_label(address: &str) -> String {
 fn hit_kind(message: &crate::model::Message) -> search::HitKind {
     match message.kind {
         MessageKind::Image => search::HitKind::Photo,
+        MessageKind::Video => search::HitKind::Video,
         MessageKind::Voice => search::HitKind::Voice,
         MessageKind::Document => search::HitKind::Document,
         MessageKind::Location => search::HitKind::Location,

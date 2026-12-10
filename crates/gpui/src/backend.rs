@@ -341,6 +341,15 @@ pub enum BackendEvent {
     /// A voice fetch for playback failed (the wire
     /// `VoiceFetchFailed`), in user words.
     VoiceFetchFailed { message_id: MessageId, message: String },
+    /// A video fetch for playback finished (the wire
+    /// `VideoReady` cache file, or `VideoBytes` held in
+    /// memory): the source stands on the message model,
+    /// and this event tells the shell a viewer waiting
+    /// on it may start its player.
+    VideoReady { message_id: MessageId },
+    /// A video fetch for playback failed (the wire
+    /// `VideoFetchFailed`), in user words.
+    VideoFetchFailed { message_id: MessageId, message: String },
     /// Settings were replaced; theme and privacy readers re-render.
     SettingsChanged(Settings),
     /// An own-profile save dispatched through
@@ -1502,6 +1511,24 @@ pub trait BackendPort {
     /// egui test-mode wording. The default refuses.
     fn fetch_voice(&mut self, _id: MessageId) -> BackendResult<()> {
         Err(BackendError::Unsupported("voice messages"))
+    }
+
+    /// Fetches a video message's moving picture for
+    /// playback, the wire `FetchVideo` with the archived
+    /// reference the adapter kept beside the message.
+    /// The answer lands on the message model as its
+    /// `video_source`, announced by
+    /// [`BackendEvent::VideoReady`] or
+    /// [`BackendEvent::VideoFetchFailed`]. View-once
+    /// video refuses before any dispatch: WhatsApp does
+    /// not serve it to linked devices, so no byte of it
+    /// may move here. The demo backend holds no video
+    /// bytes behind its fixtures and refuses in the
+    /// egui test-mode wording; a video sent in the demo
+    /// session already carries its local source. The
+    /// default refuses.
+    fn fetch_video(&mut self, _id: MessageId) -> BackendResult<()> {
+        Err(BackendError::Unsupported("video messages"))
     }
 
     /// The standing composer draft of one chat, empty
@@ -2890,6 +2917,19 @@ pub trait BackendPort {
         Ok(())
     }
 
+    /// Asks the backend for the hosted poster frame of
+    /// the named video messages whose payload carried
+    /// no embedded thumbnail, the rows a conversation
+    /// is about to paint. Fetch-once per message, the
+    /// egui `ensure_poster_fetch` rule; the answer
+    /// lands as the message's poster bytes. View-once
+    /// video never asks. The demo backend's posters
+    /// ride the model already, so the default is a
+    /// no-op.
+    fn request_video_posters(&mut self, _ids: &[MessageId]) -> BackendResult<()> {
+        Ok(())
+    }
+
     /// The current pairing QR payload, while one stands
     /// unexpired and unscanned. The demo backend issues
     /// none and says so; the live adapter caches the
@@ -3674,11 +3714,11 @@ impl BackendPort for DemoBackend {
             return Ok(id);
         }
         let (kind, body) = match media.kind {
-            OutgoingMediaKind::Photo
-            | OutgoingMediaKind::Video
-            | OutgoingMediaKind::Gif
-            | OutgoingMediaKind::Sticker => {
+            OutgoingMediaKind::Photo | OutgoingMediaKind::Sticker => {
                 (crate::model::MessageKind::Image, media.caption.trim().to_owned())
+            }
+            OutgoingMediaKind::Video | OutgoingMediaKind::Gif => {
+                (crate::model::MessageKind::Video, media.caption.trim().to_owned())
             }
             OutgoingMediaKind::Voice => unreachable!("voice sends file above"),
             OutgoingMediaKind::Document | OutgoingMediaKind::Audio => (
@@ -3692,13 +3732,26 @@ impl BackendPort for DemoBackend {
         };
         // The sent pixels paint the demo bubble at once,
         // the egui demo sticker's texture carry-over;
-        // view-once stores none, the model rule.
+        // view-once stores none, the model rule. A video
+        // carries no poster pixels here: its bytes are
+        // the moving picture, filed as the local source
+        // the viewer plays, never as a fake poster.
+        let is_video = kind == crate::model::MessageKind::Video;
         let bytes: Option<crate::model::PhotoBytes> =
-            Some(std::sync::Arc::from(media.data.as_slice()));
+            (!is_video).then(|| std::sync::Arc::from(media.data.as_slice()));
         let id = self
             .model
             .send_typed_to(chat_id, kind, &body, bytes, media.view_once)
             .ok_or(BackendError::UnknownChat(chat_id))?;
+        if is_video && !media.view_once {
+            if let Some(message) = self.model.message_mut(id) {
+                message.video_secs = media.seconds;
+                message.gif_playback = media.kind == OutgoingMediaKind::Gif;
+                message.video_source = Some(crate::model::FetchedVideoSource::Bytes(
+                    std::sync::Arc::from(media.data.as_slice()),
+                ));
+            }
+        }
         self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
         Ok(id)
@@ -3811,6 +3864,25 @@ impl BackendPort for DemoBackend {
         // plays from the shell's own byte cache and
         // never reaches this fetch.
         Err(BackendError::Invalid("Voice messages cannot be played in test mode."))
+    }
+
+    fn fetch_video(&mut self, id: MessageId) -> BackendResult<()> {
+        let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
+        if message.view_once {
+            return Err(BackendError::Invalid(
+                "View once video. For your privacy, it opens only on your phone.",
+            ));
+        }
+        if message.video_source.is_some() {
+            // Already here (sent in this session): the
+            // viewer starts from the model, no fetch.
+            self.events.push(BackendEvent::VideoReady { message_id: id });
+            return Ok(());
+        }
+        // Demo fixtures carry no video bytes behind the
+        // poster; said plainly instead of animating a
+        // transport over nothing, the voice rule.
+        Err(BackendError::Invalid("Videos cannot be played in test mode."))
     }
 
     fn set_message_starred(&mut self, id: MessageId, starred: bool) -> BackendResult<()> {
