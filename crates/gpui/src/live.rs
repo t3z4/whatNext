@@ -842,6 +842,34 @@ struct LiveCall {
     declined: bool,
 }
 
+/// An own-profile save dispatched on the wire and not yet
+/// settled by the backend's answer: the fields it carried,
+/// so the confirming `OwnProfile` read-back can be told
+/// from a stale fetch answer that still carries the old
+/// values. The standing settings keep the confirmed
+/// values until settlement; nothing paints the draft as
+/// saved early.
+struct PendingOwnProfile {
+    name: Option<String>,
+    about: Option<String>,
+    /// `Some(Some(bytes))` sets the picture, `Some(None)`
+    /// removes it, mirroring the wire command.
+    photo: Option<Option<Vec<u8>>>,
+}
+
+impl PendingOwnProfile {
+    /// Whether a read-back carries this save's fields: the
+    /// name and About must match exactly, and the picture
+    /// must stand or fall as the save asked (the server
+    /// may re-encode the bytes, so presence is the proof,
+    /// never byte equality).
+    fn confirmed_by(&self, profile: &backend::OwnProfile) -> bool {
+        self.name.as_ref().is_none_or(|name| name == &profile.name)
+            && self.about.as_ref().is_none_or(|about| about == &profile.about)
+            && self.photo.as_ref().is_none_or(|photo| photo.is_some() == profile.photo.is_some())
+    }
+}
+
 pub struct LiveBackend {
     commands: CommandSender<WireCommand>,
     events_rx: Receiver<WireEvent>,
@@ -1042,6 +1070,11 @@ pub struct LiveBackend {
     /// first is kept, the backend's ringing-slot rule.
     waiting_call: Option<LiveCall>,
     settings: Settings,
+    /// The own-profile save in flight, if any. A second
+    /// profile save is refused while one stands, and a
+    /// disconnect settles it as failed rather than
+    /// stranding the editor's saving state.
+    pending_own_profile: Option<PendingOwnProfile>,
     /// The slot-local settings document the local
     /// preferences persist in, when the host attached
     /// one (`with_settings_file`). `None` keeps them
@@ -1142,6 +1175,7 @@ impl LiveBackend {
             live_call: None,
             waiting_call: None,
             settings: Settings::default(),
+            pending_own_profile: None,
             settings_file: None,
             qr: None,
             privacy: BTreeMap::new(),
@@ -1283,6 +1317,19 @@ impl LiveBackend {
         applied
     }
 
+    /// Settles an in-flight own-profile save as failed
+    /// when the session ends under it, so the editor's
+    /// saving state never strands and its draft stays
+    /// for a retry after relinking.
+    fn fail_pending_own_profile(&mut self, message: &str) {
+        if self.pending_own_profile.take().is_some() {
+            self.pending.push(PortEvent::OwnProfileSaveSettled {
+                success: false,
+                message: Some(message.to_owned()),
+            });
+        }
+    }
+
     /// Applies one wire event to the cache. Public so a host
     /// that drains the channel itself (for the connect surface's
     /// QR and passkey events, say) can still feed every event
@@ -1298,11 +1345,15 @@ impl LiveBackend {
             WireEvent::LoggedOut => {
                 self.connected = false;
                 self.qr = None;
+                self.fail_pending_own_profile("Saving your profile failed: you were logged out.");
                 self.pending.push(PortEvent::Disconnected);
             }
             WireEvent::ConnectionLost { reason } => {
                 self.connected = false;
                 self.last_error = Some(reason);
+                self.fail_pending_own_profile(
+                    "Saving your profile failed: the connection was lost.",
+                );
                 self.pending.push(PortEvent::Disconnected);
             }
             WireEvent::Crashed { summary, restarted } => {
@@ -2908,13 +2959,29 @@ impl LiveBackend {
                 }
             }
             WireEvent::OwnProfile(profile) => {
+                // A save in flight settles success only on a
+                // read-back carrying its fields; a stale
+                // fetch answer with the old values updates
+                // the standing profile but settles nothing.
+                let settled = self
+                    .pending_own_profile
+                    .as_ref()
+                    .is_some_and(|pending| pending.confirmed_by(&profile));
+                if settled {
+                    self.pending_own_profile = None;
+                }
                 self.own_jid = profile.jid;
                 self.own_lid = profile.lid;
                 if !profile.name.is_empty() {
                     self.settings.profile_name = profile.name;
                 }
                 self.settings.about = profile.about;
+                self.settings.username = profile.username;
                 self.settings.own_photo = profile.photo.map(Arc::from);
+                if settled {
+                    self.pending
+                        .push(PortEvent::OwnProfileSaveSettled { success: true, message: None });
+                }
                 let snapshot = self.settings.clone();
                 self.pending.push(PortEvent::SettingsChanged(snapshot));
                 // Own-catalog and own verified-name asks
@@ -2931,7 +2998,18 @@ impl LiveBackend {
                 }
             }
             WireEvent::OwnProfileSaveFailed { message } => {
-                self.last_error = Some(message);
+                self.last_error = Some(message.clone());
+                // The reconciling read-back that follows
+                // carries the values the server kept; it
+                // must not resurrect this save as a success,
+                // so the pending record dies here and the
+                // editor keeps its draft for a retry.
+                if self.pending_own_profile.take().is_some() {
+                    self.pending.push(PortEvent::OwnProfileSaveSettled {
+                        success: false,
+                        message: Some(message),
+                    });
+                }
             }
             WireEvent::PrivacyState(state) => {
                 self.apply_privacy(state);
@@ -8207,11 +8285,19 @@ impl BackendPort for LiveBackend {
         self.settings.clone()
     }
 
-    fn update_settings(&mut self, settings: Settings) -> BackendResult<()> {
+    fn request_own_profile(&mut self) -> BackendResult<()> {
+        self.poll();
+        self.send(WireCommand::FetchOwnProfile)
+    }
+
+    fn update_settings(&mut self, mut settings: Settings) -> BackendResult<()> {
         self.poll();
         if self.settings == settings {
             return Ok(());
         }
+        // The reserved username is read-back only; a
+        // settings copy can never rewrite it.
+        settings.username = self.settings.username.clone();
         // Account state goes on the wire; the rest of the port
         // settings (theme, notifications, enter to send, keep
         // archived, preview in notifications) are local app
@@ -8222,14 +8308,34 @@ impl BackendPort for LiveBackend {
         let about_changed = settings.about != self.settings.about;
         let photo_changed = settings.own_photo != self.settings.own_photo;
         if name_changed || about_changed || photo_changed {
-            self.send(WireCommand::UpdateOwnProfile {
+            if self.pending_own_profile.is_some() {
+                return Err(BackendError::Unavailable(
+                    "a profile save is already in progress".to_owned(),
+                ));
+            }
+            if name_changed && settings.profile_name.trim().is_empty() {
+                return Err(BackendError::Invalid("Your name cannot be empty."));
+            }
+            let pending = PendingOwnProfile {
                 name: name_changed.then(|| settings.profile_name.clone()),
                 about: about_changed.then(|| settings.about.clone()),
-                about_emoji: None,
-                about_expiry_secs: None,
                 photo: photo_changed
                     .then(|| settings.own_photo.as_ref().map(|bytes| bytes.to_vec())),
+            };
+            self.send(WireCommand::UpdateOwnProfile {
+                name: pending.name.clone(),
+                about: pending.about.clone(),
+                about_emoji: None,
+                about_expiry_secs: None,
+                photo: pending.photo.clone(),
             })?;
+            self.pending_own_profile = Some(pending);
+            // The standing profile keeps the confirmed
+            // values until the backend's read-back settles
+            // the save; the editor holds the draft.
+            settings.profile_name = self.settings.profile_name.clone();
+            settings.about = self.settings.about.clone();
+            settings.own_photo = self.settings.own_photo.clone();
         }
         if settings.last_seen_privacy != self.settings.last_seen_privacy {
             let value = match settings.last_seen_privacy {
@@ -12306,6 +12412,89 @@ mod tests {
             cmd_rx.try_recv(),
             Ok(WireCommand::UpdateOwnProfile { name: None, about: None, photo: Some(None), .. })
         ));
+    }
+
+    #[test]
+    fn own_profile_save_settles_only_on_the_backend_answer() {
+        let (mut live, cmd_rx) = manual();
+        let profile = |name: &str, about: &str| {
+            WireEvent::OwnProfile(backend::OwnProfile {
+                name: name.to_owned(),
+                jid: "10000000000@s.whatsapp.net".to_owned(),
+                lid: String::new(),
+                about: about.to_owned(),
+                username: Some("rifan".to_owned()),
+                photo: None,
+            })
+        };
+        live.apply_wire_event(profile("Rifan", "Hey there"));
+        live.drain_events();
+        assert_eq!(live.settings().username.as_deref(), Some("rifan"));
+
+        // Dispatch: the wire carries the change, the
+        // standing settings keep the confirmed values, and
+        // a second save is refused while one is in flight.
+        let mut changed = live.settings();
+        changed.profile_name = "Rifan T".to_owned();
+        live.update_settings(changed.clone()).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::UpdateOwnProfile { name: Some(ref name), .. }) if name == "Rifan T"
+        ));
+        assert_eq!(live.settings().profile_name, "Rifan", "no optimistic rename");
+        assert!(live.update_settings(changed).is_err(), "second save refused");
+        assert!(cmd_rx.try_recv().is_err());
+
+        // A stale fetch answer with the old values settles
+        // nothing.
+        live.apply_wire_event(profile("Rifan", "Hey there"));
+        assert!(
+            !live
+                .drain_events()
+                .iter()
+                .any(|event| matches!(event, PortEvent::OwnProfileSaveSettled { .. })),
+            "a stale read must not settle the save"
+        );
+
+        // The failure settles it, and the reconciling
+        // read-back after it cannot resurrect a success.
+        live.apply_wire_event(WireEvent::OwnProfileSaveFailed {
+            message: "Profile change failed: connection lost.".to_owned(),
+        });
+        assert!(live.drain_events().contains(&PortEvent::OwnProfileSaveSettled {
+            success: false,
+            message: Some("Profile change failed: connection lost.".to_owned()),
+        }));
+        live.apply_wire_event(profile("Rifan", "Hey there"));
+        assert!(
+            !live
+                .drain_events()
+                .iter()
+                .any(|event| matches!(event, PortEvent::OwnProfileSaveSettled { .. })),
+            "the reconciling read must not complete a failed save"
+        );
+        assert_eq!(live.settings().profile_name, "Rifan");
+
+        // A fresh save settles success on the read-back
+        // carrying its fields, and only then do the
+        // standing values move.
+        let mut changed = live.settings();
+        changed.about = "Building whatNext".to_owned();
+        live.update_settings(changed).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::UpdateOwnProfile { about: Some(ref about), .. })
+                if about == "Building whatNext"
+        ));
+        assert_eq!(live.settings().about, "Hey there");
+        live.apply_wire_event(profile("Rifan", "Building whatNext"));
+        let events = live.drain_events();
+        assert!(events.contains(&PortEvent::OwnProfileSaveSettled { success: true, message: None }));
+        assert_eq!(live.settings().about, "Building whatNext");
+
+        // The editor-open refresh asks the wire.
+        live.request_own_profile().unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchOwnProfile)));
     }
 
     #[test]

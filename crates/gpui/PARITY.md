@@ -2664,3 +2664,44 @@ Main and staging are never touched. PR #624 stays draft.
   review and reported pages, member search and the
   invite QR in a real GPU window, and GPU-window
   compositing.
+- Batch 20 profile wire lane (branch
+  `feat/gpui-profile20-wire`, base `4c2027f`): the
+  own-profile editor the settings port already carried
+  (`update_settings` sending `UpdateOwnProfile`) but no
+  surface opened. Settings drills to a Profile page in
+  the egui Edit profile anatomy (avatar disc with camera
+  badge, About, Name, reserved username, Phone), opened
+  from the root profile block, the Account name and
+  About rows, the account menu and the profile shortcut,
+  asking a fresh `FetchOwnProfile` read-back on open.
+  Name and About edit inline per field with the native
+  hint and the 50-character About counter; the photo
+  picks through the platform dialog, prepares the square
+  JPEG and saves at once; the phone row copies. A save
+  dispatches through the port and stands saving until
+  the backend settles it: the live adapter holds the
+  confirmed values (no optimistic rename), settles
+  success only on a read-back carrying the saved fields
+  (a stale fetch answer settles nothing), settles
+  failure on `OwnProfileSaveFailed` or a lost session
+  with the draft kept whole for a retry, and refuses a
+  second save in flight; the demo backend applies
+  locally and settles at once. The business name save
+  rides the same settlement instead of closing on
+  dispatch. The reserved username now lands in settings
+  from the read-back and displays read-only: no username
+  edit command stands in the backend contract, and the
+  row says editing is unavailable instead of offering a
+  pencil. Gate on the lane box
+  (folk-upstash-profile20, modest-sparrow-39169, created
+  for this lane, cloned at `4c2027f`, patch gzip sha256
+  verified on transfer, the dev packages installed on
+  the box): fmt clean, clippy `--all-targets -D
+  warnings` clean with and without `headless-shots`,
+  515 tests passed in both configurations (1 ignored
+  capture with the feature), two of them new (the live
+  settle proof and the editor validation), formatted
+  files synced back hash-identical. Still UNVERIFIED:
+  every own-profile live wire path against a real linked
+  account (no QR scan in this lane), the Profile page in
+  a real GPU window, and GPU-window compositing.

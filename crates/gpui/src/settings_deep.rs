@@ -95,6 +95,11 @@ pub enum SettingsPage {
     Root,
     /// Account: profile identity, security, account actions.
     Account,
+    /// Profile: the own-profile editor (photo, About,
+    /// name, reserved username, phone), drilled from the
+    /// root profile block and the Account rows, the egui
+    /// Edit profile panel.
+    Profile,
     /// Privacy list.
     Privacy,
     /// One audience picker drilled inside Privacy.
@@ -143,6 +148,7 @@ impl SettingsPage {
         match self {
             Self::Root => "Settings",
             Self::Account => "Account",
+            Self::Profile => "Profile",
             Self::Privacy => "Privacy",
             Self::PrivacyAudience(kind) | Self::PrivacyContacts(kind) => kind.title(),
             Self::BlockedContacts => "Blocked contacts",
@@ -785,6 +791,91 @@ pub enum SettingToggle {
 }
 
 // ----------------------------------------------------------------
+// Own profile editor
+// ----------------------------------------------------------------
+
+/// Longest About the native editor accepts, counted in
+/// chars like its counter (the egui About dialog's cap).
+pub const ABOUT_MAX_CHARS: usize = 50;
+
+/// One editable own-profile field. The photo saves as it
+/// is picked and the reserved username has no edit path
+/// in the backend contract, so neither is a field here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ProfileField {
+    /// Display name.
+    Name,
+    /// About text.
+    About,
+}
+
+impl ProfileField {
+    /// Section label, the native wording.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Name => "Name",
+            Self::About => "About",
+        }
+    }
+}
+
+/// The own-profile editor's draft and save standing, owned
+/// by the caller beside [`SettingsDeepState`] (strings keep
+/// it out of the `Copy` settings state). The draft is the
+/// user's text: a read-back landing mid-edit never
+/// overwrites it, and a refused save keeps it whole for a
+/// retry. `saving` stands from dispatch until the backend
+/// settles the save; the page locks its rows meanwhile,
+/// the egui rule.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProfileEditorState {
+    /// Display name draft.
+    pub name: String,
+    /// About draft.
+    pub about: String,
+    /// The field whose inline editor stands open.
+    pub editing: Option<ProfileField>,
+    /// A save is dispatched and unsettled.
+    pub saving: bool,
+    /// The last save's refusal, in user words.
+    pub failed: Option<String>,
+}
+
+impl ProfileEditorState {
+    /// Seeds the draft from the standing profile values.
+    /// The caller reseeds on open and after a settled save,
+    /// never over a draft being edited or saved.
+    pub fn seed(&mut self, name: &str, about: &str) {
+        self.name = name.to_owned();
+        self.about = about.to_owned();
+    }
+
+    /// The draft text behind one field.
+    #[must_use]
+    pub fn draft(&self, field: ProfileField) -> &str {
+        match field {
+            ProfileField::Name => &self.name,
+            ProfileField::About => &self.about,
+        }
+    }
+
+    /// Why this field's draft cannot save yet, in user
+    /// words; `None` when it can. WhatsApp requires a
+    /// name, and the About caps at the native counter.
+    #[must_use]
+    pub fn validation_error(&self, field: ProfileField) -> Option<&'static str> {
+        match field {
+            ProfileField::Name if self.name.trim().is_empty() => Some("Your name cannot be empty."),
+            ProfileField::About if self.about.chars().count() > ABOUT_MAX_CHARS => {
+                Some("About is limited to 50 characters.")
+            }
+            _ => None,
+        }
+    }
+}
+
+// ----------------------------------------------------------------
 // State
 // ----------------------------------------------------------------
 
@@ -1268,6 +1359,11 @@ impl SettingsDeepState {
             SettingsAction::ClearSearch
             | SettingsAction::EditProfile
             | SettingsAction::EditAbout
+            | SettingsAction::EditProfileField(_)
+            | SettingsAction::SaveProfileField(_)
+            | SettingsAction::CancelProfileEdit
+            | SettingsAction::ChangeProfilePhoto
+            | SettingsAction::CopyProfilePhone
             | SettingsAction::ChangeNumber
             | SettingsAction::TwoStepVerification
             | SettingsAction::RequestAccountInfo
@@ -1321,6 +1417,19 @@ pub enum SettingsAction {
     EditProfile,
     /// Account: About row.
     EditAbout,
+    /// Profile: open one field's inline editor.
+    EditProfileField(ProfileField),
+    /// Profile: commit the open field's draft. The caller
+    /// dispatches it and settles on the backend's answer;
+    /// this module never claims the save.
+    SaveProfileField(ProfileField),
+    /// Profile: abandon the open field's draft.
+    CancelProfileEdit,
+    /// Profile: the avatar disc, change the profile photo
+    /// (the caller's file picker; the pick saves at once).
+    ChangeProfilePhoto,
+    /// Profile: copy the phone row's number.
+    CopyProfilePhone,
     /// Account: change number.
     ChangeNumber,
     /// Account: two-step verification setup.
@@ -1554,6 +1663,18 @@ pub struct SettingsDeepProps<'a> {
     pub profile_name: &'a str,
     /// Own About text; empty hides the line.
     pub about: &'a str,
+    /// The own profile photo's encoded bytes, when the
+    /// backend read one back; `None` paints the native
+    /// own-account disc.
+    pub own_photo: Option<&'a [u8]>,
+    /// The reserved @username without the `@`, when the
+    /// read-back carries one. Display only: no username
+    /// edit command stands in the backend contract.
+    pub username: Option<&'a str>,
+    /// The profile editor's draft and save standing. The
+    /// Profile page paints from it; `None` paints the
+    /// standing values read-only.
+    pub profile_editor: Option<&'a ProfileEditorState>,
     /// Own phone number as the account reports it; `None`
     /// prints the pending line.
     pub phone: Option<&'a str>,
@@ -1588,6 +1709,9 @@ impl<'a> SettingsDeepProps<'a> {
             state,
             profile_name: "",
             about: "",
+            own_photo: None,
+            username: None,
+            profile_editor: None,
             phone: None,
             blocked: &[],
             locked_chats: &[],
@@ -1697,6 +1821,7 @@ pub fn render<T: 'static>(
     let body: AnyElement = match props.state.page {
         SettingsPage::Root => root_body(props, cx, on_action).into_any_element(),
         SettingsPage::Account => account_body(props, cx, on_action).into_any_element(),
+        SettingsPage::Profile => profile_body(props, cx, on_action).into_any_element(),
         SettingsPage::Privacy => privacy_body(props, cx, on_action).into_any_element(),
         SettingsPage::PrivacyAudience(kind) => {
             audience_body(props, kind, cx, on_action).into_any_element()
@@ -2048,12 +2173,13 @@ fn profile_block<T: 'static>(
         .py(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-        .child(crate::avatar::element(
+        .child(crate::avatar::seeded_bytes(
             theme,
             props.profile_name,
             crate::avatar::AvatarKind::Own,
-            None,
+            props.own_photo,
             56.0,
+            0,
         ))
         .child(text_block(theme, name, subtitle))
         .on_click(cx.listener(move |this, _event, _window, cx| {
@@ -2130,12 +2256,13 @@ fn account_body<T: 'static>(
             .gap(px(theme.spacing.s2))
             .px(px(theme.spacing.s4))
             .py(px(theme.spacing.s4))
-            .child(crate::avatar::element(
+            .child(crate::avatar::seeded_bytes(
                 theme,
                 props.profile_name,
                 crate::avatar::AvatarKind::Own,
-                None,
+                props.own_photo,
                 96.0,
+                0,
             ))
             .child(
                 div()
@@ -2233,6 +2360,412 @@ fn account_body<T: 'static>(
         ),
     ];
     div().flex().flex_col().children(children)
+}
+
+// ----------------------------------------------------------------
+// Profile (own-profile editor)
+// ----------------------------------------------------------------
+
+/// The Edit profile page in the egui panel's anatomy: the
+/// large avatar disc with its camera badge (the whole disc
+/// is the change-photo button; native has no remove-photo
+/// button), then About, Name, the reserved username and
+/// Phone sections in that order, each a muted label over
+/// its content row. There is no global save button: a
+/// field's inline editor commits that field, and the photo
+/// saves as it is picked. While a save is in flight the
+/// rows lock and the saving line stands; a refusal speaks
+/// under the form with the draft kept whole. The username
+/// row is display only (no username edit command stands in
+/// the backend contract) and says so instead of offering a
+/// pencil that saves nowhere.
+fn profile_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let editor = props.profile_editor;
+    let saving = editor.is_some_and(|editor| editor.saving);
+    let mut children: Vec<AnyElement> = vec![profile_avatar(props, saving, cx, on_action)];
+    children.push(profile_field_section(props, ProfileField::About, cx, on_action));
+    children.push(profile_field_section(props, ProfileField::Name, cx, on_action));
+    if let Some(username) = props.username.filter(|name| !name.trim().is_empty()) {
+        children.push(section_label(theme, "Reserved username").into_any_element());
+        children.push(profile_readout_row(
+            theme,
+            Some(Icon::AtSign),
+            username.trim().to_owned(),
+            Icon::ChevronRight,
+            None,
+            cx,
+            on_action,
+        ));
+        children.push(
+            prose(theme, "Username editing is not available in whatNext yet.").into_any_element(),
+        );
+    }
+    if let Some(phone) = props.phone.filter(|phone| !phone.trim().is_empty()) {
+        children.push(section_label(theme, "Phone").into_any_element());
+        children.push(profile_readout_row(
+            theme,
+            Some(Icon::Phone),
+            phone.trim().to_owned(),
+            Icon::Copy,
+            Some(SettingsAction::CopyProfilePhone),
+            cx,
+            on_action,
+        ));
+    }
+    if saving {
+        children.push(prose(theme, "Saving to your account\u{2026}").into_any_element());
+    } else if let Some(failed) = editor.and_then(|editor| editor.failed.as_deref()) {
+        children.push(
+            div()
+                .px(px(theme.spacing.s4))
+                .py(px(theme.spacing.s2))
+                .text_color(theme.colors.danger.gpui())
+                .text_size(px(theme.type_scale.body2))
+                .child(failed.to_owned())
+                .into_any_element(),
+        );
+    }
+    div().flex().flex_col().children(children)
+}
+
+/// The centred avatar disc with the camera badge at its
+/// lower right, the native change-photo affordance. A tap
+/// asks the caller for its file picker; while a save is in
+/// flight the disc rests.
+fn profile_avatar<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    saving: bool,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> AnyElement {
+    let theme = props.theme;
+    let disc = div()
+        .id("settings-profile-photo")
+        .relative()
+        .size(px(128.0))
+        .flex_none()
+        .child(crate::avatar::seeded_bytes(
+            theme,
+            props.profile_name,
+            crate::avatar::AvatarKind::Own,
+            props.own_photo,
+            128.0,
+            0,
+        ))
+        .child(
+            div()
+                .absolute()
+                .right(px(2.0))
+                .bottom(px(2.0))
+                .size(px(36.0))
+                .rounded_full()
+                .bg(theme.colors.accent.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icons::element_resting(
+                    Icon::PhotoCamera,
+                    icons::SIZE_ROW,
+                    theme.colors.on_accent,
+                )),
+        );
+    let disc = if saving {
+        disc
+    } else {
+        disc.cursor_pointer().on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, SettingsAction::ChangeProfilePhoto, cx);
+        }))
+    };
+    div()
+        .flex()
+        .justify_center()
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s5))
+        .child(disc)
+        .into_any_element()
+}
+
+/// One editable section: the muted label, then the content
+/// row with its pencil, or the inline editor while this
+/// field stands open (the field box, the hint or counter
+/// line, and the cancel / save pair, the egui editor).
+fn profile_field_section<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    field: ProfileField,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> AnyElement {
+    let theme = props.theme;
+    let editor = props.profile_editor;
+    let editing = editor.is_some_and(|editor| editor.editing == Some(field));
+    let saving = editor.is_some_and(|editor| editor.saving);
+    let mut section = div().flex().flex_col().child(section_label(theme, field.label()));
+    if editing {
+        let draft = editor.map_or("", |editor| editor.draft(field));
+        let placeholder = match field {
+            ProfileField::Name => "Your name",
+            ProfileField::About => "Share a thought",
+        };
+        let shown = if draft.is_empty() { placeholder.to_owned() } else { draft.to_owned() };
+        section = section.child(
+            div().px(px(theme.spacing.s4)).child(
+                div()
+                    .id(match field {
+                        ProfileField::Name => "settings-profile-name-field",
+                        ProfileField::About => "settings-profile-about-field",
+                    })
+                    .min_h(px(theme.layout.search_pill))
+                    .px(px(theme.spacing.s4))
+                    .py(px(theme.spacing.s2_5))
+                    .flex()
+                    .items_center()
+                    .rounded(px(theme.radius.micro))
+                    .border_1()
+                    .border_color(theme.colors.accent.gpui())
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .text_size(px(theme.type_scale.body))
+                            .text_color(
+                                if draft.is_empty() {
+                                    theme.colors.text_secondary
+                                } else {
+                                    theme.colors.text_primary
+                                }
+                                .gpui(),
+                            )
+                            .child(shown),
+                    ),
+            ),
+        );
+        let note = match field {
+            ProfileField::Name => "This is the name other people see for you.".to_owned(),
+            ProfileField::About => {
+                format!("{}/{ABOUT_MAX_CHARS}", draft.chars().count())
+            }
+        };
+        let error = editor.and_then(|editor| editor.validation_error(field));
+        section = section.child(
+            div()
+                .px(px(theme.spacing.s4))
+                .pt(px(theme.spacing.s2))
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s3))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(
+                            if error.is_some() {
+                                theme.colors.danger
+                            } else {
+                                theme.colors.text_secondary
+                            }
+                            .gpui(),
+                        )
+                        .child(error.map_or(note, str::to_owned)),
+                )
+                .child(profile_icon_button(
+                    theme,
+                    match field {
+                        ProfileField::Name => "settings-profile-name-cancel",
+                        ProfileField::About => "settings-profile-about-cancel",
+                    },
+                    Icon::X,
+                    !saving,
+                    SettingsAction::CancelProfileEdit,
+                    cx,
+                    on_action,
+                ))
+                .child(profile_icon_button(
+                    theme,
+                    match field {
+                        ProfileField::Name => "settings-profile-name-save",
+                        ProfileField::About => "settings-profile-about-save",
+                    },
+                    Icon::Check,
+                    !saving && error.is_none(),
+                    SettingsAction::SaveProfileField(field),
+                    cx,
+                    on_action,
+                )),
+        );
+    } else {
+        let (value, muted) = match field {
+            ProfileField::Name => {
+                if props.profile_name.trim().is_empty() {
+                    ("Your name".to_owned(), true)
+                } else {
+                    (props.profile_name.to_owned(), false)
+                }
+            }
+            ProfileField::About => {
+                if props.about.trim().is_empty() {
+                    ("Share a thought".to_owned(), true)
+                } else {
+                    (props.about.to_owned(), false)
+                }
+            }
+        };
+        let leading = match field {
+            ProfileField::Name => None,
+            ProfileField::About => Some(Icon::Smile),
+        };
+        section = section
+            .child(profile_value_row(props, field, leading, value, muted, saving, cx, on_action));
+        if field == ProfileField::About {
+            section = section.child(prose(theme, "Until I change it"));
+        }
+    }
+    section.into_any_element()
+}
+
+/// The content row of a closed field: leading mark, value,
+/// pencil at the right edge. The whole row opens the
+/// editor, the native rhythm; while a save is in flight it
+/// rests.
+#[allow(clippy::too_many_arguments)]
+fn profile_value_row<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    field: ProfileField,
+    leading: Option<Icon>,
+    value: String,
+    muted: bool,
+    saving: bool,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> AnyElement {
+    let theme = props.theme;
+    let row = div()
+        .id(match field {
+            ProfileField::Name => "settings-profile-name",
+            ProfileField::About => "settings-profile-about",
+        })
+        .mx(px(theme.spacing.s2))
+        .px(px(theme.spacing.s2))
+        .min_h(px(46.0))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .rounded(px(theme.radius.small))
+        .when_some(leading, |row, icon| {
+            row.child(icons::element_resting(icon, icons::SIZE_MENU, theme.colors.accent))
+        })
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
+                .text_size(px(theme.type_scale.body))
+                .text_color(
+                    if muted { theme.colors.text_secondary } else { theme.colors.text_primary }
+                        .gpui(),
+                )
+                .child(value),
+        )
+        .child(icons::element_resting(Icon::Edit, icons::SIZE_ROW, theme.colors.text_secondary));
+    let row = if saving {
+        row
+    } else {
+        row.cursor_pointer().hover(|style| style.bg(theme.colors.bg_search.gpui())).on_click(
+            cx.listener(move |this, _event, _window, cx| {
+                on_action(this, SettingsAction::EditProfileField(field), cx);
+            }),
+        )
+    };
+    row.into_any_element()
+}
+
+/// A display-only content row (reserved username, phone):
+/// leading mark, value, trailing mark. Only a row with an
+/// action (the phone copy) answers a tap.
+fn profile_readout_row<T: 'static>(
+    theme: Theme,
+    leading: Option<Icon>,
+    value: String,
+    trailing: Icon,
+    action: Option<SettingsAction>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> AnyElement {
+    let row = div()
+        .id(if action.is_some() { "settings-profile-phone" } else { "settings-profile-username" })
+        .mx(px(theme.spacing.s2))
+        .px(px(theme.spacing.s2))
+        .min_h(px(46.0))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .rounded(px(theme.radius.small))
+        .when_some(leading, |row, icon| {
+            row.child(icons::element_resting(icon, icons::SIZE_MENU, theme.colors.text_secondary))
+        })
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
+                .text_size(px(theme.type_scale.body))
+                .child(value),
+        )
+        .child(icons::element_resting(trailing, icons::SIZE_ROW, theme.colors.text_secondary));
+    let row = match action {
+        Some(action) => row
+            .cursor_pointer()
+            .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                on_action(this, action, cx);
+            })),
+        None => row,
+    };
+    row.into_any_element()
+}
+
+/// One round editor control (cancel, save). A disabled
+/// control paints faint and answers nothing, so a refused
+/// draft cannot dispatch.
+fn profile_icon_button<T: 'static>(
+    theme: Theme,
+    id: &'static str,
+    icon: Icon,
+    enabled: bool,
+    action: SettingsAction,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> AnyElement {
+    let button = div()
+        .id(id)
+        .size(px(theme.layout.hit_target_min))
+        .flex_none()
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(icons::element_resting(
+            icon,
+            icons::SIZE_ROW,
+            if enabled { theme.colors.accent } else { theme.colors.text_faint },
+        ));
+    let button = if enabled {
+        button.cursor_pointer().hover(|style| style.bg(theme.colors.bg_search.gpui())).on_click(
+            cx.listener(move |this, _event, _window, cx| {
+                on_action(this, action, cx);
+            }),
+        )
+    } else {
+        button
+    };
+    button.into_any_element()
 }
 
 // ----------------------------------------------------------------
@@ -4641,6 +5174,28 @@ mod tests {
         // Root rows never mix the families.
         assert!(ROOT_WHATSAPP.iter().all(|entry| !entry.page.is_whatnext()));
         assert!(ROOT_WHATNEXT.iter().all(|entry| entry.page.is_whatnext()));
+    }
+
+    #[test]
+    fn profile_editor_validates_name_and_about_counter() {
+        assert_eq!(SettingsPage::Profile.parent(), Some(SettingsPage::Root));
+        assert_eq!(SettingsPage::Profile.title(), "Profile");
+        let mut editor = ProfileEditorState::default();
+        editor.seed("Rifan", "Hey there");
+        assert_eq!(editor.validation_error(ProfileField::Name), None);
+        assert_eq!(editor.validation_error(ProfileField::About), None);
+        editor.name = "   ".to_owned();
+        assert_eq!(editor.validation_error(ProfileField::Name), Some("Your name cannot be empty."));
+        editor.about = "x".repeat(ABOUT_MAX_CHARS);
+        assert_eq!(editor.validation_error(ProfileField::About), None);
+        editor.about.push('x');
+        assert_eq!(
+            editor.validation_error(ProfileField::About),
+            Some("About is limited to 50 characters.")
+        );
+        // An empty About is a clear, never a refusal.
+        editor.about.clear();
+        assert_eq!(editor.validation_error(ProfileField::About), None);
     }
 
     #[test]

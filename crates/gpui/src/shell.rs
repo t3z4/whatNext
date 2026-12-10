@@ -369,6 +369,9 @@ enum PictureTarget {
     GroupChange(ChatId),
     /// The create community page's photo step.
     CommunityCreate,
+    /// The own profile photo, saved at once through the
+    /// profile path and settled by the backend's answer.
+    OwnProfile,
 }
 
 /// One Nominatim place search, blocking; the caller
@@ -842,6 +845,8 @@ enum TextTarget {
     Media(media::FieldId),
     /// A group settings field in the info dock.
     GroupInfo(GroupField),
+    /// The own-profile editor's open field.
+    Profile(settings_deep::ProfileField),
 }
 
 /// Which attach sub-picker stands over the conversation.
@@ -1309,6 +1314,15 @@ pub struct Shell {
     text_target: TextTarget,
     settings_state: SettingsDeepState,
     settings_search: String,
+    /// The own-profile editor's draft and save standing,
+    /// seeded from the backend settings on open and
+    /// settled only by the backend's answer.
+    profile_editor: settings_deep::ProfileEditorState,
+    /// A business-profile name save dispatched through
+    /// the own-profile path and awaiting its settlement;
+    /// the business editor's guard releases on that
+    /// answer, not on dispatch.
+    business_name_save_pending: bool,
     status_state: StatusState,
     /// The file staged in the status composer, bytes and
     /// posting material behind the display chip the
@@ -1619,6 +1633,8 @@ impl Shell {
             text_target: TextTarget::None,
             settings_state,
             settings_search: String::new(),
+            profile_editor: settings_deep::ProfileEditorState::default(),
+            business_name_save_pending: false,
             status_state: StatusState::new(),
             status_staged: None,
             status_timer: None,
@@ -1833,6 +1849,43 @@ impl Shell {
         self.view = view;
     }
 
+    /// An own-profile save settled on the backend's
+    /// answer. Success needs no notice: the read-back
+    /// already repainted the standing values. A failure
+    /// speaks the backend's words; the editor surface
+    /// keeps its draft for a retry.
+    fn settle_own_profile_save(&mut self, success: bool, message: Option<String>) {
+        let was_business_name = self.business_name_save_pending;
+        if was_business_name {
+            self.business_name_save_pending = false;
+            if self.pending_business_save == Some(BusinessSaveKind::Profile) {
+                self.settle_business_save(success, message.clone());
+            } else if !success {
+                self.business_state.save_failed = message.clone();
+            }
+        }
+        if self.profile_editor.saving {
+            self.profile_editor.saving = false;
+            if success {
+                self.profile_editor.failed = None;
+                self.profile_editor.editing = None;
+                if matches!(self.text_target, TextTarget::Profile(_)) {
+                    self.text_target = TextTarget::None;
+                }
+                let settings = self.backend.settings();
+                self.profile_editor.seed(&settings.profile_name, &settings.about);
+            } else {
+                // The draft stays whole for a retry; only
+                // the refusal is new.
+                self.profile_editor.failed =
+                    Some(message.unwrap_or_else(|| "Saving your profile failed.".to_owned()));
+            }
+        } else if !success && !was_business_name {
+            self.pending_notices
+                .push(message.unwrap_or_else(|| "Saving your profile failed.".to_owned()));
+        }
+    }
+
     /// Toggle a message's star through the port; the drain
     /// rebuilds the snapshot from the confirmed or
     /// optimistic value the backend holds.
@@ -1897,6 +1950,19 @@ impl Shell {
                 }
                 BackendEvent::SettingsChanged(settings) => {
                     self.scheme = scheme_of(settings.theme);
+                    // A fresh own-profile read-back reseeds
+                    // the editor draft only while no edit or
+                    // save stands on it: typed text is the
+                    // user's until they save or cancel.
+                    if self.settings_state.page == SettingsPage::Profile
+                        && self.profile_editor.editing.is_none()
+                        && !self.profile_editor.saving
+                    {
+                        self.profile_editor.seed(&settings.profile_name, &settings.about);
+                    }
+                }
+                BackendEvent::OwnProfileSaveSettled { success, message } => {
+                    self.settle_own_profile_save(success, message);
                 }
                 BackendEvent::PrivacyChanged => {
                     self.fold_privacy_records();
@@ -4278,6 +4344,101 @@ impl Shell {
         }
     }
 
+    /// Opens the own-profile editor on the Profile page,
+    /// optionally with one field's inline editor standing
+    /// open. The draft seeds from the standing settings
+    /// and a fresh read-back is asked for, the egui
+    /// editor-open rule; a save already in flight keeps
+    /// its draft and standing instead.
+    fn open_profile_editor(
+        &mut self,
+        field: Option<settings_deep::ProfileField>,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.profile_editor.saving {
+            let settings = self.backend.settings();
+            self.profile_editor.seed(&settings.profile_name, &settings.about);
+            self.profile_editor.failed = None;
+            self.profile_editor.editing = field;
+        }
+        if let Err(error) = self.backend.request_own_profile() {
+            self.toast(ToastKind::Info, error.to_string(), None, cx);
+        }
+        self.drain_backend_events();
+        self.settings_state.page = SettingsPage::Profile;
+        self.text_target = match field {
+            Some(field) => TextTarget::Profile(field),
+            None => TextTarget::None,
+        };
+        self.pending_focus = PendingFocus::Shell;
+        self.go(Destination::Surface(Surface::Settings), cx);
+        cx.notify();
+    }
+
+    /// Commits one profile field's draft through the port.
+    /// The editor stands saving until the backend settles
+    /// it (the demo settles at once, in the drain below);
+    /// a refusal at dispatch or from the backend keeps the
+    /// draft whole and speaks in place.
+    fn save_profile_field(&mut self, field: settings_deep::ProfileField, cx: &mut Context<Self>) {
+        if self.profile_editor.saving {
+            return;
+        }
+        if let Some(error) = self.profile_editor.validation_error(field) {
+            self.profile_editor.failed = Some(error.to_owned());
+            cx.notify();
+            return;
+        }
+        let mut settings = self.backend.settings();
+        match field {
+            settings_deep::ProfileField::Name => {
+                settings.profile_name = self.profile_editor.name.trim().to_owned();
+            }
+            settings_deep::ProfileField::About => {
+                settings.about = self.profile_editor.about.trim().to_owned();
+            }
+        }
+        if settings.profile_name == self.backend.settings().profile_name
+            && settings.about == self.backend.settings().about
+        {
+            // Nothing differs from the standing profile:
+            // close the editor without sending, the egui
+            // no-change rule.
+            self.profile_editor.editing = None;
+            self.text_target = TextTarget::None;
+            cx.notify();
+            return;
+        }
+        match self.backend.update_settings(settings) {
+            Ok(()) => {
+                self.profile_editor.saving = true;
+                self.profile_editor.failed = None;
+                self.drain_backend_events();
+            }
+            Err(error) => {
+                self.profile_editor.failed = Some(error.to_string());
+            }
+        }
+        cx.notify();
+    }
+
+    /// Abandons the open field's draft, restoring the
+    /// standing value. A save in flight cannot be
+    /// cancelled from here; its settlement decides.
+    fn cancel_profile_edit(&mut self, cx: &mut Context<Self>) {
+        if self.profile_editor.saving {
+            return;
+        }
+        let settings = self.backend.settings();
+        self.profile_editor.seed(&settings.profile_name, &settings.about);
+        self.profile_editor.editing = None;
+        self.profile_editor.failed = None;
+        if matches!(self.text_target, TextTarget::Profile(_)) {
+            self.text_target = TextTarget::None;
+        }
+        cx.notify();
+    }
+
     fn on_settings_action(&mut self, action: SettingsAction, cx: &mut Context<Self>) {
         // Back on a door page opened from outside the
         // panel returns to the destination behind the
@@ -4300,6 +4461,19 @@ impl Shell {
         match action {
             SettingsAction::Back if self.settings_state.page.parent().is_none() => {
                 self.go(Destination::Chats, cx);
+                return;
+            }
+            SettingsAction::Back if self.settings_state.page == SettingsPage::Profile => {
+                // Leaving the editor drops the open field;
+                // the next open reseeds from the standing
+                // profile. A save in flight still settles
+                // through its backend answer.
+                self.profile_editor.editing = None;
+                if matches!(self.text_target, TextTarget::Profile(_)) {
+                    self.text_target = TextTarget::None;
+                }
+                self.settings_state.apply(action);
+                cx.notify();
                 return;
             }
             SettingsAction::ClearSearch => {
@@ -4372,6 +4546,52 @@ impl Shell {
                 cx.open_url(&core::crash::bug_issue_url());
                 return;
             }
+            SettingsAction::EditProfile => {
+                self.open_profile_editor(None, cx);
+                return;
+            }
+            SettingsAction::EditAbout => {
+                self.open_profile_editor(Some(settings_deep::ProfileField::About), cx);
+                return;
+            }
+            SettingsAction::EditProfileField(field) => {
+                if !self.profile_editor.saving {
+                    self.profile_editor.editing = Some(field);
+                    self.profile_editor.failed = None;
+                    self.text_target = TextTarget::Profile(field);
+                    self.pending_focus = PendingFocus::Shell;
+                }
+                cx.notify();
+                return;
+            }
+            SettingsAction::SaveProfileField(field) => {
+                self.save_profile_field(field, cx);
+                return;
+            }
+            SettingsAction::CancelProfileEdit => {
+                self.cancel_profile_edit(cx);
+                return;
+            }
+            SettingsAction::ChangeProfilePhoto => {
+                if self.profile_editor.saving {
+                    self.toast(
+                        ToastKind::Info,
+                        "Saving your profile is already in progress",
+                        None,
+                        cx,
+                    );
+                } else {
+                    self.prompt_picture(PictureTarget::OwnProfile, cx);
+                }
+                return;
+            }
+            SettingsAction::CopyProfilePhone => {
+                if let Some((_, phone)) = self.backend.self_contact() {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(phone));
+                    self.toast(ToastKind::Info, "Phone number copied", None, cx);
+                }
+                return;
+            }
             SettingsAction::SetAudience { kind, audience } => {
                 self.set_audience(kind, audience, cx);
                 return;
@@ -4407,8 +4627,6 @@ impl Shell {
         // Everything `apply` leaves to the caller and the
         // shell cannot run yet says so, by name.
         let what = match action {
-            SettingsAction::EditProfile => "Profile editing",
-            SettingsAction::EditAbout => "About editing",
             SettingsAction::ChangeNumber => "Change number",
             SettingsAction::TwoStepVerification => "Two-step verification",
             SettingsAction::RequestAccountInfo => "Account info report",
@@ -5203,6 +5421,7 @@ impl Shell {
                 // through the push-name path, never the
                 // business delta.
                 let name = self.business_state.profile_draft.name.trim().to_owned();
+                let mut name_dispatched = false;
                 if name != self.model().settings.profile_name.trim() {
                     let mut settings = self.backend.settings();
                     settings.profile_name = name;
@@ -5211,10 +5430,25 @@ impl Shell {
                         cx.notify();
                         return;
                     }
+                    // The name settles on the backend's
+                    // profile answer, not on dispatch; the
+                    // business guard releases there when no
+                    // business delta stands beside it.
+                    self.business_name_save_pending = true;
+                    name_dispatched = true;
                     self.drain_backend_events();
                 }
                 let delta = self.business_profile_delta();
-                self.dispatch_business_save(BusinessSaveKind::Profile, delta, cx);
+                if name_dispatched && delta.as_ref().is_some_and(|delta| delta.is_empty()) {
+                    if self.business_name_save_pending {
+                        self.pending_business_save = Some(BusinessSaveKind::Profile);
+                        self.business_state.saving = true;
+                        self.business_state.save_failed = None;
+                    }
+                    cx.notify();
+                } else {
+                    self.dispatch_business_save(BusinessSaveKind::Profile, delta, cx);
+                }
             }
             BusinessAction::SaveHours => {
                 if let Some(error) = self.business_state.hours_draft.validation_error() {
@@ -8952,6 +9186,22 @@ impl Shell {
                 }
                 Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
             },
+            PictureTarget::OwnProfile => {
+                let mut settings = self.backend.settings();
+                settings.own_photo = Some(std::sync::Arc::from(jpeg));
+                match self.backend.update_settings(settings) {
+                    Ok(()) => {
+                        self.profile_editor.saving = true;
+                        self.profile_editor.failed = None;
+                        self.drain_backend_events();
+                        cx.notify();
+                    }
+                    Err(error) => {
+                        self.profile_editor.failed = Some(error.to_string());
+                        cx.notify();
+                    }
+                }
+            }
             PictureTarget::CommunityCreate => {
                 let source = crate::avatar::photo_source(&jpeg);
                 self.communities_state.create_photo_picked = true;
@@ -9719,7 +9969,7 @@ impl Shell {
             }
             ConnectAction::MyProfile => {
                 self.account_open = false;
-                self.go(Destination::Surface(Surface::Settings), cx);
+                self.open_profile_editor(None, cx);
             }
             ConnectAction::ManageProfiles | ConnectAction::AddAccount => {
                 self.account_open = false;
@@ -10370,8 +10620,7 @@ impl Shell {
             ShortcutAction::SearchChat => self.open_in_chat_search(cx),
             ShortcutAction::OpenSettings => self.go(Destination::Surface(Surface::Settings), cx),
             ShortcutAction::ProfileAbout => {
-                self.settings_state.page = settings_deep::SettingsPage::Account;
-                self.go(Destination::Surface(Surface::Settings), cx);
+                self.open_profile_editor(None, cx);
             }
             ShortcutAction::ChatInfo => self.toggle_drawer(cx),
             ShortcutAction::AttachOptions => self.attach_requested(cx),
@@ -10493,7 +10742,9 @@ impl Shell {
     }
 
     fn escape(&mut self, cx: &mut Context<Self>) {
-        if self.dialog.is_some() {
+        if self.profile_editor.editing.is_some() && !self.profile_editor.saving {
+            self.cancel_profile_edit(cx);
+        } else if self.dialog.is_some() {
             self.dialog = None;
             self.dialog_state.close();
             self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
@@ -10856,6 +11107,7 @@ impl Shell {
             }
             TextTarget::GroupInfo(GroupField::MemberSearch) => cx.notify(),
             TextTarget::GroupInfo(_) => self.on_info_action(InfoAction::SaveGroupInfo, cx),
+            TextTarget::Profile(field) => self.save_profile_field(field, cx),
             TextTarget::Calls(calls::Field::LinkInput) => {
                 self.on_calls_action(CallsAction::PreviewLink, cx)
             }
@@ -11021,6 +11273,22 @@ impl Shell {
                 self.search_state.in_chat.set_query(text);
                 self.refresh_in_chat_matches();
             }
+            TextTarget::Profile(field) => match field {
+                settings_deep::ProfileField::Name => edit(&mut self.profile_editor.name),
+                settings_deep::ProfileField::About => {
+                    edit(&mut self.profile_editor.about);
+                    // The native counter caps the About as
+                    // it is typed, counted in chars.
+                    if self.profile_editor.about.chars().count() > settings_deep::ABOUT_MAX_CHARS {
+                        self.profile_editor.about = self
+                            .profile_editor
+                            .about
+                            .chars()
+                            .take(settings_deep::ABOUT_MAX_CHARS)
+                            .collect();
+                    }
+                }
+            },
             TextTarget::GroupInfo(field) => match field {
                 GroupField::Subject => edit(&mut self.group_subject_draft),
                 GroupField::Description => edit(&mut self.group_description_draft),
@@ -11526,6 +11794,11 @@ impl Shell {
         let mut props = settings_deep::SettingsDeepProps::new(theme, &self.settings_state);
         props.profile_name = &settings.profile_name;
         props.about = &settings.about;
+        props.own_photo = settings.own_photo.as_deref();
+        props.username = settings.username.as_deref();
+        props.profile_editor = Some(&self.profile_editor);
+        let phone = self.backend.self_contact().map(|(_, phone)| phone);
+        props.phone = phone.as_deref();
         props.blocked = &blocked;
         props.locked_chats = &locked;
         props.privacy_contacts = &privacy_contacts;
