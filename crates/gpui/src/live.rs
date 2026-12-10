@@ -1768,9 +1768,7 @@ impl BackendPort for LiveBackend {
         let (is_direct, community) = self
             .chats
             .get(&jid)
-            .map_or((false, false), |entry| {
-                (entry.wire_kind == LiveChatKind::Dm, entry.is_parent)
-            });
+            .map_or((false, false), |entry| (entry.wire_kind == LiveChatKind::Dm, entry.is_parent));
         if is_direct && !self.about_requested.contains(&jid) {
             self.send(WireCommand::FetchContactAbout { chat_jid: jid.clone() })?;
             self.about_requested.insert(jid.clone());
