@@ -1,0 +1,1216 @@
+//! Stateless GPUI slicing of the WhatsApp native conversation pane.
+//!
+//! The caller entity owns everything long-lived: the model, the
+//! [`ListState`], typing presence, and whether the scroll-to-bottom
+//! pill shows. This module only turns that state into a fresh element
+//! tree per frame and reports intent back through one generic
+//! callback, the same contract as `primitives`.
+//!
+//! Rows are an owned snapshot ([`build_rows`]) because GPUI's `list`
+//! callback is `'static`: it cannot borrow the model. The caller
+//! rebuilds the snapshot when messages change and keeps `ListState`
+//! in sync with the row count, per the GPUI lists guide
+//! (`docs.rs/gpui-ce`, `lists_and_scrolling`): `reset` for a whole
+//! new conversation, `splice` for inserted/removed rows,
+//! `remeasure_items` when an existing row changes height (a reaction
+//! landing, media resolving). [`new_list_state`] anchors the list to
+//! the bottom with `FollowMode::Tail`, the chat-log configuration:
+//! newest stays in view until the user scrolls up, and following
+//! resumes when they scroll back to the end.
+//!
+//! Metrics port the settled egui stream, not new inventions: header
+//! 64 with a 40 avatar, bubble radius 12 capped at 620 wide, 8 pt
+//! bubble padding, run spacing 12 between sender runs and 2 inside
+//! one, system chips at 8 pt corners, scroll pill a 46 pt circle.
+//! Colors come only from [`Theme`], so light and dark are the same
+//! tree painted with the other table.
+//!
+//! Known approximations, stated plainly: glyphs stand in for the WDS
+//! SVG icons until the asset pipeline lands (the `surfaces`
+//! precedent); the bubble tail is a squared sender corner plus a
+//! small fused notch, not the native painted triangle; media,
+//! document and location bodies are labelled tiles, never fake
+//! photos or invented file metadata; the bubble width cap is the
+//! 620 pt ceiling only, the stream-share clamp needs a relative
+//! length the current GPUI surface does not expose here. All of it
+//! is UNVERIFIED against a native screenshot pair until the shell
+//! wires this pane in.
+
+use std::rc::Rc;
+
+use gpui::{
+    div, list, prelude::*, px, Context, Div, FollowMode, ListAlignment, ListState, Stateful,
+};
+
+use crate::model::{
+    format_clock, format_day_label, Chat, Message, MessageId, MessageKind, MessageStatus, Sender,
+};
+use crate::theme::Theme;
+
+/// Stream side margin at desktop widths: the egui stream clamps
+/// 5.5 percent of the pane into 14..=72, which lands near here on a
+/// full conversation pane.
+const STREAM_MARGIN: f32 = 63.0;
+/// Widest a bubble may grow, however wide the stream gets.
+const MAX_BUBBLE_W: f32 = 620.0;
+/// Bubble inner padding, horizontal and vertical.
+const BUBBLE_PAD_X: f32 = 8.0;
+const BUBBLE_PAD_Y: f32 = 6.0;
+/// Gap before the first bubble of a sender run / inside a run.
+const RUN_GAP: f32 = 12.0;
+const RUN_TIGHT: f32 = 2.0;
+/// Extra room under a reacted bubble for the hanging pill.
+const REACTION_CLEARANCE: f32 = 14.0;
+/// The failed-send disc beside an outgoing bubble.
+const FAILED_DISC: f32 = 20.0;
+/// Scroll-to-bottom pill diameter.
+const SCROLL_PILL: f32 = 46.0;
+/// Header presence size, one step under the name.
+const PRESENCE_SIZE: f32 = 13.0;
+/// Media tile geometry inside a bubble.
+const MEDIA_W: f32 = 320.0;
+const MEDIA_H: f32 = 220.0;
+const LOCATION_H: f32 = 180.0;
+const VOICE_W: f32 = 280.0;
+
+/// What the pane asks its owner to do. One enum, one callback: the
+/// owner maps these onto menus, calls, the info drawer and scroll
+/// requests, and this module never learns how.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConversationAction {
+    /// Avatar or name tapped: open contact/group info.
+    OpenInfo,
+    /// Header video-call button.
+    VideoCall,
+    /// Header voice-call button.
+    VoiceCall,
+    /// Header search-in-chat button.
+    Search,
+    /// Header overflow button.
+    More,
+    /// A bubble (or its failed disc) tapped: context menu / resend.
+    Message(MessageId),
+    /// Scroll pill tapped: jump to the newest message.
+    ScrollToBottom,
+}
+
+/// Callback into the caller entity, a plain function pointer so the
+/// render stays stateless and ownership stays in one place.
+pub type ConversationHandler<T> = fn(&mut T, ConversationAction, &mut Context<T>);
+
+/// The quoted message as a bubble head renders it, resolved at
+/// snapshot time so the row never looks anything up.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Quote {
+    /// Quoted message, for jump-to-original on the owner side.
+    pub id: MessageId,
+    /// Quoted sender display name ("You" for outgoing).
+    pub sender: String,
+    /// One-line preview of the quoted body.
+    pub preview: String,
+}
+
+/// One message bubble's snapshot: the message plus the stream
+/// context (run position, group sender line, resolved quote) that
+/// only neighbouring rows can decide.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MessageRow {
+    /// The message itself.
+    pub message: Message,
+    /// First bubble of a sender run: carries the tail and the
+    /// wider gap above.
+    pub first_in_run: bool,
+    /// Group sender name line, shown on the first incoming bubble
+    /// of a run in a group chat.
+    pub sender_name: Option<String>,
+    /// Resolved reply quote, when the message replies to one.
+    pub quote: Option<Quote>,
+}
+
+/// One row of the conversation stream. Date chips and the
+/// encryption notice are rows, not stored messages, exactly like
+/// the native stream renders them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConversationRow {
+    /// Centered day separator ("Today", "Yesterday", ...).
+    DateChip(String),
+    /// The end-to-end encryption notice card.
+    EncryptionNotice,
+    /// A participant bubble.
+    Message(Box<MessageRow>),
+    /// Typing indicator bubble for the named participant.
+    Typing(String),
+}
+
+/// Builds the row snapshot for one chat: a date chip whenever the
+/// day changes, the encryption notice under the first chip, bubbles
+/// with run context, and the typing bubble last. Pure, so the
+/// stream shape is testable without a window.
+#[must_use]
+pub fn build_rows(
+    chat: &Chat,
+    messages: &[&Message],
+    now_minutes: i64,
+    typing: Option<&str>,
+) -> Vec<ConversationRow> {
+    let mut rows = Vec::with_capacity(messages.len() + 2);
+    let mut last_day: Option<i64> = None;
+    let mut notice_placed = false;
+    let mut previous: Option<&Message> = None;
+
+    for message in messages {
+        let day = message.sent_at.div_euclid(24 * 60);
+        if last_day != Some(day) {
+            rows.push(ConversationRow::DateChip(format_day_label(
+                message.sent_at,
+                now_minutes,
+            )));
+            last_day = Some(day);
+            if !notice_placed {
+                rows.push(ConversationRow::EncryptionNotice);
+                notice_placed = true;
+            }
+        }
+        let first_in_run = previous.is_none_or(|prev| {
+            prev.sender != message.sender
+                || prev.sent_at.div_euclid(24 * 60) != day
+        });
+        let sender_name = match (&message.sender, chat.is_group(), first_in_run) {
+            (Sender::Other(name), true, true) => Some(name.clone()),
+            _ => None,
+        };
+        let quote = message.reply_to.map(|id| resolve_quote(messages, id));
+        rows.push(ConversationRow::Message(Box::new(MessageRow {
+            message: (*message).clone(),
+            first_in_run,
+            sender_name,
+            quote,
+        })));
+        previous = Some(message);
+    }
+
+    if !notice_placed {
+        // An empty conversation still opens on the notice, under
+        // today's chip, like the native pane.
+        rows.push(ConversationRow::DateChip(format_day_label(
+            now_minutes,
+            now_minutes,
+        )));
+        rows.push(ConversationRow::EncryptionNotice);
+    }
+    if let Some(name) = typing {
+        rows.push(ConversationRow::Typing(name.to_owned()));
+    }
+    rows
+}
+
+fn resolve_quote(messages: &[&Message], id: MessageId) -> Quote {
+    match messages.iter().find(|message| message.id == id) {
+        Some(quoted) => Quote {
+            id,
+            sender: match &quoted.sender {
+                Sender::Me => "You".to_owned(),
+                Sender::Other(name) => name.clone(),
+            },
+            preview: quoted.preview(),
+        },
+        // The original is outside the loaded window; say so instead
+        // of inventing a body.
+        None => Quote {
+            id,
+            sender: String::new(),
+            preview: "Original message unavailable".to_owned(),
+        },
+    }
+}
+
+/// The chat-log list configuration: bottom-anchored, following the
+/// tail, with overdraw so bubbles scrolling in are already measured.
+/// Store the result on the caller entity and pass a clone to
+/// [`Conversation::render`] each frame; clones share the state.
+#[must_use]
+pub fn new_list_state(row_count: usize) -> ListState {
+    let state = ListState::new(row_count, ListAlignment::Bottom, px(400.0));
+    state.set_follow_mode(FollowMode::Tail);
+    state
+}
+
+/// Whether the scroll-to-bottom pill should show: only once the
+/// list is known to be away from its end. Before the first paint
+/// the answer is unknown and the pill stays hidden.
+#[must_use]
+pub fn should_show_scroll_pill(state: &ListState) -> bool {
+    state.is_scrolled_to_end() == Some(false)
+}
+
+/// Jumps to the newest row and resumes tail-following. The owner
+/// calls this for [`ConversationAction::ScrollToBottom`], then
+/// notifies.
+pub fn scroll_to_bottom(state: &ListState) {
+    state.scroll_to_end();
+    state.set_follow_mode(FollowMode::Tail);
+}
+
+/// Everything one frame of the pane reads. Build it fresh in the
+/// owner's render; nothing here outlives the frame except the row
+/// snapshot and list state the owner already holds.
+pub struct Conversation<'a> {
+    /// Token table for the active scheme.
+    pub theme: Theme,
+    /// The open chat, or `None` for the empty right pane.
+    pub chat: Option<&'a Chat>,
+    /// Row snapshot from [`build_rows`].
+    pub rows: Rc<Vec<ConversationRow>>,
+    /// Owner-held list state, cloned in.
+    pub list_state: ListState,
+    /// Typing participant, overriding the header presence line.
+    /// The matching typing row comes through `rows`.
+    pub typing: Option<&'a str>,
+    /// Show the floating scroll-to-bottom pill.
+    pub show_scroll_pill: bool,
+    /// Unread count badged on the pill.
+    pub unread_below: u32,
+}
+
+impl<'a> Conversation<'a> {
+    /// A pane at rest: no typing, pill hidden, no unread badge.
+    #[must_use]
+    pub fn new(
+        theme: Theme,
+        chat: Option<&'a Chat>,
+        rows: Rc<Vec<ConversationRow>>,
+        list_state: ListState,
+    ) -> Self {
+        Self {
+            theme,
+            chat,
+            rows,
+            list_state,
+            typing: None,
+            show_scroll_pill: false,
+            unread_below: 0,
+        }
+    }
+
+    /// Builds the pane: header, virtualized stream, scroll pill.
+    /// With no chat open this is the native empty right side.
+    pub fn render<T: 'static>(
+        self,
+        cx: &mut Context<T>,
+        on_action: ConversationHandler<T>,
+    ) -> Div {
+        let theme = self.theme;
+        let Some(chat) = self.chat else {
+            return empty_pane(theme);
+        };
+
+        let weak = cx.entity().downgrade();
+        let rows = self.rows.clone();
+        let stream = list(self.list_state.clone(), move |index, _window, _app| {
+            let row = &rows[index];
+            row_element(theme, row, &weak, on_action).into_any_element()
+        })
+        .flex_1()
+        .w_full();
+
+        div()
+            .flex_1()
+            .h_full()
+            .flex()
+            .flex_col()
+            .bg(theme.colors.bg_chat.gpui())
+            .child(header(theme, chat, self.typing, cx, on_action))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .child(stream)
+                    .when(self.show_scroll_pill, |pane| {
+                        pane.child(scroll_pill(
+                            theme,
+                            self.unread_below,
+                            cx,
+                            on_action,
+                        ))
+                    }),
+            )
+    }
+}
+
+// ----------------------------------------------------------------
+// Header
+// ----------------------------------------------------------------
+
+fn header<T: 'static>(
+    theme: Theme,
+    chat: &Chat,
+    typing: Option<&str>,
+    cx: &mut Context<T>,
+    on_action: ConversationHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    let presence = if typing.is_some() {
+        "typing\u{2026}".to_owned()
+    } else {
+        chat.subtitle.clone()
+    };
+    let presence_color = if typing.is_some() {
+        colors.accent
+    } else {
+        colors.text_secondary
+    };
+
+    let identity = div()
+        .id("conversation-identity")
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .cursor_pointer()
+        .child(avatar(theme, chat))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .text_color(colors.text_primary.gpui())
+                        .text_size(px(theme.type_scale.body))
+                        .line_height(px(theme.type_scale.leading_body2))
+                        .child(chat.name.clone()),
+                )
+                .child(
+                    div()
+                        .text_color(presence_color.gpui())
+                        .text_size(px(PRESENCE_SIZE))
+                        .line_height(px(theme.type_scale.leading_caption))
+                        .child(presence),
+                ),
+        )
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, ConversationAction::OpenInfo, cx);
+        }));
+
+    let actions = [
+        ("\u{25a3}", ConversationAction::VideoCall),
+        ("\u{260e}", ConversationAction::VoiceCall),
+        ("\u{2315}", ConversationAction::Search),
+        ("\u{22ee}", ConversationAction::More),
+    ];
+    let buttons: Vec<_> = actions
+        .into_iter()
+        .enumerate()
+        .map(|(index, (glyph, action))| {
+            div()
+                .id(("conversation-action", index))
+                .size(px(40.0))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .text_color(colors.text_secondary.gpui())
+                .text_size(px(20.0))
+                .child(glyph)
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, action, cx);
+                }))
+        })
+        .collect();
+
+    div()
+        .h(px(theme.layout.header))
+        .flex_none()
+        .px(px(theme.spacing.s4))
+        .flex()
+        .items_center()
+        .justify_between()
+        .bg(colors.bg_panel.gpui())
+        .child(identity)
+        .child(div().flex().items_center().gap(px(theme.spacing.s1)).children(buttons))
+}
+
+/// Header avatar: initials on the search rung until profile photos
+/// land, with the native presence dot for an online direct chat.
+fn avatar(theme: Theme, chat: &Chat) -> Div {
+    let colors = theme.colors;
+    let online = !chat.is_group() && chat.subtitle == "online";
+    div()
+        .relative()
+        .size(px(theme.layout.avatar_header))
+        .flex_none()
+        .child(
+            div()
+                .size_full()
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(colors.bg_search.gpui())
+                .text_color(colors.text_primary.gpui())
+                .text_size(px(theme.type_scale.body))
+                .child(initials(&chat.name)),
+        )
+        .when(online, |disc| {
+            disc.child(
+                div()
+                    .absolute()
+                    .right(px(0.0))
+                    .bottom(px(0.0))
+                    .size(px(12.0))
+                    .rounded_full()
+                    .border_2()
+                    .border_color(colors.bg_panel.gpui())
+                    .bg(colors.accent.gpui()),
+            )
+        })
+}
+
+/// First letters of the first two words, the native fallback disc.
+#[must_use]
+pub fn initials(name: &str) -> String {
+    let mut letters = name
+        .split_whitespace()
+        .filter_map(|word| word.chars().next())
+        .take(2)
+        .collect::<String>()
+        .to_uppercase();
+    if letters.is_empty() {
+        letters.push('?');
+    }
+    letters
+}
+
+// ----------------------------------------------------------------
+// Stream rows
+// ----------------------------------------------------------------
+
+fn row_element<T: 'static>(
+    theme: Theme,
+    row: &ConversationRow,
+    weak: &gpui::WeakEntity<T>,
+    on_action: ConversationHandler<T>,
+) -> Div {
+    match row {
+        ConversationRow::DateChip(label) => system_row(theme, date_chip(theme, label)),
+        ConversationRow::EncryptionNotice => {
+            system_row(theme, encryption_card(theme))
+        }
+        ConversationRow::Message(row) => message_row(theme, row, weak, on_action),
+        ConversationRow::Typing(_name) => typing_row(theme),
+    }
+}
+
+/// Centered system row with the stream's breathing room.
+fn system_row(theme: Theme, chip: Div) -> Div {
+    div()
+        .w_full()
+        .flex()
+        .justify_center()
+        .px(px(STREAM_MARGIN))
+        .pt(px(theme.spacing.s3))
+        .pb(px(theme.spacing.s1))
+        .child(chip)
+}
+
+/// Day separator: the small solid pill of the system family.
+fn date_chip(theme: Theme, label: &str) -> Div {
+    let colors = theme.colors;
+    div()
+        .px(px(theme.spacing.s3))
+        .py(px(theme.spacing.s1_5))
+        .rounded(px(theme.radius.micro))
+        .border_1()
+        .border_color(colors.border.gpui())
+        .bg(colors.bg_panel_alt.gpui())
+        .shadow_sm()
+        .text_color(colors.text_secondary.gpui())
+        .text_size(px(theme.type_scale.caption))
+        .child(label.to_owned())
+}
+
+/// The encryption notice: tinted card, padlock, native wording.
+fn encryption_card(theme: Theme) -> Div {
+    let colors = theme.colors;
+    div()
+        .max_w(px(560.0))
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s2_5))
+        .rounded(px(theme.radius.micro))
+        .border_1()
+        .border_color(colors.border.gpui())
+        .bg(colors.system_chip.gpui())
+        .shadow_sm()
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s2))
+        .text_color(colors.system_text.gpui())
+        .text_size(px(theme.type_scale.caption))
+        .line_height(px(theme.type_scale.leading_caption))
+        .child(div().flex_none().child("\u{1f512}"))
+        .child(
+            "Messages and calls are end-to-end encrypted. Only people \
+             in this chat can read, listen to, or share them. Click \
+             to learn more.",
+        )
+}
+
+/// Typing indicator: an incoming bubble carrying three dots.
+fn typing_row(theme: Theme) -> Div {
+    let colors = theme.colors;
+    div()
+        .w_full()
+        .flex()
+        .px(px(STREAM_MARGIN))
+        .pt(px(RUN_GAP))
+        .pb(px(theme.spacing.s4))
+        .child(
+            div()
+                .px(px(theme.spacing.s3))
+                .py(px(theme.spacing.s2_5))
+                .rounded(px(theme.radius.bubble))
+                .rounded_tl(px(0.0))
+                .bg(colors.bubble_in.gpui())
+                .shadow_sm()
+                .text_color(colors.text_secondary.gpui())
+                .text_size(px(theme.type_scale.body))
+                .child("\u{2022}\u{2022}\u{2022}"),
+        )
+}
+
+// ----------------------------------------------------------------
+// Bubbles
+// ----------------------------------------------------------------
+
+fn message_row<T: 'static>(
+    theme: Theme,
+    row: &MessageRow,
+    weak: &gpui::WeakEntity<T>,
+    on_action: ConversationHandler<T>,
+) -> Div {
+    let message = &row.message;
+    let outgoing = message.is_outgoing();
+    let failed = outgoing && message.status == MessageStatus::Failed;
+    let top = if row.first_in_run { RUN_GAP } else { RUN_TIGHT };
+    let bottom = if message.reaction.is_some() {
+        REACTION_CLEARANCE
+    } else {
+        0.0
+    };
+
+    let bubble = bubble(theme, row, weak, on_action);
+    let line = if failed {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(theme.spacing.s2))
+            .child(failed_disc(theme, message.id, weak, on_action))
+            .child(bubble)
+    } else {
+        div().flex().child(bubble)
+    };
+
+    div()
+        .w_full()
+        .flex()
+        .px(px(STREAM_MARGIN))
+        .pt(px(top))
+        .pb(px(bottom))
+        .when(outgoing, |row| row.justify_end())
+        .child(line)
+}
+
+fn bubble<T: 'static>(
+    theme: Theme,
+    row: &MessageRow,
+    weak: &gpui::WeakEntity<T>,
+    on_action: ConversationHandler<T>,
+) -> Stateful<Div> {
+    let colors = theme.colors;
+    let message = &row.message;
+    let outgoing = message.is_outgoing();
+    let fill = if outgoing { colors.bubble_out } else { colors.bubble_in };
+    let radius = px(theme.radius.bubble);
+    let square = px(0.0);
+
+    // Radius 12 on every corner; the first bubble of a run squares
+    // its sender-side top corner and grows the tail notch there.
+    let mut bubble = div()
+        .id(("conversation-message", message.id.0 as usize))
+        .relative()
+        .max_w(px(MAX_BUBBLE_W))
+        .px(px(BUBBLE_PAD_X))
+        .py(px(BUBBLE_PAD_Y))
+        .rounded(radius)
+        .bg(fill.gpui())
+        .shadow_sm()
+        .text_color(colors.text_primary.gpui())
+        .cursor_pointer();
+    if row.first_in_run && outgoing {
+        bubble = bubble.rounded_tr(square);
+    } else if row.first_in_run {
+        bubble = bubble.rounded_tl(square);
+    }
+
+    let weak_click = weak.clone();
+    let id = message.id;
+    bubble = bubble.on_click(move |_event, _window, app| {
+        let _ = weak_click.update(app, |this, cx| {
+            on_action(this, ConversationAction::Message(id), cx);
+        });
+    });
+
+    if row.first_in_run {
+        bubble = bubble.child(tail_notch(outgoing, fill));
+    }
+    if let Some(name) = &row.sender_name {
+        bubble = bubble.child(
+            div()
+                .pb(px(theme.spacing.half))
+                .text_color(colors.accent.gpui())
+                .text_size(px(theme.type_scale.caption))
+                .child(name.clone()),
+        );
+    }
+    if let Some(quote) = &row.quote {
+        bubble = bubble.child(quote_card(theme, quote, fill));
+    }
+    bubble = bubble.child(message_body(theme, message));
+    bubble = bubble.child(meta_line(theme, message));
+    if let Some(reaction) = message.reaction {
+        bubble = bubble.child(reaction_pill(theme, reaction, outgoing));
+    }
+    bubble
+}
+
+/// The tail approximation: a small fused notch past the squared
+/// sender corner, in the bubble's own fill.
+fn tail_notch(outgoing: bool, fill: crate::theme::Color) -> Div {
+    let notch = div()
+        .absolute()
+        .top(px(0.0))
+        .w(px(7.0))
+        .h(px(9.0))
+        .bg(fill.gpui());
+    if outgoing {
+        notch.right(px(-7.0))
+    } else {
+        notch.left(px(-7.0))
+    }
+}
+
+/// Reply quote: inner card at the bubble radius, accent bar,
+/// sender line over a one-line preview.
+fn quote_card(theme: Theme, quote: &Quote, fill: crate::theme::Color) -> Div {
+    let colors = theme.colors;
+    div()
+        .mb(px(theme.spacing.s1))
+        .rounded(px(theme.radius.bubble))
+        .bg(fill.mix(colors.bg_chat, 0.45).gpui())
+        .flex()
+        .overflow_hidden()
+        .child(
+            div()
+                .w(px(3.0))
+                .flex_none()
+                .bg(colors.accent.gpui()),
+        )
+        .child(
+            div()
+                .flex_1()
+                .px(px(theme.spacing.s2))
+                .py(px(theme.spacing.s1_5))
+                .flex()
+                .flex_col()
+                .when(!quote.sender.is_empty(), |card| {
+                    card.child(
+                        div()
+                            .text_color(colors.accent.gpui())
+                            .text_size(px(theme.type_scale.caption))
+                            .child(quote.sender.clone()),
+                    )
+                })
+                .child(
+                    div()
+                        .text_color(colors.text_secondary.gpui())
+                        .text_size(px(theme.type_scale.caption))
+                        .line_height(px(theme.type_scale.leading_caption))
+                        .h(px(theme.type_scale.leading_caption))
+                        .overflow_hidden()
+                        .child(quote.preview.clone()),
+                ),
+        )
+}
+
+/// Body per message kind. Non-text kinds render their native
+/// anatomy with labelled tiles until real media resolves.
+fn message_body(theme: Theme, message: &Message) -> Div {
+    match message.kind {
+        MessageKind::Text => text_body(theme, &message.body),
+        MessageKind::Image => media_body(theme, message),
+        MessageKind::Voice => voice_body(theme, message),
+        MessageKind::Document => document_body(theme, message),
+        MessageKind::Location => location_body(theme, message),
+    }
+}
+
+fn text_body(theme: Theme, body: &str) -> Div {
+    div()
+        .text_size(px(theme.type_scale.body))
+        .line_height(px(theme.type_scale.leading_body))
+        .child(body.to_owned())
+}
+
+fn media_body(theme: Theme, message: &Message) -> Div {
+    let colors = theme.colors;
+    let tile = div()
+        .w(px(MEDIA_W))
+        .h(px(MEDIA_H))
+        .rounded(px(theme.radius.micro))
+        .bg(colors.bg_tile.gpui())
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_color(colors.text_faint.gpui())
+        .text_size(px(40.0))
+        .child("\u{25a6}");
+    let body = div().flex().flex_col().gap(px(theme.spacing.s1)).child(tile);
+    if message.body.is_empty() {
+        body
+    } else {
+        body.child(text_body(theme, &message.body))
+    }
+}
+
+fn voice_body(theme: Theme, message: &Message) -> Div {
+    let colors = theme.colors;
+    // Deterministic waveform bars; real peaks replace these when
+    // the audio pipeline lands.
+    let bars: Vec<_> = (0..28)
+        .map(|index| {
+            let height = 6.0 + ((index * 7 + 3) % 17) as f32;
+            div()
+                .w(px(3.0))
+                .h(px(height))
+                .rounded_full()
+                .bg(colors.text_faint.gpui())
+        })
+        .collect();
+    let duration = if message.body.is_empty() {
+        "Voice message".to_owned()
+    } else {
+        message.body.clone()
+    };
+    div()
+        .w(px(VOICE_W))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s2_5))
+        .py(px(theme.spacing.s1))
+        .child(
+            div()
+                .size(px(40.0))
+                .flex_none()
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(colors.bg_search.gpui())
+                .text_color(colors.text_primary.gpui())
+                .child("\u{25b6}"),
+        )
+        .child(
+            div()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .gap(px(theme.spacing.s1))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(2.0))
+                        .children(bars),
+                )
+                .child(
+                    div()
+                        .text_color(colors.text_secondary.gpui())
+                        .text_size(px(theme.type_scale.caption))
+                        .child(duration),
+                ),
+        )
+}
+
+fn document_body(theme: Theme, message: &Message) -> Div {
+    let colors = theme.colors;
+    let name = if message.body.is_empty() {
+        "Document".to_owned()
+    } else {
+        message.body.clone()
+    };
+    div()
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .py(px(theme.spacing.s1))
+        .child(
+            div()
+                .size(px(40.0))
+                .flex_none()
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(colors.bg_search.gpui())
+                .text_color(colors.text_primary.gpui())
+                .text_size(px(18.0))
+                .child("\u{25a4}"),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.body2))
+                        .line_height(px(theme.type_scale.leading_body2))
+                        .child(name),
+                )
+                .child(
+                    div()
+                        .text_color(colors.text_secondary.gpui())
+                        .text_size(px(theme.type_scale.caption))
+                        .child("Document"),
+                ),
+        )
+}
+
+fn location_body(theme: Theme, message: &Message) -> Div {
+    let colors = theme.colors;
+    let label = if message.body.is_empty() {
+        "Location".to_owned()
+    } else {
+        message.body.clone()
+    };
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(theme.spacing.s1))
+        .child(
+            div()
+                .w(px(MEDIA_W))
+                .h(px(LOCATION_H))
+                .rounded(px(theme.radius.micro))
+                .bg(colors.bg_tile.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(colors.danger.gpui())
+                .text_size(px(36.0))
+                .child("\u{2316}"),
+        )
+        .child(
+            div()
+                .text_size(px(theme.type_scale.body2))
+                .line_height(px(theme.type_scale.leading_body2))
+                .child(label),
+        )
+}
+
+/// Time, starred mark and delivery ticks, bottom-right in the
+/// bubble like the native meta cluster.
+fn meta_line(theme: Theme, message: &Message) -> Div {
+    let colors = theme.colors;
+    let outgoing = message.is_outgoing();
+    let failed = outgoing && message.status == MessageStatus::Failed;
+    let meta_color = if failed {
+        colors.danger
+    } else {
+        colors.text_faint
+    };
+    let mut line = div()
+        .flex()
+        .justify_end()
+        .items_center()
+        .gap(px(theme.spacing.s1))
+        .pt(px(theme.spacing.half))
+        .text_color(meta_color.gpui())
+        .text_size(px(theme.type_scale.caption));
+    if message.starred {
+        line = line.child(div().child("\u{2605}"));
+    }
+    if failed {
+        line = line.child(div().child("Failed"));
+    }
+    line = line.child(div().child(format_clock(message.sent_at)));
+    if outgoing && !failed {
+        let (ticks, color) = tick_glyph(message.status, theme);
+        line = line.child(div().text_color(color.gpui()).child(ticks));
+    }
+    line
+}
+
+/// Tick glyphs and ink per delivery state: single sent, double
+/// delivered, double in the read blue once read.
+fn tick_glyph(status: MessageStatus, theme: Theme) -> (&'static str, crate::theme::Color) {
+    match status {
+        MessageStatus::Sent => ("\u{2713}", theme.colors.text_faint),
+        MessageStatus::Delivered => ("\u{2713}\u{2713}", theme.colors.text_faint),
+        MessageStatus::Read => ("\u{2713}\u{2713}", theme.colors.tick_read),
+        MessageStatus::Failed => ("", theme.colors.danger),
+    }
+}
+
+/// Reaction pill hanging below the bubble's sender-side edge.
+fn reaction_pill(theme: Theme, reaction: char, outgoing: bool) -> Div {
+    let colors = theme.colors;
+    let pill = div()
+        .absolute()
+        .bottom(px(-10.0))
+        .px(px(6.0))
+        .py(px(2.0))
+        .rounded_full()
+        .border_1()
+        .border_color(colors.hairline.gpui())
+        .bg(colors.popup.gpui())
+        .shadow_sm()
+        .text_size(px(theme.type_scale.caption))
+        .child(reaction.to_string());
+    if outgoing {
+        pill.right(px(theme.spacing.s2))
+    } else {
+        pill.left(px(theme.spacing.s2))
+    }
+}
+
+/// The red disc beside a failed outgoing bubble; tapping it asks
+/// the owner for the resend/delete menu.
+fn failed_disc<T: 'static>(
+    theme: Theme,
+    id: MessageId,
+    weak: &gpui::WeakEntity<T>,
+    on_action: ConversationHandler<T>,
+) -> Stateful<Div> {
+    let colors = theme.colors;
+    let weak = weak.clone();
+    div()
+        .id(("conversation-failed", id.0 as usize))
+        .size(px(FAILED_DISC))
+        .flex_none()
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .bg(colors.danger.gpui())
+        .text_color(colors.on_danger.gpui())
+        .text_size(px(theme.type_scale.caption))
+        .child("!")
+        .on_click(move |_event, _window, app| {
+            let _ = weak.update(app, |this, cx| {
+                on_action(this, ConversationAction::Message(id), cx);
+            });
+        })
+}
+
+// ----------------------------------------------------------------
+// Scroll pill and empty pane
+// ----------------------------------------------------------------
+
+fn scroll_pill<T: 'static>(
+    theme: Theme,
+    unread_below: u32,
+    cx: &mut Context<T>,
+    on_action: ConversationHandler<T>,
+) -> Stateful<Div> {
+    let colors = theme.colors;
+    div()
+        .id("conversation-scroll-pill")
+        .absolute()
+        .right(px(STREAM_MARGIN))
+        .bottom(px(theme.spacing.s4))
+        .size(px(SCROLL_PILL))
+        .rounded_full()
+        .border_1()
+        .border_color(colors.border.gpui())
+        .bg(colors.popup.gpui())
+        .shadow_lg()
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .text_color(colors.text_secondary.gpui())
+        .text_size(px(24.0))
+        .child("\u{2304}")
+        .when(unread_below > 0, |pill| {
+            pill.child(
+                div()
+                    .absolute()
+                    .right(px(-2.0))
+                    .top(px(-2.0))
+                    .min_w(px(20.0))
+                    .h(px(20.0))
+                    .px(px(theme.spacing.s1))
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(colors.badge_bg.gpui())
+                    .text_color(colors.badge_text.gpui())
+                    .text_size(px(theme.type_scale.caption))
+                    .child(unread_below.to_string()),
+            )
+        })
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, ConversationAction::ScrollToBottom, cx);
+        }))
+}
+
+/// No chat open: the native empty right side, centered mark and
+/// one line of guidance over the chat ground.
+fn empty_pane(theme: Theme) -> Div {
+    let colors = theme.colors;
+    div()
+        .flex_1()
+        .h_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(theme.spacing.s4))
+        .bg(colors.bg_chat.gpui())
+        .child(
+            div()
+                .size(px(96.0))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(colors.bg_tile.gpui())
+                .text_color(colors.accent.gpui())
+                .text_size(px(48.0))
+                .child("\u{25c9}"),
+        )
+        .child(
+            div()
+                .text_color(colors.text_primary.gpui())
+                .text_size(px(theme.type_scale.title))
+                .line_height(px(theme.type_scale.leading_title))
+                .child("whatNext"),
+        )
+        .child(
+            div()
+                .max_w(px(420.0))
+                .flex()
+                .justify_center()
+                .text_color(colors.text_secondary.gpui())
+                .text_size(px(theme.type_scale.body2))
+                .line_height(px(theme.type_scale.leading_body2))
+                .child("Select a chat to start messaging."),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s1_5))
+                .text_color(colors.text_faint.gpui())
+                .text_size(px(theme.type_scale.caption))
+                .child("\u{1f512}")
+                .child("End-to-end encrypted"),
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{ChatId, DemoModel};
+
+    fn demo_rows() -> (DemoModel, Vec<ConversationRow>) {
+        let model = DemoModel::demo();
+        let chat = model.chat(ChatId(1)).unwrap().clone();
+        let messages = model.messages_for(ChatId(1));
+        let rows = build_rows(&chat, &messages, model.now_minutes(), None);
+        (model, rows)
+    }
+
+    #[test]
+    fn stream_opens_with_date_chip_then_encryption_notice() {
+        let (_model, rows) = demo_rows();
+        assert_eq!(rows[0], ConversationRow::DateChip("Today".to_owned()));
+        assert_eq!(rows[1], ConversationRow::EncryptionNotice);
+        // Five demo messages follow the two system rows.
+        assert_eq!(rows.len(), 7);
+    }
+
+    #[test]
+    fn runs_quotes_and_reactions_survive_the_snapshot() {
+        let (_model, rows) = demo_rows();
+        let bubbles: Vec<&MessageRow> = rows
+            .iter()
+            .filter_map(|row| match row {
+                ConversationRow::Message(row) => Some(row.as_ref()),
+                _ => None,
+            })
+            .collect();
+        // Incoming, outgoing, incoming, incoming, incoming: only
+        // the last two share a run.
+        let firsts: Vec<bool> = bubbles.iter().map(|row| row.first_in_run).collect();
+        assert_eq!(firsts, vec![true, true, true, false, false]);
+        assert!(bubbles[1].message.starred);
+        assert_eq!(bubbles[2].message.reaction, Some('\u{2764}'));
+        let quote = bubbles[4].quote.as_ref().unwrap();
+        assert_eq!(quote.sender, "You");
+        assert_eq!(quote.preview, "Rail 64, list 440, bubble radius 8.");
+        // Direct chat: no sender name lines.
+        assert!(bubbles.iter().all(|row| row.sender_name.is_none()));
+    }
+
+    #[test]
+    fn group_rows_carry_sender_names_and_typing_lands_last() {
+        let model = DemoModel::demo();
+        let chat = model.chat(ChatId(2)).unwrap().clone();
+        let messages = model.messages_for(ChatId(2));
+        let rows = build_rows(&chat, &messages, model.now_minutes(), Some("Citra"));
+        assert_eq!(rows.last(), Some(&ConversationRow::Typing("Citra".to_owned())));
+        let names: Vec<Option<&str>> = rows
+            .iter()
+            .filter_map(|row| match row {
+                ConversationRow::Message(row) => Some(row.sender_name.as_deref()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(names, vec![Some("Bimo Aditama"), Some("Citra Lestari")]);
+    }
+
+    #[test]
+    fn empty_conversation_still_opens_on_the_notice() {
+        let model = DemoModel::demo();
+        let chat = model.chat(ChatId(3)).unwrap().clone();
+        let rows = build_rows(&chat, &[], model.now_minutes(), None);
+        assert_eq!(
+            rows,
+            vec![
+                ConversationRow::DateChip("Today".to_owned()),
+                ConversationRow::EncryptionNotice,
+            ]
+        );
+    }
+
+    #[test]
+    fn initials_and_ticks_follow_native_grammar() {
+        assert_eq!(initials("Alya Prameswari"), "AP");
+        assert_eq!(initials("Keluarga"), "K");
+        assert_eq!(initials("  "), "?");
+        let theme = Theme::dark();
+        assert_eq!(tick_glyph(MessageStatus::Sent, theme).0, "\u{2713}");
+        assert_eq!(
+            tick_glyph(MessageStatus::Read, theme).1,
+            theme.colors.tick_read
+        );
+        assert_eq!(
+            tick_glyph(MessageStatus::Delivered, theme).1,
+            theme.colors.text_faint
+        );
+    }
+}
