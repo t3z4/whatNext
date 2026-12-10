@@ -38,6 +38,8 @@
 //! | status media fetch | wire `FetchPhoto` / `FetchVideo` addressed to the broadcast, failed only re-asked by the retry gesture |
 //! | channel follow | wire `FollowChannel` / `UnfollowChannel`, optimistic with rollback |
 //! | channel create / edit / picture / poll / post edit | wire `CreateChannel`, `UpdateChannelInfo`, `SetChannelPicture`, `CreateChannelPoll`, `EditChannelUpdate`; settled by their answer events, the post edit optimistic with rollback |
+//! | group create | wire `CreateGroup` over the picked direct chats, settled by the answering group upsert (the picked picture then rides `SetGroupPicture`), a wire `Error` settling it failed; the demo files the group at once |
+//! | group info / members | wire `FetchGroupMembers` (its `GroupMembers`, `GroupApprovalState`, `GroupModesState` and `GroupPermissionsState` answers), `SetGroupInfo` settled by `GroupInfoSaved` / `GroupInfoFailed`, `GroupParticipants` add/remove/promote/demote settled by the refreshed member list, invite fetch/reset, approval, announce/locked and the permission setters settled by their state answers; the demo applies each locally |
 //! | group picture | wire `SetGroupPicture` (a community create's photo rides it on the parent) |
 //! | chat report | wire `ReportSpam` over the chat's latest incoming message, the egui dock rule |
 //! | community actions | wire `CreateCommunity`, subgroup create/join, link/unlink, member remove/promote/demote, invite fetch/reset, deactivate, exit as `LeaveGroup` on the parent; settled by their answer events, failures roll the optimistic half back |
@@ -240,6 +242,16 @@ pub enum BackendEvent {
     ChannelActionSettled {
         channel_id: Option<ChannelId>,
         action: ChannelActionKind,
+        success: bool,
+        message: Option<String>,
+    },
+    /// A group write settled on the backend: the answer
+    /// event landed (`success`) or the wire refused it.
+    /// `chat_id` names the group the write stood on, or
+    /// the newly created one; a failed create names none.
+    GroupActionSettled {
+        chat_id: Option<ChatId>,
+        action: GroupActionKind,
         success: bool,
         message: Option<String>,
     },
@@ -594,6 +606,93 @@ pub enum ChannelActionKind {
     SetPicture,
     CreatePoll,
     EditPost,
+}
+
+/// Which group write a settlement answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GroupActionKind {
+    Create,
+    UpdateInfo,
+    AddParticipants,
+    RemoveMember,
+    MemberAdmin,
+    FetchInvite,
+    ResetInvite,
+    SetApproval,
+    SetAnnounce,
+    SetLocked,
+    SetPermission,
+}
+
+/// One group member as the info dock paints it: the
+/// wire member row resolved against the roster, so a
+/// member with a direct chat opens it and the self row
+/// is named by address, never by name guess.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupMember {
+    /// Wire address; participant writes name it.
+    pub address: String,
+    /// Display label; never a raw address.
+    pub label: String,
+    pub admin: bool,
+    /// The member's own label in this group, when set.
+    pub member_label: Option<String>,
+    /// The roster direct chat behind the address.
+    pub chat_id: Option<ChatId>,
+    /// This account's own row.
+    pub is_self: bool,
+}
+
+/// A group's permission standings. Every field is
+/// `None` until the backend reported it: an unloaded
+/// choice paints no standing, never a guessed default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct GroupPermissions {
+    /// Joining needs an admin's approval.
+    pub approval: Option<bool>,
+    /// Only admins can send messages.
+    pub announce: Option<bool>,
+    /// Only admins can edit the group info.
+    pub locked: Option<bool>,
+    /// Only admins can add members.
+    pub member_add_admins_only: Option<bool>,
+    /// Only admins can share the invite link.
+    pub member_link_admins_only: Option<bool>,
+    /// Frequently-forwarded messages are restricted.
+    pub no_frequently_forwarded: Option<bool>,
+    /// Members can send messages for admin review.
+    pub allow_admin_reports: Option<bool>,
+    /// Sharing outside the group is limited.
+    pub limit_sharing: Option<bool>,
+}
+
+/// Which boolean permission a setter writes, the
+/// `GroupPermissionsState` fields beyond approval,
+/// announce and locked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GroupPermission {
+    MemberAddAdminsOnly,
+    MemberLinkAdminsOnly,
+    NoFrequentlyForwarded,
+    AllowAdminReports,
+    LimitSharing,
+}
+
+/// One group's management record: members, own role,
+/// description, invite link and permissions, each
+/// unknown until the backend reported it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct GroupInfo {
+    pub members: Vec<GroupMember>,
+    /// The member list has landed at least once.
+    pub members_loaded: bool,
+    pub own_admin: bool,
+    pub own_label: Option<String>,
+    /// The description this client last saved or was
+    /// told; `None` paints the native empty line.
+    pub description: Option<String>,
+    pub invite_link: Option<String>,
+    pub permissions: GroupPermissions,
 }
 
 /// Which community action a settlement answers. The
@@ -1787,6 +1886,127 @@ pub trait BackendPort {
         Err(BackendError::Unsupported("edit channel post"))
     }
 
+    /// Creates a group with the picked direct chats as
+    /// participants. The live adapter sends the wire
+    /// `CreateGroup` with their addresses and files
+    /// nothing locally until the answering group upsert
+    /// lands, the egui create rule; the settlement
+    /// answers [`BackendEvent::GroupActionSettled`]
+    /// either way, and a picked picture rides
+    /// [`BackendPort::set_group_picture`] on the created
+    /// group from there. The demo backend files the
+    /// group at once. The default refuses.
+    fn create_group(&mut self, _name: &str, _participants: &[ChatId]) -> BackendResult<()> {
+        Err(BackendError::Unsupported("create group"))
+    }
+
+    /// One group's management record, when the chat is a
+    /// group. Fields stand unknown until
+    /// [`BackendPort::request_group_info`] answers.
+    fn group_info(&self, _chat_id: ChatId) -> Option<GroupInfo> {
+        None
+    }
+
+    /// Asks for a group's member list and the approval,
+    /// mode and permission standings that answer with
+    /// it (wire `FetchGroupMembers`). Fetch-once per
+    /// group per session, the community query rule;
+    /// participant writes refresh the list themselves.
+    /// The demo data stands already, so the default is a
+    /// no-op.
+    fn request_group_info(&mut self, _chat_id: ChatId) -> BackendResult<()> {
+        Ok(())
+    }
+
+    /// Saves a group's subject and/or description (wire
+    /// `SetGroupInfo`, settled by its answer; nothing
+    /// applies at click time, the egui rule). A `None`
+    /// field keeps its value, and an empty description
+    /// keeps it too: the form never clears it
+    /// implicitly. The demo applies at once.
+    fn update_group_info(
+        &mut self,
+        _chat_id: ChatId,
+        _subject: Option<&str>,
+        _description: Option<&str>,
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("edit group info"))
+    }
+
+    /// Adds the picked direct chats to a group (wire
+    /// `GroupParticipants` add, settled by the refreshed
+    /// member list; a per-participant refusal speaks by
+    /// name). The demo adds at once.
+    fn add_group_participants(
+        &mut self,
+        _chat_id: ChatId,
+        _participants: &[ChatId],
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("add participants"))
+    }
+
+    /// Removes one member by address (wire
+    /// `GroupParticipants` remove, settled like the
+    /// add). The demo removes at once.
+    fn remove_group_member(&mut self, _chat_id: ChatId, _address: &str) -> BackendResult<()> {
+        Err(BackendError::Unsupported("remove member"))
+    }
+
+    /// Promotes or demotes one member by address (wire
+    /// `GroupParticipants` promote/demote, settled like
+    /// the add). The demo applies at once.
+    fn set_group_member_admin(
+        &mut self,
+        _chat_id: ChatId,
+        _address: &str,
+        _admin: bool,
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("member admin change"))
+    }
+
+    /// Fetches a group's invite link, optionally
+    /// resetting it first (wire `FetchGroupInviteLink`).
+    /// A dispatched reset drops the standing link at
+    /// once, the community rule. The demo mints a local
+    /// link.
+    fn fetch_group_invite(&mut self, _chat_id: ChatId, _reset: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("invite link"))
+    }
+
+    /// Turns admin approval for new members on or off
+    /// (wire `SetMembershipApproval`, settled by
+    /// `GroupApprovalState`). The demo applies at once.
+    fn set_group_approval(&mut self, _chat_id: ChatId, _enabled: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("membership approval"))
+    }
+
+    /// Sets announcement mode, only admins send (wire
+    /// `SetGroupAnnounce`, settled by
+    /// `GroupModesState`). The demo applies at once.
+    fn set_group_announce(&mut self, _chat_id: ChatId, _announce: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("group announce mode"))
+    }
+
+    /// Sets locked mode, only admins edit the group
+    /// info (wire `SetGroupLocked`, settled like the
+    /// announce). The demo applies at once.
+    fn set_group_locked(&mut self, _chat_id: ChatId, _locked: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("group locked mode"))
+    }
+
+    /// Writes one boolean group permission (the wire
+    /// `SetGroup*` permission commands, settled by
+    /// `GroupPermissionsState`). The demo applies at
+    /// once.
+    fn set_group_permission(
+        &mut self,
+        _chat_id: ChatId,
+        _permission: GroupPermission,
+        _enabled: bool,
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("group permission"))
+    }
+
     /// Sets a group's profile picture to the given JPEG
     /// bytes, cropped and sized by the caller. The live
     /// adapter sends the wire `SetGroupPicture`; the
@@ -1801,6 +2021,13 @@ pub trait BackendPort {
     /// default refuses.
     fn set_group_picture(&mut self, _chat_id: ChatId, _image: Vec<u8>) -> BackendResult<()> {
         Err(BackendError::Unsupported("set group picture"))
+    }
+
+    /// Removes a group's profile picture (wire
+    /// `SetGroupPicture` with no image, settled like
+    /// the set). The demo clears the row's bytes.
+    fn remove_group_picture(&mut self, _chat_id: ChatId) -> BackendResult<()> {
+        Err(BackendError::Unsupported("remove group picture"))
     }
 
     /// Reports a chat to WhatsApp. The report names the
@@ -2655,6 +2882,10 @@ pub struct DemoBackend {
     broadcasts: Vec<BroadcastListInfo>,
     /// Demo privacy records by wire category.
     privacy: BTreeMap<String, PrivacyRecord>,
+    /// Demo group management records by chat, seeded
+    /// from each seeded group's member subtitle and
+    /// written locally like the channel writes.
+    groups: BTreeMap<ChatId, GroupInfo>,
 }
 
 impl Default for DemoBackend {
@@ -2698,6 +2929,55 @@ impl DemoBackend {
                 )
             })
             .collect();
+        // Seed each demo group's member record from its
+        // subtitle names; You is the admin, so the
+        // management pages paint through the same reads
+        // a live fetch feeds.
+        let groups = model
+            .chats()
+            .iter()
+            .filter(|chat| chat.is_group())
+            .map(|chat| {
+                let members = chat
+                    .subtitle
+                    .split(", ")
+                    .filter(|name| !name.is_empty())
+                    .map(|name| GroupMember {
+                        address: format!("demo:{name}"),
+                        label: name.to_owned(),
+                        admin: name == "You",
+                        member_label: None,
+                        chat_id: model
+                            .chats()
+                            .iter()
+                            .find(|other| {
+                                other.kind == crate::model::ChatKind::Direct && other.name == name
+                            })
+                            .map(|other| other.id),
+                        is_self: name == "You",
+                    })
+                    .collect();
+                (
+                    chat.id,
+                    GroupInfo {
+                        members,
+                        members_loaded: true,
+                        own_admin: true,
+                        permissions: GroupPermissions {
+                            approval: Some(false),
+                            announce: Some(false),
+                            locked: Some(false),
+                            member_add_admins_only: Some(false),
+                            member_link_admins_only: Some(false),
+                            no_frequently_forwarded: Some(false),
+                            allow_admin_reports: Some(false),
+                            limit_sharing: Some(false),
+                        },
+                        ..GroupInfo::default()
+                    },
+                )
+            })
+            .collect();
         Self {
             model,
             events: vec![BackendEvent::Connected],
@@ -2705,6 +2985,7 @@ impl DemoBackend {
             business,
             broadcasts: Vec::new(),
             privacy,
+            groups,
         }
     }
 
@@ -3699,6 +3980,215 @@ impl BackendPort for DemoBackend {
         Ok(())
     }
 
+    fn create_group(&mut self, name: &str, participants: &[ChatId]) -> BackendResult<()> {
+        if name.trim().is_empty() {
+            return Err(BackendError::Invalid("Group name is required."));
+        }
+        if participants.is_empty() {
+            return Err(BackendError::Invalid("Add at least one participant."));
+        }
+        let id = self
+            .model
+            .create_group(name, participants)
+            .ok_or(BackendError::Invalid("A participant is not a contact chat."))?;
+        // The created group's record names the picks and
+        // You the admin, like the seeded groups.
+        let mut members: Vec<GroupMember> = participants
+            .iter()
+            .filter_map(|pick| self.model.chat(*pick))
+            .map(|chat| GroupMember {
+                address: format!("demo:{}", chat.name),
+                label: chat.name.clone(),
+                admin: false,
+                member_label: None,
+                chat_id: Some(chat.id),
+                is_self: false,
+            })
+            .collect();
+        members.push(GroupMember {
+            address: "demo:You".to_owned(),
+            label: "You".to_owned(),
+            admin: true,
+            member_label: None,
+            chat_id: None,
+            is_self: true,
+        });
+        self.groups.insert(
+            id,
+            GroupInfo {
+                members,
+                members_loaded: true,
+                own_admin: true,
+                permissions: GroupPermissions {
+                    approval: Some(false),
+                    announce: Some(false),
+                    locked: Some(false),
+                    member_add_admins_only: Some(false),
+                    member_link_admins_only: Some(false),
+                    no_frequently_forwarded: Some(false),
+                    allow_admin_reports: Some(false),
+                    limit_sharing: Some(false),
+                },
+                ..GroupInfo::default()
+            },
+        );
+        self.push_chat_upsert(id);
+        self.settle_group(Some(id), GroupActionKind::Create, true, None);
+        Ok(())
+    }
+
+    fn group_info(&self, chat_id: ChatId) -> Option<GroupInfo> {
+        if !self.model.chat(chat_id)?.is_group() {
+            return None;
+        }
+        Some(self.groups.get(&chat_id).cloned().unwrap_or_default())
+    }
+
+    fn update_group_info(
+        &mut self,
+        chat_id: ChatId,
+        subject: Option<&str>,
+        description: Option<&str>,
+    ) -> BackendResult<()> {
+        if subject.is_some_and(|subject| subject.trim().is_empty()) {
+            return Err(BackendError::Invalid("Group name is required."));
+        }
+        self.demo_group(chat_id)?;
+        if let Some(subject) = subject {
+            self.model.rename_chat(chat_id, subject.trim());
+        }
+        if let Some(description) = description.filter(|text| !text.trim().is_empty()) {
+            if let Some(info) = self.groups.get_mut(&chat_id) {
+                info.description = Some(description.trim().to_owned());
+            }
+        }
+        self.push_chat_upsert(chat_id);
+        self.settle_group(Some(chat_id), GroupActionKind::UpdateInfo, true, None);
+        Ok(())
+    }
+
+    fn add_group_participants(
+        &mut self,
+        chat_id: ChatId,
+        participants: &[ChatId],
+    ) -> BackendResult<()> {
+        if participants.is_empty() {
+            return Err(BackendError::Invalid("Add at least one participant."));
+        }
+        let mut added = Vec::new();
+        for pick in participants {
+            let chat = self.require_chat(*pick)?;
+            if chat.kind != crate::model::ChatKind::Direct {
+                return Err(BackendError::Invalid("A participant is not a contact chat."));
+            }
+            added.push(GroupMember {
+                address: format!("demo:{}", chat.name),
+                label: chat.name.clone(),
+                admin: false,
+                member_label: None,
+                chat_id: Some(chat.id),
+                is_self: false,
+            });
+        }
+        let info = self.demo_group(chat_id)?;
+        for member in added {
+            if !info.members.iter().any(|standing| standing.address == member.address) {
+                info.members.push(member);
+            }
+        }
+        self.settle_group(Some(chat_id), GroupActionKind::AddParticipants, true, None);
+        Ok(())
+    }
+
+    fn remove_group_member(&mut self, chat_id: ChatId, address: &str) -> BackendResult<()> {
+        let info = self.demo_group(chat_id)?;
+        let before = info.members.len();
+        info.members.retain(|member| member.address != address || member.is_self);
+        if info.members.len() == before {
+            return Err(BackendError::Invalid("That member is not in this group."));
+        }
+        self.settle_group(Some(chat_id), GroupActionKind::RemoveMember, true, None);
+        Ok(())
+    }
+
+    fn set_group_member_admin(
+        &mut self,
+        chat_id: ChatId,
+        address: &str,
+        admin: bool,
+    ) -> BackendResult<()> {
+        let info = self.demo_group(chat_id)?;
+        let Some(member) =
+            info.members.iter_mut().find(|member| member.address == address && !member.is_self)
+        else {
+            return Err(BackendError::Invalid("That member is not in this group."));
+        };
+        member.admin = admin;
+        self.settle_group(Some(chat_id), GroupActionKind::MemberAdmin, true, None);
+        Ok(())
+    }
+
+    fn fetch_group_invite(&mut self, chat_id: ChatId, reset: bool) -> BackendResult<()> {
+        let info = self.demo_group(chat_id)?;
+        if reset || info.invite_link.is_none() {
+            let generation = info
+                .invite_link
+                .as_deref()
+                .and_then(|link| link.rsplit('-').next())
+                .and_then(|tail| tail.parse::<u32>().ok())
+                .map_or(1, |generation| generation + 1);
+            info.invite_link =
+                Some(format!("https://chat.whatsapp.com/demo-group-{}-{generation}", chat_id.0));
+        }
+        let kind = if reset { GroupActionKind::ResetInvite } else { GroupActionKind::FetchInvite };
+        self.settle_group(Some(chat_id), kind, true, None);
+        Ok(())
+    }
+
+    fn set_group_approval(&mut self, chat_id: ChatId, enabled: bool) -> BackendResult<()> {
+        self.demo_group(chat_id)?.permissions.approval = Some(enabled);
+        self.settle_group(Some(chat_id), GroupActionKind::SetApproval, true, None);
+        Ok(())
+    }
+
+    fn set_group_announce(&mut self, chat_id: ChatId, announce: bool) -> BackendResult<()> {
+        self.demo_group(chat_id)?.permissions.announce = Some(announce);
+        self.settle_group(Some(chat_id), GroupActionKind::SetAnnounce, true, None);
+        Ok(())
+    }
+
+    fn set_group_locked(&mut self, chat_id: ChatId, locked: bool) -> BackendResult<()> {
+        self.demo_group(chat_id)?.permissions.locked = Some(locked);
+        self.settle_group(Some(chat_id), GroupActionKind::SetLocked, true, None);
+        Ok(())
+    }
+
+    fn set_group_permission(
+        &mut self,
+        chat_id: ChatId,
+        permission: GroupPermission,
+        enabled: bool,
+    ) -> BackendResult<()> {
+        let permissions = &mut self.demo_group(chat_id)?.permissions;
+        match permission {
+            GroupPermission::MemberAddAdminsOnly => {
+                permissions.member_add_admins_only = Some(enabled);
+            }
+            GroupPermission::MemberLinkAdminsOnly => {
+                permissions.member_link_admins_only = Some(enabled);
+            }
+            GroupPermission::NoFrequentlyForwarded => {
+                permissions.no_frequently_forwarded = Some(enabled);
+            }
+            GroupPermission::AllowAdminReports => {
+                permissions.allow_admin_reports = Some(enabled);
+            }
+            GroupPermission::LimitSharing => permissions.limit_sharing = Some(enabled),
+        }
+        self.settle_group(Some(chat_id), GroupActionKind::SetPermission, true, None);
+        Ok(())
+    }
+
     fn set_group_picture(&mut self, chat_id: ChatId, image: Vec<u8>) -> BackendResult<()> {
         let chat = self.require_chat(chat_id)?;
         if !chat.is_group() {
@@ -3708,6 +4198,15 @@ impl BackendPort for DemoBackend {
             return Err(BackendError::Invalid("That image cannot be used."));
         }
         self.model.set_chat_photo(chat_id, std::sync::Arc::from(image));
+        self.push_chat_upsert(chat_id);
+        Ok(())
+    }
+
+    fn remove_group_picture(&mut self, chat_id: ChatId) -> BackendResult<()> {
+        if !self.require_chat(chat_id)?.is_group() {
+            return Err(BackendError::Invalid("Only a group can carry a group photo."));
+        }
+        self.model.clear_chat_photo(chat_id);
         self.push_chat_upsert(chat_id);
         Ok(())
     }
@@ -4238,6 +4737,39 @@ impl DemoBackend {
             success,
             message,
         });
+    }
+
+    /// The demo group record for a write, seeding a
+    /// group created after the backend stood up.
+    fn demo_group(&mut self, chat_id: ChatId) -> BackendResult<&mut GroupInfo> {
+        if !self.require_chat(chat_id)?.is_group() {
+            return Err(BackendError::Invalid("Only a group carries group settings."));
+        }
+        Ok(self.groups.entry(chat_id).or_insert_with(|| GroupInfo {
+            members_loaded: true,
+            own_admin: true,
+            permissions: GroupPermissions {
+                approval: Some(false),
+                announce: Some(false),
+                locked: Some(false),
+                member_add_admins_only: Some(false),
+                member_link_admins_only: Some(false),
+                no_frequently_forwarded: Some(false),
+                allow_admin_reports: Some(false),
+                limit_sharing: Some(false),
+            },
+            ..GroupInfo::default()
+        }))
+    }
+
+    fn settle_group(
+        &mut self,
+        chat_id: Option<ChatId>,
+        action: GroupActionKind,
+        success: bool,
+        message: Option<String>,
+    ) {
+        self.events.push(BackendEvent::GroupActionSettled { chat_id, action, success, message });
     }
 
     fn push_channel_update(&mut self, id: ChannelId) {
@@ -4989,8 +5521,77 @@ mod tests {
             .expect("demo group");
         backend.set_group_picture(group.id, vec![0xff, 0xd8, 0xff]).unwrap();
         let group = backend.chats(ChatFilter::All, "").into_iter().find(|chat| chat.id == group.id);
+        let seeded_group_id = group.as_ref().map(|chat| chat.id);
         assert!(group.is_some_and(|chat| chat.photo.is_some()));
         assert!(backend.set_group_picture(ChatId(1), vec![0xff, 0xd8, 0xff]).is_err());
+
+        // Group create files the group over the picked
+        // direct chats and settles; blank subjects, no
+        // picks and non-contact picks refuse.
+        assert!(backend.create_group("  ", &[ChatId(1)]).is_err());
+        assert!(backend.create_group("Baru", &[]).is_err());
+        assert!(backend.create_group("Baru", &[seeded_group_id.unwrap()]).is_err());
+        backend.create_group("Kelas Baru", &[ChatId(1)]).unwrap();
+        let created = backend
+            .chats(ChatFilter::Groups, "")
+            .into_iter()
+            .find(|chat| chat.name == "Kelas Baru")
+            .expect("created group");
+        assert!(created.subtitle.ends_with(", You"));
+        assert!(backend.drain_events().iter().any(|event| matches!(
+            event,
+            BackendEvent::GroupActionSettled {
+                chat_id: Some(id),
+                action: GroupActionKind::Create,
+                success: true,
+                ..
+            } if *id == created.id
+        )));
+
+        // Group management applies locally: members,
+        // info, invite and permissions read back whole.
+        let info = backend.group_info(created.id).expect("group info");
+        assert!(info.members_loaded && info.own_admin);
+        assert_eq!(info.members.len(), 2);
+        assert!(info.members.iter().any(|member| member.is_self && member.admin));
+        backend.update_group_info(created.id, Some("Kelas Pagi"), Some("Info kelas")).unwrap();
+        assert_eq!(backend.chat(created.id).unwrap().name, "Kelas Pagi");
+        assert_eq!(
+            backend.group_info(created.id).unwrap().description.as_deref(),
+            Some("Info kelas")
+        );
+        assert!(backend.update_group_info(created.id, Some(" "), None).is_err());
+        let member = info.members.iter().find(|member| !member.is_self).unwrap().clone();
+        backend.set_group_member_admin(created.id, &member.address, true).unwrap();
+        assert!(backend
+            .group_info(created.id)
+            .unwrap()
+            .members
+            .iter()
+            .find(|standing| standing.address == member.address)
+            .is_some_and(|standing| standing.admin));
+        backend.remove_group_member(created.id, &member.address).unwrap();
+        assert_eq!(backend.group_info(created.id).unwrap().members.len(), 1);
+        assert!(backend.remove_group_member(created.id, &member.address).is_err());
+        backend.add_group_participants(created.id, &[ChatId(1)]).unwrap();
+        assert_eq!(backend.group_info(created.id).unwrap().members.len(), 2);
+        backend.fetch_group_invite(created.id, false).unwrap();
+        let link = backend.group_info(created.id).unwrap().invite_link.unwrap();
+        backend.fetch_group_invite(created.id, true).unwrap();
+        assert_ne!(
+            backend.group_info(created.id).unwrap().invite_link.as_deref(),
+            Some(link.as_str())
+        );
+        backend.set_group_approval(created.id, true).unwrap();
+        backend.set_group_announce(created.id, true).unwrap();
+        backend.set_group_locked(created.id, true).unwrap();
+        backend.set_group_permission(created.id, GroupPermission::LimitSharing, true).unwrap();
+        let permissions = backend.group_info(created.id).unwrap().permissions;
+        assert_eq!(permissions.approval, Some(true));
+        assert_eq!(permissions.announce, Some(true));
+        assert_eq!(permissions.locked, Some(true));
+        assert_eq!(permissions.limit_sharing, Some(true));
+        assert!(backend.group_info(ChatId(1)).is_none());
 
         // Report accepts over a standing incoming message
         // and refuses a chat with nothing reportable.

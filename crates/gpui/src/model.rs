@@ -1349,6 +1349,18 @@ impl DemoModel {
     /// Files picture bytes on one chat row, the demo
     /// counterpart of a confirmed group picture write.
     /// `false` for an unknown chat.
+    /// Clears one chat row's picture, the demo
+    /// counterpart of a confirmed picture removal.
+    pub fn clear_chat_photo(&mut self, id: ChatId) -> bool {
+        match self.chat_mut(id) {
+            Some(chat) => {
+                chat.photo = None;
+                true
+            }
+            None => false,
+        }
+    }
+
     pub fn set_chat_photo(&mut self, id: ChatId, photo: PhotoBytes) -> bool {
         match self.chat_mut(id) {
             Some(chat) => {
@@ -2288,6 +2300,32 @@ impl DemoModel {
             community.groups.push(chat_id);
             community.last_activity = at;
         }
+        Some(chat_id)
+    }
+
+    /// Creates a group chat from picked direct chats: the
+    /// subtitle names the participants and You, the seeded
+    /// groups' form. `None` for a blank subject or a pick
+    /// that is not a direct chat.
+    pub fn create_group(&mut self, name: &str, participants: &[ChatId]) -> Option<ChatId> {
+        let name = name.trim();
+        if name.is_empty() || participants.is_empty() {
+            return None;
+        }
+        let mut names = Vec::new();
+        for id in participants {
+            let chat = self.chat(*id)?;
+            if chat.kind != ChatKind::Direct {
+                return None;
+            }
+            names.push(chat.name.clone());
+        }
+        names.push("You".to_owned());
+        let chat_id = self.next_chat_id();
+        let at = self.tick();
+        let mut chat = Chat::new(chat_id.0, name, ChatKind::Group, &names.join(", "), at);
+        chat.last_activity = at;
+        self.chats.push(chat);
         Some(chat_id)
     }
 
