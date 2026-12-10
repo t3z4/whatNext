@@ -1838,6 +1838,10 @@ pub struct SettingsDeepProps<'a> {
     pub profile_name: &'a str,
     /// Own About text; empty hides the line.
     pub about: &'a str,
+    /// The standing About emoji, empty for none. Rows
+    /// paint this confirmed value, never the editor's
+    /// attempted pair after a refused save.
+    pub about_emoji: &'a str,
     /// The own profile photo's encoded bytes, when the
     /// backend read one back; `None` paints the native
     /// own-account disc.
@@ -1898,6 +1902,7 @@ impl<'a> SettingsDeepProps<'a> {
             state,
             profile_name: "",
             about: "",
+            about_emoji: "",
             own_photo: None,
             username: None,
             profile_editor: None,
@@ -2342,6 +2347,17 @@ fn search_field<T: 'static>(
     )
 }
 
+/// The standing About with its emoji riding before it,
+/// the egui row whole; empty while no About stands.
+fn about_with_emoji(props: &SettingsDeepProps<'_>) -> String {
+    let emoji = props.about_emoji.trim();
+    if emoji.is_empty() || props.about.trim().is_empty() {
+        props.about.to_owned()
+    } else {
+        format!("{emoji} {}", props.about)
+    }
+}
+
 /// Own identity at the panel top: avatar disc, name, About.
 /// Tapping opens the profile editor in the caller.
 fn profile_block<T: 'static>(
@@ -2355,7 +2371,7 @@ fn profile_block<T: 'static>(
     let subtitle = if props.about.is_empty() {
         "Name, profile photo, username".to_string()
     } else {
-        props.about.to_string()
+        about_with_emoji(props)
     };
     div()
         .id("settings-deep-profile")
@@ -2440,7 +2456,7 @@ fn account_body<T: 'static>(
         if props.profile_name.is_empty() { "Profile" } else { props.profile_name }.to_string();
     let phone = props.phone.unwrap_or("Phone number unavailable").to_string();
     let about =
-        if props.about.is_empty() { "Add About".to_string() } else { props.about.to_string() };
+        if props.about.is_empty() { "Add About".to_string() } else { about_with_emoji(props) };
     let children: Vec<AnyElement> = vec![
         div()
             .flex()
@@ -2804,14 +2820,7 @@ fn profile_field_section<T: 'static>(
                 if props.about.trim().is_empty() {
                     ("Share a thought".to_owned(), true)
                 } else {
-                    // The chosen emoji rides before the
-                    // thought, the egui row whole.
-                    let emoji = editor.map_or("", |editor| editor.about_emoji.trim());
-                    if emoji.is_empty() {
-                        (props.about.to_owned(), false)
-                    } else {
-                        (format!("{emoji} {}", props.about), false)
-                    }
+                    (about_with_emoji(props), false)
                 }
             }
         };
@@ -3286,6 +3295,15 @@ pub fn render_about_dialog<T: 'static>(
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, SettingsAction::PickAboutPreset(index), cx);
                 }))
+                .into_any_element(),
+        );
+    }
+    if let Some(failed) = &editor.failed {
+        children.push(
+            div()
+                .text_color(colors.danger.gpui())
+                .text_size(px(theme.type_scale.body2))
+                .child(failed.clone())
                 .into_any_element(),
         );
     }

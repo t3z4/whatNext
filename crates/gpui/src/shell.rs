@@ -4727,11 +4727,14 @@ impl Shell {
         field: Option<settings_deep::ProfileField>,
         cx: &mut Context<Self>,
     ) {
-        if !self.profile_editor.saving {
+        if !self.profile_editor.saving && self.profile_editor.failed.is_none() {
             let settings = self.backend.settings();
             self.profile_editor.seed(&settings.profile_name, &settings.about);
             self.profile_editor.seed_about(&settings.about_emoji, settings.about_expiry_secs);
-            self.profile_editor.failed = None;
+        }
+        if !self.profile_editor.saving {
+            // A refused save's draft stands whole for the
+            // retry: reopening never reseeds over it.
             // About edits through its dialog, the egui
             // anatomy; only Name stands inline.
             self.profile_editor.editing = match field {
@@ -4828,17 +4831,19 @@ impl Shell {
 
     /// Opens the About dialog on the profile page: the
     /// draft reseeds from the standing profile (typed
-    /// text from an abandoned edit never leaks in), the
+    /// text from an abandoned edit never leaks in, while
+    /// a refused save's draft stands for its retry), the
     /// dialog seeds its emoji and duration picks, and
     /// the thought field takes the text routing.
     fn open_about_dialog(&mut self, cx: &mut Context<Self>) {
         if self.profile_editor.saving {
             return;
         }
-        let settings = self.backend.settings();
-        self.profile_editor.seed(&settings.profile_name, &settings.about);
-        self.profile_editor.seed_about(&settings.about_emoji, settings.about_expiry_secs);
-        self.profile_editor.failed = None;
+        if self.profile_editor.failed.is_none() {
+            let settings = self.backend.settings();
+            self.profile_editor.seed(&settings.profile_name, &settings.about);
+            self.profile_editor.seed_about(&settings.about_emoji, settings.about_expiry_secs);
+        }
         self.profile_editor.editing = None;
         self.profile_editor.open_about_dialog();
         self.text_target = TextTarget::Profile(settings_deep::ProfileField::About);
@@ -12733,6 +12738,7 @@ impl Shell {
         let mut props = settings_deep::SettingsDeepProps::new(theme, &self.settings_state);
         props.profile_name = &settings.profile_name;
         props.about = &settings.about;
+        props.about_emoji = &settings.about_emoji;
         props.own_photo = settings.own_photo.as_deref();
         props.username = settings.username.as_deref();
         props.profile_editor = Some(&self.profile_editor);
