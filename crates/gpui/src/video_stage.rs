@@ -273,9 +273,7 @@ pub fn video_error_text(error: &video::VideoError, locale: Locale) -> String {
             status::s("video.decoder_start_failed", locale).to_owned()
         }
         VideoError::DecodeFailed => status::s("video.decode_failed", locale).to_owned(),
-        VideoError::AudioDecodeFailed => {
-            status::s("video.audio_decode_failed", locale).to_owned()
-        }
+        VideoError::AudioDecodeFailed => status::s("video.audio_decode_failed", locale).to_owned(),
         VideoError::AudioTooLong => status::s("video.audio_too_long", locale).to_owned(),
         VideoError::AudioReadFailed => status::s("video.audio_read_failed", locale).to_owned(),
         VideoError::FileReadFailed => status::s("video.file_read_failed", locale).to_owned(),
@@ -334,8 +332,8 @@ where
     let track_w = (width - SLOT - 88.0 - mute_w).max(40.0);
     let filled_w = track_w * fraction as f32;
 
-    let play_label = status::s(if state.playing { "viewer.pause" } else { "viewer.play" }, locale)
-        .to_owned();
+    let play_label =
+        status::s(if state.playing { "viewer.pause" } else { "viewer.play" }, locale).to_owned();
     let play = transport_button(
         "video-transport-play",
         if state.playing { Icon::Pause } else { Icon::Play },
@@ -356,11 +354,8 @@ where
         let on_action = on_action.clone();
         move |pointer_x: f32, app: &mut gpui::App| {
             let Some(bounds) = *track_bounds.borrow() else { return };
-            let fraction = seek_fraction(
-                pointer_x,
-                f32::from(bounds.origin.x),
-                f32::from(bounds.size.width),
-            );
+            let fraction =
+                seek_fraction(pointer_x, f32::from(bounds.origin.x), f32::from(bounds.size.width));
             let _ = weak.update(app, |this, cx| {
                 on_action(this, TransportAction::Seek(fraction * duration), cx);
             });

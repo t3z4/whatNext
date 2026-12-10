@@ -154,12 +154,8 @@ impl std::fmt::Display for VideoError {
                 f.write_str("This video's audio track could not be decoded.")
             }
             Self::AudioTooLong => f.write_str("This video's audio track is too long to play."),
-            Self::AudioReadFailed => {
-                f.write_str("This video's audio track could not be read.")
-            }
-            Self::FileReadFailed => {
-                f.write_str("That video's downloaded file could not be read.")
-            }
+            Self::AudioReadFailed => f.write_str("This video's audio track could not be read."),
+            Self::FileReadFailed => f.write_str("That video's downloaded file could not be read."),
             Self::AudioCodecUnsupported { codec } => {
                 write!(f, "This video uses {codec} audio, which whatNext cannot play yet.")
             }
@@ -890,9 +886,9 @@ fn audio_codec_name(entry_kind: u32, object_type: Option<u8>) -> AudioCodecName 
         Some(0x69) | Some(0x6B) => AudioCodecName::Named("MP3".to_owned()),
         Some(other) => AudioCodecName::Mpeg4AudioType(other),
         // Any other sample entry is named by its own fourcc.
-        None => AudioCodecName::Named(
-            String::from_utf8_lossy(&entry_kind.to_be_bytes()).into_owned(),
-        ),
+        None => {
+            AudioCodecName::Named(String::from_utf8_lossy(&entry_kind.to_be_bytes()).into_owned())
+        }
     }
 }
 
@@ -1486,9 +1482,7 @@ fn run_audio_device(
                 ((s.clamp(-1.0, 1.0) * 0.5 + 0.5) * 65535.0) as u16
             })
         }
-        other => {
-            Err(VideoError::AudioFormatUnsupported { format: format!("{other:?}") })
-        }
+        other => Err(VideoError::AudioFormatUnsupported { format: format!("{other:?}") }),
     };
     let stream = match stream {
         Ok(stream) => stream,
@@ -1518,7 +1512,7 @@ fn build_audio_output<T>(
     state: Arc<Mutex<AudioPlayState>>,
     rate: u32,
     convert: impl Fn(f32) -> T + Send + 'static,
- ) -> Result<cpal::Stream, VideoError>
+) -> Result<cpal::Stream, VideoError>
 where
     T: cpal::SizedSample,
 {
@@ -1961,9 +1955,7 @@ fn run_worker(source: VideoSource, control: Arc<WorkerControl>, tx: mpsc::SyncSe
         Some(AudioTrack::Unsupported { codec }) => {
             Some(AudioReport::Unsupported { codec: codec.clone() })
         }
-        Some(AudioTrack::Unreadable) => {
-            Some(AudioReport::Failed(VideoError::AudioReadFailed))
-        }
+        Some(AudioTrack::Unreadable) => Some(AudioReport::Failed(VideoError::AudioReadFailed)),
         None => None,
     };
     if let Some(report) = audio_report {
@@ -2008,7 +2000,10 @@ fn run_worker(source: VideoSource, control: Arc<WorkerControl>, tx: mpsc::SyncSe
 
 /// A fresh decode session positioned at the last keyframe at
 /// or before `target`, for a seek restart.
-fn restart_for_seek(demuxed: &DemuxedVideo, target: f64) -> Result<(DecodeSession, usize), VideoError> {
+fn restart_for_seek(
+    demuxed: &DemuxedVideo,
+    target: f64,
+) -> Result<(DecodeSession, usize), VideoError> {
     let key = demuxed.units.iter().rposition(|u| u.keyframe && u.pts <= target).unwrap_or(0);
     Ok((DecodeSession::new(demuxed)?, key))
 }
@@ -2591,9 +2586,7 @@ mod tests {
         // shells localize it.
         assert_eq!(
             note,
-            VideoError::AudioCodecUnsupported {
-                codec: AudioCodecName::Named("MP3".to_owned())
-            }
+            VideoError::AudioCodecUnsupported { codec: AudioCodecName::Named("MP3".to_owned()) }
         );
         assert!(player.audio_position().is_none(), "no sound engine pretends to play");
     }
