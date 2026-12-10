@@ -4250,3 +4250,45 @@ Main and staging are never touched. PR #624 stays draft.
   the tray icon, the Run-key autostart, the protocol
   keys and the camera capture remain compile-proven
   only, not behavior-proven.
+- Batch 25 integration (assetcache `2306677` carrying
+  atlas `0b5edce`, idshots `cbd2f98`, wincheck
+  `13b00ac`, onto batch 24 `d05654a`): the atlas and
+  asset-cache lanes landed on a tree whose conversation
+  stage still pumped with the old signature and dropped
+  bare, so the integration wires the conversation stage
+  to the status stage's eviction rule whole: `pump(cx)`
+  at both cadence sites, `drop_conv_video()` on every
+  close, step, navigation, escape, timer and respawn
+  path (the status stage's respawn and navigation drops
+  retire the same way), retired conversation frames
+  drained at the top of render with the window in hand
+  beside the status queue and before the asset-cache
+  drain, the conversation video poster under the media
+  class, and the viewer frame paint classed media. No
+  bare `status_video = None` or `conv_video = None`
+  stands in the tree, the i18n core tables stay
+  594/594 key-identical, and a seam test pins the
+  retire queue the render drain empties. Gate once on
+  the batch 24 box (folk-upstash-win23,
+  well-shrew-21724, resumed warm with its mingw and zig
+  wrappers; binary patch from `c07740b` gzip sha256
+  `f74f3f44efd4367f89bd33734f7031d574acac028194f71d6195f8b62ff9e4ac`
+  verified identical local and box): fmt clean, clippy
+  `--all-targets -D warnings` clean for gpui-app in
+  both configurations and for app and video, 579
+  gpui-app tests passed in both configurations (568
+  before, atlas 1, asset cache 8, Indonesian shots 1,
+  retire seam 1; 1 ignored capture with the feature, 2
+  ignored doc tests), video 20, app 1696 passed with 5
+  ignored, the headless capture wrote 88 shots (68
+  English, 20 Indonesian) exit 0, and the windows-gnu
+  check of gpui-app exited 0, box paused after. Still
+  UNVERIFIED, combined: the real GPU atlas on a desktop
+  window across long status and conversation videos and
+  a long scroll past the asset caps, macOS and Windows
+  runtime paths whole, live playback and live log out
+  against a real linked account, GIF looping inside the
+  conversation tile (its lane runs separately and is
+  not in this tree), the opened receipt after a
+  phone-side view-once view, and the Indonesian deep
+  settings paint on a real desktop window.
