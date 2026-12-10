@@ -52,7 +52,7 @@ use std::collections::BTreeSet;
 
 use gpui::{
     div, image_cache, img, prelude::*, px, retain_all, AnyElement, Context, Div, FontWeight,
-    ImageSource, MouseButton, ObjectFit, Role, Stateful, StyledImage,
+    ImageSource, KeyDownEvent, MouseButton, ObjectFit, Role, Stateful, StyledImage,
 };
 
 use crate::icons::{self, Icon};
@@ -935,6 +935,79 @@ impl GalleryState {
         }
         false
     }
+}
+
+/// What a key press on a focused gallery tile or row asks
+/// for. The render helpers map each variant onto the same
+/// [`MediaAction`] the pointer paths already emit, so the
+/// keyboard menu is the right-click menu, not a second one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GalleryTileKey {
+    /// Open (or move) the item menu onto the focused item.
+    OpenItemMenu,
+    /// Close the open item menu.
+    CloseItemMenu,
+    /// Close the viewer overlay.
+    CloseViewer,
+    /// Leave selection mode, clearing the selection.
+    ClearSelection,
+}
+
+/// Whether a keystroke is the platform item-menu key: the
+/// Menu (context menu) key, or Shift+F10 where the keyboard
+/// has no Menu key. Control, Alt and platform chords never
+/// count, so an application shortcut cannot open the menu by
+/// accident; Shift alone is the F10 chord itself and is
+/// harmless beside the Menu key.
+#[must_use]
+pub fn is_item_menu_key(key: &str, shift: bool, control: bool, alt: bool, platform: bool) -> bool {
+    if control || alt || platform {
+        return false;
+    }
+    match key {
+        // GPUI names the Menu key after the platform event;
+        // accept both spellings its backends report.
+        "menu" | "contextmenu" => true,
+        "f10" => shift,
+        _ => false,
+    }
+}
+
+/// Keyboard for one focused gallery tile or row. The menu
+/// key opens the item menu on the focused item unless the
+/// viewer covers the gallery. Escape unwinds the same
+/// layers in the same order as [`GalleryState::escape`]:
+/// menu, then viewer, then selection. A focused tile needs
+/// its own Escape because the shell root handler only runs
+/// while the shell itself holds focus.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn gallery_tile_key(
+    key: &str,
+    shift: bool,
+    control: bool,
+    alt: bool,
+    platform: bool,
+    menu_open: bool,
+    viewer_open: bool,
+    selecting: bool,
+) -> Option<GalleryTileKey> {
+    if key == "escape" && !control && !alt && !platform {
+        if menu_open {
+            return Some(GalleryTileKey::CloseItemMenu);
+        }
+        if viewer_open {
+            return Some(GalleryTileKey::CloseViewer);
+        }
+        if selecting {
+            return Some(GalleryTileKey::ClearSelection);
+        }
+        return None;
+    }
+    if !viewer_open && is_item_menu_key(key, shift, control, alt, platform) {
+        return Some(GalleryTileKey::OpenItemMenu);
+    }
+    None
 }
 
 // ----------------------------------------------------------------
@@ -2963,6 +3036,119 @@ fn gallery_grid<T: 'static>(
         .children(rows)
 }
 
+/// One overlay disc or badge a media tile can carry. The
+/// gallery tile, the sticker picker cell and the favorites
+/// grid share this vocabulary so a disc keeps one corner and
+/// one paint rank on every surface: play rests in the
+/// center, duration bottom right, the starred glyph bottom
+/// left, progress along the bottom edge, the sticker
+/// favorite disc top right and the selection disc top left.
+/// No two anchors collide, and selection paints last so its
+/// check is never covered by a disc under it. Gallery tiles
+/// carry no kebab disc and no favorite disc; the sticker
+/// cell carries only the favorite disc.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TileDisc {
+    /// Video play disc, gallery tile center.
+    Play,
+    /// Video duration badge, gallery tile bottom right.
+    Duration,
+    /// Starred glyph, gallery tile bottom left.
+    Starred,
+    /// Download progress bar, gallery tile bottom edge.
+    Progress,
+    /// Sticker favorite disc, picker cell top right.
+    Favorite,
+    /// Selection check disc, gallery tile top left.
+    Selection,
+}
+
+/// Which corner or edge a [`TileDisc`] anchors to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DiscAnchor {
+    /// Tile center.
+    Center,
+    /// Bottom right corner.
+    BottomRight,
+    /// Bottom left corner.
+    BottomLeft,
+    /// Along the bottom edge.
+    BottomEdge,
+    /// Top right corner.
+    TopRight,
+    /// Top left corner.
+    TopLeft,
+}
+
+impl TileDisc {
+    /// The anchor this disc keeps on every surface.
+    #[must_use]
+    pub const fn anchor(self) -> DiscAnchor {
+        match self {
+            Self::Play => DiscAnchor::Center,
+            Self::Duration => DiscAnchor::BottomRight,
+            Self::Starred => DiscAnchor::BottomLeft,
+            Self::Progress => DiscAnchor::BottomEdge,
+            Self::Favorite => DiscAnchor::TopRight,
+            Self::Selection => DiscAnchor::TopLeft,
+        }
+    }
+}
+
+/// Paint order for tile discs, first painted first. The
+/// gallery cell builds its overlays by walking this list,
+/// so the order a test locks is the order on screen.
+pub const TILE_DISC_PAINT_ORDER: [TileDisc; 6] = [
+    TileDisc::Play,
+    TileDisc::Duration,
+    TileDisc::Starred,
+    TileDisc::Progress,
+    TileDisc::Favorite,
+    TileDisc::Selection,
+];
+
+/// Make one gallery tile or row a keyboard stop and wire
+/// its keys through [`gallery_tile_key`]: Menu or Shift+F10
+/// opens the same item menu a right click or the row menu
+/// control opens, Escape unwinds one layer. The caller
+/// stamps the role and label; this only adds the tab stop,
+/// the announced shortcut and the key handler.
+fn with_tile_keyboard<T: 'static>(
+    element: Stateful<Div>,
+    id: MediaId,
+    state: &GalleryState,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> Stateful<Div> {
+    let menu_open = state.menu_for.is_some();
+    let viewer_open = state.viewer.is_some();
+    let selecting = state.selecting;
+    element.tab_index(0).aria_keyshortcuts("Shift+F10").on_key_down(cx.listener(
+        move |this, event: &KeyDownEvent, _window, cx| {
+            let modifiers = event.keystroke.modifiers;
+            let action = gallery_tile_key(
+                event.keystroke.key.as_str(),
+                modifiers.shift,
+                modifiers.control,
+                modifiers.alt,
+                modifiers.platform,
+                menu_open,
+                viewer_open,
+                selecting,
+            );
+            let action = match action {
+                Some(GalleryTileKey::OpenItemMenu) => MediaAction::OpenItemMenu(id),
+                Some(GalleryTileKey::CloseItemMenu) => MediaAction::CloseItemMenu,
+                Some(GalleryTileKey::CloseViewer) => MediaAction::ViewerClose,
+                Some(GalleryTileKey::ClearSelection) => MediaAction::ClearSelection,
+                None => return,
+            };
+            cx.stop_propagation();
+            on_action(this, action, cx);
+        },
+    ))
+}
+
 /// One grid cell: cover thumbnail, video play disc and
 /// duration, view-once lock with no content, and the
 /// selection ring. The tile carries no kebab disc over its
@@ -3004,8 +3190,16 @@ fn media_cell<T: 'static>(
             }
         }
     };
+    let label = if item.sender.is_empty() {
+        item.kind.label().to_string()
+    } else {
+        format!("{} from {}", item.kind.label(), item.sender)
+    };
     let mut tile = div()
         .id(("media-cell", index))
+        .role(Role::Button)
+        .aria_label(label)
+        .aria_selected(selected)
         .size(px(cell))
         .flex_none()
         .relative()
@@ -3015,10 +3209,10 @@ fn media_cell<T: 'static>(
         .cursor_pointer()
         .when(selected, |tile| tile.border_2().border_color(colors.accent.gpui()))
         .child(content);
-    if let MediaKind::Video { duration_secs } = item.kind {
-        if !item.view_once {
-            tile = tile
-                .child(
+    for disc in TILE_DISC_PAINT_ORDER {
+        tile = match disc {
+            TileDisc::Play => match item.kind {
+                MediaKind::Video { .. } if !item.view_once => tile.child(
                     div()
                         .absolute()
                         .top(px(cell / 2.0 - 20.0))
@@ -3030,8 +3224,11 @@ fn media_cell<T: 'static>(
                         .items_center()
                         .justify_center()
                         .child(icons::element_selected(Icon::Play, icons::SIZE_MENU, ON_SCRIM)),
-                )
-                .child(
+                ),
+                _ => tile,
+            },
+            TileDisc::Duration => match item.kind {
+                MediaKind::Video { duration_secs } if !item.view_once => tile.child(
                     div()
                         .absolute()
                         .right(px(theme.spacing.s1_5))
@@ -3043,68 +3240,91 @@ fn media_cell<T: 'static>(
                         .text_color(ON_SCRIM.gpui())
                         .text_size(px(theme.type_scale.caption))
                         .child(format_duration(duration_secs)),
-                );
-        }
-    }
-    if item.starred {
-        tile = tile.child(
-            div()
-                .absolute()
-                .left(px(theme.spacing.s1_5))
-                .bottom(px(theme.spacing.s1))
-                .child(icons::element_selected(Icon::Star, icons::SIZE_BADGE, colors.warning)),
-        );
-    }
-    if let Some(progress) = item.progress {
-        let fraction = if progress.is_finite() { progress.clamp(0.0, 1.0) } else { 0.0 };
-        tile = tile.child(
-            div()
-                .absolute()
-                .left(px(0.0))
-                .bottom(px(0.0))
-                .w(px(cell * fraction))
-                .h(px(3.0))
-                .bg(colors.accent.gpui()),
-        );
-    }
-    if state.selecting {
-        tile = tile.child(
-            div()
-                .absolute()
-                .top(px(theme.spacing.s2))
-                .left(px(theme.spacing.s2))
-                .size(px(22.0))
-                .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(if selected { colors.accent } else { colors.popup }.gpui())
-                .border_1()
-                .border_color(colors.hairline.gpui())
-                .when(selected, |disc| {
-                    disc.child(icons::element_resting(
-                        Icon::Check,
-                        icons::SIZE_BADGE,
-                        colors.on_accent,
-                    ))
-                }),
-        );
+                ),
+                _ => tile,
+            },
+            TileDisc::Starred => {
+                if item.starred {
+                    tile.child(
+                        div()
+                            .absolute()
+                            .left(px(theme.spacing.s1_5))
+                            .bottom(px(theme.spacing.s1))
+                            .child(icons::element_selected(
+                                Icon::Star,
+                                icons::SIZE_BADGE,
+                                colors.warning,
+                            )),
+                    )
+                } else {
+                    tile
+                }
+            }
+            TileDisc::Progress => match item.progress {
+                Some(progress) => {
+                    let fraction =
+                        if progress.is_finite() { progress.clamp(0.0, 1.0) } else { 0.0 };
+                    tile.child(
+                        div()
+                            .absolute()
+                            .left(px(0.0))
+                            .bottom(px(0.0))
+                            .w(px(cell * fraction))
+                            .h(px(3.0))
+                            .bg(colors.accent.gpui()),
+                    )
+                }
+                None => tile,
+            },
+            // Gallery tiles carry no favorite disc; that disc
+            // belongs to the sticker picker cell.
+            TileDisc::Favorite => tile,
+            TileDisc::Selection => {
+                if state.selecting {
+                    tile.child(
+                        div()
+                            .absolute()
+                            .top(px(theme.spacing.s2))
+                            .left(px(theme.spacing.s2))
+                            .size(px(22.0))
+                            .rounded_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .bg(if selected { colors.accent } else { colors.popup }.gpui())
+                            .border_1()
+                            .border_color(colors.hairline.gpui())
+                            .when(selected, |disc| {
+                                disc.child(icons::element_resting(
+                                    Icon::Check,
+                                    icons::SIZE_BADGE,
+                                    colors.on_accent,
+                                ))
+                            }),
+                    )
+                } else {
+                    tile
+                }
+            }
+        };
     }
     let id = item.id;
     let selecting = state.selecting;
-    tile.on_mouse_down(
-        MouseButton::Right,
-        cx.listener(move |this, _event, _window, cx| {
-            on_action(this, MediaAction::OpenItemMenu(id), cx);
-        }),
-    )
-    .on_click(cx.listener(move |this, _event, _window, cx| {
-        if selecting {
-            on_action(this, MediaAction::ToggleSelect(id), cx);
-        } else {
-            on_action(this, MediaAction::OpenItem(id), cx);
-        }
-    }))
+    let tile = tile
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, _event, _window, cx| {
+                on_action(this, MediaAction::OpenItemMenu(id), cx);
+            }),
+        )
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            if selecting {
+                on_action(this, MediaAction::ToggleSelect(id), cx);
+            } else {
+                on_action(this, MediaAction::OpenItem(id), cx);
+            }
+        }));
+    with_tile_keyboard(tile, id, state, cx, on_action)
 }
 
 /// Document and link rows: icon disc, title over subtitle,
@@ -3143,8 +3363,12 @@ fn gallery_rows<T: 'static>(
             let id = item.id;
             let selecting = props.state.selecting;
             let selected = props.state.selection.contains(&item.id);
-            div()
+            let row_label = title.clone();
+            let row = div()
                 .id(("media-row", index))
+                .role(Role::Button)
+                .aria_label(row_label)
+                .aria_selected(selected)
                 .px(px(theme.spacing.s4))
                 .py(px(theme.spacing.s3))
                 .flex()
@@ -3225,8 +3449,8 @@ fn gallery_rows<T: 'static>(
                     } else {
                         on_action(this, MediaAction::OpenItem(id), cx);
                     }
-                }))
-                .into_any_element()
+                }));
+            with_tile_keyboard(row, id, props.state, cx, on_action).into_any_element()
         })
         .collect();
     div().py(px(theme.spacing.s2)).flex().flex_col().children(rows)
@@ -4278,6 +4502,10 @@ fn sticker_body<T: 'static>(
                                         on_action(this, MediaAction::PickSticker(id), cx);
                                     })),
                             )
+                            // The favorite disc keeps the top
+                            // right anchor and paint rank of
+                            // TileDisc::Favorite, the same in
+                            // the favorites grid and a pack.
                             .child(
                                 div()
                                     .id(("media-sticker-favorite", index))
@@ -5323,6 +5551,92 @@ mod tests {
         assert!(gallery.selecting, "selection survives the menu");
         assert!(gallery.escape(), "selection closes next");
         assert!(!gallery.escape(), "nothing left to close");
+    }
+
+    #[test]
+    fn item_menu_key_is_menu_or_shift_f10_only() {
+        assert!(is_item_menu_key("menu", false, false, false, false));
+        assert!(is_item_menu_key("contextmenu", false, false, false, false));
+        assert!(is_item_menu_key("f10", true, false, false, false), "Shift+F10");
+        assert!(!is_item_menu_key("f10", false, false, false, false), "plain F10");
+        assert!(!is_item_menu_key("f10", true, true, false, false), "Control chord");
+        assert!(!is_item_menu_key("menu", false, false, true, false), "Alt chord");
+        assert!(!is_item_menu_key("menu", false, false, false, true), "platform chord");
+        assert!(!is_item_menu_key("enter", false, false, false, false));
+        assert!(!is_item_menu_key("m", false, false, false, false));
+    }
+
+    #[test]
+    fn tile_key_opens_menu_and_escape_unwinds_like_the_state() {
+        // Menu key on a focused tile, nothing else open.
+        assert_eq!(
+            gallery_tile_key("menu", false, false, false, false, false, false, false),
+            Some(GalleryTileKey::OpenItemMenu)
+        );
+        // A menu already open elsewhere retargets to the
+        // focused tile instead of closing.
+        assert_eq!(
+            gallery_tile_key("f10", true, false, false, false, true, false, true),
+            Some(GalleryTileKey::OpenItemMenu)
+        );
+        // The viewer covers the gallery: no menu under it.
+        assert_eq!(gallery_tile_key("menu", false, false, false, false, false, true, false), None);
+        // Escape layers match GalleryState::escape order.
+        assert_eq!(
+            gallery_tile_key("escape", false, false, false, false, true, true, true),
+            Some(GalleryTileKey::CloseItemMenu)
+        );
+        assert_eq!(
+            gallery_tile_key("escape", false, false, false, false, false, true, true),
+            Some(GalleryTileKey::CloseViewer)
+        );
+        assert_eq!(
+            gallery_tile_key("escape", false, false, false, false, false, false, true),
+            Some(GalleryTileKey::ClearSelection)
+        );
+        assert_eq!(
+            gallery_tile_key("escape", false, false, false, false, false, false, false),
+            None,
+            "nothing to unwind, the shell keeps the key"
+        );
+        assert_eq!(
+            gallery_tile_key("escape", false, true, false, false, true, false, false),
+            None,
+            "modified Escape is not the unwind key"
+        );
+        assert_eq!(gallery_tile_key("down", false, false, false, false, false, false, false), None);
+    }
+
+    #[test]
+    fn tile_discs_keep_one_anchor_and_paint_order() {
+        assert_eq!(
+            TILE_DISC_PAINT_ORDER,
+            [
+                TileDisc::Play,
+                TileDisc::Duration,
+                TileDisc::Starred,
+                TileDisc::Progress,
+                TileDisc::Favorite,
+                TileDisc::Selection,
+            ],
+            "selection paints last, its check stays uncovered"
+        );
+        let anchors = [
+            (TileDisc::Play, DiscAnchor::Center),
+            (TileDisc::Duration, DiscAnchor::BottomRight),
+            (TileDisc::Starred, DiscAnchor::BottomLeft),
+            (TileDisc::Progress, DiscAnchor::BottomEdge),
+            (TileDisc::Favorite, DiscAnchor::TopRight),
+            (TileDisc::Selection, DiscAnchor::TopLeft),
+        ];
+        for (disc, anchor) in anchors {
+            assert_eq!(disc.anchor(), anchor, "{disc:?} keeps its corner");
+        }
+        for (index, (disc, anchor)) in anchors.iter().enumerate() {
+            for (other, other_anchor) in &anchors[index + 1..] {
+                assert_ne!(anchor, other_anchor, "{disc:?} and {other:?} never collide");
+            }
+        }
     }
 
     #[test]
