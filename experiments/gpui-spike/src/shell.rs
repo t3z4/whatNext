@@ -1833,7 +1833,8 @@ impl Shell {
         let (feed, contacts, emoji) = self.status_data();
         let load = status::FeedLoad::Ready;
         let props = self.status_props(theme, &feed, &contacts, &emoji, &load);
-        if self.platform.mode == LayoutMode::Portrait && self.status_state.page == status::Page::Feed
+        if self.platform.mode == LayoutMode::Portrait
+            && self.status_state.page == status::Page::Feed
         {
             // Portrait Updates: the status cards over the
             // channels panel, the phone anatomy. The privacy
@@ -2014,17 +2015,24 @@ impl Shell {
             }
             StatusAction::ConfirmDelete { .. } => {
                 self.status_state
-                    .note_delete_settled(0, Some("Delete status is not available in this build yet".to_owned()));
+                    .note_delete_settled(
+                        0,
+                        Some("Delete status is not available in this build yet".to_owned()),
+                    );
                 cx.notify();
             }
             StatusAction::SendReply { .. } => {
                 self.status_state
-                    .note_reply_failed("Status replies are not available in this build yet".to_owned());
+                    .note_reply_failed(
+                        "Status replies are not available in this build yet".to_owned(),
+                    );
                 cx.notify();
             }
             StatusAction::PostStatus(_) => {
                 self.status_state
-                    .note_post_failed("Posting a status is not available in this build yet".to_owned());
+                    .note_post_failed(
+                        "Posting a status is not available in this build yet".to_owned(),
+                    );
                 cx.notify();
             }
             StatusAction::RetryMedia { .. } => {
@@ -2285,7 +2293,9 @@ impl Shell {
             }
             ChannelsAction::CreateSubmit => {
                 self.channels_state
-                    .note_create_failed("Creating a channel is not available in this build yet".to_owned());
+                    .note_create_failed(
+                        "Creating a channel is not available in this build yet".to_owned(),
+                    );
                 cx.notify();
             }
             ChannelsAction::EditSave => {
@@ -2296,7 +2306,9 @@ impl Shell {
             }
             ChannelsAction::ReportSubmit => {
                 self.channels_state
-                    .note_report_failed("Reporting a channel is not available in this build yet".to_owned());
+                    .note_report_failed(
+                        "Reporting a channel is not available in this build yet".to_owned(),
+                    );
                 cx.notify();
             }
             ChannelsAction::React { post_id, emoji } => {
@@ -2459,7 +2471,9 @@ impl Shell {
             },
             CommunitiesAction::SubmitCreate => {
                 self.communities_state
-                    .note_create_failed("Creating a community is not available in this build yet".to_owned());
+                    .note_create_failed(
+                        "Creating a community is not available in this build yet".to_owned(),
+                    );
                 cx.notify();
             }
             CommunitiesAction::SubmitJoinLink => {
@@ -2470,7 +2484,9 @@ impl Shell {
                     );
                 } else {
                     self.communities_state
-                        .note_join_failed("Joining by link is not available in this build yet".to_owned());
+                        .note_join_failed(
+                            "Joining by link is not available in this build yet".to_owned(),
+                        );
                 }
                 cx.notify();
             }
@@ -2537,8 +2553,15 @@ impl Shell {
 
     fn new_chat_element(&mut self, theme: Theme, cx: &mut Context<Self>) -> gpui::AnyElement {
         let props = self.new_chat_props();
-        new_chat::render(theme, self.locale, &self.new_chat_state, &props, cx, Self::on_new_chat_action)
-            .into_any_element()
+        new_chat::render(
+            theme,
+            self.locale,
+            &self.new_chat_state,
+            &props,
+            cx,
+            Self::on_new_chat_action,
+        )
+        .into_any_element()
     }
 
     fn on_new_chat_action(&mut self, action: NewChatAction, cx: &mut Context<Self>) {
@@ -2999,7 +3022,9 @@ impl Shell {
             },
             CallsAction::DialSubmit => {
                 self.calls_state
-                    .note_dial_failed("Calling a number is not available in this build yet".to_owned());
+                    .note_dial_failed(
+                        "Calling a number is not available in this build yet".to_owned(),
+                    );
                 cx.notify();
             }
             CallsAction::CreateLink => {
@@ -3676,8 +3701,10 @@ impl Shell {
             ShortcutDecision::Run => {}
         }
         match action {
-            ShortcutAction::NewChat => self.on_chat_list_action(ChatListAction::NewChat, cx),
-            ShortcutAction::NewGroup => self.unavailable("New group", cx),
+            ShortcutAction::NewChat => self.open_new_chat(new_chat::NewChatPage::Picker, cx),
+            ShortcutAction::NewGroup => {
+                self.open_new_chat(new_chat::NewChatPage::GroupParticipants, cx)
+            }
             ShortcutAction::NextChat => self.step_chat(1, cx),
             ShortcutAction::PrevChat => self.step_chat(-1, cx),
             ShortcutAction::CloseChat => self.escape(cx),
@@ -3710,7 +3737,7 @@ impl Shell {
                 self.mobile_page = MobilePage::Panel;
                 self.on_chat_list_action(ChatListAction::FocusSearch, cx);
             }
-            ShortcutAction::SearchChat => self.go(Destination::Surface(Surface::Search), cx),
+            ShortcutAction::SearchChat => self.open_in_chat_search(cx),
             ShortcutAction::OpenSettings => self.go(Destination::Surface(Surface::Settings), cx),
             ShortcutAction::ProfileAbout => {
                 self.settings_state.page = settings_deep::SettingsPage::Account;
@@ -3736,8 +3763,92 @@ impl Shell {
             ShortcutAction::CallCamera
             | ShortcutAction::CallMute
             | ShortcutAction::CallHand
-            | ShortcutAction::CallEnd => self.toast(ToastKind::Info, "No active call", None, cx),
+            | ShortcutAction::CallEnd => {
+                if self.calls_state.active.is_some() {
+                    let call_action = match action {
+                        ShortcutAction::CallCamera => {
+                            CallsAction::ToggleControl(calls::ControlKind::Camera)
+                        }
+                        ShortcutAction::CallMute => {
+                            CallsAction::ToggleControl(calls::ControlKind::Mute)
+                        }
+                        ShortcutAction::CallHand => {
+                            CallsAction::ToggleControl(calls::ControlKind::Hand)
+                        }
+                        _ => CallsAction::EndCall,
+                    };
+                    self.on_calls_action(call_action, cx);
+                } else {
+                    self.toast(ToastKind::Info, "No active call", None, cx);
+                }
+            }
         }
+    }
+
+    /// Peel one layer inside the standing deep module:
+    /// overlay, sheet, confirmation, drilled page, in that
+    /// order, before Escape leaves the destination itself.
+    /// Returns whether a layer consumed it.
+    fn escape_deep(&mut self, cx: &mut Context<Self>) -> bool {
+        let peeled = if self.status_state.overlay_open()
+            || self.destination == Destination::Surface(Surface::Status)
+        {
+            let peeled = self.status_state.escape();
+            if peeled && self.status_state.viewer.is_none() {
+                self.status_timer = None;
+            }
+            peeled
+        } else if self.destination == Destination::Surface(Surface::Channels) {
+            if self.channels_state.sheet != channels::Sheet::None {
+                self.channels_state.apply(ChannelsAction::CloseSheet)
+            } else if self.channels_state.page.parent().is_some() {
+                self.channels_state.apply(ChannelsAction::Back)
+            } else {
+                false
+            }
+        } else if self.destination == Destination::Surface(Surface::Communities) {
+            if self.communities_state.sheet != communities::Sheet::None {
+                self.communities_state.apply(CommunitiesAction::CloseSheet)
+            } else if self.communities_state.page != communities::Page::Overview {
+                self.communities_state.apply(CommunitiesAction::Back)
+            } else {
+                false
+            }
+        } else if self.destination == Destination::Surface(Surface::Calls) {
+            if self.calls_state.sheet != calls::Sheet::None {
+                self.calls_state.apply(CallsAction::CloseSheet)
+            } else if self.calls_state.page.parent().is_some() {
+                self.calls_state.apply(CallsAction::Back)
+            } else {
+                false
+            }
+        } else if self.destination == Destination::NewChat {
+            let strings = new_chat::Strings::for_locale(self.locale);
+            if self.new_chat_state.apply(&NewChatAction::Back, &strings) {
+                true
+            } else {
+                self.go(Destination::Chats, cx);
+                return true;
+            }
+        } else if self.search_state.confirm.is_some()
+            && self.destination == Destination::Surface(Surface::Search)
+        {
+            self.search_state.apply(&SearchAction::CancelConfirm)
+        } else if self.search_state.in_chat.open {
+            self.search_state.apply(&SearchAction::CloseInChatSearch)
+        } else if self.destination == Destination::Surface(Surface::Search)
+            && self.search_state.page.parent().is_some()
+        {
+            self.search_state.apply(&SearchAction::Back)
+        } else {
+            false
+        };
+        if peeled {
+            self.text_target = TextTarget::None;
+            self.status_state.set_reply_focused(false);
+            cx.notify();
+        }
+        peeled
     }
 
     fn escape(&mut self, cx: &mut Context<Self>) {
@@ -3760,6 +3871,9 @@ impl Shell {
         } else if self.attach_state.open {
             self.attach_state.close();
             self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+        } else if self.escape_deep(cx) {
+            // One deep layer peeled; see `escape_deep`.
+            return;
         } else if self.emoji_open {
             self.emoji_open = false;
             self.text_target = TextTarget::None;
@@ -3949,8 +4063,55 @@ impl Shell {
             }
         }
 
+        // The status viewer's arrow keys step the run,
+        // unless the reply field is being typed in.
+        if self.status_state.viewer.is_some()
+            && self.text_target != TextTarget::Status(status::Field::Reply)
+            && matches!(key, "left" | "right")
+        {
+            let (feed, _, _) = self.status_data();
+            let author_id = self.status_state.viewer.as_ref().and_then(|v| v.author_id.clone());
+            let run_len =
+                status::status_run(&feed, author_id.as_deref(), self.demo_now_unix()).len();
+            self.on_status_action(
+                StatusAction::ViewerStep { step: if key == "left" { -1 } else { 1 }, run_len },
+                cx,
+            );
+            cx.stop_propagation();
+            return;
+        }
+
+        // The new-chat highlight walks its rows on the nav
+        // keys, typing or not; Enter fires the row through
+        // the text branch below.
+        if self.destination == Destination::NewChat {
+            if let Some(nav) = nav {
+                if matches!(
+                    nav,
+                    NavKey::Up
+                        | NavKey::Down
+                        | NavKey::Home
+                        | NavKey::End
+                        | NavKey::PageUp
+                        | NavKey::PageDown
+                ) {
+                    let props = self.new_chat_props();
+                    if let Some(action) = self.new_chat_state.handle_key(nav, &props) {
+                        self.on_new_chat_action(action, cx);
+                    }
+                    cx.notify();
+                    cx.stop_propagation();
+                    return;
+                }
+            }
+        }
+
         if self.text_target != TextTarget::None {
             match key {
+                "enter" => {
+                    self.text_target_enter(cx);
+                    cx.stop_propagation();
+                }
                 "backspace" => {
                     self.edit_text_target(|text| {
                         text.pop();
@@ -4003,6 +4164,64 @@ impl Shell {
         }
     }
 
+    /// Enter in a painted field: the standing module's
+    /// submit for that field, where it has one.
+    fn text_target_enter(&mut self, cx: &mut Context<Self>) {
+        match self.text_target {
+            TextTarget::SearchPage if self.search_state.page == search::SearchPage::Global => {
+                let query = self.search_state.global_query.clone();
+                self.search_state.push_recent(&query);
+                cx.notify();
+            }
+            TextTarget::InChatSearch => self.on_search_action(SearchAction::InChatNext, cx),
+            TextTarget::Calls(calls::Field::LinkInput) => {
+                self.on_calls_action(CallsAction::PreviewLink, cx)
+            }
+            TextTarget::Calls(calls::Field::PickerSearch) => {
+                self.on_calls_action(CallsAction::PickerEnter, cx)
+            }
+            TextTarget::Communities(communities::Field::JoinLink) => {
+                self.on_communities_action(CommunitiesAction::SubmitJoinLink, cx)
+            }
+            TextTarget::Channels(channels::Field::CreateName)
+            | TextTarget::Channels(channels::Field::CreateDescription) => {
+                self.on_channels_action(ChannelsAction::CreateSubmit, cx)
+            }
+            TextTarget::Channels(channels::Field::EditName)
+            | TextTarget::Channels(channels::Field::EditDescription) => {
+                self.on_channels_action(ChannelsAction::EditSave, cx)
+            }
+            TextTarget::NewChat(new_chat::Field::Search) => {
+                let props = self.new_chat_props();
+                if let Some(action) = self.new_chat_state.handle_key(NavKey::Activate, &props) {
+                    self.on_new_chat_action(action, cx);
+                } else {
+                    cx.notify();
+                }
+            }
+            TextTarget::Status(status::Field::Reply) => {
+                let (feed, _, _) = self.status_data();
+                let shown = self.status_state.viewer.as_ref().and_then(|viewer| {
+                    let run = status::status_run(
+                        &feed,
+                        viewer.author_id.as_deref(),
+                        self.demo_now_unix(),
+                    );
+                    run.get(viewer.index.min(run.len().saturating_sub(1)))
+                        .map(|item| (item.id.clone(), item.author_id.clone(), viewer.reply.clone()))
+                });
+                match shown {
+                    Some((id, author_id, text)) => self.on_status_action(
+                        StatusAction::SendReply { id, author_id, text },
+                        cx,
+                    ),
+                    None => cx.notify(),
+                }
+            }
+            _ => cx.notify(),
+        }
+    }
+
     /// Apply one typing edit to the field the shell is
     /// editing, then mirror the chat search into the model
     /// the list filters by.
@@ -4022,6 +4241,113 @@ impl Shell {
             TextTarget::BugSearch => edit(&mut self.bug_query),
             TextTarget::LocationSearch => edit(&mut self.location_state.query),
             TextTarget::ContactSearch => edit(&mut self.contact_state.query),
+            TextTarget::Status(field) => {
+                // The module's setters are the write-back
+                // boundary; edit a copy, then hand it over.
+                let mut text = match field {
+                    status::Field::ComposerText | status::Field::ComposerCaption => {
+                        self.status_state.composer.as_ref().map(|c| c.draft.clone())
+                    }
+                    status::Field::Reply => {
+                        self.status_state.viewer.as_ref().map(|v| v.reply.clone())
+                    }
+                    status::Field::PickerSearch => {
+                        self.status_state.picker.as_ref().map(|p| p.query.clone())
+                    }
+                    status::Field::EmojiSearch => {
+                        self.status_state.composer.as_ref().map(|c| c.emoji_query.clone())
+                    }
+                }
+                .unwrap_or_default();
+                edit(&mut text);
+                match field {
+                    status::Field::ComposerText | status::Field::ComposerCaption => {
+                        self.status_state.set_draft(text)
+                    }
+                    status::Field::Reply => self.status_state.set_reply(text),
+                    status::Field::PickerSearch => self.status_state.set_picker_query(text),
+                    status::Field::EmojiSearch => self.status_state.set_emoji_query(text),
+                }
+            }
+            TextTarget::Channels(field) => match field {
+                channels::Field::FollowedSearch => edit(&mut self.channels_state.query),
+                channels::Field::DirectorySearch => {
+                    edit(&mut self.channels_state.directory_query)
+                }
+                channels::Field::CreateName => edit(&mut self.channels_state.create.name),
+                channels::Field::CreateDescription => {
+                    edit(&mut self.channels_state.create.description)
+                }
+                channels::Field::EditName => edit(&mut self.channels_state.edit.name),
+                channels::Field::EditDescription => {
+                    edit(&mut self.channels_state.edit.description)
+                }
+                channels::Field::AdminTarget => edit(&mut self.channels_state.admin_target),
+                channels::Field::FollowersSearch => {
+                    edit(&mut self.channels_state.followers_query)
+                }
+                channels::Field::ReportDetails => edit(&mut self.channels_state.report.details),
+                // The channel composer is the caller's own
+                // surface, not a painted field to type into.
+                channels::Field::Composer => {}
+            },
+            TextTarget::Communities(field) => match field {
+                communities::Field::CreateName => edit(&mut self.communities_state.create_name),
+                communities::Field::CreateDescription => {
+                    edit(&mut self.communities_state.create_description)
+                }
+                communities::Field::JoinLink => {
+                    edit(&mut self.communities_state.join_link);
+                    // A preview answers its exact link only.
+                    self.communities_state.join_preview = None;
+                    self.communities_state.join_error = None;
+                }
+                communities::Field::SubgroupName => {
+                    edit(&mut self.communities_state.subgroup_name)
+                }
+            },
+            TextTarget::Calls(field) => match field {
+                calls::Field::PanelSearch => edit(&mut self.calls_state.search),
+                calls::Field::PickerSearch => edit(&mut self.calls_state.picker_search),
+                calls::Field::LinkInput => {
+                    edit(&mut self.calls_state.link_input);
+                    self.calls_state.link_preview = None;
+                    self.calls_state.link_attempt.clear();
+                    self.calls_state.link_error = None;
+                }
+                calls::Field::LinkSendSearch => edit(&mut self.calls_state.link_send_search),
+                calls::Field::InviteSearch => edit(&mut self.calls_state.invite_search),
+            },
+            TextTarget::NewChat(field) => {
+                let mut text = match field {
+                    new_chat::Field::Search => self.new_chat_state.query().to_owned(),
+                    new_chat::Field::FirstName => self.new_chat_state.contact.first_name.clone(),
+                    new_chat::Field::LastName => self.new_chat_state.contact.last_name.clone(),
+                    new_chat::Field::Phone => self.new_chat_state.contact.phone_national.clone(),
+                    new_chat::Field::GroupSubject => self.new_chat_state.group.subject.clone(),
+                    new_chat::Field::LabelName => self.new_chat_state.label_draft.name.clone(),
+                };
+                edit(&mut text);
+                match field {
+                    new_chat::Field::Search => self.new_chat_state.set_query(text),
+                    new_chat::Field::FirstName => self.new_chat_state.set_first_name(text),
+                    new_chat::Field::LastName => self.new_chat_state.set_last_name(text),
+                    new_chat::Field::Phone => self.new_chat_state.set_phone_national(text),
+                    new_chat::Field::GroupSubject => self.new_chat_state.set_group_subject(text),
+                    new_chat::Field::LabelName => self.new_chat_state.set_label_name(text),
+                }
+            }
+            TextTarget::SearchPage => {
+                let mut text = self.search_state.page_query().to_owned();
+                edit(&mut text);
+                self.search_state.set_page_query(text);
+            }
+            TextTarget::InChatSearch => {
+                let mut text = self.search_state.in_chat.query.clone();
+                edit(&mut text);
+                self.search_state.in_chat.set_query(text);
+                self.refresh_in_chat_matches();
+            }
         }
     }
 
@@ -4033,7 +4359,10 @@ impl Shell {
             Destination::Surface(Surface::Status) => self.model().unseen_status_count() as u32,
             Destination::Surface(Surface::Channels) => self.backend.channel_unread_count(),
             Destination::Surface(Surface::Calls) => self.backend.missed_call_count() as u32,
-            Destination::Surface(_) | Destination::NewChat | Destination::Business | Destination::Connect => 0,
+            Destination::Surface(_)
+            | Destination::NewChat
+            | Destination::Business
+            | Destination::Connect => 0,
         }
     }
 
@@ -5011,7 +5340,11 @@ impl Shell {
             self.locale,
             self.dialog.is_some(),
             self.menu.is_some(),
-            self.bug_open || self.media_overlay.is_some(),
+            self.bug_open
+                || self.media_overlay.is_some()
+                || self.status_state.overlay_open()
+                || self.channels_state.sheet != channels::Sheet::None
+                || self.calls_state.active.is_some(),
             self.attach_state.open,
             self.account_open,
             self.platform.drawer_open,
@@ -5185,6 +5518,15 @@ impl Render for Shell {
                 s.shortcut(ShortcutAction::CallEnd, cx)
             }))
             .child(body);
+        if let Some(overlay) = self.status_overlay(theme, cx) {
+            root = root.child(overlay);
+        }
+        if let Some(overlay) = self.channels_sheet_overlay(theme, cx) {
+            root = root.child(overlay);
+        }
+        if let Some(overlay) = self.calls_overlay(theme, cx) {
+            root = root.child(overlay);
+        }
         if let Some(overlay) = self.emoji_overlay(theme, cx) {
             root = root.child(overlay);
         }
@@ -5327,6 +5669,16 @@ fn focus_entries(
             ("settings-panel", "Settings", FocusGroup::Settings)
         }
         Destination::Surface(Surface::Media) => ("media-gallery", "Media", FocusGroup::ChatList),
+        Destination::Surface(Surface::Status) => ("status-panel", "Status", FocusGroup::ChatList),
+        Destination::Surface(Surface::Channels) => {
+            ("channels-panel", "Channels", FocusGroup::ChatList)
+        }
+        Destination::Surface(Surface::Communities) => {
+            ("communities-panel", "Communities", FocusGroup::ChatList)
+        }
+        Destination::Surface(Surface::Calls) => ("calls-panel", "Calls", FocusGroup::ChatList),
+        Destination::Surface(Surface::Search) => ("search-panel", "Search", FocusGroup::ChatList),
+        Destination::NewChat => ("new-chat-panel", "New chat", FocusGroup::ChatList),
         Destination::Surface(_) => ("surface-panel", "Panel", FocusGroup::ChatList),
         Destination::Connect => ("connect-screen", "Connect", FocusGroup::ChatList),
     };
@@ -5522,6 +5874,35 @@ mod tests {
         }
         assert!(trapped.is_trapped());
         assert_eq!(trapped.ordered_ids(), ["shell-dialog"]);
+    }
+
+    #[test]
+    fn deep_destinations_have_panel_stops_and_no_fake_rail_stop() {
+        // New chat is reached from the list, not the rail.
+        assert_eq!(nav_id(Destination::NewChat), None);
+        for (destination, panel) in [
+            (Destination::Surface(Surface::Status), "status-panel"),
+            (Destination::Surface(Surface::Channels), "channels-panel"),
+            (Destination::Surface(Surface::Communities), "communities-panel"),
+            (Destination::Surface(Surface::Calls), "calls-panel"),
+            (Destination::Surface(Surface::Search), "search-panel"),
+            (Destination::NewChat, "new-chat-panel"),
+        ] {
+            let entries =
+                focus_entries(destination, Locale::En, false, false, false, false, false, false);
+            assert!(
+                entries.iter().any(|entry| entry.id == panel),
+                "{panel} focus stop stands"
+            );
+        }
+    }
+
+    #[test]
+    fn demo_clock_and_echoed_ids_map_one_to_one() {
+        assert_eq!(demo_unix(90), 5_400);
+        assert_eq!(parse_chat_id("7"), Some(ChatId(7)));
+        assert_eq!(parse_chat_id("community-1-announcement"), None);
+        assert_eq!(parse_chat_id(""), None);
     }
 
     #[test]
