@@ -47,8 +47,7 @@ use std::rc::Rc;
 
 use gpui::{
     canvas, div, img, list, prelude::*, px, AnyElement, Bounds, Context, Div, FollowMode,
-    ImageSource, ListAlignment, ListState, MouseButton, ObjectFit, Pixels, Stateful,
-    StyledImage,
+    ImageSource, ListAlignment, ListState, MouseButton, ObjectFit, Pixels, Stateful, StyledImage,
 };
 
 use crate::a11y;
