@@ -515,7 +515,7 @@ locale prefix was added to its domain map. No ceiling in the
 manifest, `module-fences.conf`, or `clippy.toml` was raised;
 several entries shrank or were removed.
 
-Fences cleanup (9 Dec 2026, for v0.1.0): the release
+Fences cleanup (9 Dec 2026, for the first release): the release
 preparation work had drifted 32 violations past main. They were cleared by
 splitting, not by raising ceilings: the bug center tests moved
 to `bug_center/tests.rs`, the settings document round trip to

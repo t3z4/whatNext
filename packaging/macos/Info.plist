@@ -3,7 +3,7 @@
 <!--
   Info.plist for the whatNext.app bundle (PLATFORM-100 item 3).
   Placeholders: @VERSION@ is the workspace version from Cargo.toml
-  (for example 0.1.0), @BUILD@ is the same version for the build
+  (for example 0.2.0), @BUILD@ is the same version for the build
   string. assemble-app.sh substitutes both with sed, the same
   placeholder style the RPM spec already uses (@VERSION@, @ARCH@).
 

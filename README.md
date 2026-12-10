@@ -70,6 +70,46 @@ settings, and menus feel like the app you already know.
   </tr>
   <tr>
     <td width="50%" valign="top">
+      <img src="docs/assets/showcase-new-chat.webp" alt="New chat">
+      <p align="center">New chat</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/assets/showcase-search.webp" alt="Search">
+      <p align="center">Search chats and messages</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/assets/showcase-group-info.webp" alt="Group info">
+      <p align="center">Group info</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/assets/showcase-media-gallery.webp" alt="Media gallery">
+      <p align="center">Media, links, and docs</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/assets/showcase-emoji-picker.webp" alt="Emoji picker">
+      <p align="center">Emoji picker</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/assets/showcase-privacy.webp" alt="Privacy settings">
+      <p align="center">Privacy settings</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/assets/showcase-archived.webp" alt="Archived chats">
+      <p align="center">Archived chats</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/assets/showcase-about.webp" alt="About whatNext">
+      <p align="center">About</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
       <img src="docs/assets/showcase-lock.webp" alt="App lock">
       <p align="center">App lock</p>
     </td>
@@ -158,6 +198,18 @@ with WhatsApp or Meta. Feature coverage and known limits
 are listed in [docs/FEATURE-MATRIX.md](docs/FEATURE-MATRIX.md),
 and technical details are in
 [docs/TECHNICAL.md](docs/TECHNICAL.md).
+
+## For developers and agents
+
+whatNext can be driven and verified without clicking through
+the window. A headless test runner exercises the backend
+contract against a deterministic fake backend, a demo mode and
+surface flags open any screen for screenshots, and a local dev
+protocol can navigate, search, and assert state in debug
+builds. Real-device live testing is opt-in, owner-present,
+and allowlist-gated. The full guide is in
+[FOR_YOUR_AGENT.md](FOR_YOUR_AGENT.md), and building from
+source is covered in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## License
 
