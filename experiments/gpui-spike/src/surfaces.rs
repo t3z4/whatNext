@@ -4,9 +4,28 @@
 //! through [`navigation`]; every function here only builds elements for one
 //! frame, following the GPUI entity/element split. Rows that would come from
 //! the store render as empty states, never invented contacts or messages.
-//! Glyphs stand in for the WDS SVG icons until the asset pipeline lands.
+//!
+//! Colors come from [`crate::theme::Theme`] tokens, glyphs from the
+//! [`crate::icons`] facade (filled when selected, outline at rest), and
+//! strings from [`crate::i18n`] wherever the core catalog subset carries
+//! the key. The public API carries no locale yet, so lookups resolve at
+//! [`Locale::En`], the catalog source locale, until the shell passes one;
+//! the remaining literals are strings with no key in that subset yet, kept
+//! verbatim rather than re-translated here.
 
-use gpui::{div, prelude::*, px, rgb, Context, Div};
+use gpui::{div, prelude::*, px, Context, Div};
+
+use crate::i18n::{t, Locale};
+use crate::icons::{self, Icon};
+use crate::theme::{Scheme, Theme};
+
+/// Locale the shell API resolves strings at today (module note).
+const LOCALE: Locale = Locale::En;
+
+/// Catalog lookup at [`LOCALE`]; keys are literals at every call site.
+fn tr(key: &'static str) -> &'static str {
+    t(key, LOCALE)
+}
 
 /// A secondary surface reachable from the rail or from settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -78,20 +97,47 @@ impl Surface {
         }
     }
 
-    const fn glyph(self) -> &'static str {
+    /// Rail and header glyph for this surface, from the icon facade.
+    const fn icon(self) -> Icon {
         match self {
-            Self::Status => "◉",
-            Self::Channels => "◎",
-            Self::Communities => "◍",
-            Self::Calls => "☎",
-            Self::Settings => "⚙",
-            Self::Theme => "◐",
-            Self::Lock => "⚿",
-            Self::Location => "⌖",
-            Self::Media => "▣",
-            Self::Search => "⌕",
-            Self::Archived => "▤",
-            Self::About => "ⓘ",
+            Self::Status => Icon::Status,
+            Self::Channels => Icon::Channel,
+            Self::Communities => Icon::Communities,
+            Self::Calls => Icon::Phone,
+            Self::Settings => Icon::Settings,
+            Self::Theme => Icon::Eye,
+            Self::Lock => Icon::Lock,
+            Self::Location => Icon::LocationOn,
+            Self::Media => Icon::Image,
+            Self::Search => Icon::Search,
+            Self::Archived => Icon::Archive,
+            Self::About => Icon::Info,
+        }
+    }
+
+    /// Catalog key for the panel title, where the core subset carries
+    /// one; `None` falls back to the English [`Surface::title`].
+    const fn title_key(self) -> Option<&'static str> {
+        match self {
+            Self::Status => Some("updates.title"),
+            Self::Channels => Some("nav.channels"),
+            Self::Communities => Some("communities.title"),
+            Self::Calls => Some("nav.calls"),
+            Self::Settings => Some("nav.settings"),
+            Self::Theme => Some("appearance.theme"),
+            Self::Lock | Self::Media => None,
+            Self::Location => Some("attach.location"),
+            Self::Search => Some("profile.search"),
+            Self::Archived => Some("nav.archived"),
+            Self::About => Some("settings.about"),
+        }
+    }
+
+    /// Panel title in the active locale.
+    fn localized_title(self) -> &'static str {
+        match self.title_key() {
+            Some(key) => tr(key),
+            None => self.title(),
         }
     }
 
@@ -111,87 +157,33 @@ impl Surface {
     }
 }
 
-/// WDS colour tokens, matching the values already used by the shell spike.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Palette {
-    pub panel: u32,
-    pub rail: u32,
-    pub conversation: u32,
-    pub text: u32,
-    pub muted: u32,
-    pub field: u32,
-    pub selected: u32,
-    pub divider: u32,
-    pub bubble_in: u32,
-    pub bubble_out: u32,
-    pub accent: u32,
-    pub teal: u32,
-}
-
-impl Palette {
-    #[must_use]
-    pub const fn from_dark(dark: bool) -> Self {
-        if dark {
-            Self {
-                panel: 0x161717,
-                rail: 0x1d1f1f,
-                conversation: 0x0b141a,
-                text: 0xe9edef,
-                muted: 0x8696a0,
-                field: 0x202c33,
-                selected: 0x2a3942,
-                divider: 0x222d34,
-                bubble_in: 0x202c33,
-                bubble_out: 0x144d37,
-                accent: 0x21c063,
-                teal: 0x00a884,
-            }
-        } else {
-            Self {
-                panel: 0xffffff,
-                rail: 0xf0f2f5,
-                conversation: 0xefeae2,
-                text: 0x111b21,
-                muted: 0x667781,
-                field: 0xf0f2f5,
-                selected: 0xf0f2f5,
-                divider: 0xe9edef,
-                bubble_in: 0xffffff,
-                bubble_out: 0xd9fdd3,
-                accent: 0x21c063,
-                teal: 0x00a884,
-            }
-        }
-    }
-}
-
 /// Render one surface as a 440pt panel, the native list width. The caller
 /// places it as the left panel or as a push drawer; this module never owns
 /// layout beyond the panel itself.
 #[must_use]
 pub fn render(surface: Surface, dark: bool) -> Div {
-    let palette = Palette::from_dark(dark);
+    let theme = Theme::for_scheme(if dark { Scheme::Dark } else { Scheme::Light });
     let body = match surface {
-        Surface::Status => status(palette),
-        Surface::Channels => channels(palette),
-        Surface::Communities => communities(palette),
-        Surface::Calls => calls(palette),
-        Surface::Settings => settings(palette),
-        Surface::Theme => theme(palette, dark),
-        Surface::Lock => lock(palette),
-        Surface::Location => location(palette),
-        Surface::Media => media(palette),
-        Surface::Search => search(palette),
-        Surface::Archived => archived(palette),
-        Surface::About => about(palette),
+        Surface::Status => status(theme),
+        Surface::Channels => channels(theme),
+        Surface::Communities => communities(theme),
+        Surface::Calls => calls(theme),
+        Surface::Settings => settings(theme),
+        Surface::Theme => theme_surface(theme, dark),
+        Surface::Lock => lock(theme),
+        Surface::Location => location(theme),
+        Surface::Media => media(theme),
+        Surface::Search => search(theme),
+        Surface::Archived => archived(theme),
+        Surface::About => about(theme),
     };
     div()
-        .w(px(440.))
+        .w(px(theme.layout.chat_list))
         .h_full()
         .flex()
         .flex_col()
-        .bg(rgb(palette.panel))
-        .child(header(palette, surface.title(), "⋮"))
+        .bg(theme.colors.bg_panel.gpui())
+        .child(header(theme, surface.localized_title()))
         .child(body)
 }
 
@@ -203,7 +195,7 @@ pub fn navigation<T: 'static>(
     cx: &mut Context<T>,
     on_select: impl Fn(&mut T, Surface) + Clone + 'static,
 ) -> Div {
-    let palette = Palette::from_dark(dark);
+    let theme = Theme::for_scheme(if dark { Scheme::Dark } else { Scheme::Light });
     let items: Vec<_> = Surface::ALL
         .into_iter()
         .filter(|surface| surface.is_primary())
@@ -215,10 +207,17 @@ pub fn navigation<T: 'static>(
                 .flex()
                 .items_center()
                 .justify_center()
-                .when(surface == active, |item| item.bg(rgb(palette.selected)))
-                .text_color(rgb(if surface == active { palette.accent } else { palette.text }))
-                .text_size(px(20.))
-                .child(surface.glyph())
+                .when(surface == active, |item| item.bg(theme.colors.bg_search.gpui()))
+                .child(icons::element(
+                    surface.icon(),
+                    icons::SIZE_TAB,
+                    if surface == active {
+                        theme.colors.accent
+                    } else {
+                        theme.colors.text_primary
+                    },
+                    surface == active,
+                ))
                 .id(surface.id())
                 .cursor_pointer()
                 .on_click(cx.listener(move |view, _, _, cx| {
@@ -228,14 +227,14 @@ pub fn navigation<T: 'static>(
         })
         .collect();
     div()
-        .w(px(64.))
+        .w(px(theme.layout.rail))
         .h_full()
         .flex()
         .flex_col()
         .items_center()
         .py_4()
         .gap_3()
-        .bg(rgb(palette.rail))
+        .bg(theme.colors.bg_app.gpui())
         .children(items)
 }
 
@@ -243,7 +242,7 @@ pub fn navigation<T: 'static>(
 // Surfaces
 // ---------------------------------------------------------------------------
 
-fn status(palette: Palette) -> Div {
+fn status(theme: Theme) -> Div {
     column(vec![
         div()
             .flex()
@@ -252,51 +251,55 @@ fn status(palette: Palette) -> Div {
             .px_4()
             .py_3()
             .w_full()
-            .child(status_ring(palette, "+"))
-            .child(text_block(palette, "My status", "Tap to add status update")),
-        section_label(palette, "Recent updates"),
-        empty_state(palette, "No recent updates to show"),
-        section_label(palette, "Muted"),
-        empty_state(palette, "Muted status updates appear here"),
-        divider(palette),
-        row(palette, &Row::icon("⚙", "Status privacy", "My contacts")),
+            .child(status_ring(theme))
+            .child(text_block(theme, tr("updates.my_status"), tr("updates.add_prompt"))),
+        section_label(theme, tr("updates.recent")),
+        empty_state(theme, tr("updates.empty")),
+        section_label(theme, "Muted"),
+        empty_state(theme, "Muted status updates appear here"),
+        divider(theme),
+        row(theme, &Row::icon(Icon::Lock, tr("updates.status_privacy"), "My contacts")),
     ])
 }
 
-fn channels(palette: Palette) -> Div {
+fn channels(theme: Theme) -> Div {
     column(vec![
-        search_field(palette, "Search channels"),
-        section_label(palette, "Channels you follow"),
-        empty_state(palette, "Channels you follow appear here"),
-        divider(palette),
-        row(palette, &Row::icon("◎", "Find channels", "Browse channels to follow")),
-        row(palette, &Row::icon("＋", "Create channel", "Reach followers with updates")),
+        search_field(theme, tr("channels.search_hint")),
+        section_label(theme, "Channels you follow"),
+        empty_state(theme, tr("channels.empty_caption")),
+        divider(theme),
+        row(theme, &Row::icon(Icon::Search, "Find channels", "Browse channels to follow")),
+        row(theme, &Row::icon(Icon::Plus, tr("channels.create"), "Reach followers with updates")),
     ])
 }
 
-fn communities(palette: Palette) -> Div {
+fn communities(theme: Theme) -> Div {
     column(vec![
         row(
-            palette,
-            &Row::icon("＋", "New community", "Bring members together in topic-based groups"),
+            theme,
+            &Row::icon(
+                Icon::Plus,
+                tr("community.new"),
+                "Bring members together in topic-based groups",
+            ),
         ),
-        divider(palette),
-        section_label(palette, "Your communities"),
-        empty_state(palette, "Communities you join appear here"),
+        divider(theme),
+        section_label(theme, "Your communities"),
+        empty_state(theme, tr("communities.empty_title")),
     ])
 }
 
-fn calls(palette: Palette) -> Div {
+fn calls(theme: Theme) -> Div {
     column(vec![
-        row(palette, &Row::icon("∞", "Create call link", "Share a link for your call")),
-        section_label(palette, "Recent"),
-        empty_state(palette, "Your call history appears here"),
+        row(theme, &Row::icon(Icon::Link, "Create call link", "Share a link for your call")),
+        section_label(theme, tr("calls.recent")),
+        empty_state(theme, tr("calls.empty_hint")),
     ])
 }
 
-fn settings(palette: Palette) -> Div {
+fn settings(theme: Theme) -> Div {
     column(vec![
-        search_field(palette, "Search settings"),
+        search_field(theme, tr("settings.panel_search")),
         div()
             .flex()
             .items_center()
@@ -304,58 +307,70 @@ fn settings(palette: Palette) -> Div {
             .px_4()
             .py_3()
             .w_full()
-            .child(avatar(palette, "Y", 56.))
-            .child(text_block(palette, "Profile", "Name, about and profile photo")),
-        divider(palette),
+            .child(avatar(theme, Icon::Person, 56.))
+            .child(text_block(
+                theme,
+                tr("settings.panel_profile"),
+                "Name, about and profile photo",
+            )),
+        divider(theme),
         rows(
-            palette,
+            theme,
             &[
-                Row::icon("⚿", "Account", "Security notifications, account info"),
-                Row::icon("◉", "Privacy", "Blocked contacts, disappearing messages"),
-                Row::icon("▤", "Chats", "Theme, wallpaper, chat settings"),
-                Row::icon("♪", "Notifications", "Message notifications"),
-                Row::icon("⌘", "Keyboard shortcuts", "Quick actions"),
-                Row::icon("?", "Help", "Help centre, contact us, privacy policy"),
+                Row::icon(Icon::Key, tr("nav.account"), "Security notifications, account info"),
+                Row::icon(
+                    Icon::Shield,
+                    tr("settings.privacy"),
+                    "Blocked contacts, disappearing messages",
+                ),
+                Row::icon(Icon::ChatLines, tr("settings.chats"), "Theme, wallpaper, chat settings"),
+                Row::icon(Icon::Bell, tr("settings.notifications"), "Message notifications"),
+                Row::icon(Icon::Keyboard, tr("settings.panel_shortcuts"), "Quick actions"),
+                Row::icon(
+                    Icon::Help,
+                    tr("settings.panel_help"),
+                    "Help centre, contact us, privacy policy",
+                ),
             ],
         ),
-        section_label(palette, "whatNext"),
+        section_label(theme, "whatNext"),
         rows(
-            palette,
+            theme,
             &[
-                Row::icon("◐", "Appearance", "Light, dark or system theme"),
-                Row::icon("⚿", "App lock", "Require authentication to open"),
-                Row::icon("ⓘ", "About", "Version and licences"),
+                Row::icon(Icon::Eye, "Appearance", "Light, dark or system theme"),
+                Row::icon(Icon::Lock, "App lock", "Require authentication to open"),
+                Row::icon(Icon::Info, tr("settings.about"), "Version and licences"),
             ],
         ),
     ])
 }
 
-fn theme(palette: Palette, dark: bool) -> Div {
+fn theme_surface(theme: Theme, dark: bool) -> Div {
     column(vec![
         div().px_4().py_3().child(
             div()
-                .rounded_lg()
+                .rounded(px(theme.radius.panel))
                 .px_4()
                 .py_4()
                 .flex()
                 .flex_col()
                 .gap_2()
-                .bg(rgb(palette.conversation))
-                .child(bubble(palette, "How does this theme look?", false))
-                .child(bubble(palette, "Exactly like native.", true)),
+                .bg(theme.colors.bg_chat.gpui())
+                .child(bubble(theme, "How does this theme look?", false))
+                .child(bubble(theme, "Exactly like native.", true)),
         ),
-        section_label(palette, "Theme"),
-        radio_row(palette, "System default", false),
-        radio_row(palette, "Light", !dark),
-        radio_row(palette, "Dark", dark),
-        divider(palette),
-        row(palette, &Row::icon("▣", "Chat wallpaper", "Set a wallpaper for chats")),
+        section_label(theme, tr("appearance.theme")),
+        radio_row(theme, "System default", false),
+        radio_row(theme, "Light", !dark),
+        radio_row(theme, "Dark", dark),
+        divider(theme),
+        row(theme, &Row::icon(Icon::Image, "Chat wallpaper", "Set a wallpaper for chats")),
     ])
 }
 
-fn lock(palette: Palette) -> Div {
+fn lock(theme: Theme) -> Div {
     let dots: Vec<Div> =
-        (0..4).map(|_| div().size(px(14.)).rounded_full().bg(rgb(palette.divider))).collect();
+        (0..4).map(|_| div().size(px(14.)).rounded_full().bg(theme.colors.border.gpui())).collect();
     column(vec![
         div()
             .flex()
@@ -368,89 +383,114 @@ fn lock(palette: Palette) -> Div {
                 div()
                     .size(px(72.))
                     .rounded_full()
-                    .bg(rgb(palette.field))
+                    .bg(theme.colors.bg_search.gpui())
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_color(rgb(palette.accent))
-                    .text_size(px(32.))
-                    .child("⚿"),
+                    .child(icons::element_resting(
+                        Icon::Lock,
+                        icons::SIZE_DISPLAY,
+                        theme.colors.accent,
+                    )),
             )
-            .child(div().text_color(rgb(palette.text)).text_size(px(20.)).child("Enter your PIN"))
             .child(
-                div().text_color(rgb(palette.muted)).text_size(px(14.)).child("whatNext is locked"),
+                div()
+                    .text_color(theme.colors.text_primary.gpui())
+                    .text_size(px(theme.type_scale.dialog_title))
+                    .child("Enter your PIN"),
+            )
+            .child(
+                div()
+                    .text_color(theme.colors.text_secondary.gpui())
+                    .text_size(px(theme.type_scale.body2))
+                    .child("whatNext is locked"),
             )
             .child(div().flex().items_center().gap_3().py_3().children(dots)),
-        keypad(palette),
-        row(palette, &Row::icon("◎", "Use fingerprint", "Unlock with biometrics")),
+        keypad(theme),
+        row(theme, &Row::icon(Icon::Shield, "Use fingerprint", "Unlock with biometrics")),
     ])
 }
 
-fn location(palette: Palette) -> Div {
+fn location(theme: Theme) -> Div {
     column(vec![
         div().px_4().py_3().child(
             div()
                 .h(px(220.))
-                .rounded_lg()
-                .bg(rgb(palette.conversation))
+                .rounded(px(theme.radius.panel))
+                .bg(theme.colors.bg_chat.gpui())
                 .flex()
                 .flex_col()
                 .items_center()
                 .justify_center()
                 .gap_2()
-                .child(div().text_color(rgb(palette.accent)).text_size(px(36.)).child("⌖"))
+                .child(icons::element_resting(
+                    Icon::LocationOn,
+                    icons::SIZE_DISPLAY,
+                    theme.colors.accent,
+                ))
                 .child(
-                    div().text_color(rgb(palette.muted)).text_size(px(13.)).child("Map preview"),
+                    div()
+                        .text_color(theme.colors.text_secondary.gpui())
+                        .text_size(px(13.))
+                        .child("Map preview"),
                 ),
         ),
         rows(
-            palette,
+            theme,
             &[
-                Row::icon("⌖", "Send your current location", "Accurate to a few metres"),
-                Row::icon("◉", "Share live location", "Share for a set period"),
+                Row::icon(
+                    Icon::LocationOn,
+                    "Send your current location",
+                    "Accurate to a few metres",
+                ),
+                Row::icon(Icon::Share, "Share live location", "Share for a set period"),
             ],
         ),
-        section_label(palette, "Nearby places"),
-        empty_state(palette, "Nearby places appear here"),
+        section_label(theme, "Nearby places"),
+        empty_state(theme, "Nearby places appear here"),
     ])
 }
 
-fn media(palette: Palette) -> Div {
+fn media(theme: Theme) -> Div {
     column(vec![
-        chips(palette, &["Photos", "Videos", "Documents", "Links"]),
+        chips(theme, &["Photos", "Videos", "Documents", "Links"]),
         div()
             .flex()
             .flex_col()
             .gap_2()
             .px_4()
             .py_3()
-            .child(media_row(palette))
-            .child(media_row(palette)),
-        empty_state(palette, "Media from this chat appears here"),
+            .child(media_row(theme))
+            .child(media_row(theme)),
+        empty_state(theme, "Media from this chat appears here"),
     ])
 }
 
-fn search(palette: Palette) -> Div {
+fn search(theme: Theme) -> Div {
     column(vec![
-        search_field(palette, "Search"),
-        chips(palette, &["All", "Unread", "Groups", "Channels"]),
-        section_label(palette, "Recent searches"),
-        empty_state(palette, "Your recent searches appear here"),
-    ])
-}
-
-fn archived(palette: Palette) -> Div {
-    column(vec![
-        banner(
-            palette,
-            "Archived chats stay archived when new messages arrive. \
-             Tap to change this in settings.",
+        search_field(theme, tr("profile.search")),
+        chips(
+            theme,
+            &[
+                tr("chats.filter_all"),
+                tr("chats.filter_unread"),
+                tr("chats.filter_groups"),
+                tr("chats.filter_channels"),
+            ],
         ),
-        empty_state(palette, "No archived chats"),
+        section_label(theme, "Recent searches"),
+        empty_state(theme, "Your recent searches appear here"),
     ])
 }
 
-fn about(palette: Palette) -> Div {
+fn archived(theme: Theme) -> Div {
+    column(vec![
+        banner(theme, tr("chats.archived_explainer")),
+        empty_state(theme, "No archived chats"),
+    ])
+}
+
+fn about(theme: Theme) -> Div {
     column(vec![
         div()
             .flex()
@@ -463,28 +503,33 @@ fn about(palette: Palette) -> Div {
                 div()
                     .size(px(72.))
                     .rounded_full()
-                    .bg(rgb(palette.accent))
+                    .bg(theme.colors.accent.gpui())
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_color(rgb(0xffffff))
+                    .text_color(theme.colors.on_accent.gpui())
                     .text_size(px(32.))
                     .child("W"),
             )
-            .child(div().text_color(rgb(palette.text)).text_size(px(22.)).child("whatNext"))
             .child(
                 div()
-                    .text_color(rgb(palette.muted))
-                    .text_size(px(14.))
+                    .text_color(theme.colors.text_primary.gpui())
+                    .text_size(px(theme.type_scale.heading))
+                    .child("whatNext"),
+            )
+            .child(
+                div()
+                    .text_color(theme.colors.text_secondary.gpui())
+                    .text_size(px(theme.type_scale.body2))
                     .child("A native WhatsApp client, written in Rust"),
             ),
-        divider(palette),
+        divider(theme),
         rows(
-            palette,
+            theme,
             &[
-                Row::icon("▤", "Terms and privacy policy", ""),
-                Row::icon("▣", "Licences", "Open source licences"),
-                Row::icon("?", "Help", "Help centre and contact"),
+                Row::icon(Icon::Document, "Terms and privacy policy", ""),
+                Row::icon(Icon::Info, "Licences", "Open source licences"),
+                Row::icon(Icon::Help, tr("help_page.help_center"), "Help centre and contact"),
             ],
         ),
     ])
@@ -496,14 +541,14 @@ fn about(palette: Palette) -> Div {
 
 #[derive(Clone, Copy)]
 struct Row {
-    glyph: &'static str,
+    icon: Icon,
     title: &'static str,
     subtitle: &'static str,
 }
 
 impl Row {
-    const fn icon(glyph: &'static str, title: &'static str, subtitle: &'static str) -> Self {
-        Self { glyph, title, subtitle }
+    const fn icon(icon: Icon, title: &'static str, subtitle: &'static str) -> Self {
+        Self { icon, title, subtitle }
     }
 }
 
@@ -511,11 +556,11 @@ fn column(children: Vec<Div>) -> Div {
     div().flex_1().flex().flex_col().children(children)
 }
 
-fn rows(palette: Palette, rows: &[Row]) -> Div {
-    div().flex().flex_col().children(rows.iter().map(|item| row(palette, item)))
+fn rows(theme: Theme, rows: &[Row]) -> Div {
+    div().flex().flex_col().children(rows.iter().map(|item| row(theme, item)))
 }
 
-fn row(palette: Palette, item: &Row) -> Div {
+fn row(theme: Theme, item: &Row) -> Div {
     div()
         .flex()
         .items_center()
@@ -523,51 +568,68 @@ fn row(palette: Palette, item: &Row) -> Div {
         .px_4()
         .py_3()
         .w_full()
-        .child(icon_tile(palette, item.glyph))
-        .child(text_block(palette, item.title, item.subtitle))
+        .child(icon_tile(theme, item.icon))
+        .child(text_block(theme, item.title, item.subtitle))
 }
 
-fn header(palette: Palette, title: &'static str, action: &'static str) -> Div {
+fn header(theme: Theme, title: &'static str) -> Div {
     div()
         .px_4()
         .py_4()
         .flex()
         .justify_between()
         .items_center()
-        .child(div().text_color(rgb(palette.text)).text_size(px(22.)).child(title))
-        .child(div().text_color(rgb(palette.muted)).text_size(px(20.)).child(action))
+        .child(
+            div()
+                .text_color(theme.colors.text_primary.gpui())
+                .text_size(px(theme.type_scale.heading))
+                .child(title),
+        )
+        .child(icons::element_resting(
+            Icon::MoreVert,
+            icons::SIZE_MENU,
+            theme.colors.text_secondary,
+        ))
 }
 
-fn text_block(palette: Palette, title: &'static str, subtitle: &'static str) -> Div {
+fn text_block(theme: Theme, title: &'static str, subtitle: &'static str) -> Div {
     div()
         .flex_1()
         .flex()
         .flex_col()
         .gap_1()
-        .child(div().text_color(rgb(palette.text)).text_size(px(16.)).child(title))
+        .child(
+            div()
+                .text_color(theme.colors.text_primary.gpui())
+                .text_size(px(theme.type_scale.body))
+                .child(title),
+        )
         .when(!subtitle.is_empty(), |block| {
-            block.child(div().text_color(rgb(palette.muted)).text_size(px(14.)).child(subtitle))
+            block.child(
+                div()
+                    .text_color(theme.colors.text_secondary.gpui())
+                    .text_size(px(theme.type_scale.body2))
+                    .child(subtitle),
+            )
         })
 }
 
-fn avatar(palette: Palette, initial: &'static str, size: f32) -> Div {
+fn avatar(theme: Theme, icon: Icon, size: f32) -> Div {
     div()
         .size(px(size))
         .rounded_full()
-        .bg(rgb(palette.teal))
+        .bg(theme.colors.accent.gpui())
         .flex()
         .items_center()
         .justify_center()
-        .text_color(rgb(0xffffff))
-        .text_size(px(18.))
-        .child(initial)
+        .child(icons::element_resting(icon, icons::SIZE_MENU, theme.colors.on_accent))
 }
 
-fn status_ring(palette: Palette, glyph: &'static str) -> Div {
+fn status_ring(theme: Theme) -> Div {
     div()
         .size(px(56.))
         .rounded_full()
-        .bg(rgb(palette.accent))
+        .bg(theme.colors.accent.gpui())
         .flex()
         .items_center()
         .justify_center()
@@ -575,32 +637,30 @@ fn status_ring(palette: Palette, glyph: &'static str) -> Div {
             div()
                 .size(px(50.))
                 .rounded_full()
-                .bg(rgb(palette.panel))
+                .bg(theme.colors.bg_panel.gpui())
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(avatar(palette, glyph, 44.)),
+                .child(avatar(theme, Icon::Plus, 44.)),
         )
 }
 
-fn icon_tile(palette: Palette, glyph: &'static str) -> Div {
+fn icon_tile(theme: Theme, icon: Icon) -> Div {
     div()
         .size(px(40.))
         .rounded_full()
-        .bg(rgb(palette.field))
+        .bg(theme.colors.bg_search.gpui())
         .flex()
         .items_center()
         .justify_center()
-        .text_color(rgb(palette.muted))
-        .text_size(px(18.))
-        .child(glyph)
+        .child(icons::element_resting(icon, icons::SIZE_MENU, theme.colors.text_secondary))
 }
 
-fn section_label(palette: Palette, label: &'static str) -> Div {
-    div().px_4().py_3().text_color(rgb(palette.accent)).text_size(px(13.)).child(label)
+fn section_label(theme: Theme, label: &'static str) -> Div {
+    div().px_4().py_3().text_color(theme.colors.accent.gpui()).text_size(px(13.)).child(label)
 }
 
-fn empty_state(palette: Palette, message: &'static str) -> Div {
+fn empty_state(theme: Theme, message: &'static str) -> Div {
     div()
         .flex()
         .flex_col()
@@ -608,24 +668,29 @@ fn empty_state(palette: Palette, message: &'static str) -> Div {
         .gap_2()
         .px_4()
         .py_6()
-        .child(div().text_color(rgb(palette.muted)).text_size(px(14.)).child(message))
+        .child(
+            div()
+                .text_color(theme.colors.text_secondary.gpui())
+                .text_size(px(theme.type_scale.body2))
+                .child(message),
+        )
 }
 
-fn banner(palette: Palette, message: &'static str) -> Div {
+fn banner(theme: Theme, message: &'static str) -> Div {
     div()
         .px_4()
         .py_3()
-        .bg(rgb(palette.field))
-        .text_color(rgb(palette.muted))
+        .bg(theme.colors.bg_search.gpui())
+        .text_color(theme.colors.text_secondary.gpui())
         .text_size(px(13.))
         .child(message)
 }
 
-fn divider(palette: Palette) -> Div {
-    div().px_4().child(div().h(px(1.)).w_full().bg(rgb(palette.divider)))
+fn divider(theme: Theme) -> Div {
+    div().px_4().child(div().h(px(1.)).w_full().bg(theme.colors.border.gpui()))
 }
 
-fn search_field(palette: Palette, placeholder: &'static str) -> Div {
+fn search_field(theme: Theme, placeholder: &'static str) -> Div {
     div().px_4().pb_3().child(
         div()
             .h(px(40.))
@@ -634,27 +699,38 @@ fn search_field(palette: Palette, placeholder: &'static str) -> Div {
             .flex()
             .items_center()
             .gap_3()
-            .bg(rgb(palette.field))
-            .child(div().text_color(rgb(palette.muted)).text_size(px(16.)).child("⌕"))
-            .child(div().text_color(rgb(palette.muted)).text_size(px(15.)).child(placeholder)),
+            .bg(theme.colors.bg_search.gpui())
+            .child(icons::element_resting(
+                Icon::Search,
+                icons::SIZE_ROW,
+                theme.colors.text_secondary,
+            ))
+            .child(
+                div()
+                    .text_color(theme.colors.text_secondary.gpui())
+                    .text_size(px(theme.type_scale.dialog_body))
+                    .child(placeholder),
+            ),
     )
 }
 
-fn chips(palette: Palette, labels: &[&'static str]) -> Div {
+fn chips(theme: Theme, labels: &[&'static str]) -> Div {
     div().flex().gap_2().px_4().pb_3().children(labels.iter().enumerate().map(|(index, label)| {
         let active = index == 0;
         div()
             .px_3()
             .py_2()
             .rounded_full()
-            .bg(rgb(if active { palette.bubble_out } else { palette.field }))
-            .text_color(rgb(if active { palette.accent } else { palette.muted }))
-            .text_size(px(14.))
+            .bg(if active { theme.colors.chip_active } else { theme.colors.bg_search }.gpui())
+            .text_color(
+                if active { theme.colors.accent } else { theme.colors.text_secondary }.gpui(),
+            )
+            .text_size(px(theme.type_scale.body2))
             .child(*label)
     }))
 }
 
-fn radio_row(palette: Palette, label: &'static str, selected: bool) -> Div {
+fn radio_row(theme: Theme, label: &'static str, selected: bool) -> Div {
     div()
         .flex()
         .items_center()
@@ -662,72 +738,87 @@ fn radio_row(palette: Palette, label: &'static str, selected: bool) -> Div {
         .px_4()
         .py_3()
         .w_full()
-        .child(radio(palette, selected))
-        .child(div().text_color(rgb(palette.text)).text_size(px(16.)).child(label))
+        .child(radio(theme, selected))
+        .child(
+            div()
+                .text_color(theme.colors.text_primary.gpui())
+                .text_size(px(theme.type_scale.body))
+                .child(label),
+        )
 }
 
-fn radio(palette: Palette, selected: bool) -> Div {
+fn radio(theme: Theme, selected: bool) -> Div {
     div()
         .size(px(20.))
         .rounded_full()
-        .bg(rgb(if selected { palette.accent } else { palette.muted }))
+        .bg(if selected { theme.colors.accent } else { theme.colors.text_secondary }.gpui())
         .flex()
         .items_center()
         .justify_center()
         .child(
-            div().size(px(if selected { 8. } else { 16. })).rounded_full().bg(rgb(if selected {
-                0xffffff
-            } else {
-                palette.panel
-            })),
+            div()
+                .size(px(if selected { 8. } else { 16. }))
+                .rounded_full()
+                .bg(if selected { theme.colors.on_accent } else { theme.colors.bg_panel }.gpui()),
         )
 }
 
-fn bubble(palette: Palette, text: &'static str, outgoing: bool) -> Div {
+fn bubble(theme: Theme, text: &'static str, outgoing: bool) -> Div {
     div().flex().w_full().when(outgoing, |row| row.justify_end()).child(
         div()
             .max_w(px(320.))
             .px_3()
             .py_2()
-            .rounded_lg()
-            .bg(rgb(if outgoing { palette.bubble_out } else { palette.bubble_in }))
-            .text_color(rgb(palette.text))
-            .text_size(px(14.))
+            .rounded(px(theme.radius.bubble))
+            .bg(if outgoing { theme.colors.bubble_out } else { theme.colors.bubble_in }.gpui())
+            .text_color(theme.colors.text_primary.gpui())
+            .text_size(px(theme.type_scale.body2))
             .child(text),
     )
 }
 
-fn media_row(palette: Palette) -> Div {
+fn media_row(theme: Theme) -> Div {
     div().flex().gap_2().children((0..3).map(|_| {
         div()
             .flex_1()
             .h(px(132.))
-            .rounded_lg()
-            .bg(rgb(palette.field))
+            .rounded(px(theme.radius.panel))
+            .bg(theme.colors.bg_search.gpui())
             .flex()
             .items_center()
             .justify_center()
-            .text_color(rgb(palette.muted))
-            .text_size(px(24.))
-            .child("▣")
+            .child(icons::element_resting(
+                Icon::Image,
+                icons::SIZE_LARGE,
+                theme.colors.text_secondary,
+            ))
     }))
 }
 
-fn keypad(palette: Palette) -> Div {
-    let keys = [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], ["", "0", "⌫"]];
+fn keypad(theme: Theme) -> Div {
+    // Empty string is the blank cell; "back" is the backspace icon.
+    let keys = [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], ["", "0", "back"]];
     div().flex().flex_col().items_center().gap_3().py_4().children(keys.into_iter().map(
         |row_keys| {
             div().flex().gap_5().children(row_keys.into_iter().map(|key| {
-                div()
+                let cell = div()
                     .size(px(64.))
                     .rounded_full()
-                    .when(!key.is_empty(), |cell| cell.bg(rgb(palette.field)))
+                    .when(!key.is_empty(), |cell| cell.bg(theme.colors.bg_search.gpui()))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_color(rgb(palette.text))
-                    .text_size(px(22.))
-                    .child(key)
+                    .text_color(theme.colors.text_primary.gpui())
+                    .text_size(px(theme.type_scale.heading));
+                if key == "back" {
+                    cell.child(icons::element_resting(
+                        Icon::Backspace,
+                        icons::SIZE_MENU,
+                        theme.colors.text_primary,
+                    ))
+                } else {
+                    cell.child(key)
+                }
             }))
         },
     ))
