@@ -134,8 +134,11 @@ impl Tracked {
                 self.chats.insert(chat.jid.clone(), (chat.archived, chat.unread));
             }
             BackendEvent::MessageUpsert(message) => {
-                self.messages
-                    .push((message.chat_jid.clone(), message.body.clone(), message.from_me));
+                self.messages.push((
+                    message.chat_jid.clone(),
+                    message.body.clone(),
+                    message.from_me,
+                ));
             }
             BackendEvent::MessageSent { message_id, .. } => {
                 self.sent_ids.push(message_id.clone());
@@ -189,7 +192,8 @@ struct Runner {
 impl Runner {
     fn start(timeout: Duration) -> Self {
         let config = BackendConfig {
-            data_dir: std::env::temp_dir().join(format!("whatNext-agent-test-{}", std::process::id())),
+            data_dir: std::env::temp_dir()
+                .join(format!("whatNext-agent-test-{}", std::process::id())),
             account_id: "agent-test".to_owned(),
             db_key: [0; 32],
         };
@@ -216,7 +220,10 @@ impl Runner {
                 Ok(event) => {
                     if let BackendEvent::Error { .. } | BackendEvent::Crashed { .. } = event {
                         self.tracked.apply(&event);
-                        return Err(format!("backend reported {} while waiting for {what}", event_kind(&event)));
+                        return Err(format!(
+                            "backend reported {} while waiting for {what}",
+                            event_kind(&event)
+                        ));
                     }
                     self.tracked.apply(&event);
                 }
@@ -356,7 +363,17 @@ fn run_scenario(name: &str, timeout: Duration) -> (serde_json::Value, i32, Track
         "error": error,
         "state": state,
     });
-    (report, if ok { 0 } else if error.is_some() { 3 } else { 1 }, tracked)
+    (
+        report,
+        if ok {
+            0
+        } else if error.is_some() {
+            3
+        } else {
+            1
+        },
+        tracked,
+    )
 }
 
 fn write_artifacts(out: &std::path::Path, report: &serde_json::Value, tracked: &Tracked) {
@@ -390,7 +407,11 @@ fn repl(out: Option<PathBuf>) -> i32 {
         let request: serde_json::Value = match serde_json::from_str(&line) {
             Ok(value) => value,
             Err(e) => {
-                let _ = writeln!(stdout, "{}", serde_json::json!({"ok": false, "error": format!("bad json: {e}")}));
+                let _ = writeln!(
+                    stdout,
+                    "{}",
+                    serde_json::json!({"ok": false, "error": format!("bad json: {e}")})
+                );
                 let _ = stdout.flush();
                 continue;
             }
@@ -422,7 +443,8 @@ fn handle_repl(runner: &mut Runner, request: &serde_json::Value) -> (serde_json:
                 let mut state = runner.tracked.state_json();
                 // Fixture selectors only; these are scripted test
                 // chats, never a real account.
-                state["selectors"] = serde_json::json!({"dm": FAKE_DM_JID, "group": FAKE_GROUP_JID});
+                state["selectors"] =
+                    serde_json::json!({"dm": FAKE_DM_JID, "group": FAKE_GROUP_JID});
                 state
             }
             "wait_connected" => {
@@ -442,7 +464,8 @@ fn handle_repl(runner: &mut Runner, request: &serde_json::Value) -> (serde_json:
             }
             "archive" => {
                 let chat = request["chat"].as_str().ok_or("archive needs chat")?;
-                let archived = request["archived"].as_bool().ok_or("archive needs archived bool")?;
+                let archived =
+                    request["archived"].as_bool().ok_or("archive needs archived bool")?;
                 let jid = resolve_chat(chat)?;
                 runner.set_archived(chat, archived)?;
                 runner.wait_until("archive change", |t| {
@@ -476,7 +499,10 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match parse_args(&args) {
         Ok(Mode::List) => {
-            println!("{}", serde_json::json!({"schema": 1, "backend": "fake", "scenarios": SCENARIOS}));
+            println!(
+                "{}",
+                serde_json::json!({"schema": 1, "backend": "fake", "scenarios": SCENARIOS})
+            );
         }
         Ok(Mode::Scenario { name, out, timeout }) => {
             let (report, code, tracked) = run_scenario(&name, timeout);
