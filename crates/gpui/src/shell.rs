@@ -38,8 +38,8 @@
 //! remaining [`Surface`] doors route by
 //! [`Surface::deep_route`]: theme and about paint their
 //! deep settings pages, location the media picker, and
-//! only the lock unlock screen still paints the generic
-//! slicing, its rotary PIN dial unsliced. The status viewer and composer, the channels
+//! the lock unlock screen paints the rotary PIN dial
+//! gate whole-window, above every destination. The status viewer and composer, the channels
 //! sheet and a live call stand above the shell through
 //! their modules' overlay renders, the status share
 //! placeholder takes the right pane while Status stands in
@@ -156,6 +156,7 @@ use gpui::{
 };
 
 use crate::a11y::{self, FocusEntry, FocusGroup, FocusRegistry};
+use crate::app_lock::{GatePurpose, GateState, LockAction};
 use crate::backend::{
     BackendError, BackendEvent, BackendPort, BusinessDayHours, BusinessHoursUpdate,
     BusinessOrderLoad, BusinessProfileState, BusinessProfileUpdate, CallControlKind,
@@ -195,7 +196,8 @@ use crate::primitives::{
 };
 use crate::search::{self, SearchAction, SearchState};
 use crate::settings_deep::{
-    self, LanguageChoice, SettingsAction, SettingsDeepState, SettingsPage, ThemeChoice,
+    self, AppLockError, AppLockStage, LanguageChoice, SettingToggle, SettingsAction,
+    SettingsDeepState, SettingsPage, ThemeChoice,
 };
 use crate::status::{self, StatusAction, StatusState};
 use crate::surfaces::{DeepRoute, Surface};
@@ -556,6 +558,22 @@ fn sync_connect_qr(state: &mut platform::ConnectState, payload: Option<String>) 
 // ---------------------------------------------------------------------------
 // Navigation vocabulary
 // ---------------------------------------------------------------------------
+
+/// What a completed lock-code setup does, the egui
+/// `CodePrompt` purposes this shell carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SetupPurpose {
+    /// Create then turn app lock on.
+    Enable,
+    /// Verify the standing code, then replace it.
+    Change,
+    /// Verify the standing code, then turn app lock off.
+    Disable,
+    /// Create, then lock this chat into the folder.
+    CreateThenLock(ChatId),
+    /// Create, then open this locked chat.
+    CreateThenOpen(ChatId),
+}
 
 /// What the list panel shows. `Chats` is the chat list; every
 /// other destination is a secondary surface in the same panel.
@@ -1434,8 +1452,25 @@ pub struct Shell {
     /// group, member address, member name.
     group_remove_member: Option<(ChatId, String, String)>,
     disappearing: HashMap<ChatId, Disappearing>,
-    locked_chats: HashSet<ChatId>,
     blocked_chats: HashSet<ChatId>,
+    /// The standing lock gate (app or folder), when one
+    /// holds. While the app gate holds the shell paints
+    /// nothing else and the backend poll halts, the egui
+    /// rule; the entry inside wipes on every submit.
+    gate: Option<GateState>,
+    /// The locked chat a folder gate will open.
+    pending_locked_chat: Option<ChatId>,
+    /// The folder gate passed this session; locking the
+    /// app closes it again.
+    folder_unlocked: bool,
+    /// The setup prompt's entry, held like the gate's:
+    /// wiped on settle, cancel and mode switch, never
+    /// logged. `settings_state` counts its length only.
+    setup_entry: GateState,
+    /// The first create entry awaiting its confirmation.
+    setup_first: Option<String>,
+    /// What a completed setup does.
+    setup_purpose: SetupPurpose,
     menu: Option<MenuKind>,
     menu_state: MenuState,
     context_menu_state: ContextMenuState,
@@ -1558,6 +1593,14 @@ impl Shell {
             ShellMode::Live => None,
         };
         let settings_state = settings_seed(&view);
+        // Lock on launch, the egui rule: an enabled app
+        // lock with a verifier gates the whole window
+        // before anything else paints. Enabled with no
+        // code is no gate (the loader already folded
+        // that), and there is no idle timer in egui, so
+        // none stands here either.
+        let gate = (view.settings.app_lock_enabled && view.settings.lock_code.is_some())
+            .then(|| GateState::new(GatePurpose::App));
 
         let composer = cx.new(ComposerView::new);
         let subscriptions = vec![
@@ -1675,8 +1718,13 @@ impl Shell {
             group_draft_chat: None,
             group_remove_member: None,
             disappearing: HashMap::new(),
-            locked_chats: HashSet::new(),
             blocked_chats: HashSet::new(),
+            gate,
+            pending_locked_chat: None,
+            folder_unlocked: false,
+            setup_entry: GateState::new(GatePurpose::App),
+            setup_first: None,
+            setup_purpose: SetupPurpose::Enable,
             menu: None,
             menu_state: MenuState::new(),
             context_menu_state: ContextMenuState::new(),
@@ -1747,6 +1795,12 @@ impl Shell {
             cx.background_executor().timer(Duration::from_millis(200)).await;
             let keep = this
                 .update(cx, |shell, cx| {
+                    // The app gate halts the backend poll,
+                    // the egui lock rule: nothing drains
+                    // behind a locked window.
+                    if shell.app_locked() {
+                        return true;
+                    }
                     if shell.drain_backend_events() {
                         cx.notify();
                     }
@@ -2655,6 +2709,12 @@ impl Shell {
     // -- navigation -------------------------------------------------------
 
     fn go(&mut self, destination: Destination, cx: &mut Context<Self>) {
+        // The lock surface is the whole-window gate,
+        // never a panel destination.
+        if destination == Destination::Surface(Surface::Lock) {
+            self.lock_app_now(cx);
+            return;
+        }
         // A deep door from outside the settings panel
         // remembers where it was opened from and stands
         // the settings state on the door page, so Back
@@ -3586,10 +3646,8 @@ impl Shell {
             InfoAction::ToggleMute => self.toggle_mute_open(cx),
             InfoAction::ToggleChatLock => {
                 if let Some(id) = self.open_chat {
-                    if !self.locked_chats.remove(&id) {
-                        self.locked_chats.insert(id);
-                    }
-                    cx.notify();
+                    let locked = self.model().chat(id).is_some_and(|chat| chat.locked);
+                    self.set_chat_locked(id, !locked, cx);
                 }
             }
             InfoAction::SetDisappearing(value) => {
@@ -3890,6 +3948,11 @@ impl Shell {
         settings.notification_sound = state.notification_sound;
         settings.message_preview_in_notifications = state.notification_preview;
         settings.update_auto_check = state.update_auto_check;
+        // App lock stands only with its verifier; the
+        // verifier itself rides the backend settings
+        // untouched here and persists through the live
+        // adapter's slot document on this same call.
+        settings.app_lock_enabled = state.app_lock_enabled && settings.lock_code.is_some();
         // A list audience has no coarse model value and
         // its write already went through the privacy
         // port; folding it to contacts here would send a
@@ -4099,7 +4162,355 @@ impl Shell {
         }
     }
 
+
+    // -- app lock -----------------------------------------------------------
+
+    /// Whether the app gate holds the whole window.
+    fn app_locked(&self) -> bool {
+        self.gate.as_ref().is_some_and(|gate| gate.purpose == GatePurpose::App)
+    }
+
+    /// Locks the whole window now. Only a configured
+    /// gate can lock (enabled and a code set), so the
+    /// lock screen always has a way out; otherwise the
+    /// tap says why instead of painting a dead gate.
+    fn lock_app_now(&mut self, cx: &mut Context<Self>) {
+        let settings = self.backend.settings();
+        if settings.app_lock_enabled && settings.lock_code.is_some() {
+            self.account_open = false;
+            self.folder_unlocked = false;
+            self.pending_locked_chat = None;
+            self.gate = Some(GateState::new(GatePurpose::App));
+            self.pending_focus = PendingFocus::Shell;
+            cx.notify();
+        } else {
+            self.toast(
+                ToastKind::Info,
+                "Turn on app lock in Settings first".to_owned(),
+                None,
+                cx,
+            );
+        }
+    }
+
+    /// One tap on the standing gate.
+    fn on_lock_action(&mut self, action: LockAction, cx: &mut Context<Self>) {
+        let Some(gate) = &mut self.gate else { return };
+        match action {
+            LockAction::Digit(digit) => gate.push_digit(digit),
+            LockAction::Delete => gate.delete(),
+            LockAction::Clear => gate.clear(),
+            LockAction::TogglePassword => gate.toggle_password(),
+            LockAction::ToggleReveal => gate.reveal = !gate.reveal,
+            LockAction::Cancel => {
+                if gate.purpose == GatePurpose::Folder {
+                    self.gate = None;
+                    self.pending_locked_chat = None;
+                }
+            }
+            LockAction::Submit => {
+                if gate.ready() {
+                    self.submit_gate(cx);
+                    return;
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// Submits the standing gate's entry: a match opens
+    /// what it guards, a miss keeps it shut, wipes the
+    /// entry and counts the attempt.
+    fn submit_gate(&mut self, cx: &mut Context<Self>) {
+        let settings = self.backend.settings();
+        let Some(gate) = &mut self.gate else { return };
+        let purpose = gate.purpose;
+        if !gate.submit(settings.lock_code.as_ref()) {
+            cx.notify();
+            return;
+        }
+        self.gate = None;
+        match purpose {
+            GatePurpose::App => {
+                self.pending_focus = PendingFocus::Shell;
+                cx.notify();
+            }
+            GatePurpose::Folder => {
+                self.folder_unlocked = true;
+                if let Some(id) = self.pending_locked_chat.take() {
+                    self.activate_chat(id, cx);
+                } else {
+                    cx.notify();
+                }
+            }
+        }
+    }
+
+    /// Opens the folder gate for one locked chat, or the
+    /// create prompt first when no code stands yet: an
+    /// ungated folder never exists.
+    fn open_locked_chat(&mut self, id: ChatId, cx: &mut Context<Self>) {
+        if self.folder_unlocked {
+            self.activate_chat(id, cx);
+            return;
+        }
+        if self.backend.settings().lock_code.is_some() {
+            self.pending_locked_chat = Some(id);
+            self.gate = Some(GateState::new(GatePurpose::Folder));
+            self.pending_focus = PendingFocus::Shell;
+            cx.notify();
+        } else {
+            self.start_lock_setup(SetupPurpose::CreateThenOpen(id), AppLockStage::Create, cx);
+        }
+    }
+
+    /// Starts a setup prompt on the app lock page with a
+    /// fresh entry.
+    fn start_lock_setup(
+        &mut self,
+        purpose: SetupPurpose,
+        stage: AppLockStage,
+        cx: &mut Context<Self>,
+    ) {
+        self.setup_purpose = purpose;
+        self.setup_entry = GateState::new(GatePurpose::App);
+        if let Some(first) = &mut self.setup_first {
+            crate::app_lock::wipe(first);
+        }
+        self.setup_first = None;
+        self.settings_state.page = SettingsPage::AppLockSetup;
+        self.settings_state.app_lock_stage = stage;
+        self.settings_state.pin_len = 0;
+        self.settings_state.pin_use_password = false;
+        self.settings_state.pin_reveal = false;
+        self.settings_state.app_lock_error = None;
+        self.pending_focus = PendingFocus::Shell;
+        if self.destination != Destination::Surface(Surface::Settings) {
+            self.go(Destination::Surface(Surface::Settings), cx);
+        } else {
+            cx.notify();
+        }
+    }
+
+    /// Abandons the setup prompt, wiping every entry.
+    fn cancel_lock_setup(&mut self, cx: &mut Context<Self>) {
+        self.setup_entry.wipe_entry();
+        if let Some(first) = &mut self.setup_first {
+            crate::app_lock::wipe(first);
+        }
+        self.setup_first = None;
+        self.settings_state.apply(SettingsAction::CancelAppLockSetup);
+        cx.notify();
+    }
+
+    /// Writes the standing lock values through the port:
+    /// the live adapter persists salt, digest and the
+    /// enabled flag in the slot settings document; the
+    /// demo backend keeps them for the session only.
+    fn persist_lock(&mut self, cx: &mut Context<Self>) {
+        self.sync_settings(cx);
+        self.drain_backend_events();
+    }
+
+    /// Settles one setup Continue tap by stage. Create
+    /// parks its entry for confirmation; Confirm compares
+    /// and writes the new verifier; Disable and
+    /// VerifyCurrent check the standing code first. A
+    /// refusal keeps the prompt open with its error line
+    /// and wipes the spent entry.
+    fn settle_lock_setup(&mut self, cx: &mut Context<Self>) {
+        let stage = self.settings_state.app_lock_stage;
+        if self.setup_entry.entry_len() < crate::app_lock::MIN_CODE_LEN {
+            self.settings_state.app_lock_error = Some(AppLockError::TooShort);
+            cx.notify();
+            return;
+        }
+        match stage {
+            AppLockStage::Create => {
+                self.setup_first = Some(self.setup_entry.take_entry());
+                self.settings_state.app_lock_stage = AppLockStage::Confirm;
+                self.settings_state.pin_len = 0;
+                self.settings_state.app_lock_error = None;
+                cx.notify();
+            }
+            AppLockStage::Confirm => {
+                let mut first = self.setup_first.take().unwrap_or_default();
+                let mut second = self.setup_entry.take_entry();
+                let matches = first == second;
+                if !matches {
+                    crate::app_lock::wipe(&mut first);
+                    crate::app_lock::wipe(&mut second);
+                    self.settings_state.app_lock_stage = AppLockStage::Create;
+                    self.settings_state.pin_len = 0;
+                    self.settings_state.app_lock_error = Some(AppLockError::Mismatch);
+                    cx.notify();
+                    return;
+                }
+                let created = core::lockcode::LockCode::try_new(&first);
+                crate::app_lock::wipe(&mut first);
+                crate::app_lock::wipe(&mut second);
+                let Some(code) = created else {
+                    self.settings_state.app_lock_stage = AppLockStage::Create;
+                    self.settings_state.pin_len = 0;
+                    self.settings_state.app_lock_error = Some(AppLockError::Unavailable);
+                    cx.notify();
+                    return;
+                };
+                let mut settings = self.backend.settings();
+                settings.lock_code = Some(code);
+                let _ = self.backend.update_settings(settings);
+                self.settings_state.app_lock_stage = AppLockStage::Idle;
+                self.settings_state.pin_len = 0;
+                self.settings_state.app_lock_error = None;
+                match self.setup_purpose {
+                    SetupPurpose::Enable | SetupPurpose::Change => {
+                        self.settings_state.app_lock_enabled = true;
+                        self.persist_lock(cx);
+                        cx.notify();
+                    }
+                    SetupPurpose::CreateThenLock(id) => {
+                        self.persist_lock(cx);
+                        self.set_chat_locked(id, true, cx);
+                    }
+                    SetupPurpose::CreateThenOpen(id) => {
+                        self.persist_lock(cx);
+                        self.folder_unlocked = true;
+                        self.activate_chat(id, cx);
+                    }
+                    SetupPurpose::Disable => cx.notify(),
+                }
+            }
+            AppLockStage::Disable | AppLockStage::VerifyCurrent => {
+                let settings = self.backend.settings();
+                if !self.setup_entry.submit(settings.lock_code.as_ref()) {
+                    self.settings_state.pin_len = 0;
+                    self.settings_state.app_lock_error = Some(AppLockError::WrongCode);
+                    cx.notify();
+                    return;
+                }
+                self.settings_state.pin_len = 0;
+                self.settings_state.app_lock_error = None;
+                if stage == AppLockStage::Disable {
+                    self.settings_state.app_lock_stage = AppLockStage::Idle;
+                    self.settings_state.app_lock_enabled = false;
+                    // The code itself stays for locked
+                    // chats, the egui disable rule.
+                    self.persist_lock(cx);
+                    cx.notify();
+                } else {
+                    self.settings_state.app_lock_stage = AppLockStage::Create;
+                    cx.notify();
+                }
+            }
+            AppLockStage::Idle => {}
+        }
+    }
+
+    /// One lock tap from the settings pages. Returns
+    /// whether it settled here.
+    fn on_lock_settings_action(
+        &mut self,
+        action: SettingsAction,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        match action {
+            SettingsAction::Toggle(SettingToggle::AppLockEnabled) => {
+                if self.settings_state.app_lock_enabled {
+                    self.start_lock_setup(SetupPurpose::Disable, AppLockStage::Disable, cx);
+                } else if self.backend.settings().lock_code.is_some() {
+                    // A code already stands: enabling is
+                    // just the switch, and the window does
+                    // not lock on the spot.
+                    self.settings_state.app_lock_enabled = true;
+                    self.persist_lock(cx);
+                    cx.notify();
+                } else {
+                    self.start_lock_setup(SetupPurpose::Enable, AppLockStage::Create, cx);
+                }
+                true
+            }
+            SettingsAction::ChangeAppLockCode => {
+                if self.backend.settings().lock_code.is_some() {
+                    self.start_lock_setup(
+                        SetupPurpose::Change,
+                        AppLockStage::VerifyCurrent,
+                        cx,
+                    );
+                } else {
+                    self.start_lock_setup(SetupPurpose::Change, AppLockStage::Create, cx);
+                }
+                true
+            }
+            SettingsAction::LockNow => {
+                self.lock_app_now(cx);
+                true
+            }
+            SettingsAction::PinDigit(digit) => {
+                self.setup_entry.push_digit(digit);
+                self.settings_state.pin_len = self.setup_entry.entry_len();
+                self.settings_state.app_lock_error = None;
+                cx.notify();
+                true
+            }
+            SettingsAction::PinDelete => {
+                self.setup_entry.delete();
+                self.settings_state.pin_len = self.setup_entry.entry_len();
+                cx.notify();
+                true
+            }
+            SettingsAction::PinClear => {
+                self.setup_entry.clear();
+                self.settings_state.pin_len = 0;
+                cx.notify();
+                true
+            }
+            SettingsAction::PinContinue => {
+                self.settle_lock_setup(cx);
+                true
+            }
+            SettingsAction::TogglePinPassword => {
+                self.setup_entry.toggle_password();
+                self.settings_state.apply(action);
+                cx.notify();
+                true
+            }
+            SettingsAction::TogglePinReveal => {
+                self.setup_entry.reveal = !self.setup_entry.reveal;
+                self.settings_state.apply(action);
+                cx.notify();
+                true
+            }
+            SettingsAction::CancelAppLockSetup => {
+                self.cancel_lock_setup(cx);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Moves one chat into or out of the locked folder
+    /// through the port. Locking with no code set first
+    /// runs the create prompt; unlocking a visible chat
+    /// never asks, the egui menu rule.
+    fn set_chat_locked(&mut self, id: ChatId, locked: bool, cx: &mut Context<Self>) {
+        if locked && self.backend.settings().lock_code.is_none() {
+            self.start_lock_setup(SetupPurpose::CreateThenLock(id), AppLockStage::Create, cx);
+            return;
+        }
+        match self.backend.set_locked(id, locked) {
+            Ok(()) => {
+                self.drain_backend_events();
+                self.refresh_view();
+                cx.notify();
+            }
+            Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+        }
+    }
+
     fn on_settings_action(&mut self, action: SettingsAction, cx: &mut Context<Self>) {
+        if self.on_lock_settings_action(action, cx) {
+            return;
+        }
         // Back on a door page opened from outside the
         // panel returns to the destination behind the
         // door, not to the page's settings parent. A page
@@ -4137,7 +4548,7 @@ impl Shell {
             }
             SettingsAction::OpenLockedChat(index) => {
                 if let Some(id) = self.locked_ids().get(index).copied() {
-                    self.activate_chat(id, cx);
+                    self.open_locked_chat(id, cx);
                 }
                 return;
             }
@@ -4147,10 +4558,6 @@ impl Shell {
             }
             SettingsAction::BlockContact => {
                 self.open_new_chat(new_chat::NewChatPage::BlockPicker, cx);
-                return;
-            }
-            SettingsAction::LockNow => {
-                self.go(Destination::Surface(Surface::Lock), cx);
                 return;
             }
             SettingsAction::CheckForUpdates => {
@@ -4240,7 +4647,6 @@ impl Shell {
             SettingsAction::SendTestNotification => "Test notification",
             SettingsAction::ManageStorage => "Manage storage",
             SettingsAction::EditGradientStop { .. } => "Gradient stop editing",
-            SettingsAction::ChangeAppLockCode => "Change app lock code",
             _ => "Settings action",
         };
         self.unavailable(what, cx);
@@ -4256,7 +4662,13 @@ impl Shell {
     }
 
     fn locked_ids(&self) -> Vec<ChatId> {
-        let mut ids: Vec<ChatId> = self.locked_chats.iter().copied().collect();
+        let mut ids: Vec<ChatId> = self
+            .model()
+            .chats()
+            .iter()
+            .filter(|chat| chat.locked)
+            .map(|chat| chat.id)
+            .collect();
         ids.sort_by_key(|id| id.0);
         ids
     }
@@ -7469,7 +7881,7 @@ impl Shell {
                 address: None,
                 subtitle: (!chat.subtitle.is_empty()).then(|| chat.subtitle.clone()),
                 favorite: chat.favorite,
-                locked: self.locked_chats.contains(&chat.id),
+                locked: chat.locked,
                 group: chat.is_group(),
                 // Channels and broadcast lists have no
                 // call; the picker and favorites rules
@@ -9547,8 +9959,7 @@ impl Shell {
                 self.go(Destination::Connect, cx);
             }
             ConnectAction::LockNow => {
-                self.account_open = false;
-                self.go(Destination::Surface(Surface::Lock), cx);
+                self.lock_app_now(cx);
             }
             ConnectAction::BannerRetry => {
                 self.banner_dismissed = false;
@@ -10128,7 +10539,7 @@ impl Shell {
     fn shortcut_gate(&self) -> ShortcutGate {
         ShortcutGate {
             modal_open: matches!(self.dialog, Some(DialogKind::Confirm { .. })),
-            locked: self.destination == Destination::Surface(Surface::Lock),
+            locked: self.app_locked(),
             shortcuts_dialog_open: matches!(self.dialog, Some(DialogKind::Shortcuts)),
             connect_gate: self.destination == Destination::Connect
                 && self.platform.connect.gate_holds(),
@@ -10445,6 +10856,60 @@ impl Shell {
     /// composer keystrokes bubbling through the root are never
     /// stolen.
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // The gate and the setup prompt own the keyboard
+        // while they stand: typed digits, Backspace and
+        // Enter work in dial mode, printable characters
+        // in password mode, the egui `pin_keyboard` rule.
+        // They answer before the focus guard so a lock
+        // taken from a focused composer still types.
+        if self.gate.is_some()
+            || (self.settings_state.app_lock_stage != AppLockStage::Idle
+                && self.destination == Destination::Surface(Surface::Settings))
+        {
+            let key = event.keystroke.key.as_str();
+            let typed = event
+                .keystroke
+                .key_char
+                .as_deref()
+                .and_then(|text| text.chars().next());
+            if self.gate.is_some() {
+                match key {
+                    "backspace" => self.on_lock_action(LockAction::Delete, cx),
+                    "enter" => self.on_lock_action(LockAction::Submit, cx),
+                    "escape" => self.on_lock_action(LockAction::Cancel, cx),
+                    _ => {
+                        if let Some(ch) = typed {
+                            if let Some(gate) = &mut self.gate {
+                                gate.push_char(ch);
+                            }
+                            cx.notify();
+                        }
+                    }
+                }
+            } else {
+                match key {
+                    "backspace" => {
+                        self.on_lock_settings_action(SettingsAction::PinDelete, cx);
+                    }
+                    "enter" => {
+                        self.on_lock_settings_action(SettingsAction::PinContinue, cx);
+                    }
+                    "escape" => {
+                        self.on_lock_settings_action(SettingsAction::CancelAppLockSetup, cx);
+                    }
+                    _ => {
+                        if let Some(ch) = typed {
+                            self.setup_entry.push_char(ch);
+                            self.settings_state.pin_len = self.setup_entry.entry_len();
+                            self.settings_state.app_lock_error = None;
+                            cx.notify();
+                        }
+                    }
+                }
+            }
+            cx.stop_propagation();
+            return;
+        }
         if window.focused(cx) != Some(self.focus_handle.clone()) {
             return;
         }
@@ -11346,6 +11811,8 @@ impl Shell {
         props.privacy_contacts = &privacy_contacts;
         props.version = Some(env!("CARGO_PKG_VERSION"));
         props.search_query = &self.settings_search;
+        let pin_masked = self.setup_entry.masked_entry();
+        props.pin_masked = &pin_masked;
         props.update_available = matches!(
             self.platform.update.phase,
             platform::UpdatePhase::Available | platform::UpdatePhase::Ready
@@ -11449,6 +11916,9 @@ impl Shell {
                         width: width.unwrap_or(440.0),
                     };
                     media::render_location(&props, cx, Self::on_media_action)
+                }
+                DeepRoute::AppLock => {
+                    unreachable!("the lock gate takes the whole window in render")
                 }
                 DeepRoute::GenericOnly => {
                     crate::surfaces::render(surface, self.scheme.is_dark()).into_any_element()
@@ -11893,7 +12363,7 @@ impl Shell {
             });
         }
         props.disappearing = self.disappearing.get(&chat.id).copied().unwrap_or_default();
-        props.locked = self.locked_chats.contains(&chat.id);
+        props.locked = chat.locked;
         props.blocked = self.blocked_chats.contains(&chat.id);
         Some(info_dock::render(&props, cx, Self::on_info_action))
     }
@@ -12583,7 +13053,11 @@ impl Render for Shell {
         if self.toasts.tick(self.now_ms()) {
             self.toast_undo = None;
         }
-        self.drain_backend_events();
+        // Behind the app gate nothing drains and no
+        // queued notice or open lands, the egui halt.
+        if !self.app_locked() {
+            self.drain_backend_events();
+        }
         for notice in std::mem::take(&mut self.pending_notices) {
             self.toast(ToastKind::Info, notice, None, cx);
         }
@@ -12617,7 +13091,13 @@ impl Render for Shell {
 
         let theme = self.theme();
         let mode = self.platform.mode;
-        let body = if self.destination == Destination::Connect {
+        let body = if let Some(gate) = &self.gate {
+            // The gate is the whole window: no rail, no
+            // panel, no conversation behind it.
+            div()
+                .size_full()
+                .child(crate::app_lock::render_gate(theme, gate, cx, Self::on_lock_action))
+        } else if self.destination == Destination::Connect {
             div().size_full().child(self.connect_body(theme, cx))
         } else {
             match mode {
@@ -12744,7 +13224,8 @@ impl Render for Shell {
                 s.shortcut(ShortcutAction::CallEnd, cx)
             }))
             .child(body);
-        if let Some(overlay) = self.status_overlay(theme, cx) {
+        if self.gate.is_none() {
+            if let Some(overlay) = self.status_overlay(theme, cx) {
             root = root.child(overlay);
         }
         if let Some(overlay) = self.channels_sheet_overlay(theme, cx) {
@@ -12779,6 +13260,7 @@ impl Render for Shell {
         }
         if let Some(overlay) = self.dialog_overlay(theme, cx) {
             root = root.child(overlay);
+        }
         }
         if let Some(overlay) = self.toast_overlay(theme, cx) {
             root = root.child(overlay);
@@ -12823,6 +13305,7 @@ fn settings_seed(model: &DemoModel) -> SettingsDeepState {
         notification_sound: settings.notification_sound,
         notification_preview: settings.message_preview_in_notifications,
         update_auto_check: settings.update_auto_check,
+        app_lock_enabled: settings.app_lock_enabled && settings.lock_code.is_some(),
         last_seen: match settings.last_seen_privacy {
             Privacy::Everyone => settings_deep::Audience::Everyone,
             Privacy::MyContacts => settings_deep::Audience::MyContacts,
