@@ -274,49 +274,49 @@ fn main() {
     // the shell poll drains the queue through the same
     // validation as an argv link. On Linux and Windows
     // the pinned platform never invokes this.
-    app.on_open_urls(|urls| desktop::queue_open_urls(urls));
+    app.on_open_urls(desktop::queue_open_urls);
     app.run(move |cx: &mut App| {
-            // Before the window opens and any text lays
-            // out: a fallback shaped first can enter
-            // GPUI's layout cache, and there is no epoch
-            // hook to invalidate it later (see
-            // emoji_font). Synchronous and never fatal;
-            // the outcome is in the log either way.
-            emoji_font::register(cx);
-            shell::register(cx);
-            // macOS scheme registration: gpui-ce sets this
-            // bundle as the default handler for the scheme
-            // (the bundle declaration in
-            // packaging/macos/Info.plist is the other half).
-            // Best-effort and silent, like every desktop
-            // integration refresh at startup; an unbundled
-            // dev binary simply cannot register. Linux and
-            // Windows answer unimplemented here, so the
-            // call stands macOS-only and their registration
-            // rides on the desktop entry and protocol keys.
-            #[cfg(target_os = "macos")]
-            if !demo {
-                for scheme in platform::DEEP_LINK_SCHEMES {
-                    cx.register_url_scheme(scheme).detach();
-                }
+        // Before the window opens and any text lays
+        // out: a fallback shaped first can enter
+        // GPUI's layout cache, and there is no epoch
+        // hook to invalidate it later (see
+        // emoji_font). Synchronous and never fatal;
+        // the outcome is in the log either way.
+        emoji_font::register(cx);
+        shell::register(cx);
+        // macOS scheme registration: gpui-ce sets this
+        // bundle as the default handler for the scheme
+        // (the bundle declaration in
+        // packaging/macos/Info.plist is the other half).
+        // Best-effort and silent, like every desktop
+        // integration refresh at startup; an unbundled
+        // dev binary simply cannot register. Linux and
+        // Windows answer unimplemented here, so the
+        // call stands macOS-only and their registration
+        // rides on the desktop entry and protocol keys.
+        #[cfg(target_os = "macos")]
+        if !demo {
+            for scheme in platform::DEEP_LINK_SCHEMES {
+                cx.register_url_scheme(scheme).detach();
             }
-            cx.open_window(shell::window_options(), move |window, cx| {
-                let entity = cx.new(|cx| {
-                    if demo {
-                        shell::Shell::new(window, cx)
-                    } else {
-                        shell::Shell::live(window, cx, spawn_live())
-                    }
-                });
-                // The cold-start link rides the shell queue
-                // until the session can act on it; the
-                // drain validates it like any other link.
-                if let Some(link) = deep_link {
-                    entity.update(cx, |shell, _cx| shell.queue_deep_link(link));
+        }
+        cx.open_window(shell::window_options(), move |window, cx| {
+            let entity = cx.new(|cx| {
+                if demo {
+                    shell::Shell::new(window, cx)
+                } else {
+                    shell::Shell::live(window, cx, spawn_live())
                 }
-                entity
-            })
-            .expect("open main window");
-            cx.activate(true);
-        });
+            });
+            // The cold-start link rides the shell queue
+            // until the session can act on it; the
+            // drain validates it like any other link.
+            if let Some(link) = deep_link {
+                entity.update(cx, |shell, _cx| shell.queue_deep_link(link));
+            }
+            entity
+        })
+        .expect("open main window");
+        cx.activate(true);
+    });
 }
