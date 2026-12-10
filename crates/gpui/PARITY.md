@@ -4539,15 +4539,18 @@ Main and staging are never touched. PR #624 stays draft.
   tombstone keeps only its delete forms; a reply
   whose target left the chat refuses the send
   instead of egui's silent unquoted send; channel
-  reactions take the one `set_channel_reaction` route
-  from the conversation menu and the channels surface
-  alike, reading the one backend tally, with settlement
-  owned by the channel settlement lane keyed by
-  (channel JID, server ID): this lane keeps no
-  newsletter pending snapshot and no shell-local map,
-  so integration must wire that lane's queue as the
-  single rollback authority and must not merge a
-  second channel-reaction mechanism from here;
+  reactions take the one settlement route from the
+  conversation menu and the channels surface alike:
+  the shell sends every pick through
+  `set_message_reaction`, the live adapter delegates a
+  newsletter post to the channel settlement verb
+  `set_channel_reaction` keyed by (channel JID, server
+  ID), and the channels pills call that verb directly,
+  so one pending queue owns the rollback, one backend
+  tally feeds both surfaces, and no second mechanism
+  or shell-local map stands beside it (the integration
+  seam removed this lane's duplicate verb and the demo
+  model's second reaction map);
   keep is not carried (egui's keep write is dead
   code with no menu row); menu rows carry no icon
   gutter glyphs. Gate once on the lane box
@@ -4587,7 +4590,9 @@ Main and staging are never touched. PR #624 stays draft.
   linked account (no QR scan in this lane), the menu,
   strip, picker, choice dialog, reply bar and banner
   in a real GPU window, the channel reaction rollback
-  until the settlement lane integrates, the pinned
+  against a real linked account (the settlement queue
+  is integrated, its wire failure is not yet observed
+  live), the pinned
   banner cycle against native (this banner reveals
   the newest pin only), and the actor tally at the
   snapshot boundary (an actor first seen after an
