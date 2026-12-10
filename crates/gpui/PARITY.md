@@ -2952,3 +2952,58 @@ Main and staging are never touched. PR #624 stays draft.
   notification daemon, the About dialog in a real
   GPU window, a staged video in a container other
   than MP4 or MOV, and GPU-window compositing.
+- Batch 21 update wire lane (branch
+  `feat/gpui-update21-wire`, base `b2ba6e4`): the
+  update download behind a standing offer is real,
+  the egui updater ported into a new `update` module
+  over the shared `core::update` logic. Update now
+  selects this platform's asset plus `SHA256SUMS`
+  and `SHA256SUMS.sig` before any byte moves, so a
+  release with no asset, no checksums or no
+  signature fails the offer typed instead of
+  mid-download; the worker verifies the signature
+  against the release key before trusting the
+  checksums, streams the asset with its declared
+  size enforced and byte progress folded into the
+  toast percent, verifies the hash (a mismatch
+  deletes the staged file and touches nothing),
+  then swaps the binary in place, or stages the
+  verified Windows installer without swapping it
+  in. Ready stands only with the staged launch
+  target in hand, its primary restarts into the
+  swapped binary or launches the installer and
+  exits, and a launch failure says which of the two
+  states it is in instead of claiming an install.
+  A system package copy never replaces itself: the
+  offer primary opens the release page, the dialog
+  says so, and the worker re-checks the install
+  kind itself. The check worker moved into the same
+  module and its failures now keep their kind
+  (network, bad release data, untrusted asset,
+  checksum, bad checksum file, signature, no asset,
+  size, system package, io, worker stopped) end to
+  end instead of collapsing into network. Startup
+  retires a previous swap's `.old` backup, and an
+  `APPIMAGE` path is only trusted when it proves it
+  is this app's own image. Both workers run behind
+  the egui panic guard, so a worker panic reports
+  worker stopped instead of stranding its phase.
+  Gate on the lane box
+  (folk-upstash-update21, famous-elk-43070, cloned
+  at `b2ba6e4`, every changed file sha256 identical
+  local and box, box paused after): fmt clean,
+  clippy `--all-targets -D warnings` exit 0 with
+  and without `headless-shots`, 525 tests passed in
+  both configurations (1 ignored capture with the
+  feature, 2 ignored doc tests in both), six of
+  them new in the update module (plan selection and
+  unverifiable-release refusals, verified swap,
+  checksum mismatch deletion, installer staged
+  never swapped, unparseable own version, worker
+  panic guard). Still
+  UNVERIFIED: a real download from a published
+  GitHub release, the swap and restart of a real
+  installed binary, the Windows installer launch,
+  system package and AppImage classification on
+  real installs, and the offer dialog and progress
+  toast in a real GPU window.

@@ -1926,14 +1926,31 @@ pub const AUTO_CHECK_INTERVAL_SECS: u64 = 86_400;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UpdateErrorKind {
     Network,
+    /// The release payload could not be understood.
+    BadReleaseData,
+    /// A release asset URL was not a trusted GitHub HTTPS
+    /// address, so the whole release was refused.
+    UntrustedAsset,
     /// The downloaded file's hash differs from the
     /// published one; the download is discarded.
     Checksum,
+    /// The checksum file was missing, unusable, or did not
+    /// list the asset being downloaded.
+    BadChecksumFile,
+    /// The checksum file's signature did not verify against
+    /// the release key, or the release carries no signature:
+    /// the update is refused before anything downloads.
+    SignatureInvalid,
     /// The release publishes no binary for this platform.
     NoAsset,
     /// The download's size differs from the published size.
     Size,
+    /// This copy is owned by the system package manager and
+    /// must not replace itself.
+    SystemPackage,
     Io,
+    /// The worker stopped without reporting a result.
+    WorkerStopped,
 }
 
 /// One update failure: its kind and its user-readable
@@ -2115,12 +2132,15 @@ impl UpdateState {
         true
     }
 
-    /// A running step failed. The offer, when one stood,
-    /// is kept so the dialog can still name it; the click
-    /// rule turns the next press into the retry.
+    /// A running step failed, or a standing offer was
+    /// refused before its download could start (no asset,
+    /// no checksums, no signature: the egui preflight
+    /// refusals). The offer, when one stood, is kept so the
+    /// dialog can still name it; the click rule turns the
+    /// next press into the retry.
     pub fn fail(&mut self, failure: UpdateFailure) -> bool {
         match self.phase {
-            UpdatePhase::Checking | UpdatePhase::Downloading => {
+            UpdatePhase::Checking | UpdatePhase::Available | UpdatePhase::Downloading => {
                 self.phase = UpdatePhase::Failed(failure);
                 true
             }
