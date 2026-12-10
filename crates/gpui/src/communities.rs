@@ -110,9 +110,7 @@
 //! glyph on the tile rung in its place, which is a
 //! stand-in, not parity.
 
-use gpui::{
-    div, prelude::*, px, AnyElement, Context, Div, FontWeight, ImageSource, Stateful,
-};
+use gpui::{div, prelude::*, px, AnyElement, Context, Div, FontWeight, ImageSource, Stateful};
 
 use crate::a11y;
 use crate::i18n::{self, Locale};
